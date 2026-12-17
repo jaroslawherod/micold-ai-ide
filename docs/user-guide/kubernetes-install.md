@@ -82,12 +82,12 @@ enrollment reply carries no link address.
 
 ### Daemons in pods of their own
 
-`daemons.mode=pod` runs the daemons as a StatefulSet `<release>-daemon` instead of sidecars: each pod
+`daemons.mode=pod` (the default) runs the daemons as a StatefulSet `<release>-daemon` instead of sidecars: each pod
 has its own volume, the name `local-<ordinal>`, and dials `<release>-orchestrator-link` over mTLS.
 It needs `link.enabled`, `orchestrator.enroll.enabled`, `daemons.image` and a Secret
 (`daemons.enroll.tokenSecret`) with one enrollment token per pod, keys `token-0`, `token-1`, and the
 CA fingerprint in `daemons.enroll.caSha256`. The pod enrolls on its first start only. Deleting a
-pod leaves the others and the orchestrator running. The default stays `sidecar`.
+pod leaves the others and the orchestrator running. `pod` is the default; `daemons.mode=sidecar` still selects the sidecars, until a later release removes them.
 
 ### Daemons you run yourself
 
@@ -210,6 +210,16 @@ With the CloudNativePG operator installed, set `state.mode=postgres` and `cloudn
 (`cloudnativepg.instances`, `cloudnativepg.storage.size`). The chart creates a `Cluster` and the
 orchestrator reads the URL from the Secret CloudNativePG generates, so `database.existingSecret` stays
 empty. Use exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`.
+
+## Shutdown and the grace period
+
+When Kubernetes stops the pod it sends `SIGTERM` and, after `terminationGracePeriodSeconds`
+(`orchestrator.terminationGracePeriodSeconds`, 30 s by default), `SIGKILL`. The orchestrator drains
+on `SIGTERM` and exits by 25 s after it, so it always leaves before the kill: readiness fails at
+once, clients and daemons are told to reconnect, writes in flight finish, and a peer or a write that
+will not finish is cut off at 25 s. If you raise the value above 30, the orchestrator still exits at
+25 s; keep it above 25 so the forced exit is the orchestrator's, not Kubernetes'. What each peer
+sees is in [Orchestrator mode](orchestrator-mode.md#stopping-it-sigterm).
 
 ## Upgrade
 

@@ -61,8 +61,60 @@ pub struct OrchestratorConfig {
     pub link_listener: Option<LinkListenerSettings>,
     /// How people sign in (#1733).
     pub auth: AuthSettings,
+    /// Daemon provisioning (#1957); off unless the file's `[provisioning]` table enables it.
+    pub provisioning: ProvisioningSettings,
     /// The rate limits and caps (#1742).
     pub limits: LimitSettings,
+}
+
+/// The `[provisioning]` table with its defaults filled in (#1957).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct ProvisioningSettings {
+    /// Whether the orchestrator provisions daemons.
+    pub enabled: bool,
+    /// The URL a provisioned daemon dials the orchestrator on.
+    pub advertise_url: Option<String>,
+    /// The only namespace the Kubernetes adapter writes.
+    pub pod_namespace: Option<String>,
+    /// The daemon image a pod starts from when the settings name none.
+    pub pod_image: Option<String>,
+}
+
+/// The chart's switch for the pod provisioner: the sessions namespace.
+pub const PROVISION_POD_NAMESPACE_ENV: &str = "MICOLD_PROVISION_POD_NAMESPACE";
+/// The in-cluster URL a provisioned daemon dials.
+pub const PROVISION_ADVERTISE_URL_ENV: &str = "MICOLD_PROVISION_ADVERTISE_URL";
+
+impl ProvisioningSettings {
+    /// The chart's environment on top of the file: a namespace in `env` switches provisioning on
+    /// (the chart sets it only with `provisioner.enabled`), even over `enabled = false`; the file's
+    /// namespace and URL win.
+    pub fn with_env(mut self, env: impl Fn(&str) -> Option<String>) -> Self {
+        let set = |name: &str| env(name).filter(|value| !value.is_empty());
+        if let Some(namespace) = set(PROVISION_POD_NAMESPACE_ENV) {
+            self.enabled = true;
+            self.pod_namespace.get_or_insert(namespace);
+        }
+        if let Some(url) = set(PROVISION_ADVERTISE_URL_ENV) {
+            self.advertise_url.get_or_insert(url);
+        }
+        self
+    }
+
+    /// The settings `file` gives, defaults elsewhere; an error names the key.
+    pub fn from_file(
+        file: Option<&micold_core::daemon_config::ProvisioningConfig>,
+    ) -> io::Result<Self> {
+        let Some(file) = file else {
+            return Ok(Self::default());
+        };
+        Ok(Self {
+            enabled: file.enabled,
+            advertise_url: file.advertise_url.clone(),
+            pod_namespace: file.pod_namespace.clone(),
+            pod_image: file.pod_image.clone(),
+        })
+    }
 }
 
 /// The sign-in settings (#1733): the file's `[auth]` table with its defaults filled in.
@@ -284,18 +336,29 @@ pub struct LimitSettings {
     pub session_requests_per_second: Limit,
     /// How many requests one connection may send at once; ignored when the rate is `Off`.
     pub session_request_burst: NonZeroU32,
+    /// `/api/ws` upgrades per minute one source address may make (FR-003a); default 60.
+    pub upgrades_per_minute: Limit,
+    /// Bytes per second one daemon link carries, each direction on its own (FR-005); default
+    /// 32 MiB.
+    pub link_bytes_per_second: Limit,
 }
 
 /// The default session request rate (per second).
 pub const DEFAULT_SESSION_REQUESTS_PER_SECOND: NonZeroU32 = NonZeroU32::new(20).unwrap();
 /// The default session request burst.
 pub const DEFAULT_SESSION_REQUEST_BURST: NonZeroU32 = NonZeroU32::new(100).unwrap();
+/// The default upgrades per minute per source address.
+pub const DEFAULT_UPGRADES_PER_MINUTE: NonZeroU32 = NonZeroU32::new(60).unwrap();
+/// The default link bandwidth cap (bytes per second, per direction): 32 MiB.
+pub const DEFAULT_LINK_BYTES_PER_SECOND: NonZeroU32 = NonZeroU32::new(32 * 1024 * 1024).unwrap();
 
 impl Default for LimitSettings {
     fn default() -> Self {
         Self {
             session_requests_per_second: Limit::On(DEFAULT_SESSION_REQUESTS_PER_SECOND),
             session_request_burst: DEFAULT_SESSION_REQUEST_BURST,
+            upgrades_per_minute: Limit::On(DEFAULT_UPGRADES_PER_MINUTE),
+            link_bytes_per_second: Limit::On(DEFAULT_LINK_BYTES_PER_SECOND),
         }
     }
 }
@@ -311,6 +374,14 @@ impl LimitSettings {
         if let Some(raw) = &file.session_requests_per_second {
             settings.session_requests_per_second =
                 Limit::parse("limits.session_requests_per_second", raw).map_err(invalid)?;
+        }
+        if let Some(raw) = &file.upgrades_per_minute {
+            settings.upgrades_per_minute =
+                Limit::parse("limits.upgrades_per_minute", raw).map_err(invalid)?;
+        }
+        if let Some(raw) = &file.link_bytes_per_second {
+            settings.link_bytes_per_second =
+                Limit::parse("limits.link_bytes_per_second", raw).map_err(invalid)?;
         }
         if let Some(burst) = file.session_request_burst {
             settings.session_request_burst = u32::try_from(burst)
@@ -438,6 +509,8 @@ pub struct OrchestratorArgs {
     pub link_listener_file: Option<micold_core::daemon_config::LinkListenerConfig>,
     /// The configuration file's `[auth]` table, filled in from the file, not a flag (#1733).
     pub auth_file: Option<micold_core::daemon_config::Auth>,
+    /// The configuration file's `[provisioning]` table, filled in from the file (#1957).
+    pub provisioning_file: Option<micold_core::daemon_config::ProvisioningConfig>,
     /// The configuration file's `[limits]` table, filled in from the file, not a flag (#1742).
     pub limits_file: Option<micold_core::daemon_config::Limits>,
 }
@@ -539,6 +612,8 @@ impl OrchestratorConfig {
         let ops_addr = addr_of(args.ops_addr, "--ops-addr", env, OPS_ADDR_ENV)?;
         let api_addr = addr_of(args.api_addr, "--api-addr", env, API_ADDR_ENV)?;
         let auth = AuthSettings::from_file(args.auth_file.as_ref())?;
+        let provisioning = ProvisioningSettings::from_file(args.provisioning_file.as_ref())?
+            .with_env(|name| env(name).map(|v| v.to_string_lossy().into_owned()));
         let limits = LimitSettings::from_file(args.limits_file.as_ref())?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
@@ -618,6 +693,7 @@ impl OrchestratorConfig {
             cert_lifetime,
             link_listener,
             auth,
+            provisioning,
             limits,
         })
     }
@@ -1022,6 +1098,45 @@ mod tests {
         micold_core::daemon_config::Limits {
             session_requests_per_second: rate,
             session_request_burst: burst,
+            upgrades_per_minute: None,
+            link_bytes_per_second: None,
+        }
+    }
+
+    #[test]
+    fn the_upgrade_and_link_limits_default_to_60_and_32_mib_and_accept_off() {
+        use micold_core::orchestrator::limits::RawLimit;
+        let settings = LimitSettings::from_file(None).unwrap();
+        assert_eq!(
+            settings.upgrades_per_minute,
+            Limit::On(NonZeroU32::new(60).unwrap())
+        );
+        assert_eq!(
+            settings.link_bytes_per_second,
+            Limit::On(NonZeroU32::new(33_554_432).unwrap())
+        );
+        let mut file = limits_table(None, None);
+        file.upgrades_per_minute = Some(RawLimit::Text("off".to_owned()));
+        file.link_bytes_per_second = Some(RawLimit::Text("off".to_owned()));
+        let settings = LimitSettings::from_file(Some(&file)).unwrap();
+        assert_eq!(
+            (settings.upgrades_per_minute, settings.link_bytes_per_second),
+            (Limit::Off, Limit::Off)
+        );
+    }
+
+    #[test]
+    fn a_zero_upgrade_or_link_limit_fails_startup_naming_its_key() {
+        use micold_core::orchestrator::limits::RawLimit;
+        for key in ["limits.upgrades_per_minute", "limits.link_bytes_per_second"] {
+            let mut file = limits_table(None, None);
+            if key.ends_with("minute") {
+                file.upgrades_per_minute = Some(RawLimit::Number(0));
+            } else {
+                file.link_bytes_per_second = Some(RawLimit::Number(0));
+            }
+            let error = LimitSettings::from_file(Some(&file)).expect_err("zero is never a limit");
+            assert!(error.to_string().contains(key), "names {key}: {error}");
         }
     }
 
@@ -1353,6 +1468,51 @@ mod tests {
         let mut parsed = OrchestratorArgs::parse(&args(list))?;
         parsed.link_listener_file = file;
         OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+    }
+
+    #[test]
+    fn the_provisioning_table_fills_its_settings_and_defaults() {
+        use micold_core::daemon_config::ProvisioningConfig;
+        let off = resolve(&[], &[]).unwrap().provisioning;
+        assert!(!off.enabled);
+        assert_eq!(off.pod_image, None);
+        let mut parsed = OrchestratorArgs::parse(&args(&[])).unwrap();
+        parsed.provisioning_file = Some(ProvisioningConfig {
+            advertise_url: Some("https://o.example".to_owned()),
+            pod_namespace: Some("sessions".to_owned()),
+            pod_image: Some("registry.example/daemon:1".to_owned()),
+            enabled: true,
+        });
+        let on = OrchestratorConfig::resolve(parsed, &env_of(&[]), &FakeDefaults::default())
+            .unwrap()
+            .provisioning;
+        assert!(on.enabled);
+        assert_eq!(on.advertise_url.as_deref(), Some("https://o.example"));
+        assert_eq!(on.pod_namespace.as_deref(), Some("sessions"));
+        assert_eq!(on.pod_image.as_deref(), Some("registry.example/daemon:1"));
+    }
+
+    #[test]
+    fn the_charts_environment_switches_provisioning_on_and_the_file_wins() {
+        let env = |name: &str| match name {
+            PROVISION_POD_NAMESPACE_ENV => Some("sessions".to_owned()),
+            PROVISION_ADVERTISE_URL_ENV => Some("https://env.example".to_owned()),
+            _ => None,
+        };
+        let on = ProvisioningSettings::default().with_env(env);
+        assert!(on.enabled);
+        assert_eq!(on.pod_namespace.as_deref(), Some("sessions"));
+        assert_eq!(on.advertise_url.as_deref(), Some("https://env.example"));
+        let file = ProvisioningSettings {
+            advertise_url: Some("https://file.example".to_owned()),
+            ..ProvisioningSettings::default()
+        };
+        assert_eq!(
+            file.with_env(env).advertise_url.as_deref(),
+            Some("https://file.example")
+        );
+        let empty = |_: &str| Some(String::new());
+        assert!(!ProvisioningSettings::default().with_env(empty).enabled);
     }
 
     #[test]

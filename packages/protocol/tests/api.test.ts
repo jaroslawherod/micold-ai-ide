@@ -15,6 +15,7 @@ function stubApi(): Api {
     listProviders: async () => [],
     createSession: () => Promise.reject(new ApiError("unavailable")),
     endSession: async () => undefined,
+    restartSession: async () => undefined,
     dismissLostToOom: async () => undefined,
     renameSession: async () => undefined,
     openTerminal: () => ({ write: () => undefined, resize: () => undefined, close: () => undefined, onOutput: () => () => undefined }),
@@ -95,6 +96,7 @@ function stubApi(): Api {
     getLabelMapping: async () => [],
     setLabelMapping: async (_daemon, entries) => entries,
     connection: { get: () => state, subscribe: () => () => undefined },
+    caller: { get: () => "owner", subscribe: () => () => undefined },
   };
   const auth: AuthService = {
     listProviders: async () => [],

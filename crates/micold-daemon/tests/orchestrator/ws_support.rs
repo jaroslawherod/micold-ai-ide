@@ -75,8 +75,18 @@ pub struct Api {
 impl Api {
     /// An orchestrator allowing [`ALLOWED`], with `options`.
     pub async fn start_with(options: ApiOptions) -> Self {
-        let options = signed_in_by_default(options);
         let dir = Arc::new(tempfile::tempdir().expect("temp dir"));
+        let store = Arc::new(JsonRegistryStore::in_data_dir(dir.path()));
+        Self::start_on(options, dir, store).await
+    }
+
+    /// [`Self::start_with`], saving to `store` (in `dir`).
+    pub async fn start_on(
+        options: ApiOptions,
+        dir: Arc<tempfile::TempDir>,
+        store: Arc<dyn micold_core::orchestrator::RegistryStore>,
+    ) -> Self {
+        let options = signed_in_by_default(options);
         let socket = dir.path().join("orchestrator.sock");
         let clock = TestClock::new(1_700_000_000);
         let listener = loopback().await;
@@ -89,7 +99,7 @@ impl Api {
         let task = tokio::spawn(micold_daemon::orchestrator::run_with_api(
             socket.clone(),
             Arc::clone(&clock) as Arc<dyn Clock>,
-            Arc::new(JsonRegistryStore::in_data_dir(dir.path())),
+            store,
             api,
         ));
         let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
@@ -208,11 +218,24 @@ impl Api {
     pub async fn daemon_lacking(
         &self,
         id: &str,
+        catalog: Catalog,
+        capability: &'static str,
+    ) -> LinkedDaemon {
+        self.daemon_with_lacking(id, catalog, capability, |_| {})
+            .await
+    }
+
+    /// [`Self::daemon_lacking`], with its state set up by `setup` before it links.
+    pub async fn daemon_with_lacking(
+        &self,
+        id: &str,
         mut catalog: Catalog,
         capability: &'static str,
+        setup: impl FnOnce(&DaemonState),
     ) -> LinkedDaemon {
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        setup(&state);
         let daemon = LinkedDaemon::link_announcing(&self.orchestrator, id, state, |a| {
             a.capabilities.remove(capability);
         });

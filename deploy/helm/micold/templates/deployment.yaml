@@ -50,9 +50,10 @@ spec:
       {{- if ne (int .Values.orchestrator.terminationGracePeriodSeconds) 30 }}
       terminationGracePeriodSeconds: {{ .Values.orchestrator.terminationGracePeriodSeconds }}
       {{- end }}
-      {{- if .Values.orchestrator.edgeController.enabled }}
-      # #2051: the Edge controller reads Edge custom resources with this ServiceAccount's token.
-      serviceAccountName: {{ include "micold.fullname" . }}-orchestrator
+      {{- if include "micold.orchestratorServiceAccount" . }}
+      # #2051, #1957: the Edge controller reads Edge custom resources, and the provisioner creates
+      # pods, with this ServiceAccount's token.
+      serviceAccountName: {{ include "micold.orchestratorServiceAccount" . }}
       automountServiceAccountToken: true
       {{- else }}
       automountServiceAccountToken: false
@@ -232,6 +233,12 @@ spec:
               valueFrom:
                 fieldRef:
                   fieldPath: metadata.namespace
+            {{- end }}
+            {{- if .Values.provisioner.enabled }}
+            - name: MICOLD_PROVISION_POD_NAMESPACE
+              value: {{ include "micold.provisionerNamespace" . | quote }}
+            - name: MICOLD_PROVISION_ADVERTISE_URL
+              value: {{ default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl | quote }}
             {{- end }}
             {{- with .Values.orchestrator.env }}
             {{- toYaml . | nindent 12 }}

@@ -159,6 +159,17 @@ env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run
 rc=$?
 [ "$rc" = 1 ] && grep -qF "local-stack: data directory $tmp/afile/d is not writable: " "$tmp/unw.out" && ! grep -q '^kind' "$tmp/unw" && pass "an unwritable data directory exits 1 by name before any kind call" || fail "unwritable ($rc): $(cat "$tmp/unw.out" "$tmp/unw")"
 
+# #2473: MICOLD_E2E_PREBUILT=1 (CI loads the images the `e2e-images` job built): the orchestrator, daemon and
+# fake GitHub images are tagged, not built; the web image is still built here.
+run_stack "$tmp/prebuilt" MICOLD_E2E_PREBUILT=1 MICOLD_LOCAL_FAKES=1
+l="$tmp/prebuilt"
+all "MICOLD_E2E_PREBUILT=1 builds only the web image and tags the other three" \
+  '[ "$(grep -c "^docker build" "$l")" = 1 ]' 'has "$l" "docker build -f $ROOT/Dockerfile.web"' \
+  'has "$l" "docker tag micold-prebuilt/orchestrator:ci micold-orchestrator:local"' \
+  'has "$l" "docker tag micold-prebuilt/daemon:ci micold-daemon:local"' \
+  'has "$l" "docker tag micold-prebuilt/fake-github:ci micold-fake-github:local"' \
+  '[ "$(grep -c "^kind load image-archive" "$l")" = 4 ]'
+
 # Reuse with the mount: no create, still build, load, upgrade, restart; kept. MICOLD_LOCAL_KEEP is ignored.
 run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNTS="/var/micold-local=$data"
 l="$tmp/reuse"

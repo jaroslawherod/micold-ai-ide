@@ -30,6 +30,7 @@ async fn with_limit(limit: Limit, burst: u32) -> (Api, Arc<Metrics>) {
         limits: LimitSettings {
             session_requests_per_second: limit,
             session_request_burst: nz(burst),
+            ..LimitSettings::default()
         },
         metrics: Arc::clone(&metrics),
         ..fast()

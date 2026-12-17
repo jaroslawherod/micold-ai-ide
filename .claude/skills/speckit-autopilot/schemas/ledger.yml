@@ -94,6 +94,18 @@ fields:
       tool_calls: {type: int, example: 10}
       rebuilds: {type: int, example: 0}
       review_rounds: {type: string, required: false, example: "-"}
+  phase_times:
+    type: list
+    min: 0
+    required: false
+    about: "wall time per phase or task, appended at phase end next to the tokens rows; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued"
+    fields:
+      phase: {type: string, example: chore}
+      kind: {type: string, example: work, about: "work, ci, review, queue, blocked or owner"}
+      started_at: {type: string, example: "2026-12-16T10:00:00Z"}
+      ended_at: {type: string, example: "2026-12-16T10:20:00Z"}
+      wall_seconds: {type: int, example: 1200}
+      queued_seconds: {type: int, required: false, example: 0, about: "ci rows: seconds the first check sat queued"}
   handover: {type: text, example: None., about: "what is done and next, or None."}
   escalation: {type: text, example: None., about: "the open question, or None."}
   followups: {type: list, of: string, min: 0, example: []}

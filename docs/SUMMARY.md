@@ -19,6 +19,7 @@
 - [The orchestrator's certificate authority: backup, restore and loss](user-guide/orchestrator-ca.md)
 - [Running the session service in a Kubernetes cluster](user-guide/kubernetes-daemons.md)
 - [Installing the orchestrator in a Kubernetes cluster](user-guide/kubernetes-install.md)
+- [Provisioned daemons: the orchestrator creates the daemon for you](user-guide/provisioned-daemons.md)
 - [A customer edge: read-only Grafana and Kubernetes tools in a remote cluster](user-guide/edge.md)
 
 # The session service
@@ -37,6 +38,7 @@
 - [Duplication triage](development/duplication-triage.md)
 - [Orchestrator roles: Orca analysis](design/orchestrator-roles-orca-analysis.md)
 - [Orchestrator roles: decisions log](design/orchestrator-roles-decisions.md)
+- [Orchestrator process: gap list](design/orchestrator-process-gaps.md)
 - [The documentation site](development/docs-site.md)
 - [The client theme tokens](development/client-theme.md)
 - [The client API types and drift check](development/api-types.md)

@@ -187,6 +187,15 @@ impl Orchestrator {
         Arc::clone(&self.dir)
     }
 
+    /// Wait until the orchestrator's task ends by itself (a drained shutdown) and return what it
+    /// returned; panics after [`WITHIN`].
+    pub async fn exited(&self) -> std::io::Result<()> {
+        let task = self.task.lock().unwrap().take().expect("it was running");
+        within("the orchestrator exits", task)
+            .await
+            .expect("the orchestrator task does not panic")
+    }
+
     /// Stop it and start a new one on the same directory.
     pub async fn restart(self) -> Self {
         let dir = self.stop().await;
@@ -250,12 +259,12 @@ pub fn preamble_codec() -> LengthDelimitedCodec {
         .new_codec()
 }
 
-/// The announcement of a current-version host daemon named `id`.
+/// The announcement of a current-version pod (kubernetes) daemon named `id`.
 pub fn announcement(id: &str) -> LinkAnnouncement {
     LinkAnnouncement {
         format: 1,
         id: WireDaemonId::new(id).expect("a valid id"),
-        kind: Kind::Container,
+        kind: Kind::Kubernetes,
         name: format!("Daemon {id}"),
         protocol_version: PROTOCOL_VERSION,
         capabilities: BTreeSet::from(["sessions".to_owned(), "git".to_owned()]),

@@ -171,6 +171,11 @@ scripts/e2e-kind.sh                   micold-kube
 scripts/e2e-kind-prod.sh              micold-kube
 scripts/e2e-kind-policy.sh            micold-kube
 scripts/e2e-kind-common.sh            micold-kube
+# #2473: the images the e2e jobs load, built once.
+scripts/e2e-images.sh                 micold-kube
+scripts/lib/e2e-prebuilt.sh           micold-kube
+/.github/actions/load-e2e-images/**   micold-kube
+scripts/tests/e2e-images.test.sh      micold-kube
 deploy/e2e/gateway.yaml               micold-kube
 deploy/examples/**                    micold-kube
 scripts/install-kube-tools.sh         micold-kube

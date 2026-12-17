@@ -34,6 +34,47 @@
       ],
       "type": "object"
     },
+    "AllowedSecret": {
+      "description": "A credential a Kubernetes daemon may receive.",
+      "oneOf": [
+        {
+          "description": "One AI CLI's sign-in.",
+          "properties": {
+            "cli": {
+              "description": "The CLI's name.",
+              "type": "string"
+            },
+            "kind": {
+              "const": "sign_in",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "cli"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A registry pull secret in the sessions namespace.",
+          "properties": {
+            "kind": {
+              "const": "registry_pull",
+              "type": "string"
+            },
+            "name": {
+              "description": "The secret's name.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "name"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "Branch": {
       "description": "One branch a worktree can be created on (#2061 M4a).",
       "properties": {
@@ -607,6 +648,189 @@
           "type": "object"
         },
         {
+          "description": "The provisioner kinds and whether each is offered here; answered `provisioners` (#1957).",
+          "properties": {
+            "type": {
+              "const": "list_provisioners",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Every provisioned daemon; answered `provisioned_daemons` (#1957).",
+          "properties": {
+            "type": {
+              "const": "list_provisioned_daemons",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Store a new provisioned daemon; answered `provisioned_daemon`, `invalid_settings` or\n`name_in_use` (#1957). Owner only.",
+          "properties": {
+            "name": {
+              "description": "Its display name.",
+              "type": "string"
+            },
+            "settings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/KindSettings"
+                }
+              ],
+              "description": "Its kind and settings."
+            },
+            "type": {
+              "const": "add_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Change a stopped or failed daemon's settings; answered `provisioned_daemon` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "settings": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/KindSettings"
+                }
+              ],
+              "description": "The new settings."
+            },
+            "type": {
+              "const": "edit_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "settings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Start a provisioned daemon; answered `ok` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "start_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Stop a provisioned daemon; answered `ok` or `confirmation_required` (#1957).",
+          "properties": {
+            "confirm_sessions": {
+              "default": [],
+              "description": "The sessions the owner saw and accepts ending.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "stop_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a provisioned daemon; answered `removed` or `confirmation_required` (#1957).",
+          "properties": {
+            "confirm": {
+              "default": false,
+              "description": "Whether the owner confirmed the deletion.",
+              "type": "boolean"
+            },
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The last start attempt's steps and output; answered `start_attempt` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_start_attempt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace a version-mismatched daemon with a fresh one; answered `ok` (#1957).",
+          "properties": {
+            "daemon": {
+              "description": "The provisioned daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "replace_provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create an invite; answered `invite_created`, the only reply that carries its token\n(#1733, FR-012). Owner only.",
           "properties": {
             "email": {
@@ -874,6 +1098,29 @@
             },
             "type": {
               "const": "end_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon",
+            "session"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Restart a session with a configuration refresh: its location's task gets its order again\nwith the upstreams mapped now, a live session is stopped, and it starts again resuming its\nconversation; answered `ok` once the daemon has read it, `not_permitted` for an unknown\ndaemon and `not_found` for an unknown session (#2630, FR-007, D8).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "session": {
+              "description": "The session's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "restart_session",
               "type": "string"
             }
           },
@@ -3306,7 +3553,7 @@
           "type": "string"
         },
         "kind": {
-          "description": "`host`, `ssh`, `container` or `kubernetes`.",
+          "description": "The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though\na daemon still running a build from before #2492 reports the kind it started as.",
           "type": "string"
         },
         "last_seen": {
@@ -3559,6 +3806,23 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "description": "A provisioned daemon.",
+          "properties": {
+            "type": {
+              "const": "provisioned",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/ProvisionedSummary"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -3624,6 +3888,23 @@
             },
             "type": {
               "const": "session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A provisioned daemon.",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "provisioned",
               "type": "string"
             }
           },
@@ -3789,6 +4070,58 @@
           "type": "string"
         }
       ]
+    },
+    "FailureRecord": {
+      "description": "The last failed attempt, as stored and shown.",
+      "properties": {
+        "cause": {
+          "description": "The cause's short name.",
+          "type": "string"
+        },
+        "elapsed_ms": {
+          "description": "How long the attempt ran, milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "reason": {
+          "description": "The reason text; never holds a secret.",
+          "type": "string"
+        },
+        "step": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Step"
+            }
+          ],
+          "description": "The step that failed."
+        }
+      },
+      "required": [
+        "step",
+        "cause",
+        "reason",
+        "elapsed_ms"
+      ],
+      "type": "object"
+    },
+    "FieldError": {
+      "description": "One invalid field and why.",
+      "properties": {
+        "field": {
+          "description": "The field's name.",
+          "type": "string"
+        },
+        "reason": {
+          "description": "Why it is refused.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "field",
+        "reason"
+      ],
+      "type": "object"
     },
     "FileDiff": {
       "description": "One file's diff (#2098).",
@@ -4246,6 +4579,85 @@
         "labels",
         "updated_at",
         "author"
+      ],
+      "type": "object"
+    },
+    "KindSettings": {
+      "description": "The settings of one provisioned daemon, tagged by kind. Never holds a secret value.",
+      "oneOf": [
+        {
+          "allOf": [
+            {
+              "$ref": "#/definitions/KubernetesSettings"
+            }
+          ],
+          "description": "A pod in the orchestrator's cluster.",
+          "properties": {
+            "kind": {
+              "const": "kubernetes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "KubernetesSettings": {
+      "description": "The settings of a pod daemon; the namespace is the chart's, never a field.",
+      "properties": {
+        "allowed_secrets": {
+          "default": [],
+          "description": "The credentials the pod may receive.",
+          "items": {
+            "$ref": "#/definitions/AllowedSecret"
+          },
+          "type": "array"
+        },
+        "cpu_milli": {
+          "description": "Processor request, millicpus.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "image": {
+          "description": "The image.",
+          "type": "string"
+        },
+        "memory_bytes": {
+          "description": "Memory request, bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "project_repo": {
+          "default": null,
+          "description": "The repository to clone into the pod.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "storage_class": {
+          "default": null,
+          "description": "The storage class; the cluster default when absent.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "storage_size": {
+          "description": "The volume size, a Kubernetes quantity.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "image",
+        "storage_size",
+        "cpu_milli",
+        "memory_bytes"
       ],
       "type": "object"
     },
@@ -5286,6 +5698,118 @@
       ],
       "type": "object"
     },
+    "ProvisionKind": {
+      "description": "A kind of provisioned daemon; the string is the wire and stored one.",
+      "oneOf": [
+        {
+          "const": "kubernetes",
+          "description": "A Kubernetes pod.",
+          "type": "string"
+        }
+      ]
+    },
+    "ProvisionedSummary": {
+      "description": "A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).",
+      "properties": {
+        "daemon_version": {
+          "description": "The version a mismatched daemon reports.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "desired": {
+          "description": "`running` or `stopped`: what the owner last asked.",
+          "type": "string"
+        },
+        "failure": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/FailureRecord"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The last failure."
+        },
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProvisionKind"
+            }
+          ],
+          "description": "Its kind."
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "state": {
+          "description": "The state's name, as `ProvisionState` serializes it.",
+          "type": "string"
+        },
+        "step": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Step"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The step a start is on."
+        },
+        "supported_versions": {
+          "description": "The versions this orchestrator supports, when a mismatch is shown.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "desired",
+        "state"
+      ],
+      "type": "object"
+    },
+    "ProvisionerKind": {
+      "description": "One provisioner kind and whether this orchestrator offers it (#1957).",
+      "properties": {
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ProvisionKind"
+            }
+          ],
+          "description": "The kind."
+        },
+        "offered": {
+          "description": "Whether it can be used here.",
+          "type": "boolean"
+        },
+        "reason": {
+          "description": "Why not, when it is not offered.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind",
+        "offered"
+      ],
+      "type": "object"
+    },
     "PullRequest": {
       "description": "The pull request a worktree's branch is shown with (#2061 M4c1).",
       "properties": {
@@ -5469,6 +5993,13 @@
             }
           ],
           "description": "Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply."
+        },
+        "tracker_lagging": {
+          "description": "The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot\nfollow its `tracker` and keep their own switches. Empty while no tracker is set.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -6079,6 +6610,191 @@
           "type": "object"
         },
         {
+          "description": "The answer to `list_provisioners` (#1957).",
+          "properties": {
+            "kinds": {
+              "description": "One row per kind.",
+              "items": {
+                "$ref": "#/definitions/ProvisionerKind"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "provisioners",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "kinds"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_provisioned_daemons`.",
+          "properties": {
+            "rows": {
+              "description": "The same rows as `Snapshot.provisioned`.",
+              "items": {
+                "$ref": "#/definitions/ProvisionedSummary"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "provisioned_daemons",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `add_provisioned_daemon` and `edit_provisioned_daemon`.",
+          "properties": {
+            "row": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ProvisionedSummary"
+                }
+              ],
+              "description": "The stored row."
+            },
+            "type": {
+              "const": "provisioned_daemon",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "row"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The settings failed validation; nothing was stored.",
+          "properties": {
+            "fields": {
+              "description": "One entry per bad field.",
+              "items": {
+                "$ref": "#/definitions/FieldError"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "invalid_settings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "fields"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The name is taken.",
+          "properties": {
+            "existing": {
+              "description": "The id of the daemon that holds it.",
+              "type": "string"
+            },
+            "type": {
+              "const": "name_in_use",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "existing"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A stop or remove needs the owner's confirmation first.",
+          "properties": {
+            "sessions": {
+              "default": [],
+              "description": "The active sessions a stop would end.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "confirmation_required",
+              "type": "string"
+            },
+            "will_delete": {
+              "default": [],
+              "description": "What a removal would delete.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to a confirmed `remove_provisioned_daemon`.",
+          "properties": {
+            "leftovers": {
+              "description": "What could not be cleaned up on the target.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "removed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "leftovers"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `get_start_attempt`.",
+          "properties": {
+            "failure": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/FailureRecord"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Why it failed, when it did."
+            },
+            "steps": {
+              "description": "The steps run so far, in order.",
+              "items": {
+                "$ref": "#/definitions/StartStepRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "start_attempt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "steps"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `list_sessions`.",
           "properties": {
             "rows": {
@@ -6224,6 +6940,19 @@
             "epoch",
             "seq",
             "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Unsolicited, no `id`: the orchestrator is shutting down (#1742, FR-007). The close 1012\nfollows at once; the client reconnects without showing an error.",
+          "properties": {
+            "type": {
+              "const": "going_away",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
           ],
           "type": "object"
         },
@@ -7120,7 +7849,7 @@
           "description": "The answer to `get_startup_script` and `set_startup_script` (#2061 M6a3b).",
           "properties": {
             "editable": {
-              "description": "The daemon may change its start script: it started with a configuration file and is not\na container or pod daemon.",
+              "description": "The daemon may change its start script: it started with a configuration file that its\nimage or chart does not fix (a pod daemon's does).",
               "type": "boolean"
             },
             "script": {
@@ -7149,7 +7878,7 @@
           "description": "The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).",
           "properties": {
             "editable": {
-              "description": "The daemon may change it: it started with a configuration file and is not a container\nor pod daemon.",
+              "description": "The daemon may change it: it started with a configuration file that its image or chart\ndoes not fix (a pod daemon's does).",
               "type": "boolean"
             },
             "names": {
@@ -8044,6 +8773,14 @@
           },
           "type": "array"
         },
+        "provisioned": {
+          "default": [],
+          "description": "Provisioned daemons (#1957).",
+          "items": {
+            "$ref": "#/definitions/ProvisionedSummary"
+          },
+          "type": "array"
+        },
         "seq": {
           "description": "The last change this snapshot includes.",
           "format": "uint64",
@@ -8065,6 +8802,35 @@
         "projects",
         "locations",
         "sessions"
+      ],
+      "type": "object"
+    },
+    "StartStepRow": {
+      "description": "One step of a start attempt as the detail view shows it (#1957).",
+      "properties": {
+        "done": {
+          "description": "Whether it finished.",
+          "type": "boolean"
+        },
+        "elapsed_ms": {
+          "description": "How long it took or has taken, milliseconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "step": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/Step"
+            }
+          ],
+          "description": "The step."
+        }
+      },
+      "required": [
+        "step",
+        "done",
+        "elapsed_ms"
       ],
       "type": "object"
     },
@@ -8343,6 +9109,41 @@
         "restart_needed"
       ],
       "type": "object"
+    },
+    "Step": {
+      "description": "One start step.",
+      "oneOf": [
+        {
+          "const": "create_secrets",
+          "description": "Create the Secrets holding the daemon's configuration and enrollment token.",
+          "type": "string"
+        },
+        {
+          "const": "create_volume",
+          "description": "Create the persistent volume claim.",
+          "type": "string"
+        },
+        {
+          "const": "create_pod",
+          "description": "Create the pod.",
+          "type": "string"
+        },
+        {
+          "const": "await_pod",
+          "description": "Wait for the pod to run.",
+          "type": "string"
+        },
+        {
+          "const": "await_link",
+          "description": "Wait for the daemon to link to the orchestrator.",
+          "type": "string"
+        },
+        {
+          "const": "version_check",
+          "description": "Check the daemon's version.",
+          "type": "string"
+        }
+      ]
     },
     "TerminalPosition": {
       "description": "A position in a terminal session's output: the epoch of its process and a byte offset (#2061).",

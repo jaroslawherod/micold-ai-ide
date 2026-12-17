@@ -35,6 +35,7 @@ pub const KINDS: &[&str] = &[
     "list_providers",
     "create_session",
     "end_session",
+    "restart_session",
     "rename_session",
     "dismiss_lost_to_oom",
     "open_terminal",
@@ -115,6 +116,15 @@ pub const KINDS: &[&str] = &[
     "get_held_tokens",
     "list_interrupted_tasks",
     "restart_task",
+    "list_provisioners",
+    "list_provisioned_daemons",
+    "add_provisioned_daemon",
+    "edit_provisioned_daemon",
+    "start_provisioned_daemon",
+    "stop_provisioned_daemon",
+    "remove_provisioned_daemon",
+    "get_start_attempt",
+    "replace_provisioned_daemon",
 ];
 
 /// Whether `request` reads or changes.
@@ -122,6 +132,8 @@ pub fn classify(request: &ClientRequest) -> Access {
     match request.body {
         RequestBody::Ping
         | RequestBody::ListDaemons
+        | RequestBody::ListProvisioners
+        | RequestBody::ListProvisionedDaemons
         | RequestBody::ListDaemonDetails
         | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
@@ -162,9 +174,18 @@ pub fn classify(request: &ClientRequest) -> Access {
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
         RequestBody::CreateSession { .. }
         | RequestBody::EndSession { .. }
+        | RequestBody::RestartSession { .. }
         | RequestBody::RenameSession { .. }
         | RequestBody::DismissLostToOom { .. }
         | RequestBody::OpenTerminal { .. }
+        // Provisioning (#1957): owner-only through `authz::may_provision`, never a viewer.
+        | RequestBody::AddProvisionedDaemon { .. }
+        | RequestBody::EditProvisionedDaemon { .. }
+        | RequestBody::StartProvisionedDaemon { .. }
+        | RequestBody::StopProvisionedDaemon { .. }
+        | RequestBody::RemoveProvisionedDaemon { .. }
+        | RequestBody::GetStartAttempt { .. }
+        | RequestBody::ReplaceProvisionedDaemon { .. }
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }
         | RequestBody::SendPrompt { .. }
@@ -261,7 +282,9 @@ pub fn sample(kind: &str) -> ClientRequest {
         "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
         "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
         "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
-        "end_session" | "open_terminal" | "dismiss_lost_to_oom" => r#","daemon":"d","session":"s""#,
+        "end_session" | "restart_session" | "open_terminal" | "dismiss_lost_to_oom" => {
+            r#","daemon":"d","session":"s""#
+        }
         "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
         "close_terminal" | "close_transcript" => r#","session":"s""#,
         "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
@@ -306,6 +329,17 @@ pub fn sample(kind: &str) -> ClientRequest {
         }
         "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
         "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
+        "add_provisioned_daemon" => {
+            r#","name":"n","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
+        }
+        "edit_provisioned_daemon" => {
+            r#","daemon":"d","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
+        }
+        "start_provisioned_daemon" | "get_start_attempt" | "replace_provisioned_daemon" => {
+            r#","daemon":"d""#
+        }
+        "stop_provisioned_daemon" => r#","daemon":"d","confirm_sessions":[]"#,
+        "remove_provisioned_daemon" => r#","daemon":"d","confirm":false"#,
         _ => "",
     };
     let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
@@ -415,6 +449,8 @@ mod tests {
             "list_upstream_credentials",
             "list_project_registry",
             "list_interrupted_tasks",
+            "list_provisioners",
+            "list_provisioned_daemons",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
@@ -452,6 +488,19 @@ mod tests {
             };
             assert_eq!(classify(&sample(kind)), expected, "{kind}");
         }
+    }
+
+    /// #2630 T005 (contracts/client-api.md): restarting a session takes what ending it takes.
+    #[test]
+    fn restart_session_takes_the_same_access_as_end_session() {
+        assert!(
+            KINDS.contains(&"restart_session"),
+            "restart_session is a known request kind"
+        );
+        assert_eq!(
+            classify(&sample("restart_session")),
+            classify(&sample("end_session"))
+        );
     }
 
     /// #2344 T002 (research R7): picking a model drives the session as effort and mode do.

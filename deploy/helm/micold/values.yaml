@@ -37,6 +37,17 @@ postgres:
   # Empty: generated once and kept in the Secret. Set: used as is (the local stack keeps it in its data dir).
   password: ""
 
+# The pod provisioner (#1957): the orchestrator creates daemon pods, their volumes and secrets in one
+# namespace. Off by default: no ServiceAccount, Role or RoleBinding for it, and the orchestrator pod
+# mounts no token. Needs state.mode=postgres.
+provisioner:
+  enabled: false
+  # The one sessions namespace the Role is limited to. Empty uses the release namespace.
+  namespace: ""
+  # The in-cluster URL the provisioned daemons dial. Empty sets no variable and the orchestrator
+  # derives it from its link listener.
+  advertiseUrl: ""
+
 orchestrator:
   # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
   # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the
@@ -96,6 +107,13 @@ orchestrator:
     sessionRequestsPerSecond: 20
     # The burst a connection may spend at once; ignored with "off". A positive integer.
     sessionRequestBurst: 100
+    # `/api/ws` connection upgrades a minute one source address may make: a positive integer, or
+    # "off". Over it, the upgrade completes and is closed 4429 `rate_limited`. Behind a trusted
+    # proxy the forwarded address counts.
+    upgradesPerMinute: 60
+    # Bytes a second one daemon link carries, each direction on its own (default 32 MiB): a
+    # positive integer, or "off". Traffic over it is slowed, never refused.
+    linkBytesPerSecond: 33554432
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
@@ -228,11 +246,11 @@ hostData:
   # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
 daemons:
-  # How the daemons run. `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
+  # How the daemons run (#2492: `pod` is the default; `sidecar` goes in a later release). `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
   # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
   # PVC, dialling the link Service over mTLS with a certificate from the enrollment listener. It
   # needs `link.enabled`, `orchestrator.enroll.enabled`, `enroll.*` and `image` below.
-  mode: sidecar
+  mode: pod
   # Sidecar containers or StatefulSet replicas.
   count: 0
   # `pod` mode: the PVC each pod gets from volumeClaimTemplates for its daemon directory.

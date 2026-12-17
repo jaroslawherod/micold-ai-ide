@@ -19,23 +19,25 @@ shapes:
 | Job | Code-affecting | Documentation-only |
 |-----|----------------|--------------------|
 | `classify change` | runs | runs |
-| `fmt + clippy` | runs; skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run), and on a pull request with [no Rust-affecting path](#rust-only-jobs-follow-the-rust-output) | **skipped** |
-| `shell suites` | runs the suites the [build plan](#the-build-plan-ci-plansh) lists (#2463); skipped on a proven main push, and on a pull request whose plan lists none | **skipped** |
-| `build + test (ubuntu-latest)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
-| `static Linux daemons (musl)` | runs; skipped on a pull request with no Rust-affecting path | **skipped** |
+| `fmt + clippy` | runs; skipped on a [proven main push](#main-pushes-that-repeat-the-pull-request-run), and on a pull request or main push with [no Rust-affecting path](#rust-only-jobs-follow-the-rust-output) | **skipped** |
+| `shell suites` | runs the suites the [build plan](#the-build-plan-ci-plansh) lists (#2463); skipped on a proven main push, and on a pull request or main push whose plan lists none | **skipped** |
+| `build + test (ubuntu-latest)` | runs; skipped on a pull request or main push with no Rust-affecting path | **skipped** |
+| `static Linux daemons (musl)` | runs; skipped on a pull request or main push with no Rust-affecting path | **skipped** |
 | `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, a dispatch, or the nightly, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
-| `sandbox against a real runtime (linux)` | [on demand](#e2e-on-demand) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
+| `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` or `remote daemon over a real sshd` does (#2623) | **skipped** |
+| `sandbox against a real runtime (linux)` | [on demand](#e2e-on-every-code-pull-request) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
-| `web client` | runs on main pushes and nightly; on a pull request only with [web client paths](#path-gated-jobs) | **skipped** |
-| `orchestrator end to end on kind` (3 shards), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-demand) on a pull request; main pushes, nightly and dispatch always | **skipped** |
+| `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
+| `e2e images, built once`, `orchestrator end to end on kind` (4 shards), `production path`, `network policy` and `compose example` (they load its images), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-every-code-pull-request) on a pull request; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
 Three jobs on a documentation-only run.
 
 `sandbox against a real runtime` builds the `:dev`
-sandbox image from the branch and then runs the `sandbox_real_*` tests in **two** steps, one per
+sandbox image from the branch and then runs the `sandbox_real_*` tests, from the
+[real-runtime archive](#real-runtime-tests-run-from-one-archive), in **two** steps, one per
 crate — `micold-core` for the adapter layer, `micold-daemon` for what the isolation is for. The
 second step is not optional tidiness: it was missing until feature 027's T147, and its eleven tests
 carry the sandbox's headline claims. A `-p` that names one crate does not report the other as
@@ -61,7 +63,7 @@ The `container daemon end to end` job (#1281) drove the desktop client's contain
 retired with the desktop app (#1959).
 
 `remote daemon over a real sshd` (feature 489) installs `openssh-server` and runs the `ssh_real_*`
-tests (`mise run test-ssh` locally): a rootless `sshd` on loopback that logs in as the runner's own
+tests (from the [real-runtime archive](#real-runtime-tests-run-from-one-archive)) (`mise run test-ssh` locally): a rootless `sshd` on loopback that logs in as the runner's own
 user, the client's own build copied to a private `$HOME` and started through the bridge. They are
 off by default (`ssh-real-runtime`) and skip with a printed reason on a machine with no `sshd`.
 
@@ -162,7 +164,7 @@ The other, `daemon_runtime`, is true when **any** touched path is declared `mico
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
 `packaging/sandbox/**` and `packaging/basic/**` (the two images the sandbox job builds),
 `scripts/basic-image-hash.sh`, and **`ci.yml` itself**.
-It gates `remote daemon over a real sshd` (about 5 minutes; `sandbox against a real runtime`, 15–20 minutes, moved to [on demand](#e2e-on-demand) in #2527): always on
+It gates `remote daemon over a real sshd` (about 5 minutes; `sandbox against a real runtime`, 15–20 minutes, moved to [on demand](#e2e-on-every-code-pull-request) in #2527): always on
 `main` pushes and the nightly, on a pull request only when `daemon_runtime` is true, which `full-ci`
 forces. One attribute serves all three jobs: they test the same crates, the sandbox jobs only add
 the image directories, and the sshd job is never the critical path, so a second attribute would
@@ -194,8 +196,8 @@ base, an unreadable diff, the `full-ci` label) lands on `rust=true`. Jobs read i
 run on a pull request only when the build plan selects a crate (`plan_rust`; #2463: before that, also
 whenever `rust` was true). A path only the shell suites read (`scripts/**`, `site/**`, `evals/**`,
 `.claude/**`, `docs/user-guide/**`) is `micold-rust`, yet selects no crate unless a file under
-`crates/` names it or its file name. Pushes to `main` and the nightly always run them, so a
-break no pull request's paths exposed is still caught. The sandbox and sshd jobs keep their own
+`crates/` names it or its file name. A push to `main` follows the same plan ([Main runs the planned scope](#main-runs-the-planned-scope)); the nightly always runs them, so a
+break no pull request's paths exposed is still caught within a day. The sandbox and sshd jobs keep their own
 `daemon_runtime` gate, the web client jobs their `client` gate, and `web client e2e on the real
 stack` builds the daemon itself under that client gate, so none of them depends on the Rust jobs
 having run.
@@ -245,10 +247,39 @@ jobs below read it ([How the jobs use the plan](#how-the-jobs-use-the-plan)).
 It places paths with the `.gitattributes` declarations and `scripts/classify-change.sh`, so a new
 crate or suite needs no edit here. Every doubt selects everything (`full: true`, crates `["*"]` when
 `cargo metadata` itself failed): an error, an empty or unreadable diff, a path no rule places, a
-`.github/workflows` or `.github/actions` change, `FORCE_FULL_CI` (the `ci:full` label), and any event
-but `pull_request` (push to main, schedule, release). The script never prints a smaller plan after an
+`.github/workflows` or `.github/actions` change, a change to a script that makes the plan
+(`ci-plan.sh`, `ci-plan-select.sh`, `ci-main-base.sh`, `classify-change.sh`, `ci-complete-verdict.sh`),
+`FORCE_FULL_CI` (the `ci:full` label), and any event
+but `pull_request` and `push` (schedule, dispatch, release). The script never prints a smaller plan after an
 error. `scripts/tests/ci-plan.test.sh` pins it with fixtures (leaf and shared crate, lockfile,
 client-only, workflow change, unreadable diff, unknown path), stubbing `cargo metadata`.
+
+## Main runs the planned scope
+
+A push to `main` (#2578) uses the same plan as a pull request: the crates and their dependents, the
+client jobs, the shell suites, and `docs_only`. The range is not the push's own diff. #2577 skips the
+commits superseded while waiting, so `classify` plans from **the newest earlier commit of main that
+has a CI run** (`scripts/ci-main-base.sh`, cases in `scripts/tests/ci-main-base.test.sh`) to the pushed
+commit, and the skipped commits are inside it. A run counts when it has finished
+and was not cancelled or skipped, and only on an ancestor of the pushed commit. None found (the API
+failed, no run, a force push) is the all-zero SHA: the plan and the classifier read it as "base
+unavailable" and select everything.
+
+- **Full on main:** a change to `.github/workflows` or `.github/actions`, to a script that makes the
+  plan, a path the plan cannot place, any error.
+- **Full by event:** the nightly schedule, a `workflow_dispatch` and the release dispatch have no
+  base; their plan is full, so they run every job. `ci:full` / `full-ci` still force it on a pull request.
+- **Unchanged:** the e2e jobs (kube, local stack, client e2e on the real stack), the sandbox and sshd
+  gates keep running on every main push that is not documentation-only; `pr-proven.sh` still skips
+  what a merged pull request proved (a measured 4 of 24 recent main pushes, 17%, were proven).
+- **`ci complete`:** it blocks a job the plan needs that was skipped on a push too, and lets a skip the
+  plan allows pass (`planned_event` in `ci-complete-verdict.sh`). The nightly's skips are still
+  blocked. `ci-notify-failure.sh` is unchanged.
+- **Release gate:** `release-e2e-gate.sh` reuses a green run of the release SHA; a SHA with no run
+  (skipped, or all e2e jobs skipped by a documentation-only range) gets a dispatch of `ci.yml`, which runs everything.
+- **A red nightly:** the nightly runs everything, so a break the planned runs missed shows there;
+  bisect it over the day's merges (the commits since the last green nightly). `ci-plan-miss.sh`
+  files an issue naming the job the plan would have skipped.
 
 ## Red on main is reported
 
@@ -317,9 +348,9 @@ own jq:
 | --- | --- |
 | `lint`: clippy | `-p <crate>` for the selected crates; `--workspace` when the plan is full, names `*`, or names every crate. `cargo fmt` and clippy of `micold-core` stay workspace-wide. |
 | `test-build`, `test`: the coverage run under nextest | the same selection; `shards` and `shard-matrix` set the number of `test` legs |
-| `test-extra`: build, doctests, core, timed, release budgets | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
-| `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list, main and the nightly |
-| `client-e2e`: Playwright | the changed spec files; every spec for `*`; none when the plan lists none |
+| `test`, last leg: build, doctests, core, timed, release budgets (#2619) | the same selection; the `micold-core` and `micold-daemon` steps (core tests, release budgets, timed history tests) run when the selection has that crate |
+| `client`: Jest | `--findRelatedTests <changed files>`; the whole suite for `*`, an empty list and a full plan |
+| `client-e2e`: Playwright (one job per browser, #2618) | the changed spec files; every spec for `*`; none when the plan lists none (each browser job runs `--project=<browser> --pass-with-no-tests`) |
 
 A client job also runs when the plan needs it (`plan_client`), on top of the existing `client`
 output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan needs them (`plan_rust`, #2463), and an
@@ -329,8 +360,8 @@ a shared helper, a whole-workspace change, a full plan or an unusable one. Not t
 `kube`, `sandbox` and `ssh-remote` jobs, which keep their attribute gates. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
 
 **Safety.** An error or an unparsable plan is empty, and every consumer reads an empty plan as
-everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. `main`,
-nightly and release runs are `full`. `ci-plan.test.sh` and `ci-plan-select.test.sh` must be green
+everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. The nightly,
+dispatch and release runs are `full`. `ci-plan.test.sh` and `ci-plan-select.test.sh` must be green
 before `ci.yml` changes.
 
 **`ci complete` compares the plan with what ran.** On top of the `rust=false` check, a Rust job or a
@@ -364,9 +395,10 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
   browsers, both keyed on `pnpm-lock.yaml`; a hit saves nothing, so a PR no longer duplicates them
   once main's entry stays resident.
 - **No cache shared between jobs.** `lint` builds clippy metadata, `test-build` (or `test` with one
-  shard) an instrumented (`llvm-cov`) build, `test-extra` a plain debug and release build,
+  shard) an instrumented (`llvm-cov`) build, the last `test` leg also a plain debug and release build,
   `linux-daemons` musl targets: no two produce the same artifacts, so each job keeps its own cache.
-  A sharded `test` leg restores no cache: it compiles nothing.
+  A sharded `test` leg restores no cache: it compiles nothing, except the last, which restores the
+  `test` entry for its plain builds and is the only leg that saves it.
 - **nextest.** The core suite, the workspace suite (under `cargo llvm-cov nextest`), the timed
   history tests and the release budgets all run under nextest; the release budgets one test at a
   time (`--test-threads 1`), because they measure wall-clock time. Doctests still run with
@@ -392,17 +424,20 @@ tests are built once and run in parallel legs (#2382):
   `spawn_fd_hygiene`, which compares `/proc/<pid>/exe` (the resolved path) with the compiled one.
   This needs cargo-llvm-cov v0.9.3 or later: older versions find no test binaries in an archive
   built with Cargo 1.100's `build-dir` layout.
-- **`test-extra`** (`core alone, doctests and release budgets`) runs what is not the coverage run,
-  beside the two above: the core alone, the build of the selected crates, the timed history tests,
-  the doctests and the release budgets.
+- **`test-extras`** (#2633) runs what is not the coverage run, uninstrumented: the core alone, the
+  build of the selected crates, the timed history tests, the doctests and the release budgets. Each
+  step runs even when an earlier one failed. It needs `classify` only and has the `test` job's plan
+  gate, so it starts with the first job instead of after the last shard's wait for `test-build` (it
+  was that leg's tail from #2619, a `test-extra` job before). No PostgreSQL service: no step runs the
+  store suite. `ci complete` reads its result like any Rust job.
 - **`diff-coverage`** downloads every `lcov-*` artifact and concatenates them; the reader adds up the
   hit counts of a line across records, so the merged file counts a line run by any leg.
 
 With one shard (a narrower selection) `test-build` is skipped and the single `test` leg builds and
 runs its crates itself, as before. `CI_PLAN_SHARDS` in `ci-plan.sh` sets the count for a large
 selection. The shared helper `.github/actions/install-test-tools` installs strace, nextest and
-(optionally) `cargo-llvm-cov` in all three jobs. `ci complete` treats `test-build` as a Rust job
-when `SHARDS` is above 1, and `test-extra` as a Rust job always.
+(optionally) `cargo-llvm-cov` in both jobs. `ci complete` treats `test-build` as a Rust job
+when `SHARDS` is above 1.
 
 ## The merge gate
 
@@ -540,7 +575,31 @@ with one `mod <former file name>;` per file:
   environment; and the five files that install a global `tracing` subscriber or re-run the test
   binary by test name (`osc8_passthrough`). A new test that touches neither belongs in a group.
 
-## Real-runtime daemon tests build only their own targets
+## Real-runtime tests run from one archive
+
+Since #2623 neither `sandbox against a real runtime (linux)` nor `remote daemon over a real sshd
+(linux)` compiles anything of the workspace. `build the real-runtime test archive`
+(`real-runtime-build`) builds the `sandbox_real_*` targets of both crates and the daemon's
+`ssh_real` binary once, with `sandbox-real-runtime` and `ssh-real-runtime` on, into a nextest
+archive; both jobs download it and run their name filter from it with
+`scripts/ci-real-runtime-tests.sh` (one test at a time, no fail-fast, as `--test-threads=1` and
+`--no-fail-fast` did). Before, each job compiled the workspace crates itself, which rust-cache never
+caches: on main run 49654359833, 1m45 (core, debug) and 10m15 (daemon, release) of the sandbox job's
+19 minutes, and 5m43 of the sshd job's 14.
+
+- **No test lost.** The filters are the same names (`sandbox_real_`, `ssh_real_`; nextest's
+  `test()` matches a substring of the test path, as cargo's filter did), and the old runs over every
+  target of each crate matched nothing outside these targets.
+- **Profile `real-runtime`** (Cargo.toml): release-like, so `sandbox_real_session_start` (which
+  refuses a build with debug assertions) runs as under `--release`; the workspace crates at
+  opt-level 1, the dependencies at 3. It times the same daemon binary on the host and provisioned
+  into the container, so the optimisation level moves both arms alike. Its own name, not `release`,
+  keeps the sshd suite's stale-daemon fixture building its two extra daemons unoptimised, as the
+  debug job did.
+- **nextest, not `cargo test`.** Each test runs in its own process. The suites keep no state across
+  tests that a later test reads.
+
+### Before #2623: the daemon step built only its own targets
 
 The `sandbox against a real runtime (linux)` job's `Test (real runtime, daemon)` step used to run
 `cargo test --release -p micold-daemon ... sandbox_real_`, which compiles every test binary of the
@@ -575,7 +634,7 @@ its peak memory.
 
 - **Critical path**: from the job that finished last, step back along its `needs:` in ci.yml to the
   needed job that finished last. A long *Queued* figure on a path job is runner wait, not work.
-- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, test-extra, linux-daemons,
+- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, linux-daemons,
   mutants, sandbox, ssh, kube) start `.github/actions/peak-memory` right after checkout. It samples
   the VM's used memory (MemTotal minus MemAvailable, containers included) every 2 s with
   `scripts/ci-peak-memory.sh`, and its post step, which runs even when the job fails, posts the peak
@@ -597,28 +656,32 @@ plan) prints the reason and files nothing.
 A green `ci complete` on a documentation-only run means **nothing needed building** — not that the
 build passed. The skipped jobs are shown as skipped precisely so the two are never confused.
 
-## E2E on demand
+## E2E on every code pull request
 
-The e2e jobs (#2475) are `orchestrator end to end on kind` (shards `base`, `auth`, `tokens`),
-`local stack on kind` and `web client e2e on the real stack`. They take 13 to 35 minutes each, so a
-pull request does not run them by default: classify's `run_e2e` output is false there and they are
-skipped, not failed. `sandbox against a real runtime` (~19 min, #2527) follows the same rule: the
-`micold-daemon-runtime` path gate fired on nearly every Rust change, so it now runs on `run-e2e`, and
-always on main, the nightly and a dispatch.
+The e2e jobs (#2475) are `e2e images, built once` (#2473: it compiles and builds every image the
+others use, see [kube-e2e.md](kube-e2e.md)), `orchestrator end to end on kind` (shards `base`, `auth`, `auth2`, `tokens`,
+`pod`), `local stack on kind` and `web client e2e on the real stack`. They took 13 to 35 minutes each before
+the images were built once, so from #2475 a
+pull request ran them only on demand. #2633 drops that gate: classify's `run_e2e` output is true on every
+pull request that is not documentation-only (a docs-only one skips them, not fails), so every code
+pull request runs the full e2e within 10 to 20 minutes: the daemon and fakes compile under the
+`real-runtime` profile instead of `--release`, the web client e2e on the real stack is one job per browser,
+the kind `auth` suite is split in two shards (`auth`: `signin::`, `auth2`: the rest) and the uninstrumented
+test extras are a job of their own. `sandbox against a real runtime` (#2527) follows `run_e2e` as well, and
+always runs on main, the nightly and a dispatch.
 
-- **On a pull request**: label it **`run-e2e`** (`full-ci` and `ci:full` also run them), or run
-  `gh workflow run ci.yml --ref <branch>`. Applying the label starts a fresh run. The label runs all
-  three jobs whatever paths changed; the path filters (`micold-kube`, the web client paths) only
-  tell you when to ask. A documentation-only change never runs them.
-- **`ci complete`** counts a skipped e2e job as passing on a pull request and lists the skipped ones
-  in its summary. With the label, it waits for them. On main, the nightly and a dispatch a skipped
+- **On a pull request**: nothing to do. The `run-e2e` label (and `full-ci`/`ci:full`) still force them
+  and are harmless; `gh workflow run ci.yml --ref <branch>` runs them on a branch. They run whatever
+  paths changed. A documentation-only change never runs them.
+- **`ci complete`** counts a skipped e2e job as passing on a documentation-only pull request and lists
+  the skipped ones in its summary. On a code pull request it waits for them. On main, the nightly and a dispatch a skipped
   e2e job is **blocked** (a documentation-only change excepted), as is a red one.
 - **After the merge** every push to main and the nightly run them, and a red run reports through
   [the failure notice](#red-on-main-is-reported) (an issue, or a comment on the merged PR).
 - **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
   green run of the release commit (the push to main, the nightly or a dispatch); without one it
   dispatches `ci.yml` on the tag and waits. A red or missing e2e run keeps the release a draft.
-- `web client e2e` (the mock backend) and `sandbox against a real runtime` keep their path gates:
+- `web client e2e (chromium)`, `(firefox)` and `(webkit)` (the mock backend, one parallel job per browser, #2618; `ci complete` reads their aggregate `needs.client-e2e.result`) and `sandbox against a real runtime` keep their path gates:
   they are not on the 13 minute critical path and the plan already skips them.
 
 ## Forcing the full pipeline

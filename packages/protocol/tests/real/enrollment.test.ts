@@ -81,8 +81,8 @@ describe("RealOrchestratorApi enrollment (#1729)", () => {
       id: lastId(),
       type: "daemon_details",
       rows: [
-        { id: "d1", name: "a", status: "online", kind: "host", protocol_version: 99, last_seen: 0, capabilities: [], cert: { state: "valid", expires_at: 1700086400 } },
-        { id: "d2", name: "b", status: "online", kind: "host", protocol_version: 99, last_seen: 0, capabilities: [], cert: { state: "revoked" } },
+        { id: "d1", name: "a", status: "online", kind: "kubernetes", protocol_version: 99, last_seen: 0, capabilities: [], cert: { state: "valid", expires_at: 1700086400 } },
+        { id: "d2", name: "b", status: "online", kind: "kubernetes", protocol_version: 99, last_seen: 0, capabilities: [], cert: { state: "revoked" } },
       ],
     });
     const [a, b] = await rows;

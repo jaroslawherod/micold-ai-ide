@@ -99,6 +99,18 @@ filed "kube and real-stack failures the plan skips are misses" create "orchestra
 grep -qF 'web client e2e on the real stack' "$work/filed" && pass "timed_out counts as a failure" || fail "timed_out counts as a failure" "$(cat "$work/filed")"
 grep -qF -- '- `web client` ' "$work/filed" && fail "cancelled is not a failure" "$(cat "$work/filed")" || pass "cancelled is not a failure"
 
+# #2618: the web client e2e job is a per-browser matrix; its legs are named "web client e2e (<browser>)".
+reset
+jobs "web client e2e (webkit)=failure"
+run "$plan_core"
+filed "a web client e2e browser leg the plan skipped is a miss, not unknown" create "web client e2e (webkit)"
+
+# #2633: the real-stack web e2e is a per-browser matrix too: a leg the plan skipped is a miss, not unknown.
+reset
+jobs "web client e2e on the real stack (firefox)=failure"
+run "$plan_core"
+filed "#2633: a real-stack browser leg the plan skipped is a miss, not unknown" create "web client e2e on the real stack (firefox)"
+
 reset
 jobs "build + test (ubuntu-latest, shard 3/4)=failure" "remote daemon over a real sshd (linux)=failure"
 run "$plan_none"

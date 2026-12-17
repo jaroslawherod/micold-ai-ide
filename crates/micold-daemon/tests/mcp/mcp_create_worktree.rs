@@ -875,6 +875,80 @@ mod github_issue {
         assert_eq!(fake.lookup_calls(), vec![("o/r".to_string(), 123)]);
     }
 
+    /// #2341 T026 (FR-010, contracts/work-order.md): a held tracker of another kind refuses
+    /// `github_issue` with the tracker's text before any request; with no tracker held the
+    /// daemon's own switch decides.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_held_jira_or_none_tracker_refuses_github_issue_before_any_request() {
+        use micold_core::project_registry::TrackerKind;
+        use micold_core::work_order::{OrderTracker, TaskId};
+        let f = Fixture::new().await;
+        let fake = on_github(
+            &f,
+            FakeIssueSource::new().with_lookup(Ok(snapshot(123, "Login crash", &["bug"]))),
+        );
+        let task = TaskId::for_location("held#");
+        for (kind, name) in [(TrackerKind::Jira, "Jira"), (TrackerKind::None, "None")] {
+            f.state.held_trackers().hold(
+                &task,
+                f.repo(),
+                OrderTracker {
+                    kind,
+                    github_repository: None,
+                },
+            );
+            let before = f.snapshot().await;
+            let error = f.err(sid(3), json!({"github_issue": 123})).await;
+            assert_eq!(error["category"], "invalid_input", "{error}");
+            assert_eq!(
+                error["message"],
+                format!(
+                    "this project's issue tracker is {name} (its Issue tracker settings). Give a \
+                     branch, or type, ticket and name instead."
+                )
+            );
+            assert!(fake.lookup_calls().is_empty(), "no GitHub request");
+            f.assert_unchanged(&before).await;
+        }
+        // The held tracker wins over the daemon's own switch, on or off.
+        f.state.held_trackers().end(&task);
+        f.state.set_github_issues_enabled(false).unwrap();
+        let error = f.err(sid(3), json!({"github_issue": 123})).await;
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("turned off in Settings"),
+            "{error}"
+        );
+    }
+
+    /// #2341 T026 (FR-010): *GitHub issues* with a repository reads that repository, even with the
+    /// daemon's own switch off; the project's remote is not asked.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_held_github_tracker_reads_its_repository_with_the_switch_off() {
+        use micold_core::github::GithubRepo;
+        use micold_core::project_registry::TrackerKind;
+        use micold_core::work_order::{OrderTracker, TaskId};
+        let f = Fixture::new().await;
+        let fake = on_github(
+            &f,
+            FakeIssueSource::new().with_lookup(Ok(snapshot(123, "Login crash", &["bug"]))),
+        );
+        f.state.set_github_issues_enabled(false).unwrap();
+        f.state.held_trackers().hold(
+            &TaskId::for_location("held#"),
+            f.repo(),
+            OrderTracker {
+                kind: TrackerKind::GithubIssues,
+                github_repository: Some(GithubRepo::parse_entry("acme/tracker").unwrap()),
+            },
+        );
+        let row = f.ok(sid(3), json!({"github_issue": 123})).await;
+        assert_eq!(row["branch"], "fix/123_login-crash");
+        assert_eq!(fake.lookup_calls(), vec![("acme/tracker".to_string(), 123)]);
+    }
+
     /// US3 s2: no mapped label and no `type` is the form's "Select a type"; an explicit type works.
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn unmapped_labels_need_a_type() {

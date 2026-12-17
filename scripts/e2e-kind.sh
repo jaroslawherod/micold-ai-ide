@@ -21,6 +21,10 @@
 #            smoke-tested first (scripts/image-smoke.sh: every binary of scripts/image-binaries.list).
 #   refusal  after the other suites: `helm upgrade` with ci/corrupt-registry.yaml (no --wait: the pod
 #            must never be Ready), then `--test refusal`.
+#   pod      #2492 M3 (FR-019): with MICOLD_E2E_POD_MODE=1, after the other suites: random CA, link and
+#            enrollment Secrets, `helm upgrade` with ci/pod-mode.yaml (the daemons in a StatefulSet of
+#            their own, no volume shared with the orchestrator pod; count 0 for now: minting an
+#            enrollment token is a follow-up), and the release must become Ready. Beside the shared-pod releases, not in place of them.
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
 #            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
@@ -35,6 +39,8 @@
 #   MICOLD_E2E_MATRIX     1 runs the seeded-breakage matrix with a chosen selection, 0 skips it
 #   MICOLD_E2E_KEEP=1     keep the cluster afterwards
 #   MICOLD_E2E_LOG_DIR    failure logs (target/e2e-logs/<cluster>)
+#   MICOLD_E2E_ARGS_<suite>  extra libtest arguments of that suite's cargo test (a filter, or `--skip <filter>`)
+#   MICOLD_E2E_PREBUILT=1    #2473: tag the images CI's `e2e-images` job built (scripts/e2e-images.sh) instead of building them
 # Exit status is the suites'.
 
 set -euo pipefail
@@ -58,6 +64,8 @@ fi
 
 # shellcheck source=container-runtime.sh
 . "$ROOT/scripts/container-runtime.sh"
+# shellcheck source=lib/e2e-prebuilt.sh
+. "$ROOT/scripts/lib/e2e-prebuilt.sh"
 detect_container_runtime || { say "needed: docker or podman, kind, kubectl, helm, cargo" >&2; exit 1; }
 for tool in kind kubectl helm cargo; do
   command -v "$tool" >/dev/null 2>&1 || { say "$tool is not installed (needed: docker or podman, kind, kubectl, helm, cargo)" >&2; exit 1; }
@@ -134,6 +142,11 @@ FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
 IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
 want_tokens=0
 case " ${suites[*]} " in *" tokens "*) want_tokens=1 ;; esac
+want_pod=0
+[ "${MICOLD_E2E_POD_MODE:-0}" = 1 ] && want_pod=1
+if [ "$want_pod" = 1 ]; then
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_POD_MODE=1)" >&2; exit 1; }
+fi
 want_auth=0
 case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
 
@@ -148,16 +161,14 @@ par_start() {
   par_names+=("$name")
   par_pids+=("$!")
 }
-# image_build <image> [target]: `build` of Dockerfile.orchestrator (the e2e image gets the
-# auth-test-control feature; the others are the real targets).
+# image_build <image> <prebuilt key> [target]: `build` of Dockerfile.orchestrator (the e2e image gets the
+# auth-test-control feature; the others are the real targets), or with MICOLD_E2E_PREBUILT=1 (#2473, CI)
+# the image the `e2e-images` job built (scripts/lib/e2e-prebuilt.sh).
 image_build() {
-  local image="$1" target="${2:-}"
-  if [ -z "$target" ]; then
-    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
-      --build-arg CARGO_FEATURES=auth-test-control -t "$image" "$ROOT"
-  else
-    "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target "$target" -t "$image" "$ROOT"
-  fi
+  local image="$1" key="$2" target="${3:-}" args=(--build-arg CARGO_FEATURES=auth-test-control)
+  [ -z "$target" ] || args=(--target "$target")
+  e2e_image "$key" "$image" "$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" \
+    "${args[@]}" -t "$image" "$ROOT"
 }
 
 # One job builds the images one after the other: they share the Dockerfile's cargo cache mounts,
@@ -165,19 +176,22 @@ image_build() {
 # image against 10 min when the builds ran side by side on the 4-core runner, #2427: they split the
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
-  image_build "$IMAGE" || return 1
+  image_build "$IMAGE" orchestrator-auth-test-control || return 1
+  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ]; then
+    image_build "$DAEMON_IMAGE" daemon daemon || return 1
+  fi
   if [ "$want_tokens" = 1 ]; then
-    image_build "$DAEMON_IMAGE" daemon || return 1
-    image_build "$FAKE_IMAGE" fake-github || return 1
+    image_build "$FAKE_IMAGE" fake-github fake-github || return 1
   fi
   # The auth suite's sign-in release needs the fake identity provider (#1733 M2).
   if [ "$want_auth" = 1 ]; then
-    image_build "$IDP_IMAGE" fake-idp || return 1
+    image_build "$IDP_IMAGE" fake-idp fake-idp || return 1
   fi
 }
 
 extra=""
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
+[ "$want_tokens" = 0 ] && [ "$want_pod" = 1 ] && extra="$extra, $DAEMON_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
 par_start cluster kind create cluster --name "$cluster" --wait 300s
@@ -195,8 +209,10 @@ done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
-if [ "$want_tokens" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
+fi
+if [ "$want_tokens" = 1 ]; then
   kind_load_image "$cluster" "$FAKE_IMAGE"
 fi
 if [ "$want_auth" = 1 ]; then
@@ -215,6 +231,10 @@ install_chart() {
 
 # run_suite <suite> [test filter]: the suite's test target against the current release.
 run_suite() {
+  # #2473: MICOLD_E2E_ARGS_<suite> adds libtest arguments (a filter, `--skip <filter>`), which splits one
+  # suite over two shards; the filter and its --skip complement keep every test in exactly one.
+  local args_var="MICOLD_E2E_ARGS_$1" extra=()
+  read -r -a extra <<<"${!args_var:-}"
   for p in $PLACEHOLDERS; do
     [ "${p%%:*}" = "$1" ] && { say "suite $1: skipped, blocked on ${p#*:}"; return 0; }
   done
@@ -224,7 +244,7 @@ run_suite() {
     MICOLD_E2E_SIGNIN_NAMESPACE="$ns-signin" MICOLD_E2E_SIGNIN_REINSTALL="$ROOT/scripts/e2e-signin-release.sh" \
     MICOLD_E2E_BINDRULE_NAMESPACE="$ns-bindrule" MICOLD_E2E_BINDRULE_INSTALL="$ROOT/scripts/e2e-bindrule-release.sh" \
     MICOLD_E2E_IMAGE_TAG="$IMAGE_TAG" MICOLD_E2E_DAEMONS="${MICOLD_E2E_DAEMONS:-}" \
-    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1 ${2:+"$2"}
+    "$ROOT/scripts/build-lock.sh" cargo test -p micold-e2e --test "$1" -- --test-threads=1 ${2:+"$2"} ${extra[@]+"${extra[@]}"}
 }
 
 # The tokens suite's daemon image is smoke-tested before the release (#2126, FR-020): an image
@@ -285,7 +305,12 @@ if [ "$want_tokens" = 1 ]; then
     # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
     # on the plain e2e release it skips.
     case " ${suites[*]} " in
-      *" restart "*) MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $? ;;
+      *" restart "*)
+        MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $?
+        # #1742: SIGTERM drains the orchestrator inside the grace period; it needs the client API
+        # and the real daemons too, and runs after the recovery test, which deletes the pod itself.
+        MICOLD_E2E_DAEMONS=1 run_suite restart shutdown || note_rc $?
+        ;;
     esac
   else
     say "the tokens release did not become ready; pods:" >&2
@@ -295,6 +320,41 @@ if [ "$want_tokens" = 1 ]; then
       -l app.kubernetes.io/instance=micold >&2 || true
     note_rc 1
   fi
+fi
+
+# The daemons in pods of their own (#2492 M3, FR-019): the Secrets are the operator's, made here at
+# random, as scripts/e2e-kind-prod.sh does; the release enrolls its pod and the pod must be Ready.
+if [ "$want_pod" = 1 ]; then
+  say "upgrading with ci/pod-mode.yaml: the daemons in a StatefulSet of their own"
+  podk() { kubectl --context "kind-$cluster" -n "$ns" "$@"; }
+  podwork="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-pod-XXXXXX")"
+  if {
+    openssl req -x509 -newkey rsa:2048 -nodes -keyout "$podwork/ca.key" -out "$podwork/ca.crt" -days 2 -subj "/CN=micold e2e CA" 2>/dev/null &&
+      openssl req -newkey rsa:2048 -nodes -keyout "$podwork/link.key" -out "$podwork/link.csr" -subj "/CN=micold-orchestrator-link" 2>/dev/null &&
+      printf 'subjectAltName=DNS:micold-orchestrator-link,DNS:micold-orchestrator-link.%s.svc,DNS:micold-orchestrator-link.%s.svc.cluster.local\n' "$ns" "$ns" >"$podwork/link.ext" &&
+      openssl x509 -req -in "$podwork/link.csr" -CA "$podwork/ca.crt" -CAkey "$podwork/ca.key" -CAcreateserial -out "$podwork/link.crt" -days 2 -extfile "$podwork/link.ext" 2>/dev/null &&
+      podk create secret generic micold-ca --from-file=ca.key="$podwork/ca.key" --from-file=ca.crt="$podwork/ca.crt" &&
+      podk create secret tls micold-link-tls --cert="$podwork/link.crt" --key="$podwork/link.key" &&
+      podk create secret generic micold-daemon-tokens --from-literal=token-0="$(openssl rand -hex 16)"
+  }; then
+    ca_sha="$(openssl x509 -in "$podwork/ca.crt" -outform DER | sha256sum | cut -d' ' -f1)"
+    # daemons.count=0: the orchestrator's side of pod mode (link and enrollment listeners, CA, no
+    # sidecar, no test daemon) must come up. The orchestrator only redeems tokens it issued
+    # (crates/micold-core/src/orchestrator/enroll.rs), so a daemon pod needs a token minted over the
+    # client API first; that step is a follow-up of #2492 (ledger, M3), not faked with a random one.
+    if install_chart wait 300s -f "$CHART/ci/pod-mode.yaml" --set daemons.count=0 --set "daemons.enroll.caSha256=$ca_sha"; then
+      say "pod mode: the orchestrator is Ready with the link and enrollment listeners, no daemon in its pod"
+    else
+      say "the pod-mode release did not become ready; pods:" >&2
+      podk get pods -o wide >&2 || true
+      podk logs --all-containers --prefix --tail=100 -l app.kubernetes.io/instance=micold >&2 || true
+      note_rc 1
+    fi
+  else
+    say "pod mode: the Secrets could not be made" >&2
+    note_rc 1
+  fi
+  rm -rf "$podwork"
 fi
 
 case " ${suites[*]} " in

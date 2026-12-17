@@ -1,11 +1,7 @@
----
-name: autopilot-supervisor
-description: Use when the user hands over several GitHub issues, or the label `autopilot:queue`, to run as autopilot sessions in parallel under a cap — "supervise these issues", "start the queue", "run #12 #14 #15 with the supervisor". Starts one supervised `/speckit-autopilot` session per issue, only while the machine has room.
-argument-hint: "#<n> #<n> ... | autopilot:queue"
-user-invocable: true
----
+# Supervisor mode
 
-# Autopilot supervisor
+Part of the `orchestrator-bot` skill ([SKILL.md](SKILL.md)): the issue-queue mode with the ledger
+`.autopilot/supervisor.md`. Its Ownership section is the ownership rule of the whole skill.
 
 Run at the project root. Decisions come from `scripts/autopilot/supervisor.sh` (pure, reads the
 ledger `.autopilot/supervisor.md`); you do the effects: `gh`, `create_worktree`, `create_session`.
@@ -25,6 +21,13 @@ Before the first `next`, and for each issue whose `Touches` cell is empty (FR-00
 3. `none` (prints `-`): `ledger set <n> Note "no touched files declared or inferable: treated as disjoint"`.
 
 `supervisor.sh next` then holds a queued issue whose paths overlap a `starting` or `running` row or an earlier queued issue, whatever the cap; `supervisor.sh overlap <a> <b>` answers `yes` or `no` for two lists. Issues with the same `flow:*` label and no `Touches:` line or `specs/` path share that flow file, so they run one at a time: declare `Touches:` to avoid it. A held issue stays `queued` and is released once the earlier one is `done`, `failed`, `lost` or `skipped`.
+
+## One issue per milestone (#2607)
+
+Each milestone is covered by exactly one GitHub issue. A supervised run continues to a next milestone only
+if it is the same issue; otherwise it sends `done` and you start the next issue in a new worktree. Plans cut
+fewer, larger milestones (one PR, one CI run each); `M1..Mn` that are slices of one plan milestone mean the
+plan is corrected, not extended ([milestones](../speckit-autopilot/tasks/milestones.md) rules 9 to 11).
 
 ## Ownership
 
@@ -66,7 +69,7 @@ A ledger already exists: continue from it, never rebuild the queue.
 2. **Recover half-started rows first.** A `starting` row with an empty Worktree or Session cell (the supervisor ended mid-start): look for a worktree and a session of the issue (`list_sessions`, `git worktree list`). Found: fill the empty cells, State `running`. None: `supervisor.sh retry <n>` (back to `queued`, or `failed` after 3 tries).
 3. **Map each row that has a Worktree** (an empty Session cell too: *Recover* classifies that run dead from this file) and is `starting` or `running`. For `<n>` with Worktree `<dir>`: `scripts/autopilot/run-status.sh --json <dir> > <scratch>/<n>.json` (one file per issue, kept for *Report*), then `supervisor.sh map <scratch>/<n>.json --started <Started> --ledger .autopilot/supervisor.md` and `ledger set <n> State <result>`. Exit 2 (worktree gone) or 3 (several ledgers): `supervisor.sh map --exit <code> --started <Started>` gives `lost`; put the exit code in Note. `done` frees the slot; `running` keeps it and is never started twice.
 4. **Recover.** Run *Recover* for the `running` rows: a dead session (absent from `list_sessions`, stopped, or an empty Session cell) is restarted or escalated there, never mapped to `lost`. `lost` stays only for the exit 2 or 3 of step 3 and a `dead-no-ledger` run past Grace.
-5. **Re-ask.** `supervisor.sh route next --reask` prints every `asked` row. For each issue in it, use that issue's `<scratch>/<n>.json` from step 3 (never a transcript): a session that left `asking` unanswered gets `supervisor.sh route drop <issue>` and its question is not asked. Then run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`: `OVER`: make no `AskUserQuestion` call, print `Cheaper: /clear, then /autopilot-supervisor — it asks this again from the ledger.` and end the turn. Otherwise ask the remaining rows, without a banner or notification, in `AskUserQuestion` calls of at most 4 questions in ascending issue order, each prefixed `#<issue>`, the next call after each answer, until every printed row is answered; then *Route questions* steps 8 to 11. Do this before any new start.
+5. **Re-ask.** `supervisor.sh route next --reask` prints every `asked` row. For each issue in it, use that issue's `<scratch>/<n>.json` from step 3 (never a transcript): a session that left `asking` unanswered gets `supervisor.sh route drop <issue>` and its question is not asked. Then run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`: `OVER`: make no `AskUserQuestion` call, print `Cheaper: /clear, then /orchestrator-bot supervise — it asks this again from the ledger.` and end the turn. Otherwise ask the remaining rows, without a banner or notification, in `AskUserQuestion` calls of at most 4 questions in ascending issue order, each prefixed `#<issue>`, the next call after each answer, until every printed row is answered; then *Route questions* steps 8 to 11. Do this before any new start.
 6. Then the advance loop.
 
 ## Recover
@@ -106,7 +109,7 @@ For every `running` row whose `<scratch>/<n>.json` state is `asking` (never a tr
 4. **Banner.** For each question send the banner of `.claude/skills/speckit-autopilot/tasks/ask.md` with unit `supervisor`: first line prefixed `#<issue>`, a `(Recommended)` first option with its evidence, written so the person can answer it cold.
 5. **Notify.** One `PushNotification` (load it with `ToolSearch("select:PushNotification")`), text `🛑 <issues> need a decision: <topic>`.
 6. **Mark.** `supervisor.sh route state <key> asked` for each row of the batch, after the banners and the notification and before the question call (a restart never asks twice).
-7. **Ask.** Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`. `OVER`: the batch is already in the ledger (`asked` rows, step 6), so make no `AskUserQuestion` call: after the banners, the notification and `route state <key> asked`, print `Cheaper: /clear, then /autopilot-supervisor — it asks this again from the ledger.` and end the turn (*Restart* re-asks it). Otherwise one `AskUserQuestion` of at most 4 questions in ascending issue order, each prefixed `#<issue>`. More than 4 questions: the rest go in the next batch after the first answer (back to step 3). A single question goes alone, at once.
+7. **Ask.** Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`. `OVER`: the batch is already in the ledger (`asked` rows, step 6), so make no `AskUserQuestion` call: after the banners, the notification and `route state <key> asked`, print `Cheaper: /clear, then /orchestrator-bot supervise — it asks this again from the ledger.` and end the turn (*Restart* re-asks it). Otherwise one `AskUserQuestion` of at most 4 questions in ascending issue order, each prefixed `#<issue>`. More than 4 questions: the rest go in the next batch after the first answer (back to step 3). A single question goes alone, at once.
 8. **Record.** `supervisor.sh route answer <key> user "<answer>"` per answer.
 9. **Send.** `supervisor.sh route compose <issue>`. Exit 0: its first line is `session <id>`; `send_session_input` the remaining lines as one message (they already begin with `resume`, or `resume --by supervisor` when the supervisor resolved every question) only to that session, never to another. Exit 1 prints `missing: <n> ...`: ask the person again for only the missing question, then compose again.
 10. **Mark sent.** `supervisor.sh route sent <issue> <epoch seconds>`.

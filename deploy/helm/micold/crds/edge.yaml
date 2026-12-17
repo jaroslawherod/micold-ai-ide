@@ -71,22 +71,11 @@
                     "description": "The MCP servers the edge exposes; both when absent.",
                     "items": {
                       "description": "An MCP server an edge can run.",
-                      "oneOf": [
-                        {
-                          "description": "Grafana's MCP server.",
-                          "enum": [
-                            "grafana"
-                          ],
-                          "type": "string"
-                        },
-                        {
-                          "description": "The Kubernetes MCP server.",
-                          "enum": [
-                            "kubernetes"
-                          ],
-                          "type": "string"
-                        }
-                      ]
+                      "enum": [
+                        "grafana",
+                        "kubernetes"
+                      ],
+                      "type": "string"
                     },
                     "type": "array"
                   }
@@ -117,73 +106,23 @@
                   },
                   "phase": {
                     "description": "Online or offline.",
-                    "oneOf": [
-                      {
-                        "description": "A valid link is up.",
-                        "enum": [
-                          "Online"
-                        ],
-                        "type": "string"
-                      },
-                      {
-                        "description": "No link; see the reason.",
-                        "enum": [
-                          "Offline"
-                        ],
-                        "type": "string"
-                      }
-                    ]
+                    "enum": [
+                      "Online",
+                      "Offline"
+                    ],
+                    "type": "string"
                   },
                   "reason": {
-                    "anyOf": [
-                      {
-                        "description": "Why an edge is `Offline` (or a refusal recorded on it).",
-                        "oneOf": [
-                          {
-                            "description": "It never connected.",
-                            "enum": [
-                              "NeverConnected"
-                            ],
-                            "type": "string"
-                          },
-                          {
-                            "description": "Its link closed.",
-                            "enum": [
-                              "LinkClosed"
-                            ],
-                            "type": "string"
-                          },
-                          {
-                            "description": "Its certificate expired.",
-                            "enum": [
-                              "CertificateExpired"
-                            ],
-                            "type": "string"
-                          },
-                          {
-                            "description": "A certificate matched no `Edge`.",
-                            "enum": [
-                              "CertificateNotEnrolled"
-                            ],
-                            "type": "string"
-                          },
-                          {
-                            "description": "A second enrollment or link claimed a bound name.",
-                            "enum": [
-                              "DuplicateName"
-                            ],
-                            "type": "string"
-                          }
-                        ]
-                      },
-                      {
-                        "enum": [
-                          null
-                        ],
-                        "nullable": true
-                      }
+                    "description": "Why offline.",
+                    "enum": [
+                      "NeverConnected",
+                      "LinkClosed",
+                      "CertificateExpired",
+                      "CertificateNotEnrolled",
+                      "DuplicateName"
                     ],
-                    "description": "Why offline."
+                    "nullable": true,
+                    "type": "string"
                   }
                 },
                 "required": [

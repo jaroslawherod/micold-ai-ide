@@ -98,7 +98,7 @@ report() { # <n> <state> [<pr>]: board when configured, else the status comment
 }
 
 # The plan epic (#2485): its body carries `<!-- plan:status -->` (a line `plan: done, milestones: <closed>/<total>`)
-# and, between `<!-- plan:tasks:start -->` and `<!-- plan:tasks:end -->`, one `- [ ] #<task>` item per milestone.
+# and, between `<!-- plan:tasks:start -->` and `<!-- plan:tasks:end -->`, one `- [ ] #<task>` item per milestone (only those task-list lines count).
 body_of() { local b; b=$(gh issue view "$1" --json body -q .body 2>/dev/null) || return 1; [ "$b" = null ] || printf '%s\n' "$b"; }
 epic_of() { # <n>: the epic a milestone task belongs to (its plan-task marker, else the sub-issue parent), or nothing
   local e; e=$(body_of "$1" | sed -n 's/.*<!-- plan-task:\([0-9]*\):.*/\1/p' | head -n1)
@@ -118,7 +118,7 @@ epic_after_done() { # <n> <pr>...: a milestone task closed; update its epic, clo
   e=$(epic_of "$n"); [ -n "$e" ] || return 0
   eb=$(body_of "$e") || { echo "issue.sh: cannot read epic #$e" >&2; return 2; }
   grep -q 'plan: done' <<<"$eb" || return 0  # the plan is not done: nothing counts yet
-  tasks=$(printf '%s\n' "$eb" | sed -n '/<!-- plan:tasks:start -->/,/<!-- plan:tasks:end -->/p' | grep -oE '#[0-9]+' | tr -d '#' | sort -un)
+  tasks=$(printf '%s\n' "$eb" | sed -n '/<!-- plan:tasks:start -->/,/<!-- plan:tasks:end -->/p' | sed -nE 's/^[[:space:]]*- \[[ xX]\] #([0-9]+).*/\1/p' | sort -un)
   [ -n "$tasks" ] || return 0
   for t in $tasks; do
     total=$((total + 1))

@@ -111,7 +111,57 @@ fn schema_of<T: JsonSchema>() -> Value {
             object.remove(key);
         }
     }
+    make_structural(&mut schema);
     schema
+}
+
+/// Rewrites what schemars emits for documented enums and `Option`s into the structural form a
+/// CRD requires (the API server refuses `type` and `description` inside `oneOf`/`anyOf`):
+/// `oneOf` of single-value string enums becomes one `{"type": "string", "enum": [...]}`, and
+/// `anyOf: [X, null]` becomes `X` with `nullable: true`.
+fn make_structural(node: &mut Value) {
+    match node {
+        Value::Array(items) => items.iter_mut().for_each(make_structural),
+        Value::Object(map) => {
+            map.values_mut().for_each(make_structural);
+            if let Some(values) = string_enum_values(map.get("oneOf")) {
+                map.remove("oneOf");
+                map.insert("type".into(), json!("string"));
+                map.insert("enum".into(), Value::Array(values));
+            }
+            if let Some(inner) = nullable_inner(map.get("anyOf")) {
+                map.remove("anyOf");
+                map.insert("nullable".into(), json!(true));
+                for (key, value) in inner {
+                    map.entry(key).or_insert(value);
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
+/// The values of a `oneOf` whose branches are all string enums, in order.
+fn string_enum_values(one_of: Option<&Value>) -> Option<Vec<Value>> {
+    let branches = one_of?.as_array()?;
+    let mut values = Vec::new();
+    for branch in branches {
+        if branch.get("type") != Some(&json!("string")) {
+            return None;
+        }
+        values.extend(branch.get("enum")?.as_array()?.iter().cloned());
+    }
+    Some(values)
+}
+
+/// `X`'s keys out of `anyOf: [X, {"enum": [null], "nullable": true}]`.
+fn nullable_inner(any_of: Option<&Value>) -> Option<serde_json::Map<String, Value>> {
+    let [inner, null] = any_of?.as_array()?.as_slice() else {
+        return None;
+    };
+    (null.get("enum") == Some(&json!([null])))
+        .then(|| inner.as_object().cloned())
+        .flatten()
 }
 
 /// The CRD manifest, as `deploy/helm/micold/crds/edge.yaml` holds it (as JSON).
@@ -173,6 +223,31 @@ mod tests {
             have == want,
             "edge.yaml is stale: rerun with MICOLD_UPDATE_CRD=1"
         );
+    }
+
+    /// The API server rejects a CRD schema that is not structural: no `type`/`description`
+    /// inside `oneOf`/`anyOf`, and `type` on every array's `items`.
+    #[test]
+    fn the_generated_schema_is_structural() {
+        fn walk(node: &Value, path: &str, bad: &mut Vec<String>) {
+            let Some(map) = node.as_object() else { return };
+            for key in ["oneOf", "anyOf", "allOf"] {
+                if map.contains_key(key) {
+                    bad.push(format!("{path}.{key}"));
+                }
+            }
+            if map.get("type") == Some(&json!("array"))
+                && map.get("items").and_then(|i| i.get("type")).is_none()
+            {
+                bad.push(format!("{path}.items has no type"));
+            }
+            for (key, value) in map {
+                walk(value, &format!("{path}.{key}"), bad);
+            }
+        }
+        let mut bad = Vec::new();
+        walk(&crd(), "crd", &mut bad);
+        assert!(bad.is_empty(), "not structural: {bad:?}");
     }
 
     #[test]

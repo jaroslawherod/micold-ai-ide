@@ -8,6 +8,9 @@
 //!
 //! #2341 M2 T016 (SC-001, FR-009, FR-010, FR-011): three projects on one daemon, one per tracker, each
 //! list reads only its own tracker's fake and the *None* project asks neither fake.
+//!
+//! #2341 M3 T027 (US3 scenario 3, FR-010): an agent's MCP `create_worktree` with `github_issue` in a
+//! *Jira* project is refused, naming the project's tracker setting, and makes no worktree.
 
 use std::time::Duration;
 
@@ -17,7 +20,10 @@ use micold_e2e::secret_scan::SecretScan;
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, forget_tokens_of, ready, token_id, Api, DAEMONS};
+use crate::mcp_structured::claude_caller;
+use crate::support::{
+    claude_sessions_lock, cloned_project, forget_tokens_of, ready, token_id, Api, DAEMONS,
+};
 
 const WITH_TOKEN: &str = "remote:github.com/olden/tracker-jira";
 const OTHER: &str = "remote:github.com/olden/tracker-other";
@@ -357,3 +363,44 @@ fn each_projects_tracker_decides_which_fake_its_issue_and_ticket_lists_read() {
         );
     }
 }
+
+/// The agent's project is a *Jira* one: its work order carries the tracker to the daemon, which
+/// holds it with the session's task, so `create_worktree` from an issue is refused by it.
+#[test]
+fn an_agents_create_worktree_from_an_issue_is_refused_in_a_jira_project() {
+    let Some(cluster) = cluster_or_skip("tokens::issue_tracker") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    let daemon = DAEMONS[0];
+    api.wait_online(daemon, Duration::from_secs(120));
+    let project = cloned_project(&api, &mut ws, daemon, AGENT_URL);
+    choose(
+        &api,
+        &mut ws,
+        AGENT_PROJECT,
+        json!({"kind":"jira","github":{},"origin":"user"}),
+        true,
+    );
+
+    // The caller's session is created after the save, so its order carries the tracker.
+    let caller = claude_caller(&cluster, &api);
+    let result = caller
+        .tools
+        .result("create_worktree", json!({"github_issue": 5}));
+    assert_eq!(result["isError"], json!(true), "{result}");
+    let message = result["structuredContent"]["error"]["message"]
+        .as_str()
+        .unwrap_or_default();
+    assert!(
+        message.contains("issue tracker is Jira") && message.contains("Issue tracker settings"),
+        "{result}"
+    );
+    drop(caller);
+    retire(&api, &mut ws, daemon, &project, AGENT_PROJECT, &[]);
+}
+
+const AGENT_URL: &str = "https://github.com/octo/repo";
+const AGENT_PROJECT: &str = "remote:github.com/octo/repo";

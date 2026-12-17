@@ -1148,6 +1148,63 @@ check "handoff reads PRs and SHAs from a DONE message" 0 '^OK$' "$S/handoff-chec
 sed -i "s/sha: \"$sha\"/sha: \"1111111\"/" "$d/done.yml"
 check "handoff lists a DONE sha that is not on main" 1 'sha 1111111 of PR #10 is not on origin/main' "$S/handoff-check.sh" "$YL" --done "$d/done.yml"
 check "handoff rejects an invalid DONE message" 1 'done message: invalid prs\[0\].sha' "$S/handoff-check.sh" "$YL" --done "$FXS/done-bad-sha.yml"
+# --- the YAML ledger (#2552): the writers and readers beside the Markdown ones ---------------------
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; unset AUTOPILOT_SUPERVISED
+SC="$S/schema.sh"
+yaml_ledger "$d/e.yml" wt milestones "$ONE" 11
+check "schema decision-add appends the next D row and prints its id" 0 '^D3$' "$SC" decision-add "$d/e.yml" plan "Which store?" "Postgres" supervisor "answered today"
+check "schema decision-add keeps the ledger valid" 1 'invalid (tasks|slug|input|started)' "$SC" validate ledger "$d/e.yml"
+check "schema decision-add: the row reads back" 0 '^supervisor Postgres$' bash -c "'$SC' json '$d/e.yml' | jq -r '.decisions[2] | \"\(.by) \(.answer)\"'"
+check "schema escalation clear sets None." 0 '^None\.$' bash -c "'$SC' escalation '$d/e.yml' clear && '$SC' json '$d/e.yml' | jq -r .escalation"
+check "schema escalation set takes a block" 0 '^a,b$' bash -c "'$SC' escalation '$d/e.yml' set \$'a\nb' && '$SC' json '$d/e.yml' | jq -r .escalation | paste -sd,"
+check "schema escalation leaves the fields after it" 0 '^\[\]$' bash -c "'$SC' json '$d/e.yml' | jq -c .followups"
+check "schema escalation needs clear or set" 2 'usage' "$SC" escalation "$d/e.yml" wipe
+
+# supervised.sh, answer.sh
+yaml_ledger "$d/plain.yml" wt milestones None.; SUPERVISED=true yaml_ledger "$d/sup.yml" wt milestones None.
+check "supervised: a YAML ledger's field" 0 '^$' "$SV" "$d/sup.yml"
+check "supervised: a YAML ledger without it" 1 '^$' "$SV" "$d/plain.yml"
+yaml_ledger "$d/one.yml" wt milestones "$ONE" 11
+check "answer: a YAML ledger gets a decisions item and the row printed" 0 '^\| D3 \| milestones \| Which store\? \| Postgres \| user \|' "$A" "$d/one.yml" "Postgres"
+check "answer: the YAML decision is D3, by user" 0 '^D3 user$' bash -c "'$SC' json '$d/one.yml' | jq -r '.decisions[2] | \"\(.id) \(.by)\"'"
+check "answer: the YAML escalation is None." 0 '^None\.$' bash -c "'$SC' json '$d/one.yml' | jq -r .escalation"
+before="$(cat "$d/one.yml")"
+check "answer: a second YAML call is ignored" 3 '^ignored: no open escalation$' "$A" "$d/one.yml" "Postgres"
+check "answer: the ignored YAML call leaves the ledger alone" 0 '^same$' bash -c "[ \"\$(cat '$d/one.yml')\" = '$(sed "s/'/'\\\\''/g" <<<"$before")' ] && echo same"
+yaml_ledger "$d/batch.yml" wt milestones "$BATCH" 11
+check "answer: a YAML batch takes one line per question, by --by" 0 '^\| D4 \| milestones \| Which port\? \| 80 \| supervisor \|' "$A" --by supervisor "$d/batch.yml" $'1. Postgres\n2. 80'
+check "answer: a YAML batch records both decisions" 0 '^D3 D4$' bash -c "'$SC' json '$d/batch.yml' | jq -r '[.decisions[2].id, .decisions[3].id] | join(\" \")'"
+yaml_ledger "$d/batch2.yml" wt milestones "$BATCH" 11; before="$(cat "$d/batch2.yml")"
+check "answer: a YAML batch missing a question exits 2" 2 'missing answer to question 2' "$A" "$d/batch2.yml" "1. Postgres"
+check "answer: the refused YAML batch leaves the ledger alone" 0 '^same$' bash -c "[ \"\$(cat '$d/batch2.yml')\" = '$(sed "s/'/'\\\\''/g" <<<"$before")' ] && echo same"
+
+# checkpoint.sh, brief.py, resume.sh, context-hook.py
+mkdir -p specs/quick
+yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones "Which locale wins?" 11
+HANDOVER="M1: gate green" yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones "Which locale wins?" 11
+YK=specs/quick/2026-12-15-42-y.autopilot.yml
+check "checkpoint reads a YAML ledger's phase" 2 '^PHASE milestones$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "checkpoint reads a YAML ledger's next step" 2 '^NEXT open PR 2$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "checkpoint reads a YAML ledger's handover" 2 '^HANDOVER M1: gate green$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "checkpoint reads a YAML ledger's escalation" 2 '^OPEN_ESCALATION Which locale wins\?$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "brief ledger: a YAML ledger shows its state lists in full" 0 '^ok$' bash -c "out=\$('$S/brief.py' ledger '$YK' M2); grep -q '^next_step: open PR 2' <<<\"\$out\" && grep -q 'pr: 11' <<<\"\$out\" && grep -q '^handover: M1: gate green' <<<\"\$out\" && echo ok"
+yaml_ledger "$d/h.yml" wt milestones "None." 11
+printf 'reviews:\n  - review: A M2\n    round: 1\n    scope: M2\n    head: abc1234\n    snapshot: t\n    verdict: ok\n  - review: A M1\n    round: 1\n    scope: M1\n    head: abc1234\n    snapshot: t\n    verdict: ok\n' >> "$d/h.yml"
+check "brief ledger: a YAML history list keeps only the milestone's items" 0 '^ok$' bash -c "out=\$('$S/brief.py' ledger '$d/h.yml' M2); grep -q 'review: A M2' <<<\"\$out\" && ! grep -q 'review: A M1' <<<\"\$out\" && grep -q '^# (1 other item(s) not shown' <<<\"\$out\" && echo ok"
+check "brief ledger: a YAML ledger without a milestone hides every history item" 0 '^# \(2 item\(s\) not shown: schema.sh json .*jq \.decisions\)$' "$S/brief.py" ledger "$d/h.yml"
+check "resume finds a YAML ledger and its phase" 0 '^PHASE milestones$' "$S/resume.sh"
+check "resume lists a YAML ledger's open escalation" 0 '^ESCALATION Which locale wins\?$' "$S/resume.sh"
+check "resume names the YAML ledger's PR" 0 '^PR #11 ' "$S/resume.sh"
+d2="$(new_repo)"; cd "$d2/wt"; seed="$(git rev-parse HEAD)"
+yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones None.
+git add -A; git commit -qm "ledger on main"; git push -q origin HEAD:main; git reset -q --hard "$seed"; git fetch -q origin
+check "resume falls back to a YAML ledger only on origin/main" 0 '^LEDGER-ON-MAIN specs/quick/2026-12-15-42-y.autopilot.yml' "$S/resume.sh"
+git merge -q origin/main; sed -i 's/^phase: .*/phase: done/' specs/quick/2026-12-15-42-y.autopilot.yml
+git commit -qam done; git push -q origin HEAD:main; git reset -q --hard "$seed"; git fetch -q origin
+check "resume ignores a finished YAML ledger on origin/main" 2 '^NONE' "$S/resume.sh"
+d="$(new_repo)"; cd "$d/wt"; C="$S/context-hook.py"
+yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones None.
+check "context hook: a YAML ledger names the branch" 0 '^True$' python3 -c "import importlib.util as u; sp = u.spec_from_file_location('ch', '$C'); m = u.module_from_spec(sp); sp.loader.exec_module(m); print(m.names_branch('$PWD'))"
 cd "$ROOT"
 
 echo "autopilot: $cases case(s), $failures failure(s)"
