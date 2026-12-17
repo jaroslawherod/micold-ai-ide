@@ -11,18 +11,22 @@ supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
-next_step: "M1: review A and B (tasks/verify.md), then open the milestone PR"
+next_step: "M1: PR 2698 open, reviews recorded at its head; orchestrator waits on CI and merges, then M2"
 prs:
   - pr: 2688
     purpose: design
     state: merged
     sha: 034368e3fcd60f972b093259ebc79043a9e3e679
+  - pr: 2698
+    purpose: M1
+    state: open
 milestones:
   - id: M1
     tasks: T001-T008
     tier: full
     deliverable: premerge-check.sh with one reason slug per condition, and the guard decides through the same vl_evaluate
-    state: running
+    pr: 2698
+    state: ci
   - id: M2
     tasks: T009-T017
     tier: full
@@ -242,6 +246,24 @@ reviews:
     snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
     head: 7004da674324b62f07adca14ecbd95ec2f25e819
     verdict: "CLEAN: carried, prose only fixes since round 2"
+  - review: Review A
+    round: 1
+    scope: "2698"
+    snapshot: "7b1df219f3c1ea672e2f7c6e8ea0b66d73ca3ea5:a18cc86930660a2dc50cbf19355ed7c0ee62e7d9"
+    head: f0a0094d57c298d9504078251ae7340ac70a2761
+    verdict: "MINOR-ONLY: F1 MAJOR declined (plan step 2), F3 fixed, F2 F4 declined"
+  - review: Review B
+    round: 1
+    scope: "2698"
+    snapshot: "2779d4767079ccf82a1cc0452e1778b131a1b65a:0e344de1b68d396f33c7d4601554401d864f2fe5"
+    head: 0e344de1b68d396f33c7d4601554401d864f2fe5
+    verdict: "CHANGES: F1 MAJOR drift record, F2 MINOR gate lists"
+  - review: Review B
+    round: 2
+    scope: "2698"
+    snapshot: "20c207380021e67e10c919e096ed84adf3c357ed:f0a0094d57c298d9504078251ae7340ac70a2761"
+    head: f0a0094d57c298d9504078251ae7340ac70a2761
+    verdict: CLEAN
 declined:
   - milestone: M1
     review: A
@@ -255,13 +277,6 @@ declined:
     review: A
     finding: "R1 F4 MINOR: an unknown vl_evaluate slug exits 1"
     why: "vl_evaluate emits only the six mapped slugs; exit 1 is a defensive fallback. F3 fixed in 0e344de1b."
-handover: |
-  M1 implementation done: T001-T008 ticked, TDD cycles 1-4 in tdd/cycle-log.md, both suites green
-  (verdict-guard.test.sh 77, premerge-check.test.sh 46). No review run yet, no PR open, branch not pushed.
-  Next: tasks/verify.md step 1 (review A, code-review high, on origin/main...HEAD; the changed suites
-  are the scoped gate, no Rust touched), step 2 (review B, conformance, sonnet), then tasks/pr.md:
-  milestone PR `feat(2673): ... (#2673)`, body ends `Refs #2673`. Supervised: do not merge.
-  Note: speckit-implement's before_implement tdd.run hook needed tdd/test-list.md; it was written at
-  this unit (tdd-plan) with behavior markers added to T001-T008 in tasks.md.
+handover: None.
 escalation: None.
 followups: []
