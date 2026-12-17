@@ -18,7 +18,7 @@ Expected: all green; `daemoninstances.yaml` not stale.
 ```
 MICOLD_E2E_LISTENER=1 MICOLD_E2E_SUITES=ops scripts/e2e-kind.sh
 ```
-The steps and assertions are in [plan.md](./plan.md), *kind e2e plan*. Expected output: `listener: ... ok` lines for A1..A10, exit 0, the kind cluster deleted at exit (`MICOLD_E2E_KEEP=1` keeps it).
+The steps and assertions are in [plan.md](./plan.md), *kind e2e plan*. Expected output: `listener: ... ok` lines for A1..A10 and A8b, exit 0, the kind cluster deleted at exit (`MICOLD_E2E_KEEP=1` keeps it).
 
 ## C. By hand on a kept cluster
 

@@ -47,9 +47,10 @@ Pending --(template valid, below maxInstances, role coordinator)--> Creating
 Creating --(Secrets, PVC, Pod created)--> Starting
 Starting --(pod Running, init containers done)--> Ready      (daemon online is the orchestrator's, FR-014)
 Ready --(pod gone)--> Creating                                (repair, FR-003, US4)
-any --(suspended=true)--> Suspended --(suspended=false)--> Creating
+any except Terminating and Failed --(suspended=true)--> Suspended --(suspended=false)--> Creating   (volume claim kept; same claim reused)
 Starting|Creating --(attempts > 5 or fatal cluster error)--> Failed   (terminal until replaced, FR-017)
-any --(deletionTimestamp)--> Terminating --(all owned objects gone)--> finalizer removed
+any --(deletionTimestamp)--> Terminating --(all owned objects gone)--> finalizer removed   (Terminating beats Suspended: a suspended instance that is deleted follows the retention setting)
+Failed --(suspended flips)--> Failed   (no Suspended->Creating without replacement; attempts are not reset, FR-017)
 role worker --> Pending reason Unsupported   (FR-008, never creates anything)
 ```
 
