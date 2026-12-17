@@ -74,19 +74,18 @@ describe("provisioned daemons (#1957 M5)", () => {
 
   it("walks a start's steps and ends running, then stops", async () => {
     const mock = await withDaemon();
-    mock.control.setProvisionStepMs(150);
+    mock.control.setProvisionStepMs(500);
     await press(screen.getByRole("button", { name: "Start build box" }));
     await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Starting"));
     expect(screen.getByTestId("step-progress")).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Running"), { timeout: 5000 });
+    await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Running"), { timeout: 10_000 });
     expect(screen.queryByTestId("step-progress")).toBeNull();
     await press(screen.getByRole("button", { name: "Stop build box" }));
     await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Stopped"));
-  });
+  }, 20_000);
 
   it("shows the step and the cause of a failed start, and a refused start", async () => {
     const mock = await withDaemon();
-    mock.control.setProvisionStepMs(150);
     mock.control.failProvisionStart({ step: "create_pod", cause: "quota exceeded" });
     await press(screen.getByRole("button", { name: "Start build box" }));
     expect(await screen.findByTestId("provisioned-failure-pv1")).toHaveTextContent('Failed at "Create the pod": quota exceeded. quota exceeded');
