@@ -162,8 +162,8 @@ check "the carry-over ends at the summary (exit 0, state verified)" [ "$rc" = 0 
 [ "$rc" = 0 ] || cat "$l.out"
 check "the old workloads are scaled to zero before the old cluster is deleted" bash -c 'a=$(grep -n "scale deployment --all --replicas=0" "$1" | head -1 | cut -d: -f1); b=$(grep -n "kind delete cluster --name micold-local" "$1" | head -1 | cut -d: -f1); [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]' _ "$l"
 order="$(jobs_of "$l" | tr '\n' ' ')"
-check "the Jobs run in phase order (digest, space, copies, copy-pg, dump, clean-pg, restore, digest): $order" \
-  bash -c '[[ "$1" =~ ^mig-digest\ mig-space\ mig-copy\ mig-copy\ mig-copy\ mig-copy-pg\ mig-dump\ mig-clean-pg\ mig-restore\ mig-digest\ $ ]]' _ "$order"
+check "the Jobs run in phase order (digest, space, copies, copy-pg, dump, clean-pg, remove stale enrollments, restore, digest): $order" \
+  bash -c '[[ "$1" =~ ^mig-digest\ mig-space\ mig-copy\ mig-copy\ mig-copy\ mig-copy-pg\ mig-dump\ mig-clean-pg\ mig-remove\ mig-restore\ mig-digest\ $ ]]' _ "$order"
 # The image smoke test of M1 runs the daemon image; nothing runs the helper image or mounts the data.
 check "no migration step runs a container on the host" bash -c '! grep "^docker run" "$1" | grep -qE "postgres|$2"' _ "$l" "$d"
 check "the old paths are unchanged" [ "$(snapshot_old "$d")" = "$before" ]
@@ -188,10 +188,10 @@ for ph in preflight quiesced copied dumped restored enrolled; do
   run "$tmp/resume-$ph.log" "$d"; rc=$?
   r="$(jobs_of "$tmp/resume-$ph.log" | tr '\n' ' ')"
   case "$ph" in
-    preflight) want='^mig-digest mig-space mig-copy mig-copy mig-copy mig-copy-pg mig-dump mig-clean-pg mig-restore mig-digest $' ;;
-    quiesced) want='^mig-space mig-copy mig-copy mig-copy mig-copy-pg mig-dump mig-clean-pg mig-restore mig-digest $' ;;
-    copied) want='^mig-copy-pg mig-dump mig-clean-pg mig-restore mig-digest $' ;;
-    dumped) want='^mig-restore mig-digest $' ;;
+    preflight) want='^mig-digest mig-space mig-copy mig-copy mig-copy mig-copy-pg mig-dump mig-clean-pg mig-remove mig-restore mig-digest $' ;;
+    quiesced) want='^mig-space mig-copy mig-copy mig-copy mig-copy-pg mig-dump mig-clean-pg mig-remove mig-restore mig-digest $' ;;
+    copied) want='^mig-copy-pg mig-dump mig-clean-pg mig-remove mig-restore mig-digest $' ;;
+    dumped) want='^mig-remove mig-restore mig-digest $' ;;
     *) want='^mig-digest $' ;;
   esac
   check "a rerun after a stop at $ph resumes at the next phase and ends verified ($r)" bash -c '[ "$1" = 0 ] && [ "$2" = verified ] && [[ "$3" =~ $4 ]]' _ "$rc" "$(state "$d")" "$r" "$want"
@@ -221,7 +221,7 @@ check "a failed verification (M8): exit 1, the problem printed, the new cluster 
   bash -c '[ "$1" = 1 ] && grep -q "migration failed at verified" "$2.out" && grep -q "missing session s2" "$2.out" && [ "$(grep "^kind " "$2" | tail -1)" = "kind delete cluster --name micold-local" ] && [ "$3" = dumped ]' _ "$rc" "$tmp/fail-verify.log" "$(state "$d")"
 run "$tmp/fail-verify-again.log" "$d"; rc=$?
 check "a rerun after a failed verification restores again and ends verified" \
-  bash -c '[ "$1" = 0 ] && [ "$2" = verified ] && [[ "$3" =~ ^mig-restore\ mig-digest\ $ ]]' _ "$rc" "$(state "$d")" "$(jobs_of "$tmp/fail-verify-again.log" | tr '\n' ' ')"
+  bash -c '[ "$1" = 0 ] && [ "$2" = verified ] && [[ "$3" =~ ^mig-remove\ mig-restore\ mig-digest\ $ ]]' _ "$rc" "$(state "$d")" "$(jobs_of "$tmp/fail-verify-again.log" | tr '\n' ' ')"
 d="$tmp/fail-lost"; mk_old "$d"
 run "$tmp/fail-lost.log" "$d" STUB_VERIFY_FAIL=1 "STUB_VERIFY_MSG=missing project github.com/o/r (r)"; rc=$?
 check "a project_registry row lost in the new stack fails verification and rolls back to dumped" \
