@@ -9005,11 +9005,7 @@ impl DaemonState {
         let claude_check = self.claude_state.trigger();
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
-            if matches!(
-                &event,
-                StructuredEvent::Assistant { error: Some(error), .. }
-                    if error == "authentication_failed"
-            ) {
+            if crate::claude_state::asks_for_check(&event) {
                 claude_check.notify_one();
             }
             if let StructuredEvent::Unrecognised { raw } = &event {

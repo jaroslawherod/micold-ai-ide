@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 (implementing; handover written)
-- **Next step**: implement M2 tasks T011–T015, T014a, T015a
+- **Phase**: milestone M2 (PR open, waiting on CI)
+- **Next step**: orchestrator waits on CI and merges M2, then M3 (T016–T019, T018a)
 
 ## Pull requests
 
@@ -25,7 +25,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #2335 | merged |
-| M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #… | pending |
+| M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #PRNUM | in review |
 | M3 | T016–T019, T018a | full | Claude state in the web client | #… | pending |
 
 ## Decisions
@@ -36,6 +36,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D2 | tasks | US3 (docs) folded into M1; no Polish milestone (doc-only work left to close unit); M2 backend / M3 client split of US2 avoids half-wired UI | agent-resolved | agent-resolved | tasks.md#Milestones |
 | D3 | M1 | T010 (a test reading docs/user-guide) is not built: `documentation_is_not_read.rs` forbids tests reading `micold-docs` paths, since CI skips builds for doc-only changes | agent-resolved: docs checked by review B against quickstart §A | agent-resolved | crates/micold-core/tests/documentation_is_not_read.rs; .gitattributes |
 | D4 | M1 | Full gate red locally on 2 tests in `crates/micold-core/src/process.rs` (`terminate_also_ends_a_descendant_in_its_own_process_group`, `a_child_exiting_between_the_look_and_the_reap_still_loses_its_tree`); the other 96 failures of the first run did not recur on `mise run test-core` | sandbox-environmental: this branch does not touch process.rs (`git diff origin/main...HEAD -- crates/micold-core/src/process.rs` is empty); CI is the real gate. Scoped gate stayed queued behind another worktree's build past 15 min, so fmt was checked locally and clippy/tests are left to CI | agent-resolved | gate log; git diff |
+| D5 | M2 | Parts 1 and 3 were killed by session restarts, not by context size | Only part 2 was a real handover; part 4 was run by the orchestrator | orchestrator | git log |
 
 ## Review rounds
 
@@ -52,6 +53,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B (conformance) | 1 | M1 | d0830c1337ff97841a9caec99467453c15d9cdc5 | c9f0afd8aba574ee6ade446be0d97b4236003ffd:d0830c1337ff97841a9caec99467453c15d9cdc5 | CHANGES: drift and tests fixed, cycle-log declined, Verify run (gate output) |
 | A (code-review) | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase: snapshot stale; round-1 fixes confirmed) |
 | B (conformance) | 2 | M1 | 028c939ac2ca9b31260e387cb19201f53502e649 | 67289e1a932d380dc9e6b606e0f4cd69eeb7d063:028c939ac2ca9b31260e387cb19201f53502e649 | CLEAN (full round after rebase; Verify not run, build lock held; 1 MINOR accepted gap) |
+| A (code-review) | 1 | M2 | HEADSHA | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 (probe env), F5 (inflight guard), F6 fixed; F2, F3, F4 declined/deferred |
+| B (conformance) | 1 | M2 | HEADSHA | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 (authentication_failed trigger test) fixed via `asks_for_check` + test; F2 ledger updated, F3 comment-level, deferred |
 
 ## Declined review findings
 
@@ -61,30 +64,14 @@ Tasks R1 (opus): 2 MAJOR + 3 MINOR all fixed (test-first split tasks, T011 scope
 
 None (plan round 1: 3 MAJOR + 2 MINOR all fixed; round 2 CLEAN; one optional MINOR left).
 
+M2 review A R1: F2 (RefreshClaudeState awaited inline in the ws request loop) declined: bounded by CLAUDE_CHECK_DEADLINE 15 s and the same pattern as GetSettings/GetPlanUsage. F3 (orchestrator `claude_states` only updated while a conversation is open; not pruned) deferred to M3 follow-up: details show the last report seen or absent. F4 MINOR (refresh takes the 2nd report as the answer) accepted, same joined in-flight check. M2 review B R1: F3 MINOR accepted. No round 2 run: fixes are small and covered by tests.
+
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
 
 ## Handover
 
-M2 code is written but NOT yet compiled or tested; committed as a WIP commit. branch-start.sh done (origin/main merged).
-Written: core `claude_state.rs` (types), `DaemonMsg::ClaudeState`, `ClientMsg::ClaudeStateRefresh`, `RequestBody::RefreshClaudeState`
-(`daemon` field) + `ServerBody::ClaudeState`, `DaemonDetail.claude_state`, classify (Write) + test, roundtrip tests, protocol 112 -> 113
-(version.rs, schema_hash.rs, protocol_roundtrip.rs, mock MOCK_PROTOCOL_VERSION), `CAP_CLAUDE_STATE` in work_order.rs + advertised in
-orchestrator_link/mod.rs. Daemon: `src/claude_state.rs` (Probe, parse, run_probe, single-flight hub, `run` loop, unit tests), state.rs
-(`claude_state` field, `claude_probe`, `check_claude_state[_with]`, authentication_failed trigger in the structured on_event closure),
-server.rs (spawn `run`, send ClaudeState on connect, answer ClaudeStateRefresh). Orchestrator: mod.rs `claude_states`/`note_claude_state`,
-list.rs Conversation (`claude_seen`, `surface_claude`, `refresh_claude_state`, `CLAUDE_CHECK_DEADLINE`), directory.rs (trait method,
-InProcess impl `claude_state_of`, detail fill gated on CAP_CLAUDE_STATE), ws.rs handler. Test T015a at
-`crates/micold-daemon/tests/orchestrator/claude_state_relay.rs` (wired in tests/orchestrator/main.rs, not tests/main.rs: the harness lives there);
-ws_support.rs older_daemon also drops CAP_CLAUDE_STATE.
-Next: (1) `cargo check -p micold-core -p micold-daemon --tests` (a cargo check was started with MICOLD_NO_BUILD_LOCK=1 into a private target; the shared
-build lock was held 4h by another worktree's hung `cargo test --workspace`, do not queue behind it); fix compile errors. (2) run
-`mise run api-types` (or scripts/api-types.sh) to regenerate packages/protocol schema + generated client-api.ts (and fix mock/index.ts if tsc needs
-the new request/ServerBody; check packages/protocol vector/exhaustiveness tests). (3) run targeted tests: `cargo test -p micold-core claude_state`,
-`-p micold-daemon claude_state` (+ schema_hash, protocol_roundtrip, classify kinds_match_the_schema). (4) tick T011-T015, T014a, T015a in tasks.md.
-(5) review A/B rounds (name rows `A (code-review)` / `B (conformance)`), scoped-gate, PR (Refs #1952). Previous PR #2335 merge SHA f541dfba563a63355c0775f30a01610c0b232da9.
-Open design notes: the orchestrator refresh takes the 2nd ClaudeState of its conversation as the answer (1st is the connect report); the request
-field is `daemon` (contract says daemon_id): update contracts/claude-state.md to match.
+None. M2 is implemented, merged with origin/main (protocol now 114), verified (`cargo check` of core and daemon with tests, claude_state tests in both crates, `scripts/api-types.sh --check`, fmt) and reviewed (A, B round 1). PR for M2 is open; clippy and the full test run are left to CI. Next: orchestrator waits on CI, then M3.
 
 ## Open escalation
 
@@ -93,4 +80,5 @@ None.
 ## Follow-ups not done
 
 <Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+- M2: the orchestrator keeps the Claude report of a daemon only while a conversation to it is open (review A F3); consider a link push in M3.
 - Plan finding: Foundry has no key-path variable, so the daemon reads the file for Foundry only (spec amended; research D1).

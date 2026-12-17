@@ -48,6 +48,16 @@ impl Probe {
     }
 }
 
+/// Whether a structured event is a start the CLI answered with `authentication_failed`: it asks
+/// for a sign-in check (#1952, FR-005).
+pub fn asks_for_check(event: &micold_core::structured::StructuredEvent) -> bool {
+    matches!(
+        event,
+        micold_core::structured::StructuredEvent::Assistant { error: Some(error), .. }
+            if error == "authentication_failed"
+    )
+}
+
 fn now() -> u64 {
     micold_core::unix_time::unix_secs()
 }
@@ -100,6 +110,9 @@ pub fn parse(stdout: &str, checked_at: u64) -> Option<ClaudeStateReport> {
 /// configured provider route that could not be verified keeps its method (T011).
 pub async fn run_probe(probe: &Probe) -> ClaudeStateReport {
     let mut command = tokio::process::Command::new(&probe.program);
+    // The environment a session starts from, not the daemon's own, so the check sees what a
+    // session sees (a stray `ANTHROPIC_API_KEY` in the daemon's environment must not count).
+    crate::supervisor::apply_session_base(command.as_std_mut());
     command
         .args(["auth", "status"])
         .envs(probe.env.iter().map(|(k, v)| (k, v)))
@@ -176,13 +189,12 @@ impl ClaudeStateHub {
                     let hub = Arc::clone(self);
                     // Detached: a caller that goes away does not strand the ones that joined.
                     tokio::spawn(async move {
+                        // Clears the slot even if the probe panics, so a later check can run.
+                        let _clear = ClearInflight(Arc::clone(&hub));
                         let report = run_probe(&probe).await;
                         *hub.last.lock().unwrap_or_else(PoisonError::into_inner) =
                             Some(report.clone());
-                        hub.inflight
-                            .lock()
-                            .unwrap_or_else(PoisonError::into_inner)
-                            .take();
+                        drop(_clear);
                         let _ = tx.send(Some(report));
                     });
                     (rx, true)
@@ -196,6 +208,19 @@ impl ClaudeStateHub {
             .and_then(|held| held.clone())
             .unwrap_or_else(ClaudeStateReport::not_reported);
         (report, leader)
+    }
+}
+
+/// Empties the in-flight slot of a hub when dropped.
+struct ClearInflight(Arc<ClaudeStateHub>);
+
+impl Drop for ClearInflight {
+    fn drop(&mut self) {
+        self.0
+            .inflight
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
     }
 }
 
@@ -349,6 +374,22 @@ mod tests {
             1
         );
         assert_eq!(hub.current(), Some(a.0));
+    }
+
+    #[test]
+    fn claude_state_an_authentication_failed_start_asks_for_a_check() {
+        use micold_core::structured::StructuredEvent;
+        let assistant = |error: Option<&str>| StructuredEvent::Assistant {
+            message_id: None,
+            blocks: Vec::new(),
+            parent_tool_use_id: None,
+            model: None,
+            error: error.map(str::to_owned),
+            raw: String::new(),
+        };
+        assert!(asks_for_check(&assistant(Some("authentication_failed"))));
+        assert!(!asks_for_check(&assistant(Some("rate_limit"))));
+        assert!(!asks_for_check(&assistant(None)));
     }
 
     #[tokio::test]
