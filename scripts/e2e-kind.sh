@@ -393,7 +393,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     install_chart wait 300s -f "$CHART/ci/auth.yaml" -f "$CHART/ci/provisioner.yaml" \
       --set database.existingSecret=null --set postgres.enabled=true \
       --set "provisioner.namespace=$prov_ns" --set provisioner.advertiseUrl= || return 1
-    pod="$(kubectl --context "kind-$cluster" -n "$ns" get pods -l app.kubernetes.io/instance=micold -o name | head -n1)"
+    pod="$(kubectl --context "kind-$cluster" -n "$ns" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
     link="$(kubectl --context "kind-$cluster" -n "$ns" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
       --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
     kubectl --context "kind-$cluster" -n "$ns" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
@@ -417,7 +417,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
       [ "$state" = running ] && return 0
       sleep 2
     done
-    say "provisioner: the daemon is $state, not running, after 120s" >&2
+    say "provisioner: the daemon is $state, not running, after the wait" >&2
     return 1
   }
   # prov_wait_gone <kind> <selector>: no object of the kind carries the label within 120s.

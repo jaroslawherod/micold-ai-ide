@@ -121,9 +121,9 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 | chart-provisioner.test.sh | run | 31 checks pass (helm 4.3.2) |
 | scripts/autopilot/scoped-gate.sh | run | fmt, clippy green; core 2271+ green except terminal_history_store 0700 (local env, untouched); daemon lib 702 pass, 1 local-env failure git_credential (untouched); 8 provisioning_* targets green |
 | doc-set check | run | pass |
-| e2e-kind | excluded | the T040 block in `scripts/e2e-kind.sh` is opt-in (`MICOLD_E2E_PROVISIONER=1`, websocat, owner token, daemon id); no kind cluster here, and the harness that installs `ci/provisioner.yaml`, mints the owner token and adds the daemon is not written: follow-up for M6 |
+| e2e-kind | run in CI only | T040 harness wired in `scripts/e2e-kind.sh` (provisioner mode: `ci/provisioner.yaml` install, owner token via local-link, add and start through the client API, then stop/remove/kube-system refusal) and a `provisioner` shard in ci.yml (websocat pinned); no kind cluster locally, so proof is the `kube-e2e` provisioner shard on PR #2664 (runs with the run-e2e label) |
 
 ## Follow-ups (M4)
 
-- T040 harness: wire the provisioner e2e block into `mise run e2e-kind` (install with `ci/provisioner.yaml`, add and start a daemon through the owner API, export the variables, ci.yml websocat step). Left for M6 (needs a kind cluster to prove).
+- T040 harness: wired in M4 (review B round 2 judged deferral to M6 unacceptable). Unproven until the `provisioner` kube-e2e shard runs green; helper image (alpine/git) is pulled on the kind node.
 - SC-005 isolation probe asserts a 10% median bound on wall time; if it flakes on CI use a paused clock.
