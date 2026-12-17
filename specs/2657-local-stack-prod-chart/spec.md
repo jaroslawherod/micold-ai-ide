@@ -458,8 +458,10 @@ projects and sessions, run the new `up`, and compare.
   apart by their paths; the plan names the new directories. After a stop and rerun, a stopped node, and a deleted cluster,
   the same projects, worktrees, sessions and enrolled daemons MUST be back, and no daemon MUST need a
   new token. The PVCs MUST be the chart's own claims (production's `volumeClaimTemplates` and CNPG
-  storage), bound to the host directories by the overlay. [NEEDS CLARIFICATION: Q1, the mechanism for
-  the CloudNativePG data directory]
+  storage), bound to the host directories by the overlay. The database MUST
+  come back from the host directory when CloudNativePG creates a new cluster on it (the claim bound to
+  the same directory); the plan proves this first, as the check of L10, before building on it. If it
+  cannot be made to hold, the work stops and the owner decides the fallback (Clarifications, Q1).
 - **FR-007**: The script's current behaviour MUST stay: the cluster is kept by default;
   `MICOLD_LOCAL_EPHEMERAL=1` deletes it at exit; `down` keeps the data directory; `reset` removes it
   without `sudo` and never at another time; a rerun reuses the cluster, refuses one without the data
@@ -548,8 +550,8 @@ projects and sessions, run the new `up`, and compare.
   name, running a session through the client API, and, after the pod is deleted, returning online
   under the same name with its volume. (No e2e shows the pod path doing this today.)
 - **FR-016**: The production-path checks (P2, P4, P5, P6) MUST keep running against the production
-  chart with the production values. [NEEDS CLARIFICATION: Q2, the time budget, bounds how many
-  installs the one job can afford]
+  chart with the production values. The production and the local checks MUST share one cluster
+  and one production install (Clarifications, Q2); the upgrade rows (M1 to M9) run in their own shard.
 - **FR-017**: Tests that assert the old local values (`chart-local.test.sh`, the stubs of
   `local-stack-kind.test.sh`, `local-stack-doctor.test.sh`, `local-stack-session-probe.test.sh`, the
   chart README) MUST be rewritten for the new overlay and topology, not deleted; every assertion MUST
@@ -592,13 +594,13 @@ projects and sessions, run the new `up`, and compare.
   regenerated on a rerun, the data directory not mounted), the merged e2e fails at a named check.
 - **SC-004**: With default settings, one `mise run local-stack` ends with the orchestrator and 2
   enrolled daemons online and the web client signed in by the printed link, with 0 manual steps,
-  within [NEEDS CLARIFICATION: Q2, the first-up time bound] on a warm image cache.
+  within 300 seconds on a warm image cache.
 - **SC-005**: After deleting the cluster and rerunning, 100 percent of the projects, worktrees,
   sessions and daemon identities created before are shown again, with 0 new enrollment tokens used.
 - **SC-006**: A reuse `up` takes at most 70 percent of a fresh `up` (the current SC-003 of #2071).
 - **SC-007**: 0 occurrences of any generated secret value in Helm values, pod environments and pod
   logs of the local stack.
-- **SC-008**: The merged e2e job finishes within [NEEDS CLARIFICATION: Q2, the job's time budget].
+- **SC-008**: The merged e2e job finishes within 25 minutes (`timeout-minutes: 25`, the bound of a `kube-e2e` shard) in each merged job or shard, and each shard's target is 20 minutes; work that does not fit is moved to another shard, never given a longer timeout.
 - **SC-009**: After the first `mise run local-stack` on a seeded old-layout stack (2 daemons, at least
   2 projects, 3 sessions, one uncommitted worktree change, a sign-in marker per daemon), 100 percent
   of its projects, sessions (ids, titles and records; a session that was running shows as after a
@@ -649,25 +651,28 @@ projects and sessions, run the new `up`, and compare.
 
 ## Clarifications
 
-Open questions (each becomes a clarify question; a recommended answer is in italics).
+### Session 2026-12-17
 
-- **Q1**: CloudNativePG initialises its data directory when it first starts. Can it start on an
-  existing data directory of its own (a kept host directory, a new cluster)? If it cannot be made to,
-  which fallback is accepted? Options: (a) the plan proves it can, with the claim bound to the same
-  directory, and the check is part of L10 (*recommended: the owner said "PVCs whose data survives
-  cluster recreation"*); (b) `down` takes a logical dump into the data directory and the next `up`
-  restores it; (c) the local stack keeps the chart's built-in Postgres (this contradicts the
-  owner's decision, so only with their word). The migration (FR-020) reads the same built-in
-  Postgres data, so the answer also chooses its database path (a copy of the data directory,
-  or a dump and restore); both are open to the plan if Q1 is (a) or (b).
-- **Q2**: The time budgets. First `up` on a warm cache (1732 SC-008 says 180 s; the CloudNativePG
-  operator and enrollment add steps), and the merged job's `timeout-minutes` (35 and 40 today; one job
-  running both flows serially could need up to 75). Options: (a) first `up` 300 s, job 60 minutes
-  (*recommended: one cluster and one install shared by the production and local checks keeps the
-  job under the larger of the two*); (b) keep 180 s and 40 minutes (needs the shared cluster);
-  (c) 300 s and 75 minutes (two clusters in series). The migration rows M1 to M9 add an old-stack
-  install and an upgrade `up` (plus one reinstall per interruption point, per state of the old stack in
-  M3 and per failure case of M8), so the budget is asked again with them counted.
-- **Q3** (decided, owner, 2026-12-17: "it should remain compatible with local data ... to not lost
-  the projects and it's state from local stack"): an existing local stack is migrated in place, not
-  refused and not reset: FR-013, FR-020 to FR-027, US5.
+- Q: Can CloudNativePG start on a kept data directory of its own? → A: Not provable from the repo or
+  the CloudNativePG documentation (1.28 bootstrap: only `initdb`, `recovery` and `pg_basebackup`; no
+  documented start on an existing PGDATA), so the requirement is the outcome (FR-006: the database
+  survives cluster recreation, L10) with the claim bound to the same host directory as the plan's
+  first proof. The migration (FR-020) does not depend on it: it moves the old built-in database by a
+  logical dump taken from a copy of the old data directory (the old directory stays untouched,
+  SC-009) and restore into the new cluster (CloudNativePG `initdb` import or `psql`), because the
+  CloudNativePG image's Postgres major and file ownership need not match the old one; the plan fixes
+  the details. If the plan's proof fails, the unit that finds it escalates to the owner with the
+  fallbacks of the earlier Q1 text (a dump taken at `down` only loses data when the cluster is deleted
+  without `down`, so neither is accepted silently. _(agent-resolved: specs/2657-local-stack-prod-chart/spec.md#Persistence; cloudnative-pg.io/docs/1.28/bootstrap)_
+- Q: Time budgets? → A: First `up` on a warm image cache 300 s (#1732 SC-008's 180 s plus the
+  CloudNativePG operator and the enrollment of 2 daemons; SC-006 keeps reuse at most 70 percent of it).
+  Merged job: no 60-minute budget. `timeout-minutes: 25` per job, as the `kube-e2e` shards
+  (`.github/workflows/ci.yml`, #2473: shards of 10 to 14 minutes), against jaro's 10 to 20 minutes
+  per PR on about 5 runners (memory ci-speedup-plan); the production and local checks share one
+  cluster and one production install (the local stack is a values overlay of the same chart), and
+  the upgrade rows M1 to M9, which add an old-stack install and reinstalls, are a separate shard
+  that is balanced by measured times (the e2e-images.test.sh guard checks each case runs in exactly
+  one shard). `local-stack-kind` (35 min) is folded away. _(agent-resolved: .github/workflows/ci.yml#kube-e2e, kube-prod-e2e, local-stack-kind)_
+- Q3 (owner, 2026-12-17: "it should remain compatible with local data ... to not lost the projects
+  and it's state from local stack"): an existing local stack is migrated in place, not refused and not
+  reset: FR-013, FR-020 to FR-027, US5. _(decided by user)_

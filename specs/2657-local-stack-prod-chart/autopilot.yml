@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
-phase: spec
-next_step: "Spec review round 2 (orchestrator dispatches, prompt in /tmp/scratch-2657/spec-review-prompt.txt), then clarify unit: Q1 (CloudNativePG data directory) and Q2 (time budgets) of spec.md; Q3 decided by the owner (migrate local data in place)"
+phase: clarify
+next_step: "Plan unit: prove CloudNativePG on a kept data directory first (L10, FR-006); fix the migration database path (dump/restore); shard layout per Q2 (25 min per job)"
 prs: []
 milestones: []
 tasks:
