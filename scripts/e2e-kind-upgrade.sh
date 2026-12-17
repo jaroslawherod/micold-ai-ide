@@ -105,7 +105,8 @@ m1() {
 run_check M1 m1 || exit 1
 m2() {
   local i
-  env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || return 1
+  # The old stack's daemon-0 is a container of the orchestrator pod, not a pod of its own.
+  env MICOLD_PROBE_TIMEOUT=180 MICOLD_PROBE_LAYOUT=sidecar "$ROOT/scripts/local-stack-session-probe.sh" || return 1
   for i in 0 1 2; do
     k -n "$NS" exec "deployment/$NS-orchestrator" -c "daemon-$i" -- sh -c 'echo signed-in >"$HOME/.e2e-signin"' || return 1
   done
