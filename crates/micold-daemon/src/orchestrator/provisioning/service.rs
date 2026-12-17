@@ -23,6 +23,9 @@ use crate::orchestrator::db::provisioned::{Desired, Insert, ProvisionedRow, SqlP
 use crate::orchestrator::directory::ApiError;
 
 /// Why a kind is not offered when nothing serves it.
+/// The stand-in session name for a daemon that could not be asked.
+const UNKNOWN_SESSION: &str = "unknown";
+
 const NOT_SERVED: &str = "this orchestrator has no provisioner for this kind";
 /// Why no kind is offered when provisioning is off.
 const DISABLED: &str = "provisioning is not enabled on this orchestrator";
@@ -145,6 +148,14 @@ impl ProvisioningService {
     /// How to ask a daemon for its sessions; set once, when the registry exists.
     pub fn set_probe(&self, probe: Arc<dyn DaemonProbe>) {
         let _ = self.probe.set(probe);
+    }
+
+    /// The sessions of `daemon`; a daemon that cannot be asked counts as running one named
+    /// `unknown`, which the owner must confirm for a stop and which blocks a replace.
+    async fn sessions_or_unknown(&self, daemon: &str) -> Vec<String> {
+        self.sessions_of(daemon)
+            .await
+            .unwrap_or_else(|| vec![UNKNOWN_SESSION.to_owned()])
     }
 
     async fn sessions_of(&self, daemon: &str) -> Option<Vec<String>> {
@@ -334,7 +345,7 @@ impl ProvisioningService {
     ) -> Result<ServerBody, ApiError> {
         self.authorize(role, actor, ProvisionAction::Stop, &daemon)
             .await?;
-        let sessions = self.sessions_of(&daemon).await.unwrap_or_default();
+        let sessions = self.sessions_or_unknown(&daemon).await;
         if sessions.iter().any(|s| !confirmed.contains(s)) {
             return Ok(ServerBody::ConfirmationRequired {
                 sessions,
@@ -358,7 +369,7 @@ impl ProvisioningService {
             .await?;
         if !confirm {
             let will_delete = self.supervisor.will_delete(&daemon).await?;
-            let sessions = self.sessions_of(&daemon).await.unwrap_or_default();
+            let sessions = self.sessions_or_unknown(&daemon).await;
             return Ok(ServerBody::ConfirmationRequired {
                 sessions,
                 will_delete,
@@ -386,10 +397,7 @@ impl ProvisioningService {
 
     /// Replace a mismatched daemon, only when it runs no sessions (FR-007a).
     async fn replace(&self, daemon: &str) -> Result<(), ApiError> {
-        let sessions = match self.sessions_of(daemon).await {
-            Some(sessions) => sessions,
-            None => vec!["unknown".to_owned()],
-        };
+        let sessions = self.sessions_or_unknown(daemon).await;
         if !sessions.is_empty() {
             return Err(Refusal::HasSessions(sessions).into());
         }

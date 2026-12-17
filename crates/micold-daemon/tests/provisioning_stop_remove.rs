@@ -195,6 +195,22 @@ fn a_stop_with_active_sessions_asks_first_and_stops_nothing() {
 }
 
 #[test]
+fn a_stop_of_a_daemon_that_cannot_be_asked_needs_the_unknown_session_confirmed() {
+    let rig = rig();
+    rig.running("d1");
+    rig.probe.set("d1", None);
+    match rig.owner("d1", stop(&[])).unwrap() {
+        ServerBody::ConfirmationRequired { sessions, .. } => assert_eq!(sessions, ["unknown"]),
+        _ => panic!("expected a confirmation request"),
+    }
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+    assert!(matches!(
+        rig.owner("d1", stop(&["unknown"])).unwrap(),
+        ServerBody::Ok
+    ));
+}
+
+#[test]
 fn a_confirmed_stop_removes_the_pod_and_keeps_the_volume() {
     let rig = rig();
     rig.running("d1");

@@ -1775,16 +1775,23 @@ impl provisioning::DaemonProbe for SessionProbe {
         Box::pin(async move {
             let shared = self.0.upgrade()?;
             let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            match list::ask(
-                &shared,
-                &id,
-                micold_core::protocol::routing::ListKind::Sessions,
+            let asked = tokio::time::timeout(
+                list::LIST_DEADLINE,
+                list::ask(
+                    &shared,
+                    &id,
+                    micold_core::protocol::routing::ListKind::Sessions,
+                ),
             )
-            .await
-            {
-                Ok(micold_core::protocol::messages::ListRows::Sessions(rows)) => {
+            .await;
+            match asked {
+                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
                     Some(rows.into_iter().map(|s| s.id.to_string()).collect())
                 }
+                // A daemon that is not linked (offline, or refused for its version) has no
+                // route to ask: it is not known to run a session.
+                Ok(Err(MissingReason::Offline | MissingReason::NeedsUpdate)) => Some(Vec::new()),
+                // Linked but silent, or an unexpected answer: cannot be told.
                 _ => None,
             }
         })

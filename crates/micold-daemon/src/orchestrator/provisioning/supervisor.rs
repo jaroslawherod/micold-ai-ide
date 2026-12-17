@@ -382,8 +382,14 @@ impl Supervisor {
     }
 
     async fn move_from(&self, id: &str, from: StateKind, to: ProvisionState) {
+        // Hold the slot across the check and the write, so a stop or remove that begins in
+        // between cannot have its state overwritten.
+        if self.0.reserve(id).is_none() {
+            return;
+        }
+        let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
         let Ok(row) = self.row(id).await else { return };
-        if row.state.kind() != from || self.is_busy(id) {
+        if row.state.kind() != from {
             return;
         }
         let (id, now) = (id.to_owned(), self.0.now());
@@ -403,7 +409,15 @@ impl Supervisor {
         row.state
             .check_transition(StateKind::Stopping)
             .map_err(Refusal::NotAllowed)?;
-        self.begin_op(row, Op::Stop).await?.await.ok();
+        let stopped = self.begin_op(row, Op::Stop).await?.await;
+        // Start only from a clean stop: a failed stop (the pod would still be there) ends here.
+        let now = self.row(id).await?;
+        if stopped.is_err() || now.state.kind() != StateKind::Stopped {
+            return Err(Refusal::NotAllowed(TransitionError::NotAllowed {
+                from: now.state.kind(),
+                to: StateKind::Starting,
+            }));
+        }
         self.start(id).await
     }
 
