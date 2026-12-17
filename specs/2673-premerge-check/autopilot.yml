@@ -11,17 +11,18 @@ supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
-next_step: "M1 after the design PR merges"
+next_step: "M1: implement T001-T008, reviews, open the milestone PR"
 prs:
   - pr: 2688
     purpose: design
-    state: open
+    state: merged
+    sha: 034368e3fcd60f972b093259ebc79043a9e3e679
 milestones:
   - id: M1
     tasks: T001-T008
     tier: full
     deliverable: premerge-check.sh with one reason slug per condition, and the guard decides through the same vl_evaluate
-    state: queued
+    state: running
   - id: M2
     tasks: T009-T017
     tier: full
@@ -48,6 +49,134 @@ tasks:
       - gate: plan-review
         status: run
         result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR 3 MINOR fixed; round 2 2 MINOR fixed, prose only)
+  - id: T001
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T002
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T003
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T004
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T005
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T006
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T007
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T008
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
 decisions:
   - id: D1
     phase: clarify
