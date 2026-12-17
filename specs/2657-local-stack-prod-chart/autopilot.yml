@@ -284,6 +284,9 @@ handover: None.
 escalation: None.
 followups: []
 ci_fixes:
+  - run: "0185f5b7f upgrade shard (M6)"
+    cause: "the script runs as the user; the postgres image keeps postgres/18/docker 0700 under its own UID, so [ -e .../PG_VERSION ] was false: preflight said 'no old database' and migrate_pgdata fell back to postgres"
+    fix: "migrate_pgdata and classify test the directory (-d); preflight uses migrate_has_pgdata (PG_VERSION or an unsearchable PGDATA); migrate suite case with chmod 000 postgres/18/docker (non-root only). M3-M5, M7-M9 had not run (M6 exits). Unchecked ahead: daemon-<i>/daemon.toml host reads (classify, line 265) if daemon dirs are not user-searchable"
   - run: "8cee77da3 upgrade shard"
     cause: "M2 ran the session probe (retargeted to pod micold-daemon-0 by T012) against the old sidecar stack"
     fix: "probe takes MICOLD_PROBE_LAYOUT=sidecar (daemon-0 container of the orchestrator pod); M2 sets it; M3-M9 already address the new pods"

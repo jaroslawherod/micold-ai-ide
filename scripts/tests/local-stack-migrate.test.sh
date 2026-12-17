@@ -133,6 +133,19 @@ for pair in empty:empty new:new pw:old dm:old pg:old both:both foreign:foreign p
   check "classify ${pair%%:*} is ${pair#*:}" [ "$(migrate_classify "$c/${pair%%:*}")" = "${pair#*:}" ]
 done
 
+# The postgres image keeps PGDATA 0700 under its own UID: the invoking user cannot see PG_VERSION (#2657 M6).
+if [ "$(id -u)" != 0 ]; then
+  mkdir -p "$c/pglocked/postgres/18/docker"; echo 18 >"$c/pglocked/postgres/18/docker/PG_VERSION"; chmod 000 "$c/pglocked/postgres/18/docker"
+  check "classify pglocked (unsearchable postgres/18/docker) is old" [ "$(migrate_classify "$c/pglocked")" = old ]
+  check "an unsearchable postgres/18/docker is the PGDATA and holds a database" bash -c '[ "$(migrate_pgdata "$1")" = postgres/18/docker ] && migrate_has_pgdata "$1"' _ "$c/pglocked"
+  d="$tmp/pglocked"; mk_old "$d"; chmod 000 "$d/postgres/18/docker"
+  run "$tmp/pglocked.log" "$d"; rc=$?
+  check "a carry-over with an unsearchable postgres/18/docker passes preflight and copies postgres/18/docker" \
+    bash -c '[ "$1" = 0 ] && cat "$2".m.* | grep -q "postgres/18/docker"' _ "$rc" "$tmp/pglocked.log"
+  [ "$rc" = 0 ] || cat "$tmp/pglocked.log.out"
+  chmod 700 "$d/postgres/18/docker" "$c/pglocked/postgres/18/docker"
+fi
+
 # --- A full carry-over from a running old cluster ----------------------------------------------------
 d="$tmp/full"; mk_old "$d"; touch "$tmp/cluster.full"
 before="$(snapshot_old "$d")"

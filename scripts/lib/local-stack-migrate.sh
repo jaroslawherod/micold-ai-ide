@@ -22,7 +22,7 @@ migrate_classify() {
   local d="$1" entries old=0 partial=0 f
   entries="$(ls -A "$d" 2>/dev/null | grep -v '^\.probe\.' || true)"
   [ -n "$entries" ] || { echo empty; return; }
-  if [ -e "$d/postgres/18/docker/PG_VERSION" ] || [ -e "$d/postgres/PG_VERSION" ] || [ -e "$d/postgres-password" ]; then old=1; fi
+  if [ -d "$d/postgres/18/docker" ] || [ -e "$d/postgres/PG_VERSION" ] || [ -e "$d/postgres-password" ]; then old=1; fi
   for f in "$d"/daemon-[0-9]*; do
     [ -e "$f/daemon.toml" ] && old=1
     [ -d "$f" ] && partial=1
@@ -43,7 +43,14 @@ migrate_old_paths() {
   for p in "$d"/daemon-[0-9]*; do [ -d "$p" ] && basename "$p"; done
   true
 }
-migrate_pgdata() { if [ -e "$1/postgres/18/docker/PG_VERSION" ]; then echo postgres/18/docker; else echo postgres; fi; }
+# The PGDATA of the old database, relative. The postgres image keeps it 0700 and owned by its own UID,
+# so a test of a file inside it fails for the invoking user: test only the directories themselves.
+migrate_pgdata() { if [ -d "$1/postgres/18/docker" ]; then echo postgres/18/docker; else echo postgres; fi; }
+# migrate_has_pgdata <dir>: an old database is there (PG_VERSION, or a PGDATA the user cannot search).
+migrate_has_pgdata() {
+  local pg; pg="$1/$(migrate_pgdata "$1")"
+  [ -d "$pg" ] && { [ -e "$pg/PG_VERSION" ] || [ ! -x "$pg" ]; }
+}
 
 mig_state() { cat "$DATA/migration/state" 2>/dev/null || echo none; }
 mig_rank() { local i=0 p; for p in $MIG_PHASES; do i=$((i + 1)); [ "$p" = "$1" ] && { echo "$i"; return; }; done; echo 0; }
@@ -117,7 +124,7 @@ migrate_preflight() {
   for t in kubectl kind helm openssl node; do
     command -v "$t" >/dev/null 2>&1 || { say "migration: $t is not installed" >&2; exit 1; }
   done
-  [ -e "$d/$(migrate_pgdata "$d")/PG_VERSION" ] || { say "migration: $d has no old database ($d/postgres); nothing was changed. Run the previous commit's script on it, or choose another MICOLD_LOCAL_DATA_DIR." >&2; exit 1; }
+  migrate_has_pgdata "$d" || { say "migration: $d has no old database ($d/$(migrate_pgdata "$d")); nothing was changed. Run the previous commit's script on it, or choose another MICOLD_LOCAL_DATA_DIR." >&2; exit 1; }
   img="$(migrate_image)"
   if ! "$CONTAINER_RT" image inspect "$img" 9>&- >/dev/null 2>&1; then
     local why
