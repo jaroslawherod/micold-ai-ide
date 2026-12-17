@@ -259,6 +259,18 @@ reviews:
     snapshot: "03c3f9164c389bf46b8557982c0e88c314c2b45a:f505e11346ba7678cae30f8a6ba5ea5213c2d43d"
     head: f505e11346ba7678cae30f8a6ba5ea5213c2d43d
     verdict: "CLEAN (own fresh sonnet reviewer on the merge 1ef9a5363 delta to HEAD; no findings; supersedes the unrun round 4 row)"
+  - review: Review A
+    round: 8
+    scope: "2490"
+    snapshot: "03c3f9164c389bf46b8557982c0e88c314c2b45a:f505e11346ba7678cae30f8a6ba5ea5213c2d43d"
+    head: f505e11346ba7678cae30f8a6ba5ea5213c2d43d
+    verdict: "CLEAN (own fresh sonnet reviewer, delta fbf18d03c..f505e1134; 1 MINOR on a #2630 comment in version.rs, not 1727, left)"
+  - review: Review B
+    round: 8
+    scope: "2490"
+    snapshot: "03c3f9164c389bf46b8557982c0e88c314c2b45a:f505e11346ba7678cae30f8a6ba5ea5213c2d43d"
+    head: f505e11346ba7678cae30f8a6ba5ea5213c2d43d
+    verdict: "CLEAN (own fresh sonnet reviewer, delta fbf18d03c..f505e1134; no findings; plan-drift clean)"
 declined:
   - milestone: M1
     review: A
