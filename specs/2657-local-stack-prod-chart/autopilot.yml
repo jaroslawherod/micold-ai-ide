@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
-phase: clarify
-next_step: "Plan unit: prove CloudNativePG on a kept data directory first (L10, FR-006); fix the migration database path (dump/restore); shard layout per Q2 (25 min per job)"
+phase: plan
+next_step: "Plan review round 1 (fresh opus reviewer, prompt in /tmp/scratch-2657/plan-review-prompt.txt), then tasks unit. M1 task 1 is the CloudNativePG proof (plan.md, First proof); decide D1 (FR-016 shared cluster) text"
 prs: []
 milestones: []
 tasks:
@@ -26,7 +26,35 @@ tasks:
       - gate: review
         status: excluded
         reason: "no code in the spec unit"
-decisions: []
+  - id: PLAN
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: review
+        status: run
+        result: "pending: fresh reviewer is dispatched by the orchestrator (the plan unit has no Agent tool)"
+decisions:
+  - id: D1
+    phase: plan
+    question: "FR-016 says the production and local checks share one cluster; can they within 25 min per shard?"
+    answer: "No: kube-prod-e2e becomes a matrix (prod, local, upgrade), each on its own cluster; spec FR-016 and Clarification Q2 need an amendment or the owner told"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/plan.md#risks-and-spec-deviations; ci.yml timeouts local-stack-kind 35 min, kube-prod-e2e 40 min; SC-008 25 min"
+  - id: D2
+    phase: plan
+    question: "How do claims reach host directories and how are tokens minted?"
+    answer: "Chart template of static PersistentVolumes (hostData.bindClaims); tokens over the client API from a node script (no new Rust)"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/research.md R2, R3"
+  - id: D3
+    phase: plan
+    question: "Which milestones?"
+    answer: "M1 production topology, persistence, one e2e (proof first); M2 migration and its e2e"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/plan.md#milestones"
 reviews:
   - review: Spec review
     round: 1
@@ -46,6 +74,12 @@ reviews:
     snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
     head: 41e1bb104a0d3b3a8ccc8f779b16c3df18e97c73
     verdict: "CLEAN (2 MINORs applied: FR-002 web ports, SC-011 order)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "7a4aaf034c3ccb9954668a6490672d5a9ee42fa3:8ff850a440a08a4a34035e3062567132a04baced"
+    head: 8ff850a440a08a4a34035e3062567132a04baced
+    verdict: "pending round 1 (opus, fresh reviewer dispatched by the orchestrator)"
 declined: []
 handover: None.
 escalation: None.
