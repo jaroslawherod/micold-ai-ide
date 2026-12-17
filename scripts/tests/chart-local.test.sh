@@ -21,7 +21,7 @@ trap 'rm -rf "$tmp"' EXIT
 
 SHA=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 render() { helm template micold "$CHART" --namespace micold "$@" 2>&1; }
-PROD=(-f "$CHART/ci/prod.yaml" --set daemons.count=2 --set "daemons.enroll.caSha256=$SHA")
+PROD=(-f "$CHART/ci/prod.yaml" --set daemons.count=2 --set daemons.image=ghcr.io/example/micold-daemon:test --set "daemons.enroll.caSha256=$SHA")
 OVERLAY=(-f "$CHART/ci/overlays/local.yaml")
 
 # The allowed differences, one regex per line over "<Kind>/<name>:<path>" (path with list items keyed by

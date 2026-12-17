@@ -99,9 +99,9 @@ run_stack() {
 has() { grep -qF -- "$2" "$1"; }
 # all <description> <condition>...: pass once if every condition holds, else one FAIL per failing one.
 all() {
-  local d="$1" c ok=1; shift
-  for c in "$@"; do eval "$c" || { fail "$d: $c"; ok=0; }; done
-  [ "$ok" = 1 ] && pass "$d"
+  local all_desc="$1" c ok=1; shift
+  for c in "$@"; do eval "$c" || { fail "$all_desc: $c"; ok=0; }; done
+  [ "$ok" = 1 ] && pass "$all_desc"
   true
 }
 # only_probe <log>: the log holds no call but the runtime probe (docker --version).
