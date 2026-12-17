@@ -1,7 +1,8 @@
-// 2377 T005 (FR-001, FR-002, FR-007, research R1 and R4): lexing never throws, GFM is on, and the
-// block and reference keys are stable across streaming chunks.
+// 2377 T005, T035 (FR-001, FR-002, FR-007, FR-008, research R1 and R4): lexing never throws, GFM is
+// on, a streaming tail that may be a partial fence is held back, and the block and reference keys are
+// stable across streaming chunks.
 import { Lexer, type Token, type Tokens } from "marked";
-import { blockKey, lexSafely, refsKey } from "../../src/components/markdown/lex";
+import { blockKey, lexSafely, refsKey, trimStreamingTail } from "../../src/components/markdown/lex";
 
 const nonSpace = (tokens: Token[]) => tokens.filter((t) => t.type !== "space");
 
@@ -64,5 +65,85 @@ describe("refsKey", () => {
     const key = refsKey({ zed: { href: "https://z", title: null }, alpha: { href: "https://a", title: null } });
     expect(key).toBe("alpha=https://a\nzed=https://z");
     expect(refsKey(lexSafely("[b]: https://b\n[a]: https://a\n").links)).toBe("a=https://a\nb=https://b");
+  });
+});
+
+describe("trimStreamingTail", () => {
+  it.each(["`", "``", "~", "~~", "   ``", "  ~"])("drops a last line of %j outside a fence: it may open one", (tail) => {
+    expect(trimStreamingTail(`para\n\n${tail}`)).toBe("para\n\n");
+    expect(trimStreamingTail(tail)).toBe("");
+  });
+
+  it.each(["```", "~~~", "x``", "    ``", "`` x", "a `"])("keeps a last line of %j outside a fence", (tail) => {
+    expect(trimStreamingTail(`para\n\n${tail}`)).toBe(`para\n\n${tail}`);
+  });
+
+  it("inside an open fence, drops a last line of the fence character shorter than the opener", () => {
+    expect(trimStreamingTail("````ts\nconst a = 1\n``")).toBe("````ts\nconst a = 1\n");
+    expect(trimStreamingTail("````ts\nconst a = 1\n```")).toBe("````ts\nconst a = 1\n");
+    expect(trimStreamingTail("~~~\nx\n~~")).toBe("~~~\nx\n");
+  });
+
+  it("inside an open fence, keeps a closer as long as the opener, other characters, and code", () => {
+    for (const source of ["````ts\nconst a = 1\n````", "```\nx\n~~", "```\nx\n`` y", "```\nx\n    `", "```ts\nconst a"]) {
+      expect(trimStreamingTail(source)).toBe(source);
+    }
+  });
+
+  it("drops the start of an opener again once the earlier fence is closed", () => {
+    expect(trimStreamingTail("```\nx\n```\n\n``")).toBe("```\nx\n```\n\n");
+  });
+
+  it("keeps every line that ends in a newline, and any other source", () => {
+    for (const source of ["``\n", "```\nx\n``\n", "", "hello", "**x", "[text](http://ex", "| a | b |"]) {
+      expect(trimStreamingTail(source)).toBe(source);
+    }
+  });
+});
+
+describe("streaming prefixes", () => {
+  const DOC = [
+    "# Title",
+    "",
+    "Some **bold** and *em* text with a [link](https://e.x/a) and a [ref].",
+    "",
+    "- one",
+    "  - nested",
+    "- two",
+    "",
+    "| a | b |",
+    "|---|---|",
+    "| 1 | 2 |",
+    "",
+    "```ts",
+    "const a = 1;",
+    "```",
+    "",
+    "~~~",
+    "tilde",
+    "~~~",
+    "",
+    "Tail ~~del~~ and `code`.",
+    "",
+    "[ref]: https://e.x/r",
+    "",
+  ].join("\n");
+  const keysOf = (source: string) => nonSpace(lexSafely(trimStreamingTail(source))).map(blockKey);
+
+  it("lexes every prefix of a mixed document without throwing", () => {
+    for (let n = 0; n <= DOC.length; n++) expect(() => keysOf(DOC.slice(0, n))).not.toThrow();
+  });
+
+  it("keeps every block but the last at the same index with the same key as text is appended", () => {
+    const keys = Array.from({ length: DOC.length + 1 }, (_, n) => keysOf(DOC.slice(0, n)));
+    const broken: string[] = [];
+    for (let a = 0; a < keys.length; a++) {
+      for (let b = a + 1; b < keys.length; b++) {
+        for (let i = 0; i < keys[a]!.length - 1; i++) {
+          if (keys[b]![i] !== keys[a]![i]) broken.push(`prefix ${a} block ${i} changed by prefix ${b}`);
+        }
+      }
+    }
+    expect(broken.slice(0, 5)).toEqual([]);
   });
 });

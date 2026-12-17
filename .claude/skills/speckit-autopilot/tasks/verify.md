@@ -20,11 +20,11 @@ When: [implement.md](implement.md) is done and every task in the range is ticked
    - **B or the visual pass found something real:** fix, run the scoped gate, and go on.
 3. **No full gate locally.** CI on the PR runs it; a red CI comes back as [red-ci.md](red-ci.md).
 4. Update the ledger, commit, push and open the PR: [pr.md](pr.md). When this PR is the run's last
-   (a bugfix), finish the ledger in it: **Phase** `done`, **Next step** `handoff`.
+   (a bugfix), finish the ledger in it: `phase: done`, `next_step: handoff`.
 
 Findings and rounds: [review-rounds.md](review-rounds.md). Red checks for one cause: after the third
 failed fix, escalate (category 5). A unit on a cheaper model (**Tier** `light` or `docs`) instead
-writes *Handover* after the second failed fix and returns `FAILED`, so the orchestrator retries it
+writes `handover` after the second failed fix and returns `FAILED`, so the orchestrator retries it
 with `model: "opus"`.
 
 Hands on: return `DONE` with the PR number. Continued later with a red CI log:

@@ -28,13 +28,14 @@ $2
 EOF
   chmod +x "$stubs/$1"
 }
-stub docker 'case "$1" in run) exit "${STUB_RUN_RC:-0}" ;; esac
+stub docker 'case "$1" in run) exit "${STUB_RUN_RC:-0}" ;; image) [ -z "${STUB_IMAGE_MISSING:-}" ] || exit 1 ;; esac
 exit 0'
 stub kind 'exit 0'
 # The helm stub records the seeded breakage in force (the state file) and fails an install the way
 # STUB_HELM_RC says; the cargo stub fails while a breakage is in force with STUB_BREAK_CARGO_RC
 # (default 1: the suites catch it), else with STUB_CARGO_RC.
 stub helm 'case "$*" in
+  *ci/pod-mode.yaml*) exit "${STUB_HELM_POD_RC:-0}" ;;
   uninstall*) : >"'"$work"'/breakage" ;;
   *"testing.breakage="*) sed -E "s/.*testing.breakage=([A-Za-z]+).*/\1/" <<<"$*" >"'"$work"'/breakage" ;;
 esac
@@ -173,6 +174,41 @@ check "an unknown suite is refused before cluster work" '[ "$rc" -eq 2 ] && grep
 
 run MICOLD_E2E_SUITES=ops
 check "without tokens selected no extra image is built and ci/tokens.yaml is not installed" '! grep -q "ci/tokens.yaml\|--target daemon\|--target fake-github\|^docker run" "$calls"'
+
+run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1
+check "pod mode (#2492 M3): the daemon image is built and loaded, the release installed with ci/pod-mode.yaml and the StatefulSet awaited" \
+  '[ "$rc" -eq 0 ] && grep -q "^docker build -f .*--target daemon -t micold-daemon:e2e" "$calls" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q -- "--wait" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q "daemons.enroll.caSha256=[0-9a-f]\{64\}" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q -- "daemons.count=0" && ! grep -q "ci/tokens.yaml\|--target fake-github" "$calls"'
+run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1 STUB_HELM_POD_RC=1
+check "a pod-mode release that does not become ready fails the run, after the shared-pod suites ran" '[ "$rc" -ne 0 ] && grep -q "^cargo test -p micold-e2e --test ops " "$calls" && grep -q "pod-mode release did not become ready" <<<"$out"'
+run MICOLD_E2E_SUITES=ops
+check "pod mode is off by default: no pod-mode install" '! grep -q "ci/pod-mode.yaml" "$calls"'
+check "the provisioner block is skipped visibly without MICOLD_E2E_PROVISIONER (#1957 T040)" \
+  'grep -q "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)" <<<"$out" && ! grep -q "ci/provisioner.yaml" "$calls"'
+check "the provisioner mode makes the CA and link Secrets ci/provisioner.yaml names (static)" \
+  'grep -q "make_ca_and_link_secrets \"\$provwork\"" "$SCRIPT" && grep -q "secret: micold-ca" "$ROOT/deploy/helm/micold/ci/provisioner.yaml" && grep -q "secret: micold-link-tls" "$ROOT/deploy/helm/micold/ci/provisioner.yaml"'
+check "the provisioner mode installs ci/provisioner.yaml and builds the daemon image (static)" \
+  'grep -q "ci/provisioner.yaml" "$SCRIPT" && grep -q "want_prov\" = 1" "$SCRIPT"'
+
+# #2473: CI's `e2e-images` job builds every image once; the shards load them and set MICOLD_E2E_PREBUILT=1.
+run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=ops,auth,tokens
+check "MICOLD_E2E_PREBUILT=1 (#2473): no image is built, each prebuilt image is tagged as the one the chart names and every one is loaded" \
+  '[ "$rc" -eq 0 ] && ! grep -q "^docker build" "$calls" \
+    && grep -q "^docker tag micold-prebuilt/orchestrator-auth-test-control:ci ghcr.io/jaroslawherod/micold-orchestrator:e2e" "$calls" \
+    && grep -q "^docker tag micold-prebuilt/daemon:ci micold-daemon:e2e" "$calls" \
+    && grep -q "^docker tag micold-prebuilt/fake-github:ci micold-fake-github:e2e" "$calls" \
+    && grep -q "^docker tag micold-prebuilt/fake-idp:ci micold-fake-idp:e2e" "$calls" \
+    && [ "$(grep -c "^kind load image-archive" "$calls")" -eq 4 ]'
+run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=ops
+check "MICOLD_E2E_PREBUILT=1 tags only the image the selection needs" '[ "$rc" -eq 0 ] && [ "$(grep -c "^docker tag" "$calls")" -eq 1 ]'
+run MICOLD_E2E_PREBUILT=1 MICOLD_E2E_SUITES=ops STUB_IMAGE_MISSING=1
+check "MICOLD_E2E_PREBUILT=1 with the image not loaded fails before any install, naming the image" \
+  '[ "$rc" -ne 0 ] && grep -q "micold-prebuilt/orchestrator-auth-test-control:ci" <<<"$out" && ! grep -q "^docker build\|^helm upgrade" "$calls"'
+run MICOLD_E2E_SUITES=ops
+check "the switch unset keeps the local run unchanged: the image is built and nothing is tagged" 'grep -q "^docker build" "$calls" && ! grep -q "^docker tag" "$calls"'
+
+run MICOLD_E2E_SUITES=tokens,restart MICOLD_E2E_ARGS_tokens="--skip stateless::"
+check "a suite's extra libtest arguments (MICOLD_E2E_ARGS_<suite>, #2473) reach its cargo test and no other" \
+  'grep -q "^cargo test -p micold-e2e --test tokens -- --test-threads=1 --skip stateless::" "$calls" && ! grep "^cargo test -p micold-e2e --test restart" "$calls" | grep -q "stateless"'
 
 run STUB_RUN_RC=1 MICOLD_E2E_SUITES=tokens
 check "an image that fails the smoke test fails the run before any install" '[ "$rc" -ne 0 ] && grep -q "MISSING: git" <<<"$out" && ! grep -q "^helm upgrade" "$calls"'

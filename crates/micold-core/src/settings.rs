@@ -1268,6 +1268,83 @@ impl SettingsStore for JsonFileSettingsStore {
     }
 }
 
+/// The settings keys the Kubernetes-only runtime retires (#2492, FR-018): the container sandbox's
+/// profile, its container name and the image it ran. Each is looked up at the top of the document
+/// and inside its `daemon` block. The registry (`daemons`) is not touched: its entries of a removed
+/// kind are kept verbatim (FR-008).
+pub const RETIRED_SETTINGS_KEYS: [&str; 3] = ["sandbox", "container_name", "image"];
+
+/// What [`migrate_retired_settings`] found, or would remove.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct MigrationReport {
+    /// Each retired key present, as a dotted path (`daemon.sandbox`), in `RETIRED_SETTINGS_KEYS` order, top level before `daemon`.
+    pub removed: Vec<String>,
+    /// The copy of the original file, when this run wrote it.
+    pub backup: Option<PathBuf>,
+}
+
+/// The retired keys `document` holds, as dotted paths.
+fn retired_keys_in(document: &serde_json::Value) -> Vec<String> {
+    let mut found = Vec::new();
+    for key in RETIRED_SETTINGS_KEYS {
+        if document.get(key).is_some() {
+            found.push(key.to_string());
+        }
+        if document.get("daemon").and_then(|d| d.get(key)).is_some() {
+            found.push(format!("daemon.{key}"));
+        }
+    }
+    found
+}
+
+/// Remove the retired keys from the settings file at `path` (#2492, FR-018, research R10).
+///
+/// Run only by the explicit `micold-daemon config --migrate`, never at start-up. Before it writes,
+/// it copies the original to `<file>.bak` unless that copy already exists (the first copy is the
+/// one worth keeping). With `dry_run` nothing is written. A file without a retired key is left
+/// untouched, so a second run is a no-op.
+///
+/// # Errors
+/// The file cannot be read, is not a JSON object, or cannot be written.
+pub fn migrate_retired_settings(path: &Path, dry_run: bool) -> io::Result<MigrationReport> {
+    let text = std::fs::read_to_string(path)?;
+    let mut document: serde_json::Value = serde_json::from_str(&text)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    if !document.is_object() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the settings file is not a JSON object",
+        ));
+    }
+    let removed = retired_keys_in(&document);
+    if removed.is_empty() || dry_run {
+        return Ok(MigrationReport {
+            removed,
+            backup: None,
+        });
+    }
+    let backup = crate::store::backup_path_for(path);
+    let wrote_backup = !backup.exists();
+    if wrote_backup {
+        std::fs::write(&backup, &text)?;
+    }
+    for key in RETIRED_SETTINGS_KEYS {
+        if let Some(object) = document.as_object_mut() {
+            object.remove(key);
+        }
+        if let Some(daemon) = document.get_mut("daemon").and_then(|d| d.as_object_mut()) {
+            daemon.remove(key);
+        }
+    }
+    let json = serde_json::to_string_pretty(&document)
+        .map_err(|err| io::Error::new(io::ErrorKind::InvalidData, err))?;
+    crate::store::write_atomic(path, &json)?;
+    Ok(MigrationReport {
+        removed,
+        backup: wrote_backup.then_some(backup),
+    })
+}
+
 // ---------------------------------------------------------------------------------------
 // In-memory fake for unit tests. Public (not `#[cfg(test)]`) so integration tests in
 // `tests/` can share it, matching `FakeGit` (FR-019, feature 021 T048). Pure — no disk.
@@ -1907,5 +1984,125 @@ mod composer_options_open_tests {
             })
             .unwrap();
         assert!(store.load().settings.composer_options_open);
+    }
+}
+
+#[cfg(test)]
+mod migrate_retired_tests {
+    use super::*;
+
+    const DOCUMENT: &str = r#"{
+  "settings_version": 4,
+  "scrollback_lines": 500,
+  "container_name": "top",
+  "daemon": {
+    "placement": "local_sandbox",
+    "sandbox": { "image_choice": "basic", "survive_logout": true },
+    "container_name": "micold-daemon",
+    "image": "ghcr.io/x/y:1"
+  },
+  "daemons": [
+    { "id": 1, "name": "box", "runtime": { "container": { "container_name": "kept", "port": 7 } } }
+  ]
+}"#;
+
+    fn file(text: &str) -> (tempfile::TempDir, PathBuf) {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("settings.json");
+        std::fs::write(&path, text).unwrap();
+        (dir, path)
+    }
+
+    fn read(path: &Path) -> serde_json::Value {
+        serde_json::from_str(&std::fs::read_to_string(path).unwrap()).unwrap()
+    }
+
+    #[test]
+    fn removes_the_retired_keys_and_keeps_the_rest_and_the_registry() {
+        let (_dir, path) = file(DOCUMENT);
+        let report = migrate_retired_settings(&path, false).unwrap();
+        assert_eq!(report.removed.len(), 4);
+        let after = read(&path);
+        assert!(after.get("container_name").is_none());
+        assert!(after["daemon"].get("sandbox").is_none());
+        assert!(after["daemon"].get("container_name").is_none());
+        assert!(after["daemon"].get("image").is_none());
+        assert_eq!(after["daemon"]["placement"], "local_sandbox");
+        assert_eq!(after["scrollback_lines"], 500);
+        assert_eq!(
+            after["daemons"],
+            read_str(DOCUMENT)["daemons"],
+            "registry entries are kept"
+        );
+    }
+
+    fn read_str(text: &str) -> serde_json::Value {
+        serde_json::from_str(text).unwrap()
+    }
+
+    #[test]
+    fn reports_each_key_in_order() {
+        let (_dir, path) = file(DOCUMENT);
+        let report = migrate_retired_settings(&path, true).unwrap();
+        assert_eq!(
+            report.removed,
+            [
+                "daemon.sandbox",
+                "container_name",
+                "daemon.container_name",
+                "daemon.image"
+            ]
+        );
+    }
+
+    #[test]
+    fn writes_the_backup_once_and_is_idempotent() {
+        let (_dir, path) = file(DOCUMENT);
+        let backup = crate::store::backup_path_for(&path);
+        let first = migrate_retired_settings(&path, false).unwrap();
+        assert_eq!(first.backup.as_deref(), Some(backup.as_path()));
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), DOCUMENT);
+        let migrated = std::fs::read_to_string(&path).unwrap();
+
+        let second = migrate_retired_settings(&path, false).unwrap();
+        assert_eq!(second, MigrationReport::default());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), migrated);
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), DOCUMENT);
+    }
+
+    #[test]
+    fn keeps_an_existing_backup_when_a_retired_key_returns() {
+        let (_dir, path) = file(DOCUMENT);
+        let backup = crate::store::backup_path_for(&path);
+        std::fs::write(&backup, "first copy").unwrap();
+        let report = migrate_retired_settings(&path, false).unwrap();
+        assert!(!report.removed.is_empty());
+        assert_eq!(report.backup, None);
+        assert_eq!(std::fs::read_to_string(&backup).unwrap(), "first copy");
+    }
+
+    #[test]
+    fn a_dry_run_changes_nothing() {
+        let (_dir, path) = file(DOCUMENT);
+        migrate_retired_settings(&path, true).unwrap();
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), DOCUMENT);
+        assert!(!crate::store::backup_path_for(&path).exists());
+    }
+
+    #[test]
+    fn refuses_a_missing_file_and_a_document_that_is_not_an_object() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = migrate_retired_settings(&dir.path().join("none.json"), false).unwrap_err();
+        assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+        let (_d, path) = file("[1]");
+        assert_eq!(
+            migrate_retired_settings(&path, false).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        let (_d2, bad) = file("{ nope");
+        assert_eq!(
+            migrate_retired_settings(&bad, false).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
     }
 }

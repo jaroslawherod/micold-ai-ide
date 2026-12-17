@@ -721,6 +721,9 @@ pub enum ClientMsg {
     EnvNoticeAck,
     /// Ask for the daemon's memory state (#2383, FR-012); answered with [`DaemonMsg::Memory`].
     MemoryRequest,
+    /// Run the Claude sign-in check now, joining one in flight (#1952, FR-011); answered with
+    /// [`DaemonMsg::ClaudeState`].
+    ClaudeStateRefresh,
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -770,7 +773,7 @@ pub enum ClientMsg {
         project: PathBuf,
     },
     /// The project repository's open GitHub issues, most recently updated first, read with this
-    /// machine's own `gh` login (#2061 M4c1, decision D7): the desktop's listing, or GitHub's
+    /// machine's own `gh` login (#2061 M4c1, decision D7): the repository's listing, or GitHub's
     /// search for `search`. Answered [`OperationResult::Issues`], or an `OperationError` of kind
     /// `Refused` whose `detail` is the reason's code (`github_disabled`, `no_github_remote`,
     /// `gh_missing`, ...; see `micold_daemon::github_reads::GithubRefusal`).
@@ -1447,7 +1450,7 @@ pub enum ClientMsg {
         kind: ListKind,
     },
     /// Read a structured session's saved history once, without attaching, locking or viewing
-    /// (#1732 R9), so a read never displaces a desktop window holding the project. Answered by
+    /// (#1732 R9), so a read never displaces a window holding the project. Answered by
     /// the history as `live: false` [`DaemonMsg::StructuredEvents`] messages, or by
     /// [`DaemonMsg::StructuredEventsRefused`]. Nothing is pushed afterwards.
     ReadStructuredEvents {
@@ -1553,7 +1556,7 @@ pub enum ClientMsg {
         force_large: bool,
     },
     /// The files of pull request `number` of the project's GitHub repository and their change
-    /// ids (#2061 M5e4), read with this machine's own `gh` as the desktop read them. Read-only.
+    /// ids (#2061 M5e4), read with this machine's own `gh`. Read-only.
     /// Answered [`OperationResult::PrChanges`], or refused as [`ClientMsg::ReviewStatus`] is, plus
     /// `pr_too_large` (GitHub refuses the diff) and `github_disabled` (pull request status off).
     PrChanges {
@@ -1611,6 +1614,29 @@ pub enum ClientMsg {
         req: u64,
         /// The names; sorted and deduplicated by the daemon.
         names: Vec<String>,
+    },
+    /// A caller daemon asks the orchestrator to run `call` across the project's daemons (#1727,
+    /// contracts/peer.md). Sent only to an orchestrator that listed `mcp-peer/1`. The caller is the
+    /// link's daemon, never a field. Answered [`DaemonMsg::PeerAnswer`].
+    PeerCall {
+        /// Correlation id.
+        req: u64,
+        /// The project's identity, from the caller's catalogue.
+        identity: crate::project_identity::ProjectIdentity,
+        /// What to do.
+        call: crate::mcp::peer::PeerOp,
+    },
+    /// The orchestrator asks a target daemon to serve `call` for another daemon (#1727). Answered
+    /// [`DaemonMsg::PeerServed`] or [`DaemonMsg::PeerHidden`].
+    PeerServe {
+        /// Correlation id.
+        req: u64,
+        /// The caller's daemon, stamped by the orchestrator (advisory: audit only).
+        caller_daemon: crate::protocol::routing::WireDaemonId,
+        /// The project's identity.
+        identity: crate::project_identity::ProjectIdentity,
+        /// What to do.
+        call: crate::mcp::peer::PeerOp,
     },
 }
 
@@ -1764,6 +1790,13 @@ pub enum DaemonMsg {
     Memory {
         /// The state, or `None` when this host has no memory figures.
         snapshot: Option<MemorySnapshot>,
+    },
+    /// The daemon's Claude sign-in state (#1952, FR-005, FR-006): sent once on connect, after
+    /// every check, and as the answer to [`ClientMsg::ClaudeStateRefresh`]. State, method and
+    /// reason only, never an account field.
+    ClaudeState {
+        /// The report.
+        report: crate::claude_state::ClaudeStateReport,
     },
     /// Handshake or attach refused.
     Refused {
@@ -2046,12 +2079,22 @@ pub enum DaemonMsg {
         operation: ConfirmOperation,
         /// The target's display name: a worktree's display name or a session's label.
         target_label: String,
-        /// Milliseconds left of the 60 s the prompt waits for an answer.
+        /// Milliseconds left of the phase the prompt is in: the 60 s the agent's call waits, or
+        /// the retained period after it (#2349).
         expires_in_ms: u32,
         /// What deleting the worktree would lose; `Some` for a worktree delete only (#1602).
         loss: Option<LossSummary>,
         /// The caller is one of the sessions the operation ends: the dialog says so (#1602).
         self_targeted: bool,
+        /// The daemon the target is on, when it is not this one (#1727); `None` for a target on
+        /// the caller's own daemon.
+        #[serde(default)]
+        target_daemon: Option<String>,
+        /// The agent's call no longer waits: the answer applies when it asks again, and
+        /// `expires_in_ms` is the time left of the 10 minute retained period (#2349). Absent in a
+        /// frame from an older daemon, which reads as `false`.
+        #[serde(default)]
+        retained: bool,
     },
     /// An accepted operation the daemon ran after replying to the agent failed (#1602, FR-009).
     /// Sent to every window, never replayed and never answered.
@@ -2256,6 +2299,25 @@ pub enum DaemonMsg {
         pos: u64,
         /// Its exit code, when it exited with one and was reaped in time.
         exit_status: Option<i32>,
+    },
+    /// The answer to [`ClientMsg::PeerCall`] (#1727).
+    PeerAnswer {
+        /// Correlation id.
+        req: u64,
+        /// The reply or the error the agent sees.
+        result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
+    },
+    /// A target daemon's answer to [`ClientMsg::PeerServe`] (#1727).
+    PeerServed {
+        /// Correlation id.
+        req: u64,
+        /// The reply or the error.
+        result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
+    },
+    /// A target daemon's refusal to serve peers: its `[mcp] hide_from_other_daemons` is on (#1727).
+    PeerHidden {
+        /// Correlation id.
+        req: u64,
     },
 }
 
@@ -2719,6 +2781,11 @@ pub struct SessionSummary {
     /// means none.
     #[serde(default)]
     pub env_received: Vec<String>,
+    /// Why the last start of this session left out some or all of its MCP servers (#2630,
+    /// FR-010): names and files only, never a credential value. Live only; `None` after a fully
+    /// bound start. Absent on an older frame means none.
+    #[serde(default)]
+    pub binding_notice: Option<crate::mcp::binding::BindingNotice>,
     /// The previous run of the session ended in an OOM kill and the user has not dismissed the
     /// marker (#2383, FR-011): durable, from the record. Absent on an older frame means `false`.
     #[serde(default)]
@@ -3961,6 +4028,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
@@ -3996,6 +4064,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
@@ -4328,5 +4397,50 @@ mod clone_state_tests {
         ] {
             assert_eq!(serde_json::to_value(reason).unwrap(), text);
         }
+    }
+}
+
+#[cfg(test)]
+mod confirmation_retained_tests {
+    use super::*;
+
+    fn prompt(retained: bool) -> DaemonMsg {
+        DaemonMsg::ConfirmationRequested {
+            id: 7,
+            project: PathBuf::from("/a"),
+            caller: SessionId::from_uuid(uuid::Uuid::from_u128(0x2349)),
+            caller_label: "planner".into(),
+            operation: ConfirmOperation::StopSession,
+            target_label: "reviewer".into(),
+            expires_in_ms: 600_000,
+            loss: None,
+            self_targeted: false,
+            retained,
+            target_daemon: None,
+        }
+    }
+
+    /// #2349 US3: a retained prompt keeps its flag on the wire.
+    #[test]
+    fn a_retained_prompt_round_trips() {
+        let msg = prompt(true);
+        let json = serde_json::to_string(&msg).unwrap();
+        assert_eq!(serde_json::from_str::<DaemonMsg>(&json).unwrap(), msg);
+    }
+
+    /// #2349 R8: a frame from a daemon that predates the flag reads as not retained.
+    #[test]
+    fn a_frame_without_the_flag_reads_as_not_retained() {
+        let mut value = serde_json::to_value(prompt(true)).unwrap();
+        let body = value
+            .as_object_mut()
+            .and_then(|o| o.values_mut().next())
+            .and_then(|v| v.as_object_mut())
+            .expect("an externally tagged variant");
+        assert!(body.remove("retained").is_some());
+        assert_eq!(
+            serde_json::from_value::<DaemonMsg>(value).unwrap(),
+            prompt(false)
+        );
     }
 }

@@ -449,3 +449,271 @@ async fn a_refused_worktree_order_hands_over_no_token_first() {
         .collect();
     assert!(handed.is_empty(), "the token was handed first: {handed:?}");
 }
+
+/// The stand's project identity, as the registry names it.
+const MAX_SPEED: &str = "remote:github.com/max-speed/max-speed";
+
+/// The upstream names the task of `project`'s default location holds on the daemon.
+fn location_names(d: &crate::linked_daemon::Daemon, project: &str) -> Vec<String> {
+    let task = micold_core::work_order::TaskId::for_location(&format!("{project}#"));
+    d.state
+        .task_tokens()
+        .upstreams()
+        .entries_of(&task)
+        .iter()
+        .map(|e| e.name.as_str().to_owned())
+        .collect()
+}
+
+/// A linked daemon with a tool server and a relay, and a client on the stand's project.
+async fn rig(
+    s: &crate::ws_clone_token::Stand,
+) -> (
+    Api,
+    crate::linked_daemon::Daemon,
+    tempfile::TempDir,
+    Ws,
+    String,
+) {
+    crate::structured::fake_stream_cli();
+    crate::ws_session_token::with_origin(
+        s.home.path(),
+        "https://github.com/max-speed/max-speed.git",
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = crate::ws_clone_token::daemon(&api, s, false).await;
+    let bindings = crate::ws_session_token::serve_tools_and_relay(&d).await;
+    let mut ws = api.client().await;
+    let one = crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
+    (api, d, bindings, ws, one)
+}
+
+/// #2630 T002 (FR-006, research R2): an upstream mapped after a session was created reaches the
+/// session's location task, which then holds it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_after_create_reaches_the_sessions_location_task() {
+    let s = crate::ws_clone_token::stand();
+    let (_api, d, _bindings, mut ws, one) = rig(&s).await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    let _session = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    assert!(location_names(&d, &one).is_empty(), "nothing mapped yet");
+
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+    crate::ws_session_token::eventually("the location's task holds the new upstream", || {
+        location_names(&d, &one) == ["metrics"]
+    })
+    .await;
+}
+
+/// #2630 T002 (FR-009, research R2): unmapping an upstream from a project withdraws it from the
+/// running location's task: its relay token is refused afterwards.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_unmapped_upstreams_relay_token_is_refused() {
+    let s = crate::ws_clone_token::stand();
+    let (_api, d, _bindings, mut ws, one) = rig(&s).await;
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+    let created = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    let (_, binding) = crate::ws_session_token::binding_of(&d, &created).await;
+    let entry = &binding["mcpServers"]["micold-metrics"];
+    let url = entry["url"].as_str().unwrap().to_owned();
+    let token = entry["headers"]["Authorization"]
+        .as_str()
+        .unwrap()
+        .trim_start_matches("Bearer ")
+        .to_owned();
+    let (status, body) = crate::ws_session_token::relay_get(&url, &token).await;
+    assert_eq!(status, 200, "mapped: the token works: {body}");
+
+    ask(
+        &mut ws,
+        json!({"id":6,"type":"map_project_upstreams","project":MAX_SPEED,"names":[]}),
+    )
+    .await;
+    let (status, body) = crate::ws_session_token::relay_get(&url, &token).await;
+    assert_eq!(status, 403, "unmapped: the old token is refused: {body}");
+}
+
+/// The `mcpServers` names of `session`'s binding file, in order.
+async fn bound_servers(d: &crate::linked_daemon::Daemon, session: &str) -> Vec<String> {
+    let (_, binding) = crate::ws_session_token::binding_of(d, session).await;
+    binding["mcpServers"]
+        .as_object()
+        .expect("mcpServers")
+        .keys()
+        .cloned()
+        .collect()
+}
+
+/// #2630 T002 (US1 AS3): a session in a project with nothing mapped lists only `micold`, even
+/// with a credential stored and the project's location holding a task for its GitHub token.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_with_nothing_mapped_binds_no_upstream() {
+    let s = crate::ws_clone_token::stand();
+    let (_api, d, _bindings, mut ws, one) = rig(&s).await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    ask(&mut ws, add(4, "metrics", V1)).await;
+    let created = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    assert_eq!(bound_servers(&d, &created).await, ["micold"]);
+}
+
+/// #2630 T002 (US1 AS4, FR-005): a session in a folder a work order's task holds binds that
+/// task's upstream once, with that task's token, even with the same upstream mapped to the
+/// project (its location order does not add a second entry).
+#[tokio::test(flavor = "multi_thread")]
+async fn a_work_order_session_binds_one_entry_per_upstream() {
+    use micold_core::scoped_credential::SecretToken;
+    use micold_core::upstream_credentials::{
+        UpstreamAuth, UpstreamCredential, UpstreamGrant, UpstreamName, UpstreamUrl,
+    };
+    let s = crate::ws_clone_token::stand();
+    let (_api, d, _bindings, mut ws, _one) = rig(&s).await;
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+    let order = micold_core::work_order::TaskId::new("work-order-1");
+    let grant = UpstreamGrant {
+        credential: UpstreamCredential {
+            name: UpstreamName::parse("metrics").unwrap(),
+            url: UpstreamUrl::parse(&format!("http://127.0.0.1:{port}/mcp")).unwrap(),
+            auth: UpstreamAuth::header("X-Api-Key", None).unwrap(),
+        },
+        value: SecretToken::new(crate::ws_session_token::UPSTREAM_KEY),
+    };
+    d.state
+        .begin_session_task(&order, MAX_SPEED, None, &[], &[grant], None, s.home.path())
+        .unwrap();
+    let token = d.state.task_tokens().upstreams().entries_of(&order)[0]
+        .token
+        .clone();
+
+    // A work order's session is started by the daemon itself in the folder its task holds.
+    let path = crate::ws_session_token::catalog_path(&d, s.home.path());
+    let id = d
+        .state
+        .create_session(
+            &path,
+            "",
+            micold_core::session::AiCli::ClaudeCode,
+            Some(false),
+            micold_core::occupancy::Additional::Yes,
+        )
+        .unwrap();
+    d.state
+        .start_session(id, micold_core::terminal::LaunchMode::Fresh)
+        .unwrap();
+    let created = id.0.to_string();
+    let (text, binding) = crate::ws_session_token::binding_of(&d, &created).await;
+    let servers: Vec<&String> = binding["mcpServers"].as_object().unwrap().keys().collect();
+    assert_eq!(servers, ["micold", "micold-metrics"], "{text}");
+    assert_eq!(
+        binding["mcpServers"]["micold-metrics"]["headers"]["Authorization"],
+        format!("Bearer {token}"),
+        "the work order's own token: {text}"
+    );
+    assert_eq!(text.matches("/u/metrics").count(), 1, "{text}");
+}
+
+/// #2630 review A F1: mapping an upstream to a project on a daemon without `mcp-relay/1` leaves a
+/// running session's location serving its git token: only an MCP upstream changed, so the token
+/// the daemon holds is still the one the project maps, and `git push` keeps working.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token() {
+    let s = crate::ws_clone_token::stand();
+    crate::structured::fake_stream_cli();
+    crate::ws_session_token::with_origin(
+        s.home.path(),
+        "https://github.com/max-speed/max-speed.git",
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let cap = micold_core::work_order::CAP_MCP_RELAY;
+    let d = api
+        .daemon_lacking("d1", catalog(s.home.path(), vec![]), cap)
+        .await;
+    let mut ws = api.client().await;
+    let one = crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
+    crate::ws_clone_token::add_org_token(&mut ws, "org", crate::ws_clone_token::ORG_TOKEN).await;
+    let _session = crate::ws_session_token::session(&mut ws, 5, &one).await;
+    let org = Some(crate::ws_clone_token::ORG_TOKEN.to_owned());
+    assert_eq!(crate::ws_session_token::served(&d, &one), org);
+
+    ask(&mut ws, add(6, "metrics", V1)).await;
+    ask(
+        &mut ws,
+        json!({"id":7,"type":"map_project_upstreams","project":MAX_SPEED,"names":["metrics"]}),
+    )
+    .await;
+    // The re-order and any revoke are told before the reply.
+    assert_eq!(
+        crate::ws_session_token::served(&d, &one),
+        org,
+        "the git token was revoked"
+    );
+}
+
+/// `session` as the web client's snapshot carries it, once `done` holds (or after 10 s).
+async fn client_session_until(api: &Api, session: &str, done: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let mut client = api.client().await;
+        let reply = client.ask(json!({"id":91,"type":"subscribe"})).await;
+        let row = reply["snapshot"]["sessions"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|r| r["id"] == session))
+            .cloned()
+            .unwrap_or(Value::Null);
+        if done(&row) || std::time::Instant::now() > deadline {
+            return row;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+/// #2630 T015/T018 (US3 AS1, FR-010, FR-011, SC-003): a session in a project with a mapped
+/// upstream, on a daemon whose relay did not bind, starts without the relay entries and its row
+/// says why, naming the upstream and never its value.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names_only() {
+    let s = crate::ws_clone_token::stand();
+    crate::structured::fake_stream_cli();
+    crate::ws_session_token::with_origin(
+        s.home.path(),
+        "https://github.com/max-speed/max-speed.git",
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = crate::ws_clone_token::daemon(&api, &s, false).await;
+    let bindings = tempfile::tempdir().unwrap();
+    crate::mcp::serve_tool_server(&d.state, bindings.path().to_path_buf()).await;
+    let mut ws = api.client().await;
+    let one = crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+
+    // An AI-CLI session: a terminal one's CLI is killed for a login shell, which takes the
+    // notice of its start with it.
+    let created = ask(
+        &mut ws,
+        json!({"id":5,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":{"provider":"claude_code"}}),
+    )
+    .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let created = created["session"].as_str().unwrap().to_owned();
+    assert_eq!(bound_servers(&d, &created).await, ["micold"]);
+    let row = client_session_until(&api, &created, |r| !r["binding_notice"].is_null()).await;
+
+    assert_eq!(
+        row["binding_notice"],
+        json!({"kind":"relay_unavailable","upstreams":["metrics"]}),
+        "{row}"
+    );
+    assert!(
+        !row.to_string()
+            .contains(crate::ws_session_token::UPSTREAM_KEY),
+        "no credential value in the row: {row}"
+    );
+}

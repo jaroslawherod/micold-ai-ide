@@ -75,22 +75,22 @@ pass; CI's `local-stack-kind` job sees 2 registered daemons and `daemon-1/` on t
 ## Phase 4: User Story 3 - Each daemon has bounded resources (Priority: P1)
 
 **Goal**: every `daemon-<i>` container gets `daemons.resources` (requests `500m`/`512Mi`, limits
-`"4"`/`6Gi`), no other container does, and values override them.
+`"4"`/`8Gi`), no other container does, and values override them.
 
 **Independent Test**: `scripts/tests/chart-local.test.sh` asserts the four values per daemon
 container; `mise run chart-check` passes.
 
 ### Tests for User Story 3 (write first, each failing) ⚠️
 
-- [X] T013 [US3] In `scripts/tests/chart-local.test.sh`, add a python block asserting over `-f ci/local.yaml` and over `-f ci/local.yaml --set daemons.count=3`: each `daemon-<i>` has `limits.cpu == "4"`, `limits.memory == "6Gi"`, `requests.cpu == "500m"`, `requests.memory == "512Mi"` (quantities compared as strings), and no other container or init container has `resources` (contract rows 2 and 5; US3-1, US3-4). Fails today: no `resources` on any daemon.
+- [X] T013 [US3] In `scripts/tests/chart-local.test.sh`, add a python block asserting over `-f ci/local.yaml` and over `-f ci/local.yaml --set daemons.count=3`: each `daemon-<i>` has `limits.cpu == "4"`, `limits.memory == "8Gi"`, `requests.cpu == "500m"`, `requests.memory == "512Mi"` (quantities compared as strings), and no other container or init container has `resources` (contract rows 2 and 5; US3-1, US3-4). Fails today: no `resources` on any daemon.
 - [X] T014 [US3] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/local.yaml --set-string daemons.resources.limits.cpu=2 --set daemons.resources.requests.memory=1Gi`: every daemon container carries `"2"` and `1Gi` for those keys and the other two defaults (contract row 4; US3-2).
 - [X] T015 [US3] In `scripts/tests/chart-local.test.sh`, assert `helm template --set daemons.resources.cpu=4` is refused by the values schema (contract row 7; FR-009).
 - [X] T016 [US3] In `scripts/tests/chart-local.test.sh`, assert over `-f ci/e2e.yaml -f ci/tokens.yaml`: three daemon containers, each with the four default `daemons.resources` values, and no `resources` on any other container or init container (contract row 3; US5-1, FR-010). Fails today: no daemon has `resources`.
-- [X] T017 [US3] In `scripts/local-stack-kind-live.sh`, after the first up, read each running `daemon-<i>` container's `resources` with `kubectl --context kind-micold-local -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath=...` and fail unless every one shows limits cpu `4`, memory `6Gi`, requests `500m`, `512Mi` and the `orchestrator` container shows none (US3-3, SC-003 "running"; run by CI's `local-stack-kind` job).
+- [X] T017 [US3] In `scripts/local-stack-kind-live.sh`, after the first up, read each running `daemon-<i>` container's `resources` with `kubectl --context kind-micold-local -n micold get pod -l app.kubernetes.io/component=orchestrator -o jsonpath=...` and fail unless every one shows limits cpu `4`, memory `8Gi`, requests `500m`, `512Mi` and the `orchestrator` container shows none (US3-3, SC-003 "running"; run by CI's `local-stack-kind` job).
 
 ### Implementation for User Story 3
 
-- [X] T018 [US3] In `deploy/helm/micold/values.yaml`, add `daemons.resources` exactly as contracts/chart-values.md gives it (requests `cpu: 500m`, `memory: 512Mi`; limits `cpu: "4"`, `memory: 6Gi`), with a comment: applies to the daemon sidecars only; a key set to `null` removes it.
+- [X] T018 [US3] In `deploy/helm/micold/values.yaml`, add `daemons.resources` exactly as contracts/chart-values.md gives it (requests `cpu: 500m`, `memory: 512Mi`; limits `cpu: "4"`, `memory: 8Gi`), with a comment: applies to the daemon sidecars only; a key set to `null` removes it.
 - [X] T019 [P] [US3] In `deploy/helm/micold/values.schema.json`, add `daemons.properties.resources` in the shape the contract gives (`resources` has `additionalProperties: false` and only `requests`/`limits`, so `daemons.resources.cpu` is refused; T015 passes).
 - [X] T020 [US3] In `deploy/helm/micold/templates/deployment.yaml`, sidecar `daemon-<i>`: render `{{- with $.Values.daemons.resources }} resources: {{ toYaml . | nindent 12 }}{{- end }}` after `securityContext`, the pattern the orchestrator container uses for `.Values.resources` (T013, T014 pass).
 - [X] T021 [P] [US3] In `deploy/helm/micold/README.md`, add a `daemons.resources` row (defaults, applies to every daemon sidecar and no other container).
@@ -122,15 +122,15 @@ values.
 
 ### Tests for User Story 2 (write first, each failing) ⚠️
 
-- [ ] T024 [US2] In `scripts/tests/local-stack-kind.test.sh`: the expected `helm upgrade` argv gains `--set daemons.count=2` right after `--set hostData.path=/var/micold-local` (contracts/cli.md); `MICOLD_LOCAL_DAEMONS=` (empty) gives `daemons.count=2`; `MICOLD_LOCAL_DAEMONS=1` gives `daemons.count=1` and creates only `daemon-0`; `MICOLD_LOCAL_DAEMONS=3` gives `daemons.count=3` and creates `daemon-2`; each of `0`, `9`, `02`, `-1`, `two`, `1.5` exits 2 with stderr `local-stack: MICOLD_LOCAL_DAEMONS=<value> is not a whole number from 1 to 8`, calls no stub (the existing `only_probe` helper) and creates no data directory. Fails today: the variable is ignored.
-- [ ] T025 [US2] In `scripts/local-stack-kind-live.sh`, run the last (`MICOLD_LOCAL_EPHEMERAL=1`) `up` with `MICOLD_LOCAL_DAEMONS=3` and fail unless the deployment's containers are `orchestrator daemon-0 daemon-1 daemon-2` and `<data>/daemon-2` exists (US2-1, SC-002; run by CI's `local-stack-kind` job).
+- [X] T024 [US2] In `scripts/tests/local-stack-kind.test.sh`: the expected `helm upgrade` argv gains `--set daemons.count=2` right after `--set hostData.path=/var/micold-local` (contracts/cli.md); `MICOLD_LOCAL_DAEMONS=` (empty) gives `daemons.count=2`; `MICOLD_LOCAL_DAEMONS=1` gives `daemons.count=1` and creates only `daemon-0`; `MICOLD_LOCAL_DAEMONS=3` gives `daemons.count=3` and creates `daemon-2`; each of `0`, `9`, `02`, `-1`, `two`, `1.5` exits 2 with stderr `local-stack: MICOLD_LOCAL_DAEMONS=<value> is not a whole number from 1 to 8`, calls no stub (the existing `only_probe` helper) and creates no data directory. Fails today: the variable is ignored.
+- [X] T025 [US2] In `scripts/local-stack-kind-live.sh`, run the last (`MICOLD_LOCAL_EPHEMERAL=1`) `up` with `MICOLD_LOCAL_DAEMONS=3` and fail unless the deployment's containers are `orchestrator daemon-0 daemon-1 daemon-2` and `<data>/daemon-2` exists (US2-1, SC-002; run by CI's `local-stack-kind` job).
 
 ### Implementation for User Story 2
 
-- [ ] T026 [US2] In `scripts/local-stack-kind.sh`, for `up` only (after the subcommand `case`, before the `flock`): `DAEMONS="${MICOLD_LOCAL_DAEMONS:-2}"`; refuse unless it matches `^[1-8]$` (a string match, so no arithmetic on long input), with the message and exit 2 of contracts/cli.md; replace the T009 constant; add `--set "daemons.count=$DAEMONS"` after `--set hostData.path=...` (T024 passes).
-- [ ] T027 [US2] In the header comment of `scripts/local-stack-kind.sh`, document `MICOLD_LOCAL_DAEMONS` (1 to 8, default 2, `up` only) with the other variables, and change "a daemon sidecar" to "the daemon sidecars".
-- [ ] T028 [P] [US2] In `mise.toml`, change the `local-stack` task description to say two daemons (`MICOLD_LOCAL_DAEMONS`).
-- [ ] T029 [P] [US2] In `docs/user-guide/web-client.md`, document `MICOLD_LOCAL_DAEMONS` (1 to 8, default 2, kind mode only) and that lowering it keeps the removed daemons' data directories (they show offline).
+- [X] T026 [US2] In `scripts/local-stack-kind.sh`, for `up` only (after the subcommand `case`, before the `flock`): `DAEMONS="${MICOLD_LOCAL_DAEMONS:-2}"`; refuse unless it matches `^[1-8]$` (a string match, so no arithmetic on long input), with the message and exit 2 of contracts/cli.md; replace the T009 constant; add `--set "daemons.count=$DAEMONS"` after `--set hostData.path=...` (T024 passes).
+- [X] T027 [US2] In the header comment of `scripts/local-stack-kind.sh`, document `MICOLD_LOCAL_DAEMONS` (1 to 8, default 2, `up` only) with the other variables, and change "a daemon sidecar" to "the daemon sidecars".
+- [X] T028 [P] [US2] In `mise.toml`, change the `local-stack` task description to say two daemons (`MICOLD_LOCAL_DAEMONS`).
+- [X] T029 [P] [US2] In `docs/user-guide/web-client.md`, document `MICOLD_LOCAL_DAEMONS` (1 to 8, default 2, kind mode only) and that lowering it keeps the removed daemons' data directories (they show offline).
 
 **Checkpoint**: any count from 1 to 8 runs; a bad value changes nothing.
 
@@ -145,13 +145,13 @@ is not signed in.
 
 ### Tests for User Story 4 (write first) ⚠️
 
-- [ ] T030 [P] [US4] In `scripts/tests/local-stack-kind.test.sh`, assert the default run prints, after the `web client` line, two lines exactly in the contracts/cli.md *Start-up summary* format, for `daemon-0` (`local-0`) and `daemon-1` (`local-1`), in index order, and `MICOLD_LOCAL_DAEMONS=3` prints three. Also, in `scripts/local-stack-kind-live.sh`, fail unless the first `up`'s log holds one `sign in` line naming each of `daemon-0` and `daemon-1` (the end-to-end check, run by CI's `local-stack-kind` job). Fails today: one `daemon-0` line in the old format.
-- [ ] T031 [P] [US4] In `scripts/tests/local-stack-doctor.test.sh`, make the kubectl stub list containers `daemon-0` and `daemon-1`, with `claude auth status` failing only in `daemon-1`; assert doctor prints `OK       daemon-0: Claude Code is signed in` and the `PROBLEM  daemon-1: Claude Code is not signed in` line with the `-c daemon-1 -- claude auth login` command (contracts/cli.md), and exits 1. A characterization test: expected to pass at once (research.md R1), so no red run is required; if it fails, fix `scripts/local-stack-doctor.sh` until it does.
+- [x] T030 [P] [US4] In `scripts/tests/local-stack-kind.test.sh`, assert the default run prints, after the `web client` line, two lines exactly in the contracts/cli.md *Start-up summary* format, for `daemon-0` (`local-0`) and `daemon-1` (`local-1`), in index order, and `MICOLD_LOCAL_DAEMONS=3` prints three. Also, in `scripts/local-stack-kind-live.sh`, fail unless the first `up`'s log holds one `sign in` line naming each of `daemon-0` and `daemon-1` (the end-to-end check, run by CI's `local-stack-kind` job). Fails today: one `daemon-0` line in the old format.
+- [x] T031 [P] [US4] In `scripts/tests/local-stack-doctor.test.sh`, make the kubectl stub list containers `daemon-0` and `daemon-1`, with `claude auth status` failing only in `daemon-1`; assert doctor prints `OK       daemon-0: Claude Code is signed in` and the `PROBLEM  daemon-1: Claude Code is not signed in` line with the `-c daemon-1 -- claude auth login` command (contracts/cli.md), and exits 1. A characterization test: expected to pass at once (research.md R1), so no red run is required; if it fails, fix `scripts/local-stack-doctor.sh` until it does.
 
 ### Implementation for User Story 4
 
-- [ ] T032 [US4] In `scripts/local-stack-kind.sh`, replace the single `sign in` line with a loop over `0..DAEMONS-1` printing the contracts/cli.md line for each daemon (T030 passes).
-- [ ] T033 [US4] In `docs/user-guide/web-client.md`, say each daemon keeps its own Claude sign-in: sign in once per daemon with `kubectl ... exec -it deployment/micold-orchestrator -c daemon-<i> -- claude auth login`, and `mise run doctor` names each daemon that is not signed in.
+- [x] T032 [US4] In `scripts/local-stack-kind.sh`, replace the single `sign in` line with a loop over `0..DAEMONS-1` printing the contracts/cli.md line for each daemon (T030 passes).
+- [x] T033 [US4] In `docs/user-guide/web-client.md`, say each daemon keeps its own Claude sign-in: sign in once per daemon with `kubectl ... exec -it deployment/micold-orchestrator -c daemon-<i> -- claude auth login`, and `mise run doctor` names each daemon that is not signed in.
 
 **Checkpoint**: every daemon has its sign-in hint and doctor line.
 
@@ -159,7 +159,7 @@ is not signed in.
 
 ## Phase 8: Polish & Cross-Cutting Concerns
 
-- [ ] T034 Run quickstart.md *Without a cluster* and, on a Linux host with kind, *With kind* steps 1 to 7; record the results in `specs/2317-local-kind-daemon-pods/quickstart.md` (SC-001..SC-006).
+- [X] T034 Run quickstart.md *Without a cluster* and, on a Linux host with kind, *With kind* steps 1 to 7; record the results in `specs/2317-local-kind-daemon-pods/quickstart.md` (SC-001..SC-006).
 
 ---
 
@@ -221,7 +221,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 ### M2 — Bounded daemon resources
 
 - **Tasks**: T013–T023
-- **Deliverable**: every rendered daemon container, in the local stack and in `ci/tokens.yaml`'s three, has requests `500m`/`512Mi` and limits `4`/`6Gi` from `daemons.resources`, overridable in values; no other container changes.
+- **Deliverable**: every rendered daemon container, in the local stack and in `ci/tokens.yaml`'s three, has requests `500m`/`512Mi` and limits `4`/`8Gi` from `daemons.resources`, overridable in values; no other container changes.
 - **Satisfies**: US3 acceptance scenarios 1–4; US5 acceptance scenarios 1–2; FR-007, FR-008, FR-009, FR-010, FR-013
 - **Verify**: `scripts/tests/chart-local.test.sh`; `mise run chart-check`; CI's `local-stack-kind` job (running daemon resources, T017)
 - **Depends on**: M1
@@ -251,3 +251,15 @@ T034 (quickstart results, no code) is left to the close unit.
 
 - [P] = different files, no dependency on an incomplete task.
 - Commit after each task or logical group; stop at any checkpoint to validate the story alone.
+
+---
+
+## Phase 9: TDD remediation
+
+Added by `/speckit-tdd-verify` (verdict FAIL). The feature is not done until T035 and T036 are cleared. See `tdd/verification.md`.
+
+- [X] T035 [US2] Finding 1 (`scripts/tests/local-stack-kind.test.sh:292`, M3): record the red for T024. In a scratch copy, revert `scripts/local-stack-kind.sh` to before `1bd0df7c6`, run `scripts/tests/local-stack-kind.test.sh`, and append the failing `MICOLD_LOCAL_DAEMONS` lines to `tdd/cycle-log.md` as an M3 section. Done when the section shows each T024 assertion failing and then passing. Do the same for T025's live check from the first CI `local-stack-kind` run.
+- [X] T036 [US4] Finding 2 (`scripts/tests/local-stack-kind.test.sh:292-300`, M4): record the red for T030 the same way against the pre-`54cc07c94` `scripts/local-stack-kind.sh`, and add an M4 section to `tdd/cycle-log.md`. Done when it shows the sign-in assertions failing, then passing.
+- [X] T037 [US1] Finding 3 (`scripts/local-stack-kind-live.sh:60,104-111,116`): record the first CI `local-stack-kind` result (job URL and pass or fail) for T006, T017, T025 and T030 in `tdd/cycle-log.md`. Done when each live check has a CI run next to it.
+- [X] T038 [US3] Finding 4 (`scripts/tests/chart-local.test.sh:105-113`): run it with PyYAML (`pip install pyyaml`, or CI's chart job) and record `ok` counts for the `bounded` and PY7 to PY9 checks. Done when the log shows them passing.
+- [X] T039 [P] Finding 7 done (cycle-log note that the T013 limit became `8Gi` in #2420). ~~Finding 6~~ declined (see the ledger *Declined review findings*): the `sleep 1` retry stays. Original text: (`scripts/local-stack-kind-live.sh:108`, `tdd/cycle-log.md:50`): replace the `sleep 1` retry with a wait on the log line, and note in the cycle log that the T013 limit became `8Gi` in #2420. Done when `bash -n scripts/local-stack-kind-live.sh` passes.

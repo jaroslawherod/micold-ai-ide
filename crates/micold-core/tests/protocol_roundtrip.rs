@@ -100,8 +100,29 @@ where
     assert_eq!(&back, value, "postcard round-trip mismatch");
 }
 
+pub(crate) fn peer_identity() -> micold_core::project_identity::ProjectIdentity {
+    micold_core::project_identity::ProjectIdentity::new("remote:github.com/o/r").unwrap()
+}
+
+fn peer_list() -> micold_core::mcp::peer::PeerOp {
+    micold_core::mcp::peer::PeerOp::List {
+        kind: micold_core::protocol::routing::ListKind::Sessions,
+    }
+}
+
 pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
     vec![
+        ClientMsg::PeerCall {
+            req: 4,
+            identity: peer_identity(),
+            call: peer_list(),
+        },
+        ClientMsg::PeerServe {
+            req: 5,
+            caller_daemon: micold_core::protocol::routing::WireDaemonId::new("laptop").unwrap(),
+            identity: peer_identity(),
+            call: micold_core::mcp::peer::PeerOp::ListResumable,
+        },
         ClientMsg::RepoClone {
             url: "git@github.com:acme/app.git".into(),
             dest: "/data/repos/app-1a2b3c4d".into(),
@@ -130,6 +151,8 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
         ClientMsg::Goodbye,
         // #2383: asking for the memory state.
         ClientMsg::MemoryRequest,
+        // #1952: asking for a Claude state check.
+        ClientMsg::ClaudeStateRefresh,
         // `006` BUG-007: both schemes, so neither is the only value the codec ever sees.
         ClientMsg::TerminalColorScheme {
             scheme: ColorScheme::Dark,
@@ -682,6 +705,7 @@ fn sample_summary() -> SessionSummary {
         // `true` on purpose: a field that never encoded would read back `false` (#2206).
         auto_unavailable: true,
         env_received: Vec::new(),
+        binding_notice: None,
         // `true` on purpose, as above (#2383).
         lost_to_oom: true,
         title: SessionLabel::Named("Fix login".into()),
@@ -1400,6 +1424,8 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 unreadable: false,
             }),
             self_targeted: true,
+            target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 2,
@@ -1411,6 +1437,8 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 59_000,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 3,
@@ -1422,6 +1450,8 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 1,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 4,
@@ -1433,6 +1463,8 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 0,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 5,
@@ -1444,6 +1476,8 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             expires_in_ms: 30_000,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
+            retained: false,
         },
         DaemonMsg::DeferredActionFailed {
             project: PathBuf::from("/a"),
@@ -1522,12 +1556,124 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             }),
         },
         DaemonMsg::Memory { snapshot: None },
+        DaemonMsg::PeerAnswer {
+            req: 4,
+            result: Ok(micold_core::mcp::peer::PeerReply::Done(
+                micold_core::mcp::peer::JsonBlob::new(&serde_json::json!({"ok": true})),
+            )),
+        },
+        DaemonMsg::PeerServed {
+            req: 5,
+            result: Err(micold_core::mcp::peer::PeerError {
+                category: micold_core::mcp::errors::ErrorCategory::NotFound,
+                message: "no such session".into(),
+                daemon: None,
+            }),
+        },
+        DaemonMsg::PeerHidden { req: 6 },
+        // #1952: the Claude state, signed in and unknown.
+        DaemonMsg::ClaudeState {
+            report: micold_core::claude_state::ClaudeStateReport {
+                state: micold_core::claude_state::ClaudeSignIn::SignedIn,
+                method: Some(micold_core::claude_state::ClaudeMethod::OwnSignIn),
+                reason: None,
+                checked_at: 1_796_700_000,
+            },
+        },
+        DaemonMsg::ClaudeState {
+            report: micold_core::claude_state::ClaudeStateReport::not_reported(),
+        },
     ]
+}
+
+/// #1952 T013: the wire names of the Claude state messages, and no account field in the report.
+#[test]
+fn claude_state_messages_have_the_contract_wire_names() {
+    let msg = DaemonMsg::ClaudeState {
+        report: micold_core::claude_state::ClaudeStateReport::not_reported(),
+    };
+    let json = serde_json::to_value(&msg).unwrap();
+    assert_eq!(json["ClaudeState"]["report"]["state"], "unknown");
+    assert_eq!(json["ClaudeState"]["report"]["reason"], "not checked");
+    assert_eq!(
+        json["ClaudeState"]["report"].as_object().unwrap().len(),
+        3,
+        "state, reason and checked_at only"
+    );
+    assert_eq!(
+        serde_json::to_value(ClientMsg::ClaudeStateRefresh).unwrap(),
+        "ClaudeStateRefresh"
+    );
+}
+
+#[test]
+fn peer_messages_round_trip_on_the_postcard_wire_and_find_their_req() {
+    for msg in sample_client_msgs()
+        .iter()
+        .filter(|m| matches!(m, ClientMsg::PeerCall { .. } | ClientMsg::PeerServe { .. }))
+    {
+        postcard_roundtrip(msg);
+    }
+    for msg in sample_daemon_msgs().iter().filter(|m| {
+        matches!(
+            m,
+            DaemonMsg::PeerAnswer { .. }
+                | DaemonMsg::PeerServed { .. }
+                | DaemonMsg::PeerHidden { .. }
+        )
+    }) {
+        postcard_roundtrip(msg);
+        let value = serde_json::to_value(msg).unwrap();
+        assert!(micold_core::protocol::routing::message_req(&value).is_some());
+    }
+    let call = serde_json::to_value(ClientMsg::PeerCall {
+        req: 4,
+        identity: peer_identity(),
+        call: peer_list(),
+    })
+    .unwrap();
+    assert_eq!(micold_core::protocol::routing::message_req(&call), Some(4));
+}
+
+#[test]
+fn a_confirmation_without_target_daemon_reads_back_none() {
+    let mut value = serde_json::to_value(DaemonMsg::ConfirmationRequested {
+        id: 1,
+        project: PathBuf::from("/a"),
+        caller: sid(),
+        caller_label: "p".into(),
+        operation: ConfirmOperation::DeleteSession,
+        target_label: "t".into(),
+        expires_in_ms: 1,
+        loss: None,
+        self_targeted: false,
+        target_daemon: Some("box".into()),
+        retained: false,
+    })
+    .unwrap();
+    value["ConfirmationRequested"]
+        .as_object_mut()
+        .unwrap()
+        .remove("target_daemon");
+    let DaemonMsg::ConfirmationRequested { target_daemon, .. } =
+        serde_json::from_value(value).unwrap()
+    else {
+        panic!("wrong variant");
+    };
+    assert_eq!(target_daemon, None);
+}
+
+#[test]
+fn the_minimum_compatible_version_stays_97() {
+    assert_eq!(
+        micold_core::protocol::version::MIN_COMPATIBLE_PROTOCOL_VERSION,
+        97
+    );
 }
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 111);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 116);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a
@@ -2973,6 +3119,7 @@ fn the_main_marker_and_set_main_round_trip() {
         effort: Default::default(),
         auto_unavailable: false,
         env_received: Vec::new(),
+        binding_notice: None,
         lost_to_oom: false,
         input_serial: 0,
         live_shells: Vec::new(),
@@ -3904,4 +4051,27 @@ fn auto_and_its_capability_and_flag_round_trip() {
         postcard::from_bytes::<SessionSummary>(&bytes).unwrap(),
         summary
     );
+}
+
+/// #2630 T017 (FR-010, contracts/client-api.md): a summary carries why its last start left out MCP
+/// servers on both wires, and an older frame without it decodes as no notice.
+#[test]
+fn the_binding_notice_rides_the_summary_and_is_none_when_absent() {
+    use micold_core::mcp::binding::BindingNotice;
+    let summary = SessionSummary {
+        binding_notice: Some(BindingNotice::RelayUnavailable {
+            upstreams: vec!["github".into()],
+        }),
+        ..sample_summary()
+    };
+    json_roundtrip(&summary);
+    postcard_roundtrip(&summary);
+
+    let mut old = serde_json::to_value(sample_summary()).expect("a summary encodes");
+    old.as_object_mut()
+        .expect("an object")
+        .remove("binding_notice")
+        .expect("the summary carries its notice");
+    let back: SessionSummary = serde_json::from_value(old).expect("an older summary decodes");
+    assert_eq!(back.binding_notice, None);
 }

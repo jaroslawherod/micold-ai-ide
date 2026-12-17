@@ -1036,7 +1036,8 @@ mod container_git_tests {
     use super::*;
     use std::path::Path;
 
-    const DATA: &str = micold_core::ssh::argv::CONTAINER_DATA_DIR;
+    /// The state directory of a container daemon (`ssh::argv::CONTAINER_DATA_DIR`, K2b: container-only).
+    const DATA: &str = "/var/lib/micold-ai-ide";
     const EXE: &str = "/home/node/.micold/remote/0.18.0-x/micold-daemon";
     use micold_core::daemon_config::Kind;
 

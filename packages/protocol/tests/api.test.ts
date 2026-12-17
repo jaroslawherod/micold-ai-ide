@@ -15,6 +15,7 @@ function stubApi(): Api {
     listProviders: async () => [],
     createSession: () => Promise.reject(new ApiError("unavailable")),
     endSession: async () => undefined,
+    restartSession: async () => undefined,
     dismissLostToOom: async () => undefined,
     renameSession: async () => undefined,
     openTerminal: () => ({ write: () => undefined, resize: () => undefined, close: () => undefined, onOutput: () => () => undefined }),
@@ -69,6 +70,7 @@ function stubApi(): Api {
     setStartupScript: async () => ({ editable: true }),
     getSettings: async () => ({ pullRequests: false, githubIssues: true, jira: false, worktreeGuard: true, notifications: true, saveTerminalHistory: false, defaultProvider: "claude_code", envIncludeEnabled: true, envIncludeScriptPath: "/home/u/.bashrc", envIncludeTimeoutSecs: 10, defaultPromptTemplate: "" }),
     getPlanUsage: async () => null,
+    refreshClaudeState: () => Promise.reject(new ApiError("unavailable")),
     renderPromptTemplate: async () => null,
     updateSettings: () => Promise.reject(new ApiError("unavailable")),
     getJiraToken: async () => false,
@@ -96,6 +98,7 @@ function stubApi(): Api {
     getLabelMapping: async () => [],
     setLabelMapping: async (_daemon, entries) => entries,
     connection: { get: () => state, subscribe: () => () => undefined },
+    caller: { get: () => "owner", subscribe: () => () => undefined },
   };
   const auth: AuthService = {
     listProviders: async () => [],

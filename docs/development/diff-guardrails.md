@@ -15,7 +15,7 @@ Both are Linux-only, pull-request-only, and skipped on a documentation-only chan
 language (`**` crosses directories, `*` does not), plus the coverage threshold (80%).
 
 - `[rust]` today: `crates/micold-daemon/src/**` and `crates/micold-core/src/orchestrator/**`.
-- `micold-client` and `micold-material` (the desktop app) are being sunset and are left out.
+- `micold-client` and `micold-material` (the desktop app) were removed in #1959.
 - `[web]` is empty. When the web client exists, list its sources there and point
   `scripts/diff-coverage.py --lang web --lcov <file>` at its lcov file (any tool that writes lcov).
   Nothing else in the scripts changes.
@@ -41,6 +41,10 @@ lines to the autopilot reviewers (`review-facts.py --lcov`).
 testing each mutant with its own crate's tests under nextest. CI splits the mutants over 4 shards
 (`MUTANTS_SHARD=k/n`, 0-indexed, cargo-mutants `--shard`), each job capped at 45 minutes. A
 mutant the tests do not catch is listed in the job summary and in `missed.txt`.
+
+The job is on demand (#2568): a pull request labeled `run-mutants` (or `full-ci`), a dispatch, and the nightly on
+main, which mutates what changed since the previous nightly and opens or updates one `mutants-survivor` issue
+when a mutant survives (`scripts/mutants-report.sh`). A pull request without the label starts no shard.
 
 ## Output
 

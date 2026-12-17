@@ -65,8 +65,16 @@ pub struct SessionRef(pub Uuid);
 
 /// How many of a session's most recent lines `read_session_output` returns (FR-012): 1 to
 /// [`LineCount::MAX`], after clamping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+#[serde(transparent)]
 pub struct LineCount(u16);
+
+impl<'de> serde::Deserialize<'de> for LineCount {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let n = u64::deserialize(d)?;
+        LineCount::new(n).ok_or_else(|| serde::de::Error::custom("line count below 1"))
+    }
+}
 
 impl LineCount {
     /// What a call that names no count gets.
@@ -90,8 +98,16 @@ impl LineCount {
 
 /// Text an agent types into a session: never empty (FR-012a), only text, and never printed. Its
 /// `Debug` shows the length only, so no log line or panic message can carry input text (FR-018).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(transparent)]
 pub struct NonEmptyText(String);
+
+impl<'de> serde::Deserialize<'de> for NonEmptyText {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        NonEmptyText::new(text).ok_or_else(|| serde::de::Error::custom("not text to type"))
+    }
+}
 
 /// Why a string is not text to type into a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,7 +251,7 @@ pub enum Operation {
 
 /// The session `create_worktree` defines at the worktree's start (feature 776, FR-006): given when
 /// the call names `ai_cli` or `prompt`. A `prompt` alone takes the user's default AI CLI.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StartSession {
     /// The session's AI CLI; `None` takes the default from Settings.
     pub ai_cli: Option<AiCli>,
@@ -243,6 +259,20 @@ pub struct StartSession {
     pub prompt: Option<String>,
     /// The model, effort and permission mode to start it with (#2226).
     pub parameters: SessionParameters,
+}
+
+impl std::fmt::Debug for StartSession {
+    /// The prompt is input text: its length only (FR-018).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StartSession")
+            .field("ai_cli", &self.ai_cli)
+            .field(
+                "prompt",
+                &self.prompt.as_ref().map(|p| format!("<{} bytes>", p.len())),
+            )
+            .field("parameters", &self.parameters)
+            .finish()
+    }
 }
 
 /// The names `permission_mode` accepts, with the mode each stands for (#2226, FR-002).
@@ -255,7 +285,7 @@ const PERMISSION_MODE_NAMES: [(&str, PermissionMode); 5] = [
 ];
 
 /// What `create_session` and `create_worktree` may pick for the session they create (#2226).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionParameters {
     /// `model`: a name, or `default`.
     pub model: Option<ModelChoice>,
@@ -736,7 +766,11 @@ const TOOLS: &[Tool] = &[
             taken as the parent) and the parent's sessions; its sibling worktrees (the parent's \
             other children) and its direct child worktrees, each with their sessions. Session \
             rows are list_sessions rows. note says when the parent is implicit or missing; a \
-            session in \"default\" has no parent. Lists only what the caller may see.",
+            session in \"default\" has no parent. max_depth is the maximum depth in force \
+            (session.max_depth); the caller's worktree, its parent (a removed one too), each \
+            sibling and each child carry depth (\"default\" is 0, a worktree its parent's plus \
+            one, 1 with no recorded parent) and role: \"bot\" at depth 0, \"worker\" at max_depth \
+            or deeper, \"lead\" in between. Lists only what the caller may see.",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -772,7 +806,10 @@ const TOOLS: &[Tool] = &[
             blocks, its parent and sub-issues, labels, assignees, milestone, project fields and \
             linked pull requests (only the kinds it has; a kind that cannot be read is listed under \
             not_readable; details_error when none could be read). Being blocked is reported, never \
-            enforced. Fails while GitHub issues are turned off in Settings.",
+            enforced. Fails while GitHub issues are turned off in Settings. The new worktree's \
+            depth is its parent's plus one (the project root is 0); deeper than \
+            session.max_depth (default 3) is refused with depth_limit before anything is \
+            created: hand that work to your parent session (send_parent_input) instead.",
         properties: || {
             session_parameter_properties(json!({
                 "branch": {"type": "string", "minLength": 1,
@@ -874,7 +911,10 @@ const TOOLS: &[Tool] = &[
             Code session is structured, in permission mode auto, unless structured: false asks for \
             a terminal one. Optional model, effort and permission_mode choose how the session \
             starts (Claude Code only; any of them makes it a structured session, in permission \
-            mode auto unless given); permission_mode \"bypass\" needs confirm_bypass: true.",
+            mode auto unless given); permission_mode \"bypass\" needs confirm_bypass: true. \
+            A worktree deeper than session.max_depth (it was made before the maximum was \
+            lowered) gets no new session: depth_limit; start_session still starts its existing \
+            ones.",
         properties: || {
             session_parameter_properties(json!({
                 "worktree": {"type": "string", "minLength": 1,
@@ -1055,10 +1095,10 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
         .map(|tool| {
             json!({
                 "name": tool.name,
-                "description": tool.description,
+                "description": description_of(tool),
                 "inputSchema": {
                     "type": "object",
-                    "properties": (tool.properties)(),
+                    "properties": properties_of(tool),
                     "required": tool.required,
                     "additionalProperties": false,
                 },
@@ -1069,13 +1109,84 @@ fn listing<'a>(tools: impl Iterator<Item = &'a Tool>) -> Value {
     json!({ "tools": tools })
 }
 
+/// The tools whose operation asks the user first; they take an optional `confirmation_id`
+/// (spec 2349 FR-004).
+pub const CONFIRMING_TOOLS: [&str; 6] = [
+    "delete_worktree",
+    "stop_session",
+    "delete_session",
+    "interrupt_session",
+    "send_session_input",
+    "send_parent_input",
+];
+
+const CONFIRMATION_ID: &str = "confirmation_id";
+
+/// A tool's input properties, with `confirmation_id` added to the confirming tools.
+fn properties_of(tool: &Tool) -> Value {
+    let mut properties = (tool.properties)();
+    if CONFIRMING_TOOLS.contains(&tool.name) {
+        properties[CONFIRMATION_ID] = json!({
+            "type": "integer",
+            "minimum": 1,
+            "description": "The id of an earlier request of this same call that returned \
+                needs_confirmation with outcome pending: repeat the call with it, unchanged \
+                otherwise, once the user may have answered, to get that answer instead of \
+                asking again.",
+        });
+    }
+    properties
+}
+
+/// What a confirming tool's description adds: how to follow up a `pending` reply (spec 2349).
+const FOLLOW_UP_NOTE: &str = " A needs_confirmation reply with outcome pending means the user \
+    can still answer: repeat the same call with its confirmation_id once the user may have \
+    answered.";
+
+/// A tool's description, with [`FOLLOW_UP_NOTE`] added to the confirming tools'.
+fn description_of(tool: &Tool) -> String {
+    let mut description = tool.description.to_string();
+    if CONFIRMING_TOOLS.contains(&tool.name) {
+        description.push_str(FOLLOW_UP_NOTE);
+    }
+    description
+}
+
+/// A validated `tools/call`: its operation and, for a follow-up, the confirmation it repeats.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ParsedCall {
+    pub operation: Operation,
+    /// The `confirmation_id` of a confirming tool's follow-up call.
+    pub follow_up: Option<u64>,
+}
+
 /// Validate a `tools/call` into an [`Operation`]. An unknown tool, a tool whose handler has not
 /// shipped, an unknown argument, or an argument of the wrong type fails `invalid_input`.
 pub fn parse_call(name: &str, arguments: &Value) -> Result<Operation, OpError> {
+    parse_tool_call(name, arguments).map(|parsed| parsed.operation)
+}
+
+/// [`parse_call`], keeping a confirming tool's `confirmation_id` beside the operation.
+pub fn parse_tool_call(name: &str, arguments: &Value) -> Result<ParsedCall, OpError> {
     if !TOOLS.iter().any(|t| t.name == name && t.shipped) {
         return Err(unknown_tool(name));
     }
-    parse_operation(name, arguments)
+    let operation = parse_operation(name, arguments)?;
+    let follow_up = match arguments.get(CONFIRMATION_ID) {
+        None => None,
+        Some(value) => match value.as_u64() {
+            Some(id) if id >= 1 && value.is_u64() => Some(id),
+            _ => {
+                return Err(OpError::invalid_input(
+                    "confirmation_id must be an integer of at least 1",
+                ))
+            }
+        },
+    };
+    Ok(ParsedCall {
+        operation,
+        follow_up,
+    })
 }
 
 fn unknown_tool(name: &str) -> OpError {
@@ -1093,7 +1204,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         Value::Null => &empty,
         _ => return Err(OpError::invalid_input("arguments must be an object")),
     };
-    let allowed = (tool.properties)();
+    let allowed = properties_of(tool);
     if let Some(unknown) = args.keys().find(|k| allowed.get(k.as_str()).is_none()) {
         return Err(OpError::invalid_input(format!(
             "{name} has no argument \"{unknown}\""
@@ -1496,5 +1607,136 @@ fn optional_ai_cli(args: &Map<String, Value>, key: &str) -> Result<Option<AiCli>
             "{key} must be {}",
             ai_cli_names()
         ))),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::mcp::errors::ErrorCategory;
+
+    const SESSION: &str = "5f0c3e1a-8b7d-4c2e-9a61-0d4b2f6e7a90";
+
+    /// The six confirming tools, each with arguments that parse.
+    fn confirming_calls() -> [(&'static str, Value); 6] {
+        [
+            ("delete_worktree", json!({"worktree": "feature-x"})),
+            ("stop_session", json!({"session": SESSION})),
+            ("delete_session", json!({})),
+            ("interrupt_session", json!({"session": SESSION})),
+            (
+                "send_session_input",
+                json!({"session": SESSION, "text": "hello"}),
+            ),
+            ("send_parent_input", json!({"text": "hello"})),
+        ]
+    }
+
+    fn listed(name: &str) -> Value {
+        list_result()["tools"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["name"] == name)
+            .unwrap_or_else(|| panic!("{name} is listed"))
+            .clone()
+    }
+
+    #[test]
+    fn the_confirming_tools_take_an_optional_confirmation_id() {
+        for (name, _) in confirming_calls() {
+            let tool = listed(name);
+            let property = &tool["inputSchema"]["properties"]["confirmation_id"];
+            assert_eq!(property["type"], "integer", "{name}");
+            assert_eq!(property["minimum"], 1, "{name}");
+            assert!(property["description"].is_string(), "{name}");
+            let required = tool["inputSchema"]["required"].as_array().unwrap();
+            assert!(!required.contains(&json!("confirmation_id")), "{name}");
+        }
+    }
+
+    #[test]
+    fn the_instructions_and_the_confirming_tools_say_how_to_follow_up_a_pending_reply() {
+        let instructions = crate::mcp::jsonrpc::INSTRUCTIONS;
+        assert!(instructions.contains("confirmation_id"), "{instructions}");
+        assert!(instructions.contains("pending"), "{instructions}");
+        for (name, _) in confirming_calls() {
+            let description = listed(name)["description"].as_str().unwrap().to_string();
+            assert!(
+                description.contains("confirmation_id"),
+                "{name}: {description}"
+            );
+            assert!(description.contains("pending"), "{name}: {description}");
+        }
+    }
+
+    #[test]
+    fn a_confirmation_id_parses_beside_the_unchanged_operation() {
+        for (name, arguments) in confirming_calls() {
+            let plain = parse_tool_call(name, &arguments).unwrap();
+            assert_eq!(plain.follow_up, None, "{name}");
+            let mut with_id = arguments.clone();
+            with_id["confirmation_id"] = json!(17);
+            let parsed = parse_tool_call(name, &with_id).unwrap();
+            assert_eq!(parsed.follow_up, Some(17), "{name}");
+            assert_eq!(parsed.operation, plain.operation, "{name}");
+            assert_eq!(
+                parse_call(name, &with_id).unwrap(),
+                plain.operation,
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_confirmation_id_that_is_not_an_integer_of_at_least_one_is_invalid_input() {
+        let bad = [
+            json!("17"),
+            json!(17.5),
+            json!(1.0),
+            json!(0),
+            json!(-3),
+            json!(null),
+            json!(""),
+        ];
+        for (name, arguments) in confirming_calls() {
+            for value in &bad {
+                let mut with_id = arguments.clone();
+                with_id["confirmation_id"] = value.clone();
+                let error = parse_tool_call(name, &with_id).unwrap_err();
+                assert_eq!(
+                    error.category,
+                    ErrorCategory::InvalidInput,
+                    "{name} {value}"
+                );
+                assert!(error.message.contains("confirmation_id"), "{name}: {error}");
+                assert_eq!(
+                    parse_call(name, &with_id).unwrap_err().category,
+                    ErrorCategory::InvalidInput,
+                    "{name} {value}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn another_tool_given_a_confirmation_id_fails_as_an_unknown_argument() {
+        let confirming: Vec<&str> = confirming_calls().iter().map(|(n, _)| *n).collect();
+        for tool in TOOLS.iter().filter(|t| t.shipped) {
+            if confirming.contains(&tool.name) {
+                continue;
+            }
+            assert!(
+                (tool.properties)().get("confirmation_id").is_none(),
+                "{}",
+                tool.name
+            );
+            let error = parse_tool_call(tool.name, &json!({"confirmation_id": 17})).unwrap_err();
+            assert_eq!(error.category, ErrorCategory::InvalidInput, "{}", tool.name);
+            assert_eq!(
+                error.message,
+                format!("{} has no argument \"confirmation_id\"", tool.name)
+            );
+        }
     }
 }

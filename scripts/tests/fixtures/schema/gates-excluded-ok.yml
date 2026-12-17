@@ -1,0 +1,8 @@
+task: C
+gates:
+  - gate: scoped-gate
+    status: run
+    result: "green at 483fefbad"
+  - gate: e2e
+    status: excluded
+    reason: "on demand only (#2475)"

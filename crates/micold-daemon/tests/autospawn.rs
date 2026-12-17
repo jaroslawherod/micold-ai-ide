@@ -9,6 +9,7 @@
 use std::time::Duration;
 
 use micold_core::connect::{connect, connect_or_spawn, Connected};
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
 use micold_core::spawn::DAEMON_BIN_ENV;
 
 /// The daemon binary Cargo built for this test run.
@@ -31,6 +32,11 @@ async fn a_client_cold_starts_a_daemon_and_it_outlives_the_client() {
     std::env::set_var("HOME", dir.path());
     // Keep the spawned daemon's logs out of the user's real data dir.
     std::env::set_var("MICOLD_LOG", "warn");
+    // The spawned daemon's data dir, and so its `daemon.toml`, stays in the tempdir too.
+    std::env::set_var("XDG_DATA_HOME", dir.path().join("data"));
+    // A daemon the client spawns gets no `--config`, so its kubernetes file goes in its data dir
+    // (#2492), which the helper refuses to resolve outside this test's tempdir.
+    let _ = KubernetesTestConfig::write_for_client_spawn(dir.path());
 
     // Derive the endpoint through the shared resolver *after* setting XDG_RUNTIME_DIR, so it matches
     // what the spawned daemon computes ($XDG_RUNTIME_DIR/micold/daemon.sock on Linux,

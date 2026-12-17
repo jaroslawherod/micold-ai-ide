@@ -222,6 +222,37 @@ fn an_invalid_file_is_fatal_and_the_message_has_file_line_and_column() {
     );
 }
 
+/// Spec 2286 US3 s1 to s3: an absent, 1 or 4 `session.max_depth` loads; 0 and 5 stop start-up (V20).
+#[test]
+fn max_depth_outside_one_to_four_stops_startup_and_the_rest_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let load = |name: &str, rest: &str| {
+        let file = put(dir.path(), name, &config_text("t", "host", "", rest));
+        load_startup(
+            &args(&["--config", file.to_str().unwrap()]),
+            &env_of(&[]),
+            &defaults(dir.path()),
+        )
+    };
+    for rest in [
+        "",
+        "[session]\nmax_depth = 1\n",
+        "[session]\nmax_depth = 4\n",
+    ] {
+        assert!(load("ok.toml", rest).is_ok(), "{rest:?} loads");
+    }
+    for bad in ["0", "5"] {
+        let error = load("bad.toml", &format!("[session]\nmax_depth = {bad}\n")).unwrap_err();
+        assert!(matches!(error, LoadError::Invalid(_)), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("`session.max_depth` must be a whole number from 1 to 4"),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn unknown_or_incomplete_arguments_are_refused() {
     for bad in [&["--config"][..], &["--kind", "mainframe"], &["--wat"]] {
@@ -342,18 +373,26 @@ fn parsed(text: &str) -> micold_core::daemon_config::DaemonConfig {
 
 #[test]
 fn every_value_the_file_sets_beats_the_variable_for_it() {
-    let config = parsed(FILE_SETS_EVERYTHING);
-    let s = DaemonSettings::resolve(Some(&config), &env_of(ENV_SETS_EVERYTHING));
-    assert_eq!(s.kind, Some(Kind::Container));
-    assert_eq!(s.data_dir, Some("/file/data".into()));
-    assert_eq!(s.home, Some("/file/home".into()));
-    assert_eq!(s.time_zone.as_deref(), Some("Europe/Berlin"));
-    assert_eq!(s.image, "file/image:1");
-    assert_eq!(s.idle_stop.as_deref(), Some("90s"));
-    assert_eq!(s.log.as_deref(), Some("debug"));
-    assert_eq!(s.listen_tcp.as_deref(), Some("127.0.0.1:7001"));
-    assert_eq!(s.token_file, Some("/file/token".into()));
-    assert_eq!(s.clone_root, Some("/file/repos".into()));
+    // #2492 FR-009: the same precedence for a pod's (kubernetes) file, the kind the daemon keeps.
+    for (kind, expected) in [
+        ("container", Kind::Container),
+        ("kubernetes", Kind::Kubernetes),
+    ] {
+        let text =
+            FILE_SETS_EVERYTHING.replace("kind = \"container\"", &format!("kind = \"{kind}\""));
+        let config = parsed(&text);
+        let s = DaemonSettings::resolve(Some(&config), &env_of(ENV_SETS_EVERYTHING));
+        assert_eq!(s.kind, Some(expected), "{kind}");
+        assert_eq!(s.data_dir, Some("/file/data".into()), "{kind}");
+        assert_eq!(s.home, Some("/file/home".into()), "{kind}");
+        assert_eq!(s.time_zone.as_deref(), Some("Europe/Berlin"), "{kind}");
+        assert_eq!(s.image, "file/image:1", "{kind}");
+        assert_eq!(s.idle_stop.as_deref(), Some("90s"), "{kind}");
+        assert_eq!(s.log.as_deref(), Some("debug"), "{kind}");
+        assert_eq!(s.listen_tcp.as_deref(), Some("127.0.0.1:7001"), "{kind}");
+        assert_eq!(s.token_file, Some("/file/token".into()), "{kind}");
+        assert_eq!(s.clone_root, Some("/file/repos".into()), "{kind}");
+    }
 }
 
 #[test]

@@ -9,11 +9,11 @@
 
 use std::time::Duration;
 
+use micold_core::backoff::MAX_DELAY;
 use micold_core::orchestrator::dial::MAX_JITTER;
 use micold_core::orchestrator::{LinkStatus, LinkVerdict, RefuseReason};
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg, RefusalReason};
 use micold_core::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
-use micold_core::ssh::reconnect::MAX_DELAY;
 use micold_daemon::orchestrator_link::{announcement, spawn, spawn_as};
 use tokio::time::Instant;
 
@@ -176,7 +176,14 @@ async fn a_refused_duplicate_never_disturbs_the_first_link() {
 
     status_is(&handle, LinkStatus::Refused(RefuseReason::AlreadyLinked)).await;
     let record = record_when(&orchestrator, "hostbox", |r| r["health"] == "online").await;
-    assert_eq!(record["kind"], "container", "still the first link's record");
+    assert_eq!(
+        record["kind"], "kubernetes",
+        "still the first link's record"
+    );
+    assert_eq!(
+        record["name"], "Daemon hostbox",
+        "still the first link's record"
+    );
     assert_eq!(orchestrator.daemons().await.len(), 1);
 }
 

@@ -18,6 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::mcp::peer::PeerGateway;
+use micold_core::depth::{Depth, MaxDepth, Role};
 use micold_core::git::parse_remote_list;
 use micold_core::git::{Git, GitCli};
 use micold_core::github::{
@@ -25,19 +27,24 @@ use micold_core::github::{
 };
 use micold_core::issue_details::{details_error_json, IssueDetails};
 use micold_core::mcp::errors::{ErrorCategory, OpError};
+use micold_core::mcp::peer::{
+    qualify_rows, remote_target, PeerError, PeerOp, PeerReply, PeerTarget, ReadOp,
+};
 use micold_core::mcp::policy::{
     self, Caller, ConfirmedOp, CrossSessionAccess, PolicyDecision, TargetFacts,
 };
 use micold_core::mcp::tools::{
-    is_mutating_tool, parse_call, CreateWorktreeRequest, LineCount, NonEmptyText, Operation,
-    SessionRef, StartSession, WorktreeRef,
+    is_mutating_tool, parse_call, parse_tool_call, CreateWorktreeRequest, LineCount, NonEmptyText,
+    Operation, SessionRef, StartSession, WorktreeRef,
 };
 use micold_core::naming::{self, DerivedNames, NamingError};
+use micold_core::project_identity::ProjectIdentity;
 use micold_core::prompt_template::PromptTemplate;
 use micold_core::protocol::messages::{
     ActivitySignal, ConfirmOperation, DaemonMsg, LossSummary, ProjectSnapshot, SessionSummary,
     WireLifecycle, WorktreeStatus,
 };
+use micold_core::protocol::routing::{ListKind, WireDaemonId};
 use micold_core::review::comment::{CommentRef, Outcome, Reporter, Status};
 use micold_core::session::{AiCli, SessionId, SessionKind, SessionLocation, TerminalMode};
 use micold_core::setup::SetupStart;
@@ -46,11 +53,15 @@ use micold_core::worktree::{
     self, explain_directory_taken, explain_reserved_name, BlockReason, BranchOrigin,
     BranchSituation, CreateError, CreateMode,
 };
-use micold_core::worktree_parent::{neighbourhood, ParentChoice, ParentSide, ParentView};
+use micold_core::worktree_parent::{
+    depth_of, neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
+};
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
 
-use crate::mcp::confirm::{ConfirmOutcome, ConfirmRequest, ConfirmTarget};
+use crate::mcp::confirm::{
+    Binding, CallKey, ConfirmOutcome, ConfirmRequest, ConfirmTarget, FollowUp,
+};
 use crate::ops;
 use crate::state::DaemonState;
 
@@ -63,18 +74,35 @@ const DEFAULT_DISPLAY_NAME: &str = "Default";
 /// A mutating tool writes exactly one audit line here, whatever its outcome (FR-018): the caller,
 /// the operation, its target and `ok` or the failure's category. Never its input text.
 ///
-/// `hangup` is cancelled when the agent's connection closes: a request still waiting for the
-/// user's confirmation is then abandoned, withdrawn from every window, and changes nothing.
+/// `hangup` is cancelled when the agent's connection closes: a request whose first call still
+/// waits for the user's confirmation is then abandoned, withdrawn from every window, and changes
+/// nothing. A call with `confirmation_id` has the id checked before the tool's own checks (feature
+/// 2349, FR-005).
 pub async fn call(
     state: Arc<DaemonState>,
     caller: SessionId,
     name: String,
-    arguments: Value,
+    mut arguments: Value,
     hangup: CancellationToken,
 ) -> (Result<Value, OpError>, Option<Deferred>) {
     // The first-prompt bound is counted from here, the request (FR-017).
     let asked = tokio::time::Instant::now();
-    let parsed = parse_call(&name, &arguments);
+    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
+    let gateway = state.peer_gateway();
+    if let Some(gateway) = &gateway {
+        // A ref this daemon listed with its own prefix goes back to every tool in its local form.
+        strip_own_prefix(&mut arguments, gateway.own_daemon());
+        if let Some(done) = peer_read(&state, caller, gateway.as_ref(), &name, &mut arguments).await
+        {
+            return (done, None);
+        }
+    }
+    let own_daemon = gateway.as_ref().map(|g| g.own_daemon().clone());
+    let merge_sessions = gateway.filter(|_| name == "list_sessions");
+    let (parsed, follow_up) = match parse_tool_call(&name, &arguments) {
+        Ok(call) => (Ok(call.operation), call.follow_up),
+        Err(error) => (Err(error), None),
+    };
     let audited = is_mutating_tool(&name).then(|| {
         parsed
             .as_ref()
@@ -92,45 +120,80 @@ pub async fn call(
     let mut deferred = None;
     // `send_parent_input`'s session and parent ref, once chosen (FR-018).
     let mut reached = None;
+    let claimed = match (&parsed, follow_up) {
+        (Ok(operation), Some(id)) => state
+            .claim_confirmation(id, caller, &CallKey::of(&name, operation))
+            .map(Some),
+        _ => Ok(None),
+    };
+    let parsed = claimed.and_then(|follow_up| {
+        parsed.map(|operation| {
+            let asking = Asking {
+                hangup,
+                key: CallKey::of(&name, &operation),
+                follow_up,
+            };
+            (operation, asking)
+        })
+    });
     let result = match parsed {
-        Ok(Operation::DeleteWorktree {
-            worktree,
-            stop_sessions,
-            delete_branch,
-        }) => delete_worktree(
+        Ok((
+            Operation::DeleteWorktree {
+                worktree,
+                stop_sessions,
+                delete_branch,
+            },
+            asking,
+        )) => delete_worktree(
             &state,
             caller,
             worktree,
             stop_sessions,
             delete_branch,
-            &hangup,
+            &asking,
         )
         .await
         .map(|(value, later)| {
             deferred = later;
             value
         }),
-        Ok(Operation::StopSession { session }) => {
-            session_lifecycle(&state, caller, session, false, &hangup)
+        Ok((Operation::StopSession { session }, asking)) => {
+            session_lifecycle(&state, caller, session, false, &asking)
                 .await
                 .map(|(value, later)| {
                     deferred = later;
                     value
                 })
         }
-        Ok(Operation::DeleteSession { session }) => {
-            session_lifecycle(&state, caller, session, true, &hangup)
+        Ok((Operation::DeleteSession { session }, asking)) => {
+            session_lifecycle(&state, caller, session, true, &asking)
                 .await
                 .map(|(value, later)| {
                     deferred = later;
                     value
                 })
         }
-        Ok(Operation::SendParentInput { text }) => {
-            send_parent_input(&state, caller, text, &hangup, &mut reached).await
+        Ok((Operation::SendParentInput { text }, asking)) => {
+            send_parent_input(&state, caller, text, &asking, &mut reached).await
         }
-        Ok(operation) => dispatch(state, caller, operation, asked, &hangup).await,
+        Ok((operation, asking)) => {
+            dispatch(Arc::clone(&state), caller, operation, asked, &asking).await
+        }
         Err(error) => Err(error),
+    };
+    // A local `get_session` row names its daemon too once a gateway exists (FR-002).
+    let result = match (result, &own_daemon) {
+        (Ok(mut row), Some(own)) if name == "get_session" => {
+            qualify_rows(std::slice::from_mut(&mut row), own, true);
+            Ok(row)
+        }
+        (result, _) => result,
+    };
+    let result = match (result, &merge_sessions) {
+        (Ok(rows), Some(gateway)) => {
+            Ok(merge_session_rows(&state, caller, gateway.as_ref(), &arguments, rows).await)
+        }
+        (result, _) => result,
     };
     if let Some(mut object) = audited {
         let parent = reached.map(|(session, parent): (SessionId, String)| {
@@ -141,6 +204,7 @@ pub async fn call(
             Ok(_) => "ok",
             Err(error) => error.category.as_str(),
         };
+        let (confirmation, confirmation_outcome) = confirmation_audit(&result, follow_up);
         tracing::info!(
             target: "micold::mcp",
             caller = %caller.0,
@@ -155,6 +219,8 @@ pub async fn call(
                 .as_ref()
                 .map(|p| p.permission_mode == Some(micold_core::session::PermissionMode::Bypass))
                 .filter(|bypass| *bypass),
+            confirmation = confirmation,
+            confirmation_outcome = confirmation_outcome.map(tracing::field::display),
             outcome = %outcome,
             "tool call"
         );
@@ -162,7 +228,154 @@ pub async fn call(
     (result, deferred)
 }
 
+/// The request id a mutating call carried or produced, and how its confirmation ended, for its
+/// audit line (feature 2349 FR-016): `allowed` for a follow-up that was performed. Never the text.
+fn confirmation_audit(
+    result: &Result<Value, OpError>,
+    carried: Option<u64>,
+) -> (Option<u64>, Option<&'static str>) {
+    match result {
+        Err(OpError {
+            confirmation: Some(failure),
+            ..
+        }) => (failure.id, failure.id.map(|_| failure.outcome.as_str())),
+        Ok(_) => (carried, carried.map(|_| "allowed")),
+        Err(_) => (carried, None),
+    }
+}
+
 /// The value of audit field `name` among the session parameters a call gave (#2226, FR-013).
+/// Drop this daemon's own prefix from the `session` argument: its refs are local.
+fn strip_own_prefix(arguments: &mut Value, own: &WireDaemonId) {
+    let Some(text) = arguments.get("session").and_then(Value::as_str) else {
+        return;
+    };
+    let (daemon, local_ref) = remote_target(text, own);
+    if daemon.is_none() && local_ref != text {
+        let local_ref = local_ref.to_owned();
+        arguments["session"] = Value::String(local_ref);
+    }
+}
+
+fn peer_failure(error: PeerError) -> OpError {
+    OpError::new(error.category, error.message)
+}
+
+/// `get_session` and `read_session_output` on a ref naming another daemon: asked through the
+/// gateway, after the caller's own cross-session policy (FR-010). A ref naming this daemon is
+/// rewritten to its local form. `None` leaves the call to the local path.
+async fn peer_read(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    gateway: &dyn PeerGateway,
+    name: &str,
+    arguments: &mut Value,
+) -> Option<Result<Value, OpError>> {
+    if name != "get_session" && name != "read_session_output" {
+        return None;
+    }
+    let text = arguments.get("session")?.as_str()?.to_owned();
+    let (daemon, local_ref) = remote_target(&text, gateway.own_daemon());
+    let Some(daemon) = daemon else {
+        if local_ref != text {
+            arguments["session"] = Value::String(local_ref.to_owned());
+        }
+        return None;
+    };
+    let local_ref = local_ref.to_owned();
+    // Validate the other arguments as for a local call, with a stand-in for the session.
+    let mut stand_in = arguments.clone();
+    stand_in["session"] = Value::String(uuid::Uuid::new_v4().to_string());
+    let operation = match parse_call(name, &stand_in) {
+        Ok(operation) => operation,
+        Err(error) => return Some(Err(error)),
+    };
+    let st = Arc::clone(state);
+    let checked = blocking(move || {
+        let (who, project) = resolve_caller(&st, caller)?;
+        if matches!(operation, Operation::ReadSessionOutput { .. }) {
+            check_cross_session(&st, &who, &operation)?;
+        }
+        let op = match operation {
+            Operation::ReadSessionOutput { lines, .. } => ReadOp::ReadOutput { lines },
+            _ => ReadOp::GetSession,
+        };
+        Ok((project.identity, op))
+    })
+    .await;
+    let (identity, op) = match checked {
+        Ok(checked) => checked,
+        Err(error) => return Some(Err(error)),
+    };
+    let target = PeerTarget { daemon, local_ref };
+    Some(
+        match gateway.call(identity, PeerOp::Read { target, op }).await {
+            Ok(PeerReply::Value(blob)) => Ok(blob.value()),
+            Ok(_) => Err(OpError::service_error(
+                "the orchestrator answered a read unexpectedly",
+            )),
+            Err(error) => Err(peer_failure(error)),
+        },
+    )
+}
+
+/// `list_sessions` with a gateway: this daemon's rows and those of the other daemons of the
+/// project, each naming its daemon with a qualified `ref`, and the daemons that could not be asked
+/// (FR-002, FR-003). A worktree filter names a worktree of this daemon only.
+async fn merge_session_rows(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    gateway: &dyn PeerGateway,
+    arguments: &Value,
+    mut value: Value,
+) -> Value {
+    let mut rows = match value.get_mut("sessions").map(Value::take) {
+        Some(Value::Array(rows)) => rows,
+        _ => Vec::new(),
+    };
+    qualify_rows(&mut rows, gateway.own_daemon(), true);
+    let mut unreachable = Vec::new();
+    if arguments.get("worktree").is_none_or(Value::is_null) {
+        let st = Arc::clone(state);
+        let identity = blocking(move || caller_project(&st, caller).map(|p| p.identity)).await;
+        let asked = match identity {
+            Ok(identity) => {
+                gateway
+                    .call(
+                        identity,
+                        PeerOp::List {
+                            kind: ListKind::Sessions,
+                        },
+                    )
+                    .await
+            }
+            Err(error) => Err(PeerError {
+                category: error.category,
+                message: error.message,
+                daemon: None,
+            }),
+        };
+        match asked {
+            Ok(PeerReply::Rows {
+                rows: theirs,
+                unreachable: missing,
+            }) => {
+                if let Value::Array(theirs) = theirs.value() {
+                    rows.extend(theirs);
+                }
+                unreachable.extend(missing.into_iter().map(
+                    |m| json!({ "daemon": m.daemon.to_string(), "reason": m.reason.to_string() }),
+                ));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                unreachable.push(json!({ "daemon": "orchestrator", "reason": error.message }))
+            }
+        }
+    }
+    json!({ "sessions": rows, "unreachable": unreachable })
+}
+
 fn picks_field(
     picks: &Option<micold_core::mcp::tools::SessionParameters>,
     name: &str,
@@ -325,7 +538,7 @@ async fn dispatch(
     caller: SessionId,
     operation: Operation,
     asked: tokio::time::Instant,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     match operation {
         Operation::CreateWorktree(request) => create_worktree(&state, caller, request, asked).await,
@@ -353,20 +566,30 @@ async fn dispatch(
             display_name,
         } => rename_worktree(&state, caller, worktree, display_name).await,
         Operation::InterruptSession { session } => {
-            interrupt_session(&state, caller, session, hangup).await
+            interrupt_session(&state, caller, session, asking).await
         }
         Operation::SendSessionInput { session, text } => {
-            send_session_input(&state, caller, session, text, hangup).await
+            send_session_input(&state, caller, session, text, asking).await
         }
         Operation::ReadSessionOutput { session, lines } => {
-            blocking(move || read_session_output(&state, caller, session, lines)).await
+            blocking(move || {
+                let requester = Requester::Local(resolve_caller(&state, caller)?.0);
+                read_output(&state, &requester, session, lines)
+            })
+            .await
         }
         Operation::ReportReviewComment {
             comment,
             outcome,
             reply,
         } => report_review_comment(&state, caller, comment, outcome, reply).await,
-        read => blocking(move || read_call(&state, caller, read)).await,
+        read => {
+            blocking(move || {
+                let requester = Requester::Local(resolve_caller(&state, caller)?.0);
+                read_call(&state, &requester, read)
+            })
+            .await
+        }
     }
 }
 
@@ -434,44 +657,166 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|_| Err(OpError::service_error("the tool call failed unexpectedly")))
 }
 
+/// Who asks a read: a session of this daemon, or another daemon on behalf of a session it
+/// authenticated (spec 1727, research R5). A remote requester has no session here: no row is its
+/// own, it is never narrowed to a neighbourhood, and the cross-session policy was decided by its
+/// own daemon.
+#[derive(Debug, Clone)]
+pub(crate) enum Requester {
+    /// A session of this daemon.
+    Local(Caller),
+    /// A session of `daemon`, asking about the project `identity` names.
+    #[allow(dead_code)] // `daemon` is read once the peer serve task (T012) audits by it
+    Remote {
+        daemon: WireDaemonId,
+        identity: ProjectIdentity,
+    },
+}
+
+impl Requester {
+    /// The calling session, if it is one of this daemon's.
+    fn session(&self) -> Option<SessionId> {
+        match self {
+            Self::Local(who) => Some(who.session),
+            Self::Remote { .. } => None,
+        }
+    }
+
+    /// What the requester may see and address in `project`. **Blocking.**
+    fn scope(&self, state: &DaemonState, project: &ProjectSnapshot) -> Scope {
+        match self {
+            Self::Local(who) => scope_of(state, project, who.session),
+            Self::Remote { .. } => Scope::unrestricted(),
+        }
+    }
+
+    /// For the tools that describe the calling session itself: a remote requester asking one is a
+    /// programmer error.
+    fn require_local(&self) -> Result<(), OpError> {
+        match self {
+            Self::Local(_) => Ok(()),
+            Self::Remote { .. } => Err(OpError::invalid_input(
+                "this tool describes the calling session and is not available to a remote requester",
+            )),
+        }
+    }
+}
+
+/// The project `requester` reads, with its worktrees discovered. A remote requester's is the one
+/// whose identity it names; a daemon whose catalogue holds none answers as for a missing project.
+/// **Blocking.**
+fn requester_project(
+    state: &DaemonState,
+    requester: &Requester,
+) -> Result<ProjectSnapshot, OpError> {
+    match requester {
+        Requester::Local(who) => caller_project(state, who.session),
+        Requester::Remote { identity, .. } => {
+            let find = |state: &DaemonState| {
+                state
+                    .catalog_snapshot()
+                    .projects
+                    .into_iter()
+                    .find(|p| &p.identity == identity)
+            };
+            let not_found = || OpError::not_found("no such project on this daemon");
+            let project = find(state).ok_or_else(not_found)?;
+            state.ensure_worktrees(&project.path);
+            find(state).ok_or_else(not_found)
+        }
+    }
+}
+
+/// Run `read` over the catalog snapshot of `requester`'s project. **Blocking.**
+fn with_context<T>(
+    state: &DaemonState,
+    requester: &Requester,
+    read: impl FnOnce(&Context<'_>) -> Result<T, OpError>,
+) -> Result<T, OpError> {
+    let project = requester_project(state, requester)?;
+    let modes = state.session_modes(&project.path);
+    let skips = state.resume_skips(&project.path);
+    let parents = state.worktree_parent_views(&project.path);
+    let scope = requester.scope(state, &project);
+    read(&Context {
+        caller: requester.session(),
+        project: &project,
+        modes: &modes,
+        resume_skips: &skips,
+        parents: &parents,
+        scope: &scope,
+    })
+}
+
+/// `list_sessions`: the sessions of the requester's project it may see, optionally of one
+/// worktree. **Blocking.**
+pub(crate) fn read_sessions(
+    state: &DaemonState,
+    requester: &Requester,
+    filter: Option<&WorktreeRef>,
+) -> Result<Value, OpError> {
+    with_context(state, requester, |c| c.list_sessions(filter))
+}
+
+/// `list_worktrees`: `default` and the worktrees the requester may see, or only the direct
+/// children of `parent`. **Blocking.**
+pub(crate) fn read_worktrees(
+    state: &DaemonState,
+    requester: &Requester,
+    parent: Option<&WorktreeRef>,
+) -> Result<Value, OpError> {
+    with_context(state, requester, |c| {
+        Ok(json!({ "worktrees": c.list_worktrees(parent) }))
+    })
+}
+
+/// `get_session`: one session's row. **Blocking.**
+pub(crate) fn read_get_session(
+    state: &DaemonState,
+    requester: &Requester,
+    session: SessionRef,
+) -> Result<Value, OpError> {
+    with_context(state, requester, |c| {
+        c.get_session(SessionId::from_uuid(session.0))
+    })
+}
+
 /// Answer a read-only tool from the catalog snapshot. **Blocking.**
 fn read_call(
     state: &DaemonState,
-    caller: SessionId,
+    requester: &Requester,
     operation: Operation,
 ) -> Result<Value, OpError> {
-    let project = caller_project(state, caller)?;
-    let modes = state.session_modes(&project.path);
-    let parents = state.worktree_parent_views(&project.path);
-    let scope = Scope::new(&project, &parents, caller);
-    let context = Context {
-        caller,
-        project: &project,
-        modes: &modes,
-        parents: &parents,
-        scope: &scope,
-    };
     match operation {
-        Operation::Whoami => Ok(context.whoami()),
-        Operation::Neighbourhood => Ok(context.neighbourhood()),
-        Operation::ListWorktrees { parent } => Ok(json!({
-            "worktrees": context.list_worktrees(parent.as_ref())
-        })),
-        Operation::ListBranches => context.list_branches(state),
-        Operation::ListSessions { worktree } => context.list_sessions(worktree.as_ref()),
-        Operation::GetSession { session } => context.get_session(SessionId::from_uuid(session.0)),
+        Operation::Whoami => {
+            requester.require_local()?;
+            with_context(state, requester, |c| Ok(c.whoami()))
+        }
+        Operation::Neighbourhood => {
+            requester.require_local()?;
+            with_context(state, requester, |c| Ok(c.neighbourhood(state.max_depth())))
+        }
+        Operation::ListWorktrees { parent } => read_worktrees(state, requester, parent.as_ref()),
+        Operation::ListBranches => {
+            requester.require_local()?;
+            with_context(state, requester, |c| c.list_branches(state))
+        }
+        Operation::ListSessions { worktree } => read_sessions(state, requester, worktree.as_ref()),
+        Operation::GetSession { session } => read_get_session(state, requester, session),
         Operation::ListResumableSessions {
             limit,
             offset,
             worktree,
-        } => Ok(list_resumable_sessions(
-            state,
-            &project,
-            limit,
-            offset,
-            worktree.as_ref(),
-            &scope,
-        )),
+        } => with_context(state, requester, |c| {
+            Ok(list_resumable_sessions(
+                state,
+                c.project,
+                limit,
+                offset,
+                worktree.as_ref(),
+                c.scope,
+            ))
+        }),
         Operation::CreateWorktree(_)
         | Operation::CreateSession { .. }
         | Operation::StartSession { .. }
@@ -741,27 +1086,65 @@ fn wire_operation(op: ConfirmedOp) -> ConfirmOperation {
     }
 }
 
+/// How a call asks for the user's confirmation (feature 034 FR-014; feature 2349).
+struct Asking {
+    /// Cancelled when the agent's connection closes.
+    hangup: CancellationToken,
+    /// The tool and its arguments, which a prompt's answer is bound to (FR-011).
+    key: CallKey,
+    /// The request this call repeats with `confirmation_id`, its id already checked.
+    follow_up: Option<FollowUp>,
+}
+
 /// Ask the user, in every window, to allow `op` on `target` (FR-014), naming the calling session,
 /// the operation and the target. `Ok` means allowed; every other answer is the call's failure. An
-/// agent that hangs up meanwhile abandons the request: the prompt is withdrawn and nothing is done.
-#[allow(clippy::too_many_arguments)] // one confirmation: caller, target, loss, grace and hangup are all distinct inputs
+/// agent that hangs up while its first call waits abandons the request: the prompt is withdrawn
+/// and nothing is done.
+///
+/// A follow-up opens no prompt: it gets the answer to the request it repeats (feature 2349,
+/// FR-005 to FR-007). An allow is used only while `target` and `binding`, read for this call, are
+/// still what the prompt was about; otherwise it is used up and the call fails `conflict` (FR-017,
+/// FR-018). With `op` `None` the policy asks nothing now, and a follow-up's request is used by this
+/// call.
+#[allow(clippy::too_many_arguments)] // one confirmation: caller, target, binding and asking are all distinct inputs
 async fn ask_user(
-    state: &DaemonState,
+    state: &Arc<DaemonState>,
+    asking: &Asking,
     who: &Caller,
     project: &ProjectSnapshot,
-    op: ConfirmedOp,
+    op: Option<ConfirmedOp>,
     target: ConfirmTarget,
     target_label: String,
-    loss: Option<LossSummary>,
+    binding: Binding,
     self_targeted: bool,
-    hangup: &CancellationToken,
 ) -> Result<(), OpError> {
+    let Some(op) = op else {
+        if let Some(follow_up) = asking.follow_up {
+            state.spend_confirmation(follow_up);
+        }
+        return Ok(());
+    };
+    if let Some(follow_up) = asking.follow_up {
+        let (asked_target, asked_binding) = tokio::select! {
+            biased; // an answer already given wins over a hangup in the same poll (#2466)
+            answer = state.follow_up(follow_up) => answer?,
+            () = asking.hangup.cancelled() => return ConfirmOutcome::Abandoned.into_result(),
+        };
+        if asked_target != target || !asked_binding.holds(&binding) {
+            return Err(asked_binding.changed());
+        }
+        return Ok(());
+    }
     let caller_label = project
         .sessions
         .iter()
         .find(|s| s.id == who.session)
         .map(|s| s.title.display().to_string())
         .unwrap_or_default();
+    let loss = match &binding {
+        Binding::Loss(loss) => Some(loss.clone()),
+        _ => None,
+    };
     let request = ConfirmRequest {
         project: project.path.clone(),
         caller: who.session,
@@ -772,9 +1155,22 @@ async fn ask_user(
         loss,
         self_targeted,
     };
+    unless_hung_up(state.confirm(request, asking.key, binding), &asking.hangup)
+        .await
+        .into_result()
+}
+
+/// The user's answer to `confirm`, or [`ConfirmOutcome::Abandoned`] when the agent hangs up first.
+/// An answer already given wins over a hangup seen in the same poll: the user accepted before the
+/// agent left, so the accepted operation runs (#2466). Unbiased, `select!` picks either at random.
+async fn unless_hung_up(
+    confirm: impl std::future::Future<Output = ConfirmOutcome>,
+    hangup: &CancellationToken,
+) -> ConfirmOutcome {
     tokio::select! {
-        outcome = state.confirm(request) => outcome.into_result(),
-        () = hangup.cancelled() => ConfirmOutcome::Abandoned.into_result(),
+        biased;
+        outcome = confirm => outcome,
+        () = hangup.cancelled() => ConfirmOutcome::Abandoned,
     }
 }
 
@@ -808,29 +1204,28 @@ async fn session_target(
     Ok((session, who, project, summary))
 }
 
-/// Ask the user to allow the operation policy named, when it named one, on the session `summary`.
+/// Ask the user to allow the operation policy named, when it named one, on the session `summary`,
+/// the allow bound to `binding` ([`ask_user`]).
 async fn confirm_session_op(
-    state: &DaemonState,
+    state: &Arc<DaemonState>,
+    asking: &Asking,
     who: &Caller,
     project: &ProjectSnapshot,
     summary: &SessionSummary,
     confirm: Option<ConfirmedOp>,
-    hangup: &CancellationToken,
+    binding: Binding,
 ) -> Result<(), OpError> {
-    let Some(op) = confirm else {
-        return Ok(());
-    };
     let label = summary.title.display().to_string();
     ask_user(
         state,
+        asking,
         who,
         project,
-        op,
+        confirm,
         ConfirmTarget::Session(summary.id),
         label,
-        None,
+        binding,
         false,
-        hangup,
     )
     .await
 }
@@ -845,12 +1240,14 @@ async fn session_row_now(
     blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let scope = Scope::new(&project, &parents, caller);
         Context {
-            caller,
+            caller: Some(caller),
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &scope,
         }
@@ -868,7 +1265,7 @@ async fn session_lifecycle(
     caller: SessionId,
     target: Option<SessionRef>,
     delete: bool,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<(Value, Option<Deferred>), OpError> {
     let target = target.unwrap_or(SessionRef(caller.0));
     let (session, who, project, summary) = session_target(state, caller, target).await?;
@@ -884,26 +1281,28 @@ async fn session_lifecycle(
     let confirm = policy_for(&who, &operation)?;
     let own = policy::is_self_targeted(&who, &operation);
     if !delete && !state.session_has_process(session) {
+        // Nothing to stop: a follow-up's request is used by this call, and its prompt withdrawn.
+        if let Some(follow_up) = asking.follow_up {
+            state.spend_confirmation(follow_up);
+        }
         return Ok((
             json!({ "lifecycle": lifecycle_name(&summary.lifecycle) }),
             None,
         ));
     }
-    if let Some(op) = confirm {
-        let label = summary.title.display().to_string();
-        ask_user(
-            state,
-            &who,
-            &project,
-            op,
-            ConfirmTarget::Session(summary.id),
-            label,
-            None,
-            own,
-            hangup,
-        )
-        .await?;
-    }
+    let label = summary.title.display().to_string();
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        confirm,
+        ConfirmTarget::Session(summary.id),
+        label,
+        Binding::None,
+        own,
+    )
+    .await?;
     if own {
         let label = summary.title.display().to_string();
         let later = if delete {
@@ -953,7 +1352,7 @@ async fn interrupt_session(
     state: &Arc<DaemonState>,
     caller: SessionId,
     target: SessionRef,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     let (session, who, project, summary) = session_target(state, caller, target).await?;
     let confirm = policy_for(&who, &Operation::InterruptSession { session: target })?;
@@ -987,7 +1386,16 @@ async fn interrupt_session(
         // Refused before anyone is asked; the process and turn the user is asked about are the
         // ones interrupted, as the terminal path binds its process.
         let asked_about = state.open_turn(session).ok_or_else(no_turn)?;
-        confirm_session_op(state, &who, &project, &summary, confirm, hangup).await?;
+        confirm_session_op(
+            state,
+            asking,
+            &who,
+            &project,
+            &summary,
+            confirm,
+            Binding::Turn(asked_about),
+        )
+        .await?;
         let pending = state
             .ask_open_turn_interrupt(session, asked_about)
             .ok_or_else(no_turn)?;
@@ -997,7 +1405,16 @@ async fn interrupt_session(
     // The process the user is asked about: a restart while the prompt waits is another process,
     // and the approval does not carry over to it.
     let asked_about = state.primary_pty(session).ok_or_else(not_running)?;
-    confirm_session_op(state, &who, &project, &summary, confirm, hangup).await?;
+    confirm_session_op(
+        state,
+        asking,
+        &who,
+        &project,
+        &summary,
+        confirm,
+        Binding::Process(Arc::downgrade(&asked_about)),
+    )
+    .await?;
     let pty = state.primary_pty(session).ok_or_else(not_running)?;
     if !Arc::ptr_eq(&pty, &asked_about) {
         return Err(not_running());
@@ -1041,7 +1458,7 @@ async fn delete_worktree(
     worktree: WorktreeRef,
     stop_sessions: bool,
     delete_branch: bool,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<(Value, Option<Deferred>), OpError> {
     let WorktreeRef::Named(dir_name) = worktree.clone() else {
         return Err(OpError::invalid_input(
@@ -1079,23 +1496,26 @@ async fn delete_worktree(
         }
         return Err(error);
     }
-    if let Some(op) = confirm {
-        let loss = worktree_loss(wt.path.clone()).await;
-        ask_user(
-            state,
-            &who,
-            &project,
-            op,
-            ConfirmTarget::Worktree {
-                dir_name: dir_name.clone(),
-            },
-            wt.display_name.clone(),
-            Some(loss),
-            own,
-            hangup,
-        )
-        .await?;
-    }
+    // What the delete would lose is read only when the user is asked, or a follow-up's allow is
+    // re-checked against it (FR-017).
+    let binding = match confirm {
+        Some(_) => Binding::Loss(worktree_loss(wt.path.clone()).await),
+        None => Binding::None,
+    };
+    ask_user(
+        state,
+        asking,
+        &who,
+        &project,
+        confirm,
+        ConfirmTarget::Worktree {
+            dir_name: dir_name.clone(),
+        },
+        wt.display_name.clone(),
+        binding,
+        own,
+    )
+    .await?;
     // The caller is a session of this worktree: answer first, and let the connection handler end
     // it afterwards (FR-003).
     if own {
@@ -1245,6 +1665,7 @@ async fn create_derived_worktree(
     })
     .await?;
     let parent = parent_choice(&who, &project, &scope, request.parent())?;
+    let parent = admit(state, &project.path, parent, None)?;
     let Some((repo, true)) = state.project_repo(&project.path) else {
         return Err(OpError::invalid_input(
             "this project is not a git repository, so it has no worktrees",
@@ -1418,15 +1839,16 @@ async fn resolve_naming(
     };
     let number = *number;
     // 1102 FR-010: refused before the remote is read or any request is made.
-    if !state.github_issues_enabled() {
-        return Err(OpError::invalid_input(
-            "GitHub issues are turned off in Settings (GitHub). Give a branch, or type, ticket \
-             and name instead.",
-        ));
-    }
+    // #2341 FR-010: the project's held tracker decides, then this daemon's own switch (FR-013).
+    let held = state
+        .github_issues_for(&project.path)
+        .map_err(|off| OpError::invalid_input(off.message()))?;
 
     let (st, repo) = (Arc::clone(state), repo.to_path_buf());
     let github = blocking(move || {
+        if let Some(repository) = held {
+            return Ok(repository);
+        }
         let raw = GitCli::new()
             .remote_list(&repo)
             .map_err(|e| OpError::service_error(format!("could not read the remotes: {e}")))?;
@@ -1518,12 +1940,6 @@ async fn create_literal_worktree(
     })
     .await?;
     let parent = parent_choice(&who, &project, &scope, parent.as_ref())?;
-    let Some((repo, true)) = state.project_repo(&project.path) else {
-        return Err(OpError::invalid_input(
-            "this project is not a git repository, so it has no worktrees",
-        ));
-    };
-
     let dir_name = match &name {
         Some(name) => checked_dir_name(name)?,
         None => {
@@ -1536,6 +1952,13 @@ async fn create_literal_worktree(
             derived
         }
     };
+    let parent = admit(state, &project.path, parent, Some(&dir_name))?;
+    let Some((repo, true)) = state.project_repo(&project.path) else {
+        return Err(OpError::invalid_input(
+            "this project is not a git repository, so it has no worktrees",
+        ));
+    };
+
     let checked = branch.clone();
     blocking(move || {
         GitCli::new()
@@ -1614,7 +2037,7 @@ async fn create_with_optional_session(
     names: DerivedNames,
     mode: CreateMode,
     start: Option<&StartSession>,
-    parent: Option<&ParentChoice>,
+    parent: Option<&Placement>,
     asked: tokio::time::Instant,
 ) -> Result<Option<Value>, OpError> {
     let _shared = SharedTask::new(
@@ -1627,7 +2050,19 @@ async fn create_with_optional_session(
         let setup = ops::create_worktree(state, project.to_path_buf(), names, mode, None)
             .await
             .map_err(|failure| create_failure(scope, failure))?;
-        state.record_worktree_parent(project, &dir_name, parent);
+        // The depth limit counts from the link (spec 2286): a link asked for must be recorded,
+        // as in the path that starts a session.
+        match parent {
+            Some(_) => state
+                .try_record_worktree_parent(project, &dir_name, parent)
+                .map_err(|e| {
+                    OpError::service_error(format!(
+                        "worktree \"{dir_name}\" was created, but its parent link could not be \
+                         recorded: {e}; delete it, or retry under another name"
+                    ))
+                })?,
+            None => state.record_worktree_parent(project, &dir_name, None),
+        }
         return Ok(Some(serde_json::json!({ "setup": setup_word(setup) })));
     };
     let cli = start.ai_cli.unwrap_or_else(|| state.default_ai_cli());
@@ -1756,11 +2191,13 @@ async fn worktree_row(
     blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
-            caller,
+            caller: Some(caller),
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
         };
@@ -2004,23 +2441,26 @@ fn not_running(session: SessionId) -> OpError {
 /// `read_session_output` (contracts/mcp-tools.md): scope, then policy with the option as it is
 /// now (FR-015, FR-016), then the last lines of the target's **primary** terminal as plain text,
 /// whichever of its processes the user has attached (FR-012). **Blocking.**
-fn read_session_output(
+pub(crate) fn read_output(
     state: &DaemonState,
-    caller: SessionId,
+    requester: &Requester,
     target: SessionRef,
     lines: LineCount,
 ) -> Result<Value, OpError> {
     let session = SessionId::from_uuid(target.0);
-    let (who, project) = resolve_caller(state, caller)?;
-    session_in(&project, &scope_of(state, &project, caller), session)?;
-    check_cross_session(
-        state,
-        &who,
-        &Operation::ReadSessionOutput {
-            session: target,
-            lines,
-        },
-    )?;
+    let project = requester_project(state, requester)?;
+    session_in(&project, &requester.scope(state, &project), session)?;
+    // A remote requester's daemon has already decided the cross-session policy.
+    if let Requester::Local(who) = requester {
+        check_cross_session(
+            state,
+            who,
+            &Operation::ReadSessionOutput {
+                session: target,
+                lines,
+            },
+        )?;
+    }
 
     if state.session_kind(session) == Some(SessionKind::Structured) {
         return read_structured_output(state, session, lines);
@@ -2069,10 +2509,10 @@ async fn send_session_input(
     caller: SessionId,
     target: SessionRef,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     let (_, who, project, summary) = session_target(state, caller, target).await?;
-    deliver_input(state, &who, &project, &summary, text, hangup).await
+    deliver_input(state, &who, &project, &summary, text, asking).await
 }
 
 /// [`send_session_input`] past its resolution: `summary` is the target session of `project`, in
@@ -2083,7 +2523,7 @@ async fn deliver_input(
     project: &ProjectSnapshot,
     summary: &SessionSummary,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     let session = summary.id;
     let confirm = cross_session_policy(
@@ -2096,7 +2536,7 @@ async fn deliver_input(
     )?;
 
     if state.session_kind(session) == Some(SessionKind::Structured) {
-        return deliver_structured(state, who, project, summary, confirm, text, hangup).await;
+        return deliver_structured(state, who, project, summary, confirm, text, asking).await;
     }
     let running = || {
         state
@@ -2133,7 +2573,16 @@ async fn deliver_input(
             ),
         ));
     }
-    confirm_session_op(state, who, project, summary, confirm, hangup).await?;
+    confirm_session_op(
+        state,
+        asking,
+        who,
+        project,
+        summary,
+        confirm,
+        Binding::Process(Arc::downgrade(&asked_about)),
+    )
+    .await?;
     let pty = running()?;
     if !Arc::ptr_eq(&pty, &asked_about) {
         return Err(not_running(session));
@@ -2154,14 +2603,14 @@ async fn deliver_structured(
     summary: &SessionSummary,
     confirm: Option<ConfirmedOp>,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
 ) -> Result<Value, OpError> {
     use crate::structured::UserMessageUndelivered::{Refused, WriteFailed};
     let session = summary.id;
     if !state.structured_running(session) {
         return Err(not_running(session));
     }
-    confirm_session_op(state, who, project, summary, confirm, hangup).await?;
+    confirm_session_op(state, asking, who, project, summary, confirm, Binding::None).await?;
     let st = Arc::clone(state);
     blocking(move || {
         st.send_user_message(session, text.as_str())
@@ -2187,7 +2636,7 @@ async fn send_parent_input(
     state: &Arc<DaemonState>,
     caller: SessionId,
     text: NonEmptyText,
-    hangup: &CancellationToken,
+    asking: &Asking,
     reached: &mut Option<(SessionId, String)>,
 ) -> Result<Value, OpError> {
     let st = Arc::clone(state);
@@ -2214,7 +2663,7 @@ async fn send_parent_input(
     })
     .await?;
     *reached = Some((summary.id, parent.clone()));
-    let mut reply = deliver_input(state, &who, &project, &summary, text, hangup).await?;
+    let mut reply = deliver_input(state, &who, &project, &summary, text, asking).await?;
     reply["session"] = json!(summary.id.0.to_string());
     reply["parent_worktree"] = json!(parent);
     Ok(reply)
@@ -2351,6 +2800,25 @@ async fn create_session(
         Ok((who, project, cwd))
     })
     .await?;
+    // Before policy, mode, occupancy and the CLI (spec 2286, FR-005); `start_session` and resume
+    // are never refused for depth.
+    if let WorktreeRef::Named(dir) = &worktree {
+        let (depth, max) = (
+            micold_core::worktree_parent::depth_of(
+                &state.worktree_parent_views(&project.path),
+                Some(dir),
+            ),
+            state.max_depth(),
+        );
+        if depth.0 > max.get() {
+            let refusal = micold_core::depth::DepthRefusal {
+                attempted: depth,
+                max,
+                target: micold_core::depth::RefusalTarget::Session(dir.clone()),
+            };
+            return Err(OpError::new(ErrorCategory::DepthLimit, refusal.message()));
+        }
+    }
     let cli = match ai_cli {
         Some(cli) => cli,
         None => state.default_ai_cli(),
@@ -2459,11 +2927,13 @@ async fn session_reply(
     let row = blocking(move || {
         let project = caller_project(&st, caller)?;
         let modes = st.session_modes(&project.path);
+        let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
-            caller,
+            caller: Some(caller),
             project: &project,
             modes: &modes,
+            resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
         };
@@ -2648,9 +3118,12 @@ fn caller_project(state: &DaemonState, caller: SessionId) -> Result<ProjectSnaps
 }
 
 struct Context<'a> {
-    caller: SessionId,
+    /// `None` for a remote requester, which has no session here.
+    caller: Option<SessionId>,
     project: &'a ProjectSnapshot,
     modes: &'a BTreeMap<SessionId, TerminalMode>,
+    /// Why the startup resume sweep left a session that was running down, by session (#2479).
+    resume_skips: &'a BTreeMap<SessionId, String>,
     /// Each linked worktree's parent (spec 1857), by directory name.
     parents: &'a BTreeMap<String, ParentView>,
     /// What the caller may see (spec 1857, FR-015).
@@ -2664,6 +3137,24 @@ fn insert_parent(row: &mut Value, view: Option<&ParentView>) {
         row["parent"] = json!(view.name);
         row["parent_state"] = json!(view.state.as_str());
     }
+}
+
+/// Admit a new worktree under `parent` at the maximum depth in force (spec 2286, FR-004): the
+/// placement to record, or `depth_limit` before anything is created. `dir` is the new worktree's
+/// directory when the call already knows it.
+fn admit(
+    state: &DaemonState,
+    project: &Path,
+    parent: Option<ParentChoice>,
+    dir: Option<&str>,
+) -> Result<Option<Placement>, OpError> {
+    state.place_worktree(project, parent).map_err(|refusal| {
+        let refusal = match dir {
+            Some(dir) => refusal.naming(dir),
+            None => refusal,
+        };
+        OpError::new(ErrorCategory::DepthLimit, refusal.message())
+    })
 }
 
 /// The parent a new worktree is recorded with (spec 1857, FR-001, FR-002; research R4, R5): the
@@ -2707,14 +3198,14 @@ impl Context<'_> {
         self.project
             .sessions
             .iter()
-            .find(|s| s.id == self.caller)
-            .expect("caller_project found the caller in this project")
+            .find(|s| Some(s.id) == self.caller)
+            .expect("a local requester's session is in its project")
     }
 
     fn whoami(&self) -> Value {
         let me = self.me();
         json!({
-            "session": self.caller.0.to_string(),
+            "session": me.id.0.to_string(),
             "project": {
                 "name": self.project.display_name,
                 "path": native(&self.project.path),
@@ -2727,19 +3218,29 @@ impl Context<'_> {
     /// `neighbourhood` (spec 1945, contracts/mcp-neighbourhood.md): the caller's worktree, parent,
     /// siblings and direct children, each with its sessions as `list_sessions` gives them, from the
     /// same derivation as [`Scope`]. Rows pass the scope too, as a defence in depth (SC-005).
-    fn neighbourhood(&self) -> Value {
+    ///
+    /// Spec 2286 (contracts/mcp-depth.md): the answer carries `max`, the maximum in force, and each
+    /// entry its depth and the role that depth has under `max`.
+    fn neighbourhood(&self, max: MaxDepth) -> Value {
         let own = self.me().worktree_dir.as_deref();
         let live = live_dirs(self.project);
         if own.is_some_and(|dir| !live.contains(dir)) {
             return json!({
+                "max_depth": max.get(),
                 "worktree": null, "parent": null, "siblings": [], "children": [],
                 "note": "this session's worktree is not known to the daemon",
             });
         }
         let near = neighbourhood(&live, self.parents, own);
+        let placed = |depth: Depth| json!({"depth": depth.0, "role": Role::of(depth, max)});
         // `dir` is a worktree directory, `None` the project root; a live directory named
         // `default` is a worktree like any other.
-        let entry = |dir: Option<&str>| json!({"ref": dir.unwrap_or(WorktreeRef::DEFAULT), "sessions": self.rows_in(dir)});
+        let entry = |dir: Option<&str>| {
+            let mut entry = placed(depth_of(self.parents, dir));
+            entry["ref"] = json!(dir.unwrap_or(WorktreeRef::DEFAULT));
+            entry["sessions"] = json!(self.rows_in(dir));
+            entry
+        };
         let (parent, note) = match near.parent {
             // Only the root, or a live directory named `default`, has no parent here.
             None => (
@@ -2766,8 +3267,17 @@ impl Context<'_> {
                 });
                 (parent, note)
             }
+            // A removed parent keeps the depth it had: one above the caller's.
             Some(ParentSide::Removed { last_name }) => (
-                json!({"ref": last_name, "state": "removed", "recorded": true, "sessions": []}),
+                {
+                    let own_depth = depth_of(self.parents, own);
+                    let mut parent = placed(Depth(own_depth.0.saturating_sub(1)));
+                    parent["ref"] = json!(last_name);
+                    parent["state"] = json!("removed");
+                    parent["recorded"] = json!(true);
+                    parent["sessions"] = json!([]);
+                    parent
+                },
                 Some(format!("the parent worktree \"{last_name}\" was removed")),
             ),
         };
@@ -2791,6 +3301,7 @@ impl Context<'_> {
             })
             .collect();
         let mut out = json!({
+            "max_depth": max.get(),
             "worktree": entry(own),
             "parent": parent,
             "siblings": siblings,
@@ -2961,8 +3472,12 @@ impl Context<'_> {
             "lifecycle": lifecycle_name(&s.lifecycle),
             "activity": activity_name(&s.activity),
             "worktree": worktree_ref(s),
-            "is_caller": s.id == self.caller,
+            "is_caller": Some(s.id) == self.caller,
         });
+        // A session that was running when the daemon stopped, not running now: say why (#2479).
+        if let Some(reason) = self.resume_skips.get(&s.id) {
+            row["resume"] = json!(format!("skipped: {reason}"));
+        }
         // The worktree's parent (spec 1857, FR-009); independent of `origin` below (FR-011).
         if let Some(dir) = &s.worktree_dir {
             insert_parent(&mut row, self.parents.get(dir));
@@ -3068,6 +3583,33 @@ mod parent_target_tests {
 }
 
 #[cfg(test)]
+mod unless_hung_up_tests {
+    use super::*;
+
+    /// #2466: the user answered, then the agent hung up before the call task ran again. The
+    /// answer stands, so an accepted removal still runs. Repeated because an unordered race
+    /// loses only about half the time.
+    #[tokio::test]
+    async fn an_answer_given_before_the_hangup_wins() {
+        let hangup = CancellationToken::new();
+        hangup.cancel();
+        for _ in 0..64 {
+            let outcome =
+                unless_hung_up(std::future::ready(ConfirmOutcome::Allowed), &hangup).await;
+            assert!(matches!(outcome, ConfirmOutcome::Allowed), "{outcome:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn a_hangup_with_no_answer_abandons_the_request() {
+        let hangup = CancellationToken::new();
+        hangup.cancel();
+        let outcome = unless_hung_up(std::future::pending(), &hangup).await;
+        assert!(matches!(outcome, ConfirmOutcome::Abandoned), "{outcome:?}");
+    }
+}
+
+#[cfg(test)]
 mod lifecycle_name_tests {
     use super::*;
 
@@ -3079,5 +3621,264 @@ mod lifecycle_name_tests {
             "waiting_for_memory"
         );
         assert_eq!(lifecycle_name(&WireLifecycle::Running), "running");
+    }
+}
+
+/// Spec 1727, research R5: a requester from another daemon reads a project by its identity.
+#[cfg(test)]
+mod requester_tests {
+    use super::*;
+    use crate::catalog::Catalog;
+    use micold_core::project::{Availability, Project};
+    use micold_core::session::{Session, SessionLabel};
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::FakeProjectStore;
+    use micold_core::workspace::Workspace;
+
+    fn sid(n: u128) -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    fn session(n: u128, worktree: Option<&str>) -> Session {
+        let location = match worktree {
+            Some(dir) => SessionLocation::Worktree(dir.to_string()),
+            None => SessionLocation::Default,
+        };
+        Session::restored(
+            sid(n),
+            location,
+            SessionLabel::Pending,
+            TerminalMode::AiCli,
+            AiCli::ClaudeCode,
+        )
+    }
+
+    /// One non-git project holding `sessions`.
+    fn state_with(sessions: Vec<Session>) -> (DaemonState, tempfile::TempDir, tempfile::TempDir) {
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let path = project.path().to_path_buf();
+        let workspace = Workspace {
+            active: Some(path.clone()),
+            projects: vec![Project::new(path.clone(), false, Availability::Available)],
+            sessions: BTreeMap::from([(path, sessions)]),
+            ..Default::default()
+        };
+        let catalog = Catalog::load(
+            Box::new(FakeProjectStore::loaded(workspace)),
+            Box::new(JsonFileSettingsStore::at(
+                store.path().join("settings.json"),
+            )),
+        );
+        (DaemonState::new(catalog), project, store)
+    }
+
+    fn remote(state: &DaemonState) -> Requester {
+        Requester::Remote {
+            daemon: WireDaemonId::new("peer").unwrap(),
+            identity: state.catalog_snapshot().projects[0].identity.clone(),
+        }
+    }
+
+    fn unknown() -> Requester {
+        Requester::Remote {
+            daemon: WireDaemonId::new("peer").unwrap(),
+            identity: ProjectIdentity::new("override:nowhere").unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_remote_requester_sees_the_projects_sessions_and_none_is_its_own() {
+        let (state, _p, _s) = state_with(vec![session(1, None), session(2, Some("x"))]);
+        let out = read_sessions(&state, &remote(&state), None).unwrap();
+        let rows = out["sessions"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r["is_caller"] == false));
+        let one = read_get_session(&state, &remote(&state), SessionRef(sid(2).0)).unwrap();
+        assert_eq!(one["is_caller"], false);
+    }
+
+    #[test]
+    fn a_remote_requester_is_not_narrowed_by_a_neighbourhood() {
+        let (state, _p, _s) = state_with(vec![session(1, Some("mine")), session(2, Some("far"))]);
+        let wts = |v: &Value| -> Vec<String> {
+            v["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["worktree"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let all = read_sessions(&state, &remote(&state), None).unwrap();
+        assert_eq!(wts(&all), ["mine", "far"]);
+        let worktrees = read_worktrees(&state, &remote(&state), None).unwrap();
+        assert_eq!(worktrees["worktrees"][0]["ref"], "default");
+    }
+
+    #[test]
+    fn a_remote_requester_with_an_unknown_identity_gets_not_found() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let category = |r: Result<Value, OpError>| r.unwrap_err().category;
+        assert_eq!(
+            category(read_sessions(&state, &unknown(), None)),
+            ErrorCategory::NotFound
+        );
+        assert_eq!(
+            category(read_worktrees(&state, &unknown(), None)),
+            ErrorCategory::NotFound
+        );
+        assert_eq!(
+            category(read_get_session(&state, &unknown(), SessionRef(sid(1).0))),
+            ErrorCategory::NotFound
+        );
+        let lines = LineCount::DEFAULT;
+        assert_eq!(
+            category(read_output(&state, &unknown(), SessionRef(sid(1).0), lines)),
+            ErrorCategory::NotFound
+        );
+    }
+
+    #[test]
+    fn a_remote_read_of_output_skips_the_cross_session_policy() {
+        let (state, _p, _s) = state_with(vec![session(1, None), session(2, None)]);
+        state
+            .set_cross_session_access(CrossSessionAccess::Off)
+            .unwrap();
+        let target = SessionRef(sid(2).0);
+        let (who, _) = resolve_caller(&state, sid(1)).unwrap();
+        let lines = LineCount::DEFAULT;
+        let local = read_output(&state, &Requester::Local(who), target, lines).unwrap_err();
+        assert_eq!(local.category, ErrorCategory::RefusedByPolicy);
+        // Not refused: the session just has no running process.
+        let remote = read_output(&state, &remote(&state), target, lines).unwrap_err();
+        assert_eq!(remote.category, ErrorCategory::Conflict);
+    }
+
+    #[test]
+    fn whoami_is_for_a_local_requester_only() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let err = read_call(&state, &remote(&state), Operation::Whoami).unwrap_err();
+        assert_eq!(err.category, ErrorCategory::InvalidInput);
+    }
+
+    // Spec 1727, T015: the tools over a fake gateway.
+    use crate::mcp::peer::FakeGateway;
+    use micold_core::mcp::peer::{JsonBlob, PeerError, PeerReply};
+    use micold_core::protocol::routing::{MissingDaemon, MissingReason};
+
+    fn fake(answers: Vec<Result<PeerReply, PeerError>>) -> FakeGateway {
+        FakeGateway {
+            own: WireDaemonId::new("a").unwrap(),
+            answers: std::sync::Mutex::new(answers),
+            seen: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn rows(value: Value, missing: Vec<MissingDaemon>) -> Result<PeerReply, PeerError> {
+        Ok(PeerReply::Rows {
+            rows: JsonBlob::new(&value),
+            unreachable: missing,
+        })
+    }
+
+    #[tokio::test]
+    async fn listed_rows_are_merged_qualified_and_name_the_daemons_not_asked() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let gateway = fake(vec![rows(
+            json!([{ "ref": "b:s9", "daemon": "b" }]),
+            vec![MissingDaemon {
+                daemon: WireDaemonId::new("c").unwrap(),
+                reason: MissingReason::Offline,
+            }],
+        )]);
+        let local = json!({ "sessions": [{ "ref": "s1" }] });
+        let out = merge_session_rows(&Arc::new(state), sid(1), &gateway, &json!({}), local).await;
+        assert_eq!(out["sessions"][0]["ref"], "a:s1");
+        assert_eq!(out["sessions"][0]["daemon"], "a");
+        assert_eq!(out["sessions"][1]["ref"], "b:s9");
+        assert_eq!(out["unreachable"][0]["daemon"], "c");
+    }
+
+    #[test]
+    fn a_ref_with_this_daemons_prefix_goes_back_to_any_tool_in_local_form() {
+        let own = WireDaemonId::new("a").unwrap();
+        let mut own_ref = json!({ "session": "a:abc" });
+        strip_own_prefix(&mut own_ref, &own);
+        assert_eq!(own_ref["session"], "abc");
+        let mut foreign = json!({ "session": "b:abc" });
+        strip_own_prefix(&mut foreign, &own);
+        assert_eq!(foreign["session"], "b:abc");
+    }
+
+    #[tokio::test]
+    async fn a_list_with_a_gateway_always_holds_the_unreachable_array() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let gateway = fake(vec![rows(json!([]), Vec::new())]);
+        let local = json!({ "sessions": [] });
+        let out = merge_session_rows(&Arc::new(state), sid(1), &gateway, &json!({}), local).await;
+        assert_eq!(out["unreachable"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_qualified_read_is_asked_through_the_gateway_and_comes_back_unchanged() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let state = Arc::new(state);
+        let row = json!({ "ref": "b:s2", "daemon": "b" });
+        let gateway = fake(vec![Ok(PeerReply::Value(JsonBlob::new(&row)))]);
+        let mut args = json!({ "session": "b:s2" });
+        let done = peer_read(&state, sid(1), &gateway, "get_session", &mut args).await;
+        assert_eq!(done.unwrap().unwrap(), row);
+        assert_eq!(gateway.seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unqualified_or_own_prefixed_ref_stays_local() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let state = Arc::new(state);
+        let gateway = fake(Vec::new());
+        let id = sid(2).0.to_string();
+        let mut plain = json!({ "session": id });
+        assert!(
+            peer_read(&state, sid(1), &gateway, "get_session", &mut plain)
+                .await
+                .is_none()
+        );
+        let mut own = json!({ "session": format!("a:{id}") });
+        assert!(peer_read(&state, sid(1), &gateway, "get_session", &mut own)
+            .await
+            .is_none());
+        assert_eq!(own["session"], id.as_str(), "own prefix is dropped");
+        assert!(gateway.seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn off_refuses_a_remote_output_read_before_any_call() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        state
+            .set_cross_session_access(CrossSessionAccess::Off)
+            .unwrap();
+        let state = Arc::new(state);
+        let gateway = fake(Vec::new());
+        let mut args = json!({ "session": "b:s2" });
+        let done = peer_read(&state, sid(1), &gateway, "read_session_output", &mut args).await;
+        assert_eq!(
+            done.unwrap().unwrap_err().category,
+            ErrorCategory::RefusedByPolicy
+        );
+        assert!(gateway.seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_session_the_orchestrator_cannot_find_is_not_found() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let state = Arc::new(state);
+        let gateway = fake(vec![Err(PeerError {
+            category: ErrorCategory::NotFound,
+            message: "no such session".into(),
+            daemon: None,
+        })]);
+        let mut args = json!({ "session": "zz:s2" });
+        let done = peer_read(&state, sid(1), &gateway, "get_session", &mut args).await;
+        assert_eq!(done.unwrap().unwrap_err().category, ErrorCategory::NotFound);
     }
 }

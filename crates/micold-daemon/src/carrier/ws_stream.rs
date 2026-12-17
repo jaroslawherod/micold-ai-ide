@@ -6,11 +6,15 @@
 
 use std::io;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Arc;
 use std::task::{ready, Context, Poll};
 
 use bytes::{Buf, Bytes};
 use futures_util::{Sink, Stream};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
+use tokio_tungstenite::tungstenite::protocol::frame::coding::CloseCode;
+use tokio_tungstenite::tungstenite::protocol::CloseFrame;
 use tokio_tungstenite::tungstenite::{Error as WsError, Message};
 use tokio_tungstenite::WebSocketStream;
 
@@ -27,6 +31,27 @@ pub struct WsStream<S> {
     pending: Bytes,
     /// A Close or the socket's end was read: every later read is the end.
     ended: bool,
+    /// The code and reason of the Close this side sends when it shuts the stream down.
+    closing: Option<(u16, &'static str)>,
+    /// What the peer's Close carried, once read (the code), for the dialing side's redial rule.
+    peer_close: Arc<AtomicU32>,
+    /// The Close this side queued: shutdown goes on to flush it.
+    close_sent: bool,
+}
+
+/// The code of the Close the peer sent: [`NO_CLOSE_CODE`] until one arrives, and when it names no
+/// code.
+pub const NO_CLOSE_CODE: u32 = u32::MAX;
+
+/// What the peer's Close carried, shared with whoever dialed: read after the stream ended.
+#[derive(Clone, Debug)]
+pub struct PeerClose(Arc<AtomicU32>);
+
+impl PeerClose {
+    /// The Close code the peer sent, if one was read.
+    pub fn code(&self) -> Option<u16> {
+        u16::try_from(self.0.load(Ordering::Acquire)).ok()
+    }
 }
 
 impl<S> WsStream<S> {
@@ -36,7 +61,22 @@ impl<S> WsStream<S> {
             socket,
             pending: Bytes::new(),
             ended: false,
+            closing: None,
+            peer_close: Arc::new(AtomicU32::new(NO_CLOSE_CODE)),
+            close_sent: false,
         }
+    }
+
+    /// When this side shuts the stream down it sends a Close with `code` and `reason` instead of
+    /// a bare one: the orchestrator tells a link to redial with 1012 (#1742, FR-007).
+    pub fn closing_with(mut self, code: u16, reason: &'static str) -> Self {
+        self.closing = Some((code, reason));
+        self
+    }
+
+    /// A handle on the code of the Close the peer sends, readable after this stream is moved.
+    pub fn peer_close(&self) -> PeerClose {
+        PeerClose(Arc::clone(&self.peer_close))
     }
 }
 
@@ -67,7 +107,14 @@ where
             match ready!(Pin::new(&mut this.socket).poll_next(cx)) {
                 Some(Ok(Message::Binary(data))) => this.pending = data,
                 Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Frame(_))) => {}
-                Some(Ok(Message::Close(_))) | None => this.ended = true,
+                Some(Ok(Message::Close(frame))) => {
+                    if let Some(frame) = frame {
+                        this.peer_close
+                            .store(u32::from(u16::from(frame.code)), Ordering::Release);
+                    }
+                    this.ended = true;
+                }
+                None => this.ended = true,
                 Some(Ok(Message::Text(_))) => {
                     return Poll::Ready(Err(io::Error::new(
                         io::ErrorKind::InvalidData,
@@ -110,6 +157,17 @@ where
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        if let (Some((code, reason)), false) = (self.closing, self.close_sent) {
+            ready!(Pin::new(&mut self.socket).poll_ready(cx)).map_err(ws_io)?;
+            let frame = CloseFrame {
+                code: CloseCode::from(code),
+                reason: reason.into(),
+            };
+            Pin::new(&mut self.socket)
+                .start_send(Message::Close(Some(frame)))
+                .map_err(ws_io)?;
+            self.close_sent = true;
+        }
         match ready!(Pin::new(&mut self.socket).poll_close(cx)) {
             Ok(()) | Err(WsError::ConnectionClosed | WsError::AlreadyClosed) => Poll::Ready(Ok(())),
             Err(error) => Poll::Ready(Err(ws_io(error))),

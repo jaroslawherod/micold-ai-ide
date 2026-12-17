@@ -1,0 +1,14 @@
+# A read-only ClusterRole, acknowledged.
+controlSite:
+  linkUrl: wss://control.example.com:8443
+  enrollUrl: https://control.example.com:8444
+  caPin: 0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+enrollment:
+  secretName: edge-enrollment
+edge:
+  name: acme
+grafana:
+  enabled: false
+kubernetes:
+  clusterWide: true
+  acknowledgeClusterWide: true

@@ -1,0 +1,148 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "edges.micold.dev"
+  },
+  "spec": {
+    "group": "micold.dev",
+    "names": {
+      "kind": "Edge",
+      "listKind": "EdgeList",
+      "plural": "edges",
+      "singular": "edge"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".spec.customer",
+            "name": "Customer",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.phase",
+            "name": "Phase",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.lastSeen",
+            "name": "Last seen",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.reason",
+            "name": "Reason",
+            "type": "string"
+          }
+        ],
+        "name": "v1",
+        "schema": {
+          "openAPIV3Schema": {
+            "properties": {
+              "spec": {
+                "properties": {
+                  "certificateRef": {
+                    "description": "Reserved: M1 refuses a value.",
+                    "nullable": true,
+                    "properties": {
+                      "secretName": {
+                        "description": "The Secret's name.",
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "secretName"
+                    ],
+                    "type": "object"
+                  },
+                  "customer": {
+                    "description": "The customer, shown in the UI (1 to 80 characters).",
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "servers": {
+                    "default": [
+                      "grafana",
+                      "kubernetes"
+                    ],
+                    "description": "The MCP servers the edge exposes; both when absent.",
+                    "items": {
+                      "description": "An MCP server an edge can run.",
+                      "enum": [
+                        "grafana",
+                        "kubernetes"
+                      ],
+                      "type": "string"
+                    },
+                    "type": "array"
+                  }
+                },
+                "required": [
+                  "customer"
+                ],
+                "type": "object",
+                "x-kubernetes-validations": [
+                  {
+                    "message": "spec.certificateRef is not supported yet",
+                    "rule": "!has(self.certificateRef)"
+                  }
+                ]
+              },
+              "status": {
+                "properties": {
+                  "lastSeen": {
+                    "description": "Last time the link was seen alive, RFC 3339.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "observedGeneration": {
+                    "description": "The spec generation this status answers.",
+                    "format": "int64",
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "phase": {
+                    "description": "Online or offline.",
+                    "enum": [
+                      "Online",
+                      "Offline"
+                    ],
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "Why offline.",
+                    "enum": [
+                      "NeverConnected",
+                      "LinkClosed",
+                      "CertificateExpired",
+                      "CertificateNotEnrolled",
+                      "DuplicateName"
+                    ],
+                    "nullable": true,
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "phase"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}

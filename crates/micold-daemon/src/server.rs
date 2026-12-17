@@ -220,6 +220,12 @@ fn serve_configured_projects(state: &Arc<DaemonState>) {
     });
 }
 
+/// Whether `data_dir` is the state directory of an app-owned container (`sandbox::STATE_CONTAINER_DIR`),
+/// the only place a daemon has a setup turn and a container home. A pod's data directory is never it.
+pub fn in_app_owned_container(data_dir: &std::path::Path) -> bool {
+    data_dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR)
+}
+
 /// Run the daemon: resolve the endpoint, acquire it as the single instance, then accept.
 ///
 /// One bind path, deliberately. Feature 028 removed the socket-activation branch that used to come
@@ -362,8 +368,7 @@ pub async fn run() -> io::Result<()> {
         state.set_ai_clis_dir(dir.join("ai-clis"));
         // #1439: the data directory is the container's state directory only in an app-owned
         // container; the host's is mounted there, so a host daemon reads the same `offered.json`.
-        state
-            .set_in_sandbox(dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR));
+        state.set_in_sandbox(in_app_owned_container(&dir));
         state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
         // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install
@@ -424,6 +429,7 @@ pub async fn run() -> io::Result<()> {
     resume_after_restart(Arc::clone(&state)).await;
     spawn_memory_sampler(Arc::clone(&state));
     spawn_plan_usage_feed(Arc::clone(&state));
+    tokio::spawn(crate::claude_state::run(Arc::clone(&state)));
     spawn_mode_reports(Arc::clone(&state));
     spawn_model_answers(Arc::clone(&state));
     spawn_effort_answers(Arc::clone(&state));
@@ -553,6 +559,24 @@ async fn resume_after_restart(state: Arc<DaemonState>) {
             source,
             micold_core::memory::sample_interval(None),
         ));
+    }
+}
+
+/// The resume sweep for sessions restored after the startup one (#2479), and the waiting loop
+/// for those it queues behind the memory gate.
+async fn resume_restored(state: Arc<DaemonState>) {
+    let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
+    let source = memory_source();
+    let launch = crate::resume::launch_resume(&state);
+    let waiting = crate::resume::after_restore(&state, config, source.as_ref(), &launch).await;
+    if waiting > 0 {
+        crate::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::memory::sample_interval(None),
+        )
+        .await;
     }
 }
 
@@ -1096,6 +1120,11 @@ where
     if let Some(memory) = state.memory().message() {
         state.send(id, memory);
     }
+    // The Claude sign-in state, once a check has ended; before that nothing is sent, so a client
+    // that never asks sees no unsolicited message (#1952, FR-005).
+    if state.claude_state().current().is_some() {
+        state.send(id, state.claude_state().message());
+    }
     let (mut sink, mut incoming) = framed.split();
 
     // Writer task: drain this client's push channel to the wire. The channel already carries fully
@@ -1255,6 +1284,14 @@ where
                     .message()
                     .unwrap_or(DaemonMsg::Memory { snapshot: None }),
             ),
+            // Runs the check now, joining one in flight; its report goes to every client, the
+            // asker included (#1952, FR-011).
+            ClientMsg::ClaudeStateRefresh => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    state.check_claude_state().await;
+                });
+            }
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
                 state.answer_confirmation(prompt, allow)
@@ -1373,6 +1410,26 @@ where
                 };
                 state.send(id, answer)
             }
+            // #1727: the orchestrator asks this daemon to serve a call of another daemon's agent.
+            // Served off the connection loop; the answer goes back on this conversation.
+            ClientMsg::PeerServe {
+                req,
+                caller_daemon,
+                identity,
+                call,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let result = crate::mcp::peer_serve::serve(
+                        Arc::clone(&state),
+                        caller_daemon,
+                        identity,
+                        call,
+                    )
+                    .await;
+                    state.send(id, DaemonMsg::PeerServed { req, result });
+                });
+            }
             ClientMsg::Goodbye => break,
             // Every session reads it when a program asks for its colours (`006` FR-003a, BUG-007).
             ClientMsg::TerminalColorScheme { scheme } => state.terminal_colors().set(scheme),
@@ -1390,7 +1447,7 @@ where
                 activation,
             } => state.reveal_session(id, project, session, activation),
             // #1732 R9: a one-shot read of a structured session's history. It needs no
-            // attachment and takes none, so a desktop holding the project is never displaced; the
+            // attachment and takes none, so a window holding the project is never displaced; the
             // saved history is read off the connection loop.
             ClientMsg::ReadStructuredEvents {
                 project,
@@ -1527,7 +1584,7 @@ where
             // same reason.
             //
             // *Which* environment: the one a session in `cwd` would be spawned with (FR-003b), not
-            // this process's own. A service started from the desktop has the login `PATH`, which
+            // this process's own. A service started from a graphical login has the login `PATH`, which
             // lacks a version manager's directories; its sessions get them from the
             // environment-include script. `None` (Settings) is answered for the home directory.
             //
@@ -3954,6 +4011,8 @@ async fn refresh_worktrees_off_runtime(state: &Arc<DaemonState>, project: &std::
                 count = adopted,
                 "adopted sessions started outside this application"
             );
+            // #2479: a stateless daemon restores its sessions here, after the startup sweep.
+            tokio::spawn(resume_restored(Arc::clone(state)));
         }
         if origins > 0 {
             tracing::info!(

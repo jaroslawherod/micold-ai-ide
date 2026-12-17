@@ -74,8 +74,9 @@ used up.
 ## Logging (034 FR-018, spec FR-016)
 
 The one `info` line per mutating call gains, when the call carried or produced a request id,
-`confirmation=<id>` and `confirmation_outcome=<outcome|allowed>`. `outcome=` stays `ok` or the
-category. Text and prompt still never appear.
+`confirmation=<id>` and `confirmation_outcome=<outcome|allowed>`; a follow-up that failed with no
+confirmation outcome (a `conflict`, or a scope or policy failure) logs the id only. A first call
+allowed within 60 s logs neither. `outcome=` stays `ok` or the category. Text and prompt still never appear.
 
 ## Server instructions and tool descriptions
 

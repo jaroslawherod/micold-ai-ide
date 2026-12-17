@@ -123,7 +123,7 @@ another daemon because its own is down.
 - Starting a session on an unavailable or missing daemon is refused with the same text; nothing
   falls back to another daemon.
 - Each daemon has its own tool server, so the AI in a session only sees the worktrees of its own
-  daemon; see [Tools for the AI in your sessions](agent-tools.md#one-tool-server-per-daemon).
+  daemon; see [Tools for the AI in your sessions](agent-tools.md#one-tool-server-per-daemon-one-project-across-daemons).
 
 Add, edit, start, stop and remove daemons in **Settings, Daemons** (the
 section). Names, container names and ports must be unique, and there can be
@@ -570,7 +570,7 @@ time in UTC. Set *Where sessions run* to *On this computer* and back to recreate
 <!-- The section is named Resources in the form; the anchor stays #limits. -->
 Settings → **Daemons** → the form's **Resources** section caps what the sandbox may consume. A session that tries
 to use every core does not make your machine unusable, and one that forks without bound does not take
-your desktop with it.
+your machine with it.
 
 | Setting | Unit | Default | Lowest you can set |
 |---|---|---|---|

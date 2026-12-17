@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (three shards: `base`, `auth`, `tokens`, #2427) runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (five shards: `base`, `auth`, `auth2`, `tokens`, `pod`, #2427, #2473, #2633) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -111,6 +111,57 @@ harness list only:
    gate above. `ui`: add the Playwright project in `e2e/ui/` (see its README) and have the suite
    run it with the web URL from the harness.
 3. Set any chart values the suite needs (for `ui`, `web.enabled=true`) in `deploy/helm/micold/ci/e2e.yaml`.
+
+## Images built once in CI (#2473)
+
+Locally the scripts build their images themselves. In CI no e2e job compiles anything for its images:
+the `e2e-images` job runs `scripts/e2e-images.sh`, which compiles the daemon (plain and with
+`auth-test-control`), `micold-fake-github` and `micold-fake-idp` inside the Dockerfile's own builder image
+(so they match the runtime images' glibc), with a target dir and cargo home that `Swatinem/rust-cache` keeps
+between runs (main saves it, a pull request restores it). It then builds the five images from those binaries
+(`Dockerfile.orchestrator --build-arg BIN_SOURCE=prebuilt`), tags them `micold-prebuilt/<key>:ci`
+(`scripts/lib/e2e-prebuilt.sh`) and uploads one zstd archive as the `e2e-images` artifact. Each job that
+`needs` it (`kube-e2e` shards, `kube-prod-e2e`, `kube-policy`, `compose-example`, `local-stack-kind`) runs
+`./.github/actions/load-e2e-images`, which `docker load`s the archive and sets `MICOLD_E2E_PREBUILT=1`. With
+that switch `e2e-kind.sh`, `e2e-kind-prod.sh`, `e2e-kind-policy.sh`, `e2e-compose.sh` and
+`local-stack-kind.sh` tag the loaded image under the name they use and build nothing (unset, they build as
+before; an image that was not loaded fails the run naming it). The web image of `local-stack-kind` is still
+built there.
+
+The shards (`kube-e2e` matrix in `ci.yml`, about 7 to 14 minutes each once the images are loaded) can split a
+suite with `MICOLD_E2E_ARGS_<suite>`, extra libtest arguments of that suite's `cargo test` (a filter in one shard,
+its `--skip` complement in another). The `tokens` suite is not split: `restart`'s pod-recovery case only passes
+after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644). `scripts/tests/e2e-images.test.sh`
+checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
+complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`, `auth2` runs `--skip signin::`.
+
+## The production and policy jobs
+
+Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
+install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
+
+- `kube-prod-e2e` runs `scripts/e2e-kind-prod.sh`.
+  It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,
+  Envoy Gateway and CloudNativePG, then the chart with `deploy/helm/micold/ci/prod.yaml` (host,
+  CNPG database, two random OAuth Secrets, a random enrollment token) and `deploy/e2e/gateway.yaml`.
+  It checks the routes through the gateway, scans `helm get values`, the pod environment and the
+  logs for each random secret value (SC-004), checks that a changed config rolls the pod, and
+  rotates an OAuth Secret and reads the new file in the pod. The `gateway` suite
+  (`crates/micold-e2e/tests/gateway`, sign-in, a daemon through the in-cluster Services, orchestrator
+  pod delete, the `/metrics` scrape) runs once that directory exists; it waits on #1742 (T042, T048).
+- `kube-policy` runs `scripts/e2e-kind-policy.sh`: a kind cluster without the default CNI
+  (`deploy/kind/policy.yaml`) with Calico, the chart with `ci/policy-e2e.yaml`, and the `policy`
+  suite (`crates/micold-e2e/tests/policy`): a probe pod reaches the database, DNS and an external 443
+  stand-in and nothing else; only the gateway namespace reaches the API and web, and the ops port
+  only the monitoring namespace.
+
+- `compose-example` runs `scripts/e2e-compose.sh` (no kind): it renders `deploy/examples/compose` with
+  `docker compose config`, starts it with random secret files, polls `/readyz` and tears it down.
+  Logs of a failed run are the `compose-example-logs` artifact.
+
+`scripts/e2e-kind.sh` skips the `policy` and `gateway` directories when it discovers suites: those
+run in their own jobs. Logs of a failed run are the `kube-prod-e2e-logs` and `kube-policy-logs`
+artifacts.
 
 ## Debugging
 

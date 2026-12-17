@@ -8,10 +8,10 @@ Usage:
                                             through its subsections
   brief.py items <file> <ID>...             bullet items by ID (FR-001, SC-002, T014), with their
                                             continuation lines
-  brief.py ledger <ledger> [<M-id>]         the ledger's state: header, pull requests, milestones,
-                                            handover and open escalation. Of the history sections
-                                            (decisions, review rounds, declined findings) only the
-                                            rows that name <M-id>; of the rest, the line count
+  brief.py ledger <ledger> [<M-id>]         the YAML ledger's state: every field in full; of the
+                                            history lists (tasks, decisions, reviews, declined,
+                                            tokens) only the items that name <M-id>, and a count
+                                            of the rest
 
 Exit 1 with a message on stderr when something asked for is not found.
 """
@@ -160,38 +160,38 @@ def milestone(feature, mid):
             print("\n".join(story))
 
 
-LEDGER_FULL = ("Pull requests", "Milestones", "Handover", "Open escalation")
+YAML_HISTORY = ("tasks", "decisions", "reviews", "declined", "tokens")
 
 
 def ledger(path, mid=None):
-    """What a unit needs of the ledger. The history sections grow with every milestone and are
-    re-read on each of the unit's calls, so only the rows of its own milestone are printed."""
+    """The YAML ledger's view: everything in full, of the history lists only the items
+    that name the milestone. The history lists grow with every milestone and are re-read on each of
+    the unit's calls, so only the items of its own milestone are printed."""
     lines = lines_of(path)
-    starts = [i for i, ln in enumerate(lines) if ln.startswith("## ")] + [len(lines)]
-    print("\n".join(lines[:starts[0]]).rstrip())
     word = re.compile(r"(?<![\w])" + re.escape(mid) + r"(?![\w])") if mid else None
+    starts = [i for i, ln in enumerate(lines) if re.match(r"[A-Za-z_]", ln)] + [len(lines)]
     for a, b in zip(starts, starts[1:]):
-        name, body = lines[a][3:].strip(), [ln for ln in lines[a + 1:b] if ln.strip()]
-        print(f"\n{lines[a]}\n")
-        if name == "Open escalation":
-            # A resolved escalation stays below the open one as a record.
-            resolved = [ln for ln in body if ln.startswith("Resolved")]
-            body = [ln for ln in body if not ln.startswith("Resolved")]
-            print("\n".join(body) or "None.")
-            if resolved:
-                print(f"({len(resolved)} resolved, not shown)")
-        elif name in LEDGER_FULL:
-            print("\n".join(body) or "None.")
-        else:
-            rows = [ln for ln in body if not re.match(r"^\|\s*-", ln)]
-            head = [ln for ln in body[:2] if ln.startswith("|")] if len(body) > 1 and re.match(r"^\|\s*-", body[1]) else []
-            rows = rows[1:] if head else rows
-            mine = [ln for ln in rows if word and word.search(ln)]
-            if mine:
-                print("\n".join(head + mine))
-            rest = len(rows) - len(mine)
-            if rest:
-                print(f"({rest} {'other ' if mine else ''}line(s) not shown: brief.py section {path} \"{name}\")")
+        body = [ln for ln in lines[a:b] if ln.strip()]
+        key = lines[a].split(":")[0]
+        if key == "escalation":  # a resolved escalation stays below the open one as a record
+            kept = [ln for ln in body if not ln.lstrip().startswith("Resolved")]
+            if len(kept) < len(body):
+                print("\n".join(kept))
+                print(f"({len(body) - len(kept)} resolved, not shown)")
+                continue
+        if key not in YAML_HISTORY or len(body) < 2:
+            print("\n".join(body))
+            continue
+        item = re.compile(r"^" + re.escape(body[1][:len(body[1]) - len(body[1].lstrip())]) + r"- ")
+        items = []
+        for ln in body[1:]:
+            if item.match(ln) or not items:
+                items.append([])
+            items[-1].append(ln)
+        mine = [it for it in items if word and word.search("\n".join(it))]
+        print("\n".join([body[0]] + [ln for it in mine for ln in it]))
+        if len(items) > len(mine):
+            print(f"# ({len(items) - len(mine)} {'other ' if mine else ''}item(s) not shown: schema.sh json {path} | jq .{key})")
 
 
 def main(argv):

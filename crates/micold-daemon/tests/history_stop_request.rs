@@ -226,6 +226,7 @@ async fn a_signal_stops_a_real_service_within_five_seconds_with_its_terminals_sa
 
     use futures_util::SinkExt;
     use micold_core::connect::{connect, Connected};
+    use micold_core::daemon_config::test_file::KubernetesTestConfig;
     use micold_core::project::{Availability, Project};
     use micold_core::protocol::codec::Frame;
     use micold_core::protocol::messages::ClientMsg;
@@ -281,6 +282,8 @@ async fn a_signal_stops_a_real_service_within_five_seconds_with_its_terminals_sa
 
         let endpoint = micold_core::endpoint::resolve().unwrap();
         let mut daemon = Command::new(env!("CARGO_BIN_EXE_micold-daemon"))
+            .arg("--config")
+            .arg(KubernetesTestConfig::default().write(runtime.path()))
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             .stderr(Stdio::null())

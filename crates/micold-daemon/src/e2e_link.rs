@@ -183,6 +183,7 @@ fn announcement(name: &str, announce: &Announce) -> io::Result<LinkAnnouncement>
         tenant: None,
         streams: Vec::new(),
         boot_id: None,
+        project_identities: Vec::new(),
     })
 }
 

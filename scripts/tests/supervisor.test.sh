@@ -5,7 +5,7 @@ set -uo pipefail
 # shellcheck source=lib/autopilot-fixtures.sh
 . "$(dirname "$0")/lib/autopilot-fixtures.sh"
 SUP="$S/supervisor.sh"
-SKILL="$ROOT/.claude/skills/autopilot-supervisor/SKILL.md"
+SKILL="$ROOT/.claude/skills/orchestrator-bot/supervisor.md"
 AUTO="$ROOT/.claude/skills/speckit-autopilot/SKILL.md"
 SUPMD="$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md"
 cd "$tmp" || exit 1
@@ -238,8 +238,8 @@ unset AUTOPILOT_RUN_STATUS
 
 # --- T007: skill text (supervised marker) ------------------------------------------------------
 check "speckit-autopilot documents the supervised argument" 0 'supervised' grep -n -i 'trailing `supervised`' "$AUTO"
-check "speckit-autopilot names the literal ledger line" 0 'Supervised\*\*: yes' grep -nF -- "- **Supervised**: yes" "$SUPMD"
-check "the literal line is the one supervised.sh matches" 0 'Supervised\*\*: yes' grep -nF -- '- **Supervised**: yes' "$S/supervised.sh"
+check "speckit-autopilot names the literal ledger line" 0 'supervised: true' grep -nF -- 'supervised: true' "$SUPMD"
+check "the literal line is the one supervised.sh matches" 0 'supervised: true' grep -nF -- 'supervised: true' "$S/supervised.sh"
 check "supervisor skill names the supervised prompt" 0 'speckit-autopilot #<n> supervised' grep -nF -- '/speckit-autopilot #<n> supervised' "$SKILL"
 check "supervisor skill never reads a transcript" 1 '^$' grep -n 'read_session_output' "$SKILL"
 check "supervisor skill runs the gate before create_worktree" 0 'supervisor.sh gate' bash -c 'g=$(grep -n "supervisor.sh gate" "$0" | head -1 | cut -d: -f1); w=$(grep -n "create_worktree. with" "$0" | head -1 | cut -d: -f1); [ "$g" -lt "$w" ] && grep -n "supervisor.sh gate" "$0"' "$SKILL"
@@ -490,7 +490,7 @@ sk_has() { local r; r="$(RQ)"; for w in "$@"; do printf '%s' "$r" | grep -qF -- 
 check "skill3: OVER ends the turn after banners, notification and asked" 0 '^ok$' bash -c 'r="$(awk "/^## Route questions/,/^## Watcher/" "$0")"; a="$(printf "%s" "$r" | grep -n -m1 "OVER" | cut -d: -f1)"; b="$(printf "%s" "$r" | grep -n -m1 "route state <key> asked" | cut -d: -f1)"; [ -n "$a" ] && [ "$a" -gt "$b" ] && printf "%s" "$r" | grep "OVER" | grep -qF "end the turn" && echo ok' "$SKILL"
 check "skill3: names the context check" 0 '^ok$' sk_has "AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py" "OVER"
 check "skill3: OVER makes no AskUserQuestion call" 0 '^ok$' sk_has "no \`AskUserQuestion\`"
-check "skill3: the Cheaper line, verbatim" 0 'Cheaper' grep -nF 'Cheaper: /clear, then /autopilot-supervisor — it asks this again from the ledger.' "$SKILL"
+check "skill3: the Cheaper line, verbatim" 0 'Cheaper' grep -nF 'Cheaper: /clear, then /orchestrator-bot supervise — it asks this again from the ledger.' "$SKILL"
 check "skill3: Restart re-asks with route next --reask, no banner or notification" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "route next --reask" "without a banner or notification"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"
 check "skill3: Restart drops a session that left asking" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "route drop" "left \`asking\`"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"
 check "skill3: Restart checks the cap before asking, and loops in fours" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "context.py" "Cheaper:" "at most 4" "until every printed row is answered"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"

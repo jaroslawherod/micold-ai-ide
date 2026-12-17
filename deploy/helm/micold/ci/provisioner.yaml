@@ -1,0 +1,21 @@
+# The pod provisioner on (#1957): ServiceAccount, a Role in `provisioner.namespace` only, the
+# token mounted. Needs the SQL store, the enrollment listener and the link listener (the provisioned
+# pod daemons enroll, then dial the link Service); the Secrets micold-ca and micold-link-tls are the
+# operator's (scripts/e2e-kind.sh makes them at random, as for ci/pod-mode.yaml).
+state:
+  mode: postgres
+database:
+  existingSecret: db
+provisioner:
+  enabled: true
+  namespace: sessions
+  advertiseUrl: https://orch.example:8443
+orchestrator:
+  ca:
+    secret: micold-ca
+  enroll:
+    enabled: true
+link:
+  enabled: true
+  tls:
+    secret: micold-link-tls

@@ -373,8 +373,14 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// Auto permission mode (`SessionSummary.auto_unavailable`); 108 → 109 for #2126's Jira settings in
 /// the registry (`WorkOrder.jira`, `MigrationStart.format`); 109 → 110 for #2383's memory state
 /// (`MemoryRequest`, `DaemonMsg::Memory`); 110 → 111 for #2383's sidebar state
-/// (`SessionSummary.lost_to_oom`, `WireLifecycle::WaitingForMemory`, `SessionDismissLostToOom`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 111;
+/// (`SessionSummary.lost_to_oom`, `WireLifecycle::WaitingForMemory`, `SessionDismissLostToOom`);
+/// 111 → 112 for #2349's retained confirmations (`ConfirmationRequested.retained`);
+/// 112 → 113 for #2341's tracker in work orders (`WorkOrder.tracker`);
+/// 113 → 114 for #1952's Claude state (`ClaudeState`, `ClaudeStateRefresh`);
+/// 114 → 115 for #2630's binding notice (`SessionSummary.binding_notice`);
+/// 115 → 116 for #1727's peer calls
+/// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 116;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

@@ -1,0 +1,121 @@
+{{- include "micold-edge.validate" . -}}
+{{- /* The tunnel client and the MCP servers share one pod: the servers listen on 127.0.0.1, so no Service. */}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "micold-edge.fullname" . }}
+  labels:
+    {{- include "micold-edge.labels" . | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "micold-edge.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "micold-edge.selectorLabels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+    spec:
+      serviceAccountName: {{ include "micold-edge.fullname" . }}
+      # The Kubernetes MCP server reads the cluster with this ServiceAccount's token.
+      automountServiceAccountToken: {{ .Values.kubernetes.enabled }}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: tunnel
+          image: {{ include "micold-edge.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/micold-daemon"]
+          args:
+            - edge
+            - --token-file=/etc/micold/enroll/token
+          envFrom:
+            - configMapRef:
+                name: {{ include "micold-edge.fullname" . }}
+          env:
+            - name: RUST_LOG
+              value: info
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: enrollment
+              mountPath: /etc/micold/enroll
+              readOnly: true
+            - name: state
+              mountPath: /var/lib/micold
+            - name: tmp
+              mountPath: /tmp
+        {{- if .Values.grafana.enabled }}
+        - name: mcp-grafana
+          image: {{ include "micold-edge.mcpImage" (dict "i" .Values.images.grafana) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --transport=streamable-http
+            - --address=127.0.0.1:{{ .Values.ports.grafana }}
+            {{- if not .Values.grafana.allowWrite }}
+            - --disable-write
+            {{- end }}
+          env:
+            - name: GRAFANA_URL
+              value: {{ .Values.grafana.url | quote }}
+            - name: GRAFANA_SERVICE_ACCOUNT_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.grafana.tokenSecret | quote }}
+                  key: {{ .Values.grafana.tokenSecretKey | quote }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+        {{- end }}
+        {{- if .Values.kubernetes.enabled }}
+        - name: mcp-kubernetes
+          image: {{ include "micold-edge.mcpImage" (dict "i" .Values.images.kubernetes) | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - --port={{ .Values.ports.kubernetes }}
+            {{- if not .Values.kubernetes.allowWrite }}
+            - --read-only
+            {{- end }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+        {{- end }}
+      volumes:
+        - name: enrollment
+          secret:
+            secretName: {{ .Values.enrollment.secretName | quote }}
+            items:
+              - key: {{ .Values.enrollment.secretKey | quote }}
+                path: token
+        # The enrolled key and certificate live in memory only (SC-002).
+        - name: state
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi
+        - name: tmp
+          emptyDir:
+            medium: Memory
+            sizeLimit: 16Mi

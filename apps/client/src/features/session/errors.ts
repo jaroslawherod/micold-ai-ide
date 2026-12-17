@@ -29,6 +29,8 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   invalid_upstream_auth: "error.invalidUpstreamAuth",
   invalid_upstream_value: "error.invalidUpstreamValue",
   upstream_unsupported: "error.upstreamUnsupported",
+  // Over the session's request limit (#1742 FR-018); the reason is `session_rate`.
+  rate_limited: "error.rateLimited",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {
@@ -129,6 +131,11 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // The invite form (#1953 FR-006, US2.3).
   invalid_ttl: "refusal.invalidTtl",
   invalid_email: "refusal.invalidEmail",
+  // A project's Issue tracker setting refuses the read (#2341 FR-011).
+  tracker_none: "refusal.tracker.trackerNone",
+  tracker_other: "refusal.tracker.trackerOther",
+  no_github_repository: "refusal.tracker.noGithubRepository",
+  github_repository_forbidden: "refusal.tracker.githubRepositoryForbidden",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

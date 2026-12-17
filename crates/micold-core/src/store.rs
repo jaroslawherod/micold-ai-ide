@@ -26,7 +26,6 @@ use crate::session::{
     AiCli, PermissionMode, Session, SessionId, SessionKind, SessionLabel, SessionLocation,
     TerminalMode,
 };
-use crate::sidebar_layout::SidebarLayout;
 use crate::structured::effort::EffortChoice;
 use crate::structured::model::ModelChoice;
 use crate::workspace::Workspace;
@@ -179,20 +178,9 @@ pub trait ProjectStore {
         Ok(())
     }
 
-    /// A project's sidebar layout (feature 1786, contract C7). The default, for stores that
-    /// persist nothing, is no groups.
-    fn load_layout(&self, _project_path: &Path) -> SidebarLayout {
-        SidebarLayout::default()
-    }
-
-    /// Persist a project's sidebar layout. The default, for stores that persist nothing, keeps
-    /// nothing and succeeds.
-    fn save_layout(&self, _project_path: &Path, _layout: &SidebarLayout) -> io::Result<()> {
-        Ok(())
-    }
-
-    /// Delete a project's sidebar layout, when the project is forgotten. A missing file is not an
-    /// error. The default, for stores that persist nothing, succeeds.
+    /// Delete a project's sidebar layout file, left by the retired desktop app (#1959), when the
+    /// project is forgotten. A missing file is not an error. The default, for stores that persist
+    /// nothing, succeeds.
     fn remove_layout(&self, _project_path: &Path) -> io::Result<()> {
         Ok(())
     }
@@ -374,6 +362,10 @@ pub struct StoredSession {
     /// defaulted, not written when false.
     #[serde(default, skip_serializing_if = "is_false")]
     lost_to_oom: bool,
+    /// The location the session's task was shared from (BUG-2626). Additive and defaulted, not
+    /// written when absent: a record from before it reads as it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    task_from: Option<PathBuf>,
 }
 
 fn is_zero(value: &u8) -> bool {
@@ -517,6 +509,7 @@ impl StoredSession {
             was_running: session.was_running,
             resume_attempts: session.resume_attempts,
             lost_to_oom: session.lost_to_oom,
+            task_from: session.task_from.clone(),
         }
     }
 
@@ -562,6 +555,7 @@ impl StoredSession {
         session.was_running = self.was_running;
         session.resume_attempts = self.resume_attempts;
         session.lost_to_oom = self.lost_to_oom;
+        session.task_from = self.task_from;
         session
     }
 }
@@ -1236,7 +1230,8 @@ impl JsonFileStore {
         write_atomic(&path, &file.to_json())
     }
 
-    /// A project's sidebar layout file (feature 1786): `layouts/<project id>.json` beside `runs/`.
+    /// A project's sidebar layout file (feature 1786): `layouts/<project id>.json` beside `runs/`,
+    /// written by the retired desktop app (#1959) and only deleted now.
     /// `pub` so tests can find it.
     pub fn layouts_path(&self, project_path: &Path) -> PathBuf {
         self.sibling_dir("layouts")
@@ -1250,25 +1245,6 @@ impl JsonFileStore {
             Err(err) if err.kind() != io::ErrorKind::NotFound => Err(err),
             _ => Ok(()),
         }
-    }
-
-    /// Load a project's sidebar layout (feature 1786, C7). Never fails: a missing file is no
-    /// groups; an unparseable or other-version one is kept aside as `<name>.corrupt` and no groups
-    /// load (FR-018).
-    pub fn load_layout(&self, project_path: &Path) -> SidebarLayout {
-        read_or_quarantine(
-            &self.layouts_path(project_path),
-            SidebarLayout::try_from_json,
-        )
-    }
-
-    /// Write a project's sidebar layout atomically (temp file, then rename).
-    pub fn save_layout(&self, project_path: &Path, layout: &SidebarLayout) -> io::Result<()> {
-        let path = self.layouts_path(project_path);
-        if let Some(parent) = path.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        write_atomic(&path, &layout.to_json())
     }
 
     /// Delete a project's runs file (feature 483, W5). An already-absent file is success.
@@ -1474,14 +1450,6 @@ impl ProjectStore for JsonFileStore {
 
     fn remove_runs(&self, project_path: &Path) -> io::Result<()> {
         JsonFileStore::remove_runs(self, project_path)
-    }
-
-    fn load_layout(&self, project_path: &Path) -> SidebarLayout {
-        JsonFileStore::load_layout(self, project_path)
-    }
-
-    fn save_layout(&self, project_path: &Path, layout: &SidebarLayout) -> io::Result<()> {
-        JsonFileStore::save_layout(self, project_path, layout)
     }
 
     fn remove_layout(&self, project_path: &Path) -> io::Result<()> {
@@ -1814,8 +1782,6 @@ struct FakeStoreState {
     reviews: BTreeMap<PathBuf, ReviewFile>,
     /// Run groups per project, as `save_runs` left them.
     runs: BTreeMap<PathBuf, RunsFile>,
-    /// Sidebar layouts per project, as `save_layout` left them (feature 1786).
-    layouts: BTreeMap<PathBuf, SidebarLayout>,
 }
 
 impl FakeProjectStore {
@@ -1863,26 +1829,6 @@ impl FakeProjectStore {
     /// Every path handed to `remove_project_state`, in call order.
     pub fn removals(&self) -> Vec<PathBuf> {
         self.inner.lock().expect("fake lock").removals.clone()
-    }
-
-    /// Seed `project`'s stored sidebar layout (feature 1786).
-    pub fn with_layout(self, project: impl Into<PathBuf>, layout: SidebarLayout) -> Self {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
-            .insert(project.into(), layout);
-        self
-    }
-
-    /// `project`'s stored sidebar layout, as `save_layout` last left it (feature 1786).
-    pub fn layout_of(&self, project: &Path) -> Option<SidebarLayout> {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
-            .get(project)
-            .cloned()
     }
 }
 
@@ -2002,36 +1948,6 @@ impl ProjectStore for FakeProjectStore {
             .lock()
             .expect("fake lock")
             .runs
-            .remove(project_path);
-        Ok(())
-    }
-
-    fn load_layout(&self, project_path: &Path) -> SidebarLayout {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
-            .get(project_path)
-            .cloned()
-            .unwrap_or_default()
-    }
-
-    fn save_layout(&self, project_path: &Path, layout: &SidebarLayout) -> io::Result<()> {
-        let mut state = self.inner.lock().expect("fake lock");
-        if let Some(kind) = state.fail_next_save.take() {
-            return Err(io::Error::new(kind, "fake layout save failure"));
-        }
-        state
-            .layouts
-            .insert(project_path.to_path_buf(), layout.clone());
-        Ok(())
-    }
-
-    fn remove_layout(&self, project_path: &Path) -> io::Result<()> {
-        self.inner
-            .lock()
-            .expect("fake lock")
-            .layouts
             .remove(project_path);
         Ok(())
     }
@@ -2395,6 +2311,7 @@ mod worktree_parent_tests {
                         parent: ParentRef::Worktree(parent),
                         removed: false,
                         last_name: "p".into(),
+                        depth: Some(2),
                     },
                 )]),
             )]),
@@ -2419,6 +2336,28 @@ mod worktree_parent_tests {
         assert_eq!(link.parent, ParentRef::Worktree(parent));
         assert!(!link.removed);
         assert_eq!(link.last_name, "p");
+        assert_eq!(
+            link.depth,
+            Some(2),
+            "the stored depth survives a round trip"
+        );
+    }
+
+    #[test]
+    fn a_links_depth_survives_a_project_relocation() {
+        let (old, new) = (Path::new("/old/project"), Path::new("/new/project"));
+        let (mut ws, _, child) = workspace_with_links(old);
+        let state = StoredProjectState::from_workspace(&ws, old);
+        let text = serde_json::to_string(&state).unwrap();
+        let moved: StoredProjectState = serde_json::from_str(&text).unwrap();
+        ws.worktree_parents.clear();
+        ws.worktree_parents
+            .insert(new.to_path_buf(), moved.worktree_parents);
+        assert_eq!(
+            ws.worktree_parents[new][&child].depth,
+            Some(2),
+            "the project state holds no path, so a moved project keeps every depth"
+        );
     }
 
     #[test]
@@ -2443,12 +2382,13 @@ mod worktree_parent_tests {
         assert_eq!(json["worktree_ids"]["p"], json!(parent));
         assert_eq!(
             json["worktree_parents"][json!(child).as_str().unwrap()],
-            json!({"parent": {"worktree": parent}, "removed": false, "last_name": "p"})
+            json!({"parent": {"worktree": parent}, "removed": false, "last_name": "p", "depth": 2})
         );
         let root = ParentLink {
             parent: ParentRef::Default,
             removed: false,
             last_name: String::new(),
+            depth: None,
         };
         assert_eq!(serde_json::to_value(&root).unwrap()["parent"], "default");
     }
@@ -2508,6 +2448,35 @@ mod session_record_tests {
         assert_eq!(back.model, session.model);
         assert_eq!(back.effort, session.effort);
         assert_eq!(back.conversation, session.conversation);
+    }
+
+    /// BUG-2626: the location a session's task was shared from survives the record; a record
+    /// without it (written before) reads as none.
+    #[test]
+    fn the_location_a_task_was_shared_from_round_trips_and_defaults_to_none() {
+        let mut session = Session::restored_of_kind(
+            SessionId::from_uuid(uuid::Uuid::from_u128(0x2626)),
+            SessionLocation::Worktree("child".into()),
+            SessionLabel::Pending,
+            TerminalMode::AiCli,
+            AiCli::ClaudeCode,
+            SessionKind::Terminal,
+        );
+        let plain = serde_json::to_value(StoredSession::from_session(&session)).unwrap();
+        assert!(plain.get("task_from").is_none(), "not written when absent");
+        assert_eq!(
+            serde_json::from_value::<StoredSession>(plain)
+                .unwrap()
+                .into_session()
+                .task_from,
+            None
+        );
+        session.task_from = Some("/p/.claude/worktrees/parent".into());
+        let json = serde_json::to_string(&StoredSession::from_session(&session)).unwrap();
+        let back = serde_json::from_str::<StoredSession>(&json)
+            .unwrap()
+            .into_session();
+        assert_eq!(back.task_from, session.task_from);
     }
 }
 

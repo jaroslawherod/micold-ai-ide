@@ -2,7 +2,7 @@
 # PreToolUse(Bash) hook: enforces speckit-autopilot's hard rules in code, not just in prose.
 #
 # A no-op unless the command's directory is on a branch that an autopilot ledger names
-# (specs/*/autopilot.md, specs/*/autopilot-*.md, specs/*/bugs/*.autopilot.md or specs/quick/*.autopilot.md). There it blocks, with exit 2 and the
+# (specs/*/autopilot.yml, specs/*/autopilot-*.yml, specs/*/bugs/*.autopilot.yml or specs/quick/*.autopilot.yml). There it blocks, with exit 2 and the
 # reason on stderr (Claude Code shows it to the agent):
 #   gh pr merge --delete-branch or --admin     the IDE owns cleanup; --admin bypasses the gate
 #   any other gh pr merge at command position  use wait-merge.sh: it checks the review verdict's head
@@ -41,7 +41,7 @@ if [[ $cmd =~ $re_gitdir ]]; then cd "${BASH_REMATCH[1]}" 2>/dev/null || exit 0;
 top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || exit 0
 b=$(git branch --show-current 2>/dev/null)
 [ -n "$b" ] || exit 0
-ledger=$(grep -lxF -- "- **Worktree branch**: $b" specs/*/autopilot.md specs/*/autopilot-*.md specs/*/bugs/*.autopilot.md specs/quick/*.autopilot.md 2>/dev/null | head -1)
+ledger=$(grep -lxF -e "worktree_branch: $b" specs/*/autopilot.yml specs/*/autopilot-*.yml specs/*/bugs/*.autopilot.yml specs/quick/*.autopilot.yml 2>/dev/null | head -1)
 [ -n "$ledger" ] || exit 0
 
 deny() { printf 'autopilot gate: %s\n' "$*" >&2; exit 2; }
@@ -71,7 +71,7 @@ fi
 re_pr='(gh[[:space:]]+pr[[:space:]]+(merge|close|review|comment|edit|ready|reopen)|wait-merge\.sh)[[:space:]]+#?([0-9]+)'
 if [[ $cmd =~ $re_pr ]]; then
   n=${BASH_REMATCH[3]}
-  grep -qE "#$n([^0-9]|$)" "$ledger" && exit 0
+  grep -qE "^[[:space:]]*-? *pr: \"?#?$n\"?[[:space:]]*$" "$ledger" && exit 0
   head=$(gh pr view "$n" --json headRefName -q .headRefName 2>/dev/null) || deny "cannot read #$n to check it is this flow's PR."
   [ "$head" = "$b" ] && exit 0
   deny "#$n is not this flow's PR: not in $ledger and not from branch $b. Never merge, review, comment on or close another flow's PR."

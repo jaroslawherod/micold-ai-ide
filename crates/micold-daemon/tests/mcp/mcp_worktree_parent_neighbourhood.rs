@@ -139,7 +139,10 @@ async fn a_removed_parent_has_no_sessions_and_no_siblings() {
     let out = near(&f, 17).await;
     assert_eq!(
         out["parent"],
-        json!({"ref": "Q", "state": "removed", "recorded": true, "sessions": []}),
+        json!({
+            "ref": "Q", "depth": 1, "role": "lead", "state": "removed", "recorded": true,
+            "sessions": [],
+        }),
         "{out}"
     );
     assert_eq!(out["siblings"], json!([]));
@@ -196,6 +199,7 @@ async fn an_unknown_worktree_gets_empty_lists_and_a_note() {
     assert_eq!(
         near(&f, 16).await,
         json!({
+            "max_depth": 3,
             "worktree": null,
             "parent": null,
             "siblings": [],
@@ -307,11 +311,7 @@ async fn a_worktree_named_default_is_its_own_worktree_and_a_send_from_it_is_refu
 #[tokio::test]
 async fn a_parent_directory_named_default_lists_its_own_sessions() {
     let f = Fixture::with(&[("default", 16, true), ("K", 17, true)], &[]).await;
-    f.state.record_worktree_parent(
-        f._project.path(),
-        "K",
-        Some(&ParentChoice::Worktree("default".into())),
-    );
+    link_k_to_directory_default(&f);
     let out = near(&f, 17).await;
     assert_eq!(out["parent"]["ref"], "default", "{out}");
     assert_eq!(out["parent"]["recorded"], true, "{out}");
@@ -331,11 +331,7 @@ async fn a_parent_directory_named_default_lists_its_own_sessions() {
 #[tokio::test]
 async fn a_directory_named_default_never_grants_the_project_roots_sessions() {
     let f = Fixture::with(&[("default", 16, true), ("K", 17, true)], &[]).await;
-    f.state.record_worktree_parent(
-        f._project.path(),
-        "K",
-        Some(&ParentChoice::Worktree("default".into())),
-    );
+    link_k_to_directory_default(&f);
     for caller in [16, 17] {
         let listed = f.call(caller, "list_sessions", json!({})).await;
         let ids: Vec<&str> = listed["sessions"]
@@ -368,4 +364,15 @@ async fn a_directory_named_default_never_grants_the_project_roots_sessions() {
             "{caller}: {worktrees}"
         );
     }
+}
+
+/// Record the worktree directory named `default` as `K`'s parent.
+fn link_k_to_directory_default(f: &Fixture) {
+    let project = f._project.path();
+    let placed = f
+        .state
+        .place_worktree(project, Some(ParentChoice::Worktree("default".into())))
+        .unwrap();
+    f.state
+        .record_worktree_parent(project, "K", placed.as_ref());
 }

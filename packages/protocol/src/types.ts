@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ClientPermissionMode, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ClientPermissionMode, ProvisionedSummary, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -84,9 +84,20 @@ export interface Session {
   agents?: AgentRow[];
   /** The names of the allowlisted daemon variables it received (#2175, FR-047); never values; absent when none. */
   envReceived?: string[];
+  /** Why its last start left out some or all of its MCP servers (#2630, FR-010); names and files only; absent means fully bound. */
+  bindingNotice?: BindingNotice;
   /** Why its last start failed, in the daemon's words, while `state` is `error` (#2205); absent otherwise. */
   startFailure?: string;
 }
+/** The client API's binding notice, tagged by `kind` (#2630). */
+export type BindingNotice =
+  | { kind: "disabled" }
+  | { kind: "unsupported"; reason: string }
+  | { kind: "name_taken"; file: string }
+  | { kind: "server_unavailable" }
+  | { kind: "write_failed"; error: string }
+  | { kind: "unbound_at_start" }
+  | { kind: "relay_unavailable"; upstreams: string[] };
 /** One subagent run of a session (#2061 M3d). */
 export interface AgentRow {
   id: string;
@@ -103,7 +114,8 @@ export interface AuthProvider {
 export type ConnectionState =
   | { kind: "connecting" }
   | { kind: "connected" }
-  | { kind: "reconnecting"; attempt: number }
+  /** `rateLimited`: the orchestrator closed the last socket 4429 (#1742): it retries after the normal backoff. `rollout`: it said `going_away` and closed 1012 (#1742): the client redials within a second and shows nothing. */
+  | { kind: "reconnecting"; attempt: number; rateLimited?: true; rollout?: true }
   | { kind: "offline" };
 
 /** Arrays are in the orchestrator's order; the client never sorts them. */
@@ -113,19 +125,23 @@ export interface Snapshot {
   projects: Project[];
   locations: Location[];
   sessions: Session[];
+  /** Provisioned daemons (#1957); absent from an orchestrator that offers none. */
+  provisioned?: ProvisionedSummary[];
 }
 
 export type Entity =
   | { type: "daemon"; value: Daemon }
   | { type: "project"; value: Project }
   | { type: "location"; value: Location }
-  | { type: "session"; value: Session };
+  | { type: "session"; value: Session }
+  | { type: "provisioned"; value: ProvisionedSummary };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
   | { type: "project"; id: ProjectId }
   | { type: "location"; id: LocationId }
-  | { type: "session"; id: SessionId };
+  | { type: "session"; id: SessionId }
+  | { type: "provisioned"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

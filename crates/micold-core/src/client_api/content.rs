@@ -11,8 +11,8 @@ const AUTH_FAILED: &str = "authentication_failed";
 
 /// The entries of `events`, numbered from 1. With `raw`, also the ones the transcript leaves out
 /// by default: thinking, and the CLI's other lines, as written (#2061 T266). Status changes and
-/// control answers are never shown: the desktop drops them, and an `initialize` answer carries the
-/// signed-in account.
+/// control answers are never shown: an `initialize` answer carries the signed-in
+/// account.
 pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
     let mut out: Vec<ContentEntry> = Vec::new();
     fn push(
@@ -145,7 +145,7 @@ pub fn entries(events: &[SequencedEvent], raw: bool) -> Vec<ContentEntry> {
                 (text.clone(), None),
                 None,
             ),
-            // Not `Status` or `ControlResponse`: the desktop leaves them out too, and the
+            // Not `Status` or `ControlResponse`: the
             // `initialize` answer carries the signed-in account (email, organization). An answer
             // that failed to parse stays out too.
             StructuredEvent::Unrecognised { raw: line } if is_control_response(line) => {}

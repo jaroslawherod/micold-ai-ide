@@ -45,4 +45,36 @@ check "orchestrator.podAnnotations render on the pod" "$work/grace.yaml" \
 rejects "a grace period above 600 is refused" grace601 'terminationGracePeriodSeconds' \
   --set orchestrator.terminationGracePeriodSeconds=601
 
+# #1742 (T013): the pod asks to be scraped on the ops port, and only when the ops listener is on.
+render scrape --set ops.port=9191
+check "the scrape annotation renders with ops on" "$work/scrape.yaml" 'prometheus\.io/scrape: "true"'
+check "the scrape port is the ops port" "$work/scrape.yaml" 'prometheus\.io/port: "9191"'
+check "the scrape path is /metrics" "$work/scrape.yaml" 'prometheus\.io/path: /metrics'
+render optout --set-string 'orchestrator.podAnnotations.prometheus\.io/scrape=false'
+check "podAnnotations override the scrape annotation" "$work/optout.yaml" 'prometheus\.io/scrape: "false"'
+refute "the built-in scrape annotation is not repeated" "$work/optout.yaml" 'prometheus\.io/scrape: "true"'
+render noops --set ops.enabled=false
+refute "no scrape annotation without the ops listener" "$work/noops.yaml" 'prometheus\.io/'
+
+# #1742 (T024): the orchestrator's [limits] table, rendered with the config (here via the signing key).
+render lim --set-string orchestrator.signingKey.secret=sk
+check "limits default: session_requests_per_second = 20" "$work/lim.yaml" '^ +session_requests_per_second = 20$'
+check "limits default: session_request_burst = 100" "$work/lim.yaml" '^ +session_request_burst = 100$'
+render limoff --set-string orchestrator.signingKey.secret=sk --set orchestrator.limits.sessionRequestsPerSecond=off
+check "limits \"off\" renders as a TOML string" "$work/limoff.yaml" '^ +session_requests_per_second = "off"$'
+render limonly --set orchestrator.limits.sessionRequestsPerSecond=off
+check "a non-default limit alone renders the config" "$work/limonly.yaml" '^ +session_requests_per_second = "off"$'
+render limburst --set orchestrator.limits.sessionRequestBurst=7
+check "a non-default burst alone renders the config" "$work/limburst.yaml" '^ +session_request_burst = 7$'
+check "limits default: upgrades_per_minute = 60" "$work/lim.yaml" '^ +upgrades_per_minute = 60$'
+check "limits default: link_bytes_per_second = 32 MiB" "$work/lim.yaml" '^ +link_bytes_per_second = 33554432$'
+render upoff --set orchestrator.limits.upgradesPerMinute=off
+check "a non-default upgrade limit alone renders the config" "$work/upoff.yaml" '^ +upgrades_per_minute = "off"$'
+render linkcap --set orchestrator.limits.linkBytesPerSecond=1000000
+check "a non-default link cap alone renders the config" "$work/linkcap.yaml" '^ +link_bytes_per_second = 1000000$'
+rejects "a zero upgrade limit is refused" upzero 'upgradesPerMinute' --set orchestrator.limits.upgradesPerMinute=0
+rejects "a zero link cap is refused" linkzero 'linkBytesPerSecond' --set orchestrator.limits.linkBytesPerSecond=0
+rejects "a zero rate is refused" limzero 'sessionRequestsPerSecond' --set orchestrator.limits.sessionRequestsPerSecond=0
+rejects "a zero burst is refused" limburst0 'sessionRequestBurst' --set orchestrator.limits.sessionRequestBurst=0
+
 finish chart-defaults

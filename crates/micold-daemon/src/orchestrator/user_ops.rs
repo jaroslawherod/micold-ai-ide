@@ -97,7 +97,8 @@ pub fn role_of(role: UserRole) -> Role {
     }
 }
 
-fn user_role(role: Role) -> UserRole {
+/// The store's role as the wire's: the reverse of [`role_of`].
+pub fn wire_role(role: Role) -> UserRole {
     match role {
         Role::Owner => UserRole::Owner,
         Role::Operator => UserRole::Operator,
@@ -164,7 +165,7 @@ impl UserOps {
                             .collect(),
                         id: user.id.as_str().to_owned(),
                         name: user.display_name,
-                        role: user_role(user.role),
+                        role: wire_role(user.role),
                         created_at: user.created_at,
                     })
                     .collect())

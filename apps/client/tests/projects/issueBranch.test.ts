@@ -1,4 +1,4 @@
-// #2061 T077: the branch an issue names matches the desktop's issue naming (crates/micold-core
+// #2061 T077: the branch an issue names matches the core's issue naming (crates/micold-core
 // naming.rs: `naming_for_issue`, `derive`, `name_from_title`, `slugify`).
 import { issueBranch, nameFromTitle, slugify, ticketBranch, typeForLabels } from "../../src/features/projects/issueBranch";
 

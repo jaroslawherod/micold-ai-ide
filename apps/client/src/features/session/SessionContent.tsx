@@ -6,10 +6,14 @@ import { Pressable, View } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { BACK_ICON, IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
+import { useApi } from "../../api/ApiProvider";
+import { useMayChange } from "../../api/useMayChange";
+import type { MessageId } from "../../i18n/catalog";
 import { useFocusRing } from "../../platform/focusRing";
-import type { LocationId, SessionId } from "@micold/protocol";
+import type { BindingNotice, LocationId, SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { errorKeyOf } from "./errors";
 import { useViewReport } from "../attention/useViewReport";
 import { breadcrumb } from "../navigation/matches";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -44,11 +48,22 @@ export function SessionContent({
   wide?: boolean;
 }) {
   const t = useT();
+  const mayChange = useMayChange();
+  const { orchestrator } = useApi();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
   // The terminal sessions shown since sign-in stay kept, hidden, so switching back keeps
   // their screen, up to a cap (keptTerminals.ts); only the shown one's stream is open (US1 scenario 7).
+  const [restartFailure, setRestartFailure] = useState<MessageId | null>(null);
   const [asking, setAsking] = useState<"end" | "rename" | null>(null);
+  // A dialog open when the caller is lowered to viewer is closed, not kept to reappear on a raise.
+  useEffect(() => {
+    if (!mayChange) setAsking(null);
+  }, [mayChange]);
+  // A failed restart names the session it was asked for: switching sessions clears it.
+  useEffect(() => {
+    setRestartFailure(null);
+  }, [sessionId]);
   const visited = useKeptTerminals((s) => s.kept);
   // Two terminal sessions side by side (M5g2): shown while the open session is one of them.
   const { pair, setPair } = usePanePair();
@@ -77,6 +92,11 @@ export function SessionContent({
     useKeptTerminals.getState().show(sessionId, daemon, (id) => live.has(id), companionDaemon && companion ? { id: companion.id, daemon: companionDaemon } : undefined);
     // An ended session is pruned by the snapshot provider (SnapshotProvider.tsx), on any page; a gone one is also left out at render.
   }, [terminal, daemon, sessionId, companion?.id, companionDaemon]);
+  const restart = () => {
+    if (!daemon) return;
+    setRestartFailure(null);
+    orchestrator.restartSession({ daemon, session: sessionId }).catch((err: unknown) => setRestartFailure(errorKeyOf(err)));
+  };
   const place = snapshot && session ? breadcrumb(snapshot, sessionId, (l) => locationTitle(l, t)) : undefined;
   const kept = visited.filter((v) => snapshot?.sessions.some((s) => s.id === v.id));
   const others = terminal ? (sessions ?? []).filter((s) => s.kind === "terminal" && s.id !== sessionId) : [];
@@ -104,19 +124,25 @@ export function SessionContent({
             {t("session.unreachable")}
           </Text>
         ) : null}
-        {terminal ? <TerminalPasteAction sessionId={sessionId} /> : null}
+        {terminal && mayChange ? <TerminalPasteAction sessionId={sessionId} /> : null}
         {terminal && wide ? <SideBySideAction others={others} split={!!companion} onPick={(other) => setPair([sessionId, other])} onClose={() => setPair(null)} /> : null}
-        {daemon ? (
+        {daemon && mayChange ? (
           <OverflowMenu
             label={t("session.menu")}
             testID="session-menu"
             items={[
               ...(location && !location.isDefault ? [{ id: "rename-session-action", label: t("session.rename.action"), icon: "pencil-outline", onPress: () => setAsking("rename") }] : []),
+              { id: "restart-session-action", label: t("session.restart.action"), icon: "restart", onPress: () => restart() },
               { id: "end-session-action", label: t("session.end.action"), icon: "stop-circle-outline", destructive: true, onPress: () => setAsking("end") },
             ]}
           />
         ) : null}
       </View>
+      {restartFailure ? (
+        <Text testID="session-restart-failure" accessibilityRole="alert" variant="bodyMedium" style={{ color: theme.colors.error }}>
+          {t(restartFailure)}
+        </Text>
+      ) : null}
       {session?.state === "error" && session.startFailure ? (
         // The daemon's own sentence: it names what is missing (the CLI, the folder) better than any
         // translated summary could, so it is shown after a translated lead (#2205).
@@ -129,7 +155,12 @@ export function SessionContent({
           {t("session.envReceived", { names: session.envReceived.join(", ") })}
         </Text>
       ) : null}
-      {daemon && asking === "end" ? (
+      {session?.bindingNotice ? (
+        <Text testID="session-binding-notice" variant="labelSmall">
+          {bindingNoticeText(session.bindingNotice, t)}
+        </Text>
+      ) : null}
+      {daemon && mayChange && asking === "end" ? (
         <EndSessionDialog
           visible
           daemon={daemon}
@@ -142,7 +173,7 @@ export function SessionContent({
           }}
         />
       ) : null}
-      {daemon && asking === "rename" ? (
+      {daemon && mayChange && asking === "rename" ? (
         <RenameDialog visible daemon={daemon} session={sessionId} current={session?.displayName ?? ""} onDismiss={() => setAsking(null)} onRenamed={() => setAsking(null)} />
       ) : null}
       <TerminalPanes
@@ -192,4 +223,27 @@ function Separator() {
       ›
     </Text>
   );
+}
+
+/** The notice line for a session's binding notice (#2630, FR-010): names and files only. */
+function bindingNoticeText(n: BindingNotice, t: ReturnType<typeof useT>): string {
+  switch (n.kind) {
+    case "disabled":
+      return t("session.bindingNotice.disabled");
+    case "unsupported":
+      return t("session.bindingNotice.unsupported", { reason: n.reason });
+    case "name_taken":
+      return t("session.bindingNotice.nameTaken", { file: n.file });
+    case "server_unavailable":
+      return t("session.bindingNotice.serverUnavailable");
+    case "write_failed":
+      return t("session.bindingNotice.writeFailed", { error: n.error });
+    case "unbound_at_start":
+      return t("session.bindingNotice.unboundAtStart");
+    case "relay_unavailable":
+      return t("session.bindingNotice.relayUnavailable", { upstreams: n.upstreams.join(", ") });
+    default:
+      // A kind from a newer daemon: still say that tools are missing.
+      return t("session.bindingNotice.other");
+  }
 }

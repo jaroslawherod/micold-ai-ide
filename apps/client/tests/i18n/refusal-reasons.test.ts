@@ -97,6 +97,11 @@ const REASONS = [
   "unknown_user",
   "invalid_ttl",
   "invalid_email",
+  // A project's Issue tracker setting refuses the read (#2341 FR-011).
+  "tracker_none",
+  "tracker_other",
+  "no_github_repository",
+  "github_repository_forbidden",
 ];
 
 describe("refusal reasons", () => {

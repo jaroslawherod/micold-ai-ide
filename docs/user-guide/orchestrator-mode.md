@@ -13,42 +13,23 @@ It stays in the foreground and listens on a local socket (`orchestrator.sock`) b
 so it can run next to a normal daemon. It starts no terminal, no AI session and no child process.
 Running `micold-daemon` without the argument starts the ordinary daemon, exactly as before.
 
-## The desktop app connects through it
+## Daemons link to it
 
-The desktop app opens one connection, to the orchestrator, and reaches your host daemon through
-it; it opens no connection to the host daemon's own socket. You never start the orchestrator by hand:
-when none is running, the app starts `micold-daemon orchestrator` itself, as it starts the host
-daemon. If one is already running (another app window, or a service you set up), the app uses it.
-Two apps starting at once still end with one orchestrator.
+A daemon links under its `[daemon] id`, such as `build-box-1a2b3c4d` (or `local` when it sets
+none). A daemon on the orchestrator's host links over the local socket when its `daemon.toml` has
+`[orchestrator_link] enabled = true`. A remote or pod daemon links over TLS with `[orchestrator]`
+after `micold-daemon enroll` (see *Enroll daemons with certificates* and *Accept daemon links over
+TLS*). The web client reaches every linked daemon through the orchestrator (see *Let a
+web page use it*).
 
-Every daemon the app sets up gets `[orchestrator_link] enabled = true` in its `daemon.toml`, so it
-dials the orchestrator. The host daemon links as `local`; a daemon the app provisions gets its own
-id, such as `build-box-1a2b3c4d`, written as `[daemon] id` and kept in the app's settings.
-
-Remote, container and Kubernetes daemons go through the orchestrator too. The app sets one up over
-SSH as before, then closes that SSH session and keeps a small one open whose only job is the
-link's forward to the orchestrator; from then on the app reaches the daemon by its id through the
-orchestrator. If the forward is refused (your SSH configuration forbids it, or the remote cannot
-bind the socket), or the daemon does not link within 10 seconds, the daemon's status cell in
-Settings → Daemons says why; the app does not fall back to the SSH session. A daemon saved before
-it had an id gets one the next time Settings is saved.
-
-If the orchestrator stops, your sessions keep running on their daemons. The app shows the daemon
-as reconnecting, starts the orchestrator again, and re-reads what the daemons say, so sessions that
-ended meanwhile show as ended and new ones appear.
+If the orchestrator stops, your sessions keep running on their daemons. When it is running again
+the daemons link again, so sessions that ended meanwhile show as ended and new ones appear.
 
 ### When the orchestrator cannot start
 
-The connection banner says why, for example
-`cannot start /usr/bin/micold-daemon: No such file or directory` when the daemon binary is missing,
-or a timeout naming `orchestrator.sock` when it cannot listen there. The app does not fall back to
-the daemon's socket. To fix it:
-
-- Check that `micold-daemon` is installed beside the app (or set `MICOLD_DAEMON_BIN` to it).
-- Run `micold-daemon orchestrator` in a terminal: it prints why it cannot start, such as a damaged
-  `orchestrator/registry.json` (see *Restarting it*) or a socket directory it may not use.
-- A message `an orchestrator is already running` means another one holds the socket; the app
-  connects to that one.
+Run `micold-daemon orchestrator` in a terminal: it prints why it cannot start, such as a damaged
+`orchestrator/registry.json` (see *Restarting it*) or a socket directory it may not use. A message
+`an orchestrator is already running` means another one holds the socket.
 
 ## What it lists
 
@@ -121,6 +102,26 @@ while the orchestrator is stopped.
 If the database cannot be opened, the orchestrator does not start and says why. If saving fails (a
 full disk or a lost database server, for example), the orchestrator says so on its error output and
 carries on; the next change tries again.
+
+### Stopping it (`SIGTERM`)
+
+On the first `SIGTERM` (or `SIGINT`), which is what Kubernetes sends when it replaces the pod, the
+orchestrator drains instead of dropping everything:
+
+1. `/readyz` answers 503 from then on, and `micold_orchestrator_shutting_down` reads 1. `/healthz`
+   and `/metrics` keep answering.
+2. It stops accepting new daemon links, web clients and enrollment requests. A client that connects
+   at that very moment is sent the notice below and closed, and counted as a `shutting_down`
+   refusal.
+3. Every connected web client gets `{"type":"going_away"}` and then a close with code 1012. The web
+   client reconnects after a random 0 to 1 s and shows no error. Every TLS daemon link is closed
+   with 1012 and its daemon redials within a second, not as a failure. A daemon on the local socket
+   sees the socket close, as it does when the orchestrator stops any other way.
+4. A request already accepted, and a database write already begun, finish and are answered first.
+5. The process exits with code 0 once everything is done, and in any case 25 s after the first
+   signal: a peer that never disconnects, or a write that never finishes, does not hold it. A
+   second signal during the drain is logged and changes nothing; it neither extends nor shortens
+   the 25 s.
 
 ## Let a web page use it (`--api-addr`)
 
@@ -225,7 +226,23 @@ writes an audit entry (who did what, never a token or an email address).
   a week if left out). The reply carries the invite token **once**; send it to the person as the
   invite link. Nothing keeps the token itself, so a lost one is replaced by making a new invite.
 - **Change a role.** `user_set_role` takes effect on that person's very next message, without
-  signing out. It is refused with `last_owner` if it would leave nobody as owner.
+  signing out, and their open pages are told within a few seconds (`role_changed`). It is refused
+  with `last_owner` if it would leave nobody as owner.
+
+What each role may do:
+
+- **Owner**: everything, including the orchestrator's settings, its users and enrollment.
+- **Operator**: drives sessions on every daemon it can see: start, prompt, answer permissions,
+  rename and end sessions, terminals, worktrees, adding and forgetting projects, reviews and setup
+  runs. Changing the orchestrator's project registry stays with the owner.
+- **Viewer**: reads. A viewer lists daemons and sessions, reads and follows transcripts (a session
+  a viewer has open counts as read, as it does for anyone), but the orchestrator refuses every request that changes something with
+  `error {code: "forbidden"}` ("a viewer may not change sessions") before it runs: prompts,
+  permission answers, effort and mode changes, starting, renaming or ending a session, terminals,
+  setup runs, startup scripts, worktrees, projects, reviews and daemon actions. Watching a terminal
+  or a setup run is refused too for now. In the web client a viewer's session view is read only (no
+  composer, actions or terminal), and a role change shows there within five seconds without a
+  reload: see [Reading a session as a viewer](web-client.md#as-a-viewer).
 - **Remove someone.** `user_remove` closes all their open sockets and ends their sign-in within two
   seconds; a refresh then fails and they are signed out everywhere. The only remaining owner cannot
   be removed (`last_owner`). A removed person can be invited again.
@@ -452,17 +469,119 @@ holds the secret. The orchestrator keeps it; the daemon adds it on each call.
    told at once.
 2. Map the credential to the projects that may use it (*Upstreams of each project*). A project with
    none gets none, and a daemon is handed only the credentials of the project it works on.
-3. A session on such a project finds one extra MCP server per credential in its tool list
-   (`micold-<name>`): a local address and a per-session token, nothing else. The daemon forwards each
-   call to the real server with the real header, streams the answer back and refuses any call that
-   carries another token. The token stops working when the work ends; removing a credential makes its
-   next call fail naming it (`X-Micold-Credential`).
+3. Every session of such a project finds one extra MCP server per credential in its tool list
+   (`micold-<name>`): a local address and a token, nothing else. This holds for a session started by
+   a work order, from the app, or by an agent from a session that holds its location's task. The
+   token belongs to the location's task (one per location), not to a work order, so sessions of the
+   same location share its lifetime. The daemon forwards each call to the real server with the real
+   header, streams the answer back and refuses any call that carries another token. The token stops
+   working when the work ends; removing or unmapping a credential makes its next call fail naming it
+   (`X-Micold-Credential`). A change of the mapping re-orders the project's running locations: a new
+   upstream is held for the next start or restart with refresh, an unmapped one is refused on its
+   next call.
+
+### Restart and refresh configuration
+
+A session picks up its upstreams when it starts, so a session already running keeps what it started
+with. To pick up a new mapping, choose *Restart and refresh configuration* in the session menu. The
+same conversation resumes with its history, bound afresh to the project's current upstreams. Upstreams
+no longer mapped are removed from the session and their tokens are refused afterwards. A session that
+was unbound at its previous start is bound again when nothing now prevents it. A restart after a crash
+is not a refresh: a session that started without the tool server stays without it.
+
+The restart fails with `not_permitted` when you may not change sessions on that daemon (an unknown
+daemon answers the same), with `not_found` when the session is unknown, and with
+`upstream_unsupported` when the daemon is too old to relay and the project has credentials mapped.
+When the orchestrator refuses the hold on the location's task, the restart fails with that reason and
+the session stays running.
+
+### Why a session has no MCP tools
+
+When a session's last start left out some or all of its MCP servers, the session view shows a line
+under the header saying why. It names upstreams, files and errors, never a token or a credential
+value. No line means the session is fully bound.
+
+| Notice | What it means | What you can do |
+|---|---|---|
+| MCP tools turned off | **Let AI sessions manage worktrees and sessions** is off under Settings → Environment. | Turn it on, then restart and refresh. |
+| Not supported | The daemon or the agent cannot take the MCP configuration; the line gives the reason. | Update the daemon or agent as the reason says, then restart and refresh. |
+| Name taken | Your own configuration in the named file (for example `~/.claude.json` or `.mcp.json`) already defines an MCP server named `micold`. | Rename or remove that `micold` entry, not the file, then restart and refresh. |
+| Tool server not running | The daemon's own tool server was not up when the session started. | Check the daemon, then restart and refresh. |
+| Binding file not written | The binding file could not be written; the line gives the error. | Fix the cause (for example disk space or permissions), then restart and refresh. |
+| Not bound when it started | The session started before binding was possible. | Choose *Restart and refresh configuration* to bind it. |
+| Relay unavailable | The daemon's relay could not bind, so the listed upstreams were not added. | Fix the relay on the daemon, then choose *Restart and refresh configuration*. |
 
 A daemon that is too old to relay (no `mcp-relay/1`) is refused for a project with credentials mapped:
 *Per-project upstream credentials need a newer daemon.* A daemon whose relay could not bind logs why
 and starts the session without those servers. Every change and hand-over is in the audit trail
 (`upstream.added`, `upstream.replaced`, `upstream.removed`, `upstream.mapped`, `upstream.handed`) with
 the credential's name and the project, never a value. Changing credentials needs the Owner role.
+
+## Limit how fast a page can send requests (`[limits]`)
+
+Each signed-in `/api/ws` connection (one browser tab) has its own request budget, so one noisy tab
+cannot slow the others. Set it in the `[limits]` table of `daemon.toml`:
+
+```toml
+[limits]
+session_requests_per_second = 20
+session_request_burst = 100
+```
+
+| Key | Default | What it does |
+|---|---|---|
+| `session_requests_per_second` | `20` | Requests a second one connection may send: a positive integer, or `"off"` for no limit. |
+| `session_request_burst` | `100` | How many requests a connection may send at once before the rate applies. Ignored with `"off"`. A positive integer. |
+| `upgrades_per_minute` | `60` | Connection upgrades of `/api/ws` a minute one source address may make: a positive integer, or `"off"`. Behind a trusted proxy (`[auth] trusted_proxies`) the forwarded address is the source. |
+| `link_bytes_per_second` | `33554432` (32 MiB) | Bytes a second one daemon link carries, in each direction on its own: a positive integer, or `"off"`. |
+
+`0`, a negative number or any string other than `"off"` stops the orchestrator at start with an
+error that names the key. The defaults apply when `[limits]` is absent.
+
+A request over the budget is refused with `rate_limited` (reason `session_rate`, message
+`session request limit: 20/s, burst 100`). The web client shows "too many requests" in its error
+banner. The connection stays open, and requests are served again as the budget refills. Terminal
+input and resize (`terminal_input`, `terminal_resize`) take no token: the daemon link's bandwidth
+cap bounds them instead. Each refusal adds to `micold_orchestrator_refusals_total{reason="session_rate"}`
+(see *Health and metrics*).
+
+An upgrade over `upgrades_per_minute` completes and is then closed with code 4429 and reason
+`rate_limited`, before the orchestrator reads any sign-in frame; the web client shows the same
+"too many requests" copy and reconnects after its normal backoff. Other addresses are served. Each
+one adds to `micold_orchestrator_refusals_total{reason="upgrade_rate"}`.
+
+`link_bytes_per_second` holds each daemon link within 10% of the value, in each direction
+separately: what a daemon sends to the orchestrator, and what the orchestrator sends to it, each
+against the same value. Traffic over it is slowed, never refused: a client's requests and terminal
+input toward a capped daemon wait their turn, its sessions stay open, and the other daemons' links
+are unaffected.
+
+The limits apply per orchestrator replica: with three replicas, the whole deployment accepts up to
+three times the value. With the Helm chart, set `orchestrator.limits.sessionRequestsPerSecond`
+(a number or `"off"`), `orchestrator.limits.sessionRequestBurst`, `orchestrator.limits.upgradesPerMinute`
+and `orchestrator.limits.linkBytesPerSecond`; the chart renders them into `[limits]`.
+
+## Health and metrics (`--ops-addr`)
+
+Start the orchestrator with `--ops-addr <host:port>` (the Helm chart sets `0.0.0.0:9090`) to open
+its ops listener, a plain-HTTP port for probes and Prometheus. Keep it inside the cluster: no
+gateway or ingress should route to it.
+
+- `GET /healthz` answers 200 while the process runs.
+- `GET /readyz` answers 200 once the registry is loaded and the link listener is bound.
+- `GET /metrics` answers Prometheus text (`text/plain; version=0.0.4`). It is served while the
+  orchestrator drains on shutdown too, so the last scrape sees the drain.
+
+| Metric | Type | What it counts |
+|---|---|---|
+| `micold_orchestrator_linked_daemons` | gauge | daemon links open now |
+| `micold_orchestrator_connected_clients` | gauge | signed-in client API sockets open now |
+| `micold_orchestrator_bytes_total{channel, direction}` | counter | WebSocket payload bytes; `channel` is `link` or `client`, `direction` is `in` or `out` |
+| `micold_orchestrator_refusals_total{reason}` | counter | requests refused; `reason` is `session_rate`, `upgrade_rate`, `sign_in_rate` or `shutting_down` |
+| `micold_orchestrator_shutting_down` | gauge | 1 from `SIGTERM` until exit, else 0 |
+
+No label names a user, a session or a daemon. Without `--ops-addr` no port serves `/metrics`; the
+client API, link and enrollment ports never do.
 
 ## What it will not do
 

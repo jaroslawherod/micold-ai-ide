@@ -17,6 +17,7 @@ use micold_core::protocol::routing::WireDaemonId;
 use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator::config::LinkListenerSettings;
 use micold_daemon::orchestrator::link_listener::LinkListener;
+use micold_daemon::orchestrator::shutdown::Shutdown;
 use micold_daemon::orchestrator::Clock;
 use micold_daemon::orchestrator_link::{announcement, LinkHandle};
 use micold_daemon::state::DaemonState;
@@ -185,6 +186,17 @@ pub async fn tls_orchestrator(
     client_ca: &Path,
     revoked: Arc<Revoked>,
 ) -> (Orchestrator, SocketAddr) {
+    tls_orchestrator_draining(addr, server, client_ca, revoked, Shutdown::default()).await
+}
+
+/// [`tls_orchestrator`] that drains with `shutdown` (#1742).
+pub async fn tls_orchestrator_draining(
+    addr: SocketAddr,
+    server: &Pair,
+    client_ca: &Path,
+    revoked: Arc<Revoked>,
+    shutdown: Shutdown,
+) -> (Orchestrator, SocketAddr) {
     let dir = Arc::new(tempfile::tempdir().unwrap());
     let settings = LinkListenerSettings {
         listen: addr,
@@ -192,10 +204,11 @@ pub async fn tls_orchestrator(
         key_file: server.key.clone(),
         client_ca_file: client_ca.to_path_buf(),
     };
-    let listener = LinkListener::bind(&settings)
+    let mut listener = LinkListener::bind(&settings)
         .await
         .unwrap()
         .with_revocations(revoked);
+    listener.shutdown = shutdown;
     let bound = listener.local_addr().unwrap();
     let socket = dir.path().join("orchestrator.sock");
     let clock = TestClock::new(1_700_000_000);

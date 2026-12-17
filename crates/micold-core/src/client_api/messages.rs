@@ -2,8 +2,13 @@
 //! client-chosen `id`, echoed in its reply; an unsolicited message (`changes`) has none. Plain
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
+use crate::mcp::binding::BindingNotice;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::orchestrator::provisioning::{
+    FailureRecord, FieldError, KindSettings, ProvisionKind, Step,
+};
 
 /// The most text one [`ContentEntry`] carries; longer text is cut and flagged `truncated`.
 pub const MAX_ENTRY_TEXT: usize = 64 * 1024;
@@ -78,6 +83,56 @@ pub enum RequestBody {
     /// Every invite, newest first, never with its token; answered `invites` (#1953, FR-002).
     /// Owner only.
     ListInvites,
+    /// The provisioner kinds and whether each is offered here; answered `provisioners` (#1957).
+    ListProvisioners,
+    /// Every provisioned daemon; answered `provisioned_daemons` (#1957).
+    ListProvisionedDaemons,
+    /// Store a new provisioned daemon; answered `provisioned_daemon`, `invalid_settings` or
+    /// `name_in_use` (#1957). Owner only.
+    AddProvisionedDaemon {
+        /// Its display name.
+        name: String,
+        /// Its kind and settings.
+        settings: KindSettings,
+    },
+    /// Change a stopped or failed daemon's settings; answered `provisioned_daemon` (#1957).
+    EditProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The new settings.
+        settings: KindSettings,
+    },
+    /// Start a provisioned daemon; answered `ok` (#1957).
+    StartProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Stop a provisioned daemon; answered `ok` or `confirmation_required` (#1957).
+    StopProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The sessions the owner saw and accepts ending.
+        #[serde(default)]
+        confirm_sessions: Vec<String>,
+    },
+    /// Remove a provisioned daemon; answered `removed` or `confirmation_required` (#1957).
+    RemoveProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// Whether the owner confirmed the deletion.
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// The last start attempt's steps and output; answered `start_attempt` (#1957).
+    GetStartAttempt {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Replace a version-mismatched daemon with a fresh one; answered `ok` (#1957).
+    ReplaceProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
     /// Create an invite; answered `invite_created`, the only reply that carries its token
     /// (#1733, FR-012). Owner only.
     InviteCreate {
@@ -168,6 +223,16 @@ pub enum RequestBody {
     },
     /// Stop a session and delete it; answered `ok`, also for an ended or unknown one (#2061).
     EndSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Restart a session with a configuration refresh: its location's task gets its order again
+    /// with the upstreams mapped now, a live session is stopped, and it starts again resuming its
+    /// conversation; answered `ok` once the daemon has read it, `not_permitted` for an unknown
+    /// daemon and `not_found` for an unknown session (#2630, FR-007, D8).
+    RestartSession {
         /// The daemon's id.
         daemon: String,
         /// The session's id.
@@ -496,6 +561,12 @@ pub enum RequestBody {
     },
     /// The Claude plan usage a daemon holds, as of now; answered `plan_usage` (#2061 M6c2).
     GetPlanUsage {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Run the daemon's Claude sign-in check now; answered `claude_state` with the new report
+    /// (#1952, FR-011). Carries no credential (FR-010).
+    RefreshClaudeState {
         /// The daemon's id.
         daemon: String,
     },
@@ -875,7 +946,7 @@ pub struct PendingConfirmation {
     pub target: String,
     /// The asking session's label.
     pub requester: String,
-    /// Milliseconds left of the daemon's wait when this list was sent.
+    /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
     pub expires_in_ms: u32,
     /// The requester is among the sessions the operation ends.
     pub self_targeted: bool,
@@ -885,6 +956,10 @@ pub struct PendingConfirmation {
     /// For a worktree delete: commits on no remote-tracking branch that would be lost.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub unpushed_commits: Option<u32>,
+    /// The agent's call no longer waits; it applies the answer when it asks again, and
+    /// `expires_in_ms` is the time left of the retained period (#2349).
+    #[serde(default)]
+    pub retained: bool,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -1144,7 +1219,7 @@ pub struct StartupRun {
     /// Unix seconds when it ended.
     pub finished_at: u64,
     /// The end of its output, only for `warned` and `failed`: a script that went well may have
-    /// echoed what it read, so none of it is sent (as the desktop showed none).
+    /// echoed what it read, so none of it is sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<String>,
 }
@@ -1542,6 +1617,7 @@ impl RequestBody {
             | Self::ListProviders { daemon }
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
+            | Self::RestartSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
             | Self::DismissLostToOom { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
@@ -1570,6 +1646,7 @@ impl RequestBody {
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::GetPlanUsage { daemon }
+            | Self::RefreshClaudeState { daemon }
             | Self::RenderPromptTemplate { daemon, .. }
             | Self::GetStartup { daemon }
             | Self::GetStartupScript { daemon }
@@ -1611,6 +1688,15 @@ impl RequestBody {
             | Self::SetProjectJiraToken { .. }
             | Self::DismissTrackerNotice { .. }
             | Self::CreateEnrollmentToken { .. }
+            | Self::ListProvisioners
+            | Self::ListProvisionedDaemons
+            | Self::AddProvisionedDaemon { .. }
+            | Self::EditProvisionedDaemon { .. }
+            | Self::StartProvisionedDaemon { .. }
+            | Self::StopProvisionedDaemon { .. }
+            | Self::RemoveProvisionedDaemon { .. }
+            | Self::GetStartAttempt { .. }
+            | Self::ReplaceProvisionedDaemon { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
@@ -1681,12 +1767,21 @@ impl ServerMessage {
 
     /// A `refused` error answering request `id`, with the `reason` a client translates (#2061).
     pub fn refused(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::Refused, reason.into(), message.into())
+    }
+
+    /// A `rate_limited` error answering request `id`, `reason` naming the limit (#1742, FR-004).
+    pub fn rate_limited(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::RateLimited, reason.into(), message.into())
+    }
+
+    fn error_with_reason(id: u64, code: ErrorCode, reason: String, message: String) -> Self {
         Self {
             id: Some(id),
             body: ServerBody::Error {
-                code: ErrorCode::Refused,
-                reason: Some(reason.into()),
-                message: message.into(),
+                code,
+                reason: Some(reason),
+                message,
             },
         }
     }
@@ -1708,6 +1803,19 @@ impl ServerMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerBody {
+    /// The answer to a socket's first `auth` frame: who signed in, with their role as of now.
+    /// Unsolicited, so it has no `id` (#1736 FR-001).
+    AuthOk {
+        /// The signed-in user.
+        user: SignedInUser,
+    },
+    /// The signed-in user's role changed while the socket is open: sent within 5 s of the change,
+    /// once per change, from the revalidation tick, the user's auth event or before the reply to
+    /// the next request. Unsolicited, so it has no `id` (#1736 FR-001, SC-004).
+    RoleChanged {
+        /// The role now.
+        role: UserRole,
+    },
     /// The answer to `ping`.
     Pong,
     /// The answer to `list_daemons`.
@@ -1739,6 +1847,53 @@ pub enum ServerBody {
     },
     /// The answer to `invite_create`: the token, once (#1733, FR-012).
     InviteCreated(CreatedInvite),
+    /// The answer to `list_provisioners` (#1957).
+    Provisioners {
+        /// One row per kind.
+        kinds: Vec<ProvisionerKind>,
+    },
+    /// The answer to `list_provisioned_daemons`.
+    ProvisionedDaemons {
+        /// The same rows as `Snapshot.provisioned`.
+        rows: Vec<ProvisionedSummary>,
+    },
+    /// The answer to `add_provisioned_daemon` and `edit_provisioned_daemon`.
+    ProvisionedDaemon {
+        /// The stored row.
+        row: ProvisionedSummary,
+    },
+    /// The settings failed validation; nothing was stored.
+    InvalidSettings {
+        /// One entry per bad field.
+        fields: Vec<FieldError>,
+    },
+    /// The name is taken.
+    NameInUse {
+        /// The id of the daemon that holds it.
+        existing: String,
+    },
+    /// A stop or remove needs the owner's confirmation first.
+    ConfirmationRequired {
+        /// The active sessions a stop would end.
+        #[serde(default)]
+        sessions: Vec<String>,
+        /// What a removal would delete.
+        #[serde(default)]
+        will_delete: Vec<String>,
+    },
+    /// The answer to a confirmed `remove_provisioned_daemon`.
+    Removed {
+        /// What could not be cleaned up on the target.
+        leftovers: Vec<String>,
+    },
+    /// The answer to `get_start_attempt`.
+    StartAttempt {
+        /// The steps run so far, in order.
+        steps: Vec<StartStepRow>,
+        /// Why it failed, when it did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<FailureRecord>,
+    },
     /// The answer to `list_sessions`.
     Sessions {
         /// In the orchestrator's order.
@@ -1777,6 +1932,9 @@ pub enum ServerBody {
         /// Why.
         reason: ResyncReason,
     },
+    /// Unsolicited, no `id`: the orchestrator is shutting down (#1742, FR-007). The close 1012
+    /// follows at once; the client reconnects without showing an error.
+    GoingAway,
     /// The answer to `list_providers` (#2061).
     Providers {
         /// Provider ids, in the daemon's order.
@@ -2027,6 +2185,11 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// The answer to `refresh_claude_state` (#1952).
+    ClaudeState {
+        /// The daemon's Claude state after the check.
+        report: crate::claude_state::ClaudeStateReport,
+    },
     /// The answer to `get_plan_usage` (#2061 M6c2).
     PlanUsage {
         /// The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
@@ -2040,16 +2203,16 @@ pub enum ServerBody {
     },
     /// The answer to `get_startup_script` and `set_startup_script` (#2061 M6a3b).
     StartupScript {
-        /// The daemon may change its start script: it started with a configuration file and is not
-        /// a container or pod daemon.
+        /// The daemon may change its start script: it started with a configuration file that its
+        /// image or chart does not fix (a pod daemon's does).
         editable: bool,
         /// The start script, `null` when the daemon has none.
         script: Option<crate::protocol::messages::StartupScriptForm>,
     },
     /// The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).
     DaemonEnvAllowlist {
-        /// The daemon may change it: it started with a configuration file and is not a container
-        /// or pod daemon.
+        /// The daemon may change it: it started with a configuration file that its image or chart
+        /// does not fix (a pod daemon's does).
         editable: bool,
         /// The names, sorted.
         names: Vec<String>,
@@ -2203,7 +2366,7 @@ pub enum ErrorCode {
     Timeout,
     /// The orchestrator failed.
     Internal,
-    /// The daemon answered that a desktop holds the project.
+    /// The daemon answered that another client holds the project.
     ProjectBusy,
     /// Any other daemon refusal; the message names it.
     Refused,
@@ -2234,6 +2397,9 @@ pub enum ErrorCode {
     /// The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer
     /// daemon (#2175 M16, contracts/client-api.md).
     UpstreamUnsupported,
+    /// The connection is over its request limit (#1742, FR-004); `reason` names the limit, the
+    /// connection stays open.
+    RateLimited,
 }
 
 /// How an upstream credential's value is sent: in `header`, after `scheme` and a space when there
@@ -2330,6 +2496,10 @@ pub struct RegistryProject {
     /// A Jira API token is saved for it (#2341, FR-006); never the value.
     #[serde(default)]
     pub jira_token_saved: bool,
+    /// The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+    /// follow its `tracker` and keep their own switches. Empty while no tracker is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracker_lagging: Vec<String>,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -2415,6 +2585,59 @@ pub struct Snapshot {
     pub locations: Vec<Location>,
     /// Sessions.
     pub sessions: Vec<Session>,
+    /// Provisioned daemons (#1957).
+    #[serde(default)]
+    pub provisioned: Vec<ProvisionedSummary>,
+}
+
+/// One provisioner kind and whether this orchestrator offers it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionerKind {
+    /// The kind.
+    pub kind: ProvisionKind,
+    /// Whether it can be used here.
+    pub offered: bool,
+    /// Why not, when it is not offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// One step of a start attempt as the detail view shows it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartStepRow {
+    /// The step.
+    pub step: Step,
+    /// Whether it finished.
+    pub done: bool,
+    /// How long it took or has taken, milliseconds.
+    pub elapsed_ms: u64,
+}
+
+/// A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionedSummary {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its kind.
+    pub kind: ProvisionKind,
+    /// `running` or `stopped`: what the owner last asked.
+    pub desired: String,
+    /// The state's name, as `ProvisionState` serializes it.
+    pub state: String,
+    /// The step a start is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<Step>,
+    /// The last failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureRecord>,
+    /// The version a mismatched daemon reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_version: Option<String>,
+    /// The versions this orchestrator supports, when a mismatch is shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_versions: Vec<String>,
 }
 
 /// A daemon.
@@ -2437,7 +2660,8 @@ pub struct DaemonDetail {
     pub name: String,
     /// Its link's state.
     pub status: DaemonStatus,
-    /// `host`, `ssh`, `container` or `kubernetes`.
+    /// The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+    /// a daemon still running a build from before #2492 reports the kind it started as.
     pub kind: String,
     /// The protocol version it announced.
     pub protocol_version: u32,
@@ -2453,6 +2677,10 @@ pub struct DaemonDetail {
     /// memory figures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::memory::MemorySnapshot>,
+    /// Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client
+    /// shows as unknown, never as signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_state: Option<crate::claude_state::ClaudeStateReport>,
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
@@ -2468,6 +2696,17 @@ pub enum UserRole {
     Operator,
     /// Reads.
     Viewer,
+}
+
+/// The user a socket signed in as, in its `auth_ok` (#1736).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SignedInUser {
+    /// The user's id.
+    pub id: String,
+    /// The user's display name.
+    pub name: String,
+    /// The user's role at sign-in.
+    pub role: UserRole,
 }
 
 /// An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.
@@ -2821,6 +3060,10 @@ pub struct Session {
     /// The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_received: Vec<String>,
+    /// Why its last start left out some or all of its MCP servers (#2630, FR-010): names and
+    /// files only, never a credential value; absent after a fully bound start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_notice: Option<ClientBindingNotice>,
     /// Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
     /// installed, its folder gone, the spawn refused. Without it a failed start showed only
     /// "Error" (#2205).
@@ -2874,6 +3117,40 @@ pub struct TurnUsage {
 }
 
 impl Eq for TurnUsage {}
+
+/// Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
+/// wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClientBindingNotice {
+    Disabled,
+    Unsupported { reason: String },
+    NameTaken { file: String },
+    ServerUnavailable,
+    WriteFailed { error: String },
+    UnboundAtStart,
+    RelayUnavailable { upstreams: Vec<String> },
+}
+
+impl From<&BindingNotice> for ClientBindingNotice {
+    fn from(notice: &BindingNotice) -> Self {
+        match notice {
+            BindingNotice::Disabled => Self::Disabled,
+            BindingNotice::Unsupported { reason } => Self::Unsupported {
+                reason: reason.clone(),
+            },
+            BindingNotice::NameTaken { file } => Self::NameTaken { file: file.clone() },
+            BindingNotice::ServerUnavailable => Self::ServerUnavailable,
+            BindingNotice::WriteFailed { error } => Self::WriteFailed {
+                error: error.clone(),
+            },
+            BindingNotice::UnboundAtStart => Self::UnboundAtStart,
+            BindingNotice::RelayUnavailable { upstreams } => Self::RelayUnavailable {
+                upstreams: upstreams.clone(),
+            },
+        }
+    }
+}
 
 /// How a structured session asks before Claude uses a tool (#2206): the wire's
 /// [`PermissionMode`](crate::session::PermissionMode) as the client API names it.
@@ -2977,7 +3254,7 @@ pub enum ChangeKind {
     /// A row is new (placed after `after_key`, or last when absent) or replaced in place.
     Upsert {
         /// The row.
-        entity: Entity,
+        entity: Box<Entity>,
         /// The id of the row it follows in its list.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_key: Option<String>,
@@ -3001,6 +3278,8 @@ pub enum Entity {
     Location(Location),
     /// A session.
     Session(Session),
+    /// A provisioned daemon.
+    Provisioned(ProvisionedSummary),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3015,6 +3294,8 @@ pub enum EntityRef {
     Location(String),
     /// A session.
     Session(String),
+    /// A provisioned daemon.
+    Provisioned(String),
 }
 
 /// Who wrote a [`ContentEntry`].
@@ -3130,6 +3411,64 @@ mod tests {
     fn round_trips_server(value: Value) {
         let msg: ServerMessage = serde_json::from_value(value.clone()).expect("a server message");
         assert_eq!(serde_json::to_value(&msg).unwrap(), value);
+    }
+
+    #[test]
+    fn a_going_away_notice_is_the_unsolicited_contract_frame() {
+        let notice = ServerMessage {
+            id: None,
+            body: ServerBody::GoingAway,
+        };
+        assert_eq!(
+            serde_json::to_value(&notice).unwrap(),
+            json!({"type": "going_away"}),
+            "contracts/client-api.md, shutdown notice"
+        );
+        let back: ServerMessage = serde_json::from_value(json!({"type": "going_away"})).unwrap();
+        assert_eq!(back, notice);
+    }
+
+    #[test]
+    fn a_rate_limited_refusal_is_the_contract_frame() {
+        let refusal = ServerMessage::rate_limited(
+            42,
+            "session_rate",
+            "session request limit: 20/s, burst 100",
+        );
+        assert_eq!(
+            serde_json::to_value(&refusal).unwrap(),
+            json!({"id": 42, "type": "error", "code": "rate_limited", "reason": "session_rate",
+                   "message": "session request limit: 20/s, burst 100"}),
+            "contracts/client-api.md, over the session request limit"
+        );
+    }
+
+    #[test]
+    fn a_pending_confirmation_carries_retained_and_defaults_it_to_false() {
+        let pending = |retained: bool| PendingConfirmation {
+            daemon: "d".into(),
+            id: 4,
+            operation: ConfirmationOperation::StopSession,
+            target: "t".into(),
+            requester: "r".into(),
+            expires_in_ms: 599_000,
+            self_targeted: false,
+            unsaved_files: None,
+            unpushed_commits: None,
+            retained,
+        };
+        let json = serde_json::to_value(pending(true)).unwrap();
+        assert_eq!(json["retained"], true);
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(json.clone()).unwrap(),
+            pending(true)
+        );
+        let mut older = json;
+        older.as_object_mut().unwrap().remove("retained");
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(older).unwrap(),
+            pending(false)
+        );
     }
 
     #[test]
@@ -3260,10 +3599,10 @@ mod tests {
         ));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":7,"operation":"stop_session","target":"fix login",
-            "requester":"main","expires_in_ms":59000,"self_targeted":false}]}));
+            "requester":"main","expires_in_ms":59000,"self_targeted":false,"retained":false}]}));
         round_trips_server(json!({"type":"confirmations","items":[{
             "daemon":"d1","id":8,"operation":"delete_worktree","target":"fix/1",
-            "requester":"main","expires_in_ms":1000,"self_targeted":true,
+            "requester":"main","expires_in_ms":1000,"self_targeted":true,"retained":true,
             "unsaved_files":2,"unpushed_commits":1}]}));
     }
 
@@ -3285,6 +3624,19 @@ mod tests {
             "message":"no request type 'foo'"}));
     }
 
+    /// #1736 T001: the sign-in reply and the role push are unsolicited (no `id`) and typed.
+    #[test]
+    fn auth_ok_and_role_changed_round_trip_without_an_id() {
+        let auth_ok = json!({"type":"auth_ok","user":{"id":"u1","name":"Ada","role":"viewer"}});
+        let role_changed = json!({"type":"role_changed","role":"operator"});
+        round_trips_server(auth_ok.clone());
+        round_trips_server(role_changed.clone());
+        let parsed: ServerMessage = serde_json::from_value(auth_ok).unwrap();
+        assert_eq!(parsed.id, None);
+        let parsed: ServerMessage = serde_json::from_value(role_changed).unwrap();
+        assert_eq!(parsed.id, None);
+    }
+
     #[test]
     fn an_upsert_carries_its_entity_and_after_key() {
         round_trips_server(json!({"type":"changes","epoch":1,"changes":[
@@ -3293,6 +3645,15 @@ mod tests {
             {"seq":3,"kind":"remove","entity":{"type":"session","id":"s9"}},
             {"seq":4,"kind":"daemon_status","daemon_id":"d1","status":"needs_update"}
         ]}));
+    }
+
+    /// #2630 T005: the contract's `restart_session` example parses and serializes exactly.
+    #[test]
+    fn the_restart_session_request_round_trips() {
+        let value = json!({"id":7,"type":"restart_session","daemon":"d1","session":"s9"});
+        let parsed: ClientRequest =
+            serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
     }
 
     /// #2061 T006: each JSON example of contracts/terminal-ws.md parses and serializes exactly.
@@ -3588,7 +3949,7 @@ mod tests {
             assert_eq!(serde_json::to_value(&request).unwrap(), value);
         }
         let reply = json!({"id":20,"type":"daemon_details","rows":[{"id":"d1","name":"box",
-            "status":"online","kind":"host","protocol_version":97,"last_seen":1700000000,
+            "status":"online","kind":"kubernetes","protocol_version":97,"last_seen":1700000000,
             "capabilities":["work-order/1"]}]});
         let message: ServerMessage = serde_json::from_value(reply.clone()).unwrap();
         assert_eq!(serde_json::to_value(&message).unwrap(), reply);
@@ -3726,6 +4087,36 @@ mod tests {
         let location: Location = serde_json::from_value(clean.clone()).unwrap();
         assert_eq!(location.status, LocationStatus::Clean);
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
+    }
+
+    /// #1952 T013: the Claude state report, its refresh request and answer, and the detail field
+    /// round-trip, and the report names no account field.
+    #[test]
+    fn claude_state_report_round_trips_without_account_fields() {
+        let request = json!({"id":1,"type":"refresh_claude_state","daemon":"d1"});
+        let parsed: ClientRequest = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), request);
+        assert_eq!(parsed.body.daemon(), Some("d1"));
+        let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
+        round_trips_server(json!({"id":1,"type":"claude_state","report":report}));
+        let unknown = json!({"state":"unknown","reason":"provider route not verifiable",
+            "checked_at":5});
+        round_trips_server(json!({"id":2,"type":"claude_state","report":unknown}));
+        let detail = json!({"id":"d","name":"n","status":"online","kind":"host",
+            "protocol_version":113,"last_seen":1,"capabilities":[],"claude_state":report});
+        let parsed: DaemonDetail = serde_json::from_value(detail.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), detail);
+        // Identity fields in a daemon's output are dropped, never carried.
+        let extra = json!({"state":"signed_in","method":"own_sign_in","checked_at":1,
+            "email":"a@b.c"});
+        let parsed: crate::claude_state::ClaudeStateReport = serde_json::from_value(extra).unwrap();
+        assert!(!serde_json::to_string(&parsed).unwrap().contains("a@b.c"));
+        // An older daemon's detail has no field: absent, not signed in.
+        let old: DaemonDetail = serde_json::from_value(json!({"id":"d","name":"n",
+            "status":"online","kind":"host","protocol_version":112,"last_seen":1,
+            "capabilities":[]}))
+        .unwrap();
+        assert!(old.claude_state.is_none());
     }
 
     /// #2061 T255: each JSON example of contracts/plan-usage-ws.md parses and serializes exactly.

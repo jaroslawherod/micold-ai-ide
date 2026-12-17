@@ -209,13 +209,14 @@ impl UpstreamService {
         self.list()
     }
 
-    /// Make exactly `names` the credentials of `project` (an identity).
+    /// Make exactly `names` the credentials of `project` (an identity): the list, and whether the
+    /// project's mapped set changed (#2630, FR-006: then its running locations are told).
     pub fn map(
         &self,
         actor: &str,
         project: &str,
         names: &[String],
-    ) -> Result<Vec<UpstreamCredentialRow>, TokenFailure> {
+    ) -> Result<(Vec<UpstreamCredentialRow>, bool), TokenFailure> {
         let project = ProjectIdentity::new(project.trim().to_owned())
             .map_err(|_| TokenFailure::UnknownProject)?;
         let mut ids = Vec::new();
@@ -230,10 +231,11 @@ impl UpstreamService {
         };
         let mut sorted = ids.clone();
         sorted.sort();
-        if before != sorted {
+        let changed = before != sorted;
+        if changed {
             self.audit(actor, MAPPED, &names.join(" "), project.as_str());
         }
-        self.list()
+        Ok((self.list()?, changed))
     }
 
     /// The names of the credentials mapped to `identity`, in name order.

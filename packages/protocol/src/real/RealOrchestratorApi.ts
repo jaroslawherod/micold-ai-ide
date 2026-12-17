@@ -5,6 +5,7 @@
 // in memory only (FR-016). The browser is reached through `Transport` and time through `Clock`.
 import {
   ApiError,
+  callerRoleOf,
   type ApiErrorCode,
   type BranchRow,
   type PendingConfirmation,
@@ -21,6 +22,7 @@ import {
   type Clock,
   type ConnectionOptions,
   type CertState,
+  type ClaudeStateReport,
   type DaemonDetail,
   type EnrollmentToken,
   type EnrollmentTokenCreated,
@@ -29,6 +31,7 @@ import {
   type InviteRequest,
   type UserRole,
   type InviteSummary,
+  type CallerRole,
   type UserSummary,
   type EnrollmentTokenState,
   type DaemonSettings,
@@ -57,6 +60,9 @@ import {
   type LocationRef,
   type LocationReviewRow,
   type NewSessionKind,
+  GOING_AWAY_CLOSE,
+  GOING_AWAY_JITTER_MS,
+  RATE_LIMITED_CLOSE,
   type OrchestratorApi,
   type PermissionChoice,
   type PromptImage,
@@ -165,6 +171,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
   /** Started, but no access token yet: the socket opens when `authenticated()` is called. */
   private awaitingToken = false;
   private stateListeners = new Set<(s: ConnectionState) => void>();
+  /** Unknown until `auth_ok`; kept across a reconnect until the next one (#1736 R3). */
+  private role: CallerRole = "unknown";
+  private roleListeners = new Set<(role: CallerRole) => void>();
   private batchListeners = new Set<{ since: number; cb: (changes: Change[]) => void }>();
   private snapshotListeners = new Set<(s: Snapshot) => void>();
   private confirmationListeners = new Set<(items: PendingConfirmation[]) => void>();
@@ -188,6 +197,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private lastSeq = 0;
   private nextId = 1;
   private attempt = 0;
+  /** A `going_away` frame arrived on the open socket: its close is a rollout, whatever the code. */
+  private goingAway = false;
   private lastRx = 0;
   private retryTimer: Handle | undefined;
   private pingTimer: Handle | undefined;
@@ -200,7 +211,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   ) {
     this.options = { ...REAL_DEFAULTS, random: Math.random, ...options };
     transport.onOpen(() => this.handleOpen());
-    transport.onClose((info) => this.handleClose(info.fatal === true));
+    transport.onClose((info) => this.handleClose(info.fatal === true, info.code === RATE_LIMITED_CLOSE, info.code === GOING_AWAY_CLOSE));
     transport.onMessage((raw) => this.handleMessage(raw));
     transport.onVisible?.(() => this.handleVisible());
   }
@@ -210,6 +221,14 @@ export class RealOrchestratorApi implements OrchestratorApi {
     subscribe: (cb: (s: ConnectionState) => void): Unsubscribe => {
       this.stateListeners.add(cb);
       return () => this.stateListeners.delete(cb);
+    },
+  };
+
+  readonly caller = {
+    get: (): CallerRole => this.role,
+    subscribe: (cb: (role: CallerRole) => void): Unsubscribe => {
+      this.roleListeners.add(cb);
+      return () => this.roleListeners.delete(cb);
     },
   };
 
@@ -248,6 +267,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.disconnectTerminals();
     this.epoch = null;
     this.awaitingToken = true;
+    // The next user's role is not this one's: unknown (no changing control) until their auth_ok (FR-002).
+    this.setRole("unknown");
     this.setState({ kind: "connecting" });
   }
 
@@ -306,6 +327,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async endSession(ref: TerminalRef): Promise<void> {
     const reply = await this.request({ type: "end_session", daemon: ref.daemon, session: ref.session });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async restartSession(ref: TerminalRef): Promise<void> {
+    const reply = await this.request({ type: "restart_session", daemon: ref.daemon, session: ref.session });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
@@ -507,6 +533,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
       ...(r.memory ? { memory: r.memory } : {}),
+      ...(r.claude_state ? { claudeState: r.claude_state } : {}),
     }));
   }
 
@@ -784,6 +811,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.text ?? null;
   }
 
+  async refreshClaudeState(daemon: DaemonId): Promise<ClaudeStateReport> {
+    const reply = await this.request({ type: "refresh_claude_state", daemon });
+    if (reply.type !== "claude_state") throw new ApiError("internal");
+    return reply.report;
+  }
+
   async getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null> {
     const reply = await this.request({ type: "get_plan_usage", daemon });
     if (reply.type !== "plan_usage") throw new ApiError("internal");
@@ -1006,10 +1039,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.transport.close();
     this.failAll();
     this.disconnectTerminals();
+    this.setRole("unknown");
     this.setState({ kind: "offline" });
   }
 
   private handleOpen(): void {
+    this.goingAway = false;
     this.lastRx = this.clock.now();
     // The first frame signs the socket in; nothing is sent before it (FR-002).
     const token = this.options.accessToken?.();
@@ -1019,7 +1054,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.schedulePing();
   }
 
-  private handleClose(fatal: boolean): void {
+  private handleClose(fatal: boolean, rateLimited = false, goingAway = false): void {
     this.cancelTimers();
     this.failAll(false);
     this.disconnectTerminals();
@@ -1027,12 +1062,24 @@ export class RealOrchestratorApi implements OrchestratorApi {
       this.goOffline();
       return;
     }
+    if (goingAway || this.goingAway) {
+      // The orchestrator is rolling out (#1742, FR-007): redial a replica after 0 to 1 s with no
+      // backoff and no error state; the attempt count starts over, so a rollout never goes offline.
+      this.goingAway = false;
+      this.attempt = 1;
+      this.setState({ kind: "reconnecting", attempt: 1, rollout: true });
+      this.retryTimer = this.clock.setTimeout(() => {
+        this.retryTimer = undefined;
+        this.openTransport();
+      }, this.options.random() * GOING_AWAY_JITTER_MS);
+      return;
+    }
     this.attempt += 1;
     if (this.attempt > (this.options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)) {
       this.goOffline();
       return;
     }
-    this.setState({ kind: "reconnecting", attempt: this.attempt });
+    this.setState(rateLimited ? { kind: "reconnecting", attempt: this.attempt, rateLimited: true } : { kind: "reconnecting", attempt: this.attempt });
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = undefined;
       this.openTransport();
@@ -1078,6 +1125,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }, this.options.pingMs);
   }
 
+  private setRole(role: CallerRole): void {
+    this.role = role;
+    for (const cb of [...this.roleListeners]) cb(role);
+  }
+
   private handleMessage(raw: string): void {
     this.lastRx = this.clock.now();
     let message: Wire.ServerMessage;
@@ -1088,6 +1140,15 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }
     if (typeof message !== "object" || message === null) return;
     switch (message.type) {
+      case "going_away":
+        this.goingAway = true;
+        return;
+      case "auth_ok":
+        this.setRole(callerRoleOf(message.user?.role));
+        return;
+      case "role_changed":
+        this.setRole(callerRoleOf(message.role));
+        return;
       case "subscribed":
         this.handleSubscribed(message);
         return;
@@ -1157,6 +1218,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
             requester: c.requester,
             expiresInMs: c.expires_in_ms,
             selfTargeted: c.self_targeted,
+            retained: c.retained ?? false,
             ...(c.unsaved_files != null ? { unsavedFiles: c.unsaved_files } : {}),
             ...(c.unpushed_commits != null ? { unpushedCommits: c.unpushed_commits } : {}),
           })),

@@ -47,6 +47,7 @@ const session = (s: Wire.Session): Session => ({
   ...(s.waiting_for_memory ? { waitingForMemory: true } : {}),
   ...(s.attention ? { attention: true } : {}),
   ...(s.env_received?.length ? { envReceived: [...s.env_received] } : {}),
+  ...(s.binding_notice ? { bindingNotice: s.binding_notice } : {}),
   ...(s.start_failure ? { startFailure: s.start_failure } : {}),
   ...(s.agents?.length ? { agents: s.agents.map((a) => ({ id: a.id, running: a.running, ...(a.agent_type ? { agentType: a.agent_type } : {}) })) } : {}),
 });
@@ -61,6 +62,8 @@ function entity(e: Wire.Entity): Entity {
       return { type: "location", value: location(e.value) };
     case "session":
       return { type: "session", value: session(e.value) };
+    case "provisioned":
+      return { type: "provisioned", value: e.value };
   }
 }
 
@@ -74,6 +77,8 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "location", id: locationId(e.id) };
     case "session":
       return { type: "session", id: sessionId(e.id) };
+    case "provisioned":
+      return { type: "provisioned", id: e.id };
   }
 }
 
@@ -85,6 +90,7 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     projects: s.projects.map(project),
     locations: s.locations.map(location),
     sessions: s.sessions.map(session),
+    ...(s.provisioned?.length ? { provisioned: s.provisioned } : {}),
   };
 }
 

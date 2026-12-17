@@ -6,7 +6,7 @@
 //! writer tasks own the socket sink. That keeps a slow or stuck client from blocking the state lock.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -18,7 +18,7 @@ use micold_core::attention::{NotificationKind, NotificationKinds, TurnClock};
 use micold_core::cli_reason::{AttemptDir, Place, SpawnEnv};
 use micold_core::git::GitCli;
 use micold_core::input::{InputOutcome, InputReceiver};
-use micold_core::mcp::binding::{self as mcp_binding, ConfigLocations, SkipReason};
+use micold_core::mcp::binding::{self as mcp_binding, BindingNotice, ConfigLocations, SkipReason};
 use micold_core::mcp::policy::CrossSessionAccess;
 use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::codec::Frame;
@@ -120,6 +120,9 @@ const MAX_SSH_GITHUB_ALIASES: usize = 256;
 pub struct DaemonState {
     inner: Mutex<Inner>,
     next_id: AtomicU64,
+    /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
+    /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
+    peer_gateway: Mutex<Option<Arc<dyn crate::mcp::peer::PeerGateway>>>,
     /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
     /// field: a git helper's answer never waits on `inner`.
     task_tokens: crate::task_tokens::TaskTokens,
@@ -136,16 +139,27 @@ pub struct DaemonState {
     /// The allowlist names of the work order that started the task running in each worktree,
     /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
     task_allowlist: Mutex<HashMap<PathBuf, (micold_core::work_order::TaskId, Vec<String>)>>,
+    /// The issue tracker each project's work orders handed this daemon (#2341, FR-010), in memory
+    /// and dropped with the task.
+    held_trackers: crate::held_trackers::HeldTrackers,
     /// BUG-2222: per working directory, the location tasks its sessions got from an agent's
     /// location ([`Self::share_location_task`]) rather than from an order of their own. One stays
     /// listed after the location's own order takes the directory over, as the sessions already
     /// there keep its socket. Locked only under [`Self::task_session_env`].
     shared_tasks: Mutex<HashMap<PathBuf, Vec<micold_core::work_order::TaskId>>>,
+    /// The location each shared task in `shared_tasks` came from (BUG-2626), by where it is used;
+    /// read only while the location is in `shared_tasks`, so a stale entry is never used. Locked
+    /// only under [`Self::task_session_env`].
+    task_origins: Mutex<HashMap<PathBuf, PathBuf>>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
     /// The last memory sample (#2383), for a new client and for `MemoryRequest`.
     memory: crate::memory::MemoryHub,
+    /// The last Claude sign-in check and the one in flight (#1952).
+    claude_state: Arc<crate::claude_state::ClaudeStateHub>,
+    /// What the resume sweeps of this run share (#2479).
+    sweeps: crate::resume::Sweeps,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -318,12 +332,18 @@ struct Inner {
     /// the text"; it is that the two failures are different failures. This one spends no restart
     /// budget (`attempts: 0`) and is cleared by a start rather than by a survival.
     start_failures: HashMap<SessionId, String>,
+    /// Why the startup resume sweep left a session that was running down (#2479): runtime-only,
+    /// cleared when the session starts. Reported as `resume` by the session tools.
+    resume_skips: HashMap<SessionId, String>,
     /// Messages per session waiting at its gate to be submitted after a resume (BUG-2216): while
     /// any wait, a later message joins the queue rather than overtake them.
     resume_waiting: HashMap<SessionId, usize>,
     /// The names of the allowlisted variables each running session received (#2175, FR-047):
     /// names only, runtime-only, like `start_failures`.
     env_received: HashMap<SessionId, Vec<String>>,
+    /// Why each session's last start left out some or all of its MCP servers (#2630, FR-010):
+    /// names and files only, runtime-only like `env_received`. No entry: fully bound.
+    binding_notices: HashMap<SessionId, BindingNotice>,
     /// How many `set_permission_mode` requests per session are sent to the CLI and not yet answered
     /// (#2206 R5): a `default` report landing meanwhile is not an Auto fallback. A count, not a
     /// set, so one of two overlapping switches finishing does not open the guard for the other.
@@ -490,6 +510,16 @@ struct AttentionRetry {
 /// How often the bind step polls a minting provider's store, and for how long (research R1).
 const BIND_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 const BIND_WINDOW: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// How many bind polls have started in this process. A test hook: a test that asserts a session
+/// stays unbound waits for a poll that began after the state it checks, not for a fixed time.
+static BIND_POLLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// The number of [`DaemonState::bind_minted_conversation`] polls begun so far (test hook).
+#[doc(hidden)]
+pub fn bind_polls_started() -> usize {
+    BIND_POLLS.load(std::sync::atomic::Ordering::SeqCst)
+}
 
 /// The first wait after a failed attention write, doubled on each further failure up to
 /// [`ATTENTION_RETRY_MAX`].
@@ -977,7 +1007,7 @@ pub(crate) fn image_reference() -> String {
 /// (`image` non-empty) and `HOME` is something else. sshd resets `HOME` to the image user's passwd
 /// home, so a daemon started through it sent every session's conversations, sign-ins and config
 /// into the image's ephemeral layer, lost with the container (#1459). `None`: nothing to change.
-fn container_home_fix(
+pub fn container_home_fix(
     image: &str,
     micold_home: Option<&std::ffi::OsStr>,
     home: Option<&std::ffi::OsStr>,
@@ -1075,6 +1105,23 @@ fn session_dir_var(env: &[(String, String)], var: &str) -> Option<PathBuf> {
         .or_else(|| std::env::var_os(var))
         .filter(|dir| !dir.is_empty())
         .map(PathBuf::from)
+}
+
+/// Whether a session's provider has recorded the conversation `id` in `cwd` (FR-006a/b), asking
+/// each provider about its own sessions (feature 026: one provider reports no conversation for ids
+/// it has never seen). Config dirs are resolved lazily, once each, and independently: one
+/// provider's unresolvable directory suppresses only its own sessions. **Blocking**: stats the
+/// provider's store.
+fn conversation_probe() -> impl Fn(SessionId, &Path, AiCli) -> bool {
+    let config_dirs: RefCell<HashMap<AiCli, Option<PathBuf>>> = RefCell::new(HashMap::new());
+    move |id, cwd, which| {
+        let provider = which.provider();
+        let mut dirs = config_dirs.borrow_mut();
+        match dirs.entry(which).or_insert_with(|| provider.config_dir()) {
+            Some(config) => provider.has_recorded_conversation(config, cwd, id.0),
+            None => false,
+        }
+    }
 }
 
 /// Project the core [`worktree::WorktreeStatus`] (git-discovery facts) onto the wire enum the client
@@ -1392,8 +1439,10 @@ impl DaemonState {
                 announced_dead_shells: std::collections::HashSet::new(),
                 worktrees: HashMap::new(),
                 start_failures: HashMap::new(),
+                resume_skips: HashMap::new(),
                 resume_waiting: HashMap::new(),
                 env_received: HashMap::new(),
+                binding_notices: HashMap::new(),
                 mode_switching: HashMap::new(),
                 resumed: std::collections::HashSet::new(),
                 event_streams: HashMap::new(),
@@ -1425,6 +1474,7 @@ impl DaemonState {
                 plan_usage_reported: HashMap::new(),
             }),
             next_id: AtomicU64::new(1),
+            peer_gateway: Mutex::new(None),
             task_tokens: crate::task_tokens::TaskTokens::in_base(
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
@@ -1432,9 +1482,13 @@ impl DaemonState {
             project_identities: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
+            held_trackers: crate::held_trackers::HeldTrackers::default(),
             shared_tasks: Mutex::default(),
+            task_origins: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::memory::MemoryHub::default(),
+            claude_state: Arc::default(),
+            sweeps: crate::resume::Sweeps::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::clock::now())),
@@ -1501,7 +1555,7 @@ impl DaemonState {
     /// daemon's. A host daemon meets one because the host's state directory is the container's,
     /// mounted (`sandbox::STATE_CONTAINER_DIR`); it must not take the container's CLIs or `PATH`
     /// (1289 FR-008).
-    fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
+    pub fn offered_clis(&self) -> Option<micold_core::provision::ai_cli::Offered> {
         let dir = self.ai_clis_dir.get()?;
         match micold_core::provision::ai_cli::read_offered(dir) {
             Ok(Some(offered)) if offered.clis.iter().any(|c| !c.bin.starts_with(dir)) => None,
@@ -2274,6 +2328,14 @@ impl DaemonState {
         self.config.get().map(|runtime| runtime.current())
     }
 
+    /// The maximum worktree depth in force (spec 2286, FR-001), read on every call so a live edit
+    /// applies to the next create: 3 when the daemon started without a file.
+    pub fn max_depth(&self) -> micold_core::depth::MaxDepth {
+        self.config_current()
+            .map(|config| config.session.max_depth())
+            .unwrap_or_default()
+    }
+
     /// This daemon's start script as its configuration file names it now (not as the watcher last
     /// applied it), and whether it may change it (#2061 M6a3b). **Blocking**: the file is read.
     pub fn startup_script(
@@ -2504,8 +2566,8 @@ impl DaemonState {
         respawn: bool,
         kind: SessionKind,
     ) -> Vec<OsString> {
-        match self.tool_server_binding(id, spec, respawn, kind) {
-            Ok(args) => args.into_iter().map(OsString::from).collect(),
+        let (args, skipped) = match self.tool_server_binding(id, spec, respawn, kind) {
+            Ok((args, relay_skipped)) => (args, relay_skipped),
             Err(reason) => {
                 tracing::info!(session = %id.0, "no tool server: {reason}");
                 if !respawn {
@@ -2513,9 +2575,26 @@ impl DaemonState {
                         server.revoke(id);
                     }
                 }
-                Vec::new()
+                (Vec::new(), Some(reason))
             }
-        }
+        };
+        // The notice says why this start left servers out; a fully bound one clears it (FR-010).
+        self.set_binding_notice(id, skipped.as_ref().map(BindingNotice::from));
+        args.into_iter().map(OsString::from).collect()
+    }
+
+    /// Records (or, with `None`, clears) the binding notice the session's summary carries.
+    fn set_binding_notice(&self, id: SessionId, notice: Option<BindingNotice>) {
+        let mut inner = self.lock();
+        match notice {
+            Some(notice) => inner.binding_notices.insert(id, notice),
+            None => inner.binding_notices.remove(&id),
+        };
+    }
+
+    /// The binding notice of `id`'s last start, if it left servers out (#2630, FR-010).
+    pub fn binding_notice(&self, id: SessionId) -> Option<BindingNotice> {
+        self.lock().binding_notices.get(&id).cloned()
     }
 
     fn tool_server_binding(
@@ -2524,7 +2603,7 @@ impl DaemonState {
         spec: &LaunchSpec,
         respawn: bool,
         kind: SessionKind,
-    ) -> Result<Vec<String>, SkipReason> {
+    ) -> Result<(Vec<String>, Option<SkipReason>), SkipReason> {
         if !respawn && !self.lock().catalog.tool_server_enabled() {
             return Err(SkipReason::Disabled);
         }
@@ -2562,33 +2641,34 @@ impl DaemonState {
                 SessionKind::Terminal => mcp_binding::TOOL_TIMEOUT_MS,
             },
         )?;
-        let plan = self.with_relay_servers(spec, support, plan);
+        let (plan, relay_skipped) = self.with_relay_servers(spec, support, plan);
         server
             .write_binding(id, plan.file_contents.as_bytes())
             .map_err(|e| SkipReason::WriteFailed(e.to_string()))?;
-        Ok(plan.args)
+        Ok((plan.args, relay_skipped))
     }
 
     /// `plan` with the relay entries of the task whose session runs in `spec.cwd` (#2175, FR-040):
     /// the relay address and per-upstream token only. A task with upstreams but no bound relay
-    /// logs why and starts without them.
+    /// logs why, starts without them and returns the reason for the session's notice (#2630).
     fn with_relay_servers(
         &self,
         spec: &LaunchSpec,
         support: ToolServerSupport,
         plan: mcp_binding::BindingPlan,
-    ) -> mcp_binding::BindingPlan {
+    ) -> (mcp_binding::BindingPlan, Option<SkipReason>) {
         let Some(task) = self.task_at(&spec.cwd) else {
-            return plan;
+            return (plan, None);
         };
         let entries = self.task_tokens.upstreams().entries_of(&task);
         if entries.is_empty() {
-            return plan;
+            return (plan, None);
         }
         let Some(relay) = self.relay() else {
             let names: Vec<String> = entries.iter().map(|e| e.name.as_str().to_owned()).collect();
-            tracing::warn!("{}", SkipReason::RelayUnavailable(names));
-            return plan;
+            let reason = SkipReason::RelayUnavailable(names);
+            tracing::warn!("{reason}");
+            return (plan, Some(reason));
         };
         let servers: Vec<mcp_binding::RelayServer> = entries
             .iter()
@@ -2598,7 +2678,8 @@ impl DaemonState {
                 token: e.token.clone(),
             })
             .collect();
-        mcp_binding::plan_relay(support, plan, &servers, mcp_binding::TOOL_TIMEOUT_MS)
+        let plan = mcp_binding::plan_relay(support, plan, &servers, mcp_binding::TOOL_TIMEOUT_MS);
+        (plan, None)
     }
 
     fn hook_settings_file(&self, id: SessionId, spec: &LaunchSpec) -> Option<PathBuf> {
@@ -2852,10 +2933,59 @@ impl DaemonState {
         let _ = self.env_notice.set(notice);
     }
 
+    /// What the resume sweeps of this run share (#2479).
+    #[must_use]
+    pub fn sweeps(&self) -> &crate::resume::Sweeps {
+        &self.sweeps
+    }
+
     /// The daemon's memory sampler state (#2383).
     #[must_use]
     pub fn memory(&self) -> &crate::memory::MemoryHub {
         &self.memory
+    }
+
+    /// The daemon's Claude sign-in state (#1952).
+    #[must_use]
+    pub fn claude_state(&self) -> &Arc<crate::claude_state::ClaudeStateHub> {
+        &self.claude_state
+    }
+
+    /// What one Claude sign-in check runs: `claude auth status` with the launch environment of a
+    /// Claude Code session of this daemon, so a configured provider route is the one checked.
+    fn claude_probe(&self) -> crate::claude_state::Probe {
+        use micold_core::claude_state::ClaudeMethod;
+        use micold_core::daemon_config::ClaudeProvider;
+        let configured = self
+            .configured_ai_cli(AiCli::ClaudeCode)
+            .and_then(|cli| cli.provider)
+            .map(|provider| match provider {
+                ClaudeProvider::Bedrock => ClaudeMethod::Bedrock,
+                ClaudeProvider::Vertex => ClaudeMethod::Vertex,
+                ClaudeProvider::Foundry => ClaudeMethod::Foundry,
+            });
+        let env = self.ai_cli_env_overlay(Vec::new(), AiCli::ClaudeCode);
+        crate::claude_state::Probe::claude(env, configured)
+    }
+
+    /// Run the Claude sign-in check, or join the one in flight, and push the report to every
+    /// client when this call ran it (#1952, FR-005, FR-011). Never held under the state lock.
+    pub async fn check_claude_state(&self) -> micold_core::claude_state::ClaudeStateReport {
+        self.check_claude_state_with(self.claude_probe()).await
+    }
+
+    /// [`Self::check_claude_state`] running `probe`, for a test with a stand-in `claude`.
+    pub async fn check_claude_state_with(
+        &self,
+        probe: crate::claude_state::Probe,
+    ) -> micold_core::claude_state::ClaudeStateReport {
+        let (report, ran) = self.claude_state.refresh(probe).await;
+        if ran {
+            self.broadcast(DaemonMsg::ClaudeState {
+                report: report.clone(),
+            });
+        }
+        report
     }
 
     /// The upgrade notice a connecting client is sent while it is pending (FR-046).
@@ -2930,6 +3060,22 @@ impl DaemonState {
         let mut env = self.env_include_vars_for(cwd);
         env.extend(self.passed_env_for(cwd));
         env
+    }
+
+    /// The gateway to the other daemons of a project, while one exists (#1727).
+    pub fn peer_gateway(&self) -> Option<Arc<dyn crate::mcp::peer::PeerGateway>> {
+        self.peer_gateway
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Install or clear the gateway with the orchestrator link's state (#1727).
+    pub fn set_peer_gateway(&self, gateway: Option<Arc<dyn crate::mcp::peer::PeerGateway>>) {
+        *self
+            .peer_gateway
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = gateway;
     }
 
     /// The tokens held for the work orders in hand (#2126 M5b).
@@ -3311,6 +3457,7 @@ impl DaemonState {
                 }
             } else {
                 self.task_tokens.end(task);
+                self.held_trackers.end(task);
                 sessions.retain(|_, (id, _, _)| id != task);
                 allowlist.retain(|_, (id, _)| id != task);
                 shared
@@ -3335,6 +3482,7 @@ impl DaemonState {
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
     pub fn end_task(&self, task: &micold_core::work_order::TaskId) {
         self.task_tokens.end(task);
+        self.held_trackers.end(task);
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3365,6 +3513,86 @@ impl DaemonState {
     /// check off `cwd` until [`Self::location_create_settled`] with it, once the start is done,
     /// one wait per start (review A F3), for as long as the start takes (F5).
     pub fn share_location_task(&self, from: &Path, cwd: &Path) -> bool {
+        if !self.share_held_task(from, cwd) {
+            return false;
+        }
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
+        true
+    }
+
+    /// BUG-2626: a session of a child worktree, started or respawned, gets the task its agent
+    /// shared there ([`Self::share_location_task`]), which a daemon restart ends: it re-holds only
+    /// the locations an order named, never the worktrees an agent's session shared a task into.
+    ///
+    /// On a `resume` with no task in the session's location, the task is shared again from the
+    /// location the session's record names, the project's own location when it names none (a
+    /// session created before the record kept it); never on a fresh start, which has no task to
+    /// get back. The session is in the catalog, so its location is occupied and no wait is needed.
+    /// Then, a session with nothing recorded gets the place its location's shared task came from
+    /// recorded, for the next restart.
+    fn restore_shared_task(&self, id: SessionId, resume: bool) {
+        let found = {
+            let inner = self.lock();
+            inner
+                .catalog
+                .workspace()
+                .sessions
+                .iter()
+                .find_map(|(project, list)| {
+                    list.iter().find(|s| s.id == id).map(|s| {
+                        (
+                            project.clone(),
+                            s.location.cwd(project),
+                            s.task_from.clone(),
+                        )
+                    })
+                })
+        };
+        let Some((project, cwd, recorded)) = found else {
+            return;
+        };
+        if resume && self.task_at(&cwd).is_none() {
+            let from = recorded.clone().unwrap_or(project);
+            if from != cwd {
+                self.share_held_task(&from, &cwd);
+            }
+        }
+        if recorded.is_none() {
+            if let Some(origin) = self.shared_task_origin(&cwd) {
+                self.lock().catalog.set_task_from(id, &origin);
+            }
+        }
+    }
+
+    /// Where the task shared into `cwd` came from, while it is shared there.
+    fn shared_task_origin(&self, cwd: &Path) -> Option<PathBuf> {
+        let sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (live, _, _) = sessions.get(cwd)?;
+        let shared = self
+            .shared_tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !shared.get(cwd).is_some_and(|list| list.contains(live)) {
+            return None;
+        }
+        self.task_origins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .cloned()
+    }
+
+    /// Share the location task held at `from` into `cwd` (see [`Self::share_location_task`]),
+    /// without a wait. True when `cwd` holds that task now.
+    fn share_held_task(&self, from: &Path, cwd: &Path) -> bool {
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3395,15 +3623,13 @@ impl DaemonState {
                     .entry(cwd.to_path_buf())
                     .or_default()
                     .push(held.0.clone());
+                self.task_origins
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(cwd.to_path_buf(), from.to_path_buf());
                 sessions.insert(cwd.to_path_buf(), held);
             }
         }
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(cwd.to_path_buf())
-            .or_default()
-            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
         true
     }
 
@@ -3955,6 +4181,7 @@ impl DaemonState {
 
     fn overlay_live_summaries(inner: &Inner, summaries: &mut [SessionSummary]) {
         for summary in summaries {
+            summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
             if let Some(live) = inner.sessions.get(&summary.id) {
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
@@ -4113,7 +4340,7 @@ impl DaemonState {
     /// Answer window `id`'s claim of attention event `seq` of `session` (feature 039, W1.4): send
     /// it `AttentionGranted` when no window has claimed that event before, and nothing otherwise.
     /// An unknown session, or a sequence the session has not reached, is not answered. Nor is a
-    /// claim whose event's kind does not notify now: the **Desktop notifications** setting or the
+    /// claim whose event's kind does not notify now: the **Notifications** setting or the
     /// kind's own switch is off (W4.2, FR-027; feature 613, C11). The grant names the kind.
     pub fn claim_attention(&self, id: ClientId, session: SessionId, seq: u64) {
         let granted = {
@@ -4520,6 +4747,21 @@ impl DaemonState {
     /// `SettingsChanged` to every client, so every window follows the switch (FR-008).
     pub fn set_github_issues_enabled(&self, on: bool) -> std::io::Result<()> {
         self.change_settings(|catalog| catalog.set_github_issues_enabled(on))
+    }
+
+    /// The issue tracker handed to this daemon for `project` with a work order, if any (#2341).
+    pub fn held_trackers(&self) -> &crate::held_trackers::HeldTrackers {
+        &self.held_trackers
+    }
+
+    /// Where `project`'s GitHub issues are read from: the held tracker's, else this daemon's own
+    /// switch (#2341, FR-010, FR-013). See [`crate::held_trackers::HeldTrackers::github_issues`].
+    pub fn github_issues_for(
+        &self,
+        project: &Path,
+    ) -> Result<Option<micold_core::github::GithubRepo>, crate::held_trackers::IssuesOff> {
+        self.held_trackers
+            .github_issues(project, self.github_issues_enabled())
     }
 
     /// Whether the GitHub issues integration is on (feature 1102).
@@ -5369,7 +5611,7 @@ impl DaemonState {
     /// sandbox (in its container, [`Self::set_in_sandbox`], with an `offered.json` of its own),
     /// where concurrent installs into the one home break. Host and remote daemons run setups
     /// concurrently (1289), even a host daemon that sees the container's offer through the mount.
-    pub(crate) fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
+    pub fn setup_turn(&self) -> Option<Arc<tokio::sync::Mutex<()>>> {
         if !self.in_sandbox.load(Ordering::Relaxed) {
             return None;
         }
@@ -5476,18 +5718,24 @@ impl DaemonState {
         }
     }
 
-    /// Wait for the user to confirm an agent's destructive request (feature 034, FR-014).
+    /// Wait for the user to confirm an agent's destructive request (feature 034, FR-014; feature
+    /// 2349).
     ///
     /// With no window connected the answer is [`ConfirmOutcome::NoWindow`] at once and nothing is
     /// broadcast. Otherwise every window is shown the prompt and this waits for the first answer,
-    /// the 60 s deadline, or the target or caller going away; every exit withdraws the prompt from
-    /// every window. Dropping the future — the agent's HTTP connection closed — abandons the
-    /// request and withdraws it too.
+    /// the 60 s deadline, or the target or caller going away. At the deadline the prompt is
+    /// retained, not withdrawn: it is announced again with the retained period's time left, stays
+    /// answerable until then, and this answers [`ConfirmOutcome::Pending`] with its id (FR-001,
+    /// FR-002). Dropping the future while it waits — the agent's HTTP connection closed —
+    /// abandons the request and withdraws it.
     ///
     /// [`ConfirmOutcome::NoWindow`]: crate::mcp::confirm::ConfirmOutcome::NoWindow
+    /// [`ConfirmOutcome::Pending`]: crate::mcp::confirm::ConfirmOutcome::Pending
     pub async fn confirm(
-        &self,
+        self: &Arc<Self>,
         request: crate::mcp::confirm::ConfirmRequest,
+        key: crate::mcp::confirm::CallKey,
+        binding: crate::mcp::confirm::Binding,
     ) -> crate::mcp::confirm::ConfirmOutcome {
         use crate::mcp::confirm::ConfirmOutcome;
 
@@ -5496,24 +5744,29 @@ impl DaemonState {
             if inner.clients.is_empty() {
                 return ConfirmOutcome::NoWindow;
             }
-            let opened = inner
-                .confirmations
-                .open(request, tokio::time::Instant::now());
+            let opened =
+                inner
+                    .confirmations
+                    .open(request, key, binding, tokio::time::Instant::now());
             for client in inner.clients.values() {
+                for withdrawn in &opened.withdrawn {
+                    let _ = client.tx.send(Frame::Control(withdrawn.clone()));
+                }
                 let _ = client.tx.send(Frame::Control(opened.prompt.clone()));
             }
             opened
         };
 
-        /// Withdraws the prompt if the waiter is dropped before it resolves.
+        /// Withdraws the prompt if the waiter is dropped while the first call waits.
         struct Abandon<'a> {
             state: &'a DaemonState,
             id: u64,
         }
         impl Drop for Abandon<'_> {
             fn drop(&mut self) {
-                self.state
-                    .resolve_confirmation(self.id, ConfirmOutcome::Abandoned);
+                let mut inner = self.state.lock();
+                let withdrawn = inner.confirmations.abandon(self.id);
+                DaemonState::broadcast_locked(&inner, withdrawn.into_iter().collect());
             }
         }
         let _abandon = Abandon {
@@ -5527,14 +5780,116 @@ impl DaemonState {
             // The registry dropped the sender without an answer; it never does.
             Ok(Err(_)) => ConfirmOutcome::Abandoned,
             Err(_elapsed) => {
-                if self.resolve_confirmation(opened.id, ConfirmOutcome::TimedOut) {
-                    ConfirmOutcome::TimedOut
-                } else {
+                let retained = {
+                    let mut inner = self.lock();
+                    let retained = inner
+                        .confirmations
+                        .retain(opened.id, tokio::time::Instant::now());
+                    if let Some((prompt, _)) = &retained {
+                        Self::broadcast_locked(&inner, vec![prompt.clone()]);
+                    }
+                    retained
+                };
+                match retained {
+                    Some((_, until)) => {
+                        self.expire_confirmation_at(opened.id, until);
+                        ConfirmOutcome::Pending(opened.id)
+                    }
                     // Something resolved it in the same instant the deadline passed; that wins.
-                    answer.try_recv().unwrap_or(ConfirmOutcome::TimedOut)
+                    None => answer
+                        .try_recv()
+                        .unwrap_or(ConfirmOutcome::Expired(opened.id)),
                 }
             }
         }
+    }
+
+    /// End retained request `id` at `until` unless something ended it first, and withdraw it
+    /// (FR-003). The task holds the state weakly: a daemon shutting down does not wait on it.
+    fn expire_confirmation_at(self: &Arc<Self>, id: u64, until: tokio::time::Instant) {
+        let state = Arc::downgrade(self);
+        tokio::spawn(async move {
+            tokio::time::sleep_until(until).await;
+            if let Some(state) = state.upgrade() {
+                let mut inner = state.lock();
+                let withdrawn = inner.confirmations.expire(id, tokio::time::Instant::now());
+                Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
+            }
+        });
+    }
+
+    /// Check follow-up id `id` of `caller`'s call `key` (FR-011, FR-012): the token to ask
+    /// [`Self::follow_up`] with, or the call's failure.
+    pub fn claim_confirmation(
+        &self,
+        id: u64,
+        caller: SessionId,
+        key: &crate::mcp::confirm::CallKey,
+    ) -> Result<crate::mcp::confirm::FollowUp, micold_core::mcp::errors::OpError> {
+        self.lock().confirmations.claim(id, caller, key)
+    }
+
+    /// The answer a follow-up gets once its call's checks passed (FR-005 to FR-007): an allow at
+    /// once, or a wait of up to 60 s (never past the retained period) for the user. `Ok` holds
+    /// the target and binding the allow was given for, to re-check before it is used; the
+    /// request is then used up.
+    pub async fn follow_up(
+        &self,
+        follow_up: crate::mcp::confirm::FollowUp,
+    ) -> Result<
+        (
+            crate::mcp::confirm::ConfirmTarget,
+            crate::mcp::confirm::Binding,
+        ),
+        micold_core::mcp::errors::OpError,
+    > {
+        use crate::mcp::confirm::{Follow, CONFIRM_TIMEOUT};
+
+        let now = tokio::time::Instant::now();
+        let follow = self.lock().confirmations.follow(follow_up, now);
+        let (mut answer, until, target, binding) = match follow {
+            Follow::Use { target, binding } => return Ok((target, binding)),
+            Follow::Answer(outcome) => {
+                return Err(outcome
+                    .into_result()
+                    .expect_err("a follow-up's answer here is never an allow"))
+            }
+            Follow::Wait {
+                answer,
+                until,
+                target,
+                binding,
+            } => (answer, until, target, binding),
+        };
+        let outcome =
+            match tokio::time::timeout_at(until.min(now + CONFIRM_TIMEOUT), &mut answer).await {
+                Ok(Ok(outcome)) => outcome,
+                Ok(Err(_)) | Err(_) => {
+                    // Answers are sent under the lock: closing the receiver under it means no answer
+                    // can arrive between this check and the detach, and one already sent wins.
+                    let mut inner = self.lock();
+                    answer.close();
+                    match answer.try_recv() {
+                        Ok(outcome) => outcome,
+                        Err(_) => {
+                            let (outcome, withdrawn) = inner
+                                .confirmations
+                                .detach(follow_up.id(), tokio::time::Instant::now());
+                            Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
+                            outcome
+                        }
+                    }
+                }
+            };
+        outcome.into_result().map(|()| (target, binding))
+    }
+
+    /// A follow-up whose re-run policy no longer asks performs the operation: its request ends
+    /// as used, and its prompt is withdrawn.
+    pub fn spend_confirmation(&self, follow_up: crate::mcp::confirm::FollowUp) {
+        let mut inner = self.lock();
+        let withdrawn = inner.confirmations.spend(follow_up.id());
+        Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
     }
 
     /// Stop `session` as the sidebar's stop does (feature 034, FR-009; the protocol `SessionStop`):
@@ -6572,15 +6927,12 @@ impl DaemonState {
     }
 
     /// A window's answer to prompt `id` (`ClientMsg::ConfirmationAnswer`). The first answer
-    /// decides; a later one, or one for an unknown id, is ignored (FR-014).
+    /// decides; a later one, or one for an unknown id, is ignored (FR-014). A retained prompt's
+    /// allow waits for the agent's follow-up (FR-008).
     pub fn answer_confirmation(&self, id: u64, allow: bool) {
-        use crate::mcp::confirm::ConfirmOutcome;
-        let outcome = if allow {
-            ConfirmOutcome::Allowed
-        } else {
-            ConfirmOutcome::Declined
-        };
-        self.resolve_confirmation(id, outcome);
+        let mut inner = self.lock();
+        let withdrawn = inner.confirmations.answer(id, allow);
+        Self::broadcast_locked(&inner, withdrawn.into_iter().collect());
     }
 
     /// Resolve every pending prompt `session` is the caller or target of: it was deleted, or the
@@ -6606,19 +6958,6 @@ impl DaemonState {
         let mut inner = self.lock();
         let withdrawn = inner.confirmations.worktree_gone(project, dir_name);
         Self::broadcast_locked(&inner, withdrawn);
-    }
-
-    /// Resolve prompt `id` with `outcome` and withdraw it everywhere, if it is still pending.
-    /// Returns whether this call was the one that resolved it.
-    fn resolve_confirmation(&self, id: u64, outcome: crate::mcp::confirm::ConfirmOutcome) -> bool {
-        let mut inner = self.lock();
-        match inner.confirmations.resolve(id, outcome) {
-            Some(withdrawn) => {
-                Self::broadcast_locked(&inner, vec![withdrawn]);
-                true
-            }
-            None => false,
-        }
     }
 
     fn broadcast_locked(inner: &Inner, messages: Vec<DaemonMsg>) {
@@ -6793,7 +7132,15 @@ impl DaemonState {
                 }
                 // Spec 1857: a worktree is live while discovery lists it or its directory is still
                 // there (the guard above also keeps a failed git query from retiring everyone).
-                if repo.is_dir() {
+                // #2478: a refresh that finds no worktree while some are recorded and the
+                // worktrees directory cannot be read (a restart before it is mounted) proves no
+                // deletion, and retiring every id would drop every parent link; the next refresh
+                // that sees them reconciles. A delete through the daemon forgets its own entries,
+                // and an external delete leaves the directory readable.
+                let blind = discovered.is_empty()
+                    && !root.is_dir()
+                    && !inner.catalog.worktree_ids(project).is_empty();
+                if repo.is_dir() && !blind {
                     let mut live: BTreeSet<String> =
                         discovered.iter().map(|w| w.dir_name.clone()).collect();
                     live.extend(
@@ -6821,7 +7168,7 @@ impl DaemonState {
         &self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&micold_core::worktree_parent::ParentChoice>,
+        parent: Option<&micold_core::worktree_parent::Placement>,
     ) {
         if let Err(e) = self.try_record_worktree_parent(project, dir_name, parent) {
             tracing::warn!(%e, "recording the worktree's parent failed");
@@ -6833,11 +7180,26 @@ impl DaemonState {
         &self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&micold_core::worktree_parent::ParentChoice>,
+        parent: Option<&micold_core::worktree_parent::Placement>,
     ) -> std::io::Result<()> {
         self.lock()
             .catalog
             .record_worktree_parent(project, dir_name, parent)
+    }
+
+    /// Where a new worktree of `project` under `choice` goes, at the depth the maximum in force
+    /// admits (spec 2286, FR-004); a refusal when it would be deeper.
+    pub fn place_worktree(
+        &self,
+        project: &Path,
+        choice: Option<micold_core::worktree_parent::ParentChoice>,
+    ) -> Result<Option<micold_core::worktree_parent::Placement>, micold_core::depth::DepthRefusal>
+    {
+        micold_core::worktree_parent::place(
+            choice,
+            &self.worktree_parent_views(project),
+            self.max_depth(),
+        )
     }
 
     /// A worktree of `project` was deleted: its children become removed, its own entries go
@@ -7382,9 +7744,30 @@ impl DaemonState {
         if recorded.is_empty() {
             return 0;
         }
-        self.lock()
-            .catalog
-            .adopt_recorded_sessions(project, recorded)
+        // #2479: these come back after the startup presentation ran on a catalog that did not hold
+        // them yet, so the ones that were running are presented here, for the resume sweep
+        // (`crate::resume::after_restore`). The provider store is read now, off the lock.
+        let has_conversation = conversation_probe();
+        let mut found = HashSet::new();
+        for s in recorded.iter().filter(|s| s.was_running && !s.archived) {
+            let cwd = s.location.cwd(project);
+            for id in [s.resume_handle(), s.id.0] {
+                if has_conversation(SessionId::from_uuid(id), &cwd, s.provider) {
+                    found.insert(id);
+                }
+            }
+        }
+        let (added, presented) = {
+            let mut inner = self.lock();
+            let added = inner.catalog.adopt_recorded_sessions(project, recorded);
+            let presented = inner.catalog.present_interrupted_resumable_where(
+                |s| s.was_running,
+                |id, _, _, _| found.contains(&id.0),
+            );
+            (added, presented)
+        };
+        self.sweeps.restored(presented);
+        added
     }
 
     /// Record the origin each provider reports for the open sessions of `project` that have none,
@@ -7734,6 +8117,7 @@ impl DaemonState {
             // which is what keeps the size across a restart of the same session.
             inner.sizes.remove(&id);
             inner.env_received.remove(&id);
+            inner.binding_notices.remove(&id);
             // Same reasoning for how it ended (BUG-018): an archived session has no row to badge.
             inner.ended.remove(&id);
             // And the history its last process left (feature 041, R4).
@@ -8013,23 +8397,10 @@ impl DaemonState {
     /// A `Named`/`Derived` session whose conversation is gone is not handled here: it is removed by
     /// [`Self::remove_gone_sessions_at_startup`], which runs right after.
     pub fn present_interrupted_resumable_at_startup(&self) -> usize {
-        // Per session, not per workspace (feature 026). Asking one provider about every session
-        // means none of the other CLI's is ever presented as resumable — it reports no recorded
-        // conversation for ids it has never seen, which reads as "created but never started".
-        // Config dirs are resolved lazily, once each, and independently: one provider's
-        // unresolvable directory suppresses only its own sessions.
-        let config_dirs: RefCell<HashMap<AiCli, Option<PathBuf>>> = RefCell::new(HashMap::new());
+        let has_conversation = conversation_probe();
         self.lock()
             .catalog
-            .present_interrupted_resumable(|id, cwd, _mode, which| {
-                let provider = which.provider();
-                let mut dirs = config_dirs.borrow_mut();
-                let config = dirs.entry(which).or_insert_with(|| provider.config_dir());
-                match config {
-                    Some(config) => provider.has_recorded_conversation(config, cwd, id.0),
-                    None => false,
-                }
-            })
+            .present_interrupted_resumable(|id, cwd, _mode, which| has_conversation(id, cwd, which))
     }
 
     /// Every un-archived session the catalog holds, for the resume planner (#2383, T033).
@@ -8087,6 +8458,20 @@ impl DaemonState {
             records.flush();
         }
         Ok(())
+    }
+
+    /// Record why the startup sweep did not resume `id` (#2479).
+    pub fn note_resume_skip(&self, id: SessionId, reason: impl Into<String>) {
+        self.lock().resume_skips.insert(id, reason.into());
+    }
+
+    /// The sessions of `project` the startup sweep left down, with why (#2479).
+    pub fn resume_skips(&self, project: &Path) -> BTreeMap<SessionId, String> {
+        let inner = self.lock();
+        let listed = inner.catalog.workspace().sessions.get(project);
+        let ids = listed.into_iter().flatten().map(|s| s.id);
+        ids.filter_map(|id| Some((id, inner.resume_skips.get(&id)?.clone())))
+            .collect()
     }
 
     /// Reset the resume counter of `id` (research D7): it ran stably, or the user acted.
@@ -8347,6 +8732,9 @@ impl DaemonState {
             ));
         };
 
+        // BUG-2626: a session resumed in a child worktree gets its task back.
+        self.restore_shared_task(id, launch == LaunchMode::Resume);
+
         // FR-010 / T076: is the CLI actually there? Checked again *here*, at launch, and not only
         // when the choice was offered — the offer-time check answers a different question at a
         // different moment, and a CLI can be uninstalled between the two (research R11).
@@ -8581,6 +8969,7 @@ impl DaemonState {
         {
             let mut inner = self.lock();
             inner.start_failures.remove(&id);
+            inner.resume_skips.remove(&id);
             inner.env_received.insert(id, received);
             if launch == LaunchMode::Resume {
                 inner.resumed.insert(id);
@@ -8656,8 +9045,14 @@ impl DaemonState {
         let conversations = self.conversation_reports.sender();
         let mut conversation = spec.resume_handle;
         let mut unknown_mode_logged = false;
+        // A start the CLI answers with `authentication_failed` asks for a sign-in check; the
+        // loop of `claude_state::run` runs it, and nothing here waits (#1952, FR-005).
+        let claude_check = self.claude_state.trigger();
         let on_event = move |event: micold_core::structured::StructuredEvent| {
             use micold_core::structured::StructuredEvent;
+            if crate::claude_state::asks_for_check(&event) {
+                claude_check.notify_one();
+            }
             if let StructuredEvent::Unrecognised { raw } = &event {
                 crate::plan_usage::offer_line(id, raw, &feed, &rejections);
             }
@@ -9155,6 +9550,7 @@ impl DaemonState {
         // One binder at a time in the process: "exactly one candidate" and the write must not
         // interleave with another session's.
         static BINDING: Mutex<()> = Mutex::new(());
+        BIND_POLLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let _one_at_a_time = BINDING
             .lock()
             .unwrap_or_else(|poisoned| poisoned.into_inner());
@@ -9296,6 +9692,7 @@ impl DaemonState {
             // The grants of a session that is gone are not kept (feature 039).
             inner.views.forget_session(session);
             inner.env_received.remove(&session);
+            inner.binding_notices.remove(&session);
             inner.sessions.remove(&session)
         };
         // Its hook token and status-line relay file go with it (feature 490); a later start
@@ -9502,6 +9899,7 @@ impl DaemonState {
                 // The grants of a session that is gone are not kept (feature 039).
                 inner.views.forget_session(id);
                 inner.env_received.remove(&id);
+                inner.binding_notices.remove(&id);
                 inner.sessions.remove(&id)
             };
             self.end_processes(id, removed, covered);
@@ -10235,6 +10633,8 @@ impl DaemonState {
         // session was last given, not at the seed (FR-020a, `006` SC-011).
         let size = self.desired_size(id);
         let mut seeded = None;
+        // BUG-2626: the task an agent shared into this worktree, when a restart ended it.
+        self.restore_shared_task(id, true);
         // The allowlisted names the respawned session gets, as `start_session` records (FR-047).
         let received = self.env_received_for(&cwd);
         let spawned = match mode {

@@ -4,14 +4,20 @@
 use std::io;
 use std::sync::Arc;
 
+use super::provisioning::LinkOutcome;
 use base64::engine::general_purpose::STANDARD;
 use base64::Engine as _;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
-use micold_core::orchestrator::announce::{CertChallenge, CertFrame, CERT_RENEW_CAPABILITY};
+use micold_core::edge::crd::Reason as EdgeReason;
+use micold_core::orchestrator::announce::{
+    CertChallenge, CertFrame, CERT_RENEW_CAPABILITY, EDGE_MCP,
+};
 use micold_core::orchestrator::enroll::{
     EnrollError, EnrollRefusal, EnrollmentService, LinkIdentity,
 };
+use micold_core::orchestrator::metrics::{Channel, Direction, Gauge};
+use micold_core::orchestrator::provisioning::LinkRefusedReason;
 use micold_core::orchestrator::revocation::RevocationSource as _;
 use micold_core::orchestrator::{
     check_link_certificate, decode_first_frame, identity_of, refusal_message, Claim, ClaimFailure,
@@ -49,6 +55,9 @@ fn invalid(why: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why.to_string())
 }
 
+/// How long a draining link may take to flush its queue and close its transport.
+const DRAIN_CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Serve one connection of the local socket until it ends. An error closes it and is logged by
 /// the caller.
 pub async fn serve_connection<S>(shared: Arc<Shared>, stream: S) -> io::Result<()>
@@ -81,9 +90,16 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let mut framed = Framed::new(stream, preamble_codec());
-    let first = tokio::time::timeout(LIVENESS_DEADLINE, framed.next())
-        .await
-        .map_err(|_| invalid("no preamble within the deadline"))?;
+    // A peer that has said nothing when the stop signal arrives is sent away at once: the
+    // transport is shut down (1012 over TLS) instead of waiting out the deadline (#1742).
+    let first = tokio::select! {
+        first = tokio::time::timeout(LIVENESS_DEADLINE, framed.next()) => first
+            .map_err(|_| invalid("no preamble within the deadline"))?,
+        () = shared.shutdown().links_token().cancelled() => {
+            let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, SinkExt::<Bytes>::close(&mut framed)).await;
+            return Ok(());
+        }
+    };
     let body = match first {
         Some(frame) => frame?,
         None => return Ok(()),
@@ -172,15 +188,44 @@ where
         Certified::Linked(identity) => identity,
         Certified::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
     };
+    // An edge and a daemon share one id space: `Edge` resources decide which a link is (#2051).
+    let is_edge = shared.edges().is_edge(&announcement.id);
+    let says_edge = announcement.capabilities.contains(EDGE_MCP);
+    if is_edge != says_edge {
+        let reason = if is_edge {
+            RefuseReason::KindMismatch
+        } else {
+            RefuseReason::CertificateNotEnrolled
+        };
+        tracing::warn!(id = %announcement.id, reason = reason.word(), "edge link refused");
+        return refuse(&mut framed, reason, &announcement).await;
+    }
+    if is_edge && identity.is_none() {
+        // No self-registration: an edge link carries a certificate issued for its `Edge` (FR-012).
+        tracing::warn!(id = %announcement.id, "edge link without a certificate refused");
+        return refuse(&mut framed, RefuseReason::BadCertificate, &announcement).await;
+    }
     let claim = shared.registry().claim(&announcement, shared.now());
     let link = match claim {
         Claim::Reserved { link, snapshot } => {
             shared.save(Some(snapshot));
             link
         }
+        Claim::Refused(RefuseReason::AlreadyLinked) if is_edge => {
+            shared
+                .edges()
+                .refused(&announcement.id, EdgeReason::DuplicateName);
+            return refuse(&mut framed, RefuseReason::DuplicateName, &announcement).await;
+        }
         Claim::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
         Claim::NeedsUpdate { snapshot } => {
             shared.save(Some(snapshot));
+            report_link(
+                &shared,
+                &announcement.id.to_string(),
+                version_outcome(announcement.protocol_version.to_string()),
+                true,
+            );
             return refuse(&mut framed, RefuseReason::VersionMismatch, &announcement).await;
         }
     };
@@ -269,6 +314,11 @@ where
         Ok(identity) => identity,
         Err(refusal) => {
             tracing::warn!(daemon = %announcement.id, %refusal, "link certificate refused");
+            if matches!(refusal, EnrollRefusal::CertExpired) {
+                shared
+                    .edges()
+                    .refused(&announcement.id, EdgeReason::CertificateExpired);
+            }
             return Ok(Certified::Refused(match refusal {
                 EnrollRefusal::Revoked => RefuseReason::Revoked,
                 _ => RefuseReason::BadCertificate,
@@ -392,6 +442,12 @@ where
     if let Err(reason) = handshake::evaluate_introduction(&intro, &expectation) {
         // Released before the refusal is written, so a listing read after it sees the outcome.
         shared.update(|registry| registry.claim_failed(link, claim_failure(&reason)));
+        report_link(
+            shared,
+            &announcement.id.to_string(),
+            refused_outcome(&reason),
+            matches!(reason, RefusalReason::VersionMismatch { .. }),
+        );
         return send_bounded(&mut framed, Frame::Control(DaemonMsg::Refused { reason })).await;
     }
     // Refused when the token expired or a replaced silent link answered meanwhile: either way
@@ -401,7 +457,15 @@ where
         .registry()
         .confirm(link, shared.now(), shared.wall_secs());
     match confirmed {
-        Ok(confirmed) => shared.save(Some(confirmed.snapshot)),
+        Ok(confirmed) => {
+            shared.save(Some(confirmed.snapshot));
+            report_link(
+                shared,
+                &announcement.id.to_string(),
+                LinkOutcome::Accepted,
+                false,
+            );
+        }
         Err(ConfirmRefused::Stale) => return Ok(()),
         Err(ConfirmRefused::AlreadyLinked) => {
             let detail = refusal_message(
@@ -425,6 +489,51 @@ where
     send_bounded(&mut framed, Frame::Control(welcome)).await?;
 
     steady(shared, framed, link, announcement, identity).await
+}
+
+/// Tell a start waiting for daemon `id` (#1957) how its link was answered.
+fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome, is_version: bool) {
+    let Some(service) = shared.provisioning() else {
+        return;
+    };
+    let accepted = matches!(outcome, LinkOutcome::Accepted);
+    // Only a real version refusal moves a provisioned daemon's state; any other refusal
+    // still ends a waiting start but says nothing about the version.
+    let mismatch = match &outcome {
+        LinkOutcome::Refused(LinkRefusedReason::VersionMismatch { found, supported })
+            if is_version =>
+        {
+            Some((found.clone(), supported.clone()))
+        }
+        _ => None,
+    };
+    // Nobody waits for it: the daemon is running already, so its state follows the link (FR-007a).
+    if service.links().report(id, outcome) {
+        return;
+    }
+    let service = Arc::clone(service);
+    let id = id.to_owned();
+    if let Some((found, supported)) = mismatch {
+        tokio::spawn(async move { service.version_mismatch(&id, &found, &supported).await });
+    } else if accepted {
+        tokio::spawn(async move { service.linked(&id).await });
+    }
+}
+
+/// A version refusal as a start waiting for the link reads it.
+fn version_outcome(found: String) -> LinkOutcome {
+    let supported = (MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
+        .map(|v| v.to_string())
+        .collect();
+    LinkOutcome::Refused(LinkRefusedReason::VersionMismatch { found, supported })
+}
+
+/// How a `Hello` refusal reads to a start waiting for the link.
+fn refused_outcome(reason: &RefusalReason) -> LinkOutcome {
+    match reason {
+        RefusalReason::VersionMismatch { client, .. } => version_outcome(client.to_string()),
+        other => version_outcome(format!("{other:?}")),
+    }
 }
 
 /// What a `Hello` refusal means for the reservation it ends.
@@ -483,13 +592,40 @@ where
     // reading, and two full socket buffers would hold both sides for ever.
     let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(WRITER_QUEUE);
+    let metrics = Arc::clone(shared.metrics());
+    // Counted from the welcome until the transport ends (#1742, FR-002).
+    let mut linked = Some(metrics.connected(Gauge::LinkedDaemons));
+    let writer_metrics = Arc::clone(&metrics);
+    let draining = shared.shutdown().links_token().clone();
     let mut writing = AbortOnDrop(tokio::spawn(async move {
-        while let Some(payload) = out_rx.recv().await {
+        loop {
+            let payload = tokio::select! {
+                payload = out_rx.recv() => match payload {
+                    Some(payload) => payload,
+                    None => break,
+                },
+                // The drain (#1742, FR-007): what is queued is written, then the transport is
+                // shut down, which a TLS link sends as close 1012.
+                () = draining.cancelled() => {
+                    while let Ok(payload) = out_rx.try_recv() {
+                        let n = payload.len() as u64;
+                        send_bounded(&mut sink, payload).await?;
+                        writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
+                    }
+                    let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, sink.close()).await;
+                    break;
+                }
+            };
+            let n = payload.len() as u64;
             send_bounded(&mut sink, payload).await?;
+            writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
         }
         Ok::<(), io::Error>(())
     }));
     let daemon = &announcement.id;
+    let peer = announcement
+        .capabilities
+        .contains(micold_core::work_order::CAP_MCP_PEER);
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
@@ -508,7 +644,14 @@ where
         let (shared, daemon) = (Arc::clone(shared), daemon.as_str().to_owned());
         tokio::spawn(async move {
             if restarted {
-                relist_placed(Arc::clone(&shared), daemon.clone()).await;
+                // #2614: the location tokens first, so a session the daemon resumes once its
+                // project is listed starts with its project's token.
+                let reheld = super::directory::InProcess::new(Arc::clone(&shared))
+                    .with_tokens(shared.token_store().cloned())
+                    .rehold_locations(&daemon)
+                    .await;
+                relist_placed(Arc::clone(&shared), daemon.clone(), reheld.ordered.clone()).await;
+                drop(reheld);
             }
             follow_catalog(shared, daemon, restarted).await;
         });
@@ -518,6 +661,12 @@ where
         daemon,
         generation,
     };
+    // An edge shows `Online` while its link is steady (#2051, FR-005).
+    let edge = announcement
+        .capabilities
+        .contains(EDGE_MCP)
+        .then(|| shared.edges().link_up(daemon, shared.wall_secs()))
+        .flatten();
     let reset = hub.reset_signal(daemon, generation).unwrap_or_default();
     // A revocation published between the connect check and this registration found no link to
     // close: look again now that the link can be reset (FR-014).
@@ -535,7 +684,10 @@ where
     let mut open = true;
     let mut expired = false;
     let mut nonce = 0_u64;
-    let end = |open: &mut bool| {
+    // The next frame is read no sooner than this: the daemon's link is held to its cap (FR-005).
+    let mut read_after = tokio::time::Instant::now();
+    let mut end = |open: &mut bool| {
+        drop(linked.take());
         if std::mem::take(open) {
             // The id is free before the clients hear the link is gone, so a daemon that links
             // again at once is not refused as already linked. The link is unhooked as well, so
@@ -547,7 +699,14 @@ where
     };
     loop {
         tokio::select! {
-            frame = stream.next(), if open => {
+            frame = async {
+                // Only while the cap holds the link back: a timer that is already due still costs a
+                // driver tick, which a link that is not capped must not pay on every frame.
+                if read_after > tokio::time::Instant::now() {
+                    tokio::time::sleep_until(read_after).await;
+                }
+                stream.next().await
+            }, if open => {
                 // A read error, like the end of the stream, is silence: the deadline runs out
                 // first, so the record turns `offline` and the loop ends after that.
                 let Some(Ok(payload)) = frame else {
@@ -558,6 +717,12 @@ where
                     end(&mut open);
                     continue;
                 };
+                metrics.add_bytes(Channel::Link, Direction::In, payload.len() as u64);
+                // Never longer than half the liveness deadline: a link held back must not read as silent.
+                let held = hub
+                    .charge_inbound(daemon, payload.len())
+                    .min(micold_core::protocol::keepalive::LIVENESS_DEADLINE / 2);
+                read_after = tokio::time::Instant::now() + held;
                 if std::mem::take(&mut expired) {
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);
@@ -576,9 +741,28 @@ where
                 if answered == LinkAction::Stale {
                     return Ok(());
                 }
-                match inbound(hub, daemon, &payload) {
+                if let Some(edge) = &edge {
+                    edge.seen(shared.wall_secs());
+                }
+                match inbound(hub, daemon, peer, &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
+                    Inbound::Peer {
+                        req,
+                        identity,
+                        call,
+                    } => {
+                        // Off the loop: a fan-out never blocks reads, acks or pings of this link.
+                        let (shared, caller, tx) =
+                            (Arc::clone(shared), daemon.clone(), ping_tx.clone());
+                        tokio::spawn(async move {
+                            let result = super::peer::answer(&shared, &caller, &identity, call).await;
+                            let reply = DaemonMsg::PeerAnswer { req, result };
+                            if let Ok(frame) = control_payload(&reply) {
+                                let _ = tx.send(Bytes::from(frame)).await;
+                            }
+                        });
+                    }
                     Inbound::Renew(csr_pem) => {
                         let reply = renew(shared, &mut identity, csr_pem).await;
                         if let Ok(reply) = control_payload(&reply) {
@@ -591,7 +775,16 @@ where
                 // The certificate the link stands on ran out unrenewed: the daemon must link again
                 // with a valid one, and a revoke always finds a serial to signal (FR-012, FR-014).
                 tracing::warn!(%daemon, "link certificate expired; closing the link");
+                if let Some(edge) = &edge {
+                    edge.closing_because(EdgeReason::CertificateExpired);
+                }
                 shared.update(|registry| registry.reset(link));
+                return Ok(());
+            }
+            () = shared.shutdown().links_token().cancelled() => {
+                // The writer flushes its queue and closes the transport (1012 over TLS); the
+                // daemon redials a replica at once. Bounded: the watchdog forces the exit anyway.
+                let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, &mut writing.0).await;
                 return Ok(());
             }
             () = reset.notified() => {
@@ -645,9 +838,10 @@ where
 
 /// A daemon that restarted and holds no project (it keeps no catalog, #2126 M9, FR-023) is given
 /// the projects the registry places on it, so it lists them again without the user adding them.
-/// No session comes back with them. A daemon that lists a project is left as it is. It may not
+/// A daemon that lists a project of its own is left as it is; the `ordered` ones (adopted by the
+/// location orders sent first, #2614) are listed anyway, which restores their sessions. It may not
 /// answer at once, so the first tries wait for it.
-async fn relist_placed(shared: Arc<Shared>, daemon: String) {
+async fn relist_placed(shared: Arc<Shared>, daemon: String, ordered: Vec<String>) {
     let Some(store) = shared.token_store().cloned() else {
         return;
     };
@@ -665,12 +859,12 @@ async fn relist_placed(shared: Arc<Shared>, daemon: String) {
     let Ok(Ok(paths)) = placed else {
         return;
     };
-    if paths.is_empty() {
+    if paths.is_empty() && ordered.is_empty() {
         return;
     }
     let directory = super::directory::InProcess::new(shared);
     for attempt in 0..5 {
-        match directory.relist_placed(&daemon, &paths).await {
+        match directory.relist_placed(&daemon, &paths, &ordered).await {
             Ok(()) => return,
             Err(err) if attempt == 4 => {
                 tracing::warn!(%daemon, error = %err.message, "could not list the placed projects again");
@@ -743,6 +937,12 @@ enum Inbound {
     Handled,
     /// A `RenewRequest` with its CSR (#1729 FR-011).
     Renew(String),
+    /// A `PeerCall` from a daemon that announced `mcp-peer/1` (#1727).
+    Peer {
+        req: u64,
+        identity: micold_core::project_identity::ProjectIdentity,
+        call: micold_core::mcp::peer::PeerOp,
+    },
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
@@ -750,7 +950,7 @@ enum Inbound {
 
 /// One frame from a daemon: a routed frame goes to its client, `Goodbye` ends the link, any other
 /// message is ignored.
-fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
+fn inbound(hub: &Hub, daemon: &WireDaemonId, peer: bool, payload: &[u8]) -> Inbound {
     let Ok((envelope, _)) = EnvelopeHeader::parse(payload) else {
         return Inbound::Invalid;
     };
@@ -758,6 +958,15 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
         Kind::Control => match serde_json::from_slice::<ClientMsg>(&payload[HEADER_LEN..]) {
             Ok(ClientMsg::Goodbye) => Inbound::Goodbye,
             Ok(ClientMsg::RenewRequest { csr_pem }) => Inbound::Renew(csr_pem),
+            Ok(ClientMsg::PeerCall {
+                req,
+                identity,
+                call,
+            }) if peer => Inbound::Peer {
+                req,
+                identity,
+                call,
+            },
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled

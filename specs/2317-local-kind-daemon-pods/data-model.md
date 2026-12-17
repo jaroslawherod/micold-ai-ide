@@ -34,7 +34,7 @@ Invariants: no two daemon containers mount the same data directory; `daemons.res
 | `requests.cpu` | `500m` | quantity (string or number) |
 | `requests.memory` | `512Mi` | quantity |
 | `limits.cpu` | `"4"` | quantity |
-| `limits.memory` | `6Gi` | quantity |
+| `limits.memory` | `8Gi` | quantity |
 
 Shape: an object with optional `requests` and `limits` maps (no other key). A values file merges
 key by key into the default; `null` removes a key.

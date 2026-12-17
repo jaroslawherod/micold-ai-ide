@@ -234,6 +234,31 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
                 answered.body.to_string().into_bytes()
             },
         }
+    } else if crate::fake_jira::is_jira_path(request.path()) {
+        // #2341 M2: the fake Jira Cloud. The token is never printed.
+        let (status, body) = crate::fake_jira::respond(
+            &request.method,
+            request.path(),
+            &authorization,
+            &request.body,
+        );
+        eprintln!(
+            "fake-jira: {} {} status={status}",
+            request.method,
+            request.path()
+        );
+        log.lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push(Seen {
+                method: request.method.clone(),
+                path: request.path().to_owned(),
+                authorization: authorization.clone(),
+                credential: String::new(),
+                upstream_status: status,
+                rpc_id: Value::Null,
+                pushed: Vec::new(),
+            });
+        Reply::json(status, &body)
     } else if request.path() == "/__pushes" {
         let seen = log
             .lock()

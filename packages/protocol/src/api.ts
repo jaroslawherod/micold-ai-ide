@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -24,6 +24,8 @@ export interface PendingConfirmation {
   /** A worktree delete: files and commits it would lose. */
   unsavedFiles?: number;
   unpushedCommits?: number;
+  /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
+  retained: boolean;
 }
 
 export interface OrchestratorApi {
@@ -37,6 +39,8 @@ export interface OrchestratorApi {
   readSession(ref: SessionRef, options?: TranscriptOptions): Promise<ContentEntry[]>;
   /** Connection state for the banner. */
   connection: { get(): ConnectionState; subscribe(cb: (s: ConnectionState) => void): Unsubscribe };
+  /** The signed-in caller's role (#1736 FR-001): from `auth_ok`, then each `role_changed`. */
+  caller: { get(): CallerRole; subscribe(cb: (role: CallerRole) => void): Unsubscribe };
   /** Leave `offline` and connect again now. */
   retry(): void;
   /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
@@ -48,6 +52,8 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Restarts a session so it re-reads its configuration, mapped MCP upstreams included (#2630); resolves once the daemon did. */
+  restartSession(ref: TerminalRef): Promise<void>;
   /** Clears a session's "lost to OOM" marker (#2383 FR-011); the feed upserts the session without it. */
   dismissLostToOom(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
@@ -106,7 +112,7 @@ export interface OrchestratorApi {
   dismissEnvNotice(daemon: DaemonId): Promise<void>;
   /** The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and whether it may be changed (#2175, FR-045). */
   getDaemonEnvAllowlist(daemon: DaemonId): Promise<DaemonEnvAllowlist>;
-  /** Replaces the daemon-wide allowlist in the daemon's configuration file; resolves with it read back. A reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, a daemon without a file or a container or pod daemon `not_editable`, one too old `unsupported`; nothing is saved then. */
+  /** Replaces the daemon-wide allowlist in the daemon's configuration file; resolves with it read back. A reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, a daemon without a file or one whose image or chart fixes it (a pod daemon) `not_editable`, one too old `unsupported`; nothing is saved then. */
   setDaemonEnvAllowlist(daemon: DaemonId, names: string[]): Promise<DaemonEnvAllowlist>;
   /** Forgets a project: its running sessions stop, no file is removed; the feed removes it. */
   forgetProject(daemon: DaemonId, project: ProjectId): Promise<void>;
@@ -140,6 +146,8 @@ export interface OrchestratorApi {
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
   getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
+  /** Runs the daemon's Claude sign-in check now (joining one in flight) and resolves with the new report (#1952 FR-011). */
+  refreshClaudeState(daemon: DaemonId): Promise<ClaudeStateReport>;
   /** The daemon's default prompt template rendered for a worktree, with the title of the issue or ticket it was made from; `null` when the daemon has no template or it renders blank (#2061 M6c3). */
   renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string, issueBody?: string): Promise<string | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`, and a `defaultPromptTemplate` that does not parse is refused `unknown_placeholder` or `unbalanced_brace` with nothing stored (1161 FR-005). */
@@ -423,13 +431,13 @@ export interface StartupScript {
   exportEnv: boolean;
 }
 
-/** The answer to `getDaemonEnvAllowlist` and `setDaemonEnvAllowlist`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+/** The answer to `getDaemonEnvAllowlist` and `setDaemonEnvAllowlist`: `editable` is false for a daemon with no configuration file and for a daemon whose image or chart fixes its configuration (a pod daemon). */
 export interface DaemonEnvAllowlist {
   editable: boolean;
   names: string[];
 }
 
-/** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+/** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a daemon whose image or chart fixes its configuration (a pod daemon). */
 export interface DaemonStartupScript {
   editable: boolean;
   script?: StartupScript;
@@ -633,6 +641,9 @@ export interface Hunk {
 /** One file's diff (#2098). A text diff with no hunks is a file that is unchanged. */
 export type FileDiff = { kind: "text"; hunks: Hunk[] } | { kind: "binary" } | { kind: "not_utf8" } | { kind: "mode_only" } | { kind: "too_large"; added: number; removed: number };
 
+/** The capability a daemon announces when it can run the Claude sign-in check on request (#1952 FR-011); an older daemon cannot. */
+export const CLAUDE_STATE_CAPABILITY = "claude-state/1";
+
 /** A daemon as the registry holds it (#2061 M5g3a); `lastSeen` is Unix seconds, absent when it never answered. */
 export interface DaemonDetail {
   id: DaemonId;
@@ -648,6 +659,8 @@ export interface DaemonDetail {
   cert?: DaemonCert;
   /** Its last reported memory state (#2383, FR-013); absent when it reported none or has no cgroup figures. */
   memory?: MemorySnapshot;
+  /** Its Claude sign-in state as last reported (#1952 FR-007); absent when it never reported, which reads as unknown, never as signed in. */
+  claudeState?: ClaudeStateReport;
 }
 
 /** Where an enrolled daemon's certificate stands; "renewing" is a hint the UI derives from the expiry, never a state. */
@@ -660,6 +673,19 @@ export interface DaemonCert {
 
 /** A user's role (#1733). */
 export type UserRole = "owner" | "operator" | "viewer";
+
+/** The signed-in caller's role as the client knows it (#1736): `unknown` until the server says. */
+export type CallerRole = UserRole | "unknown";
+
+/** The one rule the UI asks (#1736 FR-002): only an owner or operator may change anything. */
+export function mayChange(role: CallerRole): boolean {
+  return role === "owner" || role === "operator";
+}
+
+/** A role string from the wire as the client holds it: anything it does not know is `unknown`. */
+export function callerRoleOf(role: unknown): CallerRole {
+  return role === "owner" || role === "operator" || role === "viewer" ? role : "unknown";
+}
 
 /** One sign-in identity linked to a user (#1953 FR-001). */
 export interface UserIdentity {
@@ -866,7 +892,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */
@@ -964,6 +990,15 @@ export class ApiError extends Error {
     if (reason !== undefined) this.reason = reason;
   }
 }
+
+/** The close code of a connection upgrade over the per-address limit (#1742, FR-003a): retried after the normal backoff. */
+export const RATE_LIMITED_CLOSE = 4429;
+
+/** The close code of an orchestrator shutting down (#1742, FR-007): "service restart"; the client redials within `GOING_AWAY_JITTER_MS`, with no error. */
+export const GOING_AWAY_CLOSE = 1012;
+
+/** The most a client waits before redialling after `GOING_AWAY_CLOSE`: a crowd does not return in step, yet a replica is reached at once. */
+export const GOING_AWAY_JITTER_MS = 1000;
 
 // Transport seam (contracts/transport.md). The wire frame format belongs to #1732.
 export interface Transport {

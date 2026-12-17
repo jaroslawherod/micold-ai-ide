@@ -1,0 +1,13 @@
+# The kind cluster of scripts/e2e-kind-policy.sh (#1740 M5, T045): the default CNI is off and Calico
+# (scripts/install-kube-tools.sh calico) enforces NetworkPolicy, which kind's own CNI does not. The
+# pod and service CIDRs are the ones chart ci/policy-e2e.yaml excludes from the egress to 443. The
+# node image is the one kind v0.33.0 ships for; bump both together.
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+networking:
+  disableDefaultCNI: true
+  podSubnet: 10.244.0.0/16
+  serviceSubnet: 10.96.0.0/16
+nodes:
+  - role: control-plane
+    image: kindest/node:v1.37.0@sha256:a1ed56cfb0e7b93589bdf97c8cd566405a265939e3620fc4f5de89adff580ae5

@@ -80,6 +80,77 @@ export type ClientRequest1 =
       type: "list_invites";
     }
   | {
+      type: "list_provisioners";
+    }
+  | {
+      type: "list_provisioned_daemons";
+    }
+  | {
+      /**
+       * Its display name.
+       */
+      name: string;
+      /**
+       * Its kind and settings.
+       */
+      settings: KindSettings;
+      type: "add_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      /**
+       * The new settings.
+       */
+      settings: KindSettings;
+      type: "edit_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "start_provisioned_daemon";
+    }
+  | {
+      /**
+       * The sessions the owner saw and accepts ending.
+       */
+      confirm_sessions?: string[];
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "stop_provisioned_daemon";
+    }
+  | {
+      /**
+       * Whether the owner confirmed the deletion.
+       */
+      confirm?: boolean;
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "remove_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "get_start_attempt";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "replace_provisioned_daemon";
+    }
+  | {
       /**
        * The email the invite is addressed to; the provider must verify an equal one.
        */
@@ -209,6 +280,17 @@ export type ClientRequest1 =
        */
       session: string;
       type: "end_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "restart_session";
     }
   | {
       /**
@@ -685,6 +767,13 @@ export type ClientRequest1 =
        * The daemon's id.
        */
       daemon: string;
+      type: "refresh_claude_state";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
       /**
        * The plain-text body of that issue, when the client holds it (#2198).
        */
@@ -1149,6 +1238,30 @@ export type ClientRequest1 =
       type: "create_worktree";
     };
 /**
+ * The settings of one provisioned daemon, tagged by kind. Never holds a secret value.
+ */
+export type KindSettings = KubernetesSettings & {
+  kind: "kubernetes";
+};
+/**
+ * A credential a Kubernetes daemon may receive.
+ */
+export type AllowedSecret =
+  | {
+      /**
+       * The CLI's name.
+       */
+      cli: string;
+      kind: "sign_in";
+    }
+  | {
+      kind: "registry_pull";
+      /**
+       * The secret's name.
+       */
+      name: string;
+    };
+/**
  * A user's role as the owner operations name it (#1733).
  */
 export type UserRole = "owner" | "operator" | "viewer";
@@ -1364,6 +1477,20 @@ export type ServerMessage = {
 } & ServerMessage1;
 export type ServerMessage1 =
   | {
+      type: "auth_ok";
+      /**
+       * The signed-in user.
+       */
+      user: SignedInUser;
+    }
+  | {
+      /**
+       * The role now.
+       */
+      role: UserRole;
+      type: "role_changed";
+    }
+  | {
       type: "pong";
     }
   | {
@@ -1407,6 +1534,70 @@ export type ServerMessage1 =
   | (CreatedInvite & {
       type: "invite_created";
     })
+  | {
+      /**
+       * One row per kind.
+       */
+      kinds: ProvisionerKind[];
+      type: "provisioners";
+    }
+  | {
+      /**
+       * The same rows as `Snapshot.provisioned`.
+       */
+      rows: ProvisionedSummary[];
+      type: "provisioned_daemons";
+    }
+  | {
+      /**
+       * The stored row.
+       */
+      row: ProvisionedSummary;
+      type: "provisioned_daemon";
+    }
+  | {
+      /**
+       * One entry per bad field.
+       */
+      fields: FieldError[];
+      type: "invalid_settings";
+    }
+  | {
+      /**
+       * The id of the daemon that holds it.
+       */
+      existing: string;
+      type: "name_in_use";
+    }
+  | {
+      /**
+       * The active sessions a stop would end.
+       */
+      sessions?: string[];
+      type: "confirmation_required";
+      /**
+       * What a removal would delete.
+       */
+      will_delete?: string[];
+    }
+  | {
+      /**
+       * What could not be cleaned up on the target.
+       */
+      leftovers: string[];
+      type: "removed";
+    }
+  | {
+      /**
+       * Why it failed, when it did.
+       */
+      failure?: FailureRecord | null;
+      /**
+       * The steps run so far, in order.
+       */
+      steps: StartStepRow[];
+      type: "start_attempt";
+    }
   | {
       /**
        * In the orchestrator's order.
@@ -1465,6 +1656,9 @@ export type ServerMessage1 =
        */
       seq: number;
       type: "resync_needed";
+    }
+  | {
+      type: "going_away";
     }
   | {
       /**
@@ -1843,6 +2037,13 @@ export type ServerMessage1 =
       type: "rendered_prompt";
     }
   | {
+      /**
+       * The daemon's Claude state after the check.
+       */
+      report: ClaudeStateReport;
+      type: "claude_state";
+    }
+  | {
       type: "plan_usage";
       /**
        * The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
@@ -1858,8 +2059,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change its start script: it started with a configuration file and is not
-       * a container or pod daemon.
+       * The daemon may change its start script: it started with a configuration file that its
+       * image or chart does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -1870,8 +2071,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change it: it started with a configuration file and is not a container
-       * or pod daemon.
+       * The daemon may change it: it started with a configuration file that its image or chart
+       * does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -2052,6 +2253,57 @@ export type ServerMessage1 =
  */
 export type DaemonStatus = "online" | "offline" | "needs_update";
 /**
+ * How Claude Code is signed in.
+ */
+export type ClaudeMethod = "own_sign_in" | "api_key" | "bedrock" | "vertex" | "foundry";
+/**
+ * Why a state is unknown.
+ */
+export type ClaudeUnknownReason =
+  "not installed" | "timed out" | "unrecognised output" | "not checked" | "provider route not verifiable";
+/**
+ * Whether Claude Code is signed in on a daemon.
+ */
+export type ClaudeSignIn = "signed_in" | "signed_out" | "unknown";
+/**
+ * A kind of provisioned daemon; the string is the wire and stored one.
+ */
+export type ProvisionKind = "kubernetes";
+/**
+ * One start step.
+ */
+export type Step = "create_secrets" | "create_volume" | "create_pod" | "await_pod" | "await_link" | "version_check";
+/**
+ * Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
+ * wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
+ */
+export type ClientBindingNotice =
+  | {
+      kind: "disabled";
+    }
+  | {
+      kind: "unsupported";
+      reason: string;
+    }
+  | {
+      file: string;
+      kind: "name_taken";
+    }
+  | {
+      kind: "server_unavailable";
+    }
+  | {
+      error: string;
+      kind: "write_failed";
+    }
+  | {
+      kind: "unbound_at_start";
+    }
+  | {
+      kind: "relay_unavailable";
+      upstreams: string[];
+    };
+/**
  * How a session runs.
  */
 export type SessionKind = "structured" | "terminal";
@@ -2166,6 +2418,10 @@ export type Entity =
   | {
       type: "session";
       value: Session;
+    }
+  | {
+      type: "provisioned";
+      value: ProvisionedSummary;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2186,6 +2442,10 @@ export type EntityRef =
   | {
       id: string;
       type: "session";
+    }
+  | {
+      id: string;
+      type: "provisioned";
     };
 /**
  * Why a resume cannot be served.
@@ -2347,8 +2607,42 @@ export type ErrorCode =
   | "invalid_upstream_url"
   | "invalid_upstream_auth"
   | "invalid_upstream_value"
-  | "upstream_unsupported";
+  | "upstream_unsupported"
+  | "rate_limited";
 
+/**
+ * The settings of a pod daemon; the namespace is the chart's, never a field.
+ */
+export interface KubernetesSettings {
+  /**
+   * The credentials the pod may receive.
+   */
+  allowed_secrets?: AllowedSecret[];
+  /**
+   * Processor request, millicpus.
+   */
+  cpu_milli: number;
+  /**
+   * The image.
+   */
+  image: string;
+  /**
+   * Memory request, bytes.
+   */
+  memory_bytes: number;
+  /**
+   * The repository to clone into the pod.
+   */
+  project_repo?: string | null;
+  /**
+   * The storage class; the cluster default when absent.
+   */
+  storage_class?: string | null;
+  /**
+   * The volume size, a Kubernetes quantity.
+   */
+  storage_size: string;
+}
 /**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.
  */
@@ -2628,6 +2922,23 @@ export interface LabelTypeEntry {
   type: ConventionalType;
 }
 /**
+ * The user a socket signed in as, in its `auth_ok` (#1736).
+ */
+export interface SignedInUser {
+  /**
+   * The user's id.
+   */
+  id: string;
+  /**
+   * The user's display name.
+   */
+  name: string;
+  /**
+   * The user's role at sign-in.
+   */
+  role: UserRole;
+}
+/**
  * A daemon.
  */
 export interface Daemon {
@@ -2657,6 +2968,11 @@ export interface DaemonDetail {
    */
   cert?: DaemonCert | null;
   /**
+   * Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client
+   * shows as unknown, never as signed in.
+   */
+  claude_state?: ClaudeStateReport | null;
+  /**
    * The names of the variables it no longer passes on to sessions, from its one-time upgrade
    * notice (#2175, FR-046): names only; absent when it sent none or none is pending.
    */
@@ -2666,7 +2982,8 @@ export interface DaemonDetail {
    */
   id: string;
   /**
-   * `host`, `ssh`, `container` or `kubernetes`.
+   * The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+   * a daemon still running a build from before #2492 reports the kind it started as.
    */
   kind: string;
   /**
@@ -2703,6 +3020,27 @@ export interface DaemonCert {
    * `valid`, `expired` or `revoked`.
    */
   state: string;
+}
+/**
+ * The Claude state of one daemon (contracts/claude-state.md).
+ */
+export interface ClaudeStateReport {
+  /**
+   * Unix seconds of the check; 0 when none ran.
+   */
+  checked_at: number;
+  /**
+   * The method, when known.
+   */
+  method?: ClaudeMethod | null;
+  /**
+   * Why the state is unknown; absent otherwise.
+   */
+  reason?: ClaudeUnknownReason | null;
+  /**
+   * Signed in, signed out or unknown.
+   */
+  state: ClaudeSignIn;
 }
 /**
  * The memory state of the daemon's cgroup at one moment.
@@ -2928,6 +3266,115 @@ export interface CreatedInvite {
   token: string;
 }
 /**
+ * One provisioner kind and whether this orchestrator offers it (#1957).
+ */
+export interface ProvisionerKind {
+  /**
+   * The kind.
+   */
+  kind: ProvisionKind;
+  /**
+   * Whether it can be used here.
+   */
+  offered: boolean;
+  /**
+   * Why not, when it is not offered.
+   */
+  reason?: string | null;
+}
+/**
+ * A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).
+ */
+export interface ProvisionedSummary {
+  /**
+   * The version a mismatched daemon reports.
+   */
+  daemon_version?: string | null;
+  /**
+   * `running` or `stopped`: what the owner last asked.
+   */
+  desired: string;
+  /**
+   * The last failure.
+   */
+  failure?: FailureRecord | null;
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its kind.
+   */
+  kind: ProvisionKind;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The state's name, as `ProvisionState` serializes it.
+   */
+  state: string;
+  /**
+   * The step a start is on.
+   */
+  step?: Step | null;
+  /**
+   * The versions this orchestrator supports, when a mismatch is shown.
+   */
+  supported_versions?: string[];
+}
+/**
+ * The last failed attempt, as stored and shown.
+ */
+export interface FailureRecord {
+  /**
+   * The cause's short name.
+   */
+  cause: string;
+  /**
+   * How long the attempt ran, milliseconds.
+   */
+  elapsed_ms: number;
+  /**
+   * The reason text; never holds a secret.
+   */
+  reason: string;
+  /**
+   * The step that failed.
+   */
+  step: Step;
+}
+/**
+ * One invalid field and why.
+ */
+export interface FieldError {
+  /**
+   * The field's name.
+   */
+  field: string;
+  /**
+   * Why it is refused.
+   */
+  reason: string;
+}
+/**
+ * One step of a start attempt as the detail view shows it (#1957).
+ */
+export interface StartStepRow {
+  /**
+   * Whether it finished.
+   */
+  done: boolean;
+  /**
+   * How long it took or has taken, milliseconds.
+   */
+  elapsed_ms: number;
+  /**
+   * The step.
+   */
+  step: Step;
+}
+/**
  * A session.
  */
 export interface Session {
@@ -2945,6 +3392,11 @@ export interface Session {
    * when false.
    */
   auto_unavailable?: boolean;
+  /**
+   * Why its last start left out some or all of its MCP servers (#2630, FR-010): names and
+   * files only, never a credential value; absent after a fully bound start.
+   */
+  binding_notice?: ClientBindingNotice | null;
   /**
    * The name the user gave it, shown instead of `name` (#2061, FR-013).
    */
@@ -3124,6 +3576,10 @@ export interface Snapshot {
    * Projects.
    */
   projects: Project[];
+  /**
+   * Provisioned daemons (#1957).
+   */
+  provisioned?: ProvisionedSummary[];
   /**
    * The last change this snapshot includes.
    */
@@ -3751,7 +4207,7 @@ export interface StartupRun {
   outcome: StartupRunOutcome;
   /**
    * The end of its output, only for `warned` and `failed`: a script that went well may have
-   * echoed what it read, so none of it is sent (as the desktop showed none).
+   * echoed what it read, so none of it is sent.
    */
   output?: string[];
   /**
@@ -3923,6 +4379,11 @@ export interface RegistryProject {
    * Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
    */
   tracker?: ProjectTracker | null;
+  /**
+   * The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+   * follow its `tracker` and keep their own switches. Empty while no tracker is set.
+   */
+  tracker_lagging?: string[];
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).
@@ -3966,7 +4427,7 @@ export interface PendingConfirmation {
    */
   daemon: string;
   /**
-   * Milliseconds left of the daemon's wait when this list was sent.
+   * Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
    */
   expires_in_ms: number;
   /**
@@ -3981,6 +4442,11 @@ export interface PendingConfirmation {
    * The asking session's label.
    */
   requester: string;
+  /**
+   * The agent's call no longer waits; it applies the answer when it asks again, and
+   * `expires_in_ms` is the time left of the retained period (#2349).
+   */
+  retained?: boolean;
   /**
    * The requester is among the sessions the operation ends.
    */

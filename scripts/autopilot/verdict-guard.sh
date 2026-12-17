@@ -36,7 +36,6 @@ case $? in
 esac
 ledger="$VL_LEDGER"
 
-vl_has_head "$ledger" || refuse none "ledger has no Head column (legacy): re-review and record the verdict"
 rows="$(vl_required "$ledger" "$pr")"
 [ -n "$rows" ] || refuse none "no verdict recorded for this PR"
 

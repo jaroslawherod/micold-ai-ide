@@ -93,9 +93,10 @@ if [ -z "$ledger" ]; then
   escalation=null
 else
   phase="$(phase_of "$ledger")"
-  next="$(sed -n 's/^- \*\*Next step\*\*: //p' "$ledger" | head -1)"
-  issue="$(sed -n 's/^- \*\*Issue\*\*: //p' "$ledger" | head -1)"; [ -n "$issue" ] || issue=none
-  flow="$(sed -n 's/^- \*\*Kind\*\*: //p' "$ledger" | head -1)"; [ "$flow" = quick ] && flow=chore
+  next="$(next_step_of "$ledger")"
+  issue="$(ledger_issue "$ledger")"; flow="$(ledger_flow "$ledger")"
+  [ -n "$issue" ] || issue=none
+  [ "$flow" = quick ] && flow=chore
   ledger_json="$(jq -n --arg l "$ledger" '$l')"
   supervised=false
   "$here/supervised.sh" "$ledger" && supervised=true
@@ -114,8 +115,7 @@ else
     fi
   fi
 
-  section="$(sed -n '/^## Open escalation/,/^## /p' "$ledger" | grep -v '^## ')"
-  esc_body="$(grep -vE '^\s*$|^None\.' <<<"$section")"
+  esc_body="$(ledger_note "$ledger" escalation)"
   escalation=null
 
   if [ "$phase" = done ]; then
