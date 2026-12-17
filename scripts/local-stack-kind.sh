@@ -45,8 +45,8 @@ say() { echo "local-stack: $*"; }
 
 CMD="${1:-up}"
 case "$CMD" in
-  up | down | reset) ;;
-  *) say "unknown subcommand $CMD (down or reset, or none to start the stack)" >&2; exit 2 ;;
+  up | down | reset | remove-old-layout) ;;
+  *) say "unknown subcommand $CMD (down, reset or remove-old-layout, or none to start the stack)" >&2; exit 2 ;;
 esac
 
 # The daemons the stack runs (#2317 FR-001, FR-002), each a pod micold-daemon-<i> with its own data
@@ -69,6 +69,8 @@ flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1;
 . "$ROOT/scripts/lib/local-stack-secrets.sh"
 # shellcheck source=lib/e2e-prebuilt.sh
 . "$ROOT/scripts/lib/e2e-prebuilt.sh"
+# shellcheck source=lib/local-stack-migrate.sh
+. "$ROOT/scripts/lib/local-stack-migrate.sh"
 detect_container_runtime || {
   say "kind mode needs docker or podman, kind, kubectl, helm, openssl and node. MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
   exit 1
@@ -156,6 +158,14 @@ dump_db() {
   return 1
 }
 
+# remove-old-layout [--yes] (FR-027): only the old-layout paths of a verified migration.
+if [ "$CMD" = remove-old-layout ]; then
+  [ -d "$DATA_REQ" ] || { say "nothing to remove: no data directory $DATA_REQ"; exit 0; }
+  DATA="$(cd "$DATA_REQ" && pwd -P)"
+  migrate_remove_old "$DATA" "${2:-}"
+  exit 0
+fi
+
 if [ "$CMD" != up ]; then
   if [ "$CMD" = down ] && kind get clusters 9>&- 2>/dev/null | grep -qx "$CLUSTER"; then
     if [ -e "$DATA_REQ/.restore-failed" ]; then
@@ -170,20 +180,19 @@ if [ "$CMD" != up ]; then
   exit 0
 fi
 
-# Classify the directory before anything is written (contracts/cli.md): the old sidecar layout and
-# foreign directories are refused with no change; M2 migrates the old one.
+# Classify the directory before anything is written (contracts/data-layout-migration.md): the old
+# sidecar layout is carried over (M2), after a preflight that changes nothing; a foreign directory, or
+# old-looking directories with neither an old database nor a daemon.toml, is refused with no change.
 unwritable() { say "data directory $DATA_REQ is not writable: $*" >&2; exit 1; }
+MIGRATE=0
 if [ -d "$DATA_REQ" ]; then
   have="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
-  old=0
-  # The old layout: postgres/ or postgres-password, an orchestrator/ directory, or daemon-<i>/ directories.
-  [ -e "$have/postgres/PG_VERSION" ] || [ -e "$have/postgres-password" ] || [ -d "$have/orchestrator" ] && old=1
-  for f in "$have"/daemon-[0-9]*/; do [ -d "$f" ] && old=1; done
-  entries="$(ls -A "$have" | grep -v '^\.probe\.' || true)"
-  if [ "$old" = 1 ]; then
-    say "$have holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit's script on it." >&2
-    exit 1
-  elif [ -n "$entries" ] && [ "$(cat "$have/layout" 2>/dev/null)" != pods-v1 ]; then
+  class="$(migrate_classify "$have")"
+  if [ "$class" = old ] || { [ "$class" = both ] && [ "$(cat "$have/migration/state" 2>/dev/null)" != verified ]; }; then
+    MIGRATE=1
+    migrate_preflight "$have"
+  elif [ "$class" = foreign ]; then
+    entries="$(ls -A "$have" | grep -v '^\.probe\.' || true)"
     say "$have is not a local-stack data directory (found: $(printf '%s\n' "$entries" | head -5 | sed ':a;N;$!ba;s/\n/, /g')); choose another MICOLD_LOCAL_DATA_DIR." >&2
     exit 1
   fi
@@ -199,6 +208,7 @@ for sub in dumps orchestrator-pvc $(seq -f 'daemon-pvc-%g' 0 $((DAEMONS - 1))); 
 done
 probe="$(mktemp "$DATA/.probe.XXXXXX" 2>&1)" || unwritable "$probe"
 rm -f "$probe"
+[ "$MIGRATE" != 1 ] || migrate_begin
 # The CA and the link certificate: made once, kept (FR-004), so a recreated cluster trusts the same CA.
 SECRETS="$DATA/secrets"
 secrets_init "$SECRETS" || unwritable "cannot make the generated secrets (is openssl working?)"
@@ -218,20 +228,24 @@ fi
 
 forwards=()
 stop() {
+  local rc=$? pid
   trap - INT TERM EXIT
-  local pid
   for pid in "${forwards[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${forwards[@]}"; do wait "$pid" 2>/dev/null || true; done
-  if [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
+  if migrate_on_exit "${1:-$rc}"; then
+    :
+  elif [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
     if dump_db "$DATA" down; then kind delete cluster --name "$CLUSTER" || true; fi
   else
     say "kept cluster $CLUSTER (mise run local-stack-down removes it; mise run local-stack-reset also removes $DATA)"
   fi
   say "stopped"
 }
-trap 'stop; exit 130' INT TERM
+trap 'stop 130; exit 130' INT TERM
 trap stop EXIT
 
+# The carry-over stops and deletes the old cluster first; from `quiesced` on the cluster is ours.
+[ "$MIGRATE" != 1 ] || migrate_quiesce
 reuse=0
 if kind get clusters | grep -qx "$CLUSTER"; then
   if [ -e "$DATA/.restore-failed" ]; then
@@ -285,6 +299,13 @@ else
   fi
   rm -f "$kind_config"
 fi
+
+# The carry-over's phases that need only the new cluster (quiesced, copied, dumped); a daemon whose
+# count was raised after a verified migration is carried now (FR-024).
+[ "$MIGRATE" != 1 ] || migrate_cluster_phases
+migrate_late_daemons
+# A migration before `restored` installs as on a new cluster, whatever the cluster's age.
+if [ "$MIGRATE" = 1 ] && ! mig_done restored; then reuse=0; fi
 
 # #2473: with MICOLD_E2E_PREBUILT=1 (CI's `kube-prod-e2e` shard `local`) the orchestrator, daemon and fake GitHub images
 # are the ones its `e2e-images` job built, tagged here; the web image is built here either way.
@@ -405,10 +426,19 @@ else
   # A new cluster: the database and the orchestrator first (no daemon pod needs a token yet), the
   # newest dump restored when there is one, then the tokens, then the daemons.
   install 0
-  newest="$(ls -1 "$DATA"/dumps/app-*.dump 2>/dev/null | sort | tail -1 || true)"
-  [ -z "$newest" ] || restore_dump "$newest"
+  if [ "$MIGRATE" = 1 ]; then
+    migrate_restore
+  else
+    newest="$(ls -1 "$DATA"/dumps/app-*.dump 2>/dev/null | sort | tail -1 || true)"
+    [ -z "$newest" ] || restore_dump "$newest"
+  fi
   enroll
   install "$DAEMONS"
+fi
+# The carry-over's last phases: every carried daemon online, then the lists against the old database.
+if [ "$MIGRATE" = 1 ]; then
+  migrate_enrolled
+  migrate_verified
 fi
 
 # The API listens on the pod's loopback only (no TLS until #1733): a port-forward reaches it there.
@@ -427,6 +457,7 @@ for _ in 1 2 3 4 5; do
   link="$("$ROOT/scripts/local-stack-link.sh" 9>&- 2>/dev/null)" && [ -n "$link" ] && break
   link=""; sleep 2
 done
+migrate_summary
 say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
 say "data          $DATA"
 if [ -n "$link" ]; then

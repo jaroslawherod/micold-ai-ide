@@ -3,8 +3,7 @@
 # and node on PATH recording their argv: mode selection, the missing-tool refusal, the host layout
 # (dumps, orchestrator-pvc, daemon-pvc-<i>, secrets, layout) and its modes, secrets kept across runs and
 # never in argv or logs, the helm values sources, one-step (reuse) versus two-step (new cluster)
-# install, enrollment, the dump at `down` and the restore at `up`, refusal of the old sidecar layout and
-# of foreign directories, cluster reuse, the data mount check, a stopped node, down and reset,
+# install, enrollment, the dump at `down` and the restore at `up`, refusal of foreign directories, cluster reuse, the data mount check, a stopped node, down and reset,
 # ephemeral, the daemon count, the CloudNativePG fetch failure and the single-run lock. No cluster is
 # needed; the live run is CI's `kube-prod-e2e` shard `local`.
 
@@ -308,28 +307,25 @@ for bad in / "$tmp" "$(dirname "$tmp")" "$tmp/real/" "$tmp/real/."; do
   [ $? = 1 ] && grep -q "refusing to remove" "$tmp/reset-bad.out" && [ -d "$tmp/real" ] && [ -d "$tmp/bin" ] && pass "reset refuses $bad" || fail "reset $bad: $(cat "$tmp/reset-bad.out")"
 done
 
-# The old sidecar layout and foreign directories: refused with no file written or removed (contracts/cli.md).
+# Old-looking directories with neither an old database nor a daemon.toml, and foreign directories: refused
+# with no file written or removed (contracts/data-layout-migration.md); a real old layout is carried over
+# (scripts/tests/local-stack-migrate.test.sh).
 snapshot() { (cd "$1" && find . -printf '%p %m %s\n' | sort); }
-old_msg() { printf 'local-stack: %s holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit'"'"'s script on it.' "$1"; }
 mk_old() {
   rm -rf "$1"; mkdir -p "$1"
   case "$2" in
-    pg) mkdir -p "$1/postgres" "$1/orchestrator"; echo 16 >"$1/postgres/PG_VERSION" ;;
-    pw) echo secret >"$1/postgres-password" ;;
-    dm) mkdir -p "$1/daemon-0"; echo x >"$1/daemon-0/daemon.toml" ;;
     od) mkdir -p "$1/orchestrator" ;;
     dd) mkdir -p "$1/daemon-0" ;;
-    both) mkdir -p "$1/postgres" "$1/dumps"; echo 16 >"$1/postgres/PG_VERSION"; echo pods-v1 >"$1/layout" ;;
   esac
   chmod 755 "$1"
 }
-for kind in pg pw dm od dd both; do
+for kind in od dd; do
   d="$tmp/old-$kind"; mk_old "$d" "$kind"
   before="$(snapshot "$d")"
   run_fg "$tmp/old-$kind.log" MICOLD_LOCAL_DATA_DIR="$d"
   rc=$?
-  all "the old layout ($kind) is refused with its message, no file changed, no tool called beyond the probe" '[ "$rc" = 1 ]' \
-    'grep -qxF "$(old_msg "$d")" "$tmp/old-$kind.log.out"' '! grep -qiE "reset|empty" "$tmp/old-$kind.log.out"' '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/old-$kind.log"'
+  all "a partial old layout ($kind) is refused as foreign, no file changed, no tool called beyond the probe" '[ "$rc" = 1 ]' \
+    'grep -q "is not a local-stack data directory" "$tmp/old-$kind.log.out"' '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/old-$kind.log"'
 done
 d="$tmp/foreign"; rm -rf "$d"; mkdir -p "$d"; echo hi >"$d/notes.txt"; chmod 755 "$d"
 before="$(snapshot "$d")"

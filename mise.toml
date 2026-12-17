@@ -111,6 +111,12 @@ dir = "{{config_root}}"
 run = "scripts/local-stack-doctor.sh"
 tools = { kubectl = "1.37.2" }
 
+[tasks.local-stack-remove-old-layout]
+description = "After a verified carry-over of a sidecar-layout local stack (#2657 M2), list the old-layout paths of MICOLD_LOCAL_DATA_DIR (postgres/, postgres-password, orchestrator/, daemon-<i>/); with -- --yes remove only them. Refuses, removing nothing, when the migration is not verified; the previous script cannot start the old stack afterwards"
+dir = "{{config_root}}"
+run = "scripts/local-stack.sh remove-old-layout"
+tools = { kind = "0.33.0" }
+
 [tasks.local-stack-reset]
 description = "Delete the kind cluster micold-local and its data directory (MICOLD_LOCAL_DATA_DIR), without sudo: files the pods wrote are removed through docker or podman (MICOLD_CONTAINER_RUNTIME picks). Exit 0 when nothing is there (#2071)"
 dir = "{{config_root}}"

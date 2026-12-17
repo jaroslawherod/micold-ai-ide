@@ -87,7 +87,7 @@ STUB
 done
 base="$tmp/base"; mkdir "$base"
 for t in bash env awk seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp od tr stat head ls unlink ln openssl date mv find sort touch wc basename tail id uname cmp df du diff; do
-  p="$(command -v "$t")" && ln -s "$p" "$base/$t"
+  p="$(type -P "$t")" && ln -s "$p" "$base/$t"
 done
 mkdir "$tmp/manifests"; echo "kind: Namespace" >"$tmp/manifests/cloudnative-pg.yaml"
 api=28730; web=28731
@@ -117,6 +117,7 @@ snapshot_old() { (cd "$1" && find postgres postgres-password orchestrator daemon
 jobs_of() { cat "$1".m.* 2>/dev/null | sed -n 's/^metadata: {name: \(mig-[a-z-]*[a-z]\)-[0-9]*,.*/\1/p'; }
 manifest() { grep -l "micold.dev/migrate: $2}" "$1".m.* 2>/dev/null | head -1; }
 state() { cat "$1/migration/state" 2>/dev/null || echo none; }
+export -f jobs_of manifest state snapshot_old
 
 # --- Classification (a pure function of the listing) -------------------------------------------------
 # shellcheck source=../lib/local-stack-migrate.sh
@@ -140,7 +141,8 @@ check "the old workloads are scaled to zero before the old cluster is deleted" b
 order="$(jobs_of "$l" | tr '\n' ' ')"
 check "the Jobs run in phase order (digest, space, copies, copy-pg, dump, clean-pg, restore, digest): $order" \
   bash -c '[[ "$1" =~ ^mig-digest\ mig-space\ mig-copy\ mig-copy\ mig-copy\ mig-copy-pg\ mig-dump\ mig-clean-pg\ mig-restore\ mig-digest\ $ ]]' _ "$order"
-check "no container is run on the host (no docker run)" bash -c '! grep -q "^docker run" "$1"' _ "$l"
+# The image smoke test of M1 runs the daemon image; nothing runs the helper image or mounts the data.
+check "no migration step runs a container on the host" bash -c '! grep "^docker run" "$1" | grep -qE "postgres|$2"' _ "$l" "$d"
 check "the old paths are unchanged" [ "$(snapshot_old "$d")" = "$before" ]
 m="$(manifest "$l" restore)"
 check "the restore Job runs in namespace micold against micold-db" bash -c 'grep -q "namespace: micold," "$1" && grep -q "secretName: micold-db-app" "$1"' _ "$m"
