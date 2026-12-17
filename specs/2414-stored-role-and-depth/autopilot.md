@@ -11,26 +11,26 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2414
 - **Worktree branch**: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
 - **Started**: 2026-12-16
-- **Phase**: tasks
-- **Next step**: milestone M1 after this design PR merges and PR #2605 merges to main
+- **Phase**: milestone M1 (implement)
+- **Next step**: M1 implement T001-T017, then reviews and PR
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2641 | Design | open | |
+| #2641 | Design | merged | b867c63d169492b640440c3daace81885db18948 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001-T017 | full | Daemon stores a coordinator or worker role and a depth at creation (always worker for now), `neighbourhood` reports the stored values, `Role::of` removed from code, tool descriptions, user guide and skill. Starts from main after PR #2605 merges. | none yet | not started |
+| M1 | T001-T017 | full | Daemon stores a coordinator or worker role and a depth at creation (always worker for now), `neighbourhood` reports the stored values, `Role::of` removed from code, tool descriptions, user guide and skill. Starts from main after PR #2605 merges. | none yet | in progress |
 
 ## Tasks
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T001-T017 | unassigned (M1) | | | pending | | | |
+| T001-T017 | M1 unit (u2414 milestone unit) | sonnet-5-5, high | self | running | | scoped-gate.sh (fmt, clippy, tests of micold-core and micold-daemon); targeted tests mcp_stored_role, mcp_depth_limit, mcp_worktree_parent_neighbourhood, tokens mcp_depth; scripts/check-doc-set-complete.sh for docs | full gate, workspace test run, sandbox suite, client e2e (no UI; CI runs the rest) |
 
 ## Decisions
 
