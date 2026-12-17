@@ -10,8 +10,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
-phase: plan
-next_step: "Plan unit: write plan.md for specs/2673-premerge-check/spec.md (clarify done, 1 round, CLEAN)"
+phase: tasks
+next_step: "tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -25,6 +25,16 @@ tasks:
       - gate: spec-review
         status: run
         result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR fixed)
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-review
+        status: run
+        result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR 3 MINOR fixed; round 2 2 MINOR fixed, prose only)
 decisions:
   - id: D1
     phase: clarify
@@ -44,6 +54,18 @@ reviews:
     scope: design
     snapshot: "56e42d727ce06f61c90d846014e2ad0bde42f3b8:0906be2d744dbe46f2a1021e4a9f6b7fe628ced6"
     head: aba9899d89cbd7592a15f4092614b9d7e414f01f
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "dd32cb041e6db42b9ef61421364c67d56bb68652:46f0a0a93376b3afe18797acca6b4170f9e168ed"
+    head: 4090ffeb4bf812228c4c6ae9f8959a557860f554
+    verdict: "CHANGES: 3 MAJOR 3 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "951727bfc5b7e2c56537a5356d1c6d6cd8f9e07f:4090ffeb4bf812228c4c6ae9f8959a557860f554"
+    head: 4bfec0000f326df9e2cd4acc17edc8f73b668b60
     verdict: "CLEAN: 2 MINOR fixed, prose only"
 declined: []
 handover: None.
