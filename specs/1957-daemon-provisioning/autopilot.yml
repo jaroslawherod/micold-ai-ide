@@ -391,6 +391,18 @@ reviews:
     snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
     head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
     verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review B red-CI fix
+    round: 3
+    scope: "2667"
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: round 2 found 1 MAJOR (failed-start test lost its short step time), fixed in 73ebd6a3d; round 3 confirms"
+  - review: Review B red-CI fix
+    round: 3
+    scope: M5
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: round 2 found 1 MAJOR (failed-start test lost its short step time), fixed in 73ebd6a3d; round 3 confirms"
 handover: None.
 escalation: None.
 followups:
