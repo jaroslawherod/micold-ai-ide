@@ -333,6 +333,15 @@ async fn a_pi_session_spawns_with_its_pre_feature_argv_and_one_skip_line() {
     kill(&state, pi);
 
     assert_eq!(args, ["--session-id", pi.0.to_string().as_str()]);
+    // #2630 U5: the session says why it has no tools, not only the log.
+    assert!(
+        matches!(
+            state.binding_notice(pi),
+            Some(BindingNotice::Unsupported { ref reason }) if reason == "Pi has no MCP support"
+        ),
+        "{:?}",
+        state.binding_notice(pi)
+    );
     let lines = skip_lines(pi);
     assert_eq!(lines.len(), 1, "{lines:?}");
     assert!(
@@ -892,5 +901,50 @@ async fn a_bound_start_clears_the_notice_an_unbound_one_left() {
         state.binding_notice(id),
         None,
         "a deleted session leaves no notice"
+    );
+}
+
+/// #2630 U7 (FR-012): the server's delete route removes a session through `remove_session`, which
+/// drops the notice too.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn removing_a_session_drops_its_binding_notice() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x34_0077);
+    let state = sandbox.state(vec![claude(0x34_0077, None)]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.set_tool_server_enabled(false).unwrap();
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    sandbox.launch(AiCli::ClaudeCode, 0).await;
+    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    for pty in state.remove_session(id) {
+        let _ = pty.kill();
+    }
+    assert_eq!(
+        state.binding_notice(id),
+        None,
+        "a removed session leaves no notice"
+    );
+}
+
+/// #2630 U7 (FR-012): the exited-session sweep that drops a session whose CLI quit drops its notice.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_session_the_exit_sweep_drops_leaves_no_binding_notice() {
+    let _guard = ENV.lock().await;
+    let sandbox = Sandbox::new();
+    let id = sid(0x34_0078);
+    let state = sandbox.state(vec![claude(0x34_0078, None)]);
+    serve_tool_server(&state, sandbox.binding_dir()).await;
+
+    state.set_tool_server_enabled(false).unwrap();
+    state.start_session(id, LaunchMode::Fresh).unwrap();
+    sandbox.launch(AiCli::ClaudeCode, 0).await;
+    assert_eq!(state.binding_notice(id), Some(BindingNotice::Disabled));
+    quit(&state, id).await;
+    assert_eq!(
+        state.binding_notice(id),
+        None,
+        "the sweep that drops a quit session drops its notice"
     );
 }
