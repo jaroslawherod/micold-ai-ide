@@ -43,7 +43,7 @@ release="${MICOLD_LOCAL_RELEASE:-micold}"
 # installed in the daemon's image and its HOME is writable. Without this the probe passed on a daemon
 # image that had no Claude Code at all, because /tmp/fake-bin comes first on the PATH. The PATH is the
 # image's own, not the fake's: a plain `claude` call would run a leftover fake (it sleeps for an hour).
-kx() { kubectl --context "$ctx" -n "$ns" exec "deployment/$release-orchestrator" -c daemon-0 -- "$@"; }
+kx() { kubectl --context "$ctx" -n "$ns" exec "pod/$release-daemon-0" -c daemon -- "$@"; }
 if ! out="$(kx env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version 2>&1)"; then
   echo "local-stack-session-probe: Claude Code (claude) is not installed in the daemon image of daemon-0: $(printf '%s' "$out" | tail -n 1)" >&2
   exit 1
@@ -69,7 +69,7 @@ echo "local-stack-session-probe: uptime, jq and mise run in daemon-0"
 # `missing tool` line. Identity and `gh auth status` lines may remain (#2248, #2126), and the exit
 # status is not judged for the same reason.
 tar -C "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" -cf - scripts/autopilot/preflight.sh scripts/image-binaries.list |
-  kubectl --context "$ctx" -n "$ns" exec -i "deployment/$release-orchestrator" -c daemon-0 -- sh -c 'mkdir -p /tmp/preflight && tar -xC /tmp/preflight' || {
+  kubectl --context "$ctx" -n "$ns" exec -i "pod/$release-daemon-0" -c daemon -- sh -c 'mkdir -p /tmp/preflight && tar -xC /tmp/preflight' || {
   echo "local-stack-session-probe: could not copy preflight.sh into daemon-0" >&2
   exit 1
 }
@@ -183,10 +183,10 @@ const AUTHOR = { name: "Probe Author", email: "probe-author@example.invalid" };
 ok(await conn.ask({ type: "update_project", project: "remote:github.com/octo/repo", patch: { git_identity: AUTHOR } }), "update_project (git identity)");
 
 const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
+  `pod/${process.env.release}-daemon-0`, "-c", "daemon", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
 /** Runs `script` with bash in the daemon's container and returns its standard output. */
 const inDaemonBash = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "bash", "-c", script], { encoding: "utf8" });
+  `pod/${process.env.release}-daemon-0`, "-c", "daemon", "--", "bash", "-c", script], { encoding: "utf8" });
 /**
  * BUG-2222: the GitHub credential a structured session's CLI got. In the working directory and with
  * exactly the environment of the running structured `claude` (with `--resume` on its command line
@@ -269,7 +269,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
   // ("The daemon refused the request."): nothing hosted the session after the restart. Now the prompt
   // resumes it, and the real claude answers again (signed out in CI: "Not logged in" once more).
   const restarts = () => Number(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "pod",
-    "-l", "app.kubernetes.io/component=orchestrator", "-o", "jsonpath={.items[0].status.containerStatuses[?(@.name==\"daemon-0\")].restartCount}"],
+    `${process.env.release}-daemon-0`, "-o", "jsonpath={.status.containerStatuses[?(@.name==\"daemon\")].restartCount}"],
     { encoding: "utf8" }).trim() || "0");
   const before = restarts();
   // The daemon is the container's first process and stops on TERM; the kubelet starts it again.
@@ -401,7 +401,7 @@ const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
     inDaemon(`grep -h -F '${session}.json' /tmp/fake-claude-argv.* 2>/dev/null | head -n 1`).trim() || undefined);
   const mcp = (tool, args) => {
     const out = execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-      `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "node", "-e", String.raw`
+      `pod/${process.env.release}-daemon-0`, "-c", "daemon", "--", "node", "-e", String.raw`
         const [file, tool, args] = process.argv.slice(1);
         const servers = JSON.parse(require("fs").readFileSync(file, "utf8")).mcpServers;
         const server = servers.micold ?? Object.values(servers)[0];
