@@ -2033,6 +2033,30 @@ mod attention_seq_tests {
     }
 
     #[test]
+    fn a_session_stored_with_a_depth_and_no_role_loads_as_a_worker() {
+        let depth_only = r#"{ "id": "00000000-0000-0000-0000-000000002414", "depth": 1 }"#;
+        let stored: StoredSession =
+            serde_json::from_str(depth_only).expect("a depth-only record loads");
+        assert_eq!(
+            stored.into_session().standing,
+            Some(Standing::worker(crate::depth::Depth(1))),
+            "a missing role is worker, never coordinator (FR-007)"
+        );
+    }
+
+    #[test]
+    fn a_session_stored_with_a_role_and_no_depth_loads_with_no_standing() {
+        let role_only = r#"{ "id": "00000000-0000-0000-0000-000000002414", "role": "worker" }"#;
+        let stored: StoredSession =
+            serde_json::from_str(role_only).expect("a role-only record loads");
+        assert_eq!(
+            stored.into_session().standing,
+            None,
+            "without a depth the daemon fills the standing from the location"
+        );
+    }
+
+    #[test]
     fn a_sessions_standing_round_trips_and_an_unset_one_is_not_written() {
         let mut session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
         let plain = serde_json::to_value(StoredSession::from_session(&session)).unwrap();
