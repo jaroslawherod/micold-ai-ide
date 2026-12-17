@@ -86,6 +86,12 @@ reviews:
     snapshot: "7be181dcea2dbb4ced02698fddf141af62b156c7:1e074c29965b627a5b3702e068f25f99c864c91b"
     head: ce4322f99c0293bce0b44473e088b5b0a8d08aec
     verdict: "CHANGES: 2 MAJOR 2 MINOR, all fixed (test-design edits, checked against findings)"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "5046dce0a4f2762438a0aa2f5fd4a01a27cf2d00:4f4e6b7af37018272c2cf37668977559b9448ca2"
+    head: 3342315ad98afd55e1820e599d16171b7a41728e
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
 declined: []
 handover: None.
 escalation: None.
