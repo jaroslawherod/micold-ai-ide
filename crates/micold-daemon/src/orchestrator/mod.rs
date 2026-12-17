@@ -58,6 +58,7 @@ pub mod query;
 mod review_relay;
 mod save;
 pub mod setup;
+pub mod shutdown;
 pub mod task_book;
 pub mod terminal;
 pub mod tokens;
@@ -144,6 +145,8 @@ pub struct Shared {
     edges: Arc<edge_registry::EdgeRegistry>,
     /// The figures `/metrics` reports (#1742), shared with the ops and client API listeners.
     metrics: Arc<Metrics>,
+    /// The drain every listener and connection task follows (#1742, FR-007).
+    shutdown: shutdown::Shutdown,
 }
 
 impl Shared {
@@ -169,7 +172,19 @@ impl Shared {
             tasks: task_book::TaskBook::default(),
             edges: Arc::default(),
             metrics,
+            shutdown: shutdown::Shutdown::default(),
         }
+    }
+
+    /// This orchestrator drains with `shutdown` (a test's own, or the process's).
+    fn with_shutdown(mut self, shutdown: shutdown::Shutdown) -> Self {
+        self.shutdown = shutdown;
+        self
+    }
+
+    /// The drain this orchestrator follows (#1742).
+    pub(crate) fn shutdown(&self) -> &shutdown::Shutdown {
+        &self.shutdown
     }
 
     /// The `Edge` resources and their links (#2051).
@@ -401,6 +416,9 @@ pub async fn run(
 ) -> io::Result<()> {
     // One set of figures for every listener (#1742): served by the ops listener only.
     let metrics = Arc::new(Metrics::default());
+    // The first SIGTERM or SIGINT starts the drain; the handlers are installed now, before any
+    // listener serves, so an early signal is held for it (#1742, FR-007).
+    let shutdown = shutdown::Shutdown::default();
     let ops = match config.ops_addr {
         Some(addr) => Some(Ops::bind(addr, Arc::clone(&metrics)).await?),
         None => None,
@@ -451,7 +469,26 @@ pub async fn run(
                 .map_err(io::Error::other)??;
         open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await
     };
-    run_ops_first(config.endpoint, ops, api, enroll, link, auth, opened).await
+    if let Some(ops) = &ops {
+        shutdown.report_to(Arc::clone(&ops.readiness), Arc::clone(&metrics));
+    } else {
+        shutdown.on_drain({
+            let metrics = Arc::clone(&metrics);
+            move || metrics.set_shutting_down()
+        });
+    }
+    shutdown.watch_process()?;
+    run_ops_first(
+        config.endpoint,
+        ops,
+        api,
+        enroll,
+        link,
+        auth,
+        opened,
+        shutdown,
+    )
+    .await
 }
 
 /// Set by `--edge-controller` (#2051): this orchestrator reads `Edge` resources and writes their status.
@@ -499,6 +536,7 @@ impl ApiListener {
 
 /// Start the ops listener, then wait for `opened` and serve: a probe sees 200 on `/healthz` and
 /// 503 on `/readyz` (rather than a hang or a refusal) while the store opens.
+#[allow(clippy::too_many_arguments)] // the listeners `run` bound, each optional, and the drain
 async fn run_ops_first(
     endpoint: Endpoint,
     ops: Option<Ops>,
@@ -507,6 +545,7 @@ async fn run_ops_first(
     link: Option<link_listener::LinkListener>,
     auth: AuthParts,
     opened: impl std::future::Future<Output = io::Result<Opened>>,
+    shutdown: shutdown::Shutdown,
 ) -> io::Result<()> {
     let running = ops.map(Ops::start);
     let opened = opened.await?;
@@ -520,7 +559,11 @@ async fn run_ops_first(
     let enrollment = match enroll {
         Some(enroll) => Some(
             enroll
-                .start(Arc::clone(&opened.handle), TenantId::default())
+                .start(
+                    Arc::clone(&opened.handle),
+                    TenantId::default(),
+                    shutdown.clone(),
+                )
                 .await?,
         ),
         None => None,
@@ -529,7 +572,7 @@ async fn run_ops_first(
         (Some(service), true) => build_provisioning(service, &opened.handle, &auth.provisioning),
         _ => None,
     };
-    serve_all(
+    let served = serve_all(
         endpoint,
         Arc::new(SystemClock),
         opened.store,
@@ -539,8 +582,15 @@ async fn run_ops_first(
         enrollment,
         provisioning,
         link,
+        shutdown.clone(),
     )
-    .await
+    .await;
+    // After the last write (research R7): connections and the saving thread are done. Only now
+    // does the watchdog stand down, so a write or the pool's close that hangs is still cut off at
+    // the deadline.
+    opened.handle.close().await;
+    shutdown.finished();
+    served
 }
 
 /// The provisioning service over the open store, for an orchestrator with a CA (#1957): its
@@ -952,7 +1002,8 @@ pub async fn run_with_link_listener(
     store: Arc<dyn RegistryStore>,
     link: link_listener::LinkListener,
 ) -> io::Result<()> {
-    serve_all(
+    let shutdown = link.shutdown.clone();
+    let served = serve_all(
         config::endpoint_at(socket),
         clock,
         store,
@@ -962,8 +1013,11 @@ pub async fn run_with_link_listener(
         None,
         None,
         Some(link),
+        shutdown.clone(),
     )
-    .await
+    .await;
+    shutdown.finished();
+    served
 }
 
 /// Run the orchestrator on `socket` with `clock` and `store` (tests pass their own).
@@ -1054,7 +1108,13 @@ fn start(
     store: Arc<dyn RegistryStore>,
 ) -> io::Result<(SaveWorker, Arc<Shared>)> {
     let registry = Registry::restore(store.load().map_err(io::Error::other)?);
-    started(clock, store, registry, Arc::default())
+    started(
+        clock,
+        store,
+        registry,
+        Arc::default(),
+        shutdown::Shutdown::default(),
+    )
 }
 
 /// [`start`] with the registry already restored.
@@ -1063,11 +1123,12 @@ fn started(
     store: Arc<dyn RegistryStore>,
     registry: Registry,
     metrics: Arc<Metrics>,
+    shutdown: shutdown::Shutdown,
 ) -> io::Result<(SaveWorker, Arc<Shared>)> {
     let (saving, saves) = SaveWorker::start(store)?;
     Ok((
         saving,
-        Arc::new(Shared::new(clock, registry, saves, metrics)),
+        Arc::new(Shared::new(clock, registry, saves, metrics).with_shutdown(shutdown)),
     ))
 }
 
@@ -1135,10 +1196,26 @@ async fn serve(
     tokens: Option<Arc<tokens::TokenService>>,
     enrollment: Option<Arc<EnrollmentService>>,
 ) -> io::Result<()> {
-    serve_all(
-        endpoint, clock, store, ops, api, tokens, enrollment, None, None,
+    let shutdown = api
+        .as_ref()
+        .map(|api| api.options.shutdown.clone())
+        .unwrap_or_default();
+    let served = serve_all(
+        endpoint,
+        clock,
+        store,
+        ops,
+        api,
+        tokens,
+        enrollment,
+        None,
+        None,
+        shutdown.clone(),
     )
-    .await
+    .await;
+    // No pool to close here: the saving thread was joined when `serve_all` returned.
+    shutdown.finished();
+    served
 }
 
 /// [`serve`], accepting daemon links over TLS WebSocket on `link` too (#1730).
@@ -1153,7 +1230,15 @@ async fn serve_all(
     enrollment: Option<Arc<EnrollmentService>>,
     provisioning: Option<Arc<provisioning::ProvisioningService>>,
     link: Option<link_listener::LinkListener>,
+    shutdown: shutdown::Shutdown,
 ) -> io::Result<()> {
+    let (mut api, mut link) = (api, link);
+    if let Some(api) = api.as_mut() {
+        api.options.shutdown = shutdown.clone();
+    }
+    if let Some(link) = link.as_mut() {
+        link.shutdown = shutdown.clone();
+    }
     // Held until this future ends, so the ops listener closes with the orchestrator.
     let readiness = ops.as_ref().map(|ops| Arc::clone(&ops.readiness));
     // The ops listener's figures; else the client API's (a test serving `/metrics` itself).
@@ -1175,7 +1260,13 @@ async fn serve_all(
     .await
     .map_err(io::Error::other)?
     .map_err(io::Error::other)?;
-    let (_saving, shared) = started(clock, store, Registry::restore(loaded), metrics)?;
+    let (_saving, shared) = started(
+        clock,
+        store,
+        Registry::restore(loaded),
+        metrics,
+        shutdown.clone(),
+    )?;
     if let Some(api) = &api {
         // Each daemon link is held to this many bytes a second in each direction (FR-005).
         shared
@@ -1234,7 +1325,7 @@ async fn serve_all(
     // written first, whoever else still holds `shared` (A-F3): dropped after the serving tasks.
     let _flush_on_stop = tokens.as_ref().map(|_| FlushOnStop(Arc::clone(&shared)));
     // Served until this future ends.
-    let _api = api.map(|api| {
+    let mut _api = api.map(|api| {
         let has_tokens = tokens.is_some();
         let directory = Arc::new(
             directory::InProcess::new(Arc::clone(&shared))
@@ -1254,7 +1345,7 @@ async fn serve_all(
         (serving, migrating)
     });
     // Served until this future ends.
-    let _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
+    let mut _link = link.map(|link| AbortOnDrop(tokio::spawn(link.serve(Arc::clone(&shared)))));
     if let Some(readiness) = &readiness {
         readiness.set_registry_loaded();
     }
@@ -1278,21 +1369,41 @@ async fn serve_all(
         while links.try_join_next().is_some() {}
         // One failed accept (a peer that left mid-accept, a full descriptor table) must not end
         // the registry and every link with it: log, back off, go on.
-        let conn = match bound.listener.accept().await {
-            Ok(conn) => conn,
-            Err(e) => {
-                tracing::warn!(error = %e, "orchestrator accept failed");
-                tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                continue;
-            }
+        let conn = tokio::select! {
+            () = shutdown.token().cancelled() => break,
+            accepted = bound.listener.accept() => match accepted {
+                Ok(conn) => conn,
+                Err(e) => {
+                    tracing::warn!(error = %e, "orchestrator accept failed");
+                    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
         };
         let shared = Arc::clone(&shared);
-        links.spawn(async move {
+        links.spawn(shutdown.links_tracker().track_future(async move {
             if let Err(e) = link::serve_connection(shared, conn).await {
                 tracing::warn!(error = %e, "orchestrator connection ended with an error");
             }
-        });
+        }));
     }
+    // The drain (research R7): stop accepting, wait for the tracked tasks (each finishes what it
+    // has in hand and tells its peer to reconnect), then the pool closes in the caller, after the
+    // saving thread has written what is queued. The watchdog forces the exit if this takes too long.
+    drop(bound);
+    // The accept loops of the client API and the TLS link listener end at the same signal; await
+    // them, so a connection accepted just before is tracked before the wait begins (it would be
+    // aborted unannounced when they drop).
+    if let Some((serving, _)) = &mut _api {
+        let _ = (&mut serving.0).await;
+    }
+    if let Some(serving) = &mut _link {
+        let _ = (&mut serving.0).await;
+    }
+    shutdown.wait_for_tasks().await;
+    // The watchdog stands down in the caller, after the saving thread and the pool have finished.
+    tracing::info!("drained");
+    Ok(())
 }
 
 /// Writes the task book and the handover notes still queued when dropped.
@@ -1617,6 +1728,7 @@ mod tests {
                 provisioning: config::ProvisioningSettings::default(),
             },
             never,
+            shutdown::Shutdown::default(),
         ));
         assert!(ops::tests::get(addr, "/healthz")
             .await

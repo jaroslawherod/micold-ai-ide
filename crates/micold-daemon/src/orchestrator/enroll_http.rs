@@ -178,20 +178,29 @@ pub async fn serve(
     listener: TcpListener,
     acceptor: TlsAcceptor,
     ctx: Arc<EnrollContext>,
+    shutdown: super::shutdown::Shutdown,
 ) -> io::Result<()> {
     loop {
-        let (stream, peer) = match listener.accept().await {
-            Ok(conn) => conn,
-            Err(e) => {
-                tracing::warn!(error = %e, "enrollment accept failed");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
+        // After the stop signal nothing new is accepted (#1742, FR-007); an exchange begun is a
+        // short request and ends by itself.
+        let (stream, peer) = tokio::select! {
+            () = shutdown.token().cancelled() => return Ok(()),
+            accepted = listener.accept() => match accepted {
+                Ok(conn) => conn,
+                Err(e) => {
+                    tracing::warn!(error = %e, "enrollment accept failed");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
         };
         let (acceptor, ctx) = (acceptor.clone(), Arc::clone(&ctx));
-        tokio::spawn(async move {
+        // Tracked: the drain waits for an exchange begun, so a one-time token redeemed is not
+        // left without its certificate delivered or the pool closed under the write. Bounded by
+        // `IO_TIMEOUT`.
+        tokio::spawn(shutdown.tracker().track_future(async move {
             let _ = connection(stream, peer.ip(), acceptor, &ctx).await;
-        });
+        }));
     }
 }
 
@@ -370,6 +379,7 @@ impl EnrollListener {
         self,
         handle: Arc<StoreHandle>,
         tenant: TenantId,
+        shutdown: super::shutdown::Shutdown,
     ) -> io::Result<Arc<EnrollmentService>> {
         let settings = self.settings.clone();
         let now = unix_now();
@@ -397,7 +407,7 @@ impl EnrollListener {
         let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(unix_now)));
         tracing::info!(addr = ?self.listener.local_addr().ok(), "enrollment listener serving");
         tokio::spawn(async move {
-            let _ = serve(self.listener, acceptor, ctx).await;
+            let _ = serve(self.listener, acceptor, ctx, shutdown).await;
         });
         tokio::spawn(async move {
             loop {

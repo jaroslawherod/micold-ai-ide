@@ -34,6 +34,7 @@ mod one_link_per_id;
 mod project_registry;
 mod read_structured_events;
 mod restart;
+mod shutdown;
 mod store_config;
 mod store_import;
 mod store_migrations;

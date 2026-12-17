@@ -55,6 +55,9 @@ fn invalid(why: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why.to_string())
 }
 
+/// How long a draining link may take to flush its queue and close its transport.
+const DRAIN_CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Serve one connection of the local socket until it ends. An error closes it and is logged by
 /// the caller.
 pub async fn serve_connection<S>(shared: Arc<Shared>, stream: S) -> io::Result<()>
@@ -87,9 +90,16 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let mut framed = Framed::new(stream, preamble_codec());
-    let first = tokio::time::timeout(LIVENESS_DEADLINE, framed.next())
-        .await
-        .map_err(|_| invalid("no preamble within the deadline"))?;
+    // A peer that has said nothing when the stop signal arrives is sent away at once: the
+    // transport is shut down (1012 over TLS) instead of waiting out the deadline (#1742).
+    let first = tokio::select! {
+        first = tokio::time::timeout(LIVENESS_DEADLINE, framed.next()) => first
+            .map_err(|_| invalid("no preamble within the deadline"))?,
+        () = shared.shutdown().links_token().cancelled() => {
+            let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, SinkExt::<Bytes>::close(&mut framed)).await;
+            return Ok(());
+        }
+    };
     let body = match first {
         Some(frame) => frame?,
         None => return Ok(()),
@@ -555,8 +565,26 @@ where
     // Counted from the welcome until the transport ends (#1742, FR-002).
     let mut linked = Some(metrics.connected(Gauge::LinkedDaemons));
     let writer_metrics = Arc::clone(&metrics);
+    let draining = shared.shutdown().links_token().clone();
     let mut writing = AbortOnDrop(tokio::spawn(async move {
-        while let Some(payload) = out_rx.recv().await {
+        loop {
+            let payload = tokio::select! {
+                payload = out_rx.recv() => match payload {
+                    Some(payload) => payload,
+                    None => break,
+                },
+                // The drain (#1742, FR-007): what is queued is written, then the transport is
+                // shut down, which a TLS link sends as close 1012.
+                () = draining.cancelled() => {
+                    while let Ok(payload) = out_rx.try_recv() {
+                        let n = payload.len() as u64;
+                        send_bounded(&mut sink, payload).await?;
+                        writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
+                    }
+                    let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, sink.close()).await;
+                    break;
+                }
+            };
             let n = payload.len() as u64;
             send_bounded(&mut sink, payload).await?;
             writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
@@ -701,6 +729,12 @@ where
                     edge.closing_because(EdgeReason::CertificateExpired);
                 }
                 shared.update(|registry| registry.reset(link));
+                return Ok(());
+            }
+            () = shared.shutdown().links_token().cancelled() => {
+                // The writer flushes its queue and closes the transport (1012 over TLS); the
+                // daemon redials a replica at once. Bounded: the watchdog forces the exit anyway.
+                let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, &mut writing.0).await;
                 return Ok(());
             }
             () = reset.notified() => {

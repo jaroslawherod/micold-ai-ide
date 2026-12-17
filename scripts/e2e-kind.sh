@@ -305,7 +305,12 @@ if [ "$want_tokens" = 1 ]; then
     # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
     # on the plain e2e release it skips.
     case " ${suites[*]} " in
-      *" restart "*) MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $? ;;
+      *" restart "*)
+        MICOLD_E2E_DAEMONS=1 run_suite restart pod_recovery || note_rc $?
+        # #1742: SIGTERM drains the orchestrator inside the grace period; it needs the client API
+        # and the real daemons too, and runs after the recovery test, which deletes the pod itself.
+        MICOLD_E2E_DAEMONS=1 run_suite restart shutdown || note_rc $?
+        ;;
     esac
   else
     say "the tokens release did not become ready; pods:" >&2
