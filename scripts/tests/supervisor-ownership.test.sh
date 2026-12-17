@@ -5,7 +5,7 @@ set -uo pipefail
 # shellcheck source=lib/autopilot-fixtures.sh
 . "$(dirname "$0")/lib/autopilot-fixtures.sh"
 RUNS="$S/runs-of-parent.sh"
-SKILL="$ROOT/.claude/skills/orchestrator-bot/supervisor.md"
+SKILL="$ROOT/.claude/skills/coordinator/supervisor.md"
 cd "$tmp" || exit 1
 
 # Rows in the real `list_worktrees` shape (crates/micold-daemon/src/mcp/tools.rs, worktree_rows):

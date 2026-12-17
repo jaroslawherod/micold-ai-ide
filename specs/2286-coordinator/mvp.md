@@ -1,4 +1,4 @@
-# Orchestrator bots: minimal distributed set and dedicated pods
+# Coordinators: minimal distributed set and dedicated pods
 
 Issue #2446, epic #2286. This file cuts [plan.md](plan.md) to the smallest set of milestones that
 lets coordinators and workers run **unbound to one project and one daemon, placed automatically**,
@@ -32,7 +32,7 @@ per worktree (decision 3).
 
 | Order | Milestone | Issue | Needed for | Depends on | Smallest acceptable scope | Size |
 |---|---|---|---|---|---|---|
-| 1 | M1a depth limit | #2413 | (a) | none | As specified in `specs/2286-orchestrator-bots-m1-depth`. | M |
+| 1 | M1a depth limit | #2413 | (a) | none | As specified in `specs/2286-coordinator-m1-depth`. | M |
 | 2 | M1b stored role | #2414 | (a) | M1a | `role` and `depth` stored at creation, agents cannot set them, `neighbourhood` reports them. | S |
 | 3 | M2 one session per worktree | #2415 | (a), user rule | M1b | Second session in a worktree refused; resume and `/clear` keep the binding. | S |
 | 4 | M3 role policy rows | #2416 | (a) | M1b | Worker cannot create or delete sessions or worktrees; coordinator cannot write repo files or push; warn mode per row. | M |

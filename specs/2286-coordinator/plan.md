@@ -1,6 +1,6 @@
-# Orchestrator bots: plan
+# Coordinators: plan
 
-Epic: #2286. Skill (M0): `.claude/skills/orchestrator-bot/SKILL.md`. Design sources:
+Epic: #2286. Skill (M0): `.claude/skills/coordinator/SKILL.md`. Design sources:
 `docs/design/orchestrator-roles-orca-analysis.md` and `docs/design/orchestrator-roles-decisions.md`
 (the user's decisions, verbatim; PR #2407), `docs/design/orca-agent-communication.md` (PR #2410).
 This revision (issue #2286, flow feature, plan only) replaces the milestone list with the role model.
@@ -112,7 +112,7 @@ M7 events → M7, M8.
 
 ### First wave (recommended order: M1a, M1b, M2, M3, M23, M4, M5, M6, M7)
 
-- **M1a depth limit.** Already specified and tasked in `specs/2286-orchestrator-bots-m1-depth`
+- **M1a depth limit.** Already specified and tasked in `specs/2286-coordinator-m1-depth`
   (`core/depth.rs` NEW, `worktree_parent.rs`, `mcp/errors.rs`, `daemon_config`, daemon `state.rs`,
   `catalog.rs`, `ops.rs`, `mcp/tools.rs`). No change except that its derived `bot|lead|worker`
   label is superseded by M1b. *Test:* as in that plan. *Depends:* none.
@@ -297,7 +297,7 @@ M7 events → M7, M8.
   daemon, the old worktree reported as orphan; the worker pushes at every checkpoint (runtime
   reminder). *Test:* kind e2e that drops a daemon mid-unit. *Depends:* M18, M22.
 - **M20 role preambles and skill shrink.** Runtime-served preamble per role and version, naming
-  ids and the calls `ask`, `done`, `read_inbox`; skills cut to judgment; `orchestrator-bot` renamed
+  ids and the calls `ask`, `done`, `read_inbox`; skills cut to judgment; `coordinator` renamed
   to the coordinator name, `autopilot-supervisor` and `Q/A/DONE/CLEAR` text deleted. *Test:*
   skill line counts, a manual run on the kind stack. Touches: `.claude/skills/*`, daemon
   `session_extras`, `ops.rs`, `scripts/autopilot/supervisor.sh` (deleted). *Depends:* M6, M9, M10.
@@ -315,6 +315,18 @@ M7 events → M7, M8.
   the coordinator's inbox spans all selected projects; two-daemon test. *Depends:* M12b, M18.
 - **M25 budgets and audit** (old M6 remainder): per-coordinator limits (live workers, spend),
   append-only audit of delegation and answers. *Depends:* M11, M21.
+
+## Gaps found after the Orca pin (commit 5b1d152), not yet planned
+
+Checked 2026-12-17 against this plan. None blocks M1-M3; each needs a decision before it gets a milestone.
+
+| Gap | In the plan today | Candidate home |
+| --- | --- | --- |
+| Allow-for-session on worker approvals (approve once, apply for the rest of the session) | No: M11 approvals are one-shot | M11 extension |
+| Worker usage limits reported to the coordinator | Partly: `stalled` includes "usage limit" as a cause (gap row 10) but there is no dedicated event with reset time | M7 event kind |
+| Mid-turn message delivery to a busy worker | No: M6 delivers at turn boundaries | M6 follow-up |
+| Workers on other hosts | Partly: M18/M19 select daemons in the cluster; remote daemons (2126 sub-epic D) are not named | M18 input |
+| Chat-app bots (Slack, Telegram) as a coordinator front end | No | New milestone after M21 |
 
 ## Dependency graph
 
@@ -412,7 +424,7 @@ Every milestone writes its failing test first (constitution I).
   then blocks (M3 sets the mechanism). The matching skill text stays until the rule blocks, then is
   deleted in the same PR that flips the default.
 - Phase 1 (M1 to M4): roles, binding, gate; skills unchanged except the depth sentences. Phase 2
-  (M5 to M11, M22): epic, messages, events, restarts, cleanup, merge; the `orchestrator-bot` and
+  (M5 to M11, M22): epic, messages, events, restarts, cleanup, merge; the `coordinator` and
   `autopilot-supervisor` skills lose the matching sections; a bot started from the old skill keeps
   working with the file ledger until M14. Phase 3 (M12a to M19): state repo, templates, placement;
   existing single-project bots are re-created from a template by the user, who selects the bot's

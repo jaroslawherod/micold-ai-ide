@@ -496,7 +496,7 @@ def scanned():
                 files.append(os.path.join(base, n))
     sd = os.path.join(ROOT, "scripts", "autopilot")
     scripts = [os.path.join(sd, n) for n in sorted(os.listdir(sd)) if n.endswith((".sh", ".py")) and n != "schema.py"]
-    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f or os.sep + "orchestrator-bot" + os.sep in f), scripts
+    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f or os.sep + "coordinator" + os.sep in f), scripts
 
 
 def all_field_names(fields, acc):

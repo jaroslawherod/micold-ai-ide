@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The orchestrator bot's task queue (#2591). See queue.sh for the commands."""
+"""The coordinator's task queue (#2591). See queue.sh for the commands."""
 import fcntl
 import os
 import subprocess

@@ -1,6 +1,6 @@
 # Tasks: Depth limit and roles on the worktree parent chain (orchestrator bots M1)
 
-**Input**: Design documents from `specs/2286-orchestrator-bots-m1-depth/`
+**Input**: Design documents from `specs/2286-coordinator-m1-depth/`
 **Prerequisites**: plan.md, spec.md, research.md, data-model.md, contracts/mcp-depth.md,
 contracts/config-max-depth.md, quickstart.md
 
@@ -130,7 +130,7 @@ child carries its own depth and role.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [x] T026 Run `specs/2286-orchestrator-bots-m1-depth/quickstart.md` (automated and by hand) and record the result in it (automated run; by-hand and kind steps not run, reason recorded)
+- [x] T026 Run `specs/2286-coordinator-m1-depth/quickstart.md` (automated and by hand) and record the result in it (automated run; by-hand and kind steps not run, reason recorded)
 - [x] T027 Confirm SC-005: the existing spec 1857 and 1945 tests (`mcp_worktree_parent*.rs`, `worktree_parent.rs`) pass unchanged; note any changed assertion in the close PR
 
 ---

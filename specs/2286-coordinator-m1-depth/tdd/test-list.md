@@ -1,5 +1,5 @@
 ---
-feature: 2286-orchestrator-bots-m1-depth
+feature: 2286-coordinator-m1-depth
 loop: outside-in
 profile: .specify/memory/tdd-profile.md
 spec_criteria: 17
