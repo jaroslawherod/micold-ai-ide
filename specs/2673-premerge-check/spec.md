@@ -227,7 +227,7 @@ call, so each line has a running cost.
   guessing: `worktree_branch` from `git branch --show-current`, and a missing link between the PR
   and the ledger (`prs[].pr` or `milestones[].pr`) only when the PR is the unit's only open PR and
   exactly one target fits: for a milestone, exactly one `milestones[]` entry in state `open`,
-  `in-review` or `ci` with no `pr`; for `design`, no `prs[]` entry of purpose `design`. Any other
+  `in-review` or `ci` with no `pr`; for `design`, no `prs[]` entry of purpose `design` and a `reviews` row with scope `design` exists. Any other
   state (none or several candidates, or another open PR) is `pr-link-missing` with no automatic
   action and escalates. It MUST never write or edit a `reviews` row by hand, never invent a verdict or a head,
   and MUST revalidate with `schema.sh validate ledger` after every repair.

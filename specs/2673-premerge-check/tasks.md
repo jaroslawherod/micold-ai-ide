@@ -37,7 +37,7 @@ T008 is written before T006 (see Dependencies); T007 follows T006.
 **Goal**: the check and the guard agree, and neither keeps its own copy of the rules (the extraction of T003 and T004 is its implementation).
 
 - [ ] T007 [US3] Add the parity cases to `scripts/tests/premerge-check.test.sh`: for each fixture where both read the same inputs, the check exits 0 iff the guard prints `ALLOWED`, `CARRIED` or `UNGUARDED`; exclusions named in the case (`ledger-invalid`, `ledger-repairable`, C10, C11, `ledger-mismatch`)
-- [ ] T008 [US3] Add the static case for the check to `scripts/tests/premerge-check.test.sh`, written before T006 and failing first: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and no `gh pr view` of its own (the guard half is in T002); then run `scripts/check-doc-set-complete.sh origin/main HEAD` (M1 convergence)
+- [ ] T008 [US3] Add the static case for the check to `scripts/tests/premerge-check.test.sh`, written before T006 and failing first: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and reads the PR head only through `vl_read_pr` (the guard half is in T002); then run `scripts/check-doc-set-complete.sh origin/main HEAD` (M1 convergence)
 
 ## Phase 4: User Story 2 - The autopilot repairs the gap itself (P1)
 
