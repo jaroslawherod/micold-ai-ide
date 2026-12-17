@@ -71,6 +71,7 @@ type ProvisionMock = {
   failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;
   setProvisionedSessions(daemon: string, sessions: string[]): void;
   setProvisionedLeftovers(leftovers: string[]): void;
+  setProvisionStepMs(ms: number): void;
   setRole(role: string): void;
 };
 

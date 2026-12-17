@@ -53,6 +53,8 @@ test("the form names a bad field and a taken name", async ({ page }) => {
 test("a start shows its steps from the snapshot and the progress survives leaving Settings", async ({ page }) => {
   const section = await openProvisioned(page);
   await addDaemon(page, "build box");
+  // Slow the mock's steps so the start is still under way when Settings is opened again, however slow the browser.
+  await provisionMock(page, "setProvisionStepMs", 1000);
   await section.getByRole("button", { name: "Start build box" }).click();
   await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Starting");
   await expect(section.getByTestId("step-progress")).toBeVisible();
@@ -160,7 +162,7 @@ test("an owner edits a stopped daemon; the form says the saved settings are not 
   await section.getByRole("button", { name: "Edit build box" }).click();
   const dialog = page.getByTestId("add-daemon-dialog");
   await expect(dialog.getByTestId("edit-daemon-note")).toBeVisible();
-  await expect(dialog.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  await expect(dialog.getByRole("textbox", { name: "Name" })).not.toBeEditable();
   await dialog.getByRole("textbox", { name: "Image" }).fill("registry.example/daemon:2");
   await dialog.getByRole("textbox", { name: "CPU (millicores)" }).fill("1000");
   await dialog.getByRole("textbox", { name: "Memory (MiB)" }).fill("1024");

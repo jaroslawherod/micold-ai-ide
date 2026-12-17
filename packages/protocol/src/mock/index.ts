@@ -26,6 +26,8 @@ export interface MockControl {
   failProvisionStart(failure: { step: ProvisionStep; cause: string; reason?: string } | null): void;
   /** Sets the active sessions of a provisioned daemon: a stop asks to confirm them (#1957 FR-006). */
   setProvisionedSessions(daemon: string, sessions: string[]): void;
+  /** How long a start stays on each step, from now on (default `MOCK_PROVISION_STEP_MS`) (#1957). */
+  setProvisionStepMs(ms: number): void;
   /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
   setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
@@ -314,6 +316,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let provisionerKinds: ProvisionerKind[] = [{ kind: "kubernetes", offered: true }];
   let provisionFailure: { step: ProvisionStep; cause: string; reason?: string } | null = null;
   let provisionSerial = 0;
+  let provisionStepMs = MOCK_PROVISION_STEP_MS;
   const provisioned = new Map<string, { row: ProvisionedSummary; settings: KindSettings; attempt: StartStep[]; failure?: ProvisionedSummary["failure"] }>();
   const provisionedSessions = new Map<string, string[]>();
   let provisionLeftovers: string[] = [];
@@ -342,19 +345,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (provisionFailure?.step === step) {
           const failed = provisionFailure;
           provisionFailure = null;
-          const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: MOCK_PROVISION_STEP_MS * (index + 1) };
+          const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: provisionStepMs * (index + 1) };
           e.failure = failure;
           const { step: _s, ...row } = e.row;
           putProvisioned(id, { ...row, state: "failed", failure });
           return;
         }
-        e.attempt[index] = { step, done: true, elapsedMs: MOCK_PROVISION_STEP_MS };
+        e.attempt[index] = { step, done: true, elapsedMs: provisionStepMs };
         if (index + 1 < PROVISION_STEPS.length) stepProvisionStart(id, index + 1);
         else {
           const { step: _s, ...row } = e.row;
           putProvisioned(id, { ...row, state: "running", desired: "running" });
         }
-      }, MOCK_PROVISION_STEP_MS),
+      }, provisionStepMs),
     );
   };
   const invalidSettings = (settings: KindSettings, name: string) => {
@@ -1457,6 +1460,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setProvisionedSessions: (daemon, sessions) => {
       provisionedSessions.set(daemon, [...sessions]);
+    },
+    setProvisionStepMs: (ms) => {
+      provisionStepMs = ms;
     },
     setProvisionedLeftovers: (leftovers) => {
       provisionLeftovers = [...leftovers];

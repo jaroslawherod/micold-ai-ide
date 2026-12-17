@@ -135,12 +135,13 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
     );
   const remove = (confirmed: boolean) =>
     run(
-      () => orchestrator.removeProvisionedDaemon(row.id, confirmed),
-      (result) => {
-        if (result.outcome === "confirmation_required") return setPending({ kind: "remove", row, items: result.willDelete });
-        setPending(null);
-        onRemoved(result.leftovers);
-      },
+      // The row leaves the snapshot before this answer lands and unmounts with it, so the leftovers are reported here, not in the row's own callback.
+      () =>
+        orchestrator.removeProvisionedDaemon(row.id, confirmed).then((result) => {
+          if (result.outcome === "removed") onRemoved(result.leftovers);
+          return result;
+        }),
+      (result) => (result.outcome === "confirmation_required" ? setPending({ kind: "remove", row, items: result.willDelete }) : setPending(null)),
     );
   return (
     <View testID={`provisioned-row-${row.id}`} style={{ gap: spacing.xs }}>
