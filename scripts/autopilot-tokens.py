@@ -13,7 +13,7 @@ Usage:
 
 Ledger mode (append-only; the numbers survive a killed run and a ledger that is never committed):
   scripts/autopilot-tokens.py --ledger <ledger> --phase <name> [--effort <e>] [--worktree [<dir>]]
-      append to the ledger's `## Tokens` section one `unit` row per agent and model (the change
+      append to the ledger's `tokens` list one `unit` row per agent and model (the change
       since the rows already there), then the cumulative `total` and per-model `model` rows
   scripts/autopilot-tokens.py --done-line <ledger>
       print the `Tokens:` line for DONE and the issue comment, summed from the ledger's rows
@@ -322,45 +322,12 @@ def print_markdown(path, units):
     print()
 
 
-# ---- the ledger's `## Tokens` section and the cross-run report ----------------------------------
+# ---- the ledger's `tokens` list and the cross-run report ----------------------------------------
 
 TOKEN_COLS = ("Phase", "Kind", "Unit", "Model", "Effort", "Executes", "Input", "Cache read",
               "Cache write", "Output", "Cost eq", "Wall s", "Tool calls", "Rebuilds",
               "Review rounds")
 NUM = ("Input", "Cache read", "Cache write", "Output", "Cost eq", "Wall s", "Tool calls", "Rebuilds")
-TOKEN_INTRO = ("Append-only, written at each phase end and at the handoff by "
-               "`scripts/autopilot-tokens.py --ledger`. `unit` rows hold the change since the "
-               "last rows of that unit; `total` and `model` rows are cumulative. Sum only `unit` "
-               "rows.")
-
-
-def cells(line):
-    return [c.strip() for c in line.strip().strip("|").split("|")]
-
-
-def section_rows(text, heading):
-    """Table rows (lists of cells, header and rule dropped) of the `## <heading>` section."""
-    rows, inside = [], False
-    for line in text.splitlines():
-        if line.startswith("## "):
-            inside = line[3:].strip() == heading
-        elif inside and line.startswith("|"):
-            c = cells(line)
-            if c[0] and not set(c[0]) <= set("-: ") and c[0] != TOKEN_COLS[0] and c[0] != "Review":
-                rows.append(c)
-    return rows
-
-
-def token_rows(text):
-    out = []
-    for c in section_rows(text, "Tokens"):
-        if len(c) == len(TOKEN_COLS):
-            r = dict(zip(TOKEN_COLS, c))
-            for k in NUM:
-                r[k] = int(r[k]) if r[k].lstrip("-").isdigit() else 0
-            out.append(r)
-    return out
-
 
 # the YAML ledger's `tokens` fields (schemas/ledger.yml) for the columns above
 YAML_TOKEN_FIELDS = {"Model": "model_name", "Effort": "effort_level", "Cache read": "cache_read",
@@ -373,10 +340,8 @@ def yaml_row(r):
             for c in TOKEN_COLS}
 
 
-def yaml_ledger(text):
-    """A YAML ledger (schemas/ledger.yml) as the view the report reads, or None for Markdown."""
-    if re.search(r"^## ", text, re.M):
-        return None
+def read_ledger(text):
+    """A YAML ledger (schemas/ledger.yml) as the view the report reads."""
     sys.path.insert(0, str(Path(__file__).resolve().parent / "autopilot"))
     import schema
     doc = schema.parse(text)
@@ -388,11 +353,6 @@ def yaml_ledger(text):
         rows.append(r)
     return dict(rows=rows, flow=doc.get("flow", ""), issue="#%s" % doc["issue"] if "issue" in doc else "",
                 started=str(doc.get("started", "")), reviews=doc.get("reviews", []))
-
-
-def meta(text, key):
-    m = re.search(rf"^- \*\*{key}\*\*:\s*(.+)$", text, re.M)
-    return m.group(1).strip() if m else ""
 
 
 def option(argv, name, default=None):
@@ -433,14 +393,10 @@ def current_rows(paths):
     return list(merged.values())
 
 
-def fmt_row(vals):
-    return "| " + " | ".join(str(vals[c]) for c in TOKEN_COLS) + " |"
-
-
 def append_ledger(ledger, phase, effort, paths):
     text = Path(ledger).read_text()
-    y = yaml_ledger(text)
-    before = y["rows"] if y else token_rows(text)
+    y = read_ledger(text)
+    before = y["rows"]
     seen = defaultdict(lambda: dict.fromkeys(NUM, 0))
     for r in before:
         if r["Kind"] == "unit":
@@ -454,7 +410,7 @@ def append_ledger(ledger, phase, effort, paths):
             continue
         new.append(dict(r, **d, Phase=phase, Kind="unit", Effort=effort, **{"Review rounds": "-"}))
     allunits = [r for r in before + new if r["Kind"] == "unit"]
-    rounds = len(y["reviews"]) if y else len([c for c in section_rows(text, "Review rounds") if c[0]])
+    rounds = len(y["reviews"])
     tot = dict.fromkeys(NUM, 0)
     per_model = defaultdict(lambda: dict.fromkeys(NUM, 0))
     for r in allunits:
@@ -465,37 +421,10 @@ def append_ledger(ledger, phase, effort, paths):
     new.append(dict(base, Kind="total", Unit="run", Model="-", **tot) | {"Review rounds": rounds})
     for m, v in sorted(per_model.items()):
         new.append(dict(base, Kind="model", Unit=f"model:{m}", Model=m, **v))
-    if y:
-        sys.path.insert(0, str(Path(__file__).resolve().parent / "autopilot"))
-        import schema
-        schema.list_add(ledger, "tokens", [yaml_row(r) for r in new])
-        print(f"{ledger}: appended {len(new)} tokens row(s) for phase {phase}")
-        return
-    lines = [fmt_row(r) for r in new]
-    if not re.search(r"^## Tokens\s*$", text, re.M):
-        head = ["", "## Tokens", "", TOKEN_INTRO, "", "| " + " | ".join(TOKEN_COLS) + " |",
-                "|" + "---|" * len(TOKEN_COLS)]
-        text = text.rstrip("\n") + "\n" + "\n".join(head) + "\n" + "\n".join(lines) + "\n"
-    else:
-        # append after the section's last table row, never touching the rows above it
-        out, inside, last, heading = text.split("\n"), False, None, None
-        for i, line in enumerate(out):
-            if line.startswith("## "):
-                inside = line[3:].strip() == "Tokens"
-                if inside:
-                    heading = i
-            if inside and line.startswith("|"):
-                last = i
-        if last is None:  # the template's heading and placeholder, no table yet
-            end = next((i for i in range(heading + 1, len(out)) if out[i].startswith("## ")), len(out))
-            while end > heading + 1 and not out[end - 1].strip():
-                end -= 1
-            lines = ["", "| " + " | ".join(TOKEN_COLS) + " |", "|" + "---|" * len(TOKEN_COLS)] + lines
-            last = end - 1
-        out[last + 1:last + 1] = lines
-        text = "\n".join(out)
-    Path(ledger).write_text(text)
-    print(f"{ledger}: appended {len(lines)} Tokens row(s) for phase {phase}")
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "autopilot"))
+    import schema
+    schema.list_add(ledger, "tokens", [yaml_row(r) for r in new])
+    print(f"{ledger}: appended {len(new)} tokens row(s) for phase {phase}")
 
 
 def sums(rows):
@@ -508,10 +437,10 @@ def sums(rows):
 
 def done_line(ledger):
     text = Path(ledger).read_text()
-    y = yaml_ledger(text)
-    t = sums(r for r in (y["rows"] if y else token_rows(text)) if r["Kind"] == "unit")
-    issue = (y["issue"] if y else meta(text, "Issue")) or "#?"
-    flow = (y["flow"] if y else meta(text, "Kind")) or "?"
+    y = read_ledger(text)
+    t = sums(r for r in y["rows"] if r["Kind"] == "unit")
+    issue = y["issue"] or "#?"
+    flow = y["flow"] or "?"
     print(f"Tokens: {issue} flow={flow} input={t['Input']} "
           f"cache_read={t['Cache read']} cache_write={t['Cache write']} output={t['Output']} "
           f"cost_eq={t['Cost eq']}")
@@ -534,23 +463,19 @@ def load_runs(paths, done_texts):
     runs = []
     files = []
     for p in map(Path, paths):
-        files += sorted(set(p.rglob("*autopilot.md")) | set(p.rglob("*autopilot.yml"))) if p.is_dir() else [p]
+        files += sorted(set(p.rglob("*autopilot.yml"))) if p.is_dir() else [p]
     for f in files:
         text = f.read_text()
-        y = yaml_ledger(text)
-        rows = y["rows"] if y else token_rows(text)
+        y = read_ledger(text)
+        rows = y["rows"]
         if not rows:
             continue
-        started = y["started"] if y else meta(text, "Started")
         try:
-            week = date.fromisoformat(started).strftime("%G-W%V")
+            week = date.fromisoformat(y["started"]).strftime("%G-W%V")
         except ValueError:
             week = "-"
-        reviews = [{k.capitalize(): v for k, v in r.items()} for r in y["reviews"]] if y else [
-            dict(zip(("Review", "Round", "Scope", "Head", "Snapshot", "Verdict"), c))
-            for c in section_rows(text, "Review rounds") if len(c) >= 6]
-        runs.append(dict(flow=(y["flow"] if y else meta(text, "Kind")) or "?",
-                         issue=(y["issue"] if y else meta(text, "Issue")) or "#?",
+        reviews = [{k.capitalize(): str(v) for k, v in r.items()} for r in y["reviews"]]
+        runs.append(dict(flow=y["flow"] or "?", issue=y["issue"] or "#?",
                          week=week, rows=[r for r in rows if r["Kind"] == "unit"], reviews=reviews))
     have = {r["issue"] for r in runs}
     for text in done_texts:

@@ -19,7 +19,7 @@ before: the tasks must match the reviewed or merged plan.
    section as in [plan-epic.md](plan-epic.md) step 6). Run `scripts/autopilot/issue.sh plan <epic> <n>`:
    status line `plan: done, milestones: 0/<n>`, label `plan:done`, `in-progress` removed, the epic
    open.
-4. **Ledger:** each milestone row's **Tasks** cell `task <n>`, state `done`; the *Tasks* row done with
+4. **Ledger:** each `milestones` row's `tasks` field `task <n>`, `state: done`; the `tasks` row done with
    its gates (`plan-tasks.sh`: dry run and apply results; excluded: Rust build, CI).
 5. `scripts/autopilot/handoff-check.sh <ledger>` must print `OK`: epic open, a task for every
    milestone.

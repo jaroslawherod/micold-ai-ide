@@ -189,15 +189,14 @@ mkdir -p "$tmp/gitroot"
 G="$tmp/gitroot"; git init -q -b main "$G/origin.git" --bare; git clone -q "$G/origin.git" "$G/wt" 2>/dev/null
 ( cd "$G/wt" && git config user.email t@e && git config user.name t && echo s > s && git add -A && git commit -qm s && git push -q origin main ) >/dev/null 2>&1
 cd "$G/wt"
-ledger="$G/wt/plan.md"; mkdir -p "$G/wt/.git/info"; echo plan.md >> .git/info/exclude
+ledger="$G/wt/plan.yml"; mkdir -p "$G/wt/.git/info"; echo plan.yml >> .git/info/exclude
 mk() { # <milestone task cells...>
-  { echo '- **Kind**: plan'; echo '- **Issue**: #900'; echo '- **Phase**: done'; echo
-    echo '## Pull requests'; echo '| PR | Purpose | Status | Merge SHA |'; echo '|---|---|---|---|'; echo
-    echo '## Milestones'; echo '| ID | Tasks | Tier | Deliverable | PR | Status |'; echo '|---|---|---|---|---|---|'
-    local i=0; for c in "$@"; do i=$((i + 1)); echo "| M$i | $c | light | x | - | done |"; done; echo
-    echo '## Tasks'; echo '| Task | Assignee | Model | Executes | State | PR | Gates run | Gates excluded |'; echo '|---|---|---|---|---|---|---|---|'
-    echo '| P | u | sonnet | unit | done | - | review: clean | scoped-gate: no code |'; echo
-    echo '## Decisions'; } > "$ledger"
+  { echo 'flow: plan'; echo 'issue: 900'; echo 'worktree_branch: main'; echo 'phase: done'; echo 'next_step: none'; echo 'prs: []'
+    if [ $# -eq 0 ]; then echo 'milestones: []'; else echo 'milestones:'; fi
+    local i=0; for c in "$@"; do i=$((i + 1)); printf '  - id: M%s\n    tasks: "%s"\n    tier: light\n    deliverable: x\n    state: done\n' "$i" "$c"; done
+    echo 'tasks:'; printf '  - id: P\n    unit: u\n    model: sonnet\n    effort: medium\n    executes: unit\n    state: done\n    gates:\n'
+    printf '      - {gate: review, status: run, result: clean}\n      - {gate: scoped-gate, status: excluded, reason: no code}\n'
+    echo 'decisions: []'; echo 'handover: None.'; echo 'escalation: None.'; echo 'followups: []'; } > "$ledger"
 }
 echo OPEN > "$GH_STATE/issues/900.state"; echo e > "$GH_STATE/issues/900.body"
 mk 'task 101' 'task 102'

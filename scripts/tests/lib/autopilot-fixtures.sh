@@ -68,22 +68,12 @@ new_repo() {
   echo "$d"
 }
 
-ledger() {  # ledger <file> <branch> <phase> <pr...>
+ledger() {  # ledger <file> <branch> <phase> <pr...>: a YAML ledger with no escalation and two decisions
   local f="$1" b="$2" ph="$3"; shift 3
-  mkdir -p "$(dirname "$f")"
-  {
-    echo "# Autopilot ledger"
-    echo "- **Worktree branch**: $b"
-    echo "- **Phase**: $ph"
-    echo "- **Next step**: open PR 2"
-    echo; echo "## Pull requests"; echo "| PR | Purpose |"
-    for p in "$@"; do echo "| #$p | x |"; done
-    echo; echo "## Decisions"; echo "| D1 | see #999 |"
-    echo; echo "## Open escalation"; echo; echo "None."
-  } > "$f"
+  yaml_ledger "$f" "$b" "$ph" None. "$@"
 }
 
-yaml_ledger() {  # yaml_ledger <file> <branch> <phase> <escalation-text> [<pr>...]: the YAML ledger of `ledger`, two decisions
+yaml_ledger() {  # yaml_ledger <file> <branch> <phase> <escalation-text> [<pr>...]: two decisions
   local f="$1" b="$2" ph="$3" esc="$4"; shift 4
   mkdir -p "$(dirname "$f")"
   {

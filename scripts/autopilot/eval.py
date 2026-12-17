@@ -8,7 +8,7 @@
   eval.py changed [REF]    run only when an agent-shaping file differs from REF (default origin/main)
 
 Per run (deterministic graders; `null` when the source is missing):
-  review_rounds    rows of the ledger's "Review rounds" table
+  review_rounds    items of the ledger's `reviews` list
   first_pass       1 when every review's round 1 is not CHANGES, else 0 (ledger needed)
   ci_red           failed GitHub workflow runs on the PR's head branch (gh)
   tokens           cost_eq the case recorded from scripts/autopilot-tokens.py --json (optional)
@@ -38,23 +38,9 @@ def gh(*args):
     return json.loads(r.stdout) if r.returncode == 0 and r.stdout.strip() else None
 
 
-def review_rows(text):
-    """(review, round, verdict) rows of the ledger's Review rounds table."""
-    m = re.search(r"^## Review rounds\n(.*?)(?=^## |\Z)", text, re.S | re.M)
-    rows = []
-    for line in (m.group(1) if m else "").splitlines():
-        c = [x.strip() for x in line.strip().strip("|").split("|")]
-        if len(c) >= 4 and c[1].isdigit():
-            rows.append((c[0], int(c[1]), c[3]))
-    return rows
-
-
 def ledger_metrics(text):
-    if not re.search(r"^## ", text, re.M):  # a YAML ledger: its reviews list
-        import schema
-        rows = [(r["review"], r["round"], r["verdict"]) for r in schema.parse(text).get("reviews", [])]
-    else:
-        rows = review_rows(text)
+    import schema
+    rows = [(r["review"], r["round"], r["verdict"]) for r in schema.parse(text).get("reviews", [])]
     first = [v for _, r, v in rows if r == 1]
     return {
         "review_rounds": len(rows),
@@ -140,7 +126,7 @@ def cmd_add(args):
     opts = dict(zip(args[1::2], args[2::2]))
     if "--ledger" in opts:
         os.makedirs(os.path.join(DIR, "ledgers"), exist_ok=True)
-        dest = f"evals/autopilot/ledgers/{case['id']}{os.path.splitext(opts['--ledger'])[1] or '.md'}"
+        dest = f"evals/autopilot/ledgers/{case['id']}{os.path.splitext(opts['--ledger'])[1] or '.yml'}"
         with open(opts["--ledger"]) as s, open(os.path.join(ROOT, dest), "w") as d:
             d.write(s.read())
         case["ledger"] = dest
