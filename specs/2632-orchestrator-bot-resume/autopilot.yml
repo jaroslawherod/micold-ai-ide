@@ -10,9 +10,10 @@ model: opus
 supervised: true
 worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
 started: 2026-12-17
-phase: design-pr
+phase: milestones
 next_step: "design PR merge, then milestone M1"
-prs: []
+prs:
+  - 2699
 milestones:
   - id: M1
     deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
