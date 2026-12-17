@@ -61,6 +61,6 @@ States: `Serving -> Draining { since, deadline = since + 25 s } -> Exited`.
   connections that race the accept loop's stop are refused (client: close 1012 after `going_away`;
   counted as `ShuttingDown`).
 - `Draining -> Exited`: when the `TaskTracker` is empty and the database pool closed (exit 0), or at
-  the deadline by the watchdog (exit 0, logged as forced).
+  the deadline by the watchdog (exit 3, logged as forced: not 0, so a stuck drain is told from a clean one).
 
 `Readiness` (`ops.rs`) gains `draining: AtomicBool`; `is_ready()` is false while it is set.

@@ -20,6 +20,8 @@ use micold_core::orchestrator::metrics::Metrics;
 pub struct Readiness {
     registry_loaded: AtomicBool,
     link_bound: AtomicBool,
+    /// The orchestrator got its stop signal: not ready from then on (#1742, FR-007).
+    draining: AtomicBool,
 }
 
 impl Readiness {
@@ -33,9 +35,16 @@ impl Readiness {
         self.link_bound.store(true, Ordering::Release);
     }
 
-    /// Both are done.
+    /// The stop signal arrived: `/readyz` fails from now on, `/metrics` keeps answering.
+    pub fn set_draining(&self) {
+        self.draining.store(true, Ordering::Release);
+    }
+
+    /// Both are done, and no stop signal has arrived.
     pub fn is_ready(&self) -> bool {
-        self.registry_loaded.load(Ordering::Acquire) && self.link_bound.load(Ordering::Acquire)
+        self.registry_loaded.load(Ordering::Acquire)
+            && self.link_bound.load(Ordering::Acquire)
+            && !self.draining.load(Ordering::Acquire)
     }
 }
 
@@ -231,6 +240,19 @@ pub(crate) mod tests {
         let ready = get(addr, "/readyz").await;
         assert!(ready.starts_with("HTTP/1.1 200 OK\r\n"), "{ready}");
         assert!(ready.ends_with("\r\n\r\nready"), "{ready}");
+    }
+
+    /// #1742 (US3.1): once draining, `/readyz` is 503 and `/healthz` and `/metrics` still answer.
+    #[tokio::test]
+    async fn readyz_fails_while_draining_and_the_rest_keeps_answering() {
+        let (addr, readiness) = started().await;
+        readiness.set_registry_loaded();
+        readiness.set_link_bound();
+        assert!(get(addr, "/readyz").await.starts_with("HTTP/1.1 200 "));
+        readiness.set_draining();
+        assert!(get(addr, "/readyz").await.starts_with("HTTP/1.1 503 "));
+        assert!(get(addr, "/healthz").await.starts_with("HTTP/1.1 200 "));
+        assert!(get(addr, "/metrics").await.starts_with("HTTP/1.1 200 "));
     }
 
     #[tokio::test]

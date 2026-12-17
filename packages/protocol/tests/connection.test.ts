@@ -59,6 +59,40 @@ describe("ConnectionManager", () => {
     expect(manager.get()).toEqual({ kind: "reconnecting", attempt: 1 });
   });
 
+  it("a 4429 close is the rate-limited state and retries after the normal backoff; 1008 and others do not", () => {
+    const { transport, clock, manager } = setup(0.5);
+    manager.start();
+    transport.accept();
+    transport.drop(true, { code: 4429 });
+    expect(manager.get()).toEqual({ kind: "reconnecting", attempt: 1, rateLimited: true });
+    expect(clock.pending()).toEqual([50]);
+    clock.advance(10_000);
+    expect(transport.opens).toBe(2);
+    transport.accept();
+    transport.drop(true, { code: 1008 });
+    expect(manager.get()).toEqual({ kind: "reconnecting", attempt: 1 });
+  });
+
+  it("a going_away notice then close 1012, and a bare close 1012, reconnect after 0 to 1 s, not the backoff, with no error state (#1742 US3)", () => {
+    for (const notice of [true, false]) {
+      const { transport, clock, manager, states } = setup(0.25, 3);
+      manager.start();
+      transport.accept();
+      // More cycles than maxAttempts: a rollout is not a failure, so it never goes offline.
+      for (let n = 0; n < 5; n += 1) {
+        if (notice) transport.deliver({ type: "going_away" });
+        transport.drop(true, { code: 1012 });
+        expect(manager.get()).toEqual({ kind: "reconnecting", attempt: 1, rollout: true });
+        // 0.25 of one second, where the backoff of attempt 1 would be 0.25 * 100 ms.
+        expect(clock.pending()).toEqual([250]);
+        clock.advance(250);
+        transport.accept();
+        expect(manager.get()).toEqual({ kind: "connected" });
+      }
+      expect(states.some((s) => s.kind === "offline")).toBe(false);
+    }
+  });
+
   it("goes offline after maxAttempts and retryNow restarts", () => {
     const { transport, clock, manager } = setup(0, 2);
     manager.start();

@@ -187,6 +187,15 @@ impl Orchestrator {
         Arc::clone(&self.dir)
     }
 
+    /// Wait until the orchestrator's task ends by itself (a drained shutdown) and return what it
+    /// returned; panics after [`WITHIN`].
+    pub async fn exited(&self) -> std::io::Result<()> {
+        let task = self.task.lock().unwrap().take().expect("it was running");
+        within("the orchestrator exits", task)
+            .await
+            .expect("the orchestrator task does not panic")
+    }
+
     /// Stop it and start a new one on the same directory.
     pub async fn restart(self) -> Self {
         let dir = self.stop().await;

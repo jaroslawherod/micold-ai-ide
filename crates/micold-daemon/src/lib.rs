@@ -13,6 +13,7 @@ pub mod attention;
 pub mod carrier;
 pub mod catalog;
 pub mod change_reads;
+pub mod claude_state;
 pub mod config_check;
 pub mod config_load;
 pub mod config_migrate;

@@ -966,6 +966,15 @@ export class ApiError extends Error {
   }
 }
 
+/** The close code of a connection upgrade over the per-address limit (#1742, FR-003a): retried after the normal backoff. */
+export const RATE_LIMITED_CLOSE = 4429;
+
+/** The close code of an orchestrator shutting down (#1742, FR-007): "service restart"; the client redials within `GOING_AWAY_JITTER_MS`, with no error. */
+export const GOING_AWAY_CLOSE = 1012;
+
+/** The most a client waits before redialling after `GOING_AWAY_CLOSE`: a crowd does not return in step, yet a replica is reached at once. */
+export const GOING_AWAY_JITTER_MS = 1000;
+
 // Transport seam (contracts/transport.md). The wire frame format belongs to #1732.
 export interface Transport {
   open(): void;

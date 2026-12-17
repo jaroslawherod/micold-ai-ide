@@ -33,3 +33,9 @@ Prerequisites: `mise trust`, a built workspace, and for §B a `:dev` image (`mis
    for the 1012 close, only the normal reconnecting state once the replica is gone; process gone
    within 25 s. Send a second
    `kill -TERM` during the drain → exit time unchanged.
+
+## Results (close, 2026-12-17)
+
+- §A: automated suites ran per milestone and in CI on each PR (#2516, #2565, #2654, #2656); `e2e-kind` (`ops`, `restart`, `link`) runs in CI's `kube-e2e` job only.
+- §B steps 1-6 (T051): **not run**. The close unit ran in a cloud thread with no Chromium, Firefox or Safari, no kind and no orchestrator image. Left for a human with a real browser; the same behaviour is covered in the mock Playwright build, the jest suites and the daemon integration tests.
+

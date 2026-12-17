@@ -39,6 +39,8 @@ data:
     {{- with .Values.orchestrator.limits }}
     session_requests_per_second = {{ if kindIs "string" .sessionRequestsPerSecond }}{{ .sessionRequestsPerSecond | quote }}{{ else }}{{ int .sessionRequestsPerSecond }}{{ end }}
     session_request_burst = {{ int .sessionRequestBurst }}
+    upgrades_per_minute = {{ if kindIs "string" .upgradesPerMinute }}{{ .upgradesPerMinute | quote }}{{ else }}{{ int .upgradesPerMinute }}{{ end }}
+    link_bytes_per_second = {{ if kindIs "string" .linkBytesPerSecond }}{{ .linkBytesPerSecond | quote }}{{ else }}{{ int .linkBytesPerSecond }}{{ end }}
     {{- end }}
     {{- if .Values.link.enabled }}
 

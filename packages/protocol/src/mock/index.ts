@@ -39,6 +39,10 @@ export interface MockControl {
   setInterruptedTasks(tasks: InterruptedTaskEntry[]): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** The orchestrator closes the socket 4429, an upgrade over the per-address limit: the connection reconnects, rate limited (#1742 US2.6). */
+  dropConnectionRateLimited(): void;
+  /** The orchestrator says `going_away` and closes 1012: the connection redials at once and reconnects, with nothing shown (#1742 US3). */
+  goingAway(): void;
   /** Answers the next enrollment-token request with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
   rateLimitNext(): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
@@ -86,7 +90,7 @@ const DEFAULT_PROVIDERS: AuthProvider[] = [
 let tokenCounter = 0;
 
 /** What the mock's daemon details report (#2061 M5g3a). */
-export const MOCK_PROTOCOL_VERSION = 110;
+export const MOCK_PROTOCOL_VERSION = 114;
 const MOCK_LAST_SEEN = 1_700_000_000;
 /** The mock's clock for enrollment tokens and certificates (Unix seconds), and the orchestrator it names (#1729). */
 const MOCK_NOW = 1_700_000_000;
@@ -1318,6 +1322,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
+    },
+    dropConnectionRateLimited: () => setConnection({ kind: "reconnecting", attempt: 1, rateLimited: true }),
+    goingAway: () => {
+      setConnection({ kind: "reconnecting", attempt: 1, rollout: true });
+      setTimeout(() => setConnection({ kind: "connected" }), 300);
     },
     rateLimitNext: () => {
       rateLimited = true;
