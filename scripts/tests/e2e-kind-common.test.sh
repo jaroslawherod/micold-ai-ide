@@ -85,6 +85,7 @@ fi
 reg="$work/inventory.txt"
 printf '# comment\nA1|demo|one\nA2|demo|two\nA3|demo|three\nZ1|other|elsewhere\nM1|pending-M2|later\n' >"$reg"
 CHECKS_LOG="$work/checks.log"
+CHECK_SKIP_ALLOWED="A2"
 : >"$CHECKS_LOG"
 out="$( { check_ok A1; check_skip A2 "waits for #1742"; } 2>&1)"
 [ "$out" = "e2e-kind: check: A1 ok
@@ -94,7 +95,7 @@ check_ok A1 >/dev/null; check_skip A2 x >/dev/null
 out="$(compare_registry demo "$reg" 2>&1)"; rc=$?
 if [ "$rc" -ne 0 ] && grep -q "missing check: A3" <<<"$out" && ! grep -q "Z1\|M1" <<<"$out"; then ok "compare_registry names the row with no check line and ignores other shards and pending rows"; else fail "compare_registry missing (rc $rc): $out"; fi
 check_ok A3 >/dev/null
-compare_registry demo "$reg" >/dev/null 2>&1 && ok "compare_registry passes when every row printed a check line" || fail "compare_registry complete"
+compare_registry demo "$reg" >/dev/null 2>&1 && ok "compare_registry passes when every row printed a check line (a skip on an allow-listed row counts)" || fail "compare_registry complete"
 : >"$CHECKS_LOG"
 check_fail A1 "why not" >/dev/null 2>&1; check_ok A2 >/dev/null; check_ok A3 >/dev/null
 out="$(compare_registry demo "$reg" 2>&1)"; rc=$?
@@ -103,5 +104,13 @@ if [ "$rc" -ne 0 ] && grep -q "failed check: A1" <<<"$out"; then ok "a FAILED ch
 run_check A1 true >/dev/null; run_check A2 false >/dev/null 2>&1; rcc=$?
 if [ "$rcc" -ne 0 ] && grep -q '^check: A1 ok$' "$CHECKS_LOG" && grep -q '^check: A2 FAILED' "$CHECKS_LOG"; then ok "run_check records ok or FAILED from the command's status"; else fail "run_check: $(cat "$CHECKS_LOG")"; fi
 
+# A skip is allowed only for the allow-listed rows; a log left by an earlier run does not vouch for a new one.
+: >"$CHECKS_LOG"
+check_skip A1 "not wanted" >/dev/null; check_ok A2 >/dev/null; check_ok A3 >/dev/null
+out="$(compare_registry demo "$reg" 2>&1)"; rc=$?
+if [ "$rc" -ne 0 ] && grep -q "skipped check not allowed to skip: A1" <<<"$out"; then ok "a skip on a row outside CHECK_SKIP_ALLOWED fails the comparison"; else fail "skip A1 (rc $rc): $out"; fi
+printf 'check: A1 ok\ncheck: A2 ok\ncheck: A3 ok\n' >"$work/stale.log"
+out="$(CHECKS_LOG="$work/stale.log" ROOT="$ROOT" bash -c '. "$ROOT/scripts/e2e-kind-common.sh"; wc -l <"$CHECKS_LOG"' 2>&1)"
+[ "$out" = 0 ] && ok "sourcing the harness truncates a CHECKS_LOG left by an earlier run" || fail "stale CHECKS_LOG kept: $out"
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]

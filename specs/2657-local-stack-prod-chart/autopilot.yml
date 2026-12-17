@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
 phase: implement
-next_step: "read CI of run 50045871933, reviews A and B on M1, PR body, then M2; see Handover"
+next_step: "M2 T020-T027 (M1 reviews done, findings applied, PR body written); see Handover"
 prs: []
 milestones:
   - id: M1
@@ -152,16 +152,13 @@ reviews:
     verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, I1-I4 analyze; all fixed in a6c16be7933edf03a893435a5d5062a584e9dcd6"
 declined: []
 handover: |
-  Part 7 (branch claude/project-thread-gmg0fp, PR #2662 draft, label run-e2e). T001-T019 done. Reviews A and B of the M1 diff were NOT run: this unit had no Agent tool; dispatch them
-  from a thread that has it (rebuild prompts from tasks/review.md; A opus round 1, B sonnet; diff = git diff origin/main...HEAD, brief = brief.py milestone specs/2657-local-stack-prod-chart M1).
-  CI fixes pushed this part (all caused by this branch): chart-local.test.sh needs --set daemons.image and three allow-list rows; local-stack-kind.test.sh all() shadowed d; auth_check.rs
-  CI-values test skips ci/overlays/; local-stack-kind.sh waits for the orchestrator rollout before re-enrolling on reuse; e2e-kind-local.sh token comparison on Secret data only (no_new_tokens),
-  daemon dir emptied through the runtime, B1/B2 expect up to fail with MICOLD_LOCAL_HELM_TIMEOUT=2m (new env knob in local-stack-kind.sh, default 10m).
-  CI of the run before the last push (11:13 head): everything green except kube-prod-e2e (local), which timed out at 35 min in B1/B2 (fixed in the last push). Wall times: shell suites ~10 min;
-  prod shard 3m06 (11:15:18-11:18:24); local shard L01 up 155s, L07 ok 11:19, L10 ok 11:22 (9 min to L15), then B1/B2 ~11 min each before the fix; kind orchestrator shards 5-11 min; Calico 4m22.
-  Latest run 50045871933 (head after the B1/B2 fix) was still in progress at 11:59. NEXT: read it (gh api repos/jaroslawherod/micold-ai-ide/actions/runs/50045871933/jobs); fix the local shard
-  if red (record its wall time, must be under 25 min per SC-008, timeout 35); run reviews A and B; write the PR body (specs/.../removed-assertions.md goes in it; title "#2657: Local stack runs on the production Helm chart deployment";
-  start with the two attribution lines from the brief); gh pr ready is NOT to be run: M1 merges together with M2. Then start M2 (T020-T027) per tasks.md.
+  M1 (T001-T019) on PR #2662 (draft, label run-e2e, branch claude/project-thread-gmg0fp). Reviews A (opus) and B (sonnet) of the M1 diff are done and every finding is applied
+  (A F1-F4: dump_db refuses and deletes nothing when it cannot dump, dumps/LAST_DOWN and a periodic-snapshot warning with its age, a failed pg_restore leaves the orchestrator at 0 and
+  marks .restore-failed, old layout also by orchestrator/ and daemon-<i>/ dirs and no "empty it" advice; B F1-F8: enrollment evidence by certificate checksums, B1/B2 need L10 ok and a
+  broken up that failed only for the seeded reason, up deadline 900/600 s, per-shard timeout, ci-plan-miss cases, CHECKS_LOG truncated and skips allow-listed, L14 reads the phase lines,
+  stale comment). Shell suites run here: local-stack-kind, e2e-kind-common, ci-plan-miss, e2e-inventory (all green; needs a real rm on PATH and START_WAIT=600 only on a slow box).
+  The PR body is written (title "#2657: Local stack runs on the production Helm chart deployment"). The PR is NOT to be merged or made ready: M1 merges together with M2.
+  NEXT: M2 = T020-T027 (the sidecar-layout carry-over and the upgrade shard) per tasks.md, in a fresh thread. See CI_RESULT below for the last run's state.
 escalation: None.
 followups: []
 

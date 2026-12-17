@@ -65,6 +65,14 @@ a message to delete it first.
 - If the cluster is deleted (by hand, by a kind upgrade, or a container runtime reset), run the
   command again: it creates a new cluster that mounts the same data directory, so Postgres data,
   worktrees and sessions are back.
+  What comes back is the newest database dump in `dumps/` in the data directory. `local-stack-down`
+  (and an ephemeral stop) writes a dump first and notes it in `dumps/LAST_DOWN`; if that dump is
+  not the newest, the command warns that it is restoring a periodic snapshot and how old it is. A
+  snapshot is taken every 10 minutes, so after a cluster that was deleted without `local-stack-down`
+  you lose at most the last 10 minutes of changes. `local-stack-down` refuses, and deletes nothing,
+  when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
+  the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
+  the half-restored database) and then the command again.
 
 Remove the cluster, or the cluster and its data, with:
 

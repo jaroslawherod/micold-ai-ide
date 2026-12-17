@@ -24,7 +24,7 @@
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
 # Subcommands (FR-006, FR-010, FR-015), under the same lock, idempotent (exit 0 with nothing there):
-#   down   dump the database into dumps/, delete the cluster; the data directory stays (`mise run local-stack-down`)
+#   down   dump the database into dumps/ (refused, nothing deleted, when it cannot be dumped), delete the cluster; the data directory stays (`mise run local-stack-down`)
 #   reset  delete the cluster and the data directory, without sudo (`mise run local-stack-reset`)
 #
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/container-runtime.sh),
@@ -121,28 +121,49 @@ reset_data() {
   say "removed $data"
 }
 
-# dump_db <data dir>: the database of the running cluster into <data>/dumps/app-<UTC>.dump (pg_dump -Fc
-# from the primary pod; written as .tmp, then renamed, so a failed dump leaves no file). Returns 0 with
-# nothing to dump (no data directory, no kubectl, no primary pod), 1 when the dump failed.
+# dump_db <data dir> [down]: the database of the running cluster into <data>/dumps/app-<UTC>.dump (pg_dump -Fc
+# from the primary pod; written as .tmp, then renamed, so a failed dump leaves no file). With `down` the
+# file's name is also written to dumps/LAST_DOWN, so the next `up` can tell a dump taken at down from a
+# periodic snapshot. Returns 0 only with a dump or with truly nothing to dump (no data directory, or
+# the cluster has no database release yet); 1 when the cluster holds a database that could not be
+# dumped (no kubectl, a stopped node, no primary pod, a failed pg_dump): the caller then deletes nothing.
 dump_db() {
-  local d="$1" pod ts out
-  [ -d "$d/dumps" ] && command -v kubectl >/dev/null 2>&1 || return 0
-  pod="$(kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1)"
-  [ -n "$pod" ] || return 0
-  ts="$(date -u +%Y%m%dT%H%M%SZ)"
-  out="$d/dumps/app-$ts.dump"
-  if kubectl --context "$CONTEXT" -n "$NS" exec "$pod" -c postgres -- pg_dump -Fc -d app 9>&- >"$out.tmp" 2>/dev/null && [ -s "$out.tmp" ] && mv "$out.tmp" "$out"; then
-    say "dumped the database to $out"
-  else
-    rm -f "$out.tmp"
-    say "could not dump the database from $pod; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2
-    return 1
+  local d="$1" pod ts out why=""
+  [ -d "$d/dumps" ] || return 0
+  if ! command -v kubectl >/dev/null 2>&1; then why="kubectl is not installed"
+  elif ! kubectl --context "$CONTEXT" -n "$NS" get "cluster.postgresql.cnpg.io/$RELEASE-db" -o name 9>&- >/dev/null 2>&1; then
+    # No database object: either the API does not answer (a stopped node) or nothing was ever installed.
+    if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" = true ] \
+      && kubectl --context "$CONTEXT" get --raw /readyz 9>&- >/dev/null 2>&1; then return 0; fi
+    why="the cluster does not answer (a stopped node? start it with mise run local-stack, then stop it again)"
   fi
+  if [ -z "$why" ]; then
+    pod="$(kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1)"
+    [ -n "$pod" ] || why="the database has no primary pod"
+  fi
+  if [ -z "$why" ]; then
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    out="$d/dumps/app-$ts.dump"
+    if kubectl --context "$CONTEXT" -n "$NS" exec "$pod" -c postgres -- pg_dump -Fc -d app 9>&- >"$out.tmp" 2>/dev/null && [ -s "$out.tmp" ] && mv "$out.tmp" "$out"; then
+      say "dumped the database to $out"
+      [ "${2:-}" != down ] || echo "app-$ts.dump" >"$d/dumps/LAST_DOWN"
+      return 0
+    fi
+    rm -f "$out.tmp"
+    why="pg_dump from $pod failed"
+  fi
+  say "could not dump the database: $why; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2
+  return 1
 }
 
 if [ "$CMD" != up ]; then
   if [ "$CMD" = down ] && kind get clusters 9>&- 2>/dev/null | grep -qx "$CLUSTER"; then
-    dump_db "$DATA_REQ" || exit 1
+    if [ -e "$DATA_REQ/.restore-failed" ]; then
+      say "the last restore failed, so the database in cluster $CLUSTER is half restored: not dumping it (the dumps in $DATA_REQ/dumps are untouched)"
+      rm -f "$DATA_REQ/.restore-failed"
+    else
+      dump_db "$DATA_REQ" down || exit 1
+    fi
   fi
   kind delete cluster --name "$CLUSTER" 9>&- || { say "kind could not delete cluster $CLUSTER" >&2; exit 1; }
   if [ "$CMD" = reset ]; then reset_data; else say "deleted cluster $CLUSTER; its data stays in $DATA_REQ"; fi
@@ -155,14 +176,15 @@ unwritable() { say "data directory $DATA_REQ is not writable: $*" >&2; exit 1; }
 if [ -d "$DATA_REQ" ]; then
   have="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
   old=0
-  [ -e "$have/postgres/PG_VERSION" ] || [ -e "$have/postgres-password" ] && old=1
-  for f in "$have"/daemon-[0-9]*/daemon.toml; do [ -e "$f" ] && old=1; done
+  # The old layout: postgres/ or postgres-password, an orchestrator/ directory, or daemon-<i>/ directories.
+  [ -e "$have/postgres/PG_VERSION" ] || [ -e "$have/postgres-password" ] || [ -d "$have/orchestrator" ] && old=1
+  for f in "$have"/daemon-[0-9]*/; do [ -d "$f" ] && old=1; done
   entries="$(ls -A "$have" | grep -v '^\.probe\.' || true)"
   if [ "$old" = 1 ]; then
-    say "$have holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit's script on it, or mise run local-stack-reset to start empty." >&2
+    say "$have holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit's script on it." >&2
     exit 1
   elif [ -n "$entries" ] && [ "$(cat "$have/layout" 2>/dev/null)" != pods-v1 ]; then
-    say "$have is not a local-stack data directory (found: $(printf '%s\n' "$entries" | head -5 | sed ':a;N;$!ba;s/\n/, /g')); choose another MICOLD_LOCAL_DATA_DIR or empty it." >&2
+    say "$have is not a local-stack data directory (found: $(printf '%s\n' "$entries" | head -5 | sed ':a;N;$!ba;s/\n/, /g')); choose another MICOLD_LOCAL_DATA_DIR." >&2
     exit 1
   fi
 fi
@@ -201,7 +223,7 @@ stop() {
   for pid in "${forwards[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${forwards[@]}"; do wait "$pid" 2>/dev/null || true; done
   if [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
-    if dump_db "$DATA"; then kind delete cluster --name "$CLUSTER" || true; fi
+    if dump_db "$DATA" down; then kind delete cluster --name "$CLUSTER" || true; fi
   else
     say "kept cluster $CLUSTER (mise run local-stack-down removes it; mise run local-stack-reset also removes $DATA)"
   fi
@@ -212,6 +234,10 @@ trap stop EXIT
 
 reuse=0
 if kind get clusters | grep -qx "$CLUSTER"; then
+  if [ -e "$DATA/.restore-failed" ]; then
+    say "the restore into cluster $CLUSTER failed earlier and its database is half restored; run mise run local-stack-down (it deletes the cluster without dumping it), then rerun" >&2
+    exit 1
+  fi
   reuse=1
   say "reusing cluster $CLUSTER"
   # A cluster from before #2071, or one made for another MICOLD_LOCAL_DATA_DIR, would run without
@@ -240,6 +266,7 @@ if kind get clusters | grep -qx "$CLUSTER"; then
     fi
   fi
 else
+  rm -f "$DATA/.restore-failed"
   kind_config="$(mktemp)"
   sed "s|__MICOLD_LOCAL_DATA_DIR__|$DATA|" "$ROOT/deploy/kind/local.yaml" >"$kind_config"
   # --retain keeps a node that failed to start, so its log can say why; it is deleted after.
@@ -259,7 +286,7 @@ else
   rm -f "$kind_config"
 fi
 
-# #2473: with MICOLD_E2E_PREBUILT=1 (CI's `local-stack-kind` job) the orchestrator, daemon and fake GitHub images
+# #2473: with MICOLD_E2E_PREBUILT=1 (CI's `kube-prod-e2e` shard `local`) the orchestrator, daemon and fake GitHub images
 # are the ones its `e2e-images` job built, tagged here; the web image is built here either way.
 e2e_image orchestrator micold-orchestrator:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
 e2e_image daemon micold-daemon:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
@@ -326,10 +353,17 @@ restore_dump() {
   pod="$(primary_pod)"
   [ -n "$pod" ] || { say "no primary database pod to restore $dump into" >&2; diagnose; exit 1; }
   say "restoring the database from $dump"
+  # A dump the last `down` took is what the user stopped with; any other is a periodic snapshot (the
+  # CronJob, every 10 minutes) and what happened since it is lost.
+  if [ "$(basename "$dump")" != "$(cat "$DATA/dumps/LAST_DOWN" 2>/dev/null)" ]; then
+    local age=$(( ($(date +%s) - $(stat -c %Y "$dump" 2>/dev/null || date +%s)) / 60 ))
+    say "WARNING: $dump is a periodic snapshot, not a dump taken at down: $age minutes old; changes since then are lost" >&2
+  fi
   "${KC[@]}" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=0 9>&-
   if ! "${KC[@]}" -n "$NS" exec -i "$pod" -c postgres -- pg_restore --clean --if-exists --no-owner --no-acl --role=app -d app 9>&- <"$dump"; then
-    "${KC[@]}" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=1 9>&- || true
-    say "pg_restore of $dump failed; the dump is untouched, the cluster is kept" >&2
+    # The orchestrator stays at 0 replicas: nothing may run on a half-restored database.
+    echo "$dump" >"$DATA/.restore-failed"
+    say "pg_restore of $dump failed; the dump is untouched and the orchestrator is left stopped on a half-restored database. Run mise run local-stack-down (it deletes this new cluster without dumping it), then rerun." >&2
     exit 1
   fi
   "${KC[@]}" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=1 9>&-

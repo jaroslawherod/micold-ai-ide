@@ -10,7 +10,7 @@
 #   4. down and reset (L11), an ephemeral run with three daemons (L12), a cluster without the data mount (B3)
 # Needs docker or podman, kind, kubectl, helm, cargo, node and openssl; Linux amd64 only.
 #   MICOLD_E2E_KEEP=1  keep the cluster afterwards   MICOLD_E2E_LOG_DIR  failure logs (target/e2e-logs/micold-local)
-# Prints each phase's duration (`phase <name> <n>s`, L14).
+# Prints each phase's duration (`phase <name> <n>s`, L14) and a table of them at the end.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -46,13 +46,16 @@ up() {
   : >"$LOG"
   env "$@" setsid "$ROOT/scripts/local-stack.sh" >"$LOG" 2>&1 </dev/null &
   stack=$!
-  local t=$SECONDS
+  local t=$SECONDS cap=900
+  # A rerun on a kept cluster has less to do than a new cluster: 600 s there, 900 s on a new one.
+  ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER" || cap=600
   until grep -q "local-stack: orchestrator ws://" "$LOG"; do
     kill -0 "$stack" 2>/dev/null || { cat "$LOG"; say "the stack exited"; return 1; }
+    [ $((SECONDS - t)) -lt "$cap" ] || { cat "$LOG"; say "the stack did not reach its summary in $cap s" >&2; stop_stack; return 1; }
     sleep 2
   done
   up_s=$((SECONDS - t))
-  say "phase up ${up_s}s"; echo up >>"$PHASES"
+  phase_note up "$up_s"
 }
 # stop_stack: TERM the stack if it still runs; a stack that already exited is fine.
 stop_stack() {
@@ -60,7 +63,9 @@ stop_stack() {
 }
 trap 'exit_rc=$?; stop_stack; rm -f "$LOG" "$PHASES"; [ "$exit_rc" -eq 0 ] || exit_rc=1; finish_run "$exit_rc"' EXIT
 PHASES="$(mktemp)"
-phase() { local t=$SECONDS name="$1"; shift; "$@"; local r=$?; say "phase $name $((SECONDS - t))s"; echo "$name" >>"$PHASES"; return "$r"; }
+# phase_note <name> <seconds>: the line `e2e-kind-local: phase <name> <n>s`, printed and kept in $PHASES (L14 and the summary read it).
+phase_note() { say "phase $1 $2s" | tee -a "$PHASES"; }
+phase() { local t=$SECONDS name="$1"; shift; "$@"; local r=$?; phase_note "$name" "$((SECONDS - t))"; return "$r"; }
 probe() { phase "probe $1" env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-probe.sh"; }
 
 primary() { k -n "$NS" get pod -l "cnpg.io/cluster=micold-db,cnpg.io/instanceRole=primary" -o name 2>/dev/null | head -1; }
@@ -186,14 +191,26 @@ stop_stack
 # L10: `down` dumps the database and deletes the cluster; a new cluster over the kept data brings everything back, with no
 # new enrollment token (SC-005). B1 and B2 below break one thing each and the same assertions must fail.
 tokens_before="$(tokens_hash)"
-# daemon_state_back: both daemons online, no new token used, the marker row and the daemon volume content still there.
+# enrollment_stamps: for every daemon, the checksums of the certificate files its enrollment init container wrote
+# (`micold-daemon enroll --out-dir <dir>/enrollment`). Enrolling again would write new ones; a daemon that kept its volume keeps them.
+# Fails (and prints nothing) when a daemon cannot be asked or has no certificate, so a kubectl error is never read as "unchanged".
+enrollment_stamps() {
+  local i out
+  for i in 0 1; do
+    out="$(k -n "$NS" exec "micold-daemon-$i" -c daemon -- sh -c 'sha256sum /var/lib/micold-daemon/enrollment/*' 2>&1)" || { say "daemon $i: no enrollment files: $out" >&2; return 1; }
+    [ -n "$out" ] || return 1
+    printf 'daemon-%s\n%s\n' "$i" "$out"
+  done
+}
+# daemon_state_back: both daemons online, no new enrollment (the certificate files are the ones recorded before), the marker row
+# and the daemon volume content still there.
 daemon_state_back() {
+  local now
   both_daemons && marker_kept && [ -n "$(ls -A "$DATA/daemon-pvc-0" 2>/dev/null)" ] \
     && [ "$(k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'ls -A "$HOME" | head -c 1')" != "" ] \
-    && [ "$(daemon_enrollments)" = 0 ]
+    && now="$(enrollment_stamps)" && [ -n "$stamps_before" ] && [ "$now" = "$stamps_before" ]
 }
-# daemon_enrollments: how many daemon pods enrolled with a token again (their init container ran an enrollment, not a reuse).
-daemon_enrollments() { k -n "$NS" logs micold-daemon-0 -c enroll 2>/dev/null | grep -ci 'enrolled with token' || true; }
+stamps_before="$(enrollment_stamps)" || say "L10: the daemons have no enrollment files before the recreation" >&2
 recreate() {
   "$ROOT/scripts/local-stack.sh" down || return 1
   kind get clusters | grep -qx "$CLUSTER" && { say "down left the cluster" >&2; return 1; }
@@ -228,8 +245,23 @@ run_check L15 local_secret_scan || note_rc 1
 stop_stack
 
 # B1..B3: seeded breakage. Each breaks one thing and the matching assertion must fail; `ok` means the control failed as required.
+# A control means something only when the same assertion passed on the healthy stack (L10, the positive control) and when the
+# broken `up` failed for the seeded reason alone: the cluster exists, the orchestrator runs, and `up` either reached its summary or
+# ran into helm's own wait timeout (the daemon pods that cannot come back). Any other failure of `up` (an image that did not load,
+# a kubectl error, the deadline) fails the control instead of passing it.
+control_ready() {
+  grep -q '^check: L10 ok' "$CHECKS_LOG" || { say "$1: no positive control: L10 did not pass" >&2; return 1; }
+}
+broken_up_reached() {
+  kind get clusters | grep -qx "$CLUSTER" || { say "$1: the broken up left no cluster" >&2; return 1; }
+  grep -q "local-stack: orchestrator ws://" "$LOG" || grep -Eqi 'context deadline exceeded|timed out waiting' "$LOG" \
+    || { say "$1: up failed for another reason than the seeded breakage: $(tail -n 3 "$LOG")" >&2; return 1; }
+  [ "$(k -n "$NS" get deployment micold-orchestrator -o jsonpath='{.status.readyReplicas}' 2>/dev/null)" = 1 ] \
+    || { say "$1: the orchestrator is not running after the broken up" >&2; return 1; }
+}
 # B1: daemon-pvc-0 emptied before a recreation: the daemon-state assertion must fail.
 b1() {
+  control_ready B1 || return 1
   "$ROOT/scripts/local-stack.sh" down || return 1
   # The daemon wrote its files as its own user: empty the directory through the runtime when the host cannot.
   find "$DATA/daemon-pvc-0" -mindepth 1 -delete 2>/dev/null \
@@ -237,6 +269,7 @@ b1() {
     || { say "could not empty daemon-pvc-0" >&2; return 1; }
   # The daemon cannot come back without its state, so the install fails: bound its wait (MICOLD_LOCAL_HELM_TIMEOUT).
   up MICOLD_LOCAL_HELM_TIMEOUT=2m >/dev/null 2>&1 || true
+  broken_up_reached B1 || return 1
   if daemon_state_back; then say "B1: the daemon-state assertion passed on an emptied daemon-pvc-0" >&2; return 1; fi
   return 0
 }
@@ -244,9 +277,11 @@ run_check B1 b1 || note_rc 1
 stop_stack
 # B2: the CA regenerated: the daemons must not come back online without a new enrollment.
 b2() {
+  control_ready B2 || return 1
   "$ROOT/scripts/local-stack.sh" down || return 1
   rm -f "$DATA"/secrets/ca.* || return 1
   up MICOLD_LOCAL_HELM_TIMEOUT=2m >/dev/null 2>&1 || true
+  broken_up_reached B2 || return 1
   if online "${MICOLD_LOCAL_API_PORT:-8730}" local-0 local-1 && no_new_tokens; then
     say "B2: the daemons are online with no new enrollment after the CA was regenerated" >&2; return 1
   fi
@@ -290,10 +325,18 @@ ephemeral() {
 }
 run_check L12 ephemeral || note_rc 1
 
-# L14: each phase printed its duration (`phase <name> <n>s` above).
-phases_timed() { [ "$(wc -l <"$PHASES")" -ge 8 ]; }
+# L14: each phase printed its duration: the `phase <name> <n>s` lines above, at least eight, among them the ones the budget is read from.
+phases_timed() {
+  local n name
+  n="$(grep -cE '^e2e-kind-local: phase [a-z0-9 -]+ [0-9]+s$' "$PHASES")"
+  [ "$n" -ge 8 ] || { say "only $n phase lines with a duration" >&2; return 1; }
+  for name in warm-cache up "probe first" session-probe; do
+    grep -qE "^e2e-kind-local: phase $name [0-9]+s$" "$PHASES" || { say "no duration line for phase $name" >&2; return 1; }
+  done
+}
 run_check L14 phases_timed || note_rc 1
 
 compare_registry local || note_rc 1
+say "phase seconds (SC-008: the shard under 25 min):"; sed 's/^e2e-kind-local: /  /' "$PHASES"
 say "ok in $((SECONDS - started)) s"
 exit "$rc"

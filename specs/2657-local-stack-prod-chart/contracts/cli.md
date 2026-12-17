@@ -39,8 +39,8 @@ Tests only (M2): `MICOLD_LOCAL_MIGRATE_STOP_AFTER=<phase>` exits 75 right after 
 ## Old layout in M1 (replaced in M2)
 
 `old` or `both`: exit 1 before step 3, no file written or removed, stderr:
-`local-stack: <data> holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit's script on it, or mise run local-stack-reset to start empty.`
-`foreign` (any other non-empty directory without `layout`): `local-stack: <data> is not a local-stack data directory (found: <first entries>); choose another MICOLD_LOCAL_DATA_DIR or empty it.` exit 1, no change.
+`local-stack: <data> holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit's script on it.`
+`foreign` (any other non-empty directory without `layout`): `local-stack: <data> is not a local-stack data directory (found: <first entries>); choose another MICOLD_LOCAL_DATA_DIR.` exit 1, no change.
 
 ## Summary lines (kept shapes, new contents)
 

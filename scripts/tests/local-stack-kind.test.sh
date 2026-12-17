@@ -27,8 +27,13 @@ for tool in docker kind kubectl helm node; do
 echo "$tool \$*" >>"\$STUB_LOG"
 case "$tool \$*" in
   "kind get clusters") printf '%s\n' \${STUB_CLUSTERS:-} ;;
+  # A reader that exits before the writer's echo would hand the writer SIGPIPE and fail the script's pipelines: read it all.
+  "kubectl"*"apply -f -") cat >/dev/null ;;
   kubectl*pg_dump*) [ -z "\${STUB_DUMP_FAIL:-}" ] || exit 1; echo DUMPDATA ;;
-  "kubectl"*"get pod -l cnpg.io/cluster=micold-db"*) echo pod/micold-db-1 ;;
+  kubectl*pg_restore*) [ -z "\${STUB_RESTORE_FAIL:-}" ] || exit 1 ;;
+  kubectl*"get cluster.postgresql.cnpg.io"*) [ -z "\${STUB_NO_DB:-}" ] || exit 1 ;;
+  kubectl*"get --raw"*) [ -z "\${STUB_NO_API:-}" ] || exit 1 ;;
+  "kubectl"*"get pod -l cnpg.io/cluster=micold-db"*) [ -n "\${STUB_NO_PRIMARY:-}" ] || echo pod/micold-db-1 ;;
   "kubectl"*"create secret"*) echo "kind: Secret" ;;
   "node "*) echo '{"kind":"Secret"}' ;;
   kubectl*port-forward*) [ -n "\${STUB_FWD_EXIT:-}" ] && exit 1; exec sleep 300 ;;
@@ -79,7 +84,7 @@ start_stack() {
   env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
   stack=$!
   local i
-  for i in $(seq 1 100); do
+  for i in $(seq 1 "${START_WAIT:-100}"); do
     # The sign-in link is minted after the forwards start: wait for the line that prints it too.
     [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && grep -q 'local-stack: sign in' "$log.out" && break
     kill -0 "$stack" 2>/dev/null || break
@@ -248,6 +253,36 @@ all "down dumps the database from the primary pod, then deletes the cluster, kee
   'has "$tmp/down" "-n micold exec pod/micold-db-1 -c postgres -- pg_dump -Fc -d app"' 'has "$tmp/down" "kind delete cluster --name micold-local"' \
   '[ "$(cat "$dump")" = DUMPDATA ]' '[ -z "$(ls "$data"/dumps/*.tmp 2>/dev/null)" ]' '[ "$(cat "$data/daemon-pvc-0/marker")" = keep ]' \
   '[ "$(grep -n "pg_dump" "$tmp/down" | cut -d: -f1)" -lt "$(grep -n "kind delete" "$tmp/down" | cut -d: -f1)" ]'
+all "down writes the dump's name to dumps/LAST_DOWN" '[ "$(cat "$data/dumps/LAST_DOWN")" = "$(basename "$dump")" ]'
+# A restore of the dump the last down took says nothing; any other dump is a periodic snapshot and says so with its age.
+run_stack "$tmp/restore-down"
+all "restoring the dump taken at down prints no warning" 'has "$tmp/restore-down" "pg_restore"' '! grep -q "periodic snapshot" "$tmp/restore-down.out"'
+rm -f "$data/dumps/LAST_DOWN"; touch -d '2 hours ago' "$dump"
+run_stack "$tmp/restore-periodic"
+all "restoring a periodic snapshot warns with its age" 'grep -qE "WARNING: .*app-.*\.dump is a periodic snapshot, not a dump taken at down: 1[12][0-9] minutes old" "$tmp/restore-periodic.out"'
+rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"
+# F1: a cluster that holds a database nobody could dump is never deleted (the node stopped, no primary pod, no kubectl).
+for case in "STUB_RUNNING=false STUB_NO_DB=1 STUB_NO_API=1" "STUB_NO_PRIMARY=1"; do
+  sub down-nodump down STUB_CLUSTERS=micold-local $case
+  rc=$?
+  all "down with nothing it can dump ($case) exits 1 and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-nodump" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/down-nodump.out"' '[ -z "$(ls "$data"/dumps/app-*.dump 2>/dev/null)" ]'
+done
+sub down-nodump down STUB_CLUSTERS=micold-local STUB_NO_DB=1
+all "down on a running cluster that has no database release yet deletes it" '[ $? = 0 ]' 'has "$tmp/down-nodump" "kind delete cluster --name micold-local"'
+run_stack "$tmp/eph-nodump" MICOLD_LOCAL_EPHEMERAL=1 STUB_NO_PRIMARY=1
+all "an ephemeral stop that cannot dump keeps the cluster" '! has "$tmp/eph-nodump" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/eph-nodump.out"'
+# F3: a failed pg_restore leaves the orchestrator stopped, marks the cluster, refuses a rerun and a dump; down deletes it.
+printf OLD >"$data/dumps/app-20260101T000000Z.dump"
+run_fg "$tmp/restore-fail" STUB_RESTORE_FAIL=1
+rc=$?
+all "a failed pg_restore exits 1, leaves the orchestrator at 0 replicas and marks the cluster" '[ "$rc" = 1 ]' '! has "$tmp/restore-fail" "replicas=1"' \
+  '[ -e "$data/.restore-failed" ]' 'grep -qF "mise run local-stack-down" "$tmp/restore-fail.out"' '! has "$tmp/restore-fail" "port-forward"'
+run_fg "$tmp/restore-rerun" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$data"
+rc=$?
+all "a rerun on the half-restored cluster is refused before anything is built" '[ "$rc" = 1 ]' 'grep -qF "half restored" "$tmp/restore-rerun.out"' '! grep -q "^docker build" "$tmp/restore-rerun"' '! grep -q "^helm" "$tmp/restore-rerun"'
+sub down-half down STUB_CLUSTERS=micold-local
+rc=$?
+all "down after a failed restore deletes the cluster without dumping it, and clears the mark" '[ "$rc" = 0 ]' 'has "$tmp/down-half" "kind delete cluster --name micold-local"' '! has "$tmp/down-half" "pg_dump"' '[ ! -e "$data/.restore-failed" ]'
 rm -f "$data"/dumps/app-*.dump
 sub down-fail down STUB_CLUSTERS=micold-local STUB_DUMP_FAIL=1
 rc=$?
@@ -275,31 +310,33 @@ done
 
 # The old sidecar layout and foreign directories: refused with no file written or removed (contracts/cli.md).
 snapshot() { (cd "$1" && find . -printf '%p %m %s\n' | sort); }
-old_msg() { printf 'local-stack: %s holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit'"'"'s script on it, or mise run local-stack-reset to start empty.' "$1"; }
+old_msg() { printf 'local-stack: %s holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit'"'"'s script on it.' "$1"; }
 mk_old() {
   rm -rf "$1"; mkdir -p "$1"
   case "$2" in
     pg) mkdir -p "$1/postgres" "$1/orchestrator"; echo 16 >"$1/postgres/PG_VERSION" ;;
     pw) echo secret >"$1/postgres-password" ;;
     dm) mkdir -p "$1/daemon-0"; echo x >"$1/daemon-0/daemon.toml" ;;
+    od) mkdir -p "$1/orchestrator" ;;
+    dd) mkdir -p "$1/daemon-0" ;;
     both) mkdir -p "$1/postgres" "$1/dumps"; echo 16 >"$1/postgres/PG_VERSION"; echo pods-v1 >"$1/layout" ;;
   esac
   chmod 755 "$1"
 }
-for kind in pg pw dm both; do
+for kind in pg pw dm od dd both; do
   d="$tmp/old-$kind"; mk_old "$d" "$kind"
   before="$(snapshot "$d")"
   run_fg "$tmp/old-$kind.log" MICOLD_LOCAL_DATA_DIR="$d"
   rc=$?
   all "the old layout ($kind) is refused with its message, no file changed, no tool called beyond the probe" '[ "$rc" = 1 ]' \
-    'grep -qxF "$(old_msg "$d")" "$tmp/old-$kind.log.out"' '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/old-$kind.log"'
+    'grep -qxF "$(old_msg "$d")" "$tmp/old-$kind.log.out"' '! grep -qiE "reset|empty" "$tmp/old-$kind.log.out"' '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/old-$kind.log"'
 done
 d="$tmp/foreign"; rm -rf "$d"; mkdir -p "$d"; echo hi >"$d/notes.txt"; chmod 755 "$d"
 before="$(snapshot "$d")"
 run_fg "$tmp/foreign.log" MICOLD_LOCAL_DATA_DIR="$d"
 rc=$?
 all "a foreign directory is refused naming what it found, no file changed" '[ "$rc" = 1 ]' \
-  'grep -qxF "local-stack: $d is not a local-stack data directory (found: notes.txt); choose another MICOLD_LOCAL_DATA_DIR or empty it." "$tmp/foreign.log.out"' \
+  'grep -qxF "local-stack: $d is not a local-stack data directory (found: notes.txt); choose another MICOLD_LOCAL_DATA_DIR." "$tmp/foreign.log.out"' \
   '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/foreign.log"'
 
 # MICOLD_LOCAL_DATA_DIR through a symlink: created and resolved; EPHEMERAL dumps then deletes the cluster.
