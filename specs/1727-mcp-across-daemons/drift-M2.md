@@ -15,3 +15,5 @@ Planned paths not touched:
 
 - orchestrator/peer.rs: no change needed; the candidates come from `Registry::peers_in_project`, which drops announced-hidden daemons online and offline, so a read of a hidden daemon already falls to the existing `not_found` and `PeerHidden` stays as the target-side backstop.
 - validate.rs: `hide_from_other_daemons` is a plain boolean, so serde refuses a wrong type and an unknown key at parse; there is no value range for a rule to check.
+
+Known window (not a drift): after `[mcp] hide_from_other_daemons` is switched on, the orchestrator's record learns it on the redial, at most about 250 ms of polling plus the redial delay later. The target answers `PeerHidden` from its own configuration in that window, so a read or list is still `not_found` or dropped; only a daemon that goes offline inside the window is named until its next announcement.

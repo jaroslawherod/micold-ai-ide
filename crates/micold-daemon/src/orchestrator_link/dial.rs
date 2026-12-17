@@ -238,7 +238,16 @@ pub async fn steady_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    steady_peer(framed, state, conns, bound, cert, None).await
+    steady_peer(
+        framed,
+        state,
+        conns,
+        bound,
+        cert,
+        None,
+        std::future::pending(),
+    )
+    .await
 }
 
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
@@ -250,10 +259,14 @@ pub async fn steady_peer<S>(
     bound: BacklogBound,
     cert: Option<Arc<LinkCert>>,
     peer: Option<micold_core::protocol::routing::WireDaemonId>,
+    stop: impl std::future::Future<Output = ()>,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    // `stop` ends the link between two frames, never in the middle of one (#1727): a frame whose
+    // sequence was accepted is always delivered before the conns are parked.
+    tokio::pin!(stop);
     // Raw frames: routed ones are relayed as bytes, never decoded as messages.
     let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(OUTBOUND_QUEUE);
@@ -369,6 +382,7 @@ where
                 }
             }
             () = tokio::time::sleep_until(deadline) => break Err(timed_out("no frame")),
+            () = &mut stop => break Ok(()),
         }
     };
     result

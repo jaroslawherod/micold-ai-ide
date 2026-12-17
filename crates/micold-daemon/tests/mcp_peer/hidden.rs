@@ -132,3 +132,41 @@ async fn a_config_change_redials_with_the_current_announcement() {
     }
     let _ = b;
 }
+
+/// The target's own backstop: a hidden daemon answers `PeerHidden` before it reads the call, and
+/// serves the same call once the setting is off.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_hidden_target_answers_peer_hidden_before_reading_the_call() {
+    use micold_core::mcp::peer::{PeerOp, PeerTarget, ReadOp};
+    use micold_core::protocol::messages::DaemonMsg;
+    let orchestrator = Orchestrator::start().await;
+    let (b, runtime) = start(&orchestrator, "beta", 2, true).await;
+    let identity = b.state().catalog_snapshot().projects[0].identity.clone();
+    let caller = micold_core::protocol::routing::WireDaemonId::new("alpha").unwrap();
+    let call = PeerOp::Read {
+        target: PeerTarget {
+            daemon: caller.clone(),
+            local_ref: b.session.0.to_string(),
+        },
+        op: ReadOp::GetSession,
+    };
+    let ask = |call: PeerOp| {
+        micold_daemon::mcp::peer_serve::answer(
+            b.state().clone(),
+            7,
+            caller.clone(),
+            identity.clone(),
+            call,
+        )
+    };
+    assert!(matches!(
+        ask(call.clone()).await,
+        DaemonMsg::PeerHidden { req: 7 }
+    ));
+    std::fs::write(runtime.path(), config_text(false)).unwrap();
+    runtime.check(Instant::now() + Duration::from_secs(120));
+    assert!(matches!(
+        ask(call).await,
+        DaemonMsg::PeerServed { req: 7, .. }
+    ));
+}

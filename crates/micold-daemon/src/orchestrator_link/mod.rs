@@ -589,17 +589,16 @@ impl Link {
                 self.parked_since = None;
                 // A changed `[mcp]` value ends the link, so the redial announces the current one
                 // (#1727, FR-007).
-                let ended = tokio::select! {
-                    ended = dial::steady_peer(
-                        framed,
-                        self.state.clone(),
-                        &mut self.conns,
-                        self.bound,
-                        self.cert.clone(),
-                        peer,
-                    ) => ended,
-                    () = hidden_changed(self.state.clone(), hidden) => Ok(()),
-                };
+                let ended = dial::steady_peer(
+                    framed,
+                    self.state.clone(),
+                    &mut self.conns,
+                    self.bound,
+                    self.cert.clone(),
+                    peer,
+                    hidden_changed(self.state.clone(), hidden),
+                )
+                .await;
                 if let Err(e) = &ended {
                     tracing::debug!(error = %e, "orchestrator link ended");
                 }
