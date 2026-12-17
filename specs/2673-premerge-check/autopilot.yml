@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
-next_step: "M1: implement T001-T008, reviews, open the milestone PR"
+next_step: "M1: review A and B (tasks/verify.md), then open the milestone PR"
 prs:
   - pr: 2688
     purpose: design
@@ -54,14 +54,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -70,14 +70,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -86,14 +86,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -102,14 +102,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -118,14 +118,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -134,14 +134,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -150,14 +150,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -166,14 +166,14 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/tests/verdict-guard.test.sh
         status: run
-        result: pending
+        result: green, 77 cases
       - gate: scripts/tests/premerge-check.test.sh
         status: run
-        result: pending
+        result: green, 46 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -240,6 +240,13 @@ reviews:
     head: 7004da674324b62f07adca14ecbd95ec2f25e819
     verdict: "CLEAN: carried, prose only fixes since round 2"
 declined: []
-handover: None.
+handover: |
+  M1 implementation done: T001-T008 ticked, TDD cycles 1-4 in tdd/cycle-log.md, both suites green
+  (verdict-guard.test.sh 77, premerge-check.test.sh 46). No review run yet, no PR open, branch not pushed.
+  Next: tasks/verify.md step 1 (review A, code-review high, on origin/main...HEAD; the changed suites
+  are the scoped gate, no Rust touched), step 2 (review B, conformance, sonnet), then tasks/pr.md:
+  milestone PR `feat(2673): ... (#2673)`, body ends `Refs #2673`. Supervised: do not merge.
+  Note: speckit-implement's before_implement tdd.run hook needed tdd/test-list.md; it was written at
+  this unit (tdd-plan) with behavior markers added to T001-T008 in tasks.md.
 escalation: None.
 followups: []

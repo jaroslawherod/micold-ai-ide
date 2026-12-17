@@ -27,7 +27,7 @@ point of every acceptance behavior is the script itself (`scripts/premerge-check
 | A4 | After every case: no comment logged, `git status --porcelain` empty, origin unchanged | `scripts/tests/premerge-check.test.sh` | US1 AS7, FR-001 | T005, T006 | DONE |
 | A5 | A local-heads run ends under 30 s | `scripts/tests/premerge-check.test.sh` | SC-003 | T005, T006 | DONE |
 | U2 | Static: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff`, and reads the PR head only through `vl_read_pr` | `scripts/tests/premerge-check.test.sh` | US3 AS2, FR-005 | T008, T006 | DONE |
-| A6 | Parity: on every fixture both read alike, the check exits 0 iff the guard prints `ALLOWED`, `CARRIED` or `UNGUARDED` | `scripts/tests/premerge-check.test.sh` | US3 AS1, SC-002, FR-010 | T007 | PENDING |
+| A6 | Parity: on every fixture both read alike, the check exits 0 iff the guard prints `ALLOWED`, `CARRIED` or `UNGUARDED` | `scripts/tests/premerge-check.test.sh` | US3 AS1, SC-002, FR-010 | T007 | DONE |
 
 ## Out of scope (M1)
 

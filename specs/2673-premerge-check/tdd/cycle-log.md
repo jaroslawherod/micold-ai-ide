@@ -51,3 +51,13 @@ Append only. Newest last.
   `gh pr view`), header reworded -> `premerge-check.test.sh: 34 cases, 0 failed` (14 s);
   `verdict-guard.test.sh: 77 cases, 0 failed`.
 - refactor: none beyond the fixture move above.
+
+## Cycle 4: A6 (T007) parity of the check and the guard
+
+- tests: 12 `parity: <fixture>` cases in `scripts/tests/premerge-check.test.sh` (`agree`: the check
+  exits 0 iff the guard prints ALLOWED, CARRIED or UNGUARDED); exclusions named in the file.
+- first run: passes (`46 cases, 0 failed`). Deliberate mutant: `verdict-stale) code=0` in
+  `premerge-check.sh` -> `FAIL parity: verdict-stale ... disagree: check exit 0, guard refused`
+  (`46 cases, 3 failed`); restored from a copy.
+- green: `premerge-check.test.sh: 46 cases, 0 failed`.
+- refactor: none.
