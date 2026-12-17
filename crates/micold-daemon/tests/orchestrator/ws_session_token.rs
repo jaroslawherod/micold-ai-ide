@@ -1251,6 +1251,7 @@ async fn deleting_the_last_session_of_a_work_orders_folder_removes_its_binding_a
             micold_core::session::AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     d.state
