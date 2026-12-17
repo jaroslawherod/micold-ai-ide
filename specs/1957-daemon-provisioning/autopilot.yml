@@ -38,6 +38,9 @@ prs:
     purpose: "M5 web client"
     state: merged
     sha: fb2b01b07a6b5dd5e90954be3286f103129aee40
+  - pr: 2693
+    purpose: "M6 restart, gate script, parity"
+    state: open
 milestones:
   - id: M1
     tasks: "T001-T022"
@@ -73,7 +76,8 @@ milestones:
     tasks: "T047-T049"
     tier: full
     deliverable: "restart, FR-025/FR-026 script, parity"
-    state: running
+    pr: 2693
+    state: open
 tasks:
   - id: M3
     unit: "milestone M3"
