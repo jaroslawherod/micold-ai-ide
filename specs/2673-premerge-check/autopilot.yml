@@ -24,9 +24,21 @@ tasks:
     gates:
       - gate: spec-review
         status: run
-        result: pending
+        result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR fixed)
 decisions: []
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "8fcdddf20d18d5d62b1a290e7c4d034985879794:81f2bb33654130f2afeff785e7fc6b121523a694"
+    head: 0906be2d744dbe46f2a1021e4a9f6b7fe628ced6
+    verdict: "CHANGES: 3 MAJOR 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "56e42d727ce06f61c90d846014e2ad0bde42f3b8:0906be2d744dbe46f2a1021e4a9f6b7fe628ced6"
+    head: aba9899d89cbd7592a15f4092614b9d7e414f01f
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
 declined: []
 handover: None.
 escalation: None.
