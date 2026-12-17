@@ -1426,6 +1426,43 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+struct SessionProbe(std::sync::Weak<Shared>);
+
+impl provisioning::DaemonProbe for SessionProbe {
+    fn sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async move {
+            let shared = self.0.upgrade()?;
+            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+            let asked = tokio::time::timeout(
+                list::LIST_DEADLINE,
+                list::ask(
+                    &shared,
+                    &id,
+                    micold_core::protocol::routing::ListKind::Sessions,
+                ),
+            )
+            .await;
+            match asked {
+                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
+                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
+                }
+                // A daemon that is not linked (offline, or refused for its version) has no
+                // route to ask: it is not known to run a session.
+                Ok(Err(
+                    micold_core::protocol::routing::MissingReason::Offline
+                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+                )) => Some(Vec::new()),
+                // Linked but silent, or an unexpected answer: cannot be told.
+                _ => None,
+            }
+        })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use std::collections::BTreeSet;
@@ -1761,42 +1798,5 @@ mod tests {
         .await
         .unwrap_err();
         assert!(error.to_string().contains("store unreachable"), "{error}");
-    }
-}
-
-/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
-struct SessionProbe(std::sync::Weak<Shared>);
-
-impl provisioning::DaemonProbe for SessionProbe {
-    fn sessions<'a>(
-        &'a self,
-        daemon: &'a str,
-    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(async move {
-            let shared = self.0.upgrade()?;
-            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            let asked = tokio::time::timeout(
-                list::LIST_DEADLINE,
-                list::ask(
-                    &shared,
-                    &id,
-                    micold_core::protocol::routing::ListKind::Sessions,
-                ),
-            )
-            .await;
-            match asked {
-                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
-                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
-                }
-                // A daemon that is not linked (offline, or refused for its version) has no
-                // route to ask: it is not known to run a session.
-                Ok(Err(
-                    micold_core::protocol::routing::MissingReason::Offline
-                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
-                )) => Some(Vec::new()),
-                // Linked but silent, or an unexpected answer: cannot be told.
-                _ => None,
-            }
-        })
     }
 }
