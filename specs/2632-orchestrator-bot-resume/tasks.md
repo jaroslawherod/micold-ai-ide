@@ -7,7 +7,8 @@
 
 ## Phase 1: Setup and Foundational
 
-- [ ] T001 [P] Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/orchestrator-bot/formats.md`
+- [ ] T000 [P] Write failing cases first: in `scripts/tests/autopilot-schema.test.sh` a bot ledger with `owner` validates and a non-string `owner` is refused; in `scripts/tests/autopilot-bot-status.test.sh` a ledger with `owner` renders the same status block
+- [ ] T001 Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/orchestrator-bot/formats.md`
 - [ ] T002 Move `ledger_path`, the lock and the atomic write out of `scripts/autopilot/queue.py` into new `scripts/autopilot/bot_ledger.py` (`locked_update`, `write`); `queue.py` imports them; `scripts/tests/autopilot-queue.test.sh` stays green
 
 ## Phase 2: User Story 1 - Resume the last bot without naming it (P1) 🎯 MVP
@@ -31,7 +32,7 @@
 
 ## Dependencies
 
-T001, T002 first; T003 before T004; T005 before T006; T007 after T004 and T006; T009 and T010 after T007.
+T000 before T001; T001, T002 first; T003 before T004; T005 before T006; T007 after T004 and T006; T009 and T010 after T007.
 
 ## Implementation Strategy
 
@@ -43,9 +44,9 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M1 — `/orchestrator-bot resume` 🎯 MVP
 
-- **Tasks**: T001–T010
+- **Tasks**: T000–T010
 - **Deliverable**: `/orchestrator-bot resume [<bot-name>]` selects a bot ledger (latest `last_tick` or named), refuses held, missing or deep cases without changing a file, reconciles rows by the existing rules and ends with the status block; `bot-ledger.sh` and the `owner` schema field exist.
 - **Satisfies**: US1, US2, US3 acceptance scenarios; FR-001 to FR-018; SC-001 to SC-005
-- **Verify**: `scripts/tests/autopilot-bot-ledger.test.sh`, `autopilot-queue.test.sh`, `autopilot-schema-drift.test.sh`, `autopilot-bot-status.test.sh`; quickstart.md A, then B scenarios
+- **Verify**: `scripts/tests/autopilot-bot-ledger.test.sh`, `autopilot-queue.test.sh`, `autopilot-schema.test.sh`, `autopilot-schema-drift.test.sh`, `autopilot-bot-status.test.sh`; quickstart.md A, then B scenarios
 - **Depends on**: —
 - **Tier**: full
