@@ -21,6 +21,9 @@ prs:
     purpose: M1
     state: merged
     sha: 9ca6507122424c945e0ff533fdd2089a70f18642
+  - pr: 2701
+    purpose: M2
+    state: open
 milestones:
   - id: M1
     tasks: T001-T008
@@ -32,7 +35,8 @@ milestones:
     tasks: T009-T017
     tier: full
     deliverable: ledger-repair.sh, the bounded check-act-check loop in tasks/merge.md, wait logs under .autopilot/logs, CLAUDE.md rules
-    state: running
+    pr: 2701
+    state: ci
 tasks:
   - id: S
     unit: spec unit
