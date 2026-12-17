@@ -14,7 +14,10 @@ through the host data directory. A local overlay changes only images (kind-loade
 `pullPolicy: Never`), test fakes and access (port-forward and the one-time `?link=` sign-in instead
 of Envoy Gateway and OAuth). And: "then there is no need to have separate test of local stack":
 the separate `local-stack-kind` e2e job folds into the production-chart kind e2e, so one check
-covers it, and no behaviour that has an e2e today may lose it.
+covers it, and no behaviour that has an e2e today may lose it. And: "but it should remain
+compatible with local data ... to not lost the projects and it's state from local stack": a
+developer's existing local stack moves to the new topology without losing its projects or their
+state.
 
 ## Background
 
@@ -38,16 +41,19 @@ against sidecars.
 ## What this feature is, and is not
 
 It is: the local kind stack installs the production chart in the production topology, with a small
-local overlay, and the two kind e2e checks become one.
+local overlay, the two kind e2e checks become one, and a local stack made by the sidecar layout is
+carried over in place, so its projects and their state are not lost.
 
 It is not: a change to production behaviour (the chart's defaults, the production values, the
 client API), a way to run Envoy Gateway or OAuth on a laptop, a change to the process-mode local
 stack (`MICOLD_LOCAL_MODE=process`) or to `client-e2e-stack`, or the removal of sidecar mode from
-the chart (that is #2492 M5b; this feature only stops the local stack using it).
+the chart (that is #2492 M5b; this feature only stops the local stack using it), or a way to carry
+over a stack made before #2071 (no host data directory: there is nothing on the host to carry).
 
 ## Inventory: what the e2e of the local stack and of the production path check today
 
-The merged e2e MUST carry each row. IDs are used by FR-014 and the plan. "Sidecar-specific" marks
+The merged e2e MUST carry each row. IDs are used by FR-014 and the plan. Rows S1 to S4, L01 to L14
+and P1 to P7 exist today; rows S5 and M1 to M7 are new and are the e2e of FR-025. "Sidecar-specific" marks
 what changes form in pod topology (the behaviour is kept; where it is observed moves).
 
 ### The `local-stack-kind` job (`.github/workflows/ci.yml`, gated by `run_e2e`, needs `e2e-images`)
@@ -134,6 +140,35 @@ The live run, `scripts/local-stack-kind-live.sh`, with `MICOLD_LOCAL_DEMO=1` and
   file; the secret scan runs again.
 - **P7** failure logs are uploaded as an artifact.
 
+### New rows: carrying an existing local stack over (no check exists today)
+
+- **S5** a script suite on temporary data directories with stub tools: detection of the old layout
+  (and of a data directory that is not old), the migration's recorded phases, resume after a stop at
+  each phase, a second run as a no-op, more `daemon-N` directories than `MICOLD_LOCAL_DAEMONS`, fewer,
+  the free-space refusal, and that no phase before verification changes or removes an old file.
+- **M1** the old stack is real: the e2e installs the previous sidecar-layout release (the
+  `ci/local.yaml` of the commit before this feature, kept as a fixture, or the old layout seeded by
+  the previous script) on a kind cluster with a host data directory, with 2 daemons, and checks it is
+  a sidecar release with `postgres/`, `orchestrator/` and `daemon-<i>/` in the data directory.
+- **M2** the old stack is given state: projects added by GitHub URL from the fake GitHub, worktrees,
+  a scripted session that commits and pushes, a session with an uncommitted change in its worktree,
+  a Claude sign-in marker in each daemon's `HOME`, a marker row in Postgres; the e2e records the
+  project, session and daemon lists and a digest of each daemon directory.
+- **M3** the new `mise run local-stack` runs once on that data directory: it reaches the summary
+  with no extra command or answer, and the new topology (daemon pods, CloudNativePG) is running.
+- **M4** the carried-over state: the same projects, sessions (same ids, titles, states), worktrees
+  (same files, the uncommitted change still there), the marker row and daemon names `local-<i>` are
+  listed by the client API and on the daemon pods' volumes; the sign-in marker is in each daemon's
+  `HOME`; a session starts in a carried-over worktree and pushes.
+- **M5** the old data is kept until verified: the old `postgres/` and `daemon-<i>/` digests are
+  unchanged at the point the stack is first verified, and none is removed by the migration at all.
+- **M6** interrupted and rerun: the migration is stopped at each phase boundary in turn (a seeded
+  fault), the rerun reaches the same end state as M4 with no duplicated or missing row, then a third
+  run changes nothing (idempotent), and state written between the runs is not overwritten.
+- **M7** the count mismatch: the old stack ran 3 daemons and `MICOLD_LOCAL_DAEMONS` is 2: the third
+  directory and its database rows stay untouched and are named in the summary; raising the count to 3
+  and running again brings that daemon over.
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - The laptop runs what production runs (Priority: P1)
@@ -198,7 +233,8 @@ daemon's certificate and the orchestrator's enrollment records.
 ### User Story 3 - One kind e2e, nothing lost (Priority: P1)
 
 A maintainer finds one kind e2e job for the production chart. It runs every check the two jobs ran
-(the inventory), against the chart as production and the local stack both install it; the
+(the inventory), against the chart as production and the local stack both install it, and the
+migration of an old local stack (rows M1 to M7); the
 `local-stack-kind` job and its live script no longer exist.
 
 **Why this priority**: the owner's second instruction, and the project rule that every milestone
@@ -211,8 +247,8 @@ group on purpose and see the e2e fail.
 
 1. **Given** the CI workflow, **When** it is read, **Then** there is no `local-stack-kind` job, and
    `ci-complete`, its `needs` and the guard test that compares the job list agree.
-2. **Given** the inventory, **When** the merged e2e runs, **Then** every row (S1 to S4, L01 to L14, P1
-   to P7) is a named check that passes or, for the sidecar-specific rows, its pod-topology
+2. **Given** the inventory, **When** the merged e2e runs, **Then** every row (S1 to S5, L01 to L14, P1
+   to P7, M1 to M7) is a named check that passes or, for the sidecar-specific rows, its pod-topology
    equivalent; a row without a check fails a test (FR-014).
 3. **Given** a seeded breakage (a daemon pod's volume not persisted, a CA regenerated on rerun, the
    data directory not mounted), **When** the merged e2e runs, **Then** it fails at a named check.
@@ -246,22 +282,46 @@ the topology shows.
 
 ---
 
-### User Story 5 - An existing local stack is not silently broken (Priority: P3)
+### User Story 5 - An existing local stack moves over with its projects and state (Priority: P1)
 
-A developer whose kept cluster and data directory come from the sidecar stack runs the new
-`mise run local-stack`.
+A developer whose local stack was made by the sidecar layout (kept cluster or just the host data
+directory: `postgres/`, `orchestrator/`, `daemon-<i>/`, the built-in Postgres password) runs the new
+`mise run local-stack`. The same command upgrades it in place: the projects, sessions, worktrees,
+daemon names and Claude sign-ins they had are there afterwards, in the production topology. Nothing
+is lost, and nothing is deleted before the new stack is shown to hold the same state.
 
-**Why this priority**: the layout of the data directory and the database change; a silent start
-on the old data would lose or corrupt state.
+**Why this priority**: the owner's condition for the whole feature: "it should remain compatible
+with local data ... to not lose the projects and its state from local stack". Without it the
+switch costs every developer their projects and every daemon's sign-in.
 
-**Independent Test**: start the new script against a cluster and data directory made by the old one.
+**Independent Test**: the rows M1 to M7 of the inventory: start the old sidecar-layout stack, create
+projects and sessions, run the new `up`, and compare.
 
 **Acceptance Scenarios**:
 
-1. **Given** a kept cluster with the old release (sidecars) or a data directory with the old layout,
-   **When** the new script runs, **Then** it stops before changing anything and names what to run
-   (see Clarifications Q3 for what happens to the old data).
-2. **Given** that refusal, **Then** no file of the data directory has been changed or removed.
+1. **Given** an old-layout data directory (stack running, stopped, or the cluster deleted), with
+   projects, sessions, worktrees and signed-in daemons, **When** the new `mise run local-stack` runs,
+   **Then** it carries them over with no extra command, flag or answer and ends at the usual
+   summary, and the client API lists the same projects and sessions (same ids and states), the
+   daemons `local-<i>` online under the same names, each worktree with its files (an uncommitted
+   change included), and each daemon still signed in to Claude Code.
+2. **Given** a migration, **When** the new stack is first verified (same project, session and daemon
+   lists, every daemon online), **Then** the old data directories are still in place and unchanged,
+   and the migration deletes none of them, ever; `local-stack-reset` is the only thing that removes
+   them.
+3. **Given** a migration interrupted at any point (the script killed, the machine rebooted, the
+   disk full, a pod failing), **When** `mise run local-stack` runs again, **Then** it finishes the
+   migration and the end state equals an uninterrupted one, with no duplicated or missing project,
+   session or row, and until it has finished the previous release of the script can still start the
+   old stack on the old data.
+4. **Given** a finished migration, **When** the script runs again, **Then** it changes nothing, and
+   state written since (a new project, a new session) is not overwritten by a second copy of the old.
+5. **Given** the old stack had more `daemon-<i>` directories than `MICOLD_LOCAL_DAEMONS` (it ran 3,
+   the setting is 2), **Then** the extra directory and its database rows are left untouched and the
+   summary names them; **Given** the count is later raised, **Then** the daemon comes over then.
+6. **Given** the migration cannot verify (the copied database differs, a daemon directory is
+   unreadable, not enough free space), **Then** the script stops before the new stack replaces
+   anything, prints which check failed and what to do, and the old data is unchanged.
 
 ### Edge Cases
 
@@ -292,7 +352,24 @@ on the old data would lose or corrupt state.
   write to the host directories; `reset` removes foreign-UID files without `sudo` as today.
 - **Secrets on disk**: the CA key, link key, tokens and Postgres credentials in the data directory are
   mode 0600 in a 0700 directory, never printed, never in `helm get values`.
-- **Old cluster of another layout**: see US5.
+- **Old cluster of another layout**: a kept cluster or data directory made by the sidecar layout is
+  carried over (US5); a cluster with no data mount (before #2071) is refused as today, naming
+  `local-stack-down`; a data directory that is neither layout (foreign files) is refused before any
+  change.
+- **Migration interrupted and rerun (empty state, failure)**: every phase of the migration is
+  recorded in the data directory, so a rerun resumes or restarts it safely; an interruption never
+  leaves the old data changed and never leaves the new stack half-switched (US5.3).
+- **Migration with the old stack running**: the old release is quiesced before its database and
+  daemon directories are read (no writes are lost or torn), then stays recoverable until verified;
+  a second `mise run local-stack` during a migration exits 1 (the flock).
+- **More or fewer daemon directories than `MICOLD_LOCAL_DAEMONS`**: more: the extra ones stay
+  untouched and are named; fewer: the missing daemons start empty and enroll as new, and the summary
+  says so.
+- **Space and versions**: the carried-over data is a copy until verified, so free space for it is
+  checked first and the refusal names the need; the built-in Postgres and CloudNativePG may run
+  different Postgres major versions, and the migration MUST NOT depend on them being equal.
+- **Browsers (Principle VI) after migration**: a browser already signed in to the old stack needs
+  the one-time link again, as after any recreation; no other browser-visible difference.
 
 ## Requirements *(mandatory)*
 
@@ -354,15 +431,51 @@ on the old data would lose or corrupt state.
   addressing daemon pods where they addressed containers of the orchestrator pod.
 - **FR-012**: Each daemon pod's container MUST carry `daemons.resources` (limits 4 CPU and 8Gi, requests
   500m and 512Mi); the orchestrator container MUST have none, as today.
-- **FR-013**: A cluster or data directory made by the sidecar stack MUST be detected before any
-  change and refused with a message naming what to run; no file of the data directory MUST be changed
+- **FR-013**: A cluster or data directory made by the sidecar layout MUST be detected before any
+  change, and the first `mise run local-stack` on it MUST carry it over (FR-020 to FR-024) instead
+  of refusing. A cluster with no data mount, or a directory of neither layout, MUST be refused before
+  any change, with a message naming what to run, and no file of the data directory MUST be changed
   or removed by that refusal.
+
+**Carrying an existing local stack over**
+
+- **FR-020**: The new script MUST upgrade an old-layout local stack in place with the same command
+  (`mise run local-stack`), with no extra flag, no answer to a prompt and no manual step, whether
+  the old cluster is running, stopped or deleted (only the data directory left).
+- **FR-021**: After the first `up` the following MUST be present in the production topology:
+  every project and session the old stack had, with the same ids and states; every worktree, with
+  its files, uncommitted changes included; the daemons under the same names `local-<i>`, each with
+  its previous volume content (clones, worktrees, session records, Claude sign-in in its `HOME`);
+  the database content (all tables, marker rows included). A user MUST NOT need to enroll a daemon
+  or sign in to Claude Code again for a daemon the old stack had.
+- **FR-022**: The old data MUST be kept until the new stack is verified, and then too: the
+  migration MUST NOT delete or modify any old subdirectory, and verification (the project, session
+  and daemon lists equal to the old ones, every carried daemon online) MUST pass before anything is
+  done to the old stack that the previous script could not undo. Stopping the old workloads so
+  their files are quiet is allowed; deleting, renaming or rewriting the old directories is not,
+  before or after. Only `local-stack-reset` removes them.
+- **FR-023**: The migration MUST be resumable and idempotent: its phase is recorded in the data
+  directory; a rerun after an interruption at any point ends in the same state as an uninterrupted
+  run, with no duplicate or missing record; a rerun after completion changes nothing; the data
+  written to the new stack after a migration MUST NOT be overwritten by a later run.
+- **FR-024**: Old `daemon-<i>` directories with `<i>` at or above `MICOLD_LOCAL_DAEMONS` MUST be
+  left untouched and named in the summary; a count raised later MUST bring them over; fewer old
+  directories than the count MUST leave the missing daemons new, and the summary MUST say so.
+- **FR-025**: The e2e of the migration MUST be part of the merged job (rows M1 to M7 of the
+  inventory): it starts a real old-layout stack, gives it projects, sessions and sign-in state, runs
+  the new `up`, and asserts FR-021 to FR-024, including an interruption at each phase boundary.
+  The old layout MUST come from the previous sidecar release, not a hand-written imitation of its
+  directories.
+- **FR-026**: A failure of the migration (a verification that does not pass, an unreadable
+  directory, too little free space) MUST stop the script before anything is replaced, print the
+  failed check with what to do, leave the old data unchanged and the previous script able to start
+  the old stack on it, and exit non-zero.
 
 **One e2e**
 
 - **FR-014**: CI MUST have no `local-stack-kind` job and `scripts/local-stack-kind-live.sh` MUST be gone.
   The production-chart kind e2e (`kube-prod-e2e`) MUST run, as a named check each (one
-  `check: <ID>` line per inventory row), every row of the inventory above, and a test MUST fail when a
+  `check: <ID>` line per inventory row), every row of the inventory above (the new rows S5 and M1 to M7 included), and a test MUST fail when a
   row has no check. The sidecar-specific rows MUST be kept in their pod-topology form. The merged
   job MUST keep the gating of both (`run_e2e`, not docs-only, `needs: e2e-images`), the failure logs
   and artifact upload, and `ci-complete` MUST list the jobs that exist.
@@ -392,7 +505,11 @@ on the old data would lose or corrupt state.
 - **Host data directory**: `MICOLD_LOCAL_DATA_DIR`, one subdirectory per writer, plus the generated
   secret material.
 - **Daemon pod**: `micold-daemon-<i>`, daemon `local-<i>`, its PVC, certificate and enrollment token.
-- **Inventory row**: an item of the list above (S, L, P) the merged e2e MUST carry.
+- **Inventory row**: an item of the list above (S, L, P, M) the merged e2e MUST carry.
+- **Old layout**: the data directory of the sidecar stack: `postgres/` (built-in Postgres data),
+  `postgres-password`, `orchestrator/`, `daemon-<i>/` (each the `HOME` and data of daemon `local-<i>`).
+- **Migration record**: the phase of an in-progress or finished carry-over, kept in the data
+  directory.
 
 ## Success Criteria *(mandatory)*
 
@@ -401,7 +518,7 @@ on the old data would lose or corrupt state.
 - **SC-001**: Rendering production and production plus overlay shows 0 differences outside images,
   fakes and access (checked by a test that lists them).
 - **SC-002**: CI has 0 `local-stack-kind` jobs and 1 kind e2e job for the production chart; 100 percent
-  of the inventory rows (S1 to S4, L01 to L14, P1 to P7) have a named check in it.
+  of the inventory rows (S1 to S5, L01 to L14, P1 to P7, M1 to M7) have a named check in it.
 - **SC-003**: For each of at least three seeded breakages (a daemon volume not persisted, the CA
   regenerated on a rerun, the data directory not mounted), the merged e2e fails at a named check.
 - **SC-004**: With default settings, one `mise run local-stack` ends with the orchestrator and 2
@@ -413,6 +530,13 @@ on the old data would lose or corrupt state.
 - **SC-007**: 0 occurrences of any generated secret value in Helm values, pod environments and pod
   logs of the local stack.
 - **SC-008**: The merged e2e job finishes within [NEEDS CLARIFICATION: Q2, the job's time budget].
+- **SC-009**: After the first `mise run local-stack` on a seeded old-layout stack (2 daemons, at least
+  2 projects, 3 sessions, one uncommitted worktree change, a sign-in marker per daemon), 100 percent
+  of its projects, sessions, worktrees, daemon names and sign-in markers are present, with 0 extra
+  commands and 0 new enrollments done by hand, and 0 bytes of the old directories changed.
+- **SC-010**: With the migration stopped at each of its phase boundaries and rerun, 100 percent of
+  the runs end in the state of an uninterrupted run (0 duplicate or missing rows), and a rerun after
+  completion changes 0 files and 0 rows.
 
 ## Out of Scope
 
@@ -421,6 +545,9 @@ on the old data would lose or corrupt state.
 - `MICOLD_LOCAL_MODE=process`, `client-e2e-stack`, the web client's Playwright suites.
 - The gateway suite (#1740 T042, waits for #1742): P3 stays a skip line until it exists.
 - Multi-node clusters, other kind versions, other runtimes than docker and podman.
+- Carrying over a stack made before #2071 (no host data directory), or a way back from the new layout
+  to the sidecar one (the old data is kept, so the previous script still starts it, but the
+  state written afterwards is not copied back).
 
 ## Assumptions
 
@@ -437,6 +564,14 @@ on the old data would lose or corrupt state.
 - **A5**: `MICOLD_LOCAL_DAEMONS` keeps its range, 1 to 8, and default, 2.
 - **A6**: The constitution (Principle IV, Kubernetes runtime, user-owned data) allows the kind stack
   on one machine as the local setup; this feature edits no principle.
+- **A7**: The old stack's state is the host data directory (the database, each daemon's directory,
+  the password); the plan chooses how the database moves (a copy of the data directory if the
+  versions allow it, or a dump and restore) and how each `daemon-<i>` reaches daemon pod `<i>`'s
+  volume, and how daemon `local-<i>` keeps its name and its projects and sessions when it becomes
+  a pod that enrolls.
+- **A8**: Sidecar mode stays in the chart until #2492 M5b, so the e2e can install the old release;
+  when M5b removes it, the fixture of FR-025 becomes a data directory seeded once by the last
+  release that could (a task of M5b).
 
 ## Clarifications
 
@@ -448,15 +583,17 @@ Open questions (each becomes a clarify question; a recommended answer is in ital
   directory, and the check is part of L10 (*recommended: the owner said "PVCs whose data survives
   cluster recreation"*); (b) `down` takes a logical dump into the data directory and the next `up`
   restores it; (c) the local stack keeps the chart's built-in Postgres (this contradicts the
-  owner's decision, so only with their word).
+  owner's decision, so only with their word). The migration (FR-020) reads the same built-in
+  Postgres data, so the answer also chooses its database path (a copy of the data directory,
+  or a dump and restore); both are open to the plan if Q1 is (a) or (b).
 - **Q2**: The time budgets. First `up` on a warm cache (1732 SC-008 says 180 s; the CloudNativePG
   operator and enrollment add steps), and the merged job's `timeout-minutes` (35 and 40 today; one job
   running both flows serially could need up to 75). Options: (a) first `up` 300 s, job 60 minutes
   (*recommended: one cluster and one install shared by the production and local checks keeps the
   job under the larger of the two*); (b) keep 180 s and 40 minutes (needs the shared cluster);
-  (c) 300 s and 75 minutes (two clusters in series).
-- **Q3**: A developer's existing local stack (sidecars, built-in Postgres data in `postgres/`) cannot
-  be reused by CloudNativePG as is. Options: (a) refuse with a message to run `local-stack-reset`,
-  and keep the old directory (*recommended: it is a developer tool, state is regenerable, and a
-  migration is a feature of its own*); (b) rename the old directory aside and start empty; (c)
-  migrate the database with a dump and restore.
+  (c) 300 s and 75 minutes (two clusters in series). The migration rows M1 to M7 add an old-stack
+  install and an upgrade `up` (plus one reinstall per interruption point), so the budget is
+  asked again with them counted.
+- **Q3** (decided, owner, 2026-12-17: "it should remain compatible with local data ... to not lost
+  the projects and it's state from local stack"): an existing local stack is migrated in place, not
+  refused and not reset: FR-013, FR-020 to FR-026, US5.

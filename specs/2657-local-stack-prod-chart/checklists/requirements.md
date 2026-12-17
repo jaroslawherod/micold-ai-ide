@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (3 remain, the template's limit: Q1 CloudNativePG data directory, Q2 time budgets, Q3 existing local stacks; each is a clarify question)
+- [ ] No [NEEDS CLARIFICATION] markers remain (2 remain, within the template's limit of 3: Q1 CloudNativePG data directory, Q2 time budgets; each is a clarify question. Q3, existing local stacks, was decided by the owner: migrate in place, FR-020 to FR-026)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic where the subject allows (the subject is a deployment)
@@ -28,8 +28,9 @@
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [x] The inventory of today's e2e checks is complete (read from `scripts/local-stack-kind-live.sh`, the `local-stack-kind` job and `scripts/e2e-kind-prod.sh`)
+- [x] The owner's data-compatibility requirement is covered end to end: US5 (P1) with 6 scenarios, FR-013 and FR-020 to FR-026, SC-009 and SC-010, edge cases (interrupted rerun, more or fewer daemon directories, idempotence, old data kept, space, Postgres versions) and e2e rows S5 and M1 to M7
 
 ## Notes
 
-- The inventory rows S1 to S4, L01 to L14 and P1 to P7 are the contract of FR-014.
+- The inventory rows S1 to S5, L01 to L14, P1 to P7 and M1 to M7 are the contract of FR-014 and FR-025 (S5 and M1 to M7 are new: migration of an old local stack).
 - Pod-mode daemons have no e2e today (`MICOLD_E2E_POD_MODE=1` installs with `count: 0`); FR-015 adds the first one.
