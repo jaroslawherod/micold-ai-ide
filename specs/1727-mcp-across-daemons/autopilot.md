@@ -56,6 +56,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B | 1 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CHANGES: fixed; Verify green; delta since 444784cf4 reviewed CLEAN |
 | Review A | 2 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CLEAN (round 1 3 MAJOR fixed; delta since 444784cf4 reviewed CLEAN) |
 | Review B | 2 | 2490 | f3ed38e89ebe00848979a4bd0a83f08852a72f39 | bdcd00a9d168d020e669b6e0f119d1f9895494a6:f3ed38e89ebe00848979a4bd0a83f08852a72f39 | CLEAN (round 1 findings fixed; Verify green; delta reviewed CLEAN) |
+| Review B (merge delta) | 2 | 2490 | 542f270de47af96e406d0c703b19c6c2a6885f41 | a5081dc4ab4e3bcb33c6288488bfe4b26301aa3d:542f270de47af96e406d0c703b19c6c2a6885f41 | CLEAN (merge of origin/main: F1 BLOCKER test helper missing target_daemon fixed 542f270de; F2 MINOR pre-existing doc adjacency declined) |
 
 ## Declined review findings
 
