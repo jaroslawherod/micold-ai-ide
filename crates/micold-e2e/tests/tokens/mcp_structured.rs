@@ -68,7 +68,7 @@ impl Tools {
 /// The client API's id and `kind` of session `id` (an MCP session id), once it is listed.
 /// Asks on a new connection each time: a connection left unread while a tool call waits (the
 /// interrupt's 60 s confirmation) can be dropped by the orchestrator as a slow reader.
-fn listed(api: &Api, id: &str) -> (String, String) {
+pub(crate) fn listed(api: &Api, id: &str) -> (String, String) {
     api.until(
         &format!("session {id} listed"),
         Duration::from_secs(60),
@@ -152,7 +152,7 @@ pub(crate) fn claude_caller<'a>(cluster: &Cluster, api: &'a Api) -> Caller<'a> {
             (!files.is_empty()).then_some(files)
         },
     );
-    let entry = server_entry(&in_daemon(cluster, &format!("cat {}", files[0])), "micold");
+    let (tools, forward) = tools_of(cluster, api, &files[0]);
     let ids = Ending {
         api,
         daemon,
@@ -161,13 +161,23 @@ pub(crate) fn claude_caller<'a>(cluster: &Cluster, api: &'a Api) -> Caller<'a> {
             .expect("a session id")
             .to_owned()],
     };
-    let (port, path, token) = (entry.port, entry.path, entry.token);
-    let (forward, addr) = api.pod_port(port);
     Caller {
-        tools: Tools { addr, path, token },
+        tools,
         ids,
         _forward: forward,
     }
+}
+
+/// The micold tool server as the AI CLI that was given the binding file `file` reaches it.
+pub(crate) fn tools_of(cluster: &Cluster, api: &Api, file: &str) -> (Tools, PortForward) {
+    let entry = server_entry(&in_daemon(cluster, &format!("cat {file}")), "micold");
+    let (forward, addr) = api.pod_port(entry.port);
+    let tools = Tools {
+        addr,
+        path: entry.path,
+        token: entry.token,
+    };
+    (tools, forward)
 }
 
 #[test]

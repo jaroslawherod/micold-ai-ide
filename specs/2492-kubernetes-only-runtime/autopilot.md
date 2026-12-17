@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2492
 - **Worktree branch**: chore/2492_kubernetes-is-the-only-runtime-remove-the
 - **Started**: 2026-12-13
-- **Phase**: milestone M5a
-- **Next step**: M5a PR open: orchestrator waits CI and merges; then a release (G3) before M5b. G2 before M6; G3 (a release) before M5b
+- **Phase**: milestone M7
+- **Next step**: M7 PR open: orchestrator waits CI and merges. M5b waits on release G3; M6 waits on release G2
 
 ## Pull requests
 
@@ -23,7 +23,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2511 | M2 | merged | bb42ac3be208298ef76e9125a250c6ac96186804 |
 | #2512 | M3 | merged | b571e0025d38616c1dba6d86b62de45640d13fb8 |
 | #2590 | M4 | merged | 2e6edd6d20a441d17b70bc5f222fcba2e7f0078d |
-| #2595 | M5a | open | - |
+| #2595 | M5a | merged | 838fe99355b7bd4923dbbb5dde7476718d16f273 |
+| #2613 | M7 | open | - |
 
 ## Milestones
 
@@ -34,10 +35,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M2 | T014-T021, T018a | full | config --migrate, proof tests, check-removed-paths.sh | #2511 | merged |
 | M3 | T022-T024 | full | pod-mode e2e beside shared-pod | #2512 | merged |
 | M4 | T025a, T025-T027 | full | K1 tests off removed runtime; spawn tests on kind=kubernetes (needs G1) | #2590 | merged |
-| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | pr open |
+| M5a | T028c-T028d | light | chart default flips to pod (needs G1) | #2595 | merged |
 | M5b | T028, T028a, T029-T031 | full | remove sidecar mode (needs G3) | - | todo |
 | M6 | T032-T036, T033a, T034a | full | start only as kubernetes (needs G2) | - | todo |
-| M7 | T037-T039, T039a | full | client surface | - | todo |
+| M7 | T037-T039, T039a | full | client surface | #2613 | pr open |
 | M8 | T040-T042, T041a-d, T042a | full | remove sandbox/ | - | todo |
 | M9 | T043-T045, T044a-d, T045a | full | remove ssh/ | - | todo |
 | M10 | T046-T048, T047a-b | full | remove provision/, kube/ | - | todo |
@@ -55,6 +56,10 @@ finds this file by its **Worktree branch** line. Keep it true.
 | T027 | M4 unit | opus, high | unit | done | - | counts in specs/2492-kubernetes-only-runtime/removed-tests-m4.md (PR body to copy) | Rust build: PR text only |
 | T028c | M5a unit | sonnet, medium | unit | done | - | chart-local.test.sh new checks red (values.yaml at sidecar) then green; other chart suites 0 FAIL (chart-local's 25 FAILs are the same before and after: no python yaml module here) | cargo: no Rust touched; full gate: CI |
 | T028d | M5a unit | sonnet, medium | unit | done | - | chart-daemon-pods 20 ok, chart-defaults/provisioner/conformance/secrets/exposure/policy/edge 0 FAIL; helm lint ok | kube-chart, kube-e2e: CI |
+| T037 | M7 unit | opus, high | unit | done | - | `grep -rn` over client_api, orchestrator, apps/client/src, packages/protocol: no sandbox, container/SSH creation, image choice or remote-host message; runtime words left only in `DaemonDetail.kind` and `editable` docs, fixtures, `runs.scope` (list in the PR) | Rust build: inventory only |
+| T038 | M7 unit | opus, high | unit | done | - | red then green: core `client_api_schema::the_schema_names_no_removed_runtime`, client `RunsView` scope note; core `client_api_` 11 ok; protocol jest daemons+enrollment 12 ok; client jest 2107 ok + 1 fixture fixed (daemons.test.tsx), 19 ok after | full gate, workspace tests: CI |
+| T039 | M7 unit | opus, high | unit | done | - | `scripts/api-types.sh` regenerated schema + TS; protocol and client typecheck green | full gate: CI |
+| T039a | M7 unit | opus, high | unit | done | - | `mise run client-e2e` here: 742 failed, every one `browserType.launch` (headless shell exit 127: no browser libraries on this host), not the diff; user guide Runs note updated | client-e2e: CI job `client-e2e` |
 
 ## Decisions
 
@@ -107,6 +112,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 | A | 1 | 2595 | cec9b0475d9ee01eeb2e77d2100df28d775f4424 | 60873d2b78390792b72a2442f3f223648e817400:e26151e39e0fd2df575a7279211ee6e8bd40909b | CLEAN (1 MINOR fixed, whitespace) |
 | B | 1 | M5a | cec9b0475d9ee01eeb2e77d2100df28d775f4424 | 60873d2b78390792b72a2442f3f223648e817400:e26151e39e0fd2df575a7279211ee6e8bd40909b | CLEAN (1 MINOR fixed, whitespace) |
 | B | 1 | 2595 | cec9b0475d9ee01eeb2e77d2100df28d775f4424 | 60873d2b78390792b72a2442f3f223648e817400:e26151e39e0fd2df575a7279211ee6e8bd40909b | CLEAN (1 MINOR fixed, whitespace) |
+| A | 1 | M7 | 882bf6f4320be4551cdfe3d37e2a9aa197babf5e | f3485d53c169b112adf490f72011fb973603356a:67a538278a7b2b1cad525b4ce68dc964ab86afcd | CHANGES: F1 MAJOR e2e daemons.spec expected host kind, fixed; F2 MINOR docs narrower than code until M6, reworded; F3 MINOR mock comment, fixed |
+| A | 2 | M7 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (fix diff, sonnet) |
+| B | 1 | M7 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (Verify: client_api_ 11 ok, api-types check ok, client jest 19 ok, protocol jest 12 ok; no plan drift) |
+| A | 1 | 2613 | 882bf6f4320be4551cdfe3d37e2a9aa197babf5e | f3485d53c169b112adf490f72011fb973603356a:67a538278a7b2b1cad525b4ce68dc964ab86afcd | CHANGES: F1 MAJOR e2e host kind fixed; F2, F3 MINOR fixed |
+| A | 2 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (fix diff, sonnet) |
+| B | 1 | 2613 | c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | a42353afa6618e99d9b34e073036c50096de3a57:c0b534da797297d8db596b6a3aa4c6b1a3411ce0 | CLEAN (Verify green; no plan drift) |
 
 ## Declined review findings
 
@@ -138,3 +149,64 @@ None.
 - Not in M5a's tasks (T028c-T028d), carried to M5b: the `pod` shard of `kube-e2e` installs pod mode with `daemons.count=0` (orchestrator side only). A daemon pod needs an enrollment token the orchestrator issued (client API `CreateEnrollmentToken`; a random Secret is refused, review A M3 F1). Mint one in `scripts/e2e-kind.sh`, create `micold-daemon-tokens`, scale to 1 and wait, so a session runs in a daemon pod (US2.4). T024 note: the relay posts only to loopback, pinned by `a_url_that_is_not_loopback_is_never_posted_to` (no red phase: pins existing behaviour).
 
 - M5a review A+B (one sonnet reviewer, snapshot 60873d2b:e26151e39): CLEAN; one MINOR (README whitespace) fixed.
+
+## Tokens
+
+Append-only, written at each phase end and at the handoff by `scripts/autopilot-tokens.py --ledger`. `unit` rows hold the change since the last rows of that unit; `total` and `model` rows are cumulative. Sum only `unit` rows.
+
+| Phase | Kind | Unit | Model | Effort | Executes | Input | Cache read | Cache write | Output | Cost eq | Wall s | Tool calls | Rebuilds | Review rounds |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| M7 | unit | orchestrator | sonnet-5-5 | high | self | 486 | 15540019 | 595910 | 51566 | 3004137 | 179096 | 148 | 5 | - |
+| M7 | unit | Review A M3 2492 [a061b1] | opus-5-5 | high | unit | 28 | 565789 | 58719 | 10421 | 182111 | 108 | 17 | 0 | - |
+| M7 | unit | general-purpose [a2ed5e] | sonnet-5-5 | high | unit | 16 | 285796 | 53859 | 5036 | 121099 | 44 | 7 | 0 | - |
+| M7 | unit | Re-review tasks 2492 round 3 [a358fe] | sonnet-5-5 | high | unit | 12 | 153938 | 28102 | 2635 | 63708 | 22 | 6 | 0 | - |
+| M7 | unit | Review A M1 2492 current head [a3b7b8] | sonnet-5-5 | high | unit | 18 | 278497 | 44687 | 3613 | 101791 | 86 | 9 | 0 | - |
+| M7 | unit | Re-review M1 2492 round 2 [a49f7d] | sonnet-5-5 | high | unit | 22 | 273581 | 23336 | 3333 | 73215 | 2195 | 12 | 0 | - |
+| M7 | unit | Milestone M3 2492 [a4fd25] | sonnet-5-5 | high | unit | 98 | 4006807 | 245086 | 31398 | 864126 | 2255 | 48 | 1 | - |
+| M7 | unit | Re-review tasks 2492 round 2 [a55164] | sonnet-5-5 | high | unit | 10 | 131731 | 35711 | 3207 | 73857 | 26 | 5 | 0 | - |
+| M7 | unit | Review A round 2 M2 2492 [a551b0] | sonnet-5-5 | high | unit | 8 | 47415 | 25989 | 1477 | 44621 | 11 | 2 | 0 | - |
+| M7 | unit | Review plan 2492 [a55994] | opus-5-5 | high | unit | 14 | 225128 | 48372 | 7553 | 120757 | 69 | 10 | 0 | - |
+| M7 | unit | Tasks 2492 [a628bd] | sonnet-5-5 | high | unit | 56 | 1612859 | 196530 | 33653 | 575269 | 1139 | 24 | 1 | - |
+| M7 | unit | Milestone M2 2492 [a7093c] | sonnet-5-5 | high | unit | 122 | 6262635 | 304944 | 54251 | 1278821 | 1674 | 65 | 1 | - |
+| M7 | unit | Milestone M1 2492 [a71566] | sonnet-5-5 | high | unit | 154 | 6829680 | 405279 | 41275 | 1396096 | 6100 | 73 | 2 | - |
+| M7 | unit | Review A M2 2492 [a740ba] | opus-5-5 | high | unit | 36 | 811309 | 65157 | 11915 | 222188 | 119 | 18 | 0 | - |
+| M7 | unit | Review B round 2 M2 2492 [a857b4] | sonnet-5-5 | high | unit | 12 | 125828 | 27263 | 1369 | 53519 | 497 | 7 | 0 | - |
+| M7 | unit | Clarify 2492 [a86b28] | sonnet-5-5 | high | unit | 14 | 247256 | 45731 | 7424 | 119023 | 49 | 10 | 0 | - |
+| M7 | unit | Spec 2492 [a86f89] | sonnet-5-5 | high | unit | 64 | 2420626 | 122922 | 32917 | 560364 | 374 | 34 | 0 | - |
+| M7 | unit | Review B M0 2492 [a88a40] | sonnet-5-5 | high | unit | 6 | 50632 | 30353 | 2345 | 54735 | 23 | 5 | 0 | - |
+| M7 | unit | Review B M1 2492 [a8cd85] | sonnet-5-5 | high | unit | 18 | 258651 | 39797 | 4005 | 95654 | 255 | 12 | 0 | - |
+| M7 | unit | Re-review M1 drift fix [a97b02] | sonnet-5-5 | high | unit | 4 | 27848 | 18332 | 600 | 28704 | 6 | 2 | 0 | - |
+| M7 | unit | Review B M2 2492 [aa2474] | sonnet-5-5 | high | unit | 22 | 392663 | 49584 | 4612 | 124328 | 392 | 13 | 0 | - |
+| M7 | unit | general-purpose [aae695] | sonnet-5-5 | high | unit | 8 | 121383 | 55187 | 5386 | 108060 | 42 | 5 | 0 | - |
+| M7 | unit | Re-review M1 fix diff [aaf7a2] | sonnet-5-5 | high | unit | 6 | 46842 | 26666 | 1683 | 46438 | 13 | 3 | 0 | - |
+| M7 | unit | Review spec 2492 [abba9c] | opus-5-5 | high | unit | 26 | 498737 | 53845 | 9922 | 166816 | 90 | 14 | 0 | - |
+| M7 | unit | Review B M3 2492 [ac4981] | sonnet-5-5 | high | unit | 8 | 77610 | 35914 | 2411 | 64716 | 30 | 4 | 0 | - |
+| M7 | unit | Plan 2492 [ac560d] | sonnet-5-5 | high | unit | 36 | 874843 | 83402 | 23424 | 308893 | 256 | 16 | 0 | - |
+| M7 | unit | Re-review spec 2492 fixes [ac6f7e] | sonnet-5-5 | high | unit | 10 | 132532 | 42363 | 2794 | 80187 | 24 | 5 | 0 | - |
+| M7 | unit | Review A+B round 2 M3 [adcbdf] | sonnet-5-5 | high | unit | 8 | 50476 | 28948 | 1613 | 49306 | 22 | 3 | 0 | - |
+| M7 | unit | Re-review plan 2492 r2 [add4ab] | sonnet-5-5 | high | unit | 8 | 88686 | 34614 | 2068 | 62484 | 18 | 4 | 0 | - |
+| M7 | unit | Review tasks 2492 [ade72e] | opus-5-5 | high | unit | 20 | 491090 | 61873 | 9971 | 176325 | 91 | 15 | 1 | - |
+| M7 | unit | Milestone M3 2492 part 2 [ae06e6] | sonnet-5-5 | high | unit | 12 | 143065 | 31286 | 1587 | 61361 | 59 | 6 | 0 | - |
+| M7 | unit | Milestone M0 2492 [af82cb] | sonnet-5-5 | high | unit | 70 | 1562429 | 53800 | 12888 | 288003 | 942 | 34 | 0 | - |
+| M7 | unit | Convert spawning tests M4 2492 [a03f0a] | opus-5-5 | high | unit | 90 | 3604648 | 119121 | 32622 | 672566 | 715 | 46 | 0 | - |
+| M7 | unit | Review A round 2 M7 2492 [a0d5d5] | sonnet-5-5 | high | unit | 4 | 21802 | 29331 | 358 | 40638 | 7 | 2 | 0 | - |
+| M7 | unit | general-purpose [a1bec6] | opus-5-5 | high | unit | 26 | 502613 | 49204 | 7710 | 150342 | 76 | 12 | 0 | - |
+| M7 | unit | T025/T026 inventory M4 2492 [a22669] | opus-5-5 | high | unit | 136 | 6824093 | 299939 | 54561 | 1330274 | 2004 | 71 | 1 | - |
+| M7 | unit | Triage red prod e2e job [a29586] | sonnet-5-5 | high | unit | 20 | 272199 | 41246 | 2733 | 92462 | 37 | 11 | 0 | - |
+| M7 | unit | Review A+B M3 merge diff [a2e9f4] | sonnet-5-5 | high | unit | 12 | 146501 | 30490 | 2343 | 64490 | 22 | 6 | 0 | - |
+| M7 | unit | Review B M7 2492 [a37024] | sonnet-5-5 | high | unit | 12 | 149768 | 34828 | 1736 | 67204 | 122 | 6 | 0 | - |
+| M7 | unit | general-purpose [a37a1e] | opus-5-5 | high | unit | 20 | 402270 | 51652 | 10348 | 156552 | 93 | 9 | 0 | - |
+| M7 | unit | Milestone M5a 2492 [a55417] | sonnet-5-5 | high | unit | 58 | 1440414 | 134752 | 15685 | 390964 | 1679 | 34 | 1 | - |
+| M7 | unit | Review B M4 2492 [a70bfe] | sonnet-5-5 | high | unit | 16 | 329774 | 57374 | 5349 | 131456 | 46 | 9 | 0 | - |
+| M7 | unit | Review A M7 2492 [a7aab5] | opus-5-5 | high | unit | 12 | 145593 | 33927 | 2036 | 67160 | 96 | 6 | 0 | - |
+| M7 | unit | Milestone M4 2492 part 2 [a9a13e] | opus-5-5 | high | unit | 158 | 6556619 | 114616 | 41424 | 1006210 | 2744 | 90 | 0 | - |
+| M7 | unit | TDD plan for M4 2492 [aa3e2c] | sonnet-5-5 | high | unit | 12 | 165174 | 40644 | 3794 | 86304 | 31 | 7 | 0 | - |
+| M7 | unit | Review B M4 2492 round 2 [aa976c] | sonnet-5-5 | high | unit | 6 | 53221 | 24190 | 942 | 40276 | 10 | 3 | 0 | - |
+| M7 | unit | Review A+B M5a 2492 [aadf49] | sonnet-5-5 | high | unit | 14 | 214669 | 44870 | 3790 | 96518 | 39 | 7 | 0 | - |
+| M7 | unit | Milestone M4 2492 [ac1884] | opus-5-5 | high | unit | 106 | 4050812 | 369526 | 36882 | 1051505 | 3868 | 68 | 2 | - |
+| M7 | unit | general-purpose [ad8bec] | opus-5-5 | high | unit | 60 | 2122104 | 92745 | 21435 | 435377 | 204 | 29 | 0 | - |
+| M7 | unit | Milestone M3 re-review of merge diff [add7f5] | sonnet-5-5 | high | unit | 18 | 260261 | 35286 | 3928 | 89792 | 77 | 8 | 0 | - |
+| M7 | unit | Milestone M7 2492 [ae0b3e] | opus-5-5 | high | unit | 150 | 6336845 | 251070 | 42228 | 1158812 | 15851 | 80 | 1 | - |
+| M7 | total | run | - | - | - | 2362 | 78235761 | 4828372 | 678256 | 17699614 | 223848 | 1140 | 16 | 39 |
+| M7 | model | model:opus-5-5 | opus-5-5 | - | - | 882 | 33137650 | 1669766 | 299028 | 6896995 | 26128 | 485 | 5 | - |
+| M7 | model | model:sonnet-5-5 | sonnet-5-5 | - | - | 1480 | 45098111 | 3158606 | 379228 | 10802619 | 197720 | 655 | 11 | - |

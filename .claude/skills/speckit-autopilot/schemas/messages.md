@@ -126,6 +126,7 @@ by: bot
 | `followups` | list | yes | issue numbers or text; empty means none |
 | `cleanup` | text | yes |  |
 | `tokens` | text | no | the Tokens line of the run |
+| `wall` | text | no | the Wall line of the run: total seconds and seconds per kind, from time-report.sh --done-line |
 | `open_items` | list | no | work left: the issue stays open and the bot never cleans it as finished; omit or empty when none |
 
 ```yaml
@@ -142,6 +143,12 @@ followups: []
 cleanup: "worktree left, the bot deletes it"
 ```
 <!-- schema:end done -->
+
+**When a supervised unit sends `done` (#2607).** Each milestone is covered by exactly one GitHub
+issue. A unit sends `done` once its issue's last milestone merged and the issue is closed. It
+continues to a next milestone only if that milestone is covered by the same issue; a milestone of
+another issue is never continued in the same unit: the bot starts it in a new worktree after the
+`done`.
 
 <!-- schema:begin clear -->
 **clear** (`schema:clear`): A unit asks its parent for a context reset after recording its state in its ledger.
@@ -248,6 +255,9 @@ recommended: Merge now
 | `issue` | int | yes |  |
 | `depth` | int | yes | this session's depth |
 | `limit` | int | yes | the deepest allowed; a child at depth = limit creates no sessions |
+| `flow` | enum:flow | no | bug, bugfix, feature, chore, plan |
+| `model` | enum:model | no | opus, sonnet, haiku, fable |
+| `effort` | enum:effort | no | low, medium, high, default |
 | `rules` | text | yes |  |
 
 ```yaml

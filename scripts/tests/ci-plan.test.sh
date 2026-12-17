@@ -86,6 +86,7 @@ plan "client source" '.rust.crates == [] and .rust.shards == 0 and (.rust.run_li
   and .client.jest == ["apps/client/src/a/b.ts"] and .client.e2e == ["*"] and .client.run_real_stack and (.full | not)' apps/client/src/a/b.ts
 plan "client jest test only" '.client.jest == ["apps/client/tests/a.test.ts"] and .client.e2e == []' apps/client/tests/a.test.ts
 plan "client e2e spec only" '.client.jest == [] and .client.e2e == ["apps/client/e2e/x.spec.ts"] and .client.run_real_stack' apps/client/e2e/x.spec.ts
+plan "real-stack spec only runs the real stack, no mock spec" '.client.jest == [] and .client.e2e == [] and .client.run_real_stack' apps/client/e2e/stack/x.spec.ts
 plan "client config" '.client.jest == ["*"] and .client.e2e == ["*"] and .rust.crates == []' apps/client/package.json
 # Shell suites by path.
 plan "script with a suite" '.shell == ["alpha.test.sh"]' scripts/alpha.sh

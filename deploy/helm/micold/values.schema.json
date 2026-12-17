@@ -356,6 +356,18 @@
             "sessionRequestBurst": {
               "type": "integer",
               "minimum": 1
+            },
+            "upgradesPerMinute": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1 },
+                { "enum": ["off"] }
+              ]
+            },
+            "linkBytesPerSecond": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1 },
+                { "enum": ["off"] }
+              ]
             }
           }
         }

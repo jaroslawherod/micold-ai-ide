@@ -1,0 +1,6 @@
+flow: bug
+issue: 102
+started: 2026-12-16
+phase_times:
+  - {phase: bug, kind: work, started_at: "2026-12-16T11:00:00Z", ended_at: "2026-12-16T11:10:00Z", wall_seconds: 600}
+  - {phase: pr, kind: ci, started_at: "2026-12-16T11:15:00Z", ended_at: "2026-12-16T11:30:00Z", wall_seconds: 900, queued_seconds: 60}

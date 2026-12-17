@@ -40,8 +40,7 @@ trap 'exit_rc=$?; rm -rf "$work"; finish_run "$exit_rc"' EXIT
 say "creating kind cluster $CLUSTER (deploy/kind/prod.yaml) while building the images"
 kind create cluster --name "$CLUSTER" --config "$ROOT/deploy/kind/prod.yaml" --wait 300s
 build_orchestrator_image "ghcr.io/jaroslawherod/micold-orchestrator:$IMAGE_TAG"
-"$ROOT/scripts/build-lock.sh" "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-idp -t "micold-fake-idp:$IMAGE_TAG" "$ROOT"
-kind_load_image "$CLUSTER" "micold-fake-idp:$IMAGE_TAG"
+build_image fake-idp "micold-fake-idp:$IMAGE_TAG" fake-idp
 
 say "installing Gateway API, Envoy Gateway and CloudNativePG at their pinned versions"
 apply_server_side "$(manifest gateway-api)"

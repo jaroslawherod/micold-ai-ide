@@ -7,6 +7,9 @@ import type { Transport } from "../api";
 /** The close code a server uses for a policy refusal (ws-protocol.md *Close codes*). */
 export const POLICY_CLOSE = 1008;
 
+/** The close code of an upgrade over the per-address limit: not fatal, the client retries after its backoff (#1742). */
+export { RATE_LIMITED_CLOSE } from "../api";
+
 export interface SocketLike {
   send(data: string): void;
   close(code?: number): void;

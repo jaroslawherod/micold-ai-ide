@@ -2,7 +2,7 @@ name: Install the Rust test tools
 description: >-
   What the Rust test jobs of ci.yml need beyond the toolchain (#2382): the system packages of the
   namespace tests, cargo-nextest and, optionally, cargo-llvm-cov. One place for the pins, so the
-  test, test-build and test-extra jobs install the same versions.
+  test and test-build jobs install the same versions.
 inputs:
   system:
     description: Install strace and lift the user-namespace restriction (the tests that run need them).

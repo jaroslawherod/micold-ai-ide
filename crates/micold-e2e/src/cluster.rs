@@ -70,6 +70,44 @@ impl Cluster {
             .ok_or_else(|| other(format!("no orchestrator pod: {}", stderr_of(&out))))
     }
 
+    /// Sends `signal` (`TERM`) to the orchestrator container's main process from the kind node,
+    /// as the kubelet does: the image is distroless (no `sh`, no `kill`), so `kubectl exec` cannot.
+    /// Finds the container's host PID with `crictl inspect` inside the node (a container of the
+    /// runtime that runs kind: docker, then podman) and `kill`s it there.
+    pub fn signal_orchestrator(&self, signal: &str) -> std::io::Result<()> {
+        let pod = self.orchestrator_pod()?;
+        let jsonpath = format!(
+            "jsonpath={{.spec.nodeName}} {{.status.containerStatuses[?(@.name==\"{ORCHESTRATOR_CONTAINER}\")].containerID}}"
+        );
+        let out = self
+            .kubectl(["get", "pod", &pod, "-o", &jsonpath])
+            .output()?;
+        if !out.status.success() {
+            return Err(other(format!("kubectl get pod {pod}: {}", stderr_of(&out))));
+        }
+        let (node, id) = node_and_container_id(&String::from_utf8_lossy(&out.stdout))
+            .ok_or_else(|| other(format!("no node or container id for pod {pod}")))?;
+        let script = format!(
+            "pid=$(crictl inspect -o go-template --template '{{{{.info.pid}}}}' {id}) && \
+             test -n \"$pid\" && test \"$pid\" != 0 && kill -{signal} \"$pid\""
+        );
+        let mut failures = Vec::new();
+        for runtime in ["docker", "podman"] {
+            match Command::new(runtime)
+                .args(["exec", &node, "sh", "-c", &script])
+                .output()
+            {
+                Ok(out) if out.status.success() => return Ok(()),
+                Ok(out) => failures.push(format!("{runtime} exec {node}: {}", stderr_of(&out))),
+                Err(e) => failures.push(format!("{runtime}: {e}")),
+            }
+        }
+        Err(other(format!(
+            "could not signal {pod}/{ORCHESTRATOR_CONTAINER} (container {id}): {}",
+            failures.join("; ")
+        )))
+    }
+
     /// Waits until an orchestrator pod that is not being deleted is Ready.
     pub fn wait_ready(&self, within: Duration) -> std::io::Result<String> {
         let started = Instant::now();
@@ -425,6 +463,15 @@ fn stderr_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).trim().to_string()
 }
 
+/// `"<node> containerd://<id>"` (the `jsonpath` of `signal_orchestrator`) as the node and the bare
+/// container id; `None` when either is missing.
+pub fn node_and_container_id(output: &str) -> Option<(String, String)> {
+    let mut words = output.split_whitespace();
+    let node = words.next()?;
+    let id = words.next()?.rsplit("://").next()?;
+    (!id.is_empty() && words.next().is_none()).then(|| (node.to_owned(), id.to_owned()))
+}
+
 /// The first pod of [`POD_STATE_TEMPLATE`]'s output that is not being deleted, and with
 /// `ready_only` is Ready.
 pub fn pod_named(output: &str, ready_only: bool) -> Option<String> {
@@ -704,6 +751,17 @@ mod tests {
             Some("new".into())
         );
         assert_eq!(pod_named("", false), None);
+    }
+
+    #[test]
+    fn node_and_container_id_strips_the_runtime_scheme() {
+        assert_eq!(
+            node_and_container_id("kind-control-plane containerd://abc123"),
+            Some(("kind-control-plane".into(), "abc123".into()))
+        );
+        assert_eq!(node_and_container_id("kind-control-plane "), None);
+        assert_eq!(node_and_container_id("n containerd://"), None);
+        assert_eq!(node_and_container_id(""), None);
     }
 
     #[test]

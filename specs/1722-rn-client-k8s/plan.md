@@ -101,7 +101,7 @@ is dropped on purpose; nothing stays desktop-only once the iced app is retired. 
 | Daemons list, enrollment token, revoke (`features/daemons.rs`) | v1 | |
 | Changes and diff review (`ui/changes.rs`, `ui/material/diff_view.rs`, `review_*`) | v1.1 | Read-only first, then review replies |
 | PR status, Jira status chips (`features/pr_status.rs`, `features/jira_status.rs`) | v1.1 | Read from the daemon; tokens stay on the daemon |
-| History and parallel runs (`features/history.rs`, `features/runs.rs`, `ui/parallel_dialog.rs`) | v1.1 | |
+| History and runs (`features/history.rs`, `features/runs.rs`) | v1.1 | Parallel runs of the same prompt (`ui/parallel_dialog.rs`) out of scope (owner, 2026-12-16) |
 | Plan usage (`features/plan_usage.rs`) | v1.1 | |
 | Setup output, project setup (`features/setup.rs`) | v1.1 | Streamed from the daemon |
 | Sandbox status (`features/sandbox.rs`) | v1.1 | |

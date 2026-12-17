@@ -39,13 +39,18 @@ buildable, no dependency cycle), one task per milestone. No code, no tests, no T
   **Kind** `plan`. One *Milestones* row per milestone whose **Tasks** cell reads `task <n>` (no `#`:
   `handoff-check.sh` reads `#<n>` there as a PR). It records the mode and the tracker used.
 - **Tracker:** GitHub issues. Jira only where the epic names a Jira project and the Jira tools are
-  connected; the unit never guesses a project and says in the ledger which tracker it used.
+  connected; the unit never guesses a project and says in the ledger which tracker it used. Jira task
+  creation is not supported by the scripts: `plan-tasks.sh` only prints the list and exits 3 (`PLAN_TASKS_JIRA`),
+  and no unit creates Jira tasks until a Jira project is named for it. A Jira key goes in the ledger's
+  **Tasks** cell as `task ABC-123`.
 - **Ends with:** the epic carrying the plan section, the milestone table and the task list, the status
   line `plan: done, milestones: 0/<n>` (`scripts/autopilot/issue.sh plan <epic> <n>`), and
   `handoff-check.sh` green: the epic open and a task for every milestone, no PR or SHA in `issue` mode.
   The orchestrator then sends `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
   open` (the `plan-done` message, [messages](../schemas/messages.md)), skipping [issue](../tasks/issue.md) *Done*.
   Or `NEXT:` when the epic is not a plan task (one deliverable: its flow, [switch](switch.md)).
+- **Fewer, larger milestones, one issue each (#2607):** cut as few milestones as the cap allows (each is one
+  PR and one CI run), and give each exactly one task issue ([split-milestones](../tasks/split-milestones.md)).
 - **Cap:** a plan has at most 12 milestones; more is a plan for each half, split by the epic's own
   seams. Each milestone fits one unit's cap ([switch](switch.md) *Effort caps*).
 

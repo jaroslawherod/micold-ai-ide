@@ -39,6 +39,10 @@ export interface MockControl {
   setInterruptedTasks(tasks: InterruptedTaskEntry[]): void;
   /** Makes the mock daemon refuse to save settings and the label mapping (`io_failed`), or stop (#2061 M5d). */
   failSettingsSave(fail: boolean): void;
+  /** The orchestrator closes the socket 4429, an upgrade over the per-address limit: the connection reconnects, rate limited (#1742 US2.6). */
+  dropConnectionRateLimited(): void;
+  /** The orchestrator says `going_away` and closes 1012: the connection redials at once and reconnects, with nothing shown (#1742 US3). */
+  goingAway(): void;
   /** Answers the next enrollment-token request with the `rate_limited` refusal of the session request limit (#1742 US2.6). */
   rateLimitNext(): void;
   /** Holds every terminal opened from now on in `opening` (no `opened` event) until `releaseTerminalOpen` (#2232 FR-003). */
@@ -401,6 +405,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         transcripts.delete(ref.session);
         if (snap.sessions.some((s) => s.id === ref.session)) pushBatch([{ kind: "remove", entity: { type: "session", id: ref.session } }]);
       },
+      async restartSession() {},
       async dismissLostToOom(ref) {
         const found = snap.sessions.find((s) => s.id === ref.session);
         if (!found) return;
@@ -706,10 +711,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
           { kind: "upsert", entity: { type: "location", value: { id: toLocationId(`${id}-root`), projectId: id, name, branch: "main", isDefault: true } } },
         ]);
       },
-      // Daemon connections (#2061 M5g3a). A fixture daemon is a linked host; a test turns one
+      // Daemon connections (#2061 M5g3a). A fixture daemon is a linked kubernetes daemon; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "host", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}) }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "kubernetes", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}) }));
       },
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
@@ -1317,6 +1322,11 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     failSettingsSave: (fail) => {
       settingsFailure = fail;
+    },
+    dropConnectionRateLimited: () => setConnection({ kind: "reconnecting", attempt: 1, rateLimited: true }),
+    goingAway: () => {
+      setConnection({ kind: "reconnecting", attempt: 1, rollout: true });
+      setTimeout(() => setConnection({ kind: "connected" }), 300);
     },
     rateLimitNext: () => {
       rateLimited = true;

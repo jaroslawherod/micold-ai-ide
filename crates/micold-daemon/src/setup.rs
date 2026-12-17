@@ -1143,13 +1143,26 @@ mod tests {
             dir.path(),
             &SetupCommand::parse("env > env.out").expect("a command"),
         );
-        assert!(matches!(ended, Ended::Exited(_)), "{ended:?}");
-        let seen = std::fs::read_to_string(dir.path().join("env.out")).unwrap();
+        // Clean up before any assertion can panic, so a failure cannot leak into other tests.
+        let read = std::fs::read_to_string(dir.path().join("env.out"));
         std::env::remove_var(OTHER);
         std::env::remove_var(ALLOWED);
-        assert!(seen.contains(&format!("{ALLOWED}=passed")), "{seen}");
-        assert!(!seen.contains(OTHER), "{seen}");
-        assert!(seen.contains("PATH="), "the basics stay");
+        assert!(
+            matches!(ended, Ended::Exited(_)),
+            "setup run ended {ended:?}; env.out: {read:?}"
+        );
+        let seen =
+            read.unwrap_or_else(|e| panic!("env.out unreadable ({e}); setup run ended {ended:?}"));
+        let ctx = format!("setup run ended {ended:?}; env.out:\n{seen}");
+        assert!(
+            seen.lines().any(|l| l == format!("{ALLOWED}=passed")),
+            "{ctx}"
+        );
+        assert!(!seen.contains(OTHER), "{ctx}");
+        assert!(
+            seen.lines().any(|l| l.starts_with("PATH=")),
+            "the basics stay; {ctx}"
+        );
     }
 
     #[test]
