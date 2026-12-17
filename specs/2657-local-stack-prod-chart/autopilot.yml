@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
 phase: implement
-next_step: "M1 reviews A and B, then CI fixes; see Handover"
+next_step: "read CI of run 50045871933, reviews A and B on M1, PR body, then M2; see Handover"
 prs: []
 milestones:
   - id: M1
@@ -152,19 +152,16 @@ reviews:
     verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, I1-I4 analyze; all fixed in a6c16be7933edf03a893435a5d5062a584e9dcd6"
 declined: []
 handover: |
-  Part 6 (branch claude/project-thread-gmg0fp): T012..T019 done and ticked; pushed. T012 doctor/probes address pod/micold-daemon-<i> -c daemon; T013 registry
-  scripts/e2e-inventory.txt + scripts/tests/e2e-inventory.test.sh (red commit first); T013a check_ok/check_skip/check_fail/run_check/compare_registry in
-  e2e-kind-common.sh; T014 scripts/e2e-kind-local.sh (+ scripts/e2e-daemons-online.mjs); T015 e2e-kind-prod.sh P1..P8 as named checks; T016 ci.yml matrix
-  [prod, local], local-stack-kind job removed, verdict script/tests, classify test, .gitattributes; T017 live and proof scripts deleted; T018 docs; T019
-  specs/.../removed-assertions.md (paste into the PR body).
-  RAN GREEN HERE: local-stack-doctor, local-stack-session-probe, local-stack-probe, e2e-kind-common, e2e-inventory, ci-complete-verdict, e2e-images, classify-change,
-  local-stack-docs, local-stack-tools. ONLY IN CI (never run here: rm shim / no kind, helm, docker): local-stack-kind.test.sh, chart-local.test.sh, local-stack-secrets.test.sh,
-  chart-local-sidecar.test.sh, local-stack-enroll.test.mjs, and every cluster script (local-stack-kind.sh, e2e-kind-local.sh, e2e-kind-prod.sh). Expect first-run fixes.
-  Known soft spots in e2e-kind-local.sh: L03 asserts online+registered+init container exit 0 (not the daemon_details certificate field); L08's dump assertion is in L10
-  (the dump is written at down); the CronJob-newer-than-10-minutes assertion is not made; L15 scans the layout's secrets/ files, not the database password; warm_cache pulls
-  only the operator image; daemon_enrollments greps an init-container log line I did not verify.
-  NEXT: dispatch reviews A and B (prompts /tmp/scratch-2657/m1-review-A-prompt.txt and m1-review-B-prompt.txt; no Agent tool in this unit), apply findings, read the CI run of
-  PR #2662 (run-e2e), fix shell suites and shards, record shard wall times (phase_times), then the PR body (/tmp/scratch-2657/m1-pr-body.md) and ready for review.
+  Part 7 (branch claude/project-thread-gmg0fp, PR #2662 draft, label run-e2e). T001-T019 done. Reviews A and B of the M1 diff were NOT run: this unit had no Agent tool; dispatch them
+  from a thread that has it (rebuild prompts from tasks/review.md; A opus round 1, B sonnet; diff = git diff origin/main...HEAD, brief = brief.py milestone specs/2657-local-stack-prod-chart M1).
+  CI fixes pushed this part (all caused by this branch): chart-local.test.sh needs --set daemons.image and three allow-list rows; local-stack-kind.test.sh all() shadowed d; auth_check.rs
+  CI-values test skips ci/overlays/; local-stack-kind.sh waits for the orchestrator rollout before re-enrolling on reuse; e2e-kind-local.sh token comparison on Secret data only (no_new_tokens),
+  daemon dir emptied through the runtime, B1/B2 expect up to fail with MICOLD_LOCAL_HELM_TIMEOUT=2m (new env knob in local-stack-kind.sh, default 10m).
+  CI of the run before the last push (11:13 head): everything green except kube-prod-e2e (local), which timed out at 35 min in B1/B2 (fixed in the last push). Wall times: shell suites ~10 min;
+  prod shard 3m06 (11:15:18-11:18:24); local shard L01 up 155s, L07 ok 11:19, L10 ok 11:22 (9 min to L15), then B1/B2 ~11 min each before the fix; kind orchestrator shards 5-11 min; Calico 4m22.
+  Latest run 50045871933 (head after the B1/B2 fix) was still in progress at 11:59. NEXT: read it (gh api repos/jaroslawherod/micold-ai-ide/actions/runs/50045871933/jobs); fix the local shard
+  if red (record its wall time, must be under 25 min per SC-008, timeout 35); run reviews A and B; write the PR body (specs/.../removed-assertions.md goes in it; title "#2657: Local stack runs on the production Helm chart deployment";
+  start with the two attribution lines from the brief); gh pr ready is NOT to be run: M1 merges together with M2. Then start M2 (T020-T027) per tasks.md.
 escalation: None.
 followups: []
 
