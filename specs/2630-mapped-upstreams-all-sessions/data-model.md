@@ -39,3 +39,11 @@ session (FR-012). No field changes.
 
 `RequestBody::RestartSession { daemon: String, session: String }`, answered `ok`; see
 [contracts/client-api.md](contracts/client-api.md).
+
+## D11: wire and client types of the notice
+
+The daemon wire type `micold_core::mcp::binding::BindingNotice` is externally tagged (postcard
+cannot decode internally tagged enums) and is carried in `SessionSummary.binding_notice`. The client
+API type `client_api::messages::ClientBindingNotice` is tagged by `kind`, with `file` as a string,
+and is built `From<&BindingNotice>` in `orchestrator/directory.rs`. The client JSON is unchanged
+from [contracts/client-api.md](contracts/client-api.md).

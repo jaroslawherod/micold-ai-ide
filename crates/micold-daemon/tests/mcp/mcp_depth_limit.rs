@@ -83,12 +83,7 @@ impl Fixture {
         for dir in ["a", "b", "c"] {
             add_worktree(self.path(), dir);
             self.state.refresh_worktrees(self.path());
-            let placed = self
-                .state
-                .place_worktree(self.path(), Some(parent))
-                .unwrap();
-            self.state
-                .record_worktree_parent(self.path(), dir, placed.as_ref());
+            link(&self.state, self.path(), dir, parent);
             parent = ParentChoice::Worktree(dir.into());
         }
     }
@@ -127,6 +122,12 @@ impl Fixture {
             .worktree_parent_views(self.path())
             .contains_key(dir));
     }
+}
+
+/// Place live worktree `dir` under `parent` and record the link, as `create_worktree` would.
+fn link(state: &DaemonState, project: &Path, dir: &str, parent: ParentChoice) {
+    let placed = state.place_worktree(project, Some(parent)).unwrap();
+    state.record_worktree_parent(project, dir, placed.as_ref());
 }
 
 fn literal(dir: &str, extra: Value) -> Value {
@@ -290,4 +291,311 @@ async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
         json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
     )
     .await;
+}
+
+// ---------------------------------------------------------------------------------------
+// `neighbourhood`: depth, role and `max_depth` (US2; contract `mcp-depth.md`; FR-007, FR-008)
+// ---------------------------------------------------------------------------------------
+
+/// The `(ref, depth, role)` of one `neighbourhood` entry.
+fn placed(entry: &Value) -> (String, u64, String) {
+    (
+        entry["ref"].as_str().unwrap_or_default().to_string(),
+        entry["depth"]
+            .as_u64()
+            .unwrap_or_else(|| panic!("no depth: {entry}")),
+        entry["role"].as_str().unwrap_or_default().to_string(),
+    )
+}
+
+fn at(dir: &str, depth: u64, role: &str) -> (String, u64, String) {
+    (dir.to_string(), depth, role.to_string())
+}
+
+/// The placed entries of a list of `neighbourhood` entries, in order.
+fn all_placed(entries: &Value) -> Vec<(String, u64, String)> {
+    entries.as_array().unwrap().iter().map(placed).collect()
+}
+
+impl Fixture {
+    async fn near(&self, caller: u128) -> Value {
+        self.call(caller, "neighbourhood", json!({})).await
+    }
+}
+
+/// A6 (US2 s1, SC-003): from `default`, depth 0 and role `bot`, no parent, and the maximum 3 in
+/// the same answer; its child `a` is a lead at depth 1.
+#[tokio::test]
+async fn default_is_the_bot_at_depth_zero_and_the_answer_reports_the_maximum() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    let out = f.near(DEFAULT).await;
+    assert_eq!(out["max_depth"], 3, "{out}");
+    assert_eq!(placed(&out["worktree"]), at("default", 0, "bot"), "{out}");
+    assert_eq!(out["parent"], Value::Null, "{out}");
+    assert_eq!(all_placed(&out["children"]), [at("a", 1, "lead")], "{out}");
+}
+
+/// A7, A8 (US2 s2, s3; FR-007): along `default` → a → b → c under maximum 3, `a` and `b` are
+/// leads at depths 1 and 2 and `c` the worker at 3; each answer places the parent and child too.
+#[tokio::test]
+async fn a_chain_reports_leads_above_the_maximum_and_a_worker_at_it() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    let cases = [
+        (
+            IN_A,
+            at("a", 1, "lead"),
+            at("default", 0, "bot"),
+            vec![at("b", 2, "lead")],
+        ),
+        (
+            IN_B,
+            at("b", 2, "lead"),
+            at("a", 1, "lead"),
+            vec![at("c", 3, "worker")],
+        ),
+        (IN_C, at("c", 3, "worker"), at("b", 2, "lead"), vec![]),
+    ];
+    for (caller, own, parent, children) in cases {
+        let out = f.near(caller).await;
+        assert_eq!(out["max_depth"], 3, "{out}");
+        assert_eq!(placed(&out["worktree"]), own, "{out}");
+        assert_eq!(placed(&out["parent"]), parent, "{out}");
+        assert_eq!(all_placed(&out["children"]), children, "{out}");
+    }
+}
+
+/// FR-007 boundary: with the maximum lowered to 2, `b` at depth 2 is the worker and `c` beyond it
+/// is one too; `a` at depth 1 stays a lead.
+#[tokio::test]
+async fn the_role_follows_the_maximum_in_force() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    set_max_depth(&f.state, 2);
+    let out = f.near(IN_B).await;
+    assert_eq!(out["max_depth"], 2, "{out}");
+    assert_eq!(placed(&out["worktree"]), at("b", 2, "worker"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("a", 1, "lead"), "{out}");
+    assert_eq!(
+        all_placed(&out["children"]),
+        [at("c", 3, "worker")],
+        "{out}"
+    );
+}
+
+/// A9 (US2 s4): a sibling carries its own depth and role, like the caller.
+#[tokio::test]
+async fn a_sibling_carries_its_depth_and_role() {
+    let f = Fixture::new(None).await;
+    f.chain_by_hand();
+    add_worktree(f.path(), "b2");
+    f.state.refresh_worktrees(f.path());
+    link(&f.state, f.path(), "b2", ParentChoice::Worktree("a".into()));
+    let out = f.near(IN_B).await;
+    assert_eq!(all_placed(&out["siblings"]), [at("b2", 2, "lead")], "{out}");
+}
+
+// The cases below use the fixture of spec 1945's neighbourhood tests: `P` (no parent) with
+// children `A` and `B`; `C` under `A`; `X` (no parent) with child `Y`.
+
+use crate::mcp_worktree_parent_visibility as tree;
+
+/// A9 (US2 s4, removed parent): `R` at depth 2 under the removed `Q` sees `Q` at depth 1, a lead,
+/// still marked removed.
+#[tokio::test]
+async fn a_removed_parent_carries_the_depth_it_had() {
+    let f = tree::Fixture::with(&[("Q", 16, true), ("R", 17, true)], &[("R", "Q")]).await;
+    f.remove_worktree("Q");
+    let out = f.call(17, "neighbourhood", json!({})).await;
+    assert_eq!(placed(&out["worktree"]), at("R", 2, "lead"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("Q", 1, "lead"), "{out}");
+    assert_eq!(out["parent"]["state"], "removed", "{out}");
+}
+
+/// A10 (US2 s5, FR-002): an unparented worktree is at depth 1 under the implicit `default`, and its
+/// children at depth 2.
+#[tokio::test]
+async fn an_unparented_worktree_is_at_depth_one() {
+    let f = tree::Fixture::new().await;
+    let out = f.call(tree::P, "neighbourhood", json!({})).await;
+    assert_eq!(placed(&out["worktree"]), at("P", 1, "lead"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("default", 0, "bot"), "{out}");
+    assert_eq!(all_placed(&out["siblings"]), [at("X", 1, "lead")], "{out}");
+    assert_eq!(
+        all_placed(&out["children"]),
+        [at("A", 2, "lead"), at("B", 2, "lead")],
+        "{out}"
+    );
+}
+
+/// U28 (FR-008): the answer for a worktree the daemon does not know still carries the maximum.
+#[tokio::test]
+async fn an_unknown_worktree_answer_carries_the_maximum() {
+    let f = tree::Fixture::with(&[("late", 16, false)], &[("late", "P")]).await;
+    add_worktree(f._project.path(), "late");
+    let out = f.call(16, "neighbourhood", json!({})).await;
+    assert_eq!(out["max_depth"], 3, "{out}");
+    assert_eq!(out["worktree"], Value::Null, "{out}");
+}
+
+/// U29 (FR-002): a live directory named `default` is a worktree at depth 1, not the root, and a
+/// child linked to it is at depth 2.
+#[tokio::test]
+async fn a_directory_named_default_is_at_depth_one() {
+    let f = tree::Fixture::with(&[("default", 16, true), ("K", 17, true)], &[]).await;
+    link(
+        &f.state,
+        f._project.path(),
+        "K",
+        ParentChoice::Worktree("default".into()),
+    );
+    let out = f.call(16, "neighbourhood", json!({})).await;
+    assert_eq!(placed(&out["worktree"]), at("default", 1, "lead"), "{out}");
+    assert_eq!(all_placed(&out["children"]), [at("K", 2, "lead")], "{out}");
+}
+
+/// U30 (FR-009): depth and role add no entry: every caller's answer names only worktrees its
+/// `list_worktrees` shows, and every entry it names is placed.
+#[tokio::test]
+async fn depth_and_role_add_no_entry_beyond_the_callers_scope() {
+    let f = tree::Fixture::new().await;
+    for caller in [
+        tree::DEFAULT,
+        tree::P,
+        tree::A,
+        tree::B,
+        tree::C,
+        tree::X,
+        tree::Y,
+    ] {
+        let out = f.call(caller, "neighbourhood", json!({})).await;
+        let visible = f.worktrees(caller).await;
+        let mut entries = vec![out["worktree"].clone()];
+        if !out["parent"].is_null() {
+            entries.push(out["parent"].clone());
+        }
+        for list in ["siblings", "children"] {
+            entries.extend(out[list].as_array().unwrap().iter().cloned());
+        }
+        for entry in &entries {
+            let (dir, _, role) = placed(entry);
+            assert!(visible.contains(&dir), "{caller}: {dir} in {out}");
+            assert!(
+                ["bot", "lead", "worker"].contains(&role.as_str()),
+                "{caller}: {entry}"
+            );
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------------------
+// The operator edits `session.max_depth` on a running daemon (US3 s4 to s6; FR-001, SC-004)
+// ---------------------------------------------------------------------------------------
+
+/// A daemon over a real `daemon.toml` and its watcher, wired in with `set_config`.
+struct Live {
+    f: Fixture,
+    file: PathBuf,
+    runtime: Arc<ConfigRuntime>,
+    _dir: tempfile::TempDir,
+    _task: tokio::task::JoinHandle<()>,
+}
+
+fn daemon_toml(session: &str) -> String {
+    format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n{session}\n")
+}
+
+/// What the application does: a temporary file in the same directory, then a rename.
+fn replace_file(path: &Path, text: &str) {
+    let part = path.with_extension("part");
+    std::fs::write(&part, text).unwrap();
+    std::fs::rename(&part, path).unwrap();
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self._task.abort();
+    }
+}
+
+impl Live {
+    async fn new() -> Self {
+        let f = Fixture::new(None).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("daemon.toml");
+        std::fs::write(&file, daemon_toml("")).unwrap();
+        let runtime = Arc::new(ConfigRuntime::open(&file).expect("a valid file opens"));
+        f.state.set_config(runtime.clone());
+        let task = runtime.spawn(micold_daemon::config_watch::WatchMode::Full);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        Self {
+            f,
+            file,
+            runtime,
+            _dir: dir,
+            _task: task,
+        }
+    }
+
+    /// Edit the file and wait up to 5 s (SC-004) until `done` holds of the runtime.
+    async fn edit(&self, session: &str, done: impl Fn(&ConfigRuntime) -> bool) {
+        replace_file(&self.file, &daemon_toml(session));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !done(&self.runtime) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the edit is not in force within 5 s"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+}
+
+/// A15, A16 (US3 s5): lowering 3 to 2 on the running daemon refuses a create at depth 3 and
+/// `neighbourhood` reports the new maximum and role; US3 s4: what is deeper stays listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn max_depth_edit_in_the_file_is_in_force_within_five_seconds() {
+    let l = Live::new().await;
+    l.f.chain_by_hand();
+    l.edit("[session]\nmax_depth = 2", |r| {
+        r.current().session.max_depth().get() == 2
+    })
+    .await;
+    let error =
+        l.f.err(DEFAULT, "create_session", json!({"worktree": "c"}))
+            .await;
+    assert_eq!(error["category"], "depth_limit", "{error}");
+    let out = l.f.near(IN_C).await;
+    assert_eq!(out["max_depth"], 2, "{out}");
+    assert_eq!(placed(&out["worktree"]), at("c", 3, "worker"), "{out}");
+    // US3 s4: the worktree deeper than the new maximum and its session stay, and still start.
+    assert_eq!(placed(&out["parent"]), at("b", 2, "worker"), "{out}");
+    l.f.call(
+        DEFAULT,
+        "start_session",
+        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+    )
+    .await;
+}
+
+/// A17 (US3 s6): an out-of-range edit is ignored, 2 stays in force and `last_error` says V20.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invalid_max_depth_edit_is_kept_out_and_reported() {
+    let l = Live::new().await;
+    l.edit("[session]\nmax_depth = 2", |r| {
+        r.current().session.max_depth().get() == 2
+    })
+    .await;
+    l.edit("[session]\nmax_depth = 5", |r| {
+        r.status().last_error.is_some()
+    })
+    .await;
+    let error = l.runtime.status().last_error.unwrap();
+    assert!(
+        error.contains("`session.max_depth` must be a whole number from 1 to 4"),
+        "{error}"
+    );
+    assert_eq!(l.f.state.max_depth().get(), 2);
+    assert_eq!(l.f.near(DEFAULT).await["max_depth"], 2);
 }

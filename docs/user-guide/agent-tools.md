@@ -27,7 +27,7 @@ These tools only read. None of them changes anything.
 | `get_session` | One session. A session that failed to start includes the reason; a session another session started names it in `origin` and `origin_state`; both tools give the worktree's `parent` and `parent_state` too |
 | `list_resumable_sessions` | Sessions the AI CLIs recorded for this project that the application does not list yet, newest first, with the worktree each ran in and whether it can be resumed (`resumable` or `unresumable`, with the reason). It takes `limit` (1 to 200, 50 unless given), `offset` and an optional `worktree`. It only reads (so a Default session may call it), and it touches none of the CLIs' files. `total` counts at most the 200 newest sessions, and `provider` names the AI CLI by its tool name, such as `claude_code`. Resuming one is done in the app |
 | `read_session_output` | The most recent lines of another session's terminal, as plain text: 200 lines unless the assistant asks for a different number, and never more than 2,000. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
-| `neighbourhood` | Where the calling session stands, in one call: its own worktree and sessions, its parent worktree (with `state`, `known` or `removed`, and `recorded`, which is `false` when no parent was recorded and `default` is taken as the parent) and the parent's sessions, its siblings and its direct children, each with its sessions as `list_sessions` gives them. A `note` says when the parent is implicit, was removed, or when the session runs in `default`, which has no parent; in `default` the children that have no recorded parent are marked `implicit`. It lists only what the session [can see](#which-worktrees-a-session-can-see) |
+| `neighbourhood` | Where the calling session stands, in one call: its own worktree and sessions, its parent worktree (with `state`, `known` or `removed`, and `recorded`, which is `false` when no parent was recorded and `default` is taken as the parent) and the parent's sessions, its siblings and its direct children, each with its sessions as `list_sessions` gives them. A `note` says when the parent is implicit, was removed, or when the session runs in `default`, which has no parent; in `default` the children that have no recorded parent are marked `implicit`. Every answer carries `max_depth`, the maximum depth in force, and the session's own worktree, its parent (a removed one too), each sibling and each child carry their `depth` and `role` (`bot`, `lead` or `worker`; see [How deep a tree of worktrees can grow](#how-deep-a-tree-of-worktrees-can-grow)). It lists only what the session [can see](#which-worktrees-a-session-can-see) |
 
 Every worktree is listed, as it is in the sidebar; no name hides one.
 
@@ -558,6 +558,14 @@ The daemon setting `session.max_depth` caps the depth (default 3, from 1 to 4; s
 - The limit binds the agent tools only, for every caller, the session in `default` too. What you
   do in the app is never refused for depth.
 
+Each location also has a role, which follows from its depth and the maximum: `bot` at depth 0
+(`default`), `worker` at the maximum depth or deeper, and `lead` in between. Under a maximum of 1,
+a worktree at depth 1 is a `worker`. The role is positional: it tells a session whether it may
+still delegate, and nothing beyond the depth limit enforces it. `neighbourhood` reports the
+maximum, and the depth and role of the session's own worktree and of every worktree it lists, so a
+session learns where it stands in the call it already makes, without walking up the chain. A
+removed parent keeps the depth it had, one above its child.
+
 ## Which sessions are connected
 
 | AI CLI | Connected |
@@ -577,13 +585,29 @@ Settings → Environment (Settings). It
 applies to sessions started afterwards; running sessions keep their connection, and each new session
 logs `no tool server: disabled in settings`.
 
-## One tool server per daemon
+## One tool server per daemon, one project across daemons
 
-Each session service (daemon) runs its own tool server over its own worktrees and sessions. When
-you run a host daemon and container daemons together, the AI in a session sees and manages only the
-worktrees and sessions of the daemon that session runs on. It cannot list, create or read sessions
-on another daemon, and there is no cross-daemon tool. See [Running a host daemon and container
-daemons together](sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).
+Each session service (daemon) runs its own tool server over its own worktrees and sessions. Its
+tools act on that daemon alone, except for reading sessions: when the daemon is connected to an
+orchestrator and other daemons of the same project are too, the AI sees the sessions of all of them.
+
+- `list_sessions` returns the sessions of every daemon of the project. Each row names its
+  `daemon`, and its `ref` is prefixed with the daemon: `host-1:3f2a...`. Give that `ref` back
+  unchanged to `get_session` or `read_session_output` to read a session on another daemon.
+- A ref with no prefix, or with the prefix of the daemon the AI runs on, is a session of that
+  daemon, as before.
+- The result carries an `unreachable` list: a daemon of the project that is offline, out of date or
+  did not answer in time, with the reason. The rows of the other daemons are still there. The list
+  is empty when every daemon answered.
+- Only daemons that hold the same project (the same identity) are reached. A session of another
+  project, or a prefix naming a daemon that is not of the project, is `not_found`.
+- Reading another session's output follows the same setting as on one daemon (**Let agents read and
+  type into other sessions** in Settings → Environment): when it is off, it is refused before any
+  other daemon is asked.
+
+Without an orchestrator, the tools behave as before: refs carry no prefix and there is no
+`unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on. See
+[Running a host daemon and container daemons together](sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).
 
 ## Your configuration is left alone
 
