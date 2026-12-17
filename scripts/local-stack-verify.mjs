@@ -1,5 +1,5 @@
 // Verifies a carried-over local stack (#2657 M2, phase `verified`; FR-021, FR-022): the client API's
-// projects, sessions and daemons against migration/expected.json (written by the dump Job from the old
+// projects (old `projects` rows and `project_registry` identities), sessions and daemons against migration/expected.json (written by the dump Job from the old
 // database), and every carried daemon online. Rows made since are allowed; a missing or renamed one is not.
 // Prints one problem per line and exits 1 when there is any.
 //
@@ -7,7 +7,7 @@
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
-const idOf = (r) => r.id ?? r.session_id ?? r.name;
+const idOf = (r) => r.id ?? r.session_id ?? r.identity ?? r.name;
 
 /** The problems found; `ask` answers one client API request. */
 export async function verify(ask, expected, online) {
@@ -24,6 +24,12 @@ export async function verify(ask, expected, online) {
       const g = got.get(p.id);
       if (!g) problems.push(`missing project ${p.id} (${p.name})`);
       else if ((g.name ?? g.title) !== p.name) problems.push(`project ${p.id} is named ${g.name ?? g.title}, not ${p.name}`);
+    }
+    // The old orchestrator keeps its projects in `project_registry`, keyed by identity (the dump's `registry`).
+    for (const p of expected.registry ?? []) {
+      const g = got.get(p.identity);
+      if (!g) problems.push(`missing project ${p.identity} (${p.name})`);
+      else if (g.name !== p.name) problems.push(`project ${p.identity} is named ${g.name}, not ${p.name}`);
     }
   }
   const sessions = await list("list_sessions", "rows");
@@ -66,7 +72,7 @@ async function main(argv) {
   try { problems = await verify(ask, expected, online); } finally { ws.close(); }
   for (const p of problems) console.log(p);
   if (problems.length) process.exit(1);
-  console.log(`local-stack-verify: ${expected.projects?.length ?? 0} projects, ${expected.sessions?.length ?? 0} sessions, ${expected.daemons?.length ?? 0} daemons present`);
+  console.log(`local-stack-verify: ${(expected.projects?.length ?? 0) + (expected.registry?.length ?? 0)} projects, ${expected.sessions?.length ?? 0} sessions, ${expected.daemons?.length ?? 0} daemons present`);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

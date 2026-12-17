@@ -185,7 +185,12 @@ spec:
               digests() { psql -X -At -v ON_ERROR_STOP=1 -d "$1" -c "SELECT format('SELECT %L, count(*), coalesce(md5(string_agg(t::text, E''\\n'' ORDER BY t::text)), '''') FROM public.%I t', tablename, tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename \gexec"; }
               pg_dump -d micold --no-owner --no-privileges >dump.sql.tmp
               digests micold >digests.old
+              # The old orchestrator keeps its projects in project_registry (by identity); a database from before it has none.
+              registry="'[]'::json"
+              [ "$(psql -X -At -v ON_ERROR_STOP=1 -d micold -c "SELECT to_regclass('public.project_registry') IS NOT NULL")" = t ] \
+                && registry="(SELECT coalesce(json_agg(json_build_object('identity', identity, 'name', name) ORDER BY identity), '[]') FROM project_registry)"
               psql -X -At -v ON_ERROR_STOP=1 -d micold -c "SELECT json_build_object(
+                'registry', $registry,
                 'projects', (SELECT coalesce(json_agg(json_build_object('id', id, 'name', name) ORDER BY id), '[]') FROM projects),
                 'sessions', (SELECT coalesce(json_agg(json_build_object('id', id, 'daemon_id', daemon_id, 'project_id', project_id) ORDER BY id), '[]') FROM sessions),
                 'daemons', (SELECT coalesce(json_agg(json_build_object('id', id, 'name', name) ORDER BY id), '[]') FROM daemons))" >expected.json
