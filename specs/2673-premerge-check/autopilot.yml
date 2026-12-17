@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
-next_step: "M2: verify.md step 1 (review A high on origin/main...HEAD), then review B, then PR"
+next_step: "M2: PR open, CI and merge by the worker (wait-merge.sh)"
 prs:
   - pr: 2688
     purpose: design
@@ -397,6 +397,24 @@ reviews:
     snapshot: "20c207380021e67e10c919e096ed84adf3c357ed:f0a0094d57c298d9504078251ae7340ac70a2761"
     head: f0a0094d57c298d9504078251ae7340ac70a2761
     verdict: CLEAN
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "e248080629ab2f7f4c9cf6f726df8029877bef44:ac1d2d2907f0c78411dc3c15f302b71cc6dd34a6"
+    head: 382e537dccdd49c5eae38ab478211a9fb1049d0e
+    verdict: "CHANGES: F1 MAJOR fixed in 47f6925bd, F2 F3 F4 MINOR declined"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "a70612fc8d94f46ac6f9c79c636344161377f757:382e537dccdd49c5eae38ab478211a9fb1049d0e"
+    head: 382e537dccdd49c5eae38ab478211a9fb1049d0e
+    verdict: CLEAN
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "e248080629ab2f7f4c9cf6f726df8029877bef44:ac1d2d2907f0c78411dc3c15f302b71cc6dd34a6"
+    head: 382e537dccdd49c5eae38ab478211a9fb1049d0e
+    verdict: "CLEAN: 3 MINOR, F1 F2 F3 fixed prose only in 382e537dc"
 declined:
   - milestone: M1
     review: A
@@ -410,10 +428,19 @@ declined:
     review: A
     finding: "R1 F4 MINOR: an unknown vl_evaluate slug exits 1"
     why: "vl_evaluate emits only the six mapped slugs; exit 1 is a defensive fallback. F3 fixed in 0e344de1b."
-handover: |
-  M2 implementation done (T009-T017 ticked, commits 371357e07, 7f87868ae and the docs commit). Suites green: premerge-check 67, verdict-guard 79, autopilot-schema, autopilot-schema-drift; check-doc-set-complete complete; schema drift none.
-  Next: run scripts/tests/autopilot.test.sh once (skill-shape checks: tasks/merge.md is at the 60-line ceiling, new tasks/premerge.md must be reachable), then verify.md (review A high, review B conformance), then pr.md: open the M2 PR, title ends (#2673), body ends Refs #2673; do not merge.
-  Drift to record (specs/2673-premerge-check/drift-M2.md): T014 put the check-act-check loop in the new .claude/skills/speckit-autopilot/tasks/premerge.md, linked from tasks/merge.md, because merge.md would pass the 60-line module ceiling of scripts/tests/autopilot.test.sh; the gh stub in scripts/tests/lib/verdict-fixtures.sh gained `pr list`. CLAUDE.md diff 9 added, 1 changed (SC-005 within 10).
-  No PR open yet; nothing pushed for M2.
+  - milestone: M2
+    review: A
+    finding: "R1 F2 MINOR: a milestone still running is no PR-link target"
+    why: "matches FR-008 as written (open, in-review, ci); widening it is a spec change, recorded in followups"
+  - milestone: M2
+    review: A
+    finding: "R1 F3 MINOR: schema.py link_pr matches only an unquoted `- id: M<K>` with no comment"
+    why: "schema.sh writes ledgers in that form; any other form fails closed (exit 4, file restored, blocked), never a wrong write"
+  - milestone: M2
+    review: A
+    finding: "R1 F4 MINOR: the worktree_branch repair does not compare the PR's headRefName"
+    why: "the check re-runs after the repair; a ledger set to another branch is not the ledger the guard picks for the PR branch and answers ledger-mismatch, never a merge"
+handover: None.
 escalation: None.
-followups: []
+followups:
+  - "M2 review A F2: let ledger-repair.sh link a reviewed milestone still in state running (FR-008 lists only open, in-review, ci), with a test that leaves the milestone running."
