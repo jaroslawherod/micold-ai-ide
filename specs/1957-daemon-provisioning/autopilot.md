@@ -21,6 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2521 | Design amendment + M1 | merged | 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0 |
 | #2588 | M2 chart RBAC | merged | 70c51dcf7e16bd7e22fc47475f31bfbc5d4d7e3b |
 | #2594 | M3 pod start | merged | 332ea0e1fb694cc0c82260a270e94c0208cf72ff |
+| #2664 | M4 failures, version, stop, remove | open | |
 
 ## Milestones
 
@@ -29,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
 | M2 | T023–T025 | full | chart provisioner RBAC | #2588 | merged |
 | M3 | T026–T032 | full | pod start | #2594 | merged |
-| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | PR open |
+| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #2664 | PR open |
 | M5 | T042–T046 | full | web client | #… | pending |
 | M6 | T047–T049 | full | restart, FR-025/FR-026 script, parity | #… | pending |
 
