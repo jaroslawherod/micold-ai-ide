@@ -653,3 +653,67 @@ async fn a_mapping_on_a_daemon_without_the_relay_keeps_the_git_token() {
         "the git token was revoked"
     );
 }
+
+/// `session` as the web client's snapshot carries it, once `done` holds (or after 10 s).
+async fn client_session_until(api: &Api, session: &str, done: impl Fn(&Value) -> bool) -> Value {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let mut client = api.client().await;
+        let reply = client.ask(json!({"id":91,"type":"subscribe"})).await;
+        let row = reply["snapshot"]["sessions"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|r| r["id"] == session))
+            .cloned()
+            .unwrap_or(Value::Null);
+        if done(&row) || std::time::Instant::now() > deadline {
+            return row;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+}
+
+/// #2630 T015/T018 (US3 AS1, FR-010, FR-011, SC-003): a session in a project with a mapped
+/// upstream, on a daemon whose relay did not bind, starts without the relay entries and its row
+/// says why, naming the upstream and never its value.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names_only() {
+    let s = crate::ws_clone_token::stand();
+    crate::structured::fake_stream_cli();
+    crate::ws_session_token::with_origin(
+        s.home.path(),
+        "https://github.com/max-speed/max-speed.git",
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = crate::ws_clone_token::daemon(&api, &s, false).await;
+    let bindings = tempfile::tempdir().unwrap();
+    crate::mcp::serve_tool_server(&d.state, bindings.path().to_path_buf()).await;
+    let mut ws = api.client().await;
+    let one = crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
+    let (port, _seen) =
+        crate::ws_session_token::fake_upstream(crate::ws_session_token::UPSTREAM_KEY);
+    crate::ws_session_token::map_fake_upstream(&mut ws, "metrics", port).await;
+
+    // An AI-CLI session: a terminal one's CLI is killed for a login shell, which takes the
+    // notice of its start with it.
+    let created = ask(
+        &mut ws,
+        json!({"id":5,"type":"create_session","daemon":"d1","project":one,
+            "location":format!("{one}#"),"kind":{"provider":"claude_code"}}),
+    )
+    .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+    let created = created["session"].as_str().unwrap().to_owned();
+    assert_eq!(bound_servers(&d, &created).await, ["micold"]);
+    let row = client_session_until(&api, &created, |r| !r["binding_notice"].is_null()).await;
+
+    assert_eq!(
+        row["binding_notice"],
+        json!({"kind":"relay_unavailable","upstreams":["metrics"]}),
+        "{row}"
+    );
+    assert!(
+        !row.to_string()
+            .contains(crate::ws_session_token::UPSTREAM_KEY),
+        "no credential value in the row: {row}"
+    );
+}
