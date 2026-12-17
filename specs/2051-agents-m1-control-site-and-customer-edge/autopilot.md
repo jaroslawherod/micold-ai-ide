@@ -86,7 +86,15 @@ None.
 
 ## Open escalation
 
-None.
+- **Category**: 5 Non-convergence (CI red on a test this flow does not own)
+- **Question**: PR #2663's kind `tokens` job fails `restart::shutdown::a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing`, a flake main shows too; re-run the job and fix the flake in its own bug flow, or fix it on this branch?
+- **Options**:
+  1. Re-run and fix separately (Recommended) — re-run job 154218611073 of run 50016055701 until green and merge #2663; open a bug for the race and run it as its own bug flow.
+  2. Fix on this branch — serialise the two `restart::shutdown` tests (one lock, or `--test-threads=1` for the suite) in #2663; it touches #1742's test, outside this flow's ownership.
+  3. Wait for main — hold #2663 until someone else fixes the flake on main.
+- **Recommended**: Re-run and fix separately — no M2 code is involved, the same code passed this job at 3c3cd1f6e (run 50010829307), and the fix belongs to the test's owner.
+- **Evidence**: The assertion (shutdown.rs:150) failed on `kubectl logs --previous` returning `unable to retrieve container logs for containerd://…`, not on a missing drain line. Main run 50007747429 (9e9aac255, a docs-only design PR, job 154153358269) failed the same test with the same message at 08:33:15. The two `restart::shutdown` tests run in parallel against the one orchestrator pod: `a_deleted_pod_tells_the_client_…` deletes the pod while `a_sigterm_drains_…` reads the previous container's log, so that container is gone with the pod. d4246adae differs from the green 3c3cd1f6e only in this ledger.
+- **Banner**: sent 2026-12-17
 
 ## Follow-ups not done
 
