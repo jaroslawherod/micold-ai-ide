@@ -326,6 +326,22 @@ On Kubernetes, put the credential in a Secret and mount it as a file (the pod's 
 `0440` is accepted), then point `provider_file` at the mounted path, for example
 `/run/secrets/gcp-sa.json`.
 
+#### Seeing whether Claude Code is signed in
+
+**Settings → Daemons → Connections** shows, in each daemon's row, whether Claude Code is signed in
+on that daemon and by which route: *signed in* with the method (own sign-in, API key, Amazon
+Bedrock, Google Vertex AI or Microsoft Foundry), *not signed in*, or *unknown* with the reason (not
+installed, the check timed out, an unrecognised answer, not checked yet, or a provider route that
+cannot be verified). A daemon that never reported its state, such as one running an older build,
+shows *unknown*, never *signed in*. For a provider route, *signed in* means the route is selected:
+Claude Code does not prove the cloud credential works until a session uses it.
+
+The daemon checks with `claude auth status` when it starts, when a session start fails because
+Claude Code is not signed in, and when you ask. When the last check is more than five minutes old,
+the row shows when it ran and a **Check again** button, which runs the check on the daemon now
+(the daemon must be online). Each row links to this section, as does the *not signed in* notice in a
+session's transcript.
+
 #### Anthropic's terms
 
 Using Claude through a daemon is subject to Anthropic's terms, and you carry that duty. These
@@ -584,7 +600,7 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 | `session.secret_env` | `{}` | Variable name to secret file; set to the file's content (trailing newline stripped) at session start. |
 | `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
-| `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
+| `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). It is live: an edit is in force within 5 seconds without a restart, and an invalid edit keeps the last good value and shows in `last_error`. Lowering it removes nothing: worktrees and sessions deeper than the new value stay, only new creation is limited. `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
 | `network.ca_file` | none | An extra CA bundle exported to sessions. |
 
 These names are reserved and refused in `session.env`, `session.secret_env` and `ai.cli.env`: `PATH`,

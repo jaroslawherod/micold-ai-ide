@@ -96,3 +96,16 @@ holds the batch.
 - refactor: none
 - A11 (skill prose): no runnable test; checked by review of `.claude/skills/orchestrator-bot/SKILL.md`
 - notes: grouped as one cycle like cycle 6 (one behaviour family, one function)
+
+## Cycle 8 (M3: live edit of `session.max_depth`, A12-A17, T022-T024, T030)
+
+- tests: `config_reload::a_max_depth_edit_is_applied_live_and_an_invalid_one_keeps_the_last_value`,
+  `config_load::max_depth_outside_one_to_four_stops_startup_and_the_rest_loads`,
+  `config_check::the_resolved_view_prints_the_max_depth`, and in `mcp_depth_limit.rs` the two `Live`
+  tests (real file and watcher through `set_config`)
+- red: none possible. V20 and the live `[session]` table shipped in M1, and `restart_keys` names no
+  `session` key, so the behaviour already held; T024 is confirm-only and changed no production code
+- red substitute (mutation): adding `("session.max_depth", ...)` to `restart_keys` makes
+  `a_max_depth_edit_is_applied_live...` fail (`restart_needed`); reverted
+- green: A12-A17 pass first run (`--test main max_depth` 3 passed, `--test mcp max_depth` 2 passed)
+- refactor: none
