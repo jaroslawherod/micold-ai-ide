@@ -187,6 +187,12 @@ reviews:
     snapshot: "e3b39c9634b60f7ceb9b52e801a773280e8c3d24:c546abcd4ab7d1ee63d83611f6ac7b2dd5870389"
     head: c546abcd4ab7d1ee63d83611f6ac7b2dd5870389
     verdict: "CLEAN (covers fbf18d03c merge delta; code unchanged since, ledger only)"
+  - review: "Review B (merge delta)"
+    round: 3
+    scope: "2490"
+    snapshot: "8f29dcea3f9d731a3a060b26f47920efe8e3aca4:9ff94aecb6236dd7bddd1dec64fb0a413c7c1391"
+    head: 9ff94aecb6236dd7bddd1dec64fb0a413c7c1391
+    verdict: "CLEAN (fresh sonnet reviewer on merge fbf18d03c; supersedes round 2 at 542f270de)"
 declined:
   - milestone: M1
     review: A
