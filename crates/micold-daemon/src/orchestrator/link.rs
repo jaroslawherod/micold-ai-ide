@@ -221,7 +221,7 @@ where
         Claim::NeedsUpdate { snapshot } => {
             shared.save(Some(snapshot));
             report_link(
-                shared,
+                &shared,
                 &announcement.id.to_string(),
                 version_outcome(announcement.protocol_version.to_string()),
                 true,

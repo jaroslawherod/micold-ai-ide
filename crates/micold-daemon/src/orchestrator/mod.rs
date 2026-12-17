@@ -1790,7 +1790,10 @@ impl provisioning::DaemonProbe for SessionProbe {
                 }
                 // A daemon that is not linked (offline, or refused for its version) has no
                 // route to ask: it is not known to run a session.
-                Ok(Err(MissingReason::Offline | MissingReason::NeedsUpdate)) => Some(Vec::new()),
+                Ok(Err(
+                    micold_core::protocol::routing::MissingReason::Offline
+                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+                )) => Some(Vec::new()),
                 // Linked but silent, or an unexpected answer: cannot be told.
                 _ => None,
             }
