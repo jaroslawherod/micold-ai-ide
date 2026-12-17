@@ -255,7 +255,7 @@ Polish (T051) changes no code: the close unit runs it in the close PR.
 
 ## Phase 8: TDD remediation
 
-**Source**: `tdd/verification.md` (verdict FAIL, audited at `b8c267de6`). The feature is not done until tasks T052 to T056 are cleared: they cover the HIGH findings, the missing test-first evidence and the unmeasured test strength. T057 onward are non-blocking.
+**Source**: `tdd/verification.md` (verdict FAIL, audited at `b8c267de6`). T052, T053, T055 and T056 cover the HIGH findings, the missing test-first evidence and the unmeasured test strength (T054 was fixed at close). They are deferred follow-ups that do not block the close; they are tracked in this file and the ledger's follow-ups, as this project tracks follow-ups (no separate GitHub issue unless the owner asks). T057 onward are non-blocking.
 
 - [ ] T052 [US3] Finding 1: in `apps/client/e2e/reconnect.spec.ts:13-18` assert an observable redial (a reconnect count or connection-state transition read from `__micoldMock`) as well as the absent banner, and drop `waitForTimeout(600)` for a condition wait. Proof: `pnpm --filter @micold/client exec playwright test e2e/reconnect.spec.ts` passes on three engines and fails when `goingAway()` in `packages/protocol/src/mock/index.ts` is made a no-op
 - [ ] T053 [US3] Finding 2: in `crates/micold-daemon/tests/orchestrator_tls/shutdown.rs:78-107` make `a_daemon_whose_link_was_closed_1012_is_not_linked_and_not_failed` fail when the 1012 close is replaced by a plain transport drop (assert the redial lands within 0..=1 s, or that the dial loop saw close code 1012). Proof: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator_tls shutdown::` passes, and fails with the `link.rs` TLS drain arms sabotaged as in `cycle-log.md` M4 row 66

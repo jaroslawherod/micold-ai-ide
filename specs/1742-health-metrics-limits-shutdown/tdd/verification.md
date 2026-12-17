@@ -19,6 +19,8 @@ suite: "targeted only, not the workspace: core orchestrator lib 277 passed; daem
 
 # TDD Verification: Metrics, rate limits, bandwidth caps and graceful shutdown (#1742)
 
+**Resolved at close**: finding 3 (T054, literal delays in the 1012 redial test). Findings 1 and 2 stay open as T052 and T053.
+
 **Verdict: FAIL.** 24 of 44 behaviors have no red recorded before the code (M1 and M4 were written code-first and "red" is a later sabotage of finished code, or the test is CI-only), no behavior can be `PROVEN` because history is squashed, and three HIGH smells stand (finding 1 to 3).
 
 This audit was static: read the cycle log, the three squashed commits, and the test files as they stand, plus a targeted green run (counts above). It was run by a session that did not write the tests. The delegated smell pass was not used: no subagent tool in this session, so every finding below was read directly.
