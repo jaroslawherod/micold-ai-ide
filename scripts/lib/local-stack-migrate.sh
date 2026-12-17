@@ -24,7 +24,7 @@ migrate_classify() {
   [ -n "$entries" ] || { echo empty; return; }
   if [ -d "$d/postgres/18/docker" ] || [ -e "$d/postgres/PG_VERSION" ] || [ -e "$d/postgres-password" ]; then old=1; fi
   for f in "$d"/daemon-[0-9]*; do
-    [ -e "$f/daemon.toml" ] && old=1
+    migrate_has_daemon_toml "$f" && old=1
     [ -d "$f" ] && partial=1
   done
   [ -d "$d/orchestrator" ] && partial=1
@@ -46,6 +46,10 @@ migrate_old_paths() {
 # The PGDATA of the old database, relative. The postgres image keeps it 0700 and owned by its own UID,
 # so a test of a file inside it fails for the invoking user: test only the directories themselves.
 migrate_pgdata() { if [ -d "$1/postgres/18/docker" ]; then echo postgres/18/docker; else echo postgres; fi; }
+# migrate_has_daemon_toml <daemon-dir>: it holds daemon.toml, or it is a directory the user cannot search
+# (the daemon image keeps it under its own UID), so it counts as an old daemon (#2657 M6).
+migrate_has_daemon_toml() { [ -e "$1/daemon.toml" ] || { [ -d "$1" ] && [ ! -x "$1" ]; }; }
+
 # migrate_has_pgdata <dir>: an old database is there (PG_VERSION, or a PGDATA the user cannot search).
 migrate_has_pgdata() {
   local pg; pg="$1/$(migrate_pgdata "$1")"
@@ -262,7 +266,7 @@ migrate_late_daemons() {
   [ "$(mig_state)" = verified ] || return 0
   local i todo=""
   for i in $(seq 0 $((DAEMONS - 1))); do
-    [ -e "$DATA/daemon-$i/daemon.toml" ] && ! grep -qx "$i" "$DATA/migration/carried" 2>/dev/null && todo="$todo $i"
+    migrate_has_daemon_toml "$DATA/daemon-$i" && ! grep -qx "$i" "$DATA/migration/carried" 2>/dev/null && todo="$todo $i"
   done
   [ -n "$todo" ] || return 0
   kubectl --context "$CONTEXT" create namespace "$MIG_NS" --dry-run=client -o yaml 9>&- | kubectl --context "$CONTEXT" apply -f - 9>&- >/dev/null

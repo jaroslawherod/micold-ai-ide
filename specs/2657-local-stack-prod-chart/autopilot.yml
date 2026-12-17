@@ -284,6 +284,9 @@ handover: None.
 escalation: None.
 followups: []
 ci_fixes:
+  - run: "6a5043e34 upgrade shard S5 (migrate suite, non-root)"
+    cause: "test bug: the pglocked PGDATA case ran migrate_pgdata/migrate_has_pgdata in a bash -c child, which does not see the sourced functions (command not found)"
+    fix: "case calls them in the test shell; look-ahead done: migrate_has_daemon_toml (daemon.toml or an unsearchable daemon-<i>) used by classify and migrate_late_daemons, with cases; trap restores perms before rm. Suite all ok as nobody"
   - run: "0185f5b7f upgrade shard (M6)"
     cause: "the script runs as the user; the postgres image keeps postgres/18/docker 0700 under its own UID, so [ -e .../PG_VERSION ] was false: preflight said 'no old database' and migrate_pgdata fell back to postgres"
     fix: "migrate_pgdata and classify test the directory (-d); preflight uses migrate_has_pgdata (PG_VERSION or an unsearchable PGDATA); migrate suite case with chmod 000 postgres/18/docker (non-root only). M3-M5, M7-M9 had not run (M6 exits). Unchecked ahead: daemon-<i>/daemon.toml host reads (classify, line 265) if daemon dirs are not user-searchable"

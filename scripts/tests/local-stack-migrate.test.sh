@@ -20,7 +20,7 @@ check() { local d="$1"; shift; if "$@"; then pass "$d"; else fail "$d"; fi; }
 
 tmp="$(mktemp -d)"
 chmod g-s "$tmp"
-trap 'rm -rf "$tmp"' EXIT
+trap 'chmod -R u+rwx "$tmp" 2>/dev/null; rm -rf "$tmp"' EXIT
 tmp="$(cd "$tmp" && pwd -P)"
 
 # --- The Job templates (T021) ---------------------------------------------------------------------
@@ -134,10 +134,15 @@ for pair in empty:empty new:new pw:old dm:old pg:old both:both foreign:foreign p
 done
 
 # The postgres image keeps PGDATA 0700 under its own UID: the invoking user cannot see PG_VERSION (#2657 M6).
+# pglocked_ok: the sourced helpers run in this shell (a `bash -c` child would not see them).
+pglocked_ok() { [ "$(migrate_pgdata "$c/pglocked")" = postgres/18/docker ] && migrate_has_pgdata "$c/pglocked"; }
 if [ "$(id -u)" != 0 ]; then
   mkdir -p "$c/pglocked/postgres/18/docker"; echo 18 >"$c/pglocked/postgres/18/docker/PG_VERSION"; chmod 000 "$c/pglocked/postgres/18/docker"
   check "classify pglocked (unsearchable postgres/18/docker) is old" [ "$(migrate_classify "$c/pglocked")" = old ]
-  check "an unsearchable postgres/18/docker is the PGDATA and holds a database" bash -c '[ "$(migrate_pgdata "$1")" = postgres/18/docker ] && migrate_has_pgdata "$1"' _ "$c/pglocked"
+  check "an unsearchable postgres/18/docker is the PGDATA and holds a database" pglocked_ok
+  mkdir -p "$c/dmlocked/daemon-0"; echo x >"$c/dmlocked/daemon-0/daemon.toml"; chmod 000 "$c/dmlocked/daemon-0"
+  check "classify dmlocked (unsearchable daemon-0) is old" [ "$(migrate_classify "$c/dmlocked")" = old ]
+  check "an unsearchable daemon-0 counts as holding daemon.toml" migrate_has_daemon_toml "$c/dmlocked/daemon-0"
   d="$tmp/pglocked"; mk_old "$d"; chmod 000 "$d/postgres/18/docker"
   run "$tmp/pglocked.log" "$d"; rc=$?
   check "a carry-over with an unsearchable postgres/18/docker passes preflight and copies postgres/18/docker" \
