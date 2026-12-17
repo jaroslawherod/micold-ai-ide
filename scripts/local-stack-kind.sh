@@ -357,7 +357,9 @@ enroll() {
 }
 
 if [ "$reuse" = 1 ]; then
-  # The orchestrator is already running: enroll, then one install.
+  # The orchestrator is already running (after a node restart it may still be restarting while the
+  # cluster DNS comes back): wait for it, enroll, then one install.
+  "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
   enroll
   install "$DAEMONS"
   # Same tags as before: only a restart makes the pods run the images just loaded.

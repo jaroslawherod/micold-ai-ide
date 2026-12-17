@@ -77,7 +77,17 @@ registered() { # every given daemon is registered in the database
   done
 }
 both_daemons() { registered local-0 local-1 && online "${MICOLD_LOCAL_API_PORT:-8730}" local-0 local-1; }
-tokens_hash() { k -n "$NS" get secret micold-daemon-tokens -o json 2>/dev/null | sha256sum | cut -d' ' -f1; }
+# tokens_hash: the token Secret's data only (its uid and resourceVersion change with a new cluster), one key=value per line.
+tokens_hash() { k -n "$NS" get secret micold-daemon-tokens -o go-template='{{range $k, $v := .data}}{{$k}}={{$v}}{{"\n"}}{{end}}' 2>/dev/null; }
+# no_new_tokens: every token is as before the check, or the "enrolled" marker local-stack-enroll.mjs writes for a daemon the
+# orchestrator already knows (base64 of "enrolled"); anything else is a token minted since.
+no_new_tokens() {
+  local line
+  while IFS= read -r line; do
+    [ -n "$line" ] || continue
+    grep -qxF -- "$line" <<<"$tokens_before" || [ "${line#*=}" = ZW5yb2xsZWQ= ] || return 1
+  done < <(tokens_hash)
+}
 marker_kept() { [ "$(psql "SELECT v FROM local_stack_marker")" = kept ]; }
 orchestrator_pods() { k -n "$NS" get pods -l app.kubernetes.io/component=orchestrator -o name | wc -l; }
 
@@ -192,7 +202,7 @@ recreate() {
   grep -q "reusing cluster" "$LOG" && { say "the rerun reused a deleted cluster" >&2; return 1; }
   probe recreated && daemon_state_back || return 1
   [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by recreation" >&2; return 1; }
-  [ "$(tokens_hash)" = "$tokens_before" ] || { say "SC-005: a new enrollment token was minted" >&2; return 1; }
+  no_new_tokens || { say "SC-005: a new enrollment token was minted" >&2; return 1; }
 }
 run_check L10 recreate || note_rc 1
 
@@ -221,7 +231,10 @@ stop_stack
 # B1: daemon-pvc-0 emptied before a recreation: the daemon-state assertion must fail.
 b1() {
   "$ROOT/scripts/local-stack.sh" down || return 1
-  find "$DATA/daemon-pvc-0" -mindepth 1 -delete 2>/dev/null || { say "could not empty daemon-pvc-0" >&2; return 1; }
+  # The daemon wrote its files as its own user: empty the directory through the runtime when the host cannot.
+  find "$DATA/daemon-pvc-0" -mindepth 1 -delete 2>/dev/null \
+    || "$CONTAINER_RT" run --rm -v "$DATA/daemon-pvc-0:/d:z" --entrypoint sh "$(sed -n 's/^ *image: *//p' "$ROOT/deploy/kind/local.yaml" | head -1)" -c 'find /d -mindepth 1 -delete' >/dev/null \
+    || { say "could not empty daemon-pvc-0" >&2; return 1; }
   up || return 1
   if daemon_state_back; then say "B1: the daemon-state assertion passed on an emptied daemon-pvc-0" >&2; return 1; fi
   return 0
@@ -233,7 +246,7 @@ b2() {
   "$ROOT/scripts/local-stack.sh" down || return 1
   rm -f "$DATA"/secrets/ca.* || return 1
   up || return 1
-  if online "${MICOLD_LOCAL_API_PORT:-8730}" local-0 local-1 && [ "$(tokens_hash)" = "$tokens_before" ]; then
+  if online "${MICOLD_LOCAL_API_PORT:-8730}" local-0 local-1 && no_new_tokens; then
     say "B2: the daemons are online with no new enrollment after the CA was regenerated" >&2; return 1
   fi
   return 0
