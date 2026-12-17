@@ -118,7 +118,7 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 |---|---|---|
 | provisioning_version, _failure, _edit, _stop_remove, _supervisor, _pod, _client_api | run | 7, 5, 7, 7, 10, 8, 6 green |
 | chart-provisioner.test.sh | run | 31 checks pass (helm 4.3.2) |
-| scripts/autopilot/scoped-gate.sh | run | see PR; recorded below after the last run |
+| scripts/autopilot/scoped-gate.sh | run | fmt, clippy green; core 2271+ green except terminal_history_store 0700 (local env, untouched); daemon lib 702 pass, 1 local-env failure git_credential (untouched); 8 provisioning_* targets green |
 | doc-set check | run | pass |
 | e2e-kind | excluded | the T040 block in `scripts/e2e-kind.sh` is opt-in (`MICOLD_E2E_PROVISIONER=1`, websocat, owner token, daemon id); no kind cluster here, and the harness that installs `ci/provisioner.yaml`, mints the owner token and adds the daemon is not written: follow-up for M6 |
 
