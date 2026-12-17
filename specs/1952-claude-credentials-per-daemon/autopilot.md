@@ -58,6 +58,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B (conformance) | 1 | M2 | 110eb84835fb00f913b2925f85824f5657011f10 | fd6d2d293fc93945c8171d66fc033e712c7f6302:b786448cfedaf4576b35b9d28481f58c6de50991 | CHANGES: F1 authentication_failed trigger test fixed; F2/F3 MINOR accepted |
 | A (code-review) | 2 | M2 | 94e173c775dc14ec0a2876d269651e714d1af294 | e5f565c423f244842b5bc6d2ba1a123a263ff8c2:94e173c775dc14ec0a2876d269651e714d1af294 | CLEAN (fix diff plus main merge; round-1 fixes confirmed) |
 | B (conformance) | 2 | M2 | 94e173c775dc14ec0a2876d269651e714d1af294 | e5f565c423f244842b5bc6d2ba1a123a263ff8c2:94e173c775dc14ec0a2876d269651e714d1af294 | CLEAN (fix diff plus main merge; 1 MINOR accepted) |
+| A (code-review) | 3 | M2 | 4c0bc177572d0cea5de921041a86b0da83c95c01 | 7217100ed063d94a71e28fbce0db325611bfd8cf:4c0bc177572d0cea5de921041a86b0da83c95c01 | CLEAN (red-CI fix: connect report only after a check, refresh by memory barrier; round-3 MAJOR on clock skew fixed and re-reviewed; combined A+B pass, 1 MINOR accepted) |
+| B (conformance) | 3 | M2 | 4c0bc177572d0cea5de921041a86b0da83c95c01 | 7217100ed063d94a71e28fbce0db325611bfd8cf:4c0bc177572d0cea5de921041a86b0da83c95c01 | CLEAN (same combined pass; spec text reworded for on-connect) |
 
 ## Declined review findings
 
