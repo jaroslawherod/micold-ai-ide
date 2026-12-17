@@ -12,7 +12,7 @@ previous_pr: {pr: 2697, merge_sha: 3d6864b36}
 phase: milestones
 next_step: "PR open as draft. Fresh-subagent reviews were not run (no Agent tool in this unit); the orchestrator dispatches them, waits on CI and merges"
 prs:
-  - pr: TBD
+  - pr: 2702
     purpose: Design and M1
     state: open
 milestones:
@@ -20,6 +20,7 @@ milestones:
     tasks: T001-T005
     tier: full
     deliverable: "Each role row refuses in block mode with its code and reason and warns by default; [session.role_rules] sets the mode."
+    pr: 2702
     state: open
 tasks:
   - id: T001-T005
