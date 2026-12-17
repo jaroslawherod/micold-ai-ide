@@ -187,7 +187,7 @@ decisions:
   - id: D7
     phase: implement
     question: "CloudNativePG proof failed (P-recreate renames the kept pgdata; P-adopt never gets a primary): what keeps the database across cluster recreation?"
-    answer: "Fallback (b), owner decision pending (card), built on the recommended option: logical dump into <data>/dumps at down and by a 10 minute CronJob, restored at up on a fresh cluster as app; spec FR-006/Q1, plan D7, tasks amended"
+    answer: "Fallback (b), owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option: logical dump into <data>/dumps at down and by a 10 minute CronJob, restored at up on a fresh cluster as app; spec FR-006/Q1, plan D7, tasks amended"
     by: orchestrator
     evidence: "/tmp/scratch-2657/proof2.log, proof3.log; research.md R1"
 reviews:

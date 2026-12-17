@@ -465,7 +465,7 @@ projects and sessions, run the new `up`, and compare.
   directory at `down` (and on a stop when cheap) and by a CronJob of the local overlay every 10
   minutes, restored into the new cluster at `up` before the orchestrator serves (a rerun with the
   cluster present restores nothing: its claim persists; an unplanned cluster loss loses at most 10
-  minutes). _(amended, owner decision pending (card), built on the recommended option: the proof
+  minutes). _(amended, owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option: the proof
   failed, CloudNativePG renames a kept `pgdata` aside and initialises a new one, and does not
   re-adopt a claim; Clarifications, Q1; plan D7)_
 - **FR-007**: The script's current behaviour MUST stay: the cluster is kept by default;
@@ -663,7 +663,7 @@ projects and sessions, run the new `up`, and compare.
 
 ## Clarifications
 
-- Q1 amended (owner decision pending (card), built on the recommended option (b)): the first proof of
+- Q1 amended (owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option (b)): the first proof of
   Q1 failed (P-recreate: a new Cluster's initdb renames the kept `pgdata` to `pgdata_<time>` and
   initialises a fresh one; P-adopt: an owned, labelled, annotated claim re-attaches but the Cluster
   never gets a primary). Fallback (b): CloudNativePG stays, the database is kept as a logical dump in

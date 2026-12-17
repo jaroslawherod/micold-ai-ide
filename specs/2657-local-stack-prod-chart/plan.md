@@ -335,7 +335,7 @@ Order:
 - **D3 (FR-013, FR-020; orchestrator decision, ledger D6)**: M1 and M2 land together. M2 is built stacked on M1; M1's PR is not merged until M2's PR is green; then both merge back to back, so `main` never refuses an existing local stack. FR-013 is satisfied by M2, not M1.
 - **R4 Host tools**: `openssl` and `node` become prerequisites of `mise run local-stack` (node is already a global mise tool; openssl is checked with the other tools and the message names it).
 
-- **D7 (FR-006, Q1; owner decision pending (card), built on the recommended option (b))**: the First proof FAILED after its one
+- **D7 (FR-006, Q1; owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option (b))**: the First proof FAILED after its one
   diagnose-and-retry (P-write ok with the directory pre-created writable by UID 26; P-recreate (c): the new Cluster renames the kept
   `pgdata` to `pgdata_<time>` and runs `initdb`; P-adopt: an owned, labelled, annotated claim re-attaches and the pod runs but the Cluster
   never gets a primary; logs `/tmp/scratch-2657/proof2.log`, `proof3.log`). Built: the database claim is NOT bound to the host (kind's

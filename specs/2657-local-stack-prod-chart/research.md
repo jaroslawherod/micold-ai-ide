@@ -22,7 +22,7 @@ Facts read from the repository (paths checked in this session):
 
 ## R1. CloudNativePG on a kept data directory
 
-**Result (T002): the proof FAILED; built on fallback (b), owner decision pending (card).** P-write ok (host directory pre-created writable by UID 26).
+**Result (T002): the proof FAILED; built on fallback (b), owner decided 2026-12-17 (dump at down, restore at up).** P-write ok (host directory pre-created writable by UID 26).
 P-recreate (c): a new Cluster's `initdb` bootstrap runs `pg_controldata` on the kept directory, renames it to `pgdata_<time>` and initialises a fresh `pgdata`.
 P-adopt: a PVC owned by the Cluster (ownerReference), labelled and annotated re-attaches and the pod runs, but the Cluster never gets a primary
 ("DB not available", startup probe failing). Logs: `/tmp/scratch-2657/proof2.log`, `proof3.log`. Built: logical dump in `<data>/dumps/` at `down` and by a

@@ -10,7 +10,7 @@ User stories: US1 laptop runs what production runs (P1), US2 state survives, dae
 ## Phase 1: Proof first (M1; nothing else in M1 is built on the answer before it is known)
 
 - [x] T001 [US2] Write `scripts/e2e-kind-cnpg-persist.sh` (ladder P-write, P-recreate, P-adopt, P-password, P-uri of plan.md *First proof*, each rung `proof: <rung> ok|FAILED <why>`, copy of the directory before P-recreate) and add the temporary `proof` shard to the `kube-prod-e2e` matrix in `.github/workflows/ci.yml`; push as M1's first commit and open the draft PR labelled `run-e2e`
-- [x] T002 [US2] Read the `proof` shard result from CI (one diagnose-and-retry per rung). Record the rung that worked and the exact extra chart values it needs in `specs/2657-local-stack-prod-chart/research.md` (R1) and `contracts/chart-values.md`; the proof FAILED; owner decision pending (card), built on the recommended option (b) (plan D7): dump at `down` and by a CronJob, restore at `up`. Result in research.md R1.
+- [x] T002 [US2] Read the `proof` shard result from CI (one diagnose-and-retry per rung). Record the rung that worked and the exact extra chart values it needs in `specs/2657-local-stack-prod-chart/research.md` (R1) and `contracts/chart-values.md`; the proof FAILED; owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option (b) (plan D7): dump at `down` and by a CronJob, restore at `up`. Result in research.md R1.
 
 ## Phase 2: Foundational chart (M1, tests first)
 
