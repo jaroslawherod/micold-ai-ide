@@ -143,6 +143,12 @@ reviews:
     snapshot: "85efeae0f674ea3bfd992609aaf4c6b51a14af9d:1e5f632b3b6fcbb414cc23319b99a8b8f09feb28"
     head: 1e5f632b3b6fcbb414cc23319b99a8b8f09feb28
     verdict: "CLEAN (fix diff since round 1: lint allows, test rename, new coordinator-caller test)"
+  - review: Conformance B
+    round: 3
+    scope: M1
+    snapshot: "e3bfa621eb2bd884419ebe5409281b733e342667:924ba4a15d9a67f98414cd7115e07abc0cfeec5d"
+    head: 924ba4a15d9a67f98414cd7115e07abc0cfeec5d
+    verdict: "CLEAN (re-review at the PR head: code unchanged since round 2, ledger converted to YAML)"
 declined:
   - milestone: M1
     review: A
