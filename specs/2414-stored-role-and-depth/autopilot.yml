@@ -20,6 +20,7 @@ milestones:
     tasks: T001-T017
     tier: full
     deliverable: "Daemon stores a coordinator or worker role and a depth at creation (always worker for now), neighbourhood reports the stored values, Role::of removed from code, tool descriptions, user guide and skill."
+    pr: 2682
     state: open
 tasks:
   - id: T001-T017
