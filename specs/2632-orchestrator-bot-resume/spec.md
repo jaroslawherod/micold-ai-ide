@@ -143,8 +143,10 @@ an `ESC` message with its recommended option, and the done row goes through "Cle
 - **Another session is still acting as the same bot** (concurrency, Principle II: multi-session):
   two live bots on one ledger would both restart, relay and pop the queue. The bot records its own
   session id in the ledger as an optional `owner` field, the same rule the supervisor ledger uses
-  (`supervisor.sh check-owner`: own, free, or held). On resume, from the `list_sessions` result already
-  read: the owner is the current session or is absent from the live sessions (own or free): the bot
+  (`supervisor.sh check-owner`: own, free, or held), both when it starts or wakes by
+  `/orchestrator-bot <bot-name>` and on resume. A session is live when `list_sessions` lists it and its
+  status is not `stopped`. On resume, from the `list_sessions` result already
+  read: the owner is the current session or is not a live session (own or free): the bot
   writes its own session id as `owner` and goes on; the owner is another live session (held): the bot
   names that session, refuses, and changes nothing. A ledger with no `owner` is free.
 - **Concurrent queue edits**: every ledger change made during the resume goes through the existing
@@ -228,8 +230,10 @@ an `ESC` message with its recommended option, and the done row goes through "Cle
   `owner` rule of the edge case above: it records its session id as `owner` when the ledger is own
   or free, and refuses, naming the owner and changing nothing, when `owner` is another live session.
   *Given* `owner` names a session that `list_sessions` shows live and is not the current one,
-  *When* the owner runs resume, *Then* it refuses; *Given* `owner` names a session absent from
-  `list_sessions`, *Then* resume takes over and records its own id.
+  *When* the user runs resume in another session, *Then* it refuses; *Given* `owner` names a session
+  absent from `list_sessions`, or listed as `stopped`, *Then* resume takes over and records its own
+  id. A bot started or woken by `/orchestrator-bot <bot-name>` records its own id as `owner` by the
+  same rule, so a resume while that bot is live is refused.
 
 ### Key Entities
 
@@ -254,7 +258,8 @@ an `ESC` message with its recommended option, and the done row goes through "Cle
 - **SC-004**: Every refusal (no ledger, unknown name, invalid ledger, second live bot) changes 0
   files and starts 0 sessions.
 - **SC-005**: A resume costs no more tool calls than one heartbeat tick plus the ledger selection
-  (one listing of `.orchestrator/` and one validation per ledger listed).
+  (one listing of `.orchestrator/` and one validation per ledger listed), one `whoami` for the
+  bot's own session id and one owner check.
 
 ## Out of scope
 
