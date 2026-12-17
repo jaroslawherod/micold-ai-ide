@@ -25,6 +25,12 @@
 #            enrollment Secrets, `helm upgrade` with ci/pod-mode.yaml (the daemons in a StatefulSet of
 #            their own, no volume shared with the orchestrator pod; count 0 for now: minting an
 #            enrollment token is a follow-up), and the release must become Ready. Beside the shared-pod releases, not in place of them.
+#   provisioner  #1957 T040: with MICOLD_E2E_PROVISIONER=1, after the other suites: `helm upgrade` with
+#            ci/auth.yaml + ci/provisioner.yaml (postgres in the release, the sessions namespace
+#            $MICOLD_E2E_PROVISIONER_NAMESPACE, default <ns>-sessions), sign in as the owner (a local access link
+#            minted in the orchestrator pod), add and start a pod daemon over the client API with websocat
+#            (needs websocat and jq; scripts/install-kube-tools.sh pins websocat), wait for it to run, then
+#            stop, remove and the kube-system refusal below. Without the variable the block prints a skip line.
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
 #            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
@@ -147,6 +153,8 @@ want_pod=0
 if [ "$want_pod" = 1 ]; then
   command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_POD_MODE=1)" >&2; exit 1; }
 fi
+want_prov=0
+[ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ] && want_prov=1
 want_auth=0
 case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
 
@@ -177,7 +185,7 @@ image_build() {
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
   image_build "$IMAGE" orchestrator-auth-test-control || return 1
-  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ]; then
+  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; then
     image_build "$DAEMON_IMAGE" daemon daemon || return 1
   fi
   if [ "$want_tokens" = 1 ]; then
@@ -191,7 +199,7 @@ build_images() {
 
 extra=""
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
-[ "$want_tokens" = 0 ] && [ "$want_pod" = 1 ] && extra="$extra, $DAEMON_IMAGE"
+[ "$want_tokens" = 0 ] && { [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
 par_start cluster kind create cluster --name "$cluster" --wait 300s
@@ -209,7 +217,7 @@ done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
-if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
 fi
 if [ "$want_tokens" = 1 ]; then
@@ -357,18 +365,60 @@ if [ "$want_pod" = 1 ]; then
   rm -rf "$podwork"
 fi
 
-# The provisioner's stop, remove and permission boundary (#1957 T040, spec US1 scenario 7, US2): with
-# MICOLD_E2E_PROVISIONER=1, once the daemon the enabled chart provisioned (ci/provisioner.yaml
-# values, applied by the caller's release) is online. Needs websocat and the owner's client API
-# endpoint: MICOLD_E2E_CLIENT_URL (ws://...) and MICOLD_E2E_OWNER_TOKEN; MICOLD_E2E_PROV_DAEMON is
-# the daemon id. Each step asserts through kubectl, in the sessions namespace $prov_ns.
+# The provisioner's add, start, stop, remove and permission boundary (#1957 T040, spec US1 scenario 7,
+# US2): with MICOLD_E2E_PROVISIONER=1 the release is upgraded with ci/provisioner.yaml, the owner adds
+# and starts a pod daemon over the client API (websocat, jq), then it is stopped and removed. Each step
+# asserts through kubectl, in the sessions namespace $prov_ns. A caller that already has a provisioned
+# daemon sets MICOLD_E2E_CLIENT_URL (ws://...), MICOLD_E2E_OWNER_TOKEN (an access token) and
+# MICOLD_E2E_PROV_DAEMON (its id) and skips the setup.
 if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   prov_ns="${MICOLD_E2E_PROVISIONER_NAMESPACE:-$ns-sessions}"
   provk() { kubectl --context "kind-$cluster" -n "$prov_ns" "$@"; }
   prov_fail() { say "provisioner: $*" >&2; note_rc 1; }
-  # prov_call <json>: one client API request (owner token), the reply on stdout.
+  prov_origin="http://127.0.0.1:8081" # ci/auth.yaml's allowOrigins
+  # prov_call <json>: one client API request: the socket signs in with the first frame (an access
+  # token), then the request, and the reply with the request's id is printed (jq). The sleep keeps stdin
+  # open until the reply arrived: websocat closes the socket at the end of stdin.
   prov_call() {
-    printf '%s\n' "$1" | websocat -n1 -H "Authorization: Bearer $MICOLD_E2E_OWNER_TOKEN" "$MICOLD_E2E_CLIENT_URL"
+    local id
+    id="$(jq -r .id <<<"$1")"
+    { printf '%s\n' "$(jq -nc --arg t "$MICOLD_E2E_OWNER_TOKEN" '{type: "auth", token: $t}')" "$1"; sleep "${PROV_CALL_WAIT:-3}"; } |
+      websocat --origin "$prov_origin" "$MICOLD_E2E_CLIENT_URL" | jq -c --argjson id "$id" 'select(.id == $id)'
+  }
+  prov_pf_pid=""
+  prov_setup() {
+    local pod link
+    kubectl --context "kind-$cluster" create namespace "$prov_ns" >/dev/null 2>&1 || true
+    # postgres in the release replaces ci/provisioner.yaml's external Secret (no database in kind).
+    install_chart wait 300s -f "$CHART/ci/auth.yaml" -f "$CHART/ci/provisioner.yaml" \
+      --set database.existingSecret=null --set postgres.enabled=true \
+      --set "provisioner.namespace=$prov_ns" --set provisioner.advertiseUrl= || return 1
+    pod="$(kubectl --context "kind-$cluster" -n "$ns" get pods -l app.kubernetes.io/instance=micold -o name | head -n1)"
+    link="$(kubectl --context "kind-$cluster" -n "$ns" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
+      --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
+    kubectl --context "kind-$cluster" -n "$ns" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
+    prov_pf_pid=$!
+    local i
+    for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
+    MICOLD_E2E_OWNER_TOKEN="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $prov_origin" \
+      -H 'Content-Type: application/json' -d "$(jq -nc --arg t "$link" '{token: $t}')" | jq -r .access_token)" || return 1
+    [ -n "$MICOLD_E2E_OWNER_TOKEN" ] && [ "$MICOLD_E2E_OWNER_TOKEN" != null ] || return 1
+    MICOLD_E2E_CLIENT_URL="ws://127.0.0.1:18730/api/ws"
+    export MICOLD_E2E_OWNER_TOKEN MICOLD_E2E_CLIENT_URL
+    local added
+    added="$(prov_call "{\"id\": 1, \"type\": \"add_provisioned_daemon\", \"name\": \"e2e\", \"settings\": {\"kind\": \"kubernetes\", \"image\": \"$DAEMON_IMAGE\", \"storage_size\": \"1Gi\", \"cpu_milli\": 250, \"memory_bytes\": 268435456}}")" || return 1
+    MICOLD_E2E_PROV_DAEMON="$(jq -r '.row.id // empty' <<<"$added")"
+    [ -n "$MICOLD_E2E_PROV_DAEMON" ] || { say "provisioner: add answered: $added" >&2; return 1; }
+    export MICOLD_E2E_PROV_DAEMON
+    prov_call "{\"id\": 2, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$MICOLD_E2E_PROV_DAEMON\"}" >/dev/null || return 1
+    local state=""
+    for i in $(seq 1 60); do
+      state="$(prov_call "{\"id\": 3, \"type\": \"list_provisioned_daemons\"}" | jq -r --arg d "$MICOLD_E2E_PROV_DAEMON" '.rows[]? | select(.id == $d) | .state')"
+      [ "$state" = running ] && return 0
+      sleep 2
+    done
+    say "provisioner: the daemon is $state, not running, after 120s" >&2
+    return 1
   }
   # prov_wait_gone <kind> <selector>: no object of the kind carries the label within 120s.
   prov_wait_gone() {
@@ -379,8 +429,14 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     done
     return 1
   }
-  if ! command -v websocat >/dev/null 2>&1 || [ -z "${MICOLD_E2E_CLIENT_URL:-}" ] || [ -z "${MICOLD_E2E_OWNER_TOKEN:-}" ] || [ -z "${MICOLD_E2E_PROV_DAEMON:-}" ]; then
-    prov_fail "needs websocat, MICOLD_E2E_CLIENT_URL, MICOLD_E2E_OWNER_TOKEN and MICOLD_E2E_PROV_DAEMON"
+  if ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+    prov_fail "needs websocat and jq on PATH (scripts/install-kube-tools.sh websocat)"
+  elif [ -z "${MICOLD_E2E_PROV_DAEMON:-}" ] && ! prov_setup; then
+    prov_fail "the provisioned daemon did not come up (release, owner sign-in, add, start)"
+    kubectl --context "kind-$cluster" -n "$ns" get pods -o wide >&2 || true
+    provk get pods,pvc -o wide >&2 || true
+  elif [ -z "${MICOLD_E2E_CLIENT_URL:-}" ] || [ -z "${MICOLD_E2E_OWNER_TOKEN:-}" ]; then
+    prov_fail "needs MICOLD_E2E_CLIENT_URL and MICOLD_E2E_OWNER_TOKEN"
   else
     did="$MICOLD_E2E_PROV_DAEMON"
     sel="micold.dev/daemon=$did"
@@ -409,6 +465,9 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
       [ "$code" = 403 ] || prov_fail "pod create in kube-system answered $code, expected 403"
     fi
   fi
+  [ -z "$prov_pf_pid" ] || kill "$prov_pf_pid" 2>/dev/null || true
+else
+  say "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)"
 fi
 
 case " ${suites[*]} " in
