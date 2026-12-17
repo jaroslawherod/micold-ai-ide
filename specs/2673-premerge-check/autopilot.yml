@@ -1,0 +1,33 @@
+# schema: ledger
+flow: feature
+issue: 2673
+slug: premerge-check
+input: "Spec 2673 for issue #2673 (feat: premerge-check.sh self-healing pre-merge gate, plus the CLAUDE.md rules from the insights report; folds in #2668). Flow feature taken from the label flow:feature, confirmed by the bot. Supervised. Orchestrator block: msg ORCHESTRATOR, bot bot-2341, unit u2673, issue 2673, depth 1, limit 3. Bot note: keep CLAUDE.md additions to a few lines, skip rules the skills or hooks already state; run only the changed scripts/tests/*.test.sh suites."
+labels:
+  - "flow:feature"
+effort: high
+model: opus
+supervised: true
+worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
+started: 2026-12-17
+phase: clarify
+next_step: "Clarify unit: resolve the FR-008 [NEEDS CLARIFICATION] (derivable PR-to-milestone link) in specs/2673-premerge-check/spec.md"
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: pending
+decisions: []
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
