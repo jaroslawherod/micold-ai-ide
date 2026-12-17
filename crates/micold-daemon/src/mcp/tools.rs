@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use micold_core::depth::{Depth, MaxDepth, Role};
 use micold_core::git::parse_remote_list;
 use micold_core::git::{Git, GitCli};
 use micold_core::github::{
@@ -47,7 +48,7 @@ use micold_core::worktree::{
     BranchSituation, CreateError, CreateMode,
 };
 use micold_core::worktree_parent::{
-    neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
+    depth_of, neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
 };
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -502,7 +503,7 @@ fn read_call(
     };
     match operation {
         Operation::Whoami => Ok(context.whoami()),
-        Operation::Neighbourhood => Ok(context.neighbourhood()),
+        Operation::Neighbourhood => Ok(context.neighbourhood(state.max_depth())),
         Operation::ListWorktrees { parent } => Ok(json!({
             "worktrees": context.list_worktrees(parent.as_ref())
         })),
@@ -2918,19 +2919,29 @@ impl Context<'_> {
     /// `neighbourhood` (spec 1945, contracts/mcp-neighbourhood.md): the caller's worktree, parent,
     /// siblings and direct children, each with its sessions as `list_sessions` gives them, from the
     /// same derivation as [`Scope`]. Rows pass the scope too, as a defence in depth (SC-005).
-    fn neighbourhood(&self) -> Value {
+    ///
+    /// Spec 2286 (contracts/mcp-depth.md): the answer carries `max`, the maximum in force, and each
+    /// entry its depth and the role that depth has under `max`.
+    fn neighbourhood(&self, max: MaxDepth) -> Value {
         let own = self.me().worktree_dir.as_deref();
         let live = live_dirs(self.project);
         if own.is_some_and(|dir| !live.contains(dir)) {
             return json!({
+                "max_depth": max.get(),
                 "worktree": null, "parent": null, "siblings": [], "children": [],
                 "note": "this session's worktree is not known to the daemon",
             });
         }
         let near = neighbourhood(&live, self.parents, own);
+        let placed = |depth: Depth| json!({"depth": depth.0, "role": Role::of(depth, max)});
         // `dir` is a worktree directory, `None` the project root; a live directory named
         // `default` is a worktree like any other.
-        let entry = |dir: Option<&str>| json!({"ref": dir.unwrap_or(WorktreeRef::DEFAULT), "sessions": self.rows_in(dir)});
+        let entry = |dir: Option<&str>| {
+            let mut entry = placed(depth_of(self.parents, dir));
+            entry["ref"] = json!(dir.unwrap_or(WorktreeRef::DEFAULT));
+            entry["sessions"] = json!(self.rows_in(dir));
+            entry
+        };
         let (parent, note) = match near.parent {
             // Only the root, or a live directory named `default`, has no parent here.
             None => (
@@ -2957,8 +2968,17 @@ impl Context<'_> {
                 });
                 (parent, note)
             }
+            // A removed parent keeps the depth it had: one above the caller's.
             Some(ParentSide::Removed { last_name }) => (
-                json!({"ref": last_name, "state": "removed", "recorded": true, "sessions": []}),
+                {
+                    let own_depth = depth_of(self.parents, own);
+                    let mut parent = placed(Depth(own_depth.0.saturating_sub(1)));
+                    parent["ref"] = json!(last_name);
+                    parent["state"] = json!("removed");
+                    parent["recorded"] = json!(true);
+                    parent["sessions"] = json!([]);
+                    parent
+                },
                 Some(format!("the parent worktree \"{last_name}\" was removed")),
             ),
         };
@@ -2982,6 +3002,7 @@ impl Context<'_> {
             })
             .collect();
         let mut out = json!({
+            "max_depth": max.get(),
             "worktree": entry(own),
             "parent": parent,
             "siblings": siblings,

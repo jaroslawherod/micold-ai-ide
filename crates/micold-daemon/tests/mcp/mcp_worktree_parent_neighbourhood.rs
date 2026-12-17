@@ -139,7 +139,10 @@ async fn a_removed_parent_has_no_sessions_and_no_siblings() {
     let out = near(&f, 17).await;
     assert_eq!(
         out["parent"],
-        json!({"ref": "Q", "state": "removed", "recorded": true, "sessions": []}),
+        json!({
+            "ref": "Q", "depth": 1, "role": "lead", "state": "removed", "recorded": true,
+            "sessions": [],
+        }),
         "{out}"
     );
     assert_eq!(out["siblings"], json!([]));
@@ -196,6 +199,7 @@ async fn an_unknown_worktree_gets_empty_lists_and_a_note() {
     assert_eq!(
         near(&f, 16).await,
         json!({
+            "max_depth": 3,
             "worktree": null,
             "parent": null,
             "siblings": [],
