@@ -22,6 +22,7 @@ import {
   type Clock,
   type ConnectionOptions,
   type CertState,
+  type ClaudeStateReport,
   type DaemonDetail,
   type EnrollmentToken,
   type EnrollmentTokenCreated,
@@ -531,6 +532,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
       ...(r.memory ? { memory: r.memory } : {}),
+      ...(r.claude_state ? { claudeState: r.claude_state } : {}),
     }));
   }
 
@@ -791,6 +793,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ ...body, ...(issueTitle ? { issue_title: issueTitle } : {}), ...(issueBody ? { issue_body: issueBody } : {}) });
     if (reply.type !== "rendered_prompt") throw new ApiError("internal");
     return reply.text ?? null;
+  }
+
+  async refreshClaudeState(daemon: DaemonId): Promise<ClaudeStateReport> {
+    const reply = await this.request({ type: "refresh_claude_state", daemon });
+    if (reply.type !== "claude_state") throw new ApiError("internal");
+    return reply.report;
   }
 
   async getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null> {

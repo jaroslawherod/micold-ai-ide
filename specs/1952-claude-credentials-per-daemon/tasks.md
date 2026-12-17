@@ -32,11 +32,11 @@ test task precedes the code it covers. `[P]` = disjoint files. Paths per plan.md
 
 ## Phase 4: US2b — Show it in the web client (P1)
 
-- [ ] T016 [US2] Write failing vitest tests in `apps/client/src/features/settings/`: signed in with method, signed out with docs link, unknown with reason, stale (over 5 min) shows check time and refresh, refresh calls the operation, absent field renders unknown.
-- [ ] T017 [US2] State row and refresh in `apps/client/src/features/settings/DaemonSettingsSection.tsx` using `StateIndicator` and `RelativeTime`; docs URL constant shared; strings in `apps/client/src/i18n/{en,pl}.json`.
-- [ ] T018a [US2] Write a failing vitest `apps/client/src/features/transcript/signInNeeded.test.tsx`: the `transcript.signInNeeded` notice carries the docs link (FR-008).
-- [ ] T018 [US2] Add the docs link to the notice in `apps/client/src/features/transcript/TranscriptView.tsx` (T018a passes).
-- [ ] T019 [US2] User guide: add the state row, refresh and the docs link to `docs/user-guide/daemon-configuration.md` (and the settings page of the guide if it lists daemon rows).
+- [X] T016 [US2] Write failing vitest tests in `apps/client/src/features/settings/`: signed in with method, signed out with docs link, unknown with reason, stale (over 5 min) shows check time and refresh, refresh calls the operation, absent field renders unknown.
+- [X] T017 [US2] State row and refresh in `apps/client/src/features/settings/DaemonSettingsSection.tsx` using `StateIndicator` and `RelativeTime`; docs URL constant shared; strings in `apps/client/src/i18n/{en,pl}.json`.
+- [X] T018a [US2] Write a failing vitest `apps/client/src/features/transcript/signInNeeded.test.tsx`: the `transcript.signInNeeded` notice carries the docs link (FR-008).
+- [X] T018 [US2] Add the docs link to the notice in `apps/client/src/features/transcript/TranscriptView.tsx` (T018a passes).
+- [X] T019 [US2] User guide: add the state row, refresh and the docs link to `docs/user-guide/daemon-configuration.md` (and the settings page of the guide if it lists daemon rows).
 
 ## Dependencies
 

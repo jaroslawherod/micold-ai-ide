@@ -7,7 +7,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
-import type { Daemon, DaemonDetail } from "@micold/protocol";
+import { CLAUDE_STATE_CAPABILITY, type Daemon, type DaemonDetail } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { SettingsCard } from "../../components/SettingsCard";
 import { RelativeTime } from "../../components/RelativeTime";
@@ -18,6 +18,7 @@ import { errorKeyOf } from "../session/errors";
 import { useRequest } from "../projects/useRequest";
 import { statusLabel } from "../sidebar/daemonStatus";
 import { useNow } from "../../platform/useNow";
+import { ClaudeStateLine } from "./ClaudeStateLine";
 import { EnrollmentTokens, useEnrollment } from "./EnrollmentTokens";
 
 // A certificate renews two thirds into its lifetime (24 h by default): the last 8 h of a valid one
@@ -116,6 +117,7 @@ function DaemonRow({ daemon, detail, canRevoke, onRevoked }: { daemon: Daemon; d
           )}
         </View>
       ) : null}
+      {detail ? <ClaudeStateLine daemon={daemon.id} name={daemon.name} report={detail.claudeState} online={online} canCheck={detail.capabilities.includes(CLAUDE_STATE_CAPABILITY)} /> : null}
       {detail?.envNotice?.length && !noticeSeen ? (
         <View style={{ gap: spacing.xs }}>
           <Text testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert" variant="bodySmall">

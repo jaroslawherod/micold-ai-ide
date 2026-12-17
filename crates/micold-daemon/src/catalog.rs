@@ -2882,6 +2882,7 @@ fn session_summary(
         auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
         lost_to_oom: session.lost_to_oom,
         env_received: Vec::new(),
+        binding_notice: None,
         lifecycle: wire_lifecycle(session.lifecycle.clone()),
         activity: ActivitySignal::Unknown,
         input_serial: 0,

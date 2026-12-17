@@ -488,6 +488,7 @@ mod tests {
             tenant: None,
             streams: Vec::new(),
             boot_id: None,
+            project_identities: Vec::new(),
         };
         let now = std::time::Instant::now();
         let Claim::Reserved { link, .. } = registry.claim(&announcement, now) else {
@@ -647,6 +648,7 @@ mod tests {
             model: Default::default(),
             effort: Default::default(),
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
@@ -671,6 +673,7 @@ mod tests {
             expires_in_ms: 60_000,
             loss: None,
             self_targeted: false,
+            target_daemon: None,
             retained: false,
         }
     }

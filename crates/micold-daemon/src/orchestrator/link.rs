@@ -623,6 +623,9 @@ where
         Ok::<(), io::Error>(())
     }));
     let daemon = &announcement.id;
+    let peer = announcement
+        .capabilities
+        .contains(micold_core::work_order::CAP_MCP_PEER);
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
@@ -741,9 +744,25 @@ where
                 if let Some(edge) = &edge {
                     edge.seen(shared.wall_secs());
                 }
-                match inbound(hub, daemon, &payload) {
+                match inbound(hub, daemon, peer, &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
+                    Inbound::Peer {
+                        req,
+                        identity,
+                        call,
+                    } => {
+                        // Off the loop: a fan-out never blocks reads, acks or pings of this link.
+                        let (shared, caller, tx) =
+                            (Arc::clone(shared), daemon.clone(), ping_tx.clone());
+                        tokio::spawn(async move {
+                            let result = super::peer::answer(&shared, &caller, &identity, call).await;
+                            let reply = DaemonMsg::PeerAnswer { req, result };
+                            if let Ok(frame) = control_payload(&reply) {
+                                let _ = tx.send(Bytes::from(frame)).await;
+                            }
+                        });
+                    }
                     Inbound::Renew(csr_pem) => {
                         let reply = renew(shared, &mut identity, csr_pem).await;
                         if let Ok(reply) = control_payload(&reply) {
@@ -918,6 +937,12 @@ enum Inbound {
     Handled,
     /// A `RenewRequest` with its CSR (#1729 FR-011).
     Renew(String),
+    /// A `PeerCall` from a daemon that announced `mcp-peer/1` (#1727).
+    Peer {
+        req: u64,
+        identity: micold_core::project_identity::ProjectIdentity,
+        call: micold_core::mcp::peer::PeerOp,
+    },
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
@@ -925,7 +950,7 @@ enum Inbound {
 
 /// One frame from a daemon: a routed frame goes to its client, `Goodbye` ends the link, any other
 /// message is ignored.
-fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
+fn inbound(hub: &Hub, daemon: &WireDaemonId, peer: bool, payload: &[u8]) -> Inbound {
     let Ok((envelope, _)) = EnvelopeHeader::parse(payload) else {
         return Inbound::Invalid;
     };
@@ -933,6 +958,15 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, payload: &[u8]) -> Inbound {
         Kind::Control => match serde_json::from_slice::<ClientMsg>(&payload[HEADER_LEN..]) {
             Ok(ClientMsg::Goodbye) => Inbound::Goodbye,
             Ok(ClientMsg::RenewRequest { csr_pem }) => Inbound::Renew(csr_pem),
+            Ok(ClientMsg::PeerCall {
+                req,
+                identity,
+                call,
+            }) if peer => Inbound::Peer {
+                req,
+                identity,
+                call,
+            },
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled

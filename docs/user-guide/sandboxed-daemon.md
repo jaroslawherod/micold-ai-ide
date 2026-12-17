@@ -123,7 +123,7 @@ another daemon because its own is down.
 - Starting a session on an unavailable or missing daemon is refused with the same text; nothing
   falls back to another daemon.
 - Each daemon has its own tool server, so the AI in a session only sees the worktrees of its own
-  daemon; see [Tools for the AI in your sessions](agent-tools.md#one-tool-server-per-daemon).
+  daemon; see [Tools for the AI in your sessions](agent-tools.md#one-tool-server-per-daemon-one-project-across-daemons).
 
 Add, edit, start, stop and remove daemons in **Settings, Daemons** (the
 section). Names, container names and ports must be unique, and there can be
