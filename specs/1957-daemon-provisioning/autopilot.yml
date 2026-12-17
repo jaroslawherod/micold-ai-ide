@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: feat/1957_triage-daemon-provisioning
 started: 2026-12-08
 phase: milestones
-next_step: "M5 web client (T042-T046) in progress"
+next_step: "M5 PR open; orchestrator waits on CI and merges; then M6"
 prs:
   - pr: 2295
     purpose: "Design"
@@ -103,9 +103,15 @@ tasks:
     executes: unit
     state: running
     gates:
-      - gate: scoped-gate
+      - gate: client unit, protocol, typecheck, lint
+        status: run
+        result: "client 2143 tests, protocol 380 tests, tsc and eslint green; doc-set check complete"
+      - gate: scoped-gate (Rust)
         status: excluded
-        reason: "pending, set when the gate runs"
+        reason: "no Rust changed"
+      - gate: playwright provisioned-daemons
+        status: excluded
+        reason: "no browser launches in the unit sandbox; run in CI with the run-e2e label"
 decisions: []
 declined:
   - milestone: M4
@@ -321,6 +327,30 @@ reviews:
     snapshot: "779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118"
     head: f8f56d2d4c216f14480412ba3bc91aa5773bee90
     verdict: "CLEAN: red-CI fix covered; head after merging origin/main (record-verdict.sh cannot append to a Markdown ledger since #2628, row added by hand)"
+  - review: Review A
+    round: 1
+    scope: M5
+    snapshot: "7343f7bd1c4888c159757da1a715dfdfe2f6b034:4edc16e2b187c90d7a6643c9ed1205582fa22905"
+    head: 9eb6e64e584279b375d6d02531beff232afcbff8
+    verdict: "CHANGES: 1 MAJOR (leftovers notice lost on unmount) 2 MINOR, all fixed"
+  - review: Review B
+    round: 1
+    scope: M5
+    snapshot: "7343f7bd1c4888c159757da1a715dfdfe2f6b034:4edc16e2b187c90d7a6643c9ed1205582fa22905"
+    head: 9eb6e64e584279b375d6d02531beff232afcbff8
+    verdict: "CHANGES: 2 MAJOR (no edit action, drift-M5.md) 2 MINOR; fixed, StateIndicator declined (takes SessionState)"
+  - review: Review A
+    round: 2
+    scope: M5
+    snapshot: "21fcfa46fc253812597f79650c1e5087300c4045:5a96df934b292e6c487fbee84e6081a85a74b596"
+    head: 5a96df934b292e6c487fbee84e6081a85a74b596
+    verdict: "CLEAN: fix diff holds; 3 MINOR (edit kind fixed, type import fixed, editing not useChangingState noted)"
+  - review: Review B
+    round: 2
+    scope: M5
+    snapshot: "21fcfa46fc253812597f79650c1e5087300c4045:5a96df934b292e6c487fbee84e6081a85a74b596"
+    head: 5a96df934b292e6c487fbee84e6081a85a74b596
+    verdict: "CLEAN: fix diff holds, edit action added; e2e not runnable in the unit sandbox, left to CI"
 handover: None.
 escalation: None.
 followups:
