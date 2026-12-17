@@ -100,6 +100,11 @@ const REASONS = [
   "tracker_other",
   "no_github_repository",
   "github_repository_forbidden",
+  // Provisioned daemons (#1957).
+  "already_starting",
+  "kind_unavailable",
+  "not_mismatched",
+  "has_sessions",
 ];
 
 describe("refusal reasons", () => {

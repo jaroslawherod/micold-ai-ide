@@ -1,13 +1,17 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { ClaudeStateReport, MemorySnapshot } from "../generated/client-api";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
+
+/** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
+export const MOCK_PROVISION_STEP_MS = 200;
+const PROVISION_STEPS: ProvisionStep[] = ["create_secrets", "create_volume", "create_pod", "await_pod", "await_link", "version_check"];
 
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
 
@@ -16,6 +20,20 @@ type ChangeInput = Change extends infer C ? (C extends Change ? Omit<C, "seq"> :
 export type SignInOutcome = "signedIn" | AuthFailureReason;
 
 export interface MockControl {
+  /** Sets the provisioner kinds `listProvisioners` answers (default: kubernetes offered) (#1957). */
+  setProvisionerKinds(kinds: ProvisionerKind[]): void;
+  /** The next provisioned start ends `failed` at `step` with `cause` (once; `null` clears it) (#1957). */
+  failProvisionStart(failure: { step: ProvisionStep; cause: string; reason?: string } | null): void;
+  /** Sets the active sessions of a provisioned daemon: a stop asks to confirm them (#1957 FR-006). */
+  setProvisionedSessions(daemon: string, sessions: string[]): void;
+  /** How long a start stays on each step, from now on (default `MOCK_PROVISION_STEP_MS`) (#1957). */
+  setProvisionStepMs(ms: number): void;
+  /** While held, a start stays on its step until `advanceProvisionStep` runs, so a test paces it without a clock (#1957). */
+  holdProvisionSteps(hold: boolean): void;
+  /** Finishes the step each held start is on, and moves it to the next one (#1957). */
+  advanceProvisionStep(): void;
+  /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
+  setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
   pushBatch(changes: ChangeInput[]): void;
   setProviders(providers: AuthProvider[]): void;
@@ -306,6 +324,81 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let isOwner = true;
   let enrollSerial = 0;
   let enrollTokens: EnrollmentToken[] = [];
+  // Provisioned daemons (#1957): an in-memory list, a start that walks its steps on a timer, and the feed.
+  let provisionerKinds: ProvisionerKind[] = [{ kind: "kubernetes", offered: true }];
+  let provisionFailure: { step: ProvisionStep; cause: string; reason?: string } | null = null;
+  let provisionSerial = 0;
+  let provisionStepMs = MOCK_PROVISION_STEP_MS;
+  const provisioned = new Map<string, { row: ProvisionedSummary; settings: KindSettings; attempt: StartStep[]; failure?: ProvisionedSummary["failure"] }>();
+  const provisionedSessions = new Map<string, string[]>();
+  let provisionLeftovers: string[] = [];
+  const provisionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let provisionHold = false;
+  const heldProvisionSteps = new Map<string, () => void>();
+  const putProvisioned = (id: string, row: ProvisionedSummary) => {
+    provisioned.get(id)!.row = row;
+    pushBatch([{ kind: "upsert", entity: { type: "provisioned", value: { ...row } } }]);
+  };
+  const provisionedEntry = (id: string) => {
+    const found = provisioned.get(id);
+    if (!found) throw new ApiError("not_found");
+    return found;
+  };
+  const stepProvisionStart = (id: string, index: number) => {
+    const entry = provisioned.get(id);
+    if (!entry) return;
+    const step = PROVISION_STEPS[index]!;
+    const { step: _, failure: __, ...rest } = entry.row;
+    entry.attempt = [...entry.attempt.slice(0, index), { step, done: false, elapsedMs: 0 }];
+    putProvisioned(id, { ...rest, state: "starting", desired: "running", step });
+    const finishStep = () => {
+      heldProvisionSteps.delete(id);
+      const e = provisioned.get(id);
+      if (!e) return;
+      if (provisionFailure?.step === step) {
+        const failed = provisionFailure;
+        provisionFailure = null;
+        const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: provisionStepMs * (index + 1) };
+        e.failure = failure;
+        const { step: _s, ...row } = e.row;
+        putProvisioned(id, { ...row, state: "failed", failure });
+        return;
+      }
+      e.attempt[index] = { step, done: true, elapsedMs: provisionStepMs };
+      if (index + 1 < PROVISION_STEPS.length) stepProvisionStart(id, index + 1);
+      else {
+        const { step: _s, ...row } = e.row;
+        putProvisioned(id, { ...row, state: "running", desired: "running" });
+        }
+    };
+    if (provisionHold) heldProvisionSteps.set(id, finishStep);
+    else provisionTimers.set(id, setTimeout(finishStep, provisionStepMs));
+  };
+  const invalidSettings = (settings: KindSettings, name: string) => {
+    const fields = [];
+    if (!name.trim()) fields.push({ field: "name", reason: "empty" });
+    if (!settings.image.trim()) fields.push({ field: "image", reason: "empty" });
+    if (settings.cpu_milli <= 0) fields.push({ field: "cpu_milli", reason: "not_positive" });
+    return fields;
+  };
+  const saveProvisioned = (name: string, settings: KindSettings, existing?: string): ProvisionSaveResult => {
+    const fields = invalidSettings(settings, name);
+    if (fields.length) return { outcome: "invalid_settings", fields };
+    const taken = [...provisioned.values()].find((e) => e.row.name === name && e.row.id !== existing);
+    if (taken) return { outcome: "name_in_use", existing: taken.row.id };
+    if (existing) {
+      const entry = provisionedEntry(existing);
+      entry.settings = { ...settings };
+      putProvisioned(existing, { ...entry.row });
+      return { outcome: "saved", row: { ...entry.row } };
+    }
+    provisionSerial += 1;
+    const id = `pv${provisionSerial}`;
+    const row: ProvisionedSummary = { id, name, kind: settings.kind, desired: "stopped", state: "stopped" };
+    provisioned.set(id, { row, settings: { ...settings }, attempt: [] });
+    pushBatch([{ kind: "upsert", entity: { type: "provisioned", value: { ...row } } }]);
+    return { outcome: "saved", row: { ...row } };
+  };
   // The owner's user operations (#1733 M4): two fixture users and the signed-in owner's one identity; the rules are the orchestrator's.
   let inviteSerial = 0;
   const mockUsers = new Map<string, UserRole>([["owner", "owner"], ["u2", "viewer"]]);
@@ -772,6 +865,66 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!found) throw new ApiError("not_found");
         if (found.state !== "pending") throw new ApiError("refused", "not_pending");
         found.state = "revoked";
+      },
+      async listProvisioners() {
+        return provisionerKinds.map((k) => ({ ...k }));
+      },
+      async listProvisionedDaemons() {
+        return [...provisioned.values()].map((e) => ({ ...e.row }));
+      },
+      async addProvisionedDaemon(name, settings) {
+        if (!isOwner) throw new ApiError("forbidden");
+        return saveProvisioned(name, settings);
+      },
+      async editProvisionedDaemon(daemon, settings) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        if (entry.row.state !== "stopped" && entry.row.state !== "failed") throw new ApiError("refused", "not_stopped");
+        return saveProvisioned(entry.row.name, settings, daemon);
+      },
+      async startProvisionedDaemon(daemon) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        if (entry.row.state === "starting") throw new ApiError("refused", "already_starting");
+        if (!provisionerKinds.some((k) => k.kind === entry.row.kind && k.offered)) throw new ApiError("refused", "kind_unavailable");
+        entry.failure = undefined;
+        stepProvisionStart(daemon, 0);
+      },
+      async stopProvisionedDaemon(daemon, confirmSessions) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        const sessions = provisionedSessions.get(daemon) ?? [];
+        if (sessions.length && !sessions.every((s) => confirmSessions?.includes(s))) return { outcome: "confirmation_required", sessions: [...sessions] };
+        clearTimeout(provisionTimers.get(daemon));
+        const { step: _s, failure: _f, ...row } = entry.row;
+        provisionedSessions.delete(daemon);
+        putProvisioned(daemon, { ...row, state: "stopped", desired: "stopped" });
+        return { outcome: "stopped" };
+      },
+      async removeProvisionedDaemon(daemon, confirm) {
+        if (!isOwner) throw new ApiError("forbidden");
+        provisionedEntry(daemon);
+        if (!confirm) return { outcome: "confirmation_required", willDelete: ["pod", "volume", "secrets"] };
+        clearTimeout(provisionTimers.get(daemon));
+        provisioned.delete(daemon);
+        provisionedSessions.delete(daemon);
+        pushBatch([{ kind: "remove", entity: { type: "provisioned", id: daemon } }]);
+        return { outcome: "removed", leftovers: provisionLeftovers };
+      },
+      async getStartAttempt(daemon) {
+        const entry = provisionedEntry(daemon);
+        const failure = entry.failure;
+        return {
+          steps: entry.attempt.map((s) => ({ ...s })),
+          ...(failure ? { failure: { step: failure.step, cause: failure.cause, reason: failure.reason, elapsedMs: failure.elapsed_ms } } : {}),
+        };
+      },
+      async replaceProvisionedDaemon(daemon) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        if (entry.row.state !== "version_mismatch") throw new ApiError("refused", "not_mismatched");
+        if (provisionedSessions.get(daemon)?.length) throw new ApiError("refused", "has_sessions");
+        stepProvisionStart(daemon, 0);
       },
       async listUsers() {
         if (!isOwner) throw new ApiError("forbidden");
@@ -1338,6 +1491,27 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setDaemonCert: (daemon, cert) => {
       if (cert) daemonCerts.set(daemon, cert);
       else daemonCerts.delete(daemon);
+    },
+    setProvisionerKinds: (kinds) => {
+      provisionerKinds = kinds.map((k) => ({ ...k }));
+    },
+    failProvisionStart: (failure) => {
+      provisionFailure = failure;
+    },
+    setProvisionedSessions: (daemon, sessions) => {
+      provisionedSessions.set(daemon, [...sessions]);
+    },
+    setProvisionStepMs: (ms) => {
+      provisionStepMs = ms;
+    },
+    holdProvisionSteps: (hold) => {
+      provisionHold = hold;
+    },
+    advanceProvisionStep: () => {
+      for (const finish of [...heldProvisionSteps.values()]) finish();
+    },
+    setProvisionedLeftovers: (leftovers) => {
+      provisionLeftovers = [...leftovers];
     },
     enrollDaemon: (tokenId, daemon) => {
       const found = enrollTokens.find((t) => t.tokenId === tokenId);
