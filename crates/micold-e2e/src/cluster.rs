@@ -194,6 +194,24 @@ impl Cluster {
         ))
     }
 
+    /// Starts following the log of `container` in the orchestrator pod (`kubectl logs -f`) and
+    /// returns once the stream has delivered its first bytes, so a signal sent afterwards cannot
+    /// race the attach. [`FollowedLog::finish`] returns everything up to the container's exit.
+    /// This is how a log is read across a restart: the kubelet does not reliably keep the
+    /// previous container's log for `logs --previous`.
+    pub fn follow_logs(&self, container: &str) -> std::io::Result<FollowedLog> {
+        let pod = self.orchestrator_pod()?;
+        let cmd = self.kubectl([
+            "logs",
+            "-f",
+            &pod,
+            "-c",
+            container,
+            "--pod-running-timeout=60s",
+        ]);
+        FollowedLog::start(cmd, Duration::from_secs(60))
+    }
+
     /// `e2e-link <verb args>` in the test daemon, against the orchestrator's socket.
     fn link_command(&self, pod: &str, interactive: bool, verb: &[&str]) -> Command {
         let mut args = vec!["exec"];
@@ -455,6 +473,70 @@ impl Cluster {
 /// Prints, for each pod: `<name> <deletionTimestamp> <Ready status>`, one line per pod.
 const POD_STATE_TEMPLATE: &str = r#"jsonpath={range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}"#;
 
+/// A command's output being collected on a thread while it runs.
+pub struct FollowedLog {
+    reader: std::thread::JoinHandle<String>,
+}
+
+impl FollowedLog {
+    /// Spawns `cmd` with stdout and stderr merged into one capture, and waits up to `attach` for
+    /// its first output.
+    fn start(mut cmd: Command, attach: Duration) -> std::io::Result<Self> {
+        let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let (first_tx, first_rx) = std::sync::mpsc::channel::<()>();
+        let mut pipes = Vec::new();
+        for pipe in [
+            child
+                .stdout
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let first = first_tx.clone();
+            pipes.push(std::thread::spawn(move || {
+                let (mut pipe, mut text, mut buf) = (pipe, String::new(), [0u8; 4096]);
+                while let Ok(n @ 1..) = pipe.read(&mut buf) {
+                    let _ = first.send(());
+                    text.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                text
+            }));
+        }
+        drop(first_tx);
+        let attached = first_rx.recv_timeout(attach).is_ok();
+        if !attached {
+            let _ = child.kill();
+        }
+        let reader = std::thread::spawn(move || {
+            let text: String = pipes
+                .into_iter()
+                .map(|t| t.join().unwrap_or_default())
+                .collect();
+            let _ = child.wait();
+            text
+        });
+        if attached {
+            Ok(Self { reader })
+        } else {
+            Err(other(format!(
+                "no output within {attach:?}; the log stream did not attach: {}",
+                reader.join().unwrap_or_default()
+            )))
+        }
+    }
+
+    /// Waits for the stream to end (the container exited) and returns what it carried.
+    pub fn finish(self) -> String {
+        self.reader.join().unwrap_or_default()
+    }
+}
+
 fn other(message: impl Into<String>) -> std::io::Error {
     std::io::Error::other(message.into())
 }
@@ -712,6 +794,22 @@ fn reply_of(response: &[u8]) -> Option<(HttpReply, usize)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_followed_log_returns_all_output_once_the_stream_ends() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo first; sleep 0.3; echo last; echo err >&2"]);
+        let log = FollowedLog::start(cmd, Duration::from_secs(10)).expect("attached");
+        let text = log.finish();
+        assert!(text.contains("first") && text.contains("last") && text.contains("err"));
+    }
+
+    #[test]
+    fn a_stream_that_never_speaks_is_not_attached() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "exec sleep 30"]);
+        assert!(FollowedLog::start(cmd, Duration::from_millis(200)).is_err());
+    }
 
     #[test]
     fn forwarded_addr_reads_the_ipv4_line_only() {
