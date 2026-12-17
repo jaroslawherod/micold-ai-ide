@@ -451,6 +451,42 @@ reviews:
     snapshot: "07a21bfa027e1525126f9ac4c91e0da7cbfb79f9:6954f27f367c48fc3327caf61e1f6b979e3db842"
     head: 6954f27f367c48fc3327caf61e1f6b979e3db842
     verdict: "CLEAN: asserts unchanged, failed-start test unaffected; 2 MINOR as Review A"
+  - review: Review A
+    round: 6
+    scope: "2667"
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge of origin/main (fa6c044dd) re-reviewed; no BLOCKER or MAJOR; 1 MINOR (mock capabilities default now claude-state/1, main's change)"
+  - review: Review B
+    round: 5
+    scope: "2667"
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge re-reviewed, Verify green (tsc, jest settings/session/protocol 382/382); 1 MINOR (daemons.test reconnect load-flaky, passes alone)"
+  - review: Review B red-CI fix
+    round: 5
+    scope: "2667"
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge leaves step pacing and e2e fixes intact"
+  - review: Review A
+    round: 6
+    scope: M5
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge of origin/main (fa6c044dd) re-reviewed; no BLOCKER or MAJOR; 1 MINOR (mock capabilities default now claude-state/1, main's change)"
+  - review: Review B
+    round: 5
+    scope: M5
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge re-reviewed, Verify green (tsc, jest settings/session/protocol 382/382); 1 MINOR (daemons.test reconnect load-flaky, passes alone)"
+  - review: Review B red-CI fix
+    round: 5
+    scope: M5
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge leaves step pacing and e2e fixes intact"
 handover: None.
 escalation: None.
 followups:
