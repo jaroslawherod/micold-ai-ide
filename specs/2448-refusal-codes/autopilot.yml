@@ -1,0 +1,37 @@
+flow: feature
+issue: 2448
+slug: refusal-codes
+input: "Issue #2448, M23: refusal-code table, minimal codes (#2286). One unit: spec, plan, tasks and M1 in one PR."
+labels: []
+effort: low
+model: opus
+supervised: true
+worktree_branch: claude/project-thread-46bgfn
+started: 2026-12-17
+previous_pr: {pr: 2702, merge_sha: 92fbde35f}
+phase: milestones
+next_step: "PR open as draft; the orchestrator dispatches fresh reviews, waits on CI and merges"
+prs:
+  - pr: 2703
+    purpose: Design and M1
+    state: open
+milestones:
+  - {id: M1, tasks: T001-T004, tier: full, deliverable: "Every tool refusal carries code and next from one table", pr: 2703, state: open}
+tasks:
+  - id: T001-T004
+    unit: "M23 unit"
+    model: opus
+    effort: low
+    executes: self
+    state: done
+    gates:
+      - {gate: "fmt, cargo check workspace all-targets, core mcp::errors + mcp_policy, daemon mcp_role_rules + mcp_depth_limit", status: run, result: pass}
+      - {gate: "clippy, full workspace tests, kind e2e", status: excluded, reason: "CI runs them"}
+decisions:
+  - {id: D1, phase: spec, question: "Code of a failure with no specific code", answer: "its category's row", by: agent-resolved, evidence: "every failure must carry code"}
+  - {id: D2, phase: spec, question: "no_capacity / project_not_assigned emitters", answer: "rows only", by: agent-resolved, evidence: "no such refusal today"}
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []

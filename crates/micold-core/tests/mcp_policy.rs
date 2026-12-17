@@ -857,3 +857,17 @@ fn every_row_has_a_distinct_code_that_names_its_setting() {
         );
     }
 }
+
+#[test]
+fn every_role_row_has_a_refusal_code_row() {
+    for row in RoleRow::ALL {
+        let entry = micold_core::mcp::errors::refusal(row.code()).expect("a refusal-code row");
+        assert_eq!(
+            entry.category,
+            ErrorCategory::RefusedByPolicy,
+            "{}",
+            row.code()
+        );
+        assert_eq!(row.refusal().refusal().code, row.code());
+    }
+}

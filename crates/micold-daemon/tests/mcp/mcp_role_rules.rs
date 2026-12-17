@@ -18,6 +18,12 @@ fn assert_refused(error: &serde_json::Value, code: &str) {
     assert_eq!(error["category"], "refused_by_policy", "{error}");
     let message = error["message"].as_str().unwrap_or_default();
     assert!(message.starts_with(&format!("{code}: ")), "{error}");
+    // Spec 2448: the code and what to do next are fields of their own.
+    assert_eq!(error["code"], code, "{error}");
+    assert!(
+        !error["next"].as_str().unwrap_or_default().is_empty(),
+        "{error}"
+    );
 }
 
 #[tokio::test]
