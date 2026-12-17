@@ -13,3 +13,19 @@ Planned paths not touched: `hub.rs`, `tests/orchestrator_route/main.rs` and `tes
 
 T009 coverage: relay candidates by identity and tenant (registry unit test), the caller's own daemon left out, an offline daemon named in `unreachable` and another project not reached (`reads.rs`). A needs-update daemon and a timeout reason are not yet covered by an integration test; they are covered as reason text in core.
 - docs/user-guide/sandboxed-daemon.md: link repointed at the renamed agent-tools heading (T018).
+
+Full paths, as the plan-drift script matches them (reasons are in the list above):
+
+- crates/micold-core/tests/protocol_roundtrip.rs
+- crates/micold-core/tests/schema_hash.rs
+- crates/micold-daemon/src/e2e_link.rs
+- crates/micold-daemon/src/mcp/confirm.rs
+- crates/micold-daemon/src/orchestrator/watch.rs
+- crates/micold-daemon/src/orchestrator_link/dial.rs
+- crates/micold-daemon/tests/mcp_peer/hidden.rs
+- crates/micold-daemon/tests/mcp_peer/input.rs
+- crates/micold-daemon/tests/mcp_peer/lifecycle.rs
+- crates/micold-daemon/tests/mcp_peer/worktrees.rs
+- crates/micold-daemon/tests/orchestrator/support.rs
+- packages/protocol/src/mock/index.ts: `MOCK_PROTOCOL_VERSION` tracks `PROTOCOL_VERSION` 116 (the mock daemon list reports it).
+- drift-M1.md: this file; T009 names it as the place for the uncovered cases, it is not a code path.
