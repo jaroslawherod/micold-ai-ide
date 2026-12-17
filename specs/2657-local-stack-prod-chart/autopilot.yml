@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
 phase: spec
-next_step: "Spec review round 1 (orchestrator dispatches), then clarify unit: Q1 (CloudNativePG data directory) and Q2 (time budgets) of spec.md; Q3 decided by the owner (migrate local data in place)"
+next_step: "Spec review round 2 (orchestrator dispatches, prompt in /tmp/scratch-2657/spec-review-prompt.txt), then clarify unit: Q1 (CloudNativePG data directory) and Q2 (time budgets) of spec.md; Q3 decided by the owner (migrate local data in place)"
 prs: []
 milestones: []
 tasks:
@@ -32,8 +32,14 @@ reviews:
     round: 1
     scope: design
     snapshot: "137f6eb2b733ca75a6532c21cb3e9eb3e2dbb04d:c7ad3db2d2e711322b32b107a8cd985f52ea2958"
-    head: c7ad3db2d2e711322b32b107a8cd985f52ea2958
-    verdict: pending round 1 dispatched by the orchestrator
+    head: 96e4e5efacf55a8af25b9b0f779f22c4534b3016
+    verdict: "CHANGES: F1-F7 MAJOR, F8 MINOR, all fixed in 96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+    head: 96e4e5efacf55a8af25b9b0f779f22c4534b3016
+    verdict: "pending round 2 (sonnet, fix diff vs the round 1 findings) dispatched by the orchestrator"
 declined: []
 handover: None.
 escalation: None.
