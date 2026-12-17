@@ -7,5 +7,5 @@
 - [x] The relation to #1957 and #2460 and the owning epic are stated, with the choice put to the owner.
 - [x] A kind e2e is required (FR-018, Test plan).
 - [x] Out-of-scope items are listed.
-- [x] Three open questions are marked `[NEEDS CLARIFICATION]` (Q1 to Q3), each with a recommendation.
-- [ ] Q1 to Q3 answered (clarify unit, after jaro's review).
+- [x] The three open questions (Q1 to Q3) are resolved in Clarifications.
+- [x] Q1 to Q3 answered (Clarifications, 2026-12-17).

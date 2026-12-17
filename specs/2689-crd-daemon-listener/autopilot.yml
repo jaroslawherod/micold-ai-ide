@@ -10,8 +10,8 @@ model: sonnet
 supervised: true
 worktree_branch: claude/project-thread-27y3xf
 started: 2026-12-17
-phase: spec
-next_step: Orchestrator runs round-3 (sonnet, fix diff) spec review of the round-2 fixes, then jaro reviews design and answers Q1-Q3 before clarify
+phase: plan
+next_step: Orchestrator runs round-1 plan review (opus) from /tmp/scratch-2689/plan-review-prompt.txt; then tasks unit after jaro's review
 prs: []
 milestones: []
 tasks:
@@ -25,7 +25,22 @@ tasks:
       - gate: none
         status: excluded
         reason: spec only, no code
-decisions: []
+decisions:
+  - id: D1
+    phase: clarify
+    question: "Q2 owner epic"
+    answer: "Fold into #1957 as milestone M7; #2460 depends on it"
+    by: user (jaro, card tap 2026-12-17)
+  - id: D2
+    phase: clarify
+    question: "Q1 add or replace backend"
+    answer: "Add crd as second backend, provisioner.backend pod|crd default pod"
+    by: recommendation (jaro may change)
+  - id: D3
+    phase: clarify
+    question: "Q3 pod vs Deployment/StatefulSet"
+    answer: "Bare Pod restarted by the listener, reuse pod.rs"
+    by: recommendation (jaro may change)
 reviews:
   - review: Spec review
     round: 1
@@ -45,6 +60,12 @@ reviews:
     snapshot: "8888a17f767948efde6d1f3a6f0b494594d6d2f0:8888a17f767948efde6d1f3a6f0b494594d6d2f0"
     head: 8888a17f767948efde6d1f3a6f0b494594d6d2f0
     verdict: "CHANGES: 5 findings (FR-005, FR-019/FR-009, FR-011/012, chart-check bullet, FR numbering) fixed in 55476435d922d05bde2b85cac4b62423322a125f; spec behaviour claims changed, needs round 3 sonnet fix-diff review"
+  - review: Plan review
+    round: 1
+    scope: plan
+    snapshot: "4afd3c5c8c749fb69005de960daae1a061ef8f27:eeeea8c940507e0d5d6098131dd05d1052d2e06d"
+    head: pending
+    verdict: "pending: orchestrator runs the reviewer (prompt in /tmp/scratch-2689/plan-review-prompt.txt)"
 declined: []
 handover: None.
 escalation: None.
