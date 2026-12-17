@@ -13,7 +13,9 @@ started: 2026-12-17
 phase: milestones
 next_step: "design PR merge, then milestone M1"
 prs:
-  - 2699
+  - pr: 2699
+    purpose: Design
+    state: open
 milestones:
   - id: M1
     deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
