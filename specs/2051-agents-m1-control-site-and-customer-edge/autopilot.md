@@ -60,6 +60,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B (conformance) | 2 | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | c7d809c226adbe43ba1b753197eac4e465917bd2:807ebfce10af1721e6964105a6731e5e83fa732f | CHANGES: F1 drift-M2 paths not matched by plan-drift.sh: fixed (no plan drift); F2 MINOR mutation check: follow-up |
 | Review A (correctness) | 4 | M2 | 342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | 43741bd14e7fc4ffc385918d4e71d3e877fd18cc:342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | CLEAN: id rewrite holds; 1 MINOR (batch arrays) follow-up |
 | Review B (conformance) | 3 | M2 | 342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | 43741bd14e7fc4ffc385918d4e71d3e877fd18cc:342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | CLEAN: no plan drift for M2, edge::upstream 5 passed |
+| Review A (correctness) | 5 | M2 #2663 | 3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | 3efabda9fc97d0bec9116bcf5d6548605cf7b83e:3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | CLEAN: re-review of merge b2daf27c3 since 342511a98: no code changed (only specs/2657 and feature.json from main) |
+| Review B (conformance) | 4 | M2 #2663 | 3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | 3efabda9fc97d0bec9116bcf5d6548605cf7b83e:3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | CLEAN: re-review of merge b2daf27c3 since 342511a98: no code or M2 spec change |
 
 ## Declined review findings
 
