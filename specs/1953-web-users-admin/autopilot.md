@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1953_triage-web-users-daemons
 - **Started**: 2026-12-08
 - **Phase**: gate M2
-- **Next step**: scoped gate (running), then push and open the M2 PR; CI is the gate (CLAUDE.md: units run no full gate).
+- **Next step**: wait for CI on the M2 PR #2681 (CI-validated; scoped clippy was unfinished at push).
 
 ## Pull requests
 
@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2292 | Design PR | merged | ce407c0c8fddf738b8242b5d681e8762013f384f |
 | #2357 | M1 | merged | 11ac7dc2ab6c82e43c357f0e7600fb42b8652d97 |
+| #2681 | M2 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | Users screen (list, role, remove) | #2357 | merged |
-| M2 | T013–T021 | full | Invites | | in review |
+| M2 | T013–T021 | full | Invites | #2681 | in review |
 | M3 | T022–T028 | full | Link and unlink identities | | pending |
 | M4 | T029–T035 | full | Audit log | | pending |
 | M5 | T036–T046 | full | Signed-in browsers (11 tasks; one vertical slice, no acceptance split) | | pending |
