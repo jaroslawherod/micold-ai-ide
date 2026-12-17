@@ -403,6 +403,18 @@ reviews:
     snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
     head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
     verdict: "CLEAN: round 2 found 1 MAJOR (failed-start test lost its short step time), fixed in 73ebd6a3d; round 3 confirms"
+  - review: Review A
+    round: 4
+    scope: "2667"
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: fix diff 7c9a3b8ed..73ebd6a3d holds; no findings (step time 20ms set before press, no state leak)"
+  - review: Review A
+    round: 4
+    scope: M5
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: fix diff 7c9a3b8ed..73ebd6a3d holds; no findings (step time 20ms set before press, no state leak)"
 handover: None.
 escalation: None.
 followups:
