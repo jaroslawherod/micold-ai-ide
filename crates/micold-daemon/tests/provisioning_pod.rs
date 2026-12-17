@@ -322,4 +322,3 @@ fn the_kind_is_not_offered_without_the_chart_switch_or_a_service_account_token()
     );
     assert_eq!(rig.cluster.calls(), Vec::<String>::new());
 }
-
