@@ -323,7 +323,7 @@ kube_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 kube_case "member manifest"              true  crates/micold-e2e/Cargo.toml
 kube_case "ci.yml itself"                true  .github/workflows/ci.yml
 # The local kind stack (#2071): every PR touching its chart, scripts or their tests runs local-stack-kind.
-kube_case "local chart values"           true  deploy/helm/micold/ci/local.yaml
+kube_case "local chart values"           true  deploy/helm/micold/ci/overlays/local.yaml
 kube_case "kind node config"             true  deploy/kind/local.yaml
 kube_case "local-stack entry"            true  scripts/local-stack.sh
 kube_case "local-stack kind mode"        true  scripts/local-stack-kind.sh

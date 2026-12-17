@@ -1,0 +1,54 @@
+{{- if and .Values.hostData.path .Values.hostData.bindClaims }}
+{{- /*
+#2657 FR-006: the chart's own claims bound to host directories. One static PersistentVolume per claim
+(hostPath, Retain, class `micold-hostdata`, `claimRef` to the claim it serves), so a recreated cluster
+finds the same directory again. Set the claims' storageClass to `micold-hostdata` (the local overlay does).
+No database volume: the database is kept by dump (hostdata-dump-cronjob.yaml).
+*/}}
+{{- $root := . }}
+{{- $base := trimSuffix "/" .Values.hostData.path }}
+{{- if include "micold.persistent" . }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ include "micold.fullname" . }}-data
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ .Values.state.persistence.size | quote }}
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: micold-hostdata
+  claimRef:
+    namespace: {{ .Release.Namespace }}
+    name: {{ include "micold.fullname" . }}-data
+  hostPath:
+    path: {{ $base }}/orchestrator-pvc
+    type: Directory
+{{- end }}
+{{- if eq .Values.daemons.mode "pod" }}
+{{- range $i := until (int .Values.daemons.count) }}
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: {{ include "micold.fullname" $root }}-daemon-{{ $i }}
+  labels:
+    {{- include "micold.labels" $root | nindent 4 }}
+spec:
+  capacity:
+    storage: {{ $root.Values.daemons.storage.size | quote }}
+  accessModes: ["ReadWriteOnce"]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: micold-hostdata
+  claimRef:
+    namespace: {{ $root.Release.Namespace }}
+    name: daemon-{{ include "micold.fullname" $root }}-daemon-{{ $i }}
+  hostPath:
+    path: {{ $base }}/daemon-pvc-{{ $i }}
+    type: Directory
+{{- end }}
+{{- end }}
+{{- end }}

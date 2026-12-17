@@ -336,7 +336,7 @@ spec:
         {{- end }}
       volumes:
         - name: data
-          {{- if .Values.hostData.path }}
+          {{- if and .Values.hostData.path (not .Values.hostData.bindClaims) }}
           {{- include "micold.hostData" (list . "orchestrator") | nindent 10 }}
           {{- else if include "micold.persistent" . }}
           persistentVolumeClaim:
