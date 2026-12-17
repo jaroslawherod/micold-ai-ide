@@ -51,7 +51,8 @@ t="$(doc copy-pg)"
 check "copy-pg leaves pgdata-copy and migration/ writable by UID 70" bash -c 'grep -q "chown -R 70:70 /new/migration/pgdata-copy" <<<"$1" && grep -q "chgrp 70 /new/migration" <<<"$1" && grep -q "chmod 0770 /new/migration" <<<"$1"' _ "$t"
 t="$(doc dump)"
 check "dump runs as UID 70 on the copy, socket only, and writes dump.sql only after it loads with equal digests" bash -c 'grep -q "runAsUser: 70" <<<"$1" && grep -q "listen_addresses= " <<<"$1" && grep -q "pg_dump -d micold --no-owner --no-privileges" <<<"$1" && grep -q "cmp -s digests.old digests.check" <<<"$1" && grep -q "mv dump.sql.tmp dump.sql" <<<"$1"' _ "$t"
-check "copy rejects a file its owner cannot read, per file, though it runs as root" bash -c 'grep -q "find \"\$src\" ! -type l ! -perm -u=r" <<<"$1" && grep -q "UNREADABLE %s" <<<"$1"' _ "$t"
+t="$(doc copy)"
+check "copy rejects a file its owner cannot read, per file, though it runs as root" bash -c 'grep -q "find \"\$src\" ! -type l ! -perm -u=r" <<<"$1" && grep -q "printf .%s\\\\n. \"\$bad\" | sed .s/^/UNREADABLE /." <<<"$1"' _ "$t"
 check "the templates substitute names only (no placeholder for a secret)" bash -c '! grep -oE "__[A-Z]+__" "$1" | sort -u | grep -vxE "__(NAME|NS|IMAGE|SRC|DST|OUT|PATHS|CLUSTER|DAEMON)__"' _ "$JOBS"
 
 # --- Stubs ------------------------------------------------------------------------------------------

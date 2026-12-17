@@ -98,7 +98,7 @@ spec:
               # Root reads through modes (CAP_DAC_OVERRIDE), so test the owner's read bit per file:
               # a file its owner cannot read is one the old stack could not read either.
               bad="$(find "$src" ! -type l ! -perm -u=r | head -5)"
-              [ -z "$bad" ] || { printf 'UNREADABLE %s\n' $bad; exit 4; }
+              [ -z "$bad" ] || { printf '%s\n' "$bad" | sed 's/^/UNREADABLE /'; exit 4; }
               if [ -e "$dst/.carrying" ]; then find "$dst" -mindepth 1 -delete; fi
               if [ -z "$(ls -A "$dst")" ]; then
                 touch "$dst/.carrying"
