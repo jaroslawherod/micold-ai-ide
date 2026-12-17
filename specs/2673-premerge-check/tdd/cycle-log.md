@@ -88,3 +88,12 @@ Append only. Newest last.
 - green: `wait-merge.sh` defaults `logdir` to `<toplevel>/.autopilot/logs` (`${TMPDIR:-/tmp}`
   outside a work tree) and creates it, plan D5 -> `verdict-guard.test.sh: 79 cases, 0 failed`.
 - refactor: none.
+
+## Review A fix (M2): the PR link targets only a reviewed scope
+
+- tests: 2 cases in `scripts/tests/premerge-check.test.sh`: M1 reviewed but `running`, an
+  unreviewed M2 in `ci` with no `pr`; the repair is `not derivable` and the file is unchanged.
+- red: `bash scripts/tests/premerge-check.test.sh` -> `69 cases, 2 failed` (exit 0: it linked M2).
+- green: `ledger-repair.sh` keys the milestone candidates on the `vl_unlinked` scopes ->
+  `premerge-check.test.sh: 69 cases, 0 failed`.
+- refactor: none.

@@ -171,6 +171,11 @@ design_gap; msstate ci; record "Review B M1" 1 M1 "$(head_of)" >/dev/null; commi
 check "repair: two candidates are not derivable" 3 '^not derivable: ' rp "$L" 9
 check "repair: two candidates leave the file unchanged" 0 '^after: file unchanged, reviews kept$' cat "$d/rp.after"
 
+# The reviewed M1 is not eligible (running); an unreviewed M2 in ci with no pr must not take the link.
+ms_gap; msstate running; sed -i 's/^tasks:$/  - id: M2\n    tasks: T002\n    tier: full\n    deliverable: y\n    state: ci\ntasks:/' "$L"; commit_all unreviewed
+check "repair: an unreviewed milestone is no target" 3 '^not derivable: ' rp "$L" 8
+check "repair: an unreviewed milestone leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
 ms_gap; prstate 7 open; commit_all other
 check "repair: another open PR in the ledger is not derivable" 3 '^not derivable: ' rp "$L" 8
 check "repair: another open PR in the ledger leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"

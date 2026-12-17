@@ -8,7 +8,8 @@
 #   the PR not linked to a reviewed   derivable only when `gh pr list --head <branch> --state open`
 #   scope (vl_unlinked)               is exactly <pr>, no prs[] or milestones[] entry in state open,
 #                                     in-review or ci names another PR, and exactly one target fits:
-#                                     a milestone in open, in-review or ci with no `pr` (gets `pr`),
+#                                     a reviewed (vl_unlinked) milestone in open, in-review or ci with
+#                                     no `pr` (gets `pr`),
 #                                     or `design` with no design entry in prs (appends one)
 #
 # Never edits `reviews`, never writes a verdict or a head. Everything is decided before the first
@@ -49,9 +50,11 @@ if [ -n "$unlinked" ]; then
   other="$(jq -r --argjson p "$pr" '[.prs[]?, .milestones[]? | select((.state // "") | test("^(open|in-review|ci)$"))
     | .pr // empty | select(. != $p)] | unique | map("#\(.)") | join(" ")' <<<"$json")"
   [ -z "$other" ] || no "another PR is open in the ledger: $other"
-  cands="$(jq -r '[.milestones[]? | select(((.state // "") | test("^(open|in-review|ci)$")) and ((.pr // "") | tostring) == "") | .id] | .[]' <<<"$json")"
+  # Only a scope vl_unlinked reported (a reviewed one) is a target, never an unreviewed milestone.
+  cands="$(jq -r --arg u "$unlinked" '($u | split("\n")) as $u | [.milestones[]?
+    | select(.id as $i | $u | index([$i])) | select((.state // "") | test("^(open|in-review|ci)$")) | .id] | .[]' <<<"$json")"
   grep -qx design <<<"$unlinked" && cands="${cands:+$cands$'\n'}design"
-  [ -n "$cands" ] || no "no milestone in open, in-review or ci without a pr, and no unlinked design review"
+  [ -n "$cands" ] || no "no reviewed milestone in open, in-review or ci without a pr, and no unlinked design review"
   [ "$(wc -l <<<"$cands")" -eq 1 ] || no "several targets fit: $(echo $cands)"
   target="$cands"
 fi
