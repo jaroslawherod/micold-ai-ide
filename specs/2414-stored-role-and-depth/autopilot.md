@@ -11,8 +11,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2414
 - **Worktree branch**: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
 - **Started**: 2026-12-16
-- **Phase**: milestone M1 (verify)
-- **Next step**: M1 scoped gate and reviews A and B, then PR
+- **Phase**: milestone M1 (open the PR)
+- **Next step**: `scripts/check-doc-set-complete.sh origin/main HEAD`, then push and open the M1 PR (see Handover)
 
 ## Pull requests
 
@@ -30,7 +30,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Task | Assignee (unit, session) | Model, effort | Executes | State | PR | Gates run | Gates excluded |
 |---|---|---|---|---|---|---|---|
-| T001-T017 | M1 unit (u2414 milestone unit) | sonnet-5-5, high | self | running | | scoped-gate.sh (fmt, clippy, tests of micold-core and micold-daemon); targeted tests mcp_stored_role, mcp_depth_limit, mcp_worktree_parent_neighbourhood, tokens mcp_depth; scripts/check-doc-set-complete.sh for docs | full gate, workspace test run, sandbox suite, client e2e (no UI; CI runs the rest) |
+| T001-T017 | M1 unit (u2414 milestone unit) | sonnet-5-5, high | self | implemented, reviewed, not pushed | | scoped-gate scope was the workspace (core changed); run by hand as `fmt`, `clippy -p micold-core`, `clippy --workspace --all-targets` (green after allowing 8 arguments on `create_session_in_mode`), `test -p micold-core --all-targets` and `test -p micold-daemon` (no workspace test run); mcp_stored_role 10 passed, mcp_depth_limit 17, mcp_worktree_parent_neighbourhood 14, mcp_create_session targeted tests ok; `clippy -p micold-daemon -p micold-e2e --all-targets` green at the head (e2e compiled); check-doc-set-complete.sh not yet run. Host-only failures, unrelated: core `terminal_history_store unix::the_directory_is_0700_and_the_file_0600` (setgid dir mode), daemon `git_credential` lib test, `gh_shim`, `git_credential_config`, `history_damaged`, `orchestrator` (not_hosted, ws_stateless_restart) and `structured_session a_structured_launch_forwards_subagent_text` (environment: a session-level MICOLD_* and token setup, no login shell); autospawn, client_restart_input, idle_race, spawn_fd_hygiene and version_mismatch_resolves pass with the session environment cleared | full gate, workspace test run, sandbox suite, client e2e (no UI; CI runs the rest) |
 
 ## Decisions
 
@@ -64,15 +64,29 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec | 3 | design | aaabe753f4e3bee4a9543b06204aa461d9803fbe | cd39b3b8ca7e796e370550dbf956f23ae05ce842:aaabe753f4e3bee4a9543b06204aa461d9803fbe | CLEAN (carried from round 2: artifacts unchanged) |
 | Plan | 3 | design | aaabe753f4e3bee4a9543b06204aa461d9803fbe | cd39b3b8ca7e796e370550dbf956f23ae05ce842:aaabe753f4e3bee4a9543b06204aa461d9803fbe | CLEAN (carried from round 2: artifacts unchanged) |
 | Tasks | 2 | design | aaabe753f4e3bee4a9543b06204aa461d9803fbe | cd39b3b8ca7e796e370550dbf956f23ae05ce842:aaabe753f4e3bee4a9543b06204aa461d9803fbe | CLEAN (carried from round 1: artifacts unchanged) |
+| Code A (M1) | 1 | origin/main...HEAD | 4345cd9db23a1a811b5c0e185444cb9ed2315b7d | b62d4bd0daf0a9e078744b7e04421d7f806eb04f:4345cd9db23a1a811b5c0e185444cb9ed2315b7d | CLEAN (6 nits, none a BLOCKER or MAJOR; declined, see below) |
+| Conformance B (M1) | 1 | M1 | db2acae8d1f185b3459487dc43b72cd2764db246 | 215b32a93e1e04fdc61d39cf2e928dc8d981e836:db2acae8d1f185b3459487dc43b72cd2764db246 | CHANGES (1 MAJOR, 3 MINOR; fixed) |
+| Conformance B (M1) | 2 | fix diff | ffd59b70115ed7c10251240d6361cb45cdd795f2 | 435d3c326a228b561198ef3fb2d6bc43f7ca1245:ffd59b70115ed7c10251240d6361cb45cdd795f2 | CLEAN |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M1 | A | `Standing` derives public `Deserialize`, so storage can hold a coordinator | By design: storage is trusted and tests mint a stored coordinator this way; no daemon path creates one (`Standing::worker` is the only public constructor). Coordinator creation is M12a. |
+| M1 | A | `parse_operation` silently drops `role`, `depth`, `coordinator` | FR-003 and contracts/mcp-role.md require a drop with no error. |
+| M1 | A | `fill_session_standings` recomputes every project's standings at each adoption; the depth fallback is written twice | Nit, cheap at this size; left. Candidate follow-up. |
+| M1 | A | The filled standing of an old session is in memory only, not persisted at once | The next save writes it; FR-007 only requires `worker` at the location's depth. Left. |
+| M1 | A | A worktree placed under itself is stored as worker at depth 1, not the admitted depth | Unreachable edge with the same depth as the old derived code; left. |
+| M1 | A | orchestrator-bot SKILL.md tells the bot its role is `worker` | Accurate: the limit, not the role, governs delegation this milestone (the skill says so). |
 
 ## Handover
 
-None.
+Unit u2414 (M1) passed 150k context after the reviews. Done and committed (head `ffd59b70115ed7c10251240d6361cb45cdd795f2` plus this ledger commit): T001-T017 implemented and ticked, tdd/test-list.md and cycle-log.md, drift-M1.md, Review A (CLEAN, nits declined above), Review B round 1 (1 MAJOR fixed) and round 2 (CLEAN), gate results in the Tasks row. Not done, in order:
+1. `scripts/check-doc-set-complete.sh origin/main HEAD` (docs and skill changed); fix any report.
+2. Fill the Tokens rows if the tooling asks (the M1 unit rows are not written).
+3. `git push -u origin HEAD` (fast-forward, never force), then `gh pr create --base main --title "feat(2414): store coordinator|worker role and depth at creation, neighbourhood reports them (#2414)"` with the milestone body of tasks/pr.md: Deliverable and Verify from `brief.py milestone`, Review A and B lines from the rows above, Local checks from the Tasks row (full gate: CI; the host-only failures listed there are expected to pass in CI), ending `Refs #2414` and the attribution line.
+4. Record the PR number in the Pull requests and Milestones tables at once, verify `#2414` in title and body, return `STATUS: DONE`.
+`record-verdict.sh` cannot append to this Markdown ledger (it wants YAML), so the review rows were written by hand.
 
 ## Open escalation
 
