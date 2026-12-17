@@ -355,6 +355,18 @@ reviews:
     snapshot: "21fcfa46fc253812597f79650c1e5087300c4045:5a96df934b292e6c487fbee84e6081a85a74b596"
     head: 5a96df934b292e6c487fbee84e6081a85a74b596
     verdict: "CLEAN: fix diff holds, edit action added; e2e not runnable in the unit sandbox, left to CI"
+  - review: Review B red-CI fix
+    round: 1
+    scope: "2667"
+    snapshot: "c54d3a18886992f4108e1bb9cd56419f101931e9:fbbaf75810457fc659bca37d939ec0798ac665bf"
+    head: fbbaf75810457fc659bca37d939ec0798ac665bf
+    verdict: "CLEAN: 1 MINOR (fixed, title only)"
+  - review: Review B red-CI fix
+    round: 1
+    scope: M5
+    snapshot: "c54d3a18886992f4108e1bb9cd56419f101931e9:fbbaf75810457fc659bca37d939ec0798ac665bf"
+    head: fbbaf75810457fc659bca37d939ec0798ac665bf
+    verdict: "CLEAN: 1 MINOR (fixed, title only)"
 handover: None.
 escalation: None.
 followups:
