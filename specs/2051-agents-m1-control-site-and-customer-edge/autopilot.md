@@ -19,13 +19,14 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2360 | Design | merged | c11196feb13a1a0f67cf6b72b6cb9dcfb1e8a9ff |
 | #2526 | M1 | merged | 85d8436aa0c25c31116b6a5f42faad7b8d5fdc0e |
+| #2663 | M2 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T019 | full | Edge installs and shows Online | #… | PR open |
-| M2 | T020–T026 | full | Sessions use edge MCP servers | #… | in progress (handover) |
+| M2 | T020–T026 | full | Sessions use edge MCP servers | #2663 | PR open |
 | M3 | T027–T036 | full | Guided sign-in, token in memory only | #… | pending |
 | M4 | T037–T039 | full | Daemon CLI traffic defaults | #… | pending |
 
