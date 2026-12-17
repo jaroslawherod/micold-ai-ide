@@ -1,0 +1,34 @@
+flow: feature
+issue: 2657
+slug: local-stack-prod-chart
+input: "the local stack should use production deployment helm chart (#2657)"
+labels:
+  - enhancement
+  - "flow:feature"
+  - in-progress
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-gmg0fp
+started: 2026-12-17
+phase: spec
+next_step: "Clarify unit: answer Q1 (CloudNativePG data directory), Q2 (time budgets), Q3 (existing local stacks) of spec.md"
+prs: []
+milestones: []
+tasks:
+  - id: SPEC
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: review
+        status: excluded
+        reason: "no code in the spec unit"
+decisions: []
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
