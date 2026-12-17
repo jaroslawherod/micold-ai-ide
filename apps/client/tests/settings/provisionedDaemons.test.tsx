@@ -86,6 +86,7 @@ describe("provisioned daemons (#1957 M5)", () => {
 
   it("shows the step and the cause of a failed start, and a refused start", async () => {
     const mock = await withDaemon();
+    mock.control.setProvisionStepMs(20);
     mock.control.failProvisionStart({ step: "create_pod", cause: "quota exceeded" });
     await press(screen.getByRole("button", { name: "Start build box" }));
     expect(await screen.findByTestId("provisioned-failure-pv1")).toHaveTextContent('Failed at "Create the pod": quota exceeded. quota exceeded');
