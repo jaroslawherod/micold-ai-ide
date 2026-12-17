@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: feat/1727_triage-mcp-across-daemons
 started: 2026-12-08
 phase: milestones
-next_step: "M1 PR #2490 open: reviews A and B on the main-merge delta, push, then CI and merge by the orchestrator"
+next_step: "PR #2490 pushed with reviews A and B CLEAN at the head; CI then merge by the orchestrator"
 prs:
   - pr: 2290
     purpose: Design
@@ -151,6 +151,18 @@ reviews:
     snapshot: "a5081dc4ab4e3bcb33c6288488bfe4b26301aa3d:542f270de47af96e406d0c703b19c6c2a6885f41"
     head: 542f270de47af96e406d0c703b19c6c2a6885f41
     verdict: "CLEAN (merge of origin/main: test helper target_daemon fixed 542f270de; MINOR doc adjacency declined)"
+  - review: Review A
+    round: 3
+    scope: "2490"
+    snapshot: "ed8398e9e2833a8b69a18d78397821eb3e7fca35:c5138e191e5df7871548a54e24ea8b53793a66af"
+    head: c5138e191e5df7871548a54e24ea8b53793a66af
+    verdict: "CLEAN (delta since f3ed38e89: two main merges, fresh sonnet reviewer)"
+  - review: Review B
+    round: 3
+    scope: "2490"
+    snapshot: "ed8398e9e2833a8b69a18d78397821eb3e7fca35:c5138e191e5df7871548a54e24ea8b53793a66af"
+    head: c5138e191e5df7871548a54e24ea8b53793a66af
+    verdict: "CLEAN (delta since f3ed38e89: two main merges, fresh sonnet reviewer; Verify green)"
 declined:
   - milestone: M1
     review: A
