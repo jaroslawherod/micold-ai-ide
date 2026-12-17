@@ -12,11 +12,11 @@ previous_pr: {pr: 2702, merge_sha: 92fbde35f}
 phase: milestones
 next_step: "PR open as draft; the orchestrator dispatches fresh reviews, waits on CI and merges"
 prs:
-  - pr: TBD
+  - pr: 2703
     purpose: Design and M1
     state: open
 milestones:
-  - {id: M1, tasks: T001-T004, tier: full, deliverable: "Every tool refusal carries code and next from one table", pr: TBD, state: open}
+  - {id: M1, tasks: T001-T004, tier: full, deliverable: "Every tool refusal carries code and next from one table", pr: 2703, state: open}
 tasks:
   - id: T001-T004
     unit: "M23 unit"
