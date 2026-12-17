@@ -326,6 +326,7 @@ impl Registry {
         let earlier = self.records.get(&announced.id);
         record.last_seen = earlier.map_or(0, |earlier| earlier.last_seen);
         record.project_identities = merged_identities(&announced.project_identities, earlier);
+        record.hidden_from_peers = announced.hidden_from_peers;
         self.records.insert(announced.id.clone(), record);
     }
 
@@ -386,6 +387,7 @@ impl Registry {
             announced.tenant.as_deref(),
         );
         record.project_identities = identities;
+        record.hidden_from_peers = announced.hidden_from_peers;
         record.health = Health::Online;
         record.last_seen = wall_secs;
         self.records.insert(id.clone(), record);
@@ -564,7 +566,8 @@ impl Registry {
 
     /// The daemons a call of `caller` about `identity` may reach (#1727, FR-004): `None` when the
     /// caller's own record does not hold `identity`; else the other daemons holding it, of the
-    /// caller's tenant, sorted by id (the caller included).
+    /// caller's tenant, sorted by id (the caller included). A daemon that announced
+    /// `hidden_from_peers` is left out, online or not (FR-007), except for itself.
     pub fn peers_in_project(
         &self,
         caller: &WireDaemonId,
@@ -577,7 +580,11 @@ impl Registry {
         Some(
             self.records
                 .values()
-                .filter(|r| r.tenant == own.tenant && r.project_identities.contains(identity))
+                .filter(|r| {
+                    r.tenant == own.tenant
+                        && r.project_identities.contains(identity)
+                        && (!r.hidden_from_peers || r.id == *caller)
+                })
                 .map(|r| r.id.clone())
                 .collect(),
         )
@@ -635,6 +642,7 @@ mod tests {
             streams: Vec::new(),
             boot_id: None,
             project_identities: Vec::new(),
+            hidden_from_peers: false,
         }
     }
 
@@ -701,6 +709,47 @@ mod tests {
         registry.ended(link);
         online(&mut registry, "box", 2);
         assert_eq!(registry.daemons_with_identity(&ident("local:/b")), vec![id]);
+    }
+
+    #[test]
+    fn a_hidden_daemon_is_no_peer_online_or_offline_but_still_reaches_the_others() {
+        let mut registry = Registry::new();
+        let r = ident("remote:github.com/o/r");
+        let mut links = Vec::new();
+        for (id, hidden) in [("a", false), ("b", true), ("c", false)] {
+            let announced = LinkAnnouncement {
+                project_identities: vec![r.clone()],
+                hidden_from_peers: hidden,
+                ..ann(id, id)
+            };
+            let (link, _) = reserve(&mut registry, &announced);
+            registry.confirm(link, t0(), 1).unwrap();
+            links.push(link);
+        }
+        let id = |text: &str| WireDaemonId::new(text).unwrap();
+        // The hidden daemon is no peer of the others, online or after its link ended.
+        assert_eq!(
+            registry.peers_in_project(&id("a"), &r),
+            Some(vec![id("a"), id("c")])
+        );
+        registry.ended(links[1]);
+        assert_eq!(
+            registry.peers_in_project(&id("c"), &r),
+            Some(vec![id("a"), id("c")])
+        );
+        // It sees the others, and itself (the caller is never listed back to itself later).
+        assert_eq!(
+            registry.peers_in_project(&id("b"), &r),
+            Some(vec![id("a"), id("b"), id("c")])
+        );
+        // Its announcement is current: a relink without the flag shows it again.
+        let announced = LinkAnnouncement {
+            project_identities: vec![r.clone()],
+            ..ann("b", "b")
+        };
+        let (link, _) = reserve(&mut registry, &announced);
+        registry.confirm(link, t0(), 2).unwrap();
+        assert_eq!(registry.peers_in_project(&id("a"), &r).unwrap().len(), 3);
     }
 
     #[test]

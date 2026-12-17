@@ -592,6 +592,12 @@ Rule:
 daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove the key to use the default
 ```
 
+### `[mcp]`
+
+| Key | Default | Meaning |
+|---|---|---|
+| `mcp.hide_from_other_daemons` | `false` | When `true`, agents of other daemons cannot see this daemon's sessions: they are not listed, a read by ref answers `not_found` (the same as for a session that does not exist), and this daemon is not named in the `unreachable` list, online or offline. Agents of this daemon itself see what they saw before. Live: an edit is in force within about a second; the daemon's link to the orchestrator is renewed to announce it. A value that is not `true` or `false`, or another key under `[mcp]`, is refused. See [agent tools](agent-tools.md#hiding-a-daemon-from-other-daemons). |
+
 ### `[session]` and `[network]`
 
 | Key | Default | Meaning |

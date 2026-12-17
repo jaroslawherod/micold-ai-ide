@@ -9,6 +9,7 @@ use micold_core::mcp::errors::{ErrorCategory, OpError};
 use micold_core::mcp::peer::{JsonBlob, PeerError, PeerOp, PeerReply, ReadOp};
 use micold_core::mcp::tools::SessionRef;
 use micold_core::project_identity::ProjectIdentity;
+use micold_core::protocol::messages::DaemonMsg;
 use micold_core::protocol::routing::{ListKind, WireDaemonId};
 use serde_json::Value;
 use uuid::Uuid;
@@ -30,6 +31,23 @@ fn unsupported() -> PeerError {
         message: "this daemon does not serve that peer call".to_owned(),
         daemon: None,
     }
+}
+
+/// The answer to a `PeerServe` on conversation `req` (#1727, FR-007): `PeerHidden` while this
+/// daemon's `[mcp] hide_from_other_daemons` is on, decided before the call is read; else the
+/// served result.
+pub async fn answer(
+    state: Arc<DaemonState>,
+    req: u64,
+    caller_daemon: WireDaemonId,
+    identity: ProjectIdentity,
+    call: PeerOp,
+) -> DaemonMsg {
+    if state.hidden_from_peers() {
+        return DaemonMsg::PeerHidden { req };
+    }
+    let result = serve(state, caller_daemon, identity, call).await;
+    DaemonMsg::PeerServed { req, result }
 }
 
 /// Serve `call` for a session of `caller_daemon` in the project `identity` names.

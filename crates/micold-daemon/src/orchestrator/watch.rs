@@ -489,6 +489,7 @@ mod tests {
             streams: Vec::new(),
             boot_id: None,
             project_identities: Vec::new(),
+            hidden_from_peers: false,
         };
         let now = std::time::Instant::now();
         let Claim::Reserved { link, .. } = registry.claim(&announcement, now) else {

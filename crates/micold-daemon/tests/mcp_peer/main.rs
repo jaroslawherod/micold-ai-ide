@@ -44,6 +44,18 @@ impl Peer {
     /// Start daemon `id` serving `project` with the session numbered `n`; it is listed online and
     /// holds its gateway when `gateway` is true.
     pub async fn start(orchestrator: &Orchestrator, id: &str, project: &str, n: u128) -> Self {
+        Self::start_with(orchestrator, id, project, n, |_, _| {}).await
+    }
+
+    /// [`Self::start`], with `prepare` given the state and its store directory before the daemon
+    /// links (a configuration, #1727 M2).
+    pub async fn start_with(
+        orchestrator: &Orchestrator,
+        id: &str,
+        project: &str,
+        n: u128,
+        prepare: impl FnOnce(&Arc<DaemonState>, &std::path::Path),
+    ) -> Self {
         let store = tempfile::tempdir().unwrap();
         let session = mcp::sid(n);
         let state = mcp::state_over(
@@ -60,6 +72,7 @@ impl Peer {
             store.path(),
         );
         let addr = mcp::serve_tool_server(&state, store.path().join("bind")).await;
+        prepare(&state, store.path());
         let daemon = Daemon::link_state(orchestrator, id, Arc::clone(&state));
         daemon.listed_online(orchestrator).await;
         within("the gateway is installed", async {

@@ -272,6 +272,7 @@ pub fn announcement(id: &str) -> LinkAnnouncement {
         streams: Vec::new(),
         boot_id: None,
         project_identities: Vec::new(),
+        hidden_from_peers: false,
     }
 }
 

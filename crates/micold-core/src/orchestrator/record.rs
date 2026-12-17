@@ -130,6 +130,10 @@ pub struct DaemonRecord {
     /// (#1727); kept while the daemon is offline and across a restart, so it can still be named.
     #[serde(default)]
     pub project_identities: Vec<crate::project_identity::ProjectIdentity>,
+    /// The daemon announced `[mcp] hide_from_other_daemons` (#1727, FR-007); kept while it is
+    /// offline, so it is never named to another daemon's agent.
+    #[serde(default)]
+    pub hidden_from_peers: bool,
 }
 
 impl DaemonRecord {
@@ -160,6 +164,7 @@ impl DaemonRecord {
             tenant: TenantId::new(tenant),
             owner: OwnerId::Unowned,
             project_identities: Vec::new(),
+            hidden_from_peers: false,
         }
     }
 }
@@ -239,6 +244,20 @@ mod tests {
             vec![crate::project_identity::ProjectIdentity::new("local:/x").unwrap()];
         let text = serde_json::to_string(&old).unwrap();
         assert_eq!(serde_json::from_str::<DaemonRecord>(&text).unwrap(), old);
+    }
+
+    #[test]
+    fn a_record_keeps_hidden_from_peers_and_reads_false_when_absent() {
+        let json = r#"{"id":"box","kind":"host","name":"b","protocol_version":80}"#;
+        let mut old: DaemonRecord = serde_json::from_str(json).unwrap();
+        assert!(!old.hidden_from_peers);
+        old.hidden_from_peers = true;
+        let text = serde_json::to_string(&old).unwrap();
+        assert!(
+            serde_json::from_str::<DaemonRecord>(&text)
+                .unwrap()
+                .hidden_from_peers
+        );
     }
 
     #[test]

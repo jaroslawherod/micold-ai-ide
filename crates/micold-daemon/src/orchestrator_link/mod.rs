@@ -354,6 +354,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
         streams: Vec::new(),
         boot_id: Some(boot_id()),
         project_identities: Vec::new(),
+        hidden_from_peers: config.mcp.hide_from_other_daemons,
     }
 }
 
@@ -503,6 +504,24 @@ async fn run(
     }
 }
 
+/// How often a live link looks at `[mcp] hide_from_other_daemons` (#1727).
+const HIDDEN_POLL: std::time::Duration = std::time::Duration::from_millis(250);
+
+/// Resolves once `state`'s `[mcp] hide_from_other_daemons` differs from `announced`; never
+/// without a state.
+async fn hidden_changed(state: Option<Arc<crate::state::DaemonState>>, announced: bool) {
+    let Some(state) = state else {
+        return std::future::pending().await;
+    };
+    let mut tick = tokio::time::interval(HIDDEN_POLL);
+    loop {
+        tick.tick().await;
+        if state.hidden_from_peers() != announced {
+            return;
+        }
+    }
+}
+
 /// One link task's state across dials, whatever the carrier.
 struct Link {
     announcement: LinkAnnouncement,
@@ -518,6 +537,16 @@ struct Link {
 }
 
 impl Link {
+    /// Whether this daemon hides itself from other daemons' agents now: the configuration in force,
+    /// else what the announcement was built with.
+    fn hidden_now(&self) -> bool {
+        self.state
+            .as_ref()
+            .map_or(self.announcement.hidden_from_peers, |state| {
+                state.hidden_from_peers()
+            })
+    }
+
     /// Nothing answered the dial.
     fn unreachable(&mut self) -> std::time::Duration {
         self.report.set(LinkStatus::NotLinked, "");
@@ -536,7 +565,9 @@ impl Link {
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
         self.report.linking();
+        let hidden = self.hidden_now();
         let announced = LinkAnnouncement {
+            hidden_from_peers: hidden,
             streams: self.conns.iter().map(|(id, c)| c.position(*id)).collect(),
             project_identities: self.state.as_ref().map_or_else(Vec::new, |state| {
                 state
@@ -556,15 +587,19 @@ impl Link {
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
-                let ended = dial::steady_peer(
-                    framed,
-                    self.state.clone(),
-                    &mut self.conns,
-                    self.bound,
-                    self.cert.clone(),
-                    peer,
-                )
-                .await;
+                // A changed `[mcp]` value ends the link, so the redial announces the current one
+                // (#1727, FR-007).
+                let ended = tokio::select! {
+                    ended = dial::steady_peer(
+                        framed,
+                        self.state.clone(),
+                        &mut self.conns,
+                        self.bound,
+                        self.cert.clone(),
+                        peer,
+                    ) => ended,
+                    () = hidden_changed(self.state.clone(), hidden) => Ok(()),
+                };
                 if let Err(e) = &ended {
                     tracing::debug!(error = %e, "orchestrator link ended");
                 }

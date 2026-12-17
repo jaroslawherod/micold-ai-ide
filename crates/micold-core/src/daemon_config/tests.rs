@@ -2037,6 +2037,23 @@ fn the_resolved_view_shows_the_provider_and_file_path_but_never_the_content() {
     assert!(!shown.contains("foundry-secret-value"), "{shown}");
 }
 
+// --- #1727 M2: `[mcp] hide_from_other_daemons` ---
+
+#[test]
+fn mcp_hide_from_other_daemons_defaults_to_false_and_reads_true() {
+    assert!(!ok(&host("")).mcp.hide_from_other_daemons);
+    assert!(!resolved_view(&ok(&host(""))).mcp_hide_from_other_daemons);
+    let hidden = ok(&host("[mcp]\nhide_from_other_daemons = true\n"));
+    assert!(hidden.mcp.hide_from_other_daemons);
+    assert!(resolved_view(&hidden).mcp_hide_from_other_daemons);
+}
+
+#[test]
+fn the_mcp_table_refuses_unknown_keys_and_a_non_boolean() {
+    assert!(parse(&host("[mcp]\nhide_from_everyone = true\n"), ORIGIN).is_err());
+    assert!(parse(&host("[mcp]\nhide_from_other_daemons = \"yes\"\n"), ORIGIN).is_err());
+}
+
 // --- spec 2286 M1: `session.max_depth`, rule V20 ---
 
 fn with_max_depth(value: &str) -> String {

@@ -184,6 +184,7 @@ fn announcement(name: &str, announce: &Announce) -> io::Result<LinkAnnouncement>
         streams: Vec::new(),
         boot_id: None,
         project_identities: Vec::new(),
+        hidden_from_peers: false,
     })
 }
 
