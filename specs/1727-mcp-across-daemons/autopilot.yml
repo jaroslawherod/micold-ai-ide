@@ -289,6 +289,24 @@ reviews:
     snapshot: "dae58efe517dc6eadf0ea35facc28de03c192c38:8d6f18cddcc6f681b79234a7896e6a0a53ea6100"
     head: 8d6f18cddcc6f681b79234a7896e6a0a53ea6100
     verdict: "CLEAN (fresh sonnet reviewer on fix diff bc16bfa0b..a8743b254; fixes hold, declines stand; original round-2 agent result was lost, this is a re-dispatch)"
+  - review: Review A
+    round: 1
+    scope: "2683"
+    snapshot: "unknown:bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d"
+    head: bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d
+    verdict: "CHANGES (opus, 2 MAJOR, see M2 row)"
+  - review: Review B
+    round: 1
+    scope: "2683"
+    snapshot: "unknown:bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d"
+    head: bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d
+    verdict: "CLEAN (sonnet, 3 MINOR)"
+  - review: Review A
+    round: 2
+    scope: "2683"
+    snapshot: "dae58efe517dc6eadf0ea35facc28de03c192c38:8d6f18cddcc6f681b79234a7896e6a0a53ea6100"
+    head: 8d6f18cddcc6f681b79234a7896e6a0a53ea6100
+    verdict: "CLEAN (fresh sonnet reviewer on fix diff bc16bfa0b..a8743b254)"
 declined:
   - milestone: M1
     review: A
