@@ -77,3 +77,14 @@ Append only. Newest last.
 - deliberate mutants (another-PR check off, restore without copy, `-ge 1` candidates) ->
   `67 cases, 4 failed`; restored.
 - refactor: none.
+
+## Cycle 6: L1 (T012, T013) wait-merge.sh logs under the worktree
+
+- tests: 2 cases in `scripts/tests/verdict-guard.test.sh`: a red `ci complete` with
+  `AUTOPILOT_LOG_DIR` unset prints `RED 8 7 <clone>/.autopilot/logs/pr-8-failed.log`, and the file
+  exists.
+- red: `bash scripts/tests/verdict-guard.test.sh` -> `RED 8 7 /tmp/pr-8-failed.log`,
+  `verdict-guard.test.sh: 79 cases, 2 failed`.
+- green: `wait-merge.sh` defaults `logdir` to `<toplevel>/.autopilot/logs` (`${TMPDIR:-/tmp}`
+  outside a work tree) and creates it, plan D5 -> `verdict-guard.test.sh: 79 cases, 0 failed`.
+- refactor: none.

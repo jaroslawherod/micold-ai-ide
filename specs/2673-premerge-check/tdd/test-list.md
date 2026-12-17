@@ -32,7 +32,7 @@ point of every acceptance behavior is the script itself (`scripts/premerge-check
 | R2 | It links the PR to the one milestone in `open`/`in-review`/`ci` without `pr`, or appends a `design` entry when only the design review is unlinked; the check then passes | `scripts/tests/premerge-check.test.sh` | US2 AS2, FR-008 | T009, T010, T011 | DONE |
 | R3 | Two candidates, another open PR (ledger or `gh`) and a detached head each print `not derivable`, exit 3, file unchanged | `scripts/tests/premerge-check.test.sh` | FR-008 | T009, T011 | DONE |
 | R4 | A write that leaves the ledger invalid restores the file, exit 4; no repair edits `reviews` | `scripts/tests/premerge-check.test.sh` | FR-008 | T009, T011 | DONE |
-| L1 | `wait-merge.sh` with `AUTOPILOT_LOG_DIR` unset logs under the clone's `.autopilot/logs/` | `scripts/tests/verdict-guard.test.sh` | US4 AS3, FR-012 | T012, T013 | PENDING |
+| L1 | `wait-merge.sh` with `AUTOPILOT_LOG_DIR` unset logs under the clone's `.autopilot/logs/` | `scripts/tests/verdict-guard.test.sh` | US4 AS3, FR-012 | T012, T013 | DONE |
 
 ## Out of scope (M1)
 
