@@ -110,9 +110,14 @@ m2() {
   for i in 0 1 2; do
     k -n "$NS" exec "deployment/$NS-orchestrator" -c "daemon-$i" -- sh -c 'echo signed-in >"$HOME/.e2e-signin"' || return 1
   done
-  # The uncommitted change: a file in the first git worktree under daemon-0's HOME.
+  # The uncommitted change: a file in a writable git worktree of daemon-0. The old daemon clones under its
+  # catalog's clone_root (the data volume), not under HOME, and its working directory is read-only, so look
+  # on every local mount and take the first worktree whose directory is writable; an empty result fails.
   k -n "$NS" exec "deployment/$NS-orchestrator" -c daemon-0 -- sh -c \
-    'w="$(dirname "$(find "$HOME" -name .git -maxdepth 6 | head -1)")"; [ -n "$w" ] && echo uncommitted >"$w/e2e-uncommitted.txt" && echo "$w" >"$HOME/.e2e-worktree"' || return 1
+    'w=""; for g in $(find / -maxdepth 8 \( -path /proc -o -path /sys -o -path /dev \) -prune -o -name .git -print 2>/dev/null); do
+       d="${g%/.git}"; [ -w "$d" ] && { w="$d"; break; }; done
+     [ -n "$w" ] || { echo "no writable git worktree in daemon-0" >&2; exit 1; }
+     echo uncommitted >"$w/e2e-uncommitted.txt" && echo "$w" >"$HOME/.e2e-worktree" && echo "e2e-kind-upgrade: uncommitted change in $w"' || return 1
   oldpsql "CREATE TABLE IF NOT EXISTS e2e_marker (v text); INSERT INTO e2e_marker VALUES ('kept')" >/dev/null || return 1
   oldpsql "$LISTS" >"$REC" || return 1
   node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1])); if (!r.projects.length || r.sessions.length < 2 || r.daemons.length < 3) process.exit(1)' "$REC"
