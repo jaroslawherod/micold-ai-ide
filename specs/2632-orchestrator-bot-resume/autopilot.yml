@@ -10,8 +10,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
 started: 2026-12-17
-phase: plan
-next_step: "plan unit: add optional owner to bot-ledger schema, resume owner check (FR-018)"
+phase: tasks
+next_step: "tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -25,6 +25,16 @@ tasks:
       - gate: spec-review
         status: run
         result: "CLEAN at round 2"
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-review
+        status: run
+        result: "CLEAN at round 2 (round 1: 2 MAJOR fixed, 3 MINOR fixed; spec FR-018, edge case, SC-005 amended)"
 decisions:
   - id: D1
     phase: spec
@@ -44,6 +54,18 @@ reviews:
     scope: spec
     snapshot: "6ce33328d7db68ff435f8a460c2e809a41dcc1de:d68897e17af2c6160aaa5808e5a3da469210db3e"
     head: 0b3e2b99565f1346d256457e76cfcf23405e8f0b
+    verdict: CLEAN
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "2a9371c67a53c368c66a9ec9c6d81bd00add915f:2d58cc7b63940c051b5423e8eb05307127146582"
+    head: 405908013a4abf4605abc06272bb84daa3b7a843
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "d6cd1a4886be4d4d21a16e31feb965a136efd782:405908013a4abf4605abc06272bb84daa3b7a843"
+    head: 405908013a4abf4605abc06272bb84daa3b7a843
     verdict: CLEAN
 declined: []
 handover: None.
