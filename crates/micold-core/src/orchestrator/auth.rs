@@ -548,6 +548,8 @@ pub trait AuthStore: Send + Sync {
         provider: Provider,
         subject: &str,
     ) -> Result<Option<User>, StoreError>;
+    /// Every invite, redeemed or not, newest first (#1953, FR-002).
+    fn invites(&self) -> Result<Vec<Invite>, StoreError>;
     /// Create an invite; refused when its id or token hash exists.
     fn create_invite(&self, invite: &NewInvite) -> Result<(), StoreError>;
     /// Redeem an invite once, atomically; refused when unknown, redeemed or expired, or when the
@@ -1031,6 +1033,14 @@ impl AuthStore for MemoryAuthStore {
                 .and_then(|identity| rows.users.get(&identity.user))
                 .filter(|user| user.removed_at.is_none())
                 .cloned())
+        })
+    }
+
+    fn invites(&self) -> Result<Vec<Invite>, StoreError> {
+        self.with(|rows| {
+            let mut all = rows.invites.clone();
+            all.sort_by(|a, b| (b.created_at, &b.id).cmp(&(a.created_at, &a.id)));
+            Ok(all)
         })
     }
 
@@ -1616,6 +1626,38 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_ne!(TokenHash::hash_of("a"), TokenHash::hash_of("b"));
+    }
+
+    #[test]
+    fn invites_lists_every_invite_newest_first() {
+        let store = MemoryAuthStore::new(TenantId::default());
+        assert!(store.invites().unwrap().is_empty());
+        let new = |id: &str, at: u64| NewInvite {
+            id: id.to_owned(),
+            token_hash: TokenHash::hash_of(id),
+            role: Role::Viewer,
+            email: None,
+            created_by: UserId::new("u1").unwrap(),
+            created_at: at,
+            expires_at: at + 100,
+        };
+        for (id, at) in [("old", 1), ("new", 3), ("mid", 2)] {
+            store.create_invite(&new(id, at)).unwrap();
+        }
+        let u2 = UserId::new("u2").unwrap();
+        store
+            .create_user(&NewUser {
+                id: u2.clone(),
+                display_name: "u2".to_owned(),
+                role: Role::Viewer,
+                created_at: 1,
+            })
+            .unwrap();
+        store
+            .redeem_invite(&TokenHash::hash_of("mid"), &u2, 5)
+            .unwrap();
+        let ids: Vec<_> = store.invites().unwrap().into_iter().map(|i| i.id).collect();
+        assert_eq!(ids, ["new", "mid", "old"], "redeemed ones stay listed");
     }
 
     #[test]

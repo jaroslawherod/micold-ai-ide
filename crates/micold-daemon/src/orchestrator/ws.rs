@@ -1034,6 +1034,13 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?
             }
+            RequestBody::ListInvites => {
+                let (users, _) = self.user_ops(id)?;
+                users
+                    .invites()
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?
+            }
             RequestBody::InviteCreate {
                 role,
                 email,

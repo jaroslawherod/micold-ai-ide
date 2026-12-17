@@ -663,6 +663,18 @@ impl AuthStore for SqlAuthStore {
         })
     }
 
+    fn invites(&self) -> Result<Vec<Invite>, StoreError> {
+        self.run(async {
+            let rows = sqlx::query(&format!(
+                "SELECT {INVITE} FROM invites WHERE tenant_id = $1 ORDER BY created_at DESC, id DESC"
+            ))
+            .bind(self.t())
+            .fetch_all(self.db.pool())
+            .await?;
+            Ok(rows.iter().map(invite_of).collect())
+        })
+    }
+
     fn create_invite(&self, invite: &NewInvite) -> Result<(), StoreError> {
         self.run(async {
             sqlx::query(

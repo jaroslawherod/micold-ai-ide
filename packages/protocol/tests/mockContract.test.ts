@@ -51,6 +51,27 @@ describe("the mock keeps the real API contract's shapes (#2121)", () => {
     await expect(listing).resolves.toEqual(mock);
   });
 
+  it("the invites list decodes to the mock's list (#1953 FR-002)", async () => {
+    const { api, transport, lastId } = await connected();
+    const mockApi = createMockApi().api.orchestrator;
+    await mockApi.createInvite({ role: "viewer", email: "a@example.com" });
+    await mockApi.createInvite({ role: "operator" });
+    const mock = await mockApi.listInvites();
+    const rows = mock.map((i) => ({
+      id: i.id,
+      role: i.role,
+      email: i.email,
+      created_by: i.createdBy,
+      created_at: i.createdAt,
+      expires_at: i.expiresAt,
+      redeemed: i.redeemed,
+      expired: i.expired,
+    }));
+    const listing = api.listInvites();
+    transport.deliver({ id: lastId(), type: "invites", rows });
+    await expect(listing).resolves.toEqual(mock);
+  });
+
   it.each([
     ["the project root", true],
     ["a worktree", false],

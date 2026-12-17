@@ -30,6 +30,7 @@ import {
   type InviteCreated,
   type InviteRequest,
   type UserRole,
+  type InviteSummary,
   type CallerRole,
   type UserSummary,
   type EnrollmentTokenState,
@@ -589,6 +590,21 @@ export class RealOrchestratorApi implements OrchestratorApi {
         verified: i.verified,
         ...(i.subject != null ? { subject: i.subject } : {}),
       })),
+    }));
+  }
+
+  async listInvites(): Promise<InviteSummary[]> {
+    const reply = await this.request({ type: "list_invites" });
+    if (reply.type !== "invites") throw new ApiError("internal");
+    return reply.rows.map((i) => ({
+      id: i.id,
+      role: i.role,
+      ...(i.email != null ? { email: i.email } : {}),
+      createdBy: i.created_by,
+      createdAt: i.created_at,
+      expiresAt: i.expires_at,
+      redeemed: i.redeemed,
+      expired: i.expired,
     }));
   }
 

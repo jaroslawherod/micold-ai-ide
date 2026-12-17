@@ -38,15 +38,15 @@ The link is shown with the existing `apps/client/src/components/CopyField.tsx` (
 
 **Goal**: an owner creates an invite, sees its link once, and lists invites. **Independent test**: invite `a@example.com`, copy the link, reload: listed open without the token.
 
-- [ ] T013 [P] [US2] Core tests: `MemoryAuthStore::invites` newest first, `InviteRow` derives `expired`/`redeemed` and has no token or hash, serde round trip, class owner-only
-- [ ] T014 [US2] `AuthStore::invites` (`auth.rs`, `db/auth.rs`); `ListInvites`, `InviteRow` in `messages.rs`; class in `classify.rs`
-- [ ] T015 [P] [US2] `ws_admin.rs`: `list_invites` refusals and shape; after `invite_create`, no token or invitee email in any reply, log capture or audit row (SC-004, FR-013); an unaddressed invite lists as "any verified identity"; invalid email and TTL outside 60 s to 30 days refused (US2.3)
-- [ ] T016 [US2] `list_invites` handler in `ws.rs`/`user_ops.rs`
-- [ ] T017 [P] [US2] Protocol jest: `listInvites` typed, parity, vectors, old-orchestrator "not available" mapping
-- [ ] T018 [US2] `mise run api-types`; `listInvites` in `api.ts`, `real/`, `mock/`
-- [ ] T019 [P] [US2] Client tests `Invites.test.tsx`: form (role, email, lifetime default one week, unaddressed link option so the email is optional, no GitHub-login field), link shown once through `CopyField` and gone after the dialog closes, no logger receives the link (SC-004), list with open/redeemed/expired and no copy on expired, refusal sentences
-- [ ] T020 [US2] `Invites.tsx` in `SettingsPage.tsx` (owner-only), i18n
-- [ ] T021 [US2] User guide: invites in `docs/user-guide/web-client.md`
+- [x] T013 [P] [US2] Core tests: `MemoryAuthStore::invites` newest first, `InviteRow` derives `expired`/`redeemed` and has no token or hash, serde round trip, class owner-only
+- [x] T014 [US2] `AuthStore::invites` (`auth.rs`, `db/auth.rs`); `ListInvites`, `InviteRow` in `messages.rs`; class in `classify.rs`
+- [x] T015 [P] [US2] `ws_admin.rs`: `list_invites` refusals and shape; after `invite_create`, no token or invitee email in any reply, log capture or audit row (SC-004, FR-013); an unaddressed invite lists as "any verified identity"; invalid email and TTL outside 60 s to 30 days refused (US2.3)
+- [x] T016 [US2] `list_invites` handler in `ws.rs`/`user_ops.rs`
+- [x] T017 [P] [US2] Protocol jest: `listInvites` typed, parity, vectors, old-orchestrator "not available" mapping
+- [x] T018 [US2] `mise run api-types`; `listInvites` in `api.ts`, `real/`, `mock/`
+- [x] T019 [P] [US2] Client tests `Invites.test.tsx`: form (role, email, lifetime default one week, unaddressed link option so the email is optional, no GitHub-login field), link shown once through `CopyField` and gone after the dialog closes, no logger receives the link (SC-004), list with open/redeemed/expired and no copy on expired, refusal sentences
+- [x] T020 [US2] `Invites.tsx` in `SettingsPage.tsx` (owner-only), i18n
+- [x] T021 [US2] User guide: invites in `docs/user-guide/web-client.md`
 
 ## Phase 4: User Story 3 - Link a second identity (P2)
 

@@ -98,6 +98,8 @@ export interface OrchestratorApi {
   revokeDaemon(daemon: DaemonId, reason: string): Promise<void>;
   /** Every active user with their linked identities, by id. Owner only: `forbidden` otherwise; an orchestrator without it answers `unknown_type` (#1953 FR-001). */
   listUsers(): Promise<UserSummary[]>;
+  /** Every invite, newest first, never with its token. Owner only: `forbidden` otherwise; an orchestrator without it answers `unknown_type` (#1953 FR-002). */
+  listInvites(): Promise<InviteSummary[]>;
   /** Creates an invite; the reply is the only place its token appears. Owner only: `forbidden` otherwise; refusals `invalid_ttl`, `invalid_email` (#1733 FR-012). */
   createInvite(request: InviteRequest): Promise<InviteCreated>;
   /** Changes a user's role; takes effect on that user's next message. Refused `last_owner` when it would leave no owner, `unknown_user` for no such user. Owner only (#1733 FR-012). */
@@ -712,6 +714,22 @@ export interface InviteRequest {
   email?: string;
   /** Seconds the invite stays valid, 60 to 2592000; a week when absent. */
   ttlSeconds?: number;
+}
+
+/** An invite as the owner's invites list shows it: never the token (#1953 FR-002). */
+export interface InviteSummary {
+  id: string;
+  role: UserRole;
+  /** The email it is addressed to; absent for a link any verified identity may use. */
+  email?: string;
+  /** The id of the owner who created it. */
+  createdBy: string;
+  /** Unix seconds. */
+  createdAt: number;
+  /** Unix seconds after which it cannot be redeemed. */
+  expiresAt: number;
+  redeemed: boolean;
+  expired: boolean;
 }
 
 /** A created invite: the token is shown once. */

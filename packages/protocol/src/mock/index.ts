@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type InviteSummary } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { ClaudeStateReport, MemorySnapshot } from "../generated/client-api";
@@ -308,6 +308,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let enrollTokens: EnrollmentToken[] = [];
   // The owner's user operations (#1733 M4): two fixture users and the signed-in owner's one identity; the rules are the orchestrator's.
   let inviteSerial = 0;
+  const mockInvites: InviteSummary[] = [];
   const mockUsers = new Map<string, UserRole>([["owner", "owner"], ["u2", "viewer"]]);
   const mockIdentities = new Set<string>(["github:1"]);
   // What the users screen shows besides the role (#1953 FR-001); only the signed-in owner's own identity carries its subject.
@@ -780,12 +781,26 @@ export function createMockApi(): { api: Api; control: MockControl } {
           return { id, name: info.name, role, createdAt: info.createdAt, identities: info.identities.map((i) => ({ ...i })) };
         });
       },
+      async listInvites() {
+        if (!isOwner) throw new ApiError("forbidden");
+        return [...mockInvites].reverse().map((i) => ({ ...i }));
+      },
       async createInvite(request) {
         if (!isOwner) throw new ApiError("forbidden");
         const ttl = request.ttlSeconds ?? 604_800;
         if (ttl < 60 || ttl > 2_592_000) throw new ApiError("refused", "invalid_ttl");
         if (request.email !== undefined && !request.email.includes("@")) throw new ApiError("refused", "invalid_email");
         inviteSerial += 1;
+        mockInvites.push({
+          id: `i${inviteSerial}`,
+          role: request.role,
+          ...(request.email ? { email: request.email } : {}),
+          createdBy: "owner",
+          createdAt: MOCK_NOW,
+          expiresAt: MOCK_NOW + ttl,
+          redeemed: false,
+          expired: false,
+        });
         return { token: `inv_mock${inviteSerial}`, expiresAt: MOCK_NOW + ttl };
       },
       async setUserRole(user, role) {

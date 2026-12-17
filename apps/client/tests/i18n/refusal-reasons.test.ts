@@ -95,6 +95,8 @@ const REASONS = [
   "enroll_not_configured",
   "last_owner",
   "unknown_user",
+  "invalid_ttl",
+  "invalid_email",
   // A project's Issue tracker setting refuses the read (#2341 FR-011).
   "tracker_none",
   "tracker_other",
