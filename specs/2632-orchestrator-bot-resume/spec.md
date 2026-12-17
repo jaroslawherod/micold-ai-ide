@@ -27,6 +27,17 @@ to pick the bot up again. The skill says only "on a restart read the ledger firs
 recover" section assumes a bot that still knows its name. This feature defines the invocation form
 and the exact steps, so a resumed bot behaves like the same bot one heartbeat tick later.
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: How does a resume detect and refuse a second live bot on the same ledger? → A: The ledger records
+  the bot's session id as an optional `owner`; resume refuses while `owner` is another live session
+  and takes over (records its own id) when `owner` is the current session, absent, or not live.
+  _(agent-resolved: .claude/skills/orchestrator-bot/supervisor.md#Restart, `supervisor.sh check-owner`)_
+- Q: FR-017 bundles three outcomes with no scenarios. → A: Each outcome now has a Given/When/Then in
+  its edge case. _(agent-resolved: review finding F2)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Resume the last bot without naming it (Priority: P1)
@@ -130,22 +141,28 @@ an `ESC` message with its recommended option, and the done row goes through "Cle
   last, says it broke a tie, and lists the other.
 - **A ledger with an empty `last_tick`** (a bot that never ticked) sorts as the oldest.
 - **Another session is still acting as the same bot** (concurrency, Principle II: multi-session):
-  two live bots on one ledger would both restart, relay and pop the queue.
-  [NEEDS CLARIFICATION: how does a resume detect and refuse a second live bot on the same ledger:
-  (A) record the bot's session id in the ledger and refuse while that session is live and is not
-  the current one, (B) trust the owner and only warn, (C) another rule?]
+  two live bots on one ledger would both restart, relay and pop the queue. The bot records its own
+  session id in the ledger as an optional `owner` field, the same rule the supervisor ledger uses
+  (`supervisor.sh check-owner`: own, free, or held). On resume, from the `list_sessions` result already
+  read: the owner is the current session or is absent from the live sessions (own or free): the bot
+  writes its own session id as `owner` and goes on; the owner is another live session (held): the bot
+  names that session, refuses, and changes nothing. A ledger with no `owner` is free.
 - **Concurrent queue edits**: every ledger change made during the resume goes through the existing
   lock (`queue.sh`, `schema.sh` atomic replace), so a child or a script writing the ledger at the same
   moment does not lose an update.
 - **A child's session id is reused or its worktree is gone**: a row whose worktree is absent from
   `list_worktrees` is reported, never recreated; ownership is checked with `runs-of-parent.sh` before
-  any send, as today.
+  any send, as today. *Given* a `running` row whose worktree is not in `list_worktrees`, *When* the bot
+  resumes, *Then* it reports the row and creates no worktree and starts no session for it.
 - **The daemon's `max_depth` dropped below the limit recorded in the ledger**: the bot lowers its
   limit to `max_depth`, tells the owner, and records the new limit in the ledger notes.
 - **An assigned project that is not this one**: its rows stay `unreachable`; resume does not try to
   reach them.
+  *Given* a row of project `other`, *When* the bot resumes, *Then* the row stays `unreachable` and no
+  tool call names its worktree or session.
 - **Resume in a session that is itself a child** (depth above 0): the bot refuses; a bot runs from
-  the project root.
+  the project root. *Given* a session whose `neighbourhood` depth is 1, *When* it runs
+  `/orchestrator-bot resume`, *Then* it prints the refusal, reads no ledger and sends nothing.
 - **Every row is finished** (every row is `failed`, `unreachable`, or `done` and either
   `worktree deleted` or reported to the user as not deletable): the bot prints the status and runs
   "Finish"; it schedules no heartbeat.
@@ -207,12 +224,16 @@ an `ESC` message with its recommended option, and the done row goes through "Cle
   (a bot runs from the project root); MUST report, never recreate, a row whose worktree is absent
   from `list_worktrees`; and MUST leave rows of an assigned project that is not this one
   `unreachable` without trying to reach them.
-- **FR-018**: Resume MUST refuse when a second bot session is live on the same ledger, by the rule
-  the clarification of the edge case above settles.
+- **FR-018**: Resume MUST refuse when a second bot session is live on the same ledger, by the
+  `owner` rule of the edge case above: it records its session id as `owner` when the ledger is own
+  or free, and refuses, naming the owner and changing nothing, when `owner` is another live session.
+  *Given* `owner` names a session that `list_sessions` shows live and is not the current one,
+  *When* the owner runs resume, *Then* it refuses; *Given* `owner` names a session absent from
+  `list_sessions`, *Then* resume takes over and records its own id.
 
 ### Key Entities
 
-- **Bot ledger**: `.orchestrator/<bot-name>.yml`, the `bot-ledger` schema; holds the units, queue,
+- **Bot ledger**: `.orchestrator/<bot-name>.yml`, the `bot-ledger` schema; holds the units, queue, the optional `owner` session id,
   cap, priority, focus, events, notes and `last_tick`. Resume reads it and appends to it; it never
   re-creates it.
 - **Unit row**: one `bot-row`; its `state`, `session`, `worktree`, `question`, `resets` and the

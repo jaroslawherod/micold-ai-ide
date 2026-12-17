@@ -10,8 +10,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
 started: 2026-12-17
-phase: clarify
-next_step: "clarify unit: one open marker (second live bot on the same ledger, FR-018)"
+phase: plan
+next_step: "plan unit: add optional owner to bot-ledger schema, resume owner check (FR-018)"
 prs: []
 milestones: []
 tasks:
