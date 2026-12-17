@@ -8,7 +8,7 @@
 ## Phase 1: Setup and Foundational
 
 - [X] T000 [P] Write failing cases first: in `scripts/tests/autopilot-schema.test.sh` a bot ledger with `owner` validates and a non-string `owner` is refused; in `scripts/tests/autopilot-bot-status.test.sh` a ledger with `owner` renders the same status block
-- [X] T001 Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/orchestrator-bot/formats.md`
+- [X] T001 Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/coordinator/formats.md` (decision D2: orchestrator-bot is now the coordinator alias)
 - [X] T002 Move `ledger_path`, the lock and the atomic write out of `scripts/autopilot/queue.py` into new `scripts/autopilot/bot_ledger.py` (`locked_update`, `write`); `queue.py` imports them; `scripts/tests/autopilot-queue.test.sh` stays green
 
 ## Phase 2: User Story 1 - Resume the last bot without naming it (P1) 🎯 MVP
@@ -19,7 +19,7 @@
 - [X] T004 [US1] Implement `select` and `owner` in `scripts/autopilot/bot_ledger.py`, add wrapper `scripts/autopilot/bot-ledger.sh` (executable)
 - [X] T005 [US1] Write failing tests for `restarts`, `row`, `event`, `note`, `tick` (including a `note` case that lowers the limit note to `max_depth`, FR-015; under the lock, refuse a write that would invalidate, never reorder `units`, two concurrent writers lose no update) in `scripts/tests/autopilot-bot-ledger.test.sh`
 - [X] T006 [US1] Implement `restarts`, `row`, `event`, `note`, `tick` in `scripts/autopilot/bot_ledger.py`
-- [X] T007 [US1] Write `.claude/skills/orchestrator-bot/resume.md` (steps 1 to 8 of plan.md, per `contracts/resume-command.md`), and edit `.claude/skills/orchestrator-bot/SKILL.md`: `argument-hint`, "Inputs and limits" Resume line, "Ledger" and "Wake and recover" pointers to resume.md, owner check on start and wake (`whoami`, then `bot-ledger.sh owner`, right after the ledger is created or read, FR-018; proved by scenario B7c)
+- [X] T007 [US1] Write `.claude/skills/coordinator/resume.md` (decision D2: orchestrator-bot is now the coordinator alias) (steps 1 to 8 of plan.md, per `contracts/resume-command.md`), and edit `.claude/skills/coordinator/SKILL.md`: `argument-hint`, "Inputs and limits" Resume line, "Ledger" and "Wake and recover" pointers to resume.md, owner check on start and wake (`whoami`, then `bot-ledger.sh owner`, right after the ledger is created or read, FR-018; proved by scenario B7c)
 - [X] T008 [US1] Run `scripts/tests/autopilot-bot-ledger.test.sh`, `autopilot-queue.test.sh`, `autopilot-schema.test.sh`, `autopilot-schema-drift.test.sh`, `autopilot-bot-status.test.sh`; run quickstart A and scenarios B1, B4 and B9 and record results in the PR
 
 ## Phase 3: User Story 2 - Resume a named bot (P1)
