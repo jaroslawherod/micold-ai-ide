@@ -57,6 +57,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B (conformance) | 1 | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | 499d10d64e770ab6ef131ec240afdcbd2e0ab405:d7a424e8e3c956ad62e8db45f3835706c8eed948 | CHANGES: F1 plan drift (drift-M2.md written), F2 no M2 cycle log (added, tests-after recorded) |
 | Review A (correctness) | 3 (full, after +1 more) | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | c7d809c226adbe43ba1b753197eac4e465917bd2:807ebfce10af1721e6964105a6731e5e83fa732f | CHANGES: F1 MAJOR shared upstream session reuses callers' JSON-RPC ids: fixed (edge rewrites ids); F2 F3 MINOR: follow-ups |
 | Review B (conformance) | 2 | M2 | 807ebfce10af1721e6964105a6731e5e83fa732f | c7d809c226adbe43ba1b753197eac4e465917bd2:807ebfce10af1721e6964105a6731e5e83fa732f | CHANGES: F1 drift-M2 paths not matched by plan-drift.sh: fixed (no plan drift); F2 MINOR mutation check: follow-up |
+| Review A (correctness) | 4 | M2 | 342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | 43741bd14e7fc4ffc385918d4e71d3e877fd18cc:342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | CLEAN: id rewrite holds; 1 MINOR (batch arrays) follow-up |
+| Review B (conformance) | 3 | M2 | 342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | 43741bd14e7fc4ffc385918d4e71d3e877fd18cc:342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | CLEAN: no plan drift for M2, edge::upstream 5 passed |
 
 ## Declined review findings
 
@@ -71,7 +73,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Task | State | Assignee | Model, effort | Gates run | Gates excluded |
 |---|---|---|---|---|---|
-| T020–T024 | done | milestone unit | opus, high | scoped-gate (fmt, clippy, tests of micold-daemon), `edge_mcp_proxy`, `edge_relay`, `edge_enroll` green | kind e2e: on demand only (#2475); full gate: CI |
+| T020–T024 | done | milestone unit | opus, high | scoped-gate at 342511a98 (workspace scope after the main merge): fmt, clippy green; tests green except two host-environment failures outside the diff (`terminal_history_store` 0700 check under a setgid /tmp, rerun green with a plain TMPDIR; `git_credential` get-without-file reads the host's credential file); `edge::upstream` units, `edge_mcp_proxy`, `edge_relay` green | kind e2e: on demand only (#2475); full gate: CI |
 | T025 | done (partial, see follow-up) | milestone unit | opus, high | `cargo check -p micold-e2e --tests` green | kind run: on demand only (#2475) |
 | T026 | done | milestone unit | opus, high | `scripts/check-doc-set-complete.sh` | test: docs only |
 
@@ -92,6 +94,7 @@ None.
 - M2 Review A full round F2 (MINOR): an edge `Cancel` aborts only the async wrapper; the `spawn_blocking` HTTP call runs on to its deadline, and `running` is keyed by `call_id` alone across links (a stale call can remove a new call's abort handle after an orchestrator restart).
 - M2 Review A full round F3 (MINOR): `EdgeProxy.sessions` grows with every `initialize` and is not tied to the creating bearer; drop a task's sessions in `revoke_task` and accept requests only from the session's bearer.
 - M2 Review B F2 (MINOR): mutation check of the M2 tests written after the code (`edge_mcp_proxy`, `edge_relay`, task-book end hook), recorded in `tdd/cycle-log.md`.
+- M2 Review A round 4 (MINOR): a JSON-RPC batch array goes upstream with its callers' ids unchanged; reject batches or rewrite each element's id.
 - M2 (optional): regression test for the link.rs certificate-expiry deadline fix (cert expires while frames keep arriving); unit tests for `frame_handler` Cancel.
 
 - Plan review: round 1 opus CHANGES (3 MAJOR), round 2 sonnet CHANGES (2 MAJOR), round 3 sonnet CLEAN; all fixed. Snapshot a64edf6a:5ce08662.
