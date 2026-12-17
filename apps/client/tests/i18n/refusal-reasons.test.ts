@@ -95,6 +95,8 @@ const REASONS = [
   "enroll_not_configured",
   "last_owner",
   "unknown_user",
+  "invalid_ttl",
+  "invalid_email",
 ];
 
 describe("refusal reasons", () => {

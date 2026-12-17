@@ -77,6 +77,9 @@ export type ClientRequest1 =
       type: "list_users";
     }
   | {
+      type: "list_invites";
+    }
+  | {
       /**
        * The email the invite is addressed to; the provider must verify an equal one.
        */
@@ -1393,6 +1396,13 @@ export type ServerMessage1 =
        */
       rows: UserRow[];
       type: "users";
+    }
+  | {
+      /**
+       * The invites.
+       */
+      rows: InviteRow[];
+      type: "invites";
     }
   | (CreatedInvite & {
       type: "invite_created";
@@ -2865,6 +2875,43 @@ export interface IdentityRow {
    * Whether the provider verified that email.
    */
   verified: boolean;
+}
+/**
+ * An invite as the owner's invites list shows it (#1953, FR-002): never the token or its hash.
+ */
+export interface InviteRow {
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The id of the owner who created it.
+   */
+  created_by: string;
+  /**
+   * The email it is addressed to; absent for a link anyone with a verified identity may use.
+   */
+  email?: string | null;
+  /**
+   * Whether it passed its expiry unredeemed.
+   */
+  expired: boolean;
+  /**
+   * Unix seconds after which it cannot be redeemed.
+   */
+  expires_at: number;
+  /**
+   * The invite's id.
+   */
+  id: string;
+  /**
+   * Whether it was redeemed.
+   */
+  redeemed: boolean;
+  /**
+   * The role the invited user gets.
+   */
+  role: UserRole;
 }
 /**
  * A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides

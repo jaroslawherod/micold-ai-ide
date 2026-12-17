@@ -109,6 +109,54 @@ describe("RealOrchestratorApi.listUsers (#1953 M1, FR-001, FR-012)", () => {
   });
 });
 
+describe("RealOrchestratorApi.listInvites (#1953 M2, FR-002)", () => {
+  it("asks list_invites and maps the rows, with no token anywhere", async () => {
+    const { api, transport, lastId } = await connected();
+    const listing = api.listInvites();
+    expect(transport.sent.at(-1)).toEqual({ id: expect.any(Number), type: "list_invites" });
+    transport.deliver({
+      id: lastId(),
+      type: "invites",
+      rows: [
+        { id: "i1", role: "operator", email: "a@x.test", created_by: "u1", created_at: 7, expires_at: 90, redeemed: false, expired: false },
+        { id: "i2", role: "viewer", created_by: "u1", created_at: 5, expires_at: 9, redeemed: true, expired: false },
+      ],
+    });
+    const rows = await listing;
+    expect(rows).toEqual([
+      { id: "i1", role: "operator", email: "a@x.test", createdBy: "u1", createdAt: 7, expiresAt: 90, redeemed: false, expired: false },
+      { id: "i2", role: "viewer", createdBy: "u1", createdAt: 5, expiresAt: 9, redeemed: true, expired: false },
+    ]);
+    expect(JSON.stringify(rows)).not.toContain("token");
+  });
+
+  it("surfaces forbidden, an unexpected reply as internal, and an old orchestrator as unknown_type", async () => {
+    const { api, transport, lastId } = await connected();
+    const forbidden = api.listInvites();
+    transport.deliver({ id: lastId(), type: "error", code: "forbidden", message: "x" });
+    await expect(forbidden).rejects.toMatchObject({ code: "forbidden" });
+    const odd = api.listInvites();
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(odd).rejects.toMatchObject({ code: "internal" });
+    const old = api.listInvites();
+    transport.deliver({ id: lastId(), type: "error", code: "unknown_type", message: "unknown request type list_invites" });
+    await expect(old).rejects.toMatchObject({ code: "unknown_type" });
+  });
+
+  it("the mock lists what it created, newest first, owner only", async () => {
+    const mock = createMockApi();
+    const api = mock.api.orchestrator;
+    await api.createInvite({ role: "viewer", email: "a@example.com" });
+    await api.createInvite({ role: "operator" });
+    const rows = await api.listInvites();
+    expect(rows.map((r) => r.role)).toEqual(["operator", "viewer"]);
+    expect(rows[1]?.email).toBe("a@example.com");
+    expect(rows[0]).not.toHaveProperty("email");
+    mock.control.setOwner(false);
+    await expect(api.listInvites()).rejects.toMatchObject({ code: "forbidden" });
+  });
+});
+
 describe("the mock's user operations keep the orchestrator's rules (FR-023)", () => {
   it("invites with a range and an email check, owner only", async () => {
     const mock = createMockApi();

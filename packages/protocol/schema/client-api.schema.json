@@ -607,6 +607,19 @@
           "type": "object"
         },
         {
+          "description": "Every invite, newest first, never with its token; answered `invites` (#1953, FR-002).\nOwner only.",
+          "properties": {
+            "type": {
+              "const": "list_invites",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Create an invite; answered `invite_created`, the only reply that carries its token\n(#1733, FR-012). Owner only.",
           "properties": {
             "email": {
@@ -4151,6 +4164,64 @@
       ],
       "type": "object"
     },
+    "InviteRow": {
+      "description": "An invite as the owner's invites list shows it (#1953, FR-002): never the token or its hash.",
+      "properties": {
+        "created_at": {
+          "description": "Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "created_by": {
+          "description": "The id of the owner who created it.",
+          "type": "string"
+        },
+        "email": {
+          "description": "The email it is addressed to; absent for a link anyone with a verified identity may use.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expired": {
+          "description": "Whether it passed its expiry unredeemed.",
+          "type": "boolean"
+        },
+        "expires_at": {
+          "description": "Unix seconds after which it cannot be redeemed.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "description": "The invite's id.",
+          "type": "string"
+        },
+        "redeemed": {
+          "description": "Whether it was redeemed.",
+          "type": "boolean"
+        },
+        "role": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/UserRole"
+            }
+          ],
+          "description": "The role the invited user gets."
+        }
+      },
+      "required": [
+        "id",
+        "role",
+        "created_by",
+        "created_at",
+        "expires_at",
+        "redeemed",
+        "expired"
+      ],
+      "type": "object"
+    },
     "IssueStatus": {
       "description": "The issue a worktree's directory names (#2061 M4c1).",
       "properties": {
@@ -5997,6 +6068,27 @@
             },
             "type": {
               "const": "users",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_invites`: newest first (#1953, FR-002).",
+          "properties": {
+            "rows": {
+              "description": "The invites.",
+              "items": {
+                "$ref": "#/definitions/InviteRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "invites",
               "type": "string"
             }
           },

@@ -1105,6 +1105,28 @@ pub(super) fn a_users_last_identity_is_never_unlinked(backend: &mut impl FullBac
     );
 }
 
+pub(super) fn invites_list_newest_first_with_the_redeemed(backend: &mut impl FullBackend) {
+    let t = tenant("default");
+    let auth = backend.auth(&t);
+    auth.create_user(&new_user("u1", Role::Owner)).unwrap();
+    for (id, at) in [("old", 1_u64), ("new", 3), ("mid", 2)] {
+        auth.create_invite(&NewInvite {
+            id: id.to_owned(),
+            token_hash: TokenHash::hash_of(id),
+            role: Role::Viewer,
+            email: None,
+            created_by: uid("u1"),
+            created_at: at,
+            expires_at: at + 100,
+        })
+        .unwrap();
+    }
+    auth.redeem_invite(&TokenHash::hash_of("mid"), &uid("u1"), 5)
+        .unwrap();
+    let ids: Vec<_> = auth.invites().unwrap().into_iter().map(|i| i.id).collect();
+    assert_eq!(ids, ["new", "mid", "old"]);
+}
+
 pub(super) fn identities_list_active_users_only(backend: &mut impl FullBackend) {
     let t = tenant("default");
     let auth = backend.auth(&t);
@@ -1203,6 +1225,7 @@ macro_rules! auth_tests {
             two_owners_demoting_each_other_at_once_leave_one,
             a_users_last_identity_is_never_unlinked,
             identities_list_active_users_only,
+            invites_list_newest_first_with_the_redeemed,
             the_bootstrap_reset_replaces_any_code_while_no_owner_exists
         );
     };

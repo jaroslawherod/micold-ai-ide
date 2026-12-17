@@ -75,6 +75,9 @@ pub enum RequestBody {
     /// Every active user with their linked identities; answered `users` (#1953, FR-001). Owner
     /// only.
     ListUsers,
+    /// Every invite, newest first, never with its token; answered `invites` (#1953, FR-002).
+    /// Owner only.
+    ListInvites,
     /// Create an invite; answered `invite_created`, the only reply that carries its token
     /// (#1733, FR-012). Owner only.
     InviteCreate {
@@ -1612,6 +1615,7 @@ impl RequestBody {
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
             | Self::ListUsers
+            | Self::ListInvites
             | Self::InviteCreate { .. }
             | Self::UserSetRole { .. }
             | Self::UserRemove { .. }
@@ -1727,6 +1731,11 @@ pub enum ServerBody {
     Users {
         /// The users.
         rows: Vec<UserRow>,
+    },
+    /// The answer to `list_invites`: newest first (#1953, FR-002).
+    Invites {
+        /// The invites.
+        rows: Vec<InviteRow>,
     },
     /// The answer to `invite_create`: the token, once (#1733, FR-012).
     InviteCreated(CreatedInvite),
@@ -2492,6 +2501,51 @@ pub struct IdentityRow {
     pub subject: Option<String>,
 }
 
+/// An invite as the owner's invites list shows it (#1953, FR-002): never the token or its hash.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct InviteRow {
+    /// The invite's id.
+    pub id: String,
+    /// The role the invited user gets.
+    pub role: UserRole,
+    /// The email it is addressed to; absent for a link anyone with a verified identity may use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// The id of the owner who created it.
+    pub created_by: String,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// Unix seconds after which it cannot be redeemed.
+    pub expires_at: u64,
+    /// Whether it was redeemed.
+    pub redeemed: bool,
+    /// Whether it passed its expiry unredeemed.
+    pub expired: bool,
+}
+
+impl InviteRow {
+    /// The row of `invite` at `now` (unix seconds): redeemed when it has a redemption, expired
+    /// when unredeemed and `now` has reached its expiry.
+    pub fn from_invite(invite: &crate::orchestrator::auth::Invite, now: u64) -> Self {
+        use crate::orchestrator::auth::Role;
+        let redeemed = invite.redeemed_at.is_some();
+        Self {
+            id: invite.id.clone(),
+            role: match invite.role {
+                Role::Owner => UserRole::Owner,
+                Role::Operator => UserRole::Operator,
+                Role::Viewer => UserRole::Viewer,
+            },
+            email: invite.email.clone(),
+            created_by: invite.created_by.as_str().to_owned(),
+            created_at: invite.created_at,
+            expires_at: invite.expires_at,
+            redeemed,
+            expired: !redeemed && now >= invite.expires_at,
+        }
+    }
+}
+
 /// A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
 /// the secret.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -3098,6 +3152,54 @@ mod tests {
                 ]
             }]
         }));
+    }
+
+    #[test]
+    fn list_invites_and_its_rows_round_trip() {
+        assert_eq!(
+            request(r#"{"id":3,"type":"list_invites"}"#).body,
+            RequestBody::ListInvites
+        );
+        round_trips_server(json!({
+            "id": 3,
+            "type": "invites",
+            "rows": [{
+                "id": "i1", "role": "operator", "email": "a@x.test", "created_by": "u1",
+                "created_at": 7, "expires_at": 90, "redeemed": false, "expired": false
+            }, {
+                "id": "i2", "role": "viewer", "created_by": "u1",
+                "created_at": 5, "expires_at": 9, "redeemed": true, "expired": false
+            }]
+        }));
+    }
+
+    #[test]
+    fn an_invite_row_derives_expired_and_redeemed_and_has_no_token() {
+        use crate::orchestrator::auth::{Invite, Role, TokenHash, UserId};
+        let mut invite = Invite {
+            id: "i1".into(),
+            token_hash: TokenHash::hash_of("secret-token"),
+            role: Role::Operator,
+            email: Some("a@x.test".into()),
+            created_by: UserId::new("u1").unwrap(),
+            created_at: 10,
+            expires_at: 100,
+            redeemed_by: None,
+            redeemed_at: None,
+        };
+        let open = InviteRow::from_invite(&invite, 99);
+        assert!(!open.expired && !open.redeemed);
+        assert!(InviteRow::from_invite(&invite, 100).expired);
+        invite.redeemed_by = Some(UserId::new("u2").unwrap());
+        invite.redeemed_at = Some(50);
+        let done = InviteRow::from_invite(&invite, 500);
+        assert!(
+            done.redeemed && !done.expired,
+            "a redeemed invite is not expired"
+        );
+        let text = serde_json::to_string(&done).unwrap();
+        assert!(!text.contains("secret-token") && !text.contains(invite.token_hash.as_str()));
+        assert!(!text.contains("token"), "{text}");
     }
 
     #[test]

@@ -10,22 +10,22 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1953
 - **Worktree branch**: feat/1953_triage-web-users-daemons
 - **Started**: 2026-12-08
-- **Phase**: gate M1
-- **Next step**: wait for CI on the M1 PR.
+- **Phase**: gate M2
+- **Next step**: scoped gate (running), then push and open the M2 PR; CI is the gate (CLAUDE.md: units run no full gate).
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
 | #2292 | Design PR | merged | ce407c0c8fddf738b8242b5d681e8762013f384f |
-| #2357 | M1 | open | |
+| #2357 | M1 | merged | 11ac7dc2ab6c82e43c357f0e7600fb42b8652d97 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T012 | full | Users screen (list, role, remove) | #2357 | in review |
-| M2 | T013–T021 | full | Invites | | pending |
+| M1 | T001–T012 | full | Users screen (list, role, remove) | #2357 | merged |
+| M2 | T013–T021 | full | Invites | | in review |
 | M3 | T022–T028 | full | Link and unlink identities | | pending |
 | M4 | T029–T035 | full | Audit log | | pending |
 | M5 | T036–T046 | full | Signed-in browsers (11 tasks; one vertical slice, no acceptance split) | | pending |
@@ -84,3 +84,5 @@ None yet.
 ## Notes
 
 Tasks unit settled plan open points: refresh rows are never pruned (R-C); `/auth/link/start` needs no change, callback already returns `linked=1` / `error=<reason>` (R-D); `daemon_offline` is a new refusal reason (R-F). `speckit-analyze` fixes: split large tasks, reuse `CopyField` (no `CopyOnceField`), SC-003 qualified for pre-`sid` tokens, FR-006 email optional, FR-018 names the refresh refusals.
+
+M2: Review A (sonnet, diff): CLEAN, 2 MINOR left (a failed reload after create unmounts the one-time dialog; the mock never marks invites expired or redeemed). Review B (conformance): CLEAN, 1 MINOR (ledger, fixed). Verify: jest Invites 6 and protocol 341 green; ws_admin 8, invites store suite and core invite tests green. The M1 branch rebase onto main dropped the already-merged M1 commit (skipped).

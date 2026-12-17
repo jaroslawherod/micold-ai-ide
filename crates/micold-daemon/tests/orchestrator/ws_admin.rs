@@ -1,6 +1,6 @@
 //! #1953 M1 (T006): the owner's read of the users over `/api/ws` and the screen's operations on
 //! them, against the in-memory stores on a real listener. Covers US1 scenarios 1-5, FR-001,
-//! FR-011, FR-015 and SC-005.
+//! FR-011, FR-015 and SC-005. M2 (T015) adds `list_invites` (US2, FR-002, FR-013, FR-016, SC-004).
 
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -24,6 +24,7 @@ use crate::ws_support::{fast, Api, Ws, ALLOWED};
 struct Rig {
     api: Api,
     store: Arc<MemoryAuthStore>,
+    audit: Arc<MemoryAuditStore>,
     issuer: Arc<TokenIssuer>,
 }
 
@@ -47,7 +48,7 @@ async fn rig() -> Rig {
     );
     let users = UserOps::new(
         Arc::clone(&store) as Arc<dyn AuthStore>,
-        audit as Arc<dyn AuditStore>,
+        Arc::clone(&audit) as Arc<dyn AuditStore>,
         Arc::clone(&authenticator),
     );
     let api = Api::start_with(ApiOptions {
@@ -58,7 +59,12 @@ async fn rig() -> Rig {
         ..fast()
     })
     .await;
-    Rig { api, store, issuer }
+    Rig {
+        api,
+        store,
+        audit,
+        issuer,
+    }
 }
 
 /// A signed-in user: the access token and the refresh token.
@@ -243,4 +249,83 @@ async fn a_removal_closes_the_sockets_drops_the_row_and_fails_the_refresh() {
         .ask(json!({"id": 3, "type": "user_remove", "user": "bo"}))
         .await;
     assert_eq!(again["reason"], "unknown_user", "{again}");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_operator_or_viewer_is_refused_list_invites() {
+    let rig = rig().await;
+    rig.user("ann", Role::Owner, "1");
+    let operator = rig.user("bo", Role::Operator, "2");
+    let viewer = rig.user("cy", Role::Viewer, "3");
+    for login in [&operator, &viewer] {
+        let mut ws = rig.socket(login).await;
+        let reply = ws.ask(json!({"id": 1, "type": "list_invites"})).await;
+        assert_eq!(reply["type"], "error", "{reply}");
+        assert_eq!(reply["code"], "forbidden", "{reply}");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_created_invite_lists_without_its_token_and_an_unaddressed_one_has_no_email() {
+    let rig = rig().await;
+    let ann = rig.user("ann", Role::Owner, "1");
+    let mut owner = rig.socket(&ann).await;
+    let empty = owner.ask(json!({"id": 1, "type": "list_invites"})).await;
+    assert_eq!(empty["type"], "invites", "{empty}");
+    assert_eq!(empty["rows"], json!([]));
+    let addressed = owner
+        .ask(json!({"id": 2, "type": "invite_create", "role": "operator", "email": "new@example.test", "ttl_seconds": 3600}))
+        .await;
+    assert_eq!(addressed["type"], "invite_created", "{addressed}");
+    let token = addressed["token"].as_str().unwrap().to_owned();
+    assert!(
+        !addressed.to_string().contains("new@example.test"),
+        "the create reply carries no invitee email: {addressed}"
+    );
+    let open = owner
+        .ask(json!({"id": 3, "type": "invite_create", "role": "viewer"}))
+        .await;
+    assert_eq!(open["type"], "invite_created", "{open}");
+    let reply = owner.ask(json!({"id": 4, "type": "list_invites"})).await;
+    assert_eq!(reply["type"], "invites", "{reply}");
+    let rows = reply["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 2, "{reply}");
+    let by_role = |role: &str| rows.iter().find(|r| r["role"] == role).unwrap();
+    let (mine, any) = (by_role("operator"), by_role("viewer"));
+    assert_eq!(mine["email"], "new@example.test");
+    assert_eq!(mine["created_by"], "ann");
+    assert_eq!(mine["redeemed"], false);
+    assert_eq!(mine["expired"], false);
+    assert_eq!(mine["expires_at"], addressed["expires_at"]);
+    assert!(any.get("email").is_none(), "unaddressed: {any}");
+    let text = reply.to_string();
+    for secret in [token.as_str(), open["token"].as_str().unwrap()] {
+        assert!(!text.contains(secret), "no token in the list: {text}");
+    }
+    assert!(!text.contains("token"), "no token field: {text}");
+    let audit = format!("{:?}", rig.audit.recent(50, None).unwrap());
+    assert!(audit.contains("invite_create"), "{audit}");
+    assert!(
+        !audit.contains(&token) && !audit.contains("new@example.test"),
+        "SC-004, FR-013: {audit}"
+    );
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invalid_email_or_lifetime_is_refused_and_no_invite_exists() {
+    let rig = rig().await;
+    let ann = rig.user("ann", Role::Owner, "1");
+    let mut owner = rig.socket(&ann).await;
+    let bad_email = owner
+        .ask(json!({"id": 1, "type": "invite_create", "role": "viewer", "email": "nobody"}))
+        .await;
+    assert_eq!(bad_email["reason"], "invalid_email", "{bad_email}");
+    for ttl in [59_u64, 30 * 24 * 3600 + 1] {
+        let reply = owner
+            .ask(json!({"id": 2, "type": "invite_create", "role": "viewer", "ttl_seconds": ttl}))
+            .await;
+        assert_eq!(reply["reason"], "invalid_ttl", "{reply}");
+    }
+    let list = owner.ask(json!({"id": 3, "type": "list_invites"})).await;
+    assert_eq!(list["rows"], json!([]), "{list}");
 }

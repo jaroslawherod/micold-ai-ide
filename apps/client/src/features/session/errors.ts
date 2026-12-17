@@ -126,6 +126,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // The owner's users screen (#1953 FR-005, FR-014).
   last_owner: "refusal.lastOwner",
   unknown_user: "refusal.unknownUser",
+  // The invite form (#1953 FR-006, US2.3).
+  invalid_ttl: "refusal.invalidTtl",
+  invalid_email: "refusal.invalidEmail",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

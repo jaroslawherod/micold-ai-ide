@@ -26,6 +26,7 @@ import { DaemonConnections } from "./DaemonConnections";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "./DaemonSettingsSection";
 import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "./OrchestratorGithubTokens";
 import { OrchestratorUpstreams } from "./OrchestratorUpstreams";
+import { Invites } from "./Invites";
 import { Users } from "./Users";
 import { useUsers } from "./useUsers";
 
@@ -233,7 +234,12 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
         </>
       );
     case "users":
-      return <Users />;
+      return (
+        <>
+          <Users />
+          <Invites />
+        </>
+      );
     case "tokens":
       return (
         <>

@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use micold_core::client_api::messages::{
-    CreatedInvite, IdentityRow, ServerBody, ServerMessage, UserRole, UserRow,
+    CreatedInvite, IdentityRow, InviteRow, ServerBody, ServerMessage, UserRole, UserRow,
 };
 use micold_core::orchestrator::users;
 use micold_core::orchestrator::{
@@ -171,6 +171,21 @@ impl UserOps {
             })
             .await?;
         Ok(ServerBody::Users { rows })
+    }
+
+    /// `list_invites`: every invite, newest first, as rows without a token (#1953, FR-002).
+    pub async fn invites(&self) -> Result<ServerBody, OpError> {
+        let now = unix_now();
+        let rows = self
+            .blocking(move |store, _| {
+                Ok(store
+                    .invites()?
+                    .iter()
+                    .map(|invite| InviteRow::from_invite(invite, now))
+                    .collect())
+            })
+            .await?;
+        Ok(ServerBody::Invites { rows })
     }
 
     /// `invite_create`.

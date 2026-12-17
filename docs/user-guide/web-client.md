@@ -993,6 +993,24 @@ Below 600 px each user is a card.
   changed." and nothing changes. If another owner changed the same user a moment earlier, the
   list is read again and you see how it stands.
 
+#### Invites
+
+Below the users, an owner sees **Invites**. Choose the role of the person you are inviting, then who
+may use the invite: **A person with this email** (type the address; the provider must have verified
+the same email) or **Anyone with a verified sign-in**, a link you share yourself, which is also the way
+in for a person without a verified email. Choose how long it stays valid (1 day, **1 week** by default,
+or 30 days) and press **Create invite**.
+
+- **The link is shown once.** The dialog shows the invite link with a **Copy** button. Closing it drops
+  the link from the page; it cannot be read again, so copy it before you close. Send it to the person
+  (the link opens the sign-in page, see Signing in).
+- **The list.** Every invite shows its role, its address (or "any verified identity"), who created it,
+  when, and whether it is **Open**, **Redeemed** or **Expired**. The list never carries the link, and
+  a redeemed or expired invite has nothing to copy: create a new one.
+- **Refusals.** An address that is not an email is refused with "That is not a valid email address."
+  and a lifetime outside 1 minute to 30 days with "An invite lives from 1 minute to 30 days."; no
+  invite is created then.
+
 ## The connection
 
 The list follows the orchestrator live: a session created, renamed or ended appears within about two
