@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
 - **Phase**: milestone M4
-- **Next step**: M4 part 3: compile the uncompiled WIP, write tests, wire link/probe/session refusal, rest per Handover.
+- **Next step**: M4 PR open; orchestrator waits on CI and merges; then M5.
 
 ## Pull requests
 
@@ -29,7 +29,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
 | M2 | T023–T025 | full | chart provisioner RBAC | #2588 | merged |
 | M3 | T026–T032 | full | pod start | #2594 | merged |
-| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
+| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | PR open |
 | M5 | T042–T046 | full | web client | #… | pending |
 | M6 | T047–T049 | full | restart, FR-025/FR-026 script, parity | #… | pending |
 
@@ -71,25 +71,12 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M4 | A | F8 MINOR remove with confirm=true does not re-check sessions | The remove confirmation names what is deleted; sessions of a daemon being removed go with it, and the owner confirmed the removal. |
 | M3 | A | F6 MINOR missing allowed sign-in Secret ends as TimedOut{pod} | The cause names the pod step; a pre-check of the Secret belongs to the M4 failure causes (T033). |
 
 ## Handover
 
-M4 part 2 hit the context cap while waiting on the build lock (another worktree's build held it). The code below is written but **never compiled and no test written yet** (commit "wip(1957): M4 stop/remove/version code, uncompiled"). Next unit (part 3, the last allowed): (1) `scripts/build-lock.sh cargo check -p micold-daemon --tests` detached with hold.sh, fix compile errors (likely spots: `pod.rs` `delete_and_wait`/`delete_view` and the refactored `rollback` loop, `supervisor.rs` `run_op` match arms and `begin_op` return type, `service.rs` new fns, `provisioning_supervisor.rs:339` uses `supervisor.remove` which now returns `Vec<String>`); (2) write the tests (TDD order is already broken for this slice: write them now, make sure each would fail without the code): `provisioning_stop_remove.rs`, `provisioning_version.rs`, `provisioning_failure.rs`, `provisioning_edit.rs` in `crates/micold-daemon/tests/`, each with a `[[test]]` entry in `crates/micold-daemon/Cargo.toml` (see `provisioning_pod` at l.195; `every_test_file_is_wired.rs` checks it). Rigs: copy `Rig` from `tests/provisioning_pod.rs` (supervisor + PodProvisioner + FakeCluster) for supervisor/pod level; drive `ProvisioningService::handle(Role::Owner, "owner", RequestBody::...)` directly (pub) with `MemoryAuditStore` for the service level (see `provisioning_client_api.rs` l.44-70 for the constructor args).
-
-Done (uncompiled), all under `crates/micold-daemon/src/orchestrator/provisioning/`:
-- `fake_cluster.rs`: `set_unreachable(bool)`, `set_delay(Duration)`, `gate()` at the top of create/get/delete/list.
-- `pod.rs`: `delete_and_wait`, `delete_view` (UID precondition, `is_ours`, waits gone), `selector_of`; `stop` deletes only the pod; `remove` lists pod/pvc/secret by label and deletes, first list failing => `Err` (cluster unreachable), later failures and failed deletes => leftover names; `will_delete` override names pod, volume, config and enroll secret; rollback now uses `delete_and_wait`.
-- `mod.rs`: `Provisioner::will_delete` default method, `DaemonProbe` trait, `NoProbe`; re-exports `FakeProbe`. `fake.rs`: `FakeProbe::{new,set}`.
-- `supervisor.rs`: `Refusal::{NotMismatched,HasSessions}`; `stop` / `remove` (now returns leftovers `Vec<String>`, awaits `run_op`) / `will_delete` / `version_mismatch(id,found,supported)` (Running -> VersionMismatch) / `linked(id)` (VersionMismatch -> Running) / `replace(id)` (stop, await, then start); `begin_op` returns the `JoinHandle<Vec<String>>`; `run_op` Remove always deletes the row and revokes, an `Err` from the provisioner (cluster unreachable) makes the leftovers `provisioner.will_delete(&row)`.
-- `service.rs`: `set_probe` (OnceLock), `version_mismatch`, `linked`, `refuse_session(daemon) -> Option<String>` (names both versions), `stop` (owner check, `ConfirmationRequired{sessions}` unless every active session is in `confirm_sessions`), `remove` (`ConfirmationRequired{will_delete}` unless `confirm`; then `Removed{leftovers}`), `replace` (refuses `has_sessions`; unknown probe answer counts as sessions); `not_yet_supported` removed; `From<Refusal>` maps `not_mismatched`, `has_sessions`. `audit.rs`: `record_leftovers` writes an extra `provision.remove` entry `leftovers: a, b`.
-
-Still to do:
-- **Wiring**: (a) `orchestrator/link.rs::report_link` (l.473): when `links().report` returns false, `Refused(VersionMismatch{found,supported})` => `tokio::spawn` `service.version_mismatch(id,&found,&supported)`; `Accepted` => `service.linked(id)`. (b) `orchestrator/mod.rs` after the service exists (`set_provisioning` ~l.329) set a real probe: wrapper over `list::ask(shared,&WireDaemonId,ListKind::Sessions)` (list.rs l.100, `ListRows::Sessions` rows, session id = `SessionSummary.id`); returns `None` on `Err`. (c) `directory.rs::create` (~l.1233, before the provider resolution): `if let Some(service)=self.provisioning() { if let Some(why)=service.refuse_session(daemon).await { return Err(ApiError::refused("version_mismatch", why)) } }` (T034 and its test in `provisioning_version.rs`).
-- Carried-in M3 deferrals: (1) in `pod.rs::start_pod` before creating anything, `cluster.get(ObjectKind::Secret, &pod::sign_in_secret_name(cli))` for each `AllowedSecret::SignIn`; absent => new `FailureCause::SecretMissing{name}` (core `failure.rs` `text` + its test table, `supervisor.rs::cause_name`) at `Step::CreateSecrets`. (2) NetworkPolicy egress to the API server: `networkPolicy.apiServer` value + `values.schema.json` + template + a case in `scripts/tests/chart-provisioner.test.sh` (find the chart with `grep -rl provisioner deploy charts 2>/dev/null`).
-- T035: 100-repeat failure injection (FakeCluster `refuse_create` per kind, pod failures, link timeout, cancel) with `cluster.names(kind)` empty; step timeouts; SC-005 median over >=20 ops with/without a start (`set_delay`). T036 edit tests. T037 stop/remove tests (stop with sessions => confirmation, volume kept, remove confirm names, unreachable => row gone + leftovers, audit has leftovers entry, non-owner refused). T040 extend `scripts/e2e-kind.sh` (online, stop, remove, `kube-system` refusal). T041 `docs/user-guide/provisioned-daemons.md`.
-- Gates: scoped-gate.sh (detached, hold.sh), chart test script, doc-set check; Review A high and Review B on `origin/main...HEAD`; record every round with record-verdict.sh; PR "feat(1957): ... (#1957)" with `Refs #1957`. Previous PR: #2594 merged 332ea0e1fb694cc0c82260a270e94c0208cf72ff.
-- Local note: the shared build lock was held by the worktree `chore-2492_kubernetes-is-the-only-runtime-remove-the` for hours; just wait (do not kill). A `/tmp/m4check.log` check of mine may still be queued: `pkill -f "cargo check -p micold-daemon"` is mine only if no other session started it; leave it if unsure.
+None.
 
 ## Dropped by the Kubernetes-only decision
 
@@ -121,3 +108,18 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 | scripts/autopilot/scoped-gate.sh | run | fmt, clippy green; core tests green except terminal_history_store `unix::the_directory_is_0700_and_the_file_0600` (local setgid env, known, untouched); daemon lib 692 pass, 1 local-env failure `git_credential::get_without_a_file...` (a real token in the env, untouched file) |
 | chart-provisioner.test.sh | run | 27 checks pass (helm 4.3.2) |
 | e2e-kind, sandbox | excluded | M4 owns the kind e2e; on demand in CI |
+
+## Gates (M4: T033-T041)
+
+| Gate | Status | Result |
+|---|---|---|
+| provisioning_version, _failure, _edit, _stop_remove, _supervisor, _pod, _client_api | run | 7, 5, 7, 7, 10, 8, 6 green |
+| chart-provisioner.test.sh | run | 31 checks pass (helm 4.3.2) |
+| scripts/autopilot/scoped-gate.sh | run | see PR; recorded below after the last run |
+| doc-set check | run | pass |
+| e2e-kind | excluded | the T040 block in `scripts/e2e-kind.sh` is opt-in (`MICOLD_E2E_PROVISIONER=1`, websocat, owner token, daemon id); no kind cluster here, and the harness that installs `ci/provisioner.yaml`, mints the owner token and adds the daemon is not written: follow-up for M6 |
+
+## Follow-ups (M4)
+
+- T040 harness: wire the provisioner e2e block into `mise run e2e-kind` (install with `ci/provisioner.yaml`, add and start a daemon through the owner API, export the variables, ci.yml websocat step). Left for M6 (needs a kind cluster to prove).
+- SC-005 isolation probe asserts a 10% median bound on wall time; if it flakes on CI use a paused clock.
