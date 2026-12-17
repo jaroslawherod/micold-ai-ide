@@ -140,7 +140,7 @@ describe("provisioned daemons (#1957 M5)", () => {
     expect(screen.getByText("build box")).toBeTruthy();
   });
 
-  it("says so when the orchestrator offers no kind, or does not know provisioning, or fails to answer", async () => {
+  it("says so when the orchestrator offers no kind", async () => {
     const none = createMockApi();
     none.control.setProvisionerKinds([{ kind: "kubernetes", offered: false, reason: "no cluster" }]);
     await openSettings(none);
