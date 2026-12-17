@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: feat/1952_triage-claude-credentials
 started: 2026-12-08
 phase: milestones
-next_step: "M3 PR open: orchestrator waits on CI and merges; then the close unit"
+next_step: "M3 PR #2677 open: orchestrator waits on CI and merges; then the close unit"
 prs:
   - pr: 2288
     purpose: Design
@@ -25,6 +25,9 @@ prs:
     purpose: M2
     state: merged
     sha: 2d8a0c2b6aeb82858cf226c521e433f7cec8216c
+  - pr: 2677
+    purpose: M3
+    state: open
 milestones:
   - id: M1
     tasks: T001-T010, T008a
@@ -42,6 +45,7 @@ milestones:
     tasks: T016-T019, T018a
     tier: full
     deliverable: "Claude state in the web client"
+    pr: 2677
     state: open
 tasks:
   - id: T016, T017
@@ -50,6 +54,7 @@ tasks:
     effort: high
     executes: unit
     state: done
+    pr: 2677
     gates:
       - gate: client jest (settings tests), tsc of client and protocol, protocol tests
         status: run
@@ -66,6 +71,7 @@ tasks:
     effort: high
     executes: unit
     state: done
+    pr: 2677
     gates:
       - gate: client jest (transcript test), tsc
         status: run
@@ -82,6 +88,7 @@ tasks:
     effort: high
     executes: unit
     state: done
+    pr: 2677
     gates:
       - gate: check-doc-set-complete.sh
         status: run
