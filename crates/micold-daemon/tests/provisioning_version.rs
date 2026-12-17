@@ -31,7 +31,6 @@ struct Rig {
     _db: SqliteBackend,
     store: Arc<SqlProvisionedStore>,
     cluster: Arc<FakeCluster>,
-    audit: Arc<MemoryAuditStore>,
     probe: Arc<FakeProbe>,
     service: Arc<ProvisioningService>,
 }
@@ -73,7 +72,6 @@ fn rig() -> Rig {
         _db: db,
         store,
         cluster,
-        audit,
         probe,
         service,
     }
@@ -227,7 +225,10 @@ fn a_replace_is_refused_while_the_daemon_runs_sessions_or_cannot_be_asked() {
         let refused = replace(&rig, "d1").err().unwrap();
         assert_eq!(refused.reason.as_deref(), Some("has_sessions"));
     }
-    assert!(matches!(rig.state("d1"), ProvisionState::VersionMismatch { .. }));
+    assert!(matches!(
+        rig.state("d1"),
+        ProvisionState::VersionMismatch { .. }
+    ));
     assert_eq!(rig.cluster.names(ObjectKind::Pod), [names("d1").pod]);
     assert!(!rig.cluster.calls().iter().any(|c| c.starts_with("delete")));
 }

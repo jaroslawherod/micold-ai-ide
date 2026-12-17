@@ -86,7 +86,13 @@ pub fn record_leftovers(
     now: u64,
 ) -> Result<(), StoreError> {
     let detail = format!("leftovers: {}", leftovers.join(", "));
-    let entry = NewAuditEntry::new(now, actor, ProvisionAction::Remove.as_str(), target, &detail)?;
+    let entry = NewAuditEntry::new(
+        now,
+        actor,
+        ProvisionAction::Remove.as_str(),
+        target,
+        &detail,
+    )?;
     audit.append(&entry).map(|_| ())
 }
 

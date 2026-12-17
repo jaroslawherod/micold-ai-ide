@@ -1656,7 +1656,13 @@ impl provisioning::DaemonProbe for SessionProbe {
         Box::pin(async move {
             let shared = self.0.upgrade()?;
             let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            match list::ask(&shared, &id, list::ListKind::Sessions).await {
+            match list::ask(
+                &shared,
+                &id,
+                micold_core::protocol::routing::ListKind::Sessions,
+            )
+            .await
+            {
                 Ok(micold_core::protocol::messages::ListRows::Sessions(rows)) => {
                     Some(rows.into_iter().map(|s| s.id.to_string()).collect())
                 }

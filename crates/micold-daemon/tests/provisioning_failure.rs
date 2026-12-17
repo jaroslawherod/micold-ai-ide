@@ -215,7 +215,7 @@ fn a_hundred_failed_starts_at_every_step_leave_nothing_behind() {
                         rig.cluster.set_delay(Duration::ZERO);
                     }
                 }
-                (rig, step, cause)
+                (&rig, step, cause)
             }
         };
         let failure = rig.failure(&id);

@@ -436,7 +436,12 @@ impl Supervisor {
             inner.release(&row.id);
             return Err(error.into());
         }
-        Ok(tokio::spawn(run_op(Arc::clone(inner), provisioner, row, op)))
+        Ok(tokio::spawn(run_op(
+            Arc::clone(inner),
+            provisioner,
+            row,
+            op,
+        )))
     }
 
     /// At orchestrator start (FR-022): a start that was under way is `Failed {interrupted}` with
@@ -524,7 +529,7 @@ async fn run_op(
     let began = Instant::now();
     let outcome = caught(async {
         match op {
-            Op::Stop => provisioner.stop(&row).await,
+            Op::Stop => provisioner.stop(&row).await.map(|()| Vec::new()),
             Op::Remove => provisioner.remove(&row).await.map(|left| left.0),
         }
     })

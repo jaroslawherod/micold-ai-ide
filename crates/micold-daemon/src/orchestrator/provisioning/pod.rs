@@ -12,8 +12,8 @@ use micold_core::orchestrator::provisioning::pod::{
     MANAGED_BY_VALUE,
 };
 use micold_core::orchestrator::provisioning::{
-    validate, FailureCause, FieldError, KindSettings, ProvisionEvent, ProvisionFailure,
-    ProvisionKind, Step,
+    validate, AllowedSecret, FailureCause, FieldError, KindSettings, ProvisionEvent,
+    ProvisionFailure, ProvisionKind, Step,
 };
 use micold_core::orchestrator::redact::scrub;
 use serde_json::Value;
@@ -497,9 +497,7 @@ impl Provisioner for PodProvisioner {
                 {
                     Ok(Ok(listed)) => listed,
                     // The first look failing means the cluster cannot be reached at all.
-                    Ok(Err(error)) if index == 0 => {
-                        return Err(failure_of(Step::CreatePod, error))
-                    }
+                    Ok(Err(error)) if index == 0 => return Err(failure_of(Step::CreatePod, error)),
                     Err(_) if index == 0 => {
                         return Err(ProvisionFailure::new(
                             Step::CreatePod,
@@ -514,11 +512,7 @@ impl Provisioner for PodProvisioner {
                     }
                 };
                 for view in listed {
-                    if self
-                        .delete_view(kind, &view, &daemon.id)
-                        .await
-                        .is_err()
-                    {
+                    if self.delete_view(kind, &view, &daemon.id).await.is_err() {
                         left.push(view.name);
                     }
                 }

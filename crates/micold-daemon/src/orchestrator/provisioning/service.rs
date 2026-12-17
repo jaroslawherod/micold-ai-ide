@@ -15,7 +15,9 @@ use tokio::sync::Notify;
 
 use super::audit::{authorize_request, record_leftovers, ProvisionAction, RequestRefusal};
 use super::supervisor::{Clock, Refusal};
-use super::{Availability, DaemonProbe, EnrollmentMinter, LinkOutcomeSink, Provisioner, Supervisor};
+use super::{
+    Availability, DaemonProbe, EnrollmentMinter, LinkOutcomeSink, Provisioner, Supervisor,
+};
 use crate::orchestrator::authz::NOT_PERMITTED;
 use crate::orchestrator::db::provisioned::{Desired, Insert, ProvisionedRow, SqlProvisionedStore};
 use crate::orchestrator::directory::ApiError;
