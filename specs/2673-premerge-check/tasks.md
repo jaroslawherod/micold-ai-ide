@@ -28,9 +28,11 @@ behaviour. No user-guide task.
 **Independent Test**: `scripts/tests/premerge-check.test.sh`, one case per slug.
 
 - [ ] T005 [US1] Write `scripts/tests/premerge-check.test.sh` (sources `scripts/tests/lib/verdict-fixtures.sh`), failing first: one case per failure slug of `contracts/premerge-check.md`, with `<unit>` given both as a ledger path and as a worktree directory resolved by `ledger-of.sh` (FR-004), and one timed case that a local-heads run ends under 30 s (SC-003) (`usage`, `gh-failed`, `ledger-unreadable`, `ledger-invalid`, `ledger-repairable`, `ledger-mismatch`, `no-verdict`, `pr-link-missing`, `verdict-not-approved`, `verdict-stale`, `head-invalid`, `head-unreachable`, `heads-incomparable`) and each passing slug (`ok`, `carried`, `unguarded`), asserting exit code and last line; after every case no comment logged, `git status --porcelain` empty, no push
-- [ ] T006 [US1] Create `scripts/premerge-check.sh` per plan D2 (steps 1 to 8, detail line before `reason=`), with the slug and exit-code table in its header (FR-002); `scripts/tests/premerge-check.test.sh` (T005) green
+- [ ] T006 [US1] Create `scripts/premerge-check.sh` per plan D2 (steps 1 to 8, detail line before `reason=`), with the slug and exit-code table in its header (FR-002); `scripts/tests/premerge-check.test.sh` (T005) and the T008 static case green
 
 ## Phase 3: User Story 3 - One implementation of the verdict rules (P2)
+
+T008 is written before T006 (see Dependencies); T007 follows T006.
 
 **Goal**: the check and the guard agree, and neither keeps its own copy of the rules (the extraction of T003 and T004 is its implementation).
 
