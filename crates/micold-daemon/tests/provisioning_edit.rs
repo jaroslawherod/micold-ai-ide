@@ -140,7 +140,7 @@ impl Rig {
 struct ApiRefusal(ErrorCode, String);
 
 fn refusal(reply: Result<ServerBody, ApiRefusal>) -> ApiRefusal {
-    reply.err().expect("the edit is refused")
+    reply.expect_err("the edit is refused")
 }
 
 #[test]
