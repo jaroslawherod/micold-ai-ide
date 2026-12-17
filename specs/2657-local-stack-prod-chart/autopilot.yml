@@ -12,8 +12,8 @@ supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
 phase: implement
-next_step: "M2 T026-T027, then M2 reviews; see Handover"
-prs: []
+next_step: "M2 reviews A and B (prompts specs/2657-local-stack-prod-chart/review-a-M2.md, review-b-M2.md; snapshot 5f335d4ca2f2af106352732f0ab8446e444a86a0:53be6fb62ad3f21b0390dd58307bdff7f531f50f), then CI with run-e2e on #2662"
+prs: [2662]
 milestones:
   - id: M1
     tasks: T001-T019
@@ -151,15 +151,7 @@ reviews:
     head: a6c16be7933edf03a893435a5d5062a584e9dcd6
     verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, I1-I4 analyze; all fixed in a6c16be7933edf03a893435a5d5062a584e9dcd6"
 declined: []
-handover: |
-  M2 stacked on the same branch and PR as M1 (#2662, draft; one PR carries both milestones per D6, no second branch: units never create branches). Done and committed: T020-T025.
-  T020 scripts/tests/local-stack-migrate.test.sh (65 cases, green; run with a real rm first on PATH: PATH=/usr/bin:/bin:$PATH), test-first commit 61166a5.
-  T021 scripts/lib/local-stack-migrate-jobs.yaml; T022 scripts/local-stack-verify.mjs (+ test .mjs, green); T023 scripts/lib/local-stack-migrate.sh wired into scripts/local-stack-kind.sh
-  (classification, preflight before any write, quiesce before the cluster section, cluster phases before the image builds, migrate_restore in place of the dump restore, enrolled/verified after install, failure deletes the new cluster in the exit trap);
-  T024 remove-old-layout (local-stack.sh dispatch, mise task local-stack-remove-old-layout); T025 deploy/e2e/previous-local-stack/ (fixture + README Pin). M1's old-layout refusal cases in local-stack-kind.test.sh narrowed to partial (od, dd) refusals.
-  Deviations to note in the PR: old PGDATA is postgres/18/docker (classification accepts it and postgres/PG_VERSION); one copy Job per directory, not one Job; the row-delete Job (R9) is templated but not called (M4 in the e2e decides);
-  verify does not yet check each daemon's home/ sign-in files in its pod (T026's e2e asserts them).
-  NEXT: T026 scripts/e2e-kind-upgrade.sh (shard upgrade, rows S5, M1..M9) + e2e-inventory rows/test + ci.yml matrix entry with fetch-depth: 0 + ci step running local-stack-migrate.test.sh and node --test local-stack-verify.test.mjs + e2e-images.test.sh placement; T027 docs (docs/user-guide/web-client.md migration + removal command, docs/development/kube-e2e.md, quickstart.md); then verify.md (review A/B via REVIEWS-NEEDED files), PR body update for M1+M2.
+handover: None.
 escalation: None.
 followups: []
 

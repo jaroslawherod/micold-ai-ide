@@ -140,8 +140,13 @@ complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`,
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
 install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
 
-- `kube-prod-e2e` is a matrix of two shards (#2657): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8) and `local`
-  runs `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L15, B1..B3, below). `scripts/e2e-inventory.txt`
+- `kube-prod-e2e` is a matrix of three shards (#2657): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local`
+  runs `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L15, B1..B3, below) and `upgrade` runs
+  `scripts/e2e-kind-upgrade.sh` (rows S5, M1..M9): it starts a real sidecar-layout stack with the previous release's script
+  (`deploy/e2e/previous-local-stack/`, pinned; the shard checks out with `fetch-depth: 0` so S5 can diff it against the pin),
+  gives it state, and runs the new `up` on it with the cluster running (stopped after each migration phase with
+  `MICOLD_LOCAL_MIGRATE_STOP_AFTER` and rerun), its node stopped and no cluster; then three seeded verification failures
+  and `remove-old-layout`. It needs passwordless `sudo` (copies and digests of directories the pods own, a small tmpfs). `scripts/e2e-inventory.txt`
   lists the rows of each shard; every row prints `check: <ID> ok|skip|FAILED` and the shard compares them with the registry;
   `scripts/tests/e2e-inventory.test.sh` keeps the registry, the scripts, the matrix and the spec together. The `prod` shard:
   It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,

@@ -1,0 +1,241 @@
+#!/usr/bin/env bash
+# Shard `upgrade` of CI's `kube-prod-e2e` (#2657 M2, FR-020..FR-027, contracts/e2e-inventory.md): a real sidecar-layout local
+# stack, started by the previous release's script (deploy/e2e/previous-local-stack/, kept as a fixture), carried over in place
+# by the new `up` (scripts/local-stack.sh, scripts/lib/local-stack-migrate.sh). Rows (scripts/e2e-inventory.txt):
+#   S5  the migration's script suite (stub tools, no cluster)
+#   M1  the old stack is real: a sidecar release, postgres/, orchestrator/ and daemon-<i>/ in the data directory (3 daemons, for M7)
+#   M2  the old stack is given state: the demo project and sessions, a scripted session that pushes, an uncommitted change,
+#       a sign-in marker in each daemon's HOME, a marker row; the project, session and daemon lists recorded
+#   M3  the new `up` runs on (a) the cluster running, (b) the cluster kept with its node stopped, (c) only the data directory
+#   M4  the carried state equals the recorded one; a session starts in the carried stack and pushes
+#   M5  the old paths' digests are unchanged and nothing old is removed
+#   M6  stopped after each phase (MICOLD_LOCAL_MIGRATE_STOP_AFTER) and rerun; a further run changes nothing
+#   M7  MICOLD_LOCAL_DAEMONS=2 on 3 old daemons: daemon-2 named in the summary and kept; 3 brings it over
+#   M8  a failed verification (the carried lists altered, an unreadable daemon file, too little space): non-zero exit, the
+#       check named, the new cluster deleted, the digests unchanged, and the previous script starts the old stack again
+#   M9  remove-old-layout: refused on an unverified directory; after a verified one it removes only the old paths
+# Each prints `check: <ID> ok|skip|FAILED`; the end compares them with the registry. Needs what e2e-kind-local.sh needs, and
+# passwordless sudo (the data directories hold files of the pods' users: copies, digests, the tmpfs of M8).
+#   MICOLD_E2E_LOG_DIR  failure logs (target/e2e-logs/micold-local)
+
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+SCRIPT_NAME=e2e-kind-upgrade
+CLUSTER=micold-local
+NS=micold
+LOG_DIR="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/$CLUSTER}"
+OLD="$ROOT/deploy/e2e/previous-local-stack/local-stack-kind.sh"
+# shellcheck source=e2e-kind-common.sh
+. "$ROOT/scripts/e2e-kind-common.sh"
+require_environment openssl node sudo
+
+run_check S5 env PATH="/usr/bin:/bin:$PATH" bash "$ROOT/scripts/tests/local-stack-migrate.test.sh" || exit 1
+
+export MICOLD_LOCAL_FAKES=1 MICOLD_LOCAL_DEMO=1
+API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"
+WORK="$(mktemp -d)"
+DATA="$WORK/data"
+LOG="$WORK/up.log"
+REC="$WORK/recorded.json"
+stack=""
+rc=0
+started=$SECONDS
+note_rc() { [ "$rc" -ne 0 ] || rc="$1"; }
+stop_stack() {
+  [ -z "$stack" ] || { kill -TERM "-$stack" 2>/dev/null || kill -TERM "$stack" 2>/dev/null || true; wait "$stack" 2>/dev/null || true; }
+  stack=""
+}
+trap 'e=$?; stop_stack; [ "$e" -eq 0 ] || collect_logs; kind delete cluster --name "$CLUSTER" >/dev/null 2>&1; sudo rm -rf "$WORK"; [ "$e" -eq 0 ] || e=1; finish_run "$e"' EXIT
+kind delete cluster --name "$CLUSTER" >/dev/null 2>&1 || true
+
+# start <script> <data> [env...]: a stack in its own session until its summary line (900 s); stays running.
+start() {
+  local script="$1" data="$2" t=$SECONDS
+  shift 2
+  : >"$LOG"
+  env MICOLD_LOCAL_DATA_DIR="$data" "$@" setsid "$script" >"$LOG" 2>&1 </dev/null &
+  stack=$!
+  until grep -q "local-stack: orchestrator ws://" "$LOG"; do
+    kill -0 "$stack" 2>/dev/null || { tail -n 40 "$LOG"; say "the stack exited"; stack=""; return 1; }
+    [ $((SECONDS - t)) -lt 900 ] || { tail -n 40 "$LOG"; say "no summary in 900 s" >&2; stop_stack; return 1; }
+    sleep 2
+  done
+  say "phase $(basename "$script") $((SECONDS - t))s"
+}
+# run_to_end <data> [env...]: the new `up` run to its exit (a stop point or a failure); sets up_rc.
+run_to_end() {
+  local data="$1"
+  shift
+  : >"$LOG"
+  env MICOLD_LOCAL_DATA_DIR="$data" "$@" "$ROOT/scripts/local-stack.sh" >"$LOG" 2>&1 </dev/null
+  up_rc=$?
+}
+new_up() { start "$ROOT/scripts/local-stack.sh" "$@"; }
+old_up() { start "$OLD" "$@"; }
+
+# digest <data>: one hash over the old paths (names, modes, owners, sizes, contents); sudo, the files are the pods' users'.
+digest() {
+  sudo sh -c 'cd "$1" && for p in postgres postgres-password orchestrator daemon-[0-9]*; do [ -e "$p" ] || continue;
+    find "$p" -printf "%p %m %U %s\n"; find "$p" -type f -exec sha256sum {} +; done | LC_ALL=C sort | sha256sum' sh "$1" | cut -d' ' -f1
+}
+copy_data() { sudo cp -a "$1" "$2"; }
+state() { sudo cat "$1/migration/state" 2>/dev/null || echo none; }
+
+oldpsql() { k -n "$NS" exec "$NS-postgres-0" -c postgres -- psql -U micold -d micold -tAc "$1"; }
+newpsql() {
+  k -n "$NS" exec "$(k -n "$NS" get pod -l cnpg.io/cluster=micold-db,cnpg.io/instanceRole=primary -o name | head -1)" -c postgres -- psql -d app -tAc "$1"
+}
+LISTS="SELECT json_build_object(
+  'projects', (SELECT coalesce(json_agg(json_build_object('id', id, 'name', name) ORDER BY id), '[]') FROM projects),
+  'sessions', (SELECT coalesce(json_agg(json_build_object('id', id, 'daemon_id', daemon_id, 'project_id', project_id) ORDER BY id), '[]') FROM sessions),
+  'daemons', (SELECT coalesce(json_agg(json_build_object('id', id, 'name', name) ORDER BY id), '[]') FROM daemons))"
+# carried <online>: the client API's lists hold every recorded row (scripts/local-stack-verify.mjs) and the marker row is there.
+carried() {
+  node "$ROOT/scripts/local-stack-verify.mjs" --api "$API_PORT" --expected "$REC" --online "$1" \
+    && [ "$(newpsql "SELECT v FROM e2e_marker")" = kept ]
+}
+
+# --- M1, M2: the old stack, with state ---------------------------------------------------------------------
+m1() {
+  old_up "$DATA" MICOLD_LOCAL_DAEMONS=3 || return 1
+  k -n "$NS" get deployment "$NS-orchestrator" -o jsonpath='{.spec.template.spec.containers[*].name}' | grep -qw daemon-2 || { say "not a sidecar release" >&2; return 1; }
+  local p
+  for p in postgres orchestrator daemon-0 daemon-1 daemon-2; do sudo test -d "$DATA/$p" || { say "no $p/ in $DATA" >&2; return 1; }; done
+}
+run_check M1 m1 || exit 1
+m2() {
+  local i
+  env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || return 1
+  for i in 0 1 2; do
+    k -n "$NS" exec "deployment/$NS-orchestrator" -c "daemon-$i" -- sh -c 'echo signed-in >"$HOME/.e2e-signin"' || return 1
+  done
+  # The uncommitted change: a file in the first git worktree under daemon-0's HOME.
+  k -n "$NS" exec "deployment/$NS-orchestrator" -c daemon-0 -- sh -c \
+    'w="$(dirname "$(find "$HOME" -name .git -maxdepth 6 | head -1)")"; [ -n "$w" ] && echo uncommitted >"$w/e2e-uncommitted.txt" && echo "$w" >"$HOME/.e2e-worktree"' || return 1
+  oldpsql "CREATE TABLE IF NOT EXISTS e2e_marker (v text); INSERT INTO e2e_marker VALUES ('kept')" >/dev/null || return 1
+  oldpsql "$LISTS" >"$REC" || return 1
+  node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1])); if (!r.projects.length || r.sessions.length < 2 || r.daemons.length < 3) process.exit(1)' "$REC"
+}
+run_check M2 m2 || exit 1
+stop_stack # Ctrl+C keeps the old cluster running: case (a)
+
+# The copies for (b), (c) and M8 are taken now; the old stack is quiet (its forwards stopped, its pods still up).
+for c in b c m8-lists m8-unreadable m8-space; do copy_data "$DATA" "$WORK/$c"; done
+
+# --- M3 (a), M5, M6, M7: the cluster running; stopped after each phase ---------------------------------------
+digest_quiet=""
+m6() {
+  local p
+  run_to_end "$DATA" MICOLD_LOCAL_DAEMONS=2 MICOLD_LOCAL_MIGRATE_STOP_AFTER=quiesced
+  [ "$up_rc" = 75 ] && [ "$(state "$DATA")" = quiesced ] || { tail -n 30 "$LOG"; return 1; }
+  digest_quiet="$(digest "$DATA")" # M5: at the quiesce boundary
+  for p in copied dumped restored enrolled; do
+    run_to_end "$DATA" MICOLD_LOCAL_DAEMONS=2 MICOLD_LOCAL_MIGRATE_STOP_AFTER="$p"
+    [ "$up_rc" = 75 ] && [ "$(state "$DATA")" = "$p" ] || { tail -n 30 "$LOG"; say "stop after $p: exit $up_rc, state $(state "$DATA")" >&2; return 1; }
+  done
+}
+run_check M6 m6 || exit 1
+m3a() { new_up "$DATA" MICOLD_LOCAL_DAEMONS=2 && [ "$(state "$DATA")" = verified ] && carried local-0,local-1; }
+run_check M3 m3a || note_rc 1
+m4() {
+  local i
+  carried local-0,local-1 || return 1
+  for i in 0 1; do k -n "$NS" exec "micold-daemon-$i" -c daemon -- sh -c 'test -s "$HOME/.e2e-signin"' || { say "no sign-in marker in local-$i" >&2; return 1; }; done
+  k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'test -s "$(cat "$HOME/.e2e-worktree")/e2e-uncommitted.txt"' || { say "the uncommitted change is gone" >&2; return 1; }
+  env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh"
+}
+run_check M4 m4 || note_rc 1
+m5() {
+  [ "$(digest "$DATA")" = "$digest_quiet" ] || { say "an old path changed" >&2; return 1; }
+  sudo test ! -e "$DATA/$(sudo test -d "$DATA/postgres/18/docker" && echo postgres/18/docker || echo postgres)/postmaster.pid" || { say "a Postgres ran on the old postgres/" >&2; return 1; }
+  ! k get pods -A -o jsonpath='{range .items[*]}{.spec.volumes[*].hostPath.path}{"\n"}{end}' | grep -q '/var/micold-local/postgres' || { say "a pod mounts the old postgres/" >&2; return 1; }
+}
+run_check M5 m5 || note_rc 1
+m7() {
+  grep -q "old daemon-2 is not carried over" "$LOG" || { say "the summary does not name daemon-2" >&2; return 1; }
+  [ "$(digest "$DATA")" = "$digest_quiet" ] || return 1
+  # M6's last part too: a rerun with the same count changes nothing.
+  local before; before="$(sudo cat "$DATA/migration/carried")"
+  stop_stack; new_up "$DATA" MICOLD_LOCAL_DAEMONS=2 || return 1
+  [ "$(sudo cat "$DATA/migration/carried")" = "$before" ] && ! grep -q "migration: carrying" "$LOG" || { say "a rerun carried something again" >&2; return 1; }
+  stop_stack; new_up "$DATA" MICOLD_LOCAL_DAEMONS=3 || return 1
+  grep -q "migration: carrying daemon-2 over" "$LOG" && carried local-0,local-1,local-2
+}
+run_check M7 m7 || note_rc 1
+
+# --- M9: the removal (refused on an unverified copy first, then on the verified directory) ---------------------
+m9() {
+  local before
+  before="$(digest "$WORK/m8-lists")"
+  ! MICOLD_LOCAL_DATA_DIR="$WORK/m8-lists" "$ROOT/scripts/local-stack.sh" remove-old-layout --yes </dev/null || { say "removed on an unverified directory" >&2; return 1; }
+  [ "$(digest "$WORK/m8-lists")" = "$before" ] || return 1
+  # up and down never call the removal; only the remove-old-layout subcommand does.
+  [ "$(grep -c 'migrate_remove_old' "$ROOT/scripts/local-stack-kind.sh")" = 1 ] || { say "migrate_remove_old is called outside remove-old-layout" >&2; return 1; }
+  MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack.sh" remove-old-layout </dev/null | grep -q 'dry run' || return 1
+  MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack.sh" remove-old-layout --yes </dev/null || return 1
+  local p
+  for p in postgres postgres-password orchestrator daemon-0 daemon-1 daemon-2; do sudo test ! -e "$DATA/$p" || { say "$p is still there" >&2; return 1; }; done
+  sudo test -e "$DATA/layout" && carried local-0,local-1,local-2 || return 1
+  stop_stack; new_up "$DATA" MICOLD_LOCAL_DAEMONS=3 && [ "$(state "$DATA")" = verified ] && carried local-0,local-1,local-2
+}
+run_check M9 m9 || note_rc 1
+stop_stack
+
+# --- M3 (b) and (c): their own copies ---------------------------------------------------------------------------
+m3bc() {
+  "$ROOT/scripts/local-stack.sh" down </dev/null >/dev/null 2>&1 || true
+  # (b): the old stack on its copy, then its node stopped.
+  old_up "$WORK/b" MICOLD_LOCAL_DAEMONS=3 || return 1
+  stop_stack
+  "${MICOLD_CONTAINER_RUNTIME:-docker}" stop "$CLUSTER-control-plane" >/dev/null || return 1
+  new_up "$WORK/b" MICOLD_LOCAL_DAEMONS=2 && [ "$(state "$WORK/b")" = verified ] && carried local-0,local-1 || { say "case (b)" >&2; return 1; }
+  stop_stack
+  # (c): no cluster at all.
+  kind delete cluster --name "$CLUSTER" >/dev/null 2>&1
+  new_up "$WORK/c" MICOLD_LOCAL_DAEMONS=2 && [ "$(state "$WORK/c")" = verified ] && carried local-0,local-1 || { say "case (c)" >&2; return 1; }
+  stop_stack
+}
+m3bc || { check_fail M3 "case (b) or (c)"; note_rc 1; }
+
+# --- M8: three seeded faults; each fails, names its check, deletes the new cluster, leaves the old paths --------
+# failed <data> <pattern>: the last run exited non-zero naming <pattern>, no cluster is left, the digest is $2's.
+failed() {
+  [ "$up_rc" != 0 ] && [ "$up_rc" != 75 ] && grep -q "migration failed at .*$2" "$LOG" && grep -q 'what to do:' "$LOG" || { tail -n 30 "$LOG"; say "no failure naming $2" >&2; return 1; }
+  ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER" || { say "the new cluster was left" >&2; return 1; }
+  [ "$(digest "$1")" = "$3" ] || { say "an old path of $1 changed" >&2; return 1; }
+}
+m8() {
+  local d sum used
+  kind delete cluster --name "$CLUSTER" >/dev/null 2>&1
+  # The carried lists altered: a project in the expectation the old database never held.
+  d="$WORK/m8-lists"; sum="$(digest "$d")"
+  run_to_end "$d" MICOLD_LOCAL_DAEMONS=2 MICOLD_LOCAL_MIGRATE_STOP_AFTER=dumped
+  sudo node -e 'const f = process.argv[1], fs = require("fs"); const r = JSON.parse(fs.readFileSync(f)); r.projects.push({ id: "00000000-0000-0000-0000-0000000e2e08", name: "e2e-altered" }); fs.writeFileSync(f, JSON.stringify(r))' "$d/migration/expected.json" || return 1
+  run_to_end "$d" MICOLD_LOCAL_DAEMONS=2
+  failed "$d" "verified" "$sum" || return 1
+  # A daemon file unreadable.
+  d="$WORK/m8-unreadable"
+  sudo sh -c 'echo x >"$1/daemon-1/e2e-unreadable" && chmod 000 "$1/daemon-1/e2e-unreadable"' sh "$d"
+  sum="$(digest "$d")"
+  run_to_end "$d" MICOLD_LOCAL_DAEMONS=2
+  failed "$d" "copy of daemon-1" "$sum" || return 1
+  # Free space below the need: the directory on a tmpfs barely larger than it.
+  d="$WORK/m8-space"
+  used="$(sudo du -sm "$d" | cut -f1)"
+  sudo mv "$d" "$d.src" && mkdir "$d" && sudo mount -t tmpfs -o "size=$((used + 64))m" tmpfs "$d" && sudo cp -a "$d.src/." "$d/" || return 1
+  sum="$(digest "$d")"
+  run_to_end "$d" MICOLD_LOCAL_DAEMONS=2
+  failed "$d" "free space" "$sum" || { sudo umount "$d"; return 1; }
+  sudo umount "$d"
+  # The previous script starts the old stack on the old data, with the recorded lists.
+  d="$WORK/m8-lists"
+  old_up "$d" MICOLD_LOCAL_DAEMONS=3 || return 1
+  node -e 'const [a, b] = process.argv.slice(1).map((s) => JSON.parse(s)); const ids = (r) => JSON.stringify([r.projects.map((p) => p.id), r.sessions.map((s) => s.id)]); process.exit(ids(a) === ids(b) ? 0 : 1)' \
+    "$(cat "$REC")" "$(oldpsql "$LISTS")" || { say "the old stack lists other projects or sessions" >&2; return 1; }
+  stop_stack
+}
+run_check M8 m8 || note_rc 1
+
+compare_registry upgrade || note_rc 1
+say "ok in $((SECONDS - started)) s"
+exit "$rc"

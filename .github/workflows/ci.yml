@@ -1311,16 +1311,20 @@ jobs:
     runs-on: ubuntu-latest
     # Per shard (#2657 M1, SC-008): `prod` took 3 min of work on its run, `local` ten minutes of script suites and then the live run, which
     # the shard's own timing table (`phase <name> <n>s`, printed at its end) accounts for; the cap is a hang guard (measured: local 24 min job, 22 min script; prod 3 min), not the budget.
-    timeout-minutes: ${{ matrix.shard == 'local' && 35 || 20 }}
-    # #2657 M1: one job, one matrix. `prod` is the production path (scripts/e2e-kind-prod.sh, rows P1..P8) and `local` the
+    # `upgrade` (#2657 M2) starts the previous release's stack four times and the new one about a dozen times: a hang guard of 60 min.
+    timeout-minutes: ${{ matrix.shard == 'upgrade' && 60 || matrix.shard == 'local' && 35 || 20 }}
+    # #2657 M1, M2: one job, one matrix. `upgrade` carries a sidecar-layout local stack over (scripts/e2e-kind-upgrade.sh, rows S5, M1..M9). `prod` is the production path (scripts/e2e-kind-prod.sh, rows P1..P8) and `local` the
     # kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, rows S1..S4, L01..L15, B1..B3); scripts/e2e-inventory.txt
     # lists the rows of each and scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts and this matrix together.
     strategy:
       fail-fast: false
       matrix:
-        shard: [prod, local]
+        shard: [prod, local, upgrade]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # S5 (local-stack-migrate.test.sh) diffs the previous-release fixture against its pinned commit.
+          fetch-depth: ${{ matrix.shard == 'upgrade' && '0' || '1' }}  # a string: the number 0 is falsy in an expression
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -1345,6 +1349,9 @@ jobs:
           scripts/tests/local-stack-doctor.test.sh
           scripts/tests/local-stack-session-probe.test.sh
           node --test scripts/tests/local-stack-enroll.test.mjs
+      - name: The carry-over's verify script cases
+        if: matrix.shard == 'upgrade'
+        run: node --test scripts/tests/local-stack-verify.test.mjs
       - uses: ./.github/actions/load-e2e-images
       - name: Run the production-path end to end (rows P1..P8, the harness's own cases first)
         if: matrix.shard == 'prod'
@@ -1358,6 +1365,13 @@ jobs:
           MICOLD_E2E_PREBUILT: "1"
           DOCKER_BUILDKIT: "1"
         run: scripts/e2e-kind-local.sh
+      - name: Run the carry-over end to end (rows S5, M1..M9)
+        if: matrix.shard == 'upgrade'
+        env:
+          MICOLD_NO_BUILD_LOCK: "1"
+          MICOLD_E2E_PREBUILT: "1"
+          DOCKER_BUILDKIT: "1"
+        run: scripts/e2e-kind-upgrade.sh
       - name: Upload the failure logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

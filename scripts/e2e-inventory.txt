@@ -1,11 +1,11 @@
-# The one kind e2e (#2657): row|shard|description. Shards are the matrix of kube-prod-e2e in .github/workflows/ci.yml; rows of
-# `pending-M2` (S5, M1..M9) belong to the upgrade shard of M2 and need no script call or matrix entry until then.
+# The one kind e2e (#2657): row|shard|description. Shards are the matrix of kube-prod-e2e in .github/workflows/ci.yml
+# (prod, local, upgrade); each row has one check call in its shard's script (scripts/e2e-kind-<shard>.sh).
 # scripts/tests/e2e-inventory.test.sh holds the registry, the scripts, the matrix and the spec's inventory together.
 S1|local|chart-local.test.sh: overlay allowed differences over the production render
 S2|local|local-stack-kind.test.sh: kind mode with stub tools
 S3|local|local-stack-probe.test.sh
 S4|local|dockerfile-web.test.sh
-S5|pending-M2|local-stack-migrate.test.sh
+S5|upgrade|local-stack-migrate.test.sh: the carry-over with stub tools
 L01|local|up on a new cluster reaches the summary within 300 s (SC-004); the fresh baseline
 L02|local|probe: link sign-in, demo session, web root 200 within 120 s
 L03|local|local-0 and local-1 online, certificate-enrolled, registered; enrollment init container ran once each
@@ -32,12 +32,12 @@ P5|prod|the config checksum rollout
 P6|prod|Secret rotation reaches the restarted pod; the scan again
 P7|prod|failure logs are collected for the artifact
 P8|prod|the harness's own cases (e2e-kind-common.test.sh)
-M1|pending-M2|the old sidecar-layout stack is real
-M2|pending-M2|the old stack is given state
-M3|pending-M2|the new stack runs once on the old data directory (a, b, c)
-M4|pending-M2|the carried state equals the recorded state
-M5|pending-M2|the old stack is quiet and digested
-M6|pending-M2|interruptions resume
-M7|pending-M2|a second run is a no-op
-M8|pending-M2|a failed verification leaves the old data and no cluster
-M9|pending-M2|the old layout is untouched
+M1|upgrade|the old sidecar-layout stack is real (previous script, 3 daemons)
+M2|upgrade|the old stack is given state and its lists recorded
+M3|upgrade|the new up runs on the old data directory: (a) cluster running, (b) node stopped, (c) no cluster
+M4|upgrade|the carried state equals the recorded state; a session pushes
+M5|upgrade|the old paths are unchanged and no Postgres ran on them
+M6|upgrade|stopped after each phase and rerun; a further run changes nothing
+M7|upgrade|MICOLD_LOCAL_DAEMONS below the old count: named, kept, carried when raised
+M8|upgrade|a failed verification deletes the new cluster and the previous script starts the old stack
+M9|upgrade|remove-old-layout: refused unverified, only the old paths after verification
