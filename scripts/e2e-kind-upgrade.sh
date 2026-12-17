@@ -103,24 +103,33 @@ m1() {
   for p in postgres orchestrator daemon-0 daemon-1 daemon-2; do sudo test -d "$DATA/$p" || { say "no $p/ in $DATA" >&2; return 1; }; done
 }
 run_check M1 m1 || exit 1
+# The old orchestrator (the pin) writes only `daemons` of the dump's lists: its projects live in `project_registry`
+# (keyed by identity) and its sessions in each daemon's catalog on the daemon's data volume, so the dump's `projects`
+# and `sessions` may be empty. The probe's project is what M2 records of them, by identity.
+PROBE_PROJECT="remote:github.com/octo/repo"
+REGISTRY="SELECT coalesce(string_agg(identity, ',' ORDER BY identity), '') FROM project_registry"
 m2() {
-  local i
+  local i out
   # The old stack's daemon-0 is a container of the orchestrator pod, not a pod of its own.
-  env MICOLD_PROBE_TIMEOUT=180 MICOLD_PROBE_LAYOUT=sidecar "$ROOT/scripts/local-stack-session-probe.sh" || return 1
+  env MICOLD_PROBE_TIMEOUT=180 MICOLD_PROBE_LAYOUT=sidecar "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the old stack" >&2; return 1; }
   for i in 0 1 2; do
-    k -n "$NS" exec "deployment/$NS-orchestrator" -c "daemon-$i" -- sh -c 'echo signed-in >"$HOME/.e2e-signin"' || return 1
+    k -n "$NS" exec "deployment/$NS-orchestrator" -c "daemon-$i" -- sh -c 'echo signed-in >"$HOME/.e2e-signin"' || { say "cannot write the sign-in marker in daemon-$i" >&2; return 1; }
   done
-  # The uncommitted change: a file in a writable git worktree of daemon-0. The old daemon clones under its
-  # catalog's clone_root (the data volume), not under HOME, and its working directory is read-only, so look
-  # on every local mount and take the first worktree whose directory is writable; an empty result fails.
+  # The uncommitted change: a file in a writable git worktree of daemon-0 on its data volume (the parent of its
+  # HOME, $dir/home, which is what carries over). The old daemon clones under its catalog's clone_root there.
+  # The path is kept relative to that volume, so M4 finds it whatever the new pod mounts it at.
   k -n "$NS" exec "deployment/$NS-orchestrator" -c daemon-0 -- sh -c \
-    'w=""; for g in $(find / -maxdepth 8 \( -path /proc -o -path /sys -o -path /dev \) -prune -o -name .git -print 2>/dev/null); do
+    'v="$(dirname "$HOME")"; w=""; for g in $(find "$v" -maxdepth 8 -name .git 2>/dev/null); do
        d="${g%/.git}"; [ -w "$d" ] && { w="$d"; break; }; done
-     [ -n "$w" ] || { echo "no writable git worktree in daemon-0" >&2; exit 1; }
-     echo uncommitted >"$w/e2e-uncommitted.txt" && echo "$w" >"$HOME/.e2e-worktree" && echo "e2e-kind-upgrade: uncommitted change in $w"' || return 1
-  oldpsql "CREATE TABLE IF NOT EXISTS e2e_marker (v text); INSERT INTO e2e_marker VALUES ('kept')" >/dev/null || return 1
-  oldpsql "$LISTS" >"$REC" || return 1
-  node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1])); if (!r.projects.length || r.sessions.length < 2 || r.daemons.length < 3) process.exit(1)' "$REC"
+     [ -n "$w" ] || { echo "e2e-kind-upgrade: no writable git worktree under $v in daemon-0" >&2; exit 1; }
+     echo uncommitted >"$w/e2e-uncommitted.txt" || { echo "e2e-kind-upgrade: cannot write in $w" >&2; exit 1; }
+     printf %s "${w#"$v"/}" >"$HOME/.e2e-worktree" && echo "e2e-kind-upgrade: uncommitted change in $w"' || return 1
+  oldpsql "CREATE TABLE IF NOT EXISTS e2e_marker (v text); INSERT INTO e2e_marker VALUES ('kept')" >/dev/null || { say "cannot write the marker row in the old database" >&2; return 1; }
+  oldpsql "$LISTS" >"$REC" || { say "cannot read the lists from the old database" >&2; return 1; }
+  out="$(oldpsql "$REGISTRY")" || { say "cannot read project_registry from the old database" >&2; return 1; }
+  printf '%s\n' "$out" >"$WORK/registry"
+  case ",$out," in *",$PROBE_PROJECT,"*) ;; *) say "the old project_registry lacks $PROBE_PROJECT: [$out]" >&2; return 1 ;; esac
+  node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1])); const n = r.daemons.length; if (n < 3) { console.error(`e2e-kind-upgrade: the old database lists ${n} daemons, not 3: ${JSON.stringify(r.daemons)}`); process.exit(1); }' "$REC"
 }
 run_check M2 m2 || exit 1
 stop_stack # Ctrl+C keeps the old cluster running: case (a)
@@ -141,14 +150,15 @@ m6() {
   done
 }
 run_check M6 m6 || exit 1
-m3a() { new_up "$DATA" MICOLD_LOCAL_DAEMONS=2 && [ "$(state "$DATA")" = verified ] && carried local-0,local-1; }
+m3a() { new_up "$DATA" MICOLD_LOCAL_DAEMONS=2 && [ "$(state "$DATA")" = verified ] && carried local-0,local-1 || { say "case (a): state $(state "$DATA")" >&2; return 1; }; }
 run_check M3 m3a || note_rc 1
 m4() {
   local i
   carried local-0,local-1 || return 1
   for i in 0 1; do k -n "$NS" exec "micold-daemon-$i" -c daemon -- sh -c 'test -s "$HOME/.e2e-signin"' || { say "no sign-in marker in local-$i" >&2; return 1; }; done
-  k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'test -s "$(cat "$HOME/.e2e-worktree")/e2e-uncommitted.txt"' || { say "the uncommitted change is gone" >&2; return 1; }
-  env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh"
+  k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'w="$(dirname "$HOME")/$(cat "$HOME/.e2e-worktree")"; test -s "$w/e2e-uncommitted.txt" || { echo "e2e-kind-upgrade: no e2e-uncommitted.txt in $w" >&2; exit 1; }' || { say "the uncommitted change is gone" >&2; return 1; }
+  [ "$(newpsql "$REGISTRY")" = "$(cat "$WORK/registry")" ] || { say "the new project_registry is [$(newpsql "$REGISTRY")], not the old [$(cat "$WORK/registry")]" >&2; return 1; }
+  env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the carried stack" >&2; return 1; }
 }
 run_check M4 m4 || note_rc 1
 m5() {
@@ -159,13 +169,14 @@ m5() {
 run_check M5 m5 || note_rc 1
 m7() {
   grep -q "old daemon-2 is not carried over" "$LOG" || { say "the summary does not name daemon-2" >&2; return 1; }
-  [ "$(digest "$DATA")" = "$digest_quiet" ] || return 1
+  [ "$(digest "$DATA")" = "$digest_quiet" ] || { say "an old path changed under the 2-daemon run" >&2; return 1; }
   # M6's last part too: a rerun with the same count changes nothing.
   local before; before="$(sudo cat "$DATA/migration/carried")"
   stop_stack; new_up "$DATA" MICOLD_LOCAL_DAEMONS=2 || return 1
   [ "$(sudo cat "$DATA/migration/carried")" = "$before" ] && ! grep -q "migration: carrying" "$LOG" || { say "a rerun carried something again" >&2; return 1; }
   stop_stack; new_up "$DATA" MICOLD_LOCAL_DAEMONS=3 || return 1
-  grep -q "migration: carrying daemon-2 over" "$LOG" && carried local-0,local-1,local-2
+  grep -q "migration: carrying daemon-2 over" "$LOG" || { say "the 3-daemon run did not carry daemon-2 over" >&2; return 1; }
+  carried local-0,local-1,local-2 || { say "daemon-2 is not carried" >&2; return 1; }
 }
 run_check M7 m7 || note_rc 1
 
@@ -174,14 +185,14 @@ m9() {
   local before
   before="$(digest "$WORK/m8-lists")"
   ! MICOLD_LOCAL_DATA_DIR="$WORK/m8-lists" "$ROOT/scripts/local-stack.sh" remove-old-layout --yes </dev/null || { say "removed on an unverified directory" >&2; return 1; }
-  [ "$(digest "$WORK/m8-lists")" = "$before" ] || return 1
+  [ "$(digest "$WORK/m8-lists")" = "$before" ] || { say "a refused removal changed the unverified directory" >&2; return 1; }
   # up and down never call the removal; only the remove-old-layout subcommand does.
   [ "$(grep -c 'migrate_remove_old' "$ROOT/scripts/local-stack-kind.sh")" = 1 ] || { say "migrate_remove_old is called outside remove-old-layout" >&2; return 1; }
-  MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack.sh" remove-old-layout </dev/null | grep -q 'dry run' || return 1
-  MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack.sh" remove-old-layout --yes </dev/null || return 1
+  MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack.sh" remove-old-layout </dev/null | grep -q 'dry run' || { say "remove-old-layout without --yes is not a dry run" >&2; return 1; }
+  MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack.sh" remove-old-layout --yes </dev/null || { say "remove-old-layout --yes failed on the verified directory" >&2; return 1; }
   local p
   for p in postgres postgres-password orchestrator daemon-0 daemon-1 daemon-2; do sudo test ! -e "$DATA/$p" || { say "$p is still there" >&2; return 1; }; done
-  sudo test -e "$DATA/layout" && carried local-0,local-1,local-2 || return 1
+  sudo test -e "$DATA/layout" && carried local-0,local-1,local-2 || { say "the removal took the new layout or a carried row" >&2; return 1; }
   stop_stack; new_up "$DATA" MICOLD_LOCAL_DAEMONS=3 && [ "$(state "$DATA")" = verified ] && carried local-0,local-1,local-2
 }
 run_check M9 m9 || note_rc 1
@@ -246,6 +257,7 @@ m8() {
   old_up "$d" MICOLD_LOCAL_DAEMONS=3 || return 1
   node -e 'const [a, b] = process.argv.slice(1).map((s) => JSON.parse(s)); const ids = (r) => JSON.stringify([r.projects.map((p) => p.id), r.sessions.map((s) => s.id)]); process.exit(ids(a) === ids(b) ? 0 : 1)' \
     "$(cat "$REC")" "$(oldpsql "$LISTS")" || { say "the old stack lists other projects or sessions" >&2; return 1; }
+  [ "$(oldpsql "$REGISTRY")" = "$(cat "$WORK/registry")" ] || { say "the old stack's project_registry changed" >&2; return 1; }
   stop_stack
 }
 run_check M8 m8 || note_rc 1
