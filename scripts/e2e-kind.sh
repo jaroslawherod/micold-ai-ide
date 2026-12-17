@@ -402,6 +402,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     # link listeners): the first run of this suite had neither, built no provisioning service and
     # refused every add with kind_unavailable. The pod-mode suite may have made them already.
     if ! kubectl --context "kind-$cluster" -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
+      kubectl --context "kind-$cluster" -n "$ns" delete secret micold-ca micold-link-tls --ignore-not-found >/dev/null 2>&1 || true
       local provwork
       provwork="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-prov-XXXXXX")"
       make_ca_and_link_secrets "$provwork" || { rm -rf "$provwork"; return 1; }
