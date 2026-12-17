@@ -601,6 +601,7 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 | `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
 | `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). It is live: an edit is in force within 5 seconds without a restart, and an invalid edit keeps the last good value and shows in `last_error`. Lowering it removes nothing: worktrees and sessions deeper than the new value stay, only new creation is limited. `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
+| `session.role_rules.<code>` | `warn` | Each role rule's mode, `warn` or `block`; the codes are in [agent tools](agent-tools.md#role-rules). `warn` lets the call through and logs it; `block` refuses it with `refused_by_policy`. |
 | `network.ca_file` | none | An extra CA bundle exported to sessions. |
 
 These names are reserved and refused in `session.env`, `session.secret_env` and `ai.cli.env`: `PATH`,

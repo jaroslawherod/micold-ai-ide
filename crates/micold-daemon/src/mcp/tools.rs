@@ -1004,6 +1004,14 @@ fn resolve_caller(
             None => SessionLocation::Default,
         },
         provider: me.provider,
+        role: state
+            .session_standings(&project.path)
+            .get(&caller)
+            .map_or(micold_core::depth::Role::Worker, |standing| standing.role()),
+        rules: state
+            .config_current()
+            .map(|config| config.session.role_rules)
+            .unwrap_or_default(),
     };
     Ok((who, project))
 }
@@ -1011,6 +1019,7 @@ fn resolve_caller(
 /// What policy says about `operation` from `who`: `None` to go ahead, `Some` to ask the user
 /// first (FR-014), or the refusal that is the call's failure.
 fn policy_for(who: &Caller, operation: &Operation) -> Result<Option<ConfirmedOp>, OpError> {
+    warn_role_rows(who, operation);
     decided(policy::decide(
         who,
         operation,
@@ -1033,6 +1042,19 @@ fn cross_session_policy(
         &TargetFacts::default(),
         state.cross_session_access(),
     ))
+}
+
+/// Logs each role row (spec 2416) that only warns for this call: it goes through this release.
+fn warn_role_rows(who: &Caller, operation: &Operation) {
+    for row in policy::role_warnings(who, operation) {
+        tracing::warn!(
+            session = %who.session.0,
+            tool = operation.tool_name(),
+            code = row.code(),
+            "role rule in warn mode, call allowed: {}",
+            row.reason()
+        );
+    }
 }
 
 /// A policy decision as a call's result.
@@ -1941,6 +1963,8 @@ async fn create_literal_worktree(
         Ok((who, project, scope))
     })
     .await?;
+    // The parent as the agent passed it, for the role row on an explicit parent (spec 2416).
+    let named_parent = parent.clone();
     let parent = parent_choice(&who, &project, &scope, parent.as_ref())?;
     let dir_name = match &name {
         Some(name) => checked_dir_name(name)?,
@@ -1976,7 +2000,7 @@ async fn create_literal_worktree(
             name,
             mode: mode.clone(),
             start: start.clone(),
-            parent: None,
+            parent: named_parent,
         }),
     )?;
 

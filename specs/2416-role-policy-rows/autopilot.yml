@@ -1,0 +1,48 @@
+flow: feature
+issue: 2416
+slug: role-policy-rows
+input: "Issue #2416, M3: role policy rows (#2286). One unit: spec, plan, tasks and M1 in one PR (low effort path, as the orchestrator asked)."
+labels: []
+effort: low
+model: opus
+supervised: true
+worktree_branch: claude/project-thread-kv8kfq
+started: 2026-12-17
+previous_pr: {pr: 2697, merge_sha: 3d6864b36}
+phase: milestones
+next_step: "PR open as draft. Fresh-subagent reviews were not run (no Agent tool in this unit); the orchestrator dispatches them, waits on CI and merges"
+prs:
+  - pr: TBD
+    purpose: Design and M1
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T005
+    tier: full
+    deliverable: "Each role row refuses in block mode with its code and reason and warns by default; [session.role_rules] sets the mode."
+    state: open
+tasks:
+  - id: T001-T005
+    unit: "M3 unit (spec, plan, tasks and M1 in one unit)"
+    model: opus
+    effort: low
+    executes: self
+    state: done
+    gates:
+      - gate: fmt, clippy (core, daemon, e2e, all targets), core mcp_policy, daemon_config parse test, daemon mcp tests (mcp_*)
+        status: run
+        result: pass
+      - gate: full gate, workspace test run, kind e2e
+        status: excluded
+        reason: "CI runs the rest; the kind stack cannot change a running daemon's config from a test"
+decisions:
+  - {id: D1, phase: spec, question: "Which tools write repo files or push", answer: "None today; exhaustive writes_repo match, row matches nothing yet", by: agent-resolved, evidence: "Operation enum"}
+  - {id: D2, phase: spec, question: "May a worker stop or delete itself", answer: "Yes; rows cover others only", by: agent-resolved, evidence: "plan decision 1"}
+  - {id: D3, phase: spec, question: "Default mode", answer: "warn for every row", by: agent-resolved, evidence: "plan Rollout; every stored role is worker today"}
+  - {id: D4, phase: plan, question: "Where the rules reach decide", answer: "On Caller, resolved per request from the daemon config", by: agent-resolved, evidence: "decide is pure and every policy call starts from resolve_caller"}
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "Flip each row's default to block one release later, deleting the matching skill text (plan Rollout)"
