@@ -153,6 +153,8 @@ pub(crate) struct Conversation {
     too_slow: bool,
     /// Whether [`Self::recv`] returns a Claude state report instead of only keeping it.
     surface_claude: bool,
+    /// Whether [`Self::recv`] returns a memory report, as the barrier of a Claude refresh.
+    surface_memory: bool,
 }
 
 impl Conversation {
@@ -185,6 +187,7 @@ impl Conversation {
             build: build.to_owned(),
             too_slow: false,
             surface_claude: false,
+            surface_memory: false,
         };
         conversation.link_conn = match shared.hub().open_route(&conversation.key, false) {
             Some(Opened::Route { link_conn }) => link_conn,
@@ -267,7 +270,11 @@ impl Conversation {
                 }
                 // The daemon's memory state (#2383, FR-012): kept for the daemon details.
                 DaemonMsg::Memory { snapshot } => {
-                    self.shared.note_memory(self.key.daemon.as_str(), snapshot);
+                    self.shared
+                        .note_memory(self.key.daemon.as_str(), snapshot.clone());
+                    if self.surface_memory {
+                        return Ok(DaemonMsg::Memory { snapshot });
+                    }
                     continue;
                 }
                 // The daemon's Claude sign-in state (#1952): kept for the daemon details; returned
@@ -286,20 +293,25 @@ impl Conversation {
         Err(MissingReason::Offline)
     }
 
-    /// Ask the daemon for a Claude sign-in check now and read the report that answers it: the
-    /// first report checked at or after the request, not the one the daemon sends on connect (#1952).
+    /// Ask the daemon for a Claude sign-in check now and read the report that answers it (#1952).
+    ///
+    /// The daemon may send a report on connect, ahead of any answer. A memory request is a
+    /// barrier: the daemon answers it after everything it queued on connect, so a report that
+    /// arrives before its answer is the connect one and is dropped. No clock is compared, since
+    /// the daemon's and the orchestrator's can differ.
     pub(crate) async fn refresh_claude_state(
         &mut self,
     ) -> Result<micold_core::claude_state::ClaudeStateReport, MissingReason> {
         self.welcome().await?;
+        self.surface_memory = true;
+        self.send(&ClientMsg::MemoryRequest)?;
+        while !matches!(self.recv().await?, DaemonMsg::Memory { .. }) {}
+        self.surface_memory = false;
         self.surface_claude = true;
-        let asked_at = crate::claude_state::now();
         self.send(&ClientMsg::ClaudeStateRefresh)?;
         loop {
             if let DaemonMsg::ClaudeState { report } = self.recv().await? {
-                if report.checked_at >= asked_at {
-                    return Ok(report);
-                }
+                return Ok(report);
             }
         }
     }

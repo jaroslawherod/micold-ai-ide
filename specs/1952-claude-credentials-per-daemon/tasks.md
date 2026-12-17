@@ -28,7 +28,7 @@ test task precedes the code it covers. `[P]` = disjoint files. Paths per plan.md
 - [x] T014a [US2] Write a failing test (name prefixed `claude_state`) in `crates/micold-core/src/client_api/classify.rs` tests that no operation carries credential content (FR-010) and `refresh_claude_state` is operator/owner only.
 - [x] T014 [US2] Add the types, the `refresh_claude_state` operation (operator, owner) in `crates/micold-core/src/client_api/classify.rs`, regenerate `packages/protocol/src/generated/client-api.ts` (T013, T014a pass).
 - [x] T015a [US2] Write a failing test `crates/micold-daemon/tests/orchestrator/claude_state_relay.rs` (wired into `tests/orchestrator/main.rs`, where the harness lives): direct and orchestrated reports are equal; an older daemon yields absent, not signed in.
-- [x] T015 [US2] Daemon `crates/micold-daemon/src/server.rs`: send `ClaudeState` on connect and after each check, answer `ClaudeStateRefresh`; orchestrator `crates/micold-daemon/src/orchestrator/list.rs` stores the report per daemon for `detail_of` (`directory.rs`) and forwards the refresh (T015a passes).
+- [x] T015 [US2] Daemon `crates/micold-daemon/src/server.rs`: send `ClaudeState` on connect (once a check has ended; "not checked" is the orchestrator and client default for a daemon with no report) and after each check, answer `ClaudeStateRefresh`; orchestrator `crates/micold-daemon/src/orchestrator/list.rs` stores the report per daemon for `detail_of` (`directory.rs`) and forwards the refresh (T015a passes).
 
 ## Phase 4: US2b — Show it in the web client (P1)
 

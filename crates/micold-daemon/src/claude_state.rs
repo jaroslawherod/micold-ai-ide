@@ -58,7 +58,7 @@ pub fn asks_for_check(event: &micold_core::structured::StructuredEvent) -> bool 
     )
 }
 
-pub(crate) fn now() -> u64 {
+fn now() -> u64 {
     micold_core::unix_time::unix_secs()
 }
 
