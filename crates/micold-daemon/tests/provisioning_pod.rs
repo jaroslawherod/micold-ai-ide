@@ -323,16 +323,3 @@ fn the_kind_is_not_offered_without_the_chart_switch_or_a_service_account_token()
     assert_eq!(rig.cluster.calls(), Vec::<String>::new());
 }
 
-#[test]
-fn stop_and_remove_are_not_supported_yet() {
-    let rig = rig();
-    let daemon = row("d1");
-    for result in rig.rt.block_on(async {
-        [
-            rig.provisioner.stop(&daemon).await.err(),
-            rig.provisioner.remove(&daemon).await.err(),
-        ]
-    }) {
-        assert_eq!(result.unwrap().cause, FailureCause::Unsupported);
-    }
-}

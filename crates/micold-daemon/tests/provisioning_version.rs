@@ -220,6 +220,7 @@ fn a_replace_is_refused_while_the_daemon_runs_sessions_or_cannot_be_asked() {
     let rig = rig();
     rig.running("d1");
     mismatch(&rig, "d1");
+    let before = rig.cluster.calls();
     for sessions in [Some(vec!["s1"]), None] {
         rig.probe.set("d1", sessions);
         let refused = replace(&rig, "d1").err().unwrap();
@@ -230,7 +231,7 @@ fn a_replace_is_refused_while_the_daemon_runs_sessions_or_cannot_be_asked() {
         ProvisionState::VersionMismatch { .. }
     ));
     assert_eq!(rig.cluster.names(ObjectKind::Pod), [names("d1").pod]);
-    assert!(!rig.cluster.calls().iter().any(|c| c.starts_with("delete")));
+    assert_eq!(rig.cluster.calls(), before);
 }
 
 #[test]

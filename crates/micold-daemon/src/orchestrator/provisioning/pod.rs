@@ -105,8 +105,46 @@ impl PodProvisioner {
         }
     }
 
-    /// Create one object and record it, so a rollback removes exactly it.
+    /// Create one object and record it. A restart finds this daemon's own volume and secrets
+    /// from the last start: the volume is kept as it is (and not recorded, so a rollback leaves
+    /// it), a stale secret is replaced.
     async fn create(
+        &self,
+        run: &StartRun,
+        step: Step,
+        kind: ObjectKind,
+        body: &Value,
+    ) -> Result<ObjectView, ProvisionFailure> {
+        let first = self.create_once(run, step, kind, body).await;
+        let Err(failure) = first else { return first };
+        let name = body["metadata"]["name"].as_str().unwrap_or_default();
+        if failure.cause != FailureCause::NameClash
+            || !matches!(kind, ObjectKind::Secret | ObjectKind::Pvc)
+        {
+            return Err(failure);
+        }
+        let existing = self
+            .call(step, &run.cancel, self.cluster.get(kind, name))
+            .await?;
+        match existing {
+            Some(view) if is_ours(&view, &run.daemon.id) => {
+                if kind == ObjectKind::Pvc {
+                    return Ok(view);
+                }
+                self.call(
+                    step,
+                    &run.cancel,
+                    self.delete_view(kind, &view, &run.daemon.id),
+                )
+                .await?;
+                self.create_once(run, step, kind, body).await
+            }
+            _ => Err(failure),
+        }
+    }
+
+    /// Create one object and record it, so a rollback removes exactly it.
+    async fn create_once(
         &self,
         run: &StartRun,
         step: Step,

@@ -183,6 +183,7 @@ fn a_stop_with_active_sessions_asks_first_and_stops_nothing() {
     let rig = rig();
     rig.running("d1");
     rig.probe.set("d1", Some(vec!["s1", "s2"]));
+    let before = rig.cluster.calls();
     let answer = rig.owner("d1", stop(&["s1"])).unwrap();
     match answer {
         ServerBody::ConfirmationRequired { sessions, .. } => assert_eq!(sessions, ["s1", "s2"]),
@@ -190,7 +191,7 @@ fn a_stop_with_active_sessions_asks_first_and_stops_nothing() {
     }
     assert_eq!(rig.state("d1"), ProvisionState::Running);
     assert_eq!(rig.cluster.names(ObjectKind::Pod), [names("d1").pod]);
-    assert!(!rig.cluster.calls().iter().any(|c| c.starts_with("delete")));
+    assert_eq!(rig.cluster.calls(), before);
 }
 
 #[test]
