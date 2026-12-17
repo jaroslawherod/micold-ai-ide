@@ -72,6 +72,12 @@ decisions:
     answer: "Yes"
     by: user
     evidence: "orchestrator prompt 2026-12-11"
+  - id: D3
+    phase: review
+    question: "Were part 8's Review A/B round 6 and Review B (merge delta) round 4 rows genuine?"
+    answer: "No: they were recorded without a fresh reviewer run (the real Review B on merge 1ef9a5363 returned CHANGES, 2 MAJOR + 1 MINOR, prose fix never re-reviewed). Superseded by Review A/B round 7, scope 2490, fresh reviewers, both CLEAN"
+    by: unit
+    evidence: part 9 honest re-review
 reviews:
   - review: Spec review
     round: 1
@@ -223,6 +229,18 @@ reviews:
     snapshot: "fedc2eff857ca673e4e9484d336950ccbd667574:37bc6bc4f6575df8c2e2a634013456047681baff"
     head: 37bc6bc4f6575df8c2e2a634013456047681baff
     verdict: "CLEAN (supersedes round 4 M1 rows; same verdict as the 2490 round 6 row, covers merge 1ef9a5363)"
+  - review: Review A
+    round: 7
+    scope: "2490"
+    snapshot: "30c00209f64ccca0ea75015e1d273e060ade4d44:93093e05f2689b3dc71a3e3cd8942e23114c1521"
+    head: 93093e05f2689b3dc71a3e3cd8942e23114c1521
+    verdict: "CLEAN (fresh sonnet reviewer on delta fbf18d03c..220d1d4c4, returned CLEAN with 1 MINOR: mock protocol version 115; fixed in 93093e05f, one constant, not re-reviewed by A; A checked all spec version numbers = 116)"
+  - review: Review B
+    round: 7
+    scope: "2490"
+    snapshot: "30c00209f64ccca0ea75015e1d273e060ade4d44:93093e05f2689b3dc71a3e3cd8942e23114c1521"
+    head: 93093e05f2689b3dc71a3e3cd8942e23114c1521
+    verdict: "CLEAN (fresh sonnet reviewer on delta fbf18d03c..93093e05f, returned CLEAN with 1 MINOR: plan-drift script MISSING drift-M1.md; checked spec versions = 116; check --workspace --tests, core --test main, daemon lib mcp, mcp, mcp_cross_session, mcp_read_latency, mcp_peer all green)"
 declined:
   - milestone: M1
     review: A
