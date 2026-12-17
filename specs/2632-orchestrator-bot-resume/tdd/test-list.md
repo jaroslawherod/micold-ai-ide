@@ -22,9 +22,9 @@ Check; it is checked by the quickstart scenarios recorded in the PR.
 | B1 | `queue.sh` behaves the same with the lock and write moved to `bot_ledger.py` | `scripts/tests/autopilot-queue.test.sh` (all cases) | plan *Shared code* | T002 | DONE |
 | A1 | `select`: one ledger; latest `last_tick` wins; tie by mtime with a `tie` line; empty and unparsable `last_tick` rank last; invalid top refuses; invalid lower listed; named ledger; unknown name lists and refuses; no ledger refuses; refusals change no file | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-002..005, SC-004, US2 | T003, T004 | DONE |
 | A2 | `owner`: OWN, FREE (absent, not live) writes `owner`, HELD exits 1 and leaves the file identical, `--me` missing exits 2 | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-018 | T003, T004 | DONE |
-| A3 | `restarts` counts the unit's `restart` events | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-009 | T005, T006 | PENDING |
-| A4 | `row` sets fields, refuses unknown unit, `unit`, `queue` and an invalid value, never reorders `units` | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-006, SC-003 | T005, T006 | PENDING |
-| A5 | `event`, `note` (including the lowered limit note, FR-015), `tick` append or set and keep the ledger valid; concurrent writers lose no update | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-009, FR-014, FR-015 | T005, T006 | PENDING |
+| A3 | `restarts` counts the unit's `restart` events | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-009 | T005, T006 | DONE |
+| A4 | `row` sets fields, refuses unknown unit, `unit`, `queue` and an invalid value, never reorders `units` | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-006, SC-003 | T005, T006 | DONE |
+| A5 | `event`, `note` (including the lowered limit note, FR-015), `tick` append or set and keep the ledger valid; concurrent writers lose no update | `scripts/tests/autopilot-bot-ledger.test.sh` | FR-009, FR-014, FR-015 | T005, T006 | DONE |
 
 ## Verification commands
 

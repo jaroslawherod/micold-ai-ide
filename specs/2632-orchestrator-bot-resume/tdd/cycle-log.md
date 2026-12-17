@@ -51,3 +51,19 @@ Append only. Newest last.
   field). Then the snapshot helper compared the parent directory's mtime, which other cases change
   (now it lists only the ledger files). Suite: 27 ok, 0 failed; `autopilot-queue` 33 ok.
 - refactor: none needed.
+
+## Cycle 4: A3, A4, A5 (T005, T006) `restarts`, `row`, `event`, `note`, `tick`
+
+- tests: `scripts/tests/autopilot-bot-ledger.test.sh`, 31 new cases: restarts counts only the unit's
+  `restart` events; event appends (`--at` default now UTC, `--pr` a number, unknown event refused,
+  file identical); row sets fields, keeps unit order and queue numbers, refuses an unknown unit,
+  `unit`, `queue`, an invalid enum value and an unknown field (each file identical), no field is
+  usage; note appends today's dated note (the FR-015 limit text); tick sets and defaults
+  `last_tick` and makes the ledger rank first; six concurrent event and note writers lose nothing,
+  no temp file left.
+- red: `bash scripts/tests/autopilot-bot-ledger.test.sh` -> `FAIL restarts with no events: want [0]
+  got []`, 18 of 58 failed (the "changes no file" halves passed trivially on the stub).
+- green: `cmd_restarts`, `cmd_row`, `cmd_event`, `cmd_note`, `cmd_tick` and `update` (every write
+  through `locked_update`, so it validates before writing). Suite 58 ok, 0 failed;
+  `autopilot-queue` 33 ok.
+- refactor: none needed.

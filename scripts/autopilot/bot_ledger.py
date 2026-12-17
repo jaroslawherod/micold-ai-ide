@@ -176,7 +176,83 @@ def cmd_owner(args):
     return 1 if held else 0
 
 
-CMDS = {"select": cmd_select, "owner": cmd_owner}
+def now_utc():
+    return datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def update(bot, fn):
+    """Apply `fn(doc)` to the ledger under its lock; the change is written only when it validates."""
+    out = locked_update(ledger_path(bot), lambda doc: (fn(doc), True))
+    if out:
+        print(out)
+    return 0
+
+
+def cmd_restarts(args):
+    if len(args) != 2:
+        raise Usage("usage: bot-ledger.sh restarts <bot> <unit>")
+    print(locked_update(ledger_path(args[0]), lambda doc: (
+        sum(1 for e in doc.get("events", []) if e.get("event") == "restart" and e.get("unit") == args[1]), False)))
+    return 0
+
+
+def cmd_row(args):
+    if len(args) < 3:
+        raise Usage("usage: bot-ledger.sh row <bot> <unit> <field>=<value> ...")
+    sets = []
+    for kv in args[2:]:
+        k, eq, v = kv.partition("=")
+        if not eq or not k:
+            raise Usage("not <field>=<value>: %s" % kv)
+        if k == "unit":
+            raise Refused("row cannot set unit")
+        if k == "queue":
+            raise Refused("row cannot set queue (queue.sh owns the order)")
+        try:
+            sets.append((k, schema._scalar(v) if v.strip() else ""))
+        except schema.YamlError as e:
+            raise Refused("bad value for %s: %s" % (k, e))
+
+    def apply(doc):
+        rows = [u for u in doc["units"] if u.get("unit") == args[1]]
+        if not rows:
+            raise Refused("no unit %s" % args[1])
+        rows[0].update(sets)
+
+    return update(args[0], apply)
+
+
+def cmd_event(args):
+    o, p = parse_opts(args, ("at", "text", "pr"))
+    if len(p) != 3:
+        raise Usage("usage: bot-ledger.sh event <bot> <event> <unit> [--at <iso>] [--text <t>] [--pr <n>]")
+    ev = {"at": o.get("at") or now_utc(), "event": p[1], "unit": p[2]}
+    if "pr" in o:
+        try:
+            ev["pr"] = int(o["pr"].lstrip("#"))
+        except ValueError:
+            raise Refused("--pr must be a number: %s" % o["pr"])
+    if "text" in o:
+        ev["text"] = o["text"]
+    return update(p[0], lambda doc: doc.setdefault("events", []).append(ev))
+
+
+def cmd_note(args):
+    if len(args) != 2:
+        raise Usage("usage: bot-ledger.sh note <bot> <text>")
+    note = {"date": now_utc()[:10], "text": args[1]}
+    return update(args[0], lambda doc: doc.setdefault("notes", []).append(note))
+
+
+def cmd_tick(args):
+    if len(args) not in (1, 2):
+        raise Usage("usage: bot-ledger.sh tick <bot> [<iso>]")
+    at = args[1] if len(args) == 2 else now_utc()
+    return update(args[0], lambda doc: doc.__setitem__("last_tick", at))
+
+
+CMDS = {"select": cmd_select, "owner": cmd_owner, "restarts": cmd_restarts, "row": cmd_row,
+        "event": cmd_event, "note": cmd_note, "tick": cmd_tick}
 
 
 def main(argv):
