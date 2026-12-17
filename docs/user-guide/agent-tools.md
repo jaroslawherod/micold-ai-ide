@@ -592,14 +592,14 @@ Every session is a `worker` for now, so blocking a worker rule binds the session
 Every failed call carries, beside `category` and `message` under `structuredContent.error`, a
 stable `code` and a `next` line saying what to do instead. A failure with no more specific code
 carries its category's name as its code (`not_found`, `invalid_input`, `conflict`,
-`refused_by_policy`, `needs_confirmation`, `service_error`, `depth_limit`). The more specific codes
-are the role rules above and:
+`refused_by_policy`, `needs_confirmation`, `service_error`, `depth_limit`; `depth_limit` is both a
+category and the only code for it). The more specific codes are the role rules above and:
 
 | Code | Category | Means |
 |---|---|---|
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
-| `no_capacity` | `service_error` | no capacity is left to start another session or worker |
-| `project_not_assigned` | `refused_by_policy` | the session is not assigned to the project it names |
+| `no_capacity` | `service_error` | reserved, nothing emits it yet (M4 #2449): no capacity is left to start another session or worker |
+| `project_not_assigned` | `refused_by_policy` | reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names |
 
 
 ## Which sessions are connected

@@ -128,13 +128,13 @@ pub const REFUSALS: &[Refusal] = &[
     row(
         "no_capacity",
         ErrorCategory::ServiceError,
-        "no capacity is left to start another session or worker",
+        "reserved, nothing emits it yet (M4 #2449): no capacity is left to start another session or worker",
         "wait for a running session to finish, then call again",
     ),
     row(
         "project_not_assigned",
         ErrorCategory::RefusedByPolicy,
-        "the session is not assigned to the project it names",
+        "reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names",
         "use your own project, or ask the user to assign this one",
     ),
     row(
@@ -433,6 +433,14 @@ mod tests {
         }
         for code in ["depth_limit", "no_capacity", "project_not_assigned"] {
             assert!(refusal(code).is_some(), "{code}");
+        }
+    }
+
+    #[test]
+    fn every_role_row_has_its_own_refusal_row() {
+        for role in crate::mcp::policy::RoleRow::ALL {
+            let row = refusal(role.code()).unwrap_or_else(|| panic!("no row for {}", role.code()));
+            assert_eq!(row.code, role.code());
         }
     }
 
