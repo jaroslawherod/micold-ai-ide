@@ -331,6 +331,18 @@ reviews:
     snapshot: "unknown:4dcb020cbfc44d877c94b8318ba7ed1369c6eb01"
     head: 4dcb020cbfc44d877c94b8318ba7ed1369c6eb01
     verdict: "CLEAN (sonnet, scoped on the drift-M2 fix; plan-drift clean)"
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "unknown:37d0876c884543fb32cac2cf181f58074c883d7b"
+    head: 37d0876c884543fb32cac2cf181f58074c883d7b
+    verdict: "CLEAN (sonnet, scoped on a8743b254..HEAD: main merge and docs only, M2 intact)"
+  - review: Review A
+    round: 3
+    scope: "2683"
+    snapshot: "unknown:37d0876c884543fb32cac2cf181f58074c883d7b"
+    head: 37d0876c884543fb32cac2cf181f58074c883d7b
+    verdict: "CLEAN (sonnet, scoped on a8743b254..HEAD: main merge and docs only, M2 intact)"
 declined:
   - milestone: M1
     review: A
