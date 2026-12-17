@@ -269,10 +269,10 @@ Regression the M1 e2e catches: a daemon volume not persisted, a CA regenerated o
 ### M2: carrying an existing stack over
 
 Order:
-1. **S5 first**: `scripts/tests/local-stack-migrate.test.sh` (stub tools, temporary directories) covering every case of row S5, red, including: every helper manifest mounts the data directory `readOnly` at `/old` and writes only through `subPath`; the stub runtime records no `run`;
-   the restore Job connects as `app`; after a failure at each phase from `quiesced` on the stub `kind` records `delete cluster micold-local` before the exit and none for a `preflight` failure.
+1. **S5 first**: `scripts/tests/local-stack-migrate.test.sh` (stub tools, temporary directories) covering every case of row S5, red, including: every helper manifest mounts the data directory only `readOnly` at `/old` (the restore and row-delete Jobs mount only `migration/` `readOnly`) and writes only through `subPath`; the stub runtime records no `run`;
+   the restore Job connects as `app` and, with the row-delete Job, runs in namespace `micold` (not `micold-migrate`) with the Secret mounted from its own namespace; the `copy-pg` Job leaves `pgdata-copy` and `migration/` writable by UID 70, and the restored-ownership check holds (proves R8's unverified claim); after a failure at each phase from `quiesced` on the stub `kind` records `delete cluster micold-local` before the exit and none for a `preflight` failure.
 2. **Library**: `lib/local-stack-migrate.sh` in the phase order of the contract, `up` calls it where M1 refused; `remove-old-layout` command and mise task.
-3. **Fixture**: `deploy/e2e/previous-local-stack/` (the previous `local-stack-kind.sh` from the commit **before M1** (`b8c267de697115b46c93fb511ad310e86451be88` at planning time; re-pinned and recorded in the fixture's README
+3. **Fixture**: `deploy/e2e/previous-local-stack/` (the previous `local-stack-kind.sh` from the commit **before M1** (`baa38dce044c85f902e99282cf25a3299aa47402`, the last commit touching the script on origin/main, #2617; re-pinned and recorded in the fixture's README
    if main changes the script before M1 branches), byte for byte except two lines: `ROOT=` (the new location) and the values file `ci/local.yaml` to `ci/local-sidecar.yaml`), with a test that diffs the fixture against
    `git show <pinned commit>:scripts/local-stack-kind.sh` and fails on anything else ([R12](research.md#r12-the-previous-release-is-a-verbatim-fixture) names the same two lines; the job uses `fetch-depth: 0`).
 4. **e2e**: `e2e-kind-upgrade.sh` (M1..M9), registry rows, shard in the matrix.

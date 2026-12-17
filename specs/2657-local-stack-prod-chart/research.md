@@ -116,6 +116,8 @@ node is deleted without starting it) and create the new `micold-local` on the sa
 **Why**: "stopping the old workloads is allowed, deleting, renaming or rewriting the old directories is not" (FR-022). Deleting the cluster is undone by the previous script exactly as it
 undoes today's `down`: it recreates a cluster on the kept data directory (#2071 US2). Starting a stopped node would start the old pods and write to the files before the digests (M5, cases (b), (c)).
 
+**Unverified**: that `DROP SCHEMA public CASCADE; CREATE SCHEMA public;` succeeds as `app` on CloudNativePG (database owner, so `CREATE SCHEMA` should make `app` the schema owner) and that every restored object is then owned by `app`. The M2 restored-ownership check (`pg_class`, `pg_namespace`) proves it; if it fails the plan falls back to `--no-owner` into an empty `app` database created by CloudNativePG bootstrap without the drop.
+
 **Rejected**: reuse the old cluster and `helm upgrade` over the old release (mixed release, sidecar objects to prune, the previous script's undo no longer clean); `helm uninstall` (also removes the
 old Secret holding the password, which the previous script recreates, but gains nothing over deleting the cluster).
 
@@ -148,7 +150,7 @@ pod delete inside L07), `upgrade` (S5, M1..M9). Each `needs: [classify, e2e-imag
 ## R12. The previous release is a verbatim fixture
 
 **Decision**: M2 commits `deploy/e2e/previous-local-stack/local-stack-kind.sh` (the previous script, byte for byte but for the two lines the move needs: `ROOT=` (the script now sits at `deploy/e2e/previous-local-stack/`) and the values file `ci/local.yaml` renamed `ci/local-sidecar.yaml`) and uses `ci/local-sidecar.yaml`
-(the old `ci/local.yaml`) and `ci/local-fakes.yaml` with the current chart, which still renders sidecar mode (A8, #2492 M5b removes it). A test pins the fixture to `git show <commit>:scripts/local-stack-kind.sh` with `<commit>` the last commit of that script **before M1** (`b8c267de697115b46c93fb511ad310e86451be88` when this plan was written; re-pinned and recorded in the fixture README if main changes the script first) and fails on any difference outside those two lines (the job checks out the full history).
+(the old `ci/local.yaml`) and `ci/local-fakes.yaml` with the current chart, which still renders sidecar mode (A8, #2492 M5b removes it). A test pins the fixture to `git show <commit>:scripts/local-stack-kind.sh` with `<commit>` the last commit of that script **before M1** (`baa38dce044c85f902e99282cf25a3299aa47402` (#2617); re-pinned and recorded in the fixture README if main changes the script first) and fails on any difference outside those two lines (the job checks out the full history).
 
 **Why**: FR-025: the old layout MUST come from the previous release, not an imitation. M8 needs the previous script to start the old stack on the old data.
 
