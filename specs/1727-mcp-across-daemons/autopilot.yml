@@ -175,6 +175,18 @@ reviews:
     snapshot: "e8b1fa6068cc1b0bb5bc11815e96c8f0da0349c0:fbf18d03ccf1297c4bff738045020a40cc89e3c2"
     head: fbf18d03ccf1297c4bff738045020a40cc89e3c2
     verdict: "CLEAN (delta: merge of origin/main #2286, fresh sonnet reviewer; tests green)"
+  - review: Review A
+    round: 5
+    scope: "2490"
+    snapshot: "e3b39c9634b60f7ceb9b52e801a773280e8c3d24:c546abcd4ab7d1ee63d83611f6ac7b2dd5870389"
+    head: c546abcd4ab7d1ee63d83611f6ac7b2dd5870389
+    verdict: "CLEAN (covers fbf18d03c merge delta; code unchanged since, ledger only)"
+  - review: Review B
+    round: 5
+    scope: "2490"
+    snapshot: "e3b39c9634b60f7ceb9b52e801a773280e8c3d24:c546abcd4ab7d1ee63d83611f6ac7b2dd5870389"
+    head: c546abcd4ab7d1ee63d83611f6ac7b2dd5870389
+    verdict: "CLEAN (covers fbf18d03c merge delta; code unchanged since, ledger only)"
 declined:
   - milestone: M1
     review: A
