@@ -69,7 +69,9 @@ case "$tool \$*" in
   # A Job manifest: kept in order, so the test reads what was applied.
   "kubectl"*"apply -f -") f="\$(mktemp "\$STUB_LOG.apply.XXXXXX")"; cat >"\$f"; n=\$(ls "\$STUB_LOG".m.* 2>/dev/null | wc -l); mv "\$f" "\$STUB_LOG.m.\$(printf %03d "\$n")" ;;
   kubectl*"get job "*) name="\$(printf '%s\n' "\$*" | sed 's/.*get job \([^ ]*\).*/\1/')"
-    case "\$name" in *"\${STUB_JOB_FAIL:-none}"*) echo "0 1" ;; *) echo "1 0" ;; esac ;;
+    case "\$name" in *"\${STUB_JOB_FAIL:-none}"*) echo "0 1" ;; *"\${STUB_POD_STUCK:-none}"*) echo " " ;; *) echo "1 0" ;; esac ;;
+  kubectl*"get pod -l job-name="*) name="\$(printf '%s\n' "\$*" | sed 's/.*job-name=\([^ ]*\).*/\1/')"
+    case "\$name" in *"\${STUB_POD_STUCK:-none}"*) echo "CreateContainerError: failed to create containerd container: content digest sha256:abc: not found" ;; esac ;;
   kubectl*"logs job/"*space*) echo "SPACE \${STUB_SPACE:-need_kb=100 have_kb=99999999}" ;;
   kubectl*"logs "*) echo "stub log" ;;
   "kubectl"*"get pod -l cnpg.io/cluster=micold-db"*) echo pod/micold-db-1 ;;
@@ -206,6 +208,13 @@ for pair in digest:quiesced space:copied copy:copied copy-pg:dumped dump:dumped 
     _ "$rc" "$ph" "$l" "$before" "$(snapshot_old "$d")"
   check "a failed $job Job records no later phase" bash -c '[ "$1" != "$2" ] && [ "$1" != verified ]' _ "$(state "$d")" "$ph"
 done
+d="$tmp/fail-stuck"; mk_old "$d"; before="$(snapshot_old "$d")"
+run "$tmp/fail-stuck.log" "$d" STUB_POD_STUCK=mig-digest- MICOLD_LOCAL_MIGRATE_JOB_WAIT=900; rc=$?
+check "a Job whose pod cannot start (CreateContainerError) fails at once with the pod's reason, not after the wait" \
+  bash -c '[ "$1" = 1 ] && grep -q "migration failed at quiesced: digest of the old paths: Job mig-digest-1 cannot start: CreateContainerError: failed to create containerd container" "$2.out" && [ "$(grep -c "get job mig-digest-1" "$2")" -le 2 ] && [ "$3" = "$4" ]' \
+  _ "$rc" "$tmp/fail-stuck.log" "$before" "$(snapshot_old "$d")"
+check "the helper (postgres) image is not loaded with kind load: the node pulls it by digest (#2657 M6)" \
+  bash -c '! grep -E "^docker save .*postgres" "$1"' _ "$tmp/fail-stuck.log"
 d="$tmp/fail-verify"; mk_old "$d"
 run "$tmp/fail-verify.log" "$d" STUB_VERIFY_FAIL=1; rc=$?
 check "a failed verification (M8): exit 1, the problem printed, the new cluster deleted, state rolled back to dumped" \

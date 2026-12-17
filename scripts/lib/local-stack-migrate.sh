@@ -99,7 +99,7 @@ migrate_on_exit() {
 # mig_job <job> <namespace> [KEY=VALUE...]: render the template, run it, wait; its logs in MIG_LOG.
 # Returns 1 when it failed (logs and describe printed).
 mig_job() {
-  local job="$1" ns="$2" name doc kv st i
+  local job="$1" ns="$2" name doc kv st i stuck
   shift 2
   MIG_SEQ=$((MIG_SEQ + 1))
   name="mig-$job-$MIG_SEQ"
@@ -112,6 +112,16 @@ mig_job() {
   for i in $(seq 1 "${MICOLD_LOCAL_MIGRATE_JOB_WAIT:-900}"); do
     st="$(kubectl --context "$CONTEXT" -n "$ns" get job "$name" -o 'jsonpath={.status.succeeded} {.status.failed}' 9>&- 2>/dev/null || true)"
     case "$st" in 1\ *) break ;; *\ 1) break ;; esac
+    # A pod that cannot start never fails the Job: stop at once with the pod's reason, not after
+    # the whole wait (#2657 M6: a CreateContainerError hung the first real migration 30 minutes).
+    stuck="$(kubectl --context "$CONTEXT" -n "$ns" get pod -l "job-name=$name" -o 'jsonpath={range .items[*].status.containerStatuses[*]}{.state.waiting.reason}: {.state.waiting.message}{"\n"}{end}' 9>&- 2>/dev/null \
+      | grep -m1 -E '^(CreateContainerError|CreateContainerConfigError|ImagePullBackOff|InvalidImageName): ' || true)"
+    if [ -n "$stuck" ]; then
+      MIG_LOG="Job $name cannot start: $stuck"
+      say "migration: $MIG_LOG" >&2
+      kubectl --context "$CONTEXT" -n "$ns" describe pod -l "job-name=$name" 9>&- 2>&1 | tail -n 20 >&2 || true
+      return 1
+    fi
     sleep 2
   done
   MIG_LOG="$(kubectl --context "$CONTEXT" -n "$ns" logs "job/$name" --all-containers 9>&- 2>&1 | tail -n 30 || true)"
@@ -165,7 +175,10 @@ migrate_cluster_phases() {
   MIG_ARMED=1
   local i paths="" need have want_mib have_mib pg
   kubectl --context "$CONTEXT" create namespace "$MIG_NS" --dry-run=client -o yaml 9>&- | kubectl --context "$CONTEXT" apply -f - 9>&- >/dev/null
-  if "$CONTAINER_RT" image inspect "$(migrate_image)" 9>&- >/dev/null 2>&1; then kind_load_image "$CLUSTER" "$(migrate_image)" 9>&- >/dev/null 2>&1 || true; fi
+  # The helper image is not loaded with kind_load_image: `docker save` of a pulled multi-platform
+  # image (containerd image store) writes an index whose other platforms' blobs are missing, and
+  # the node's containerd then fails every Job with CreateContainerError (#2657 M6). The node pulls
+  # it by digest itself, as it does for the database.
   if ! mig_done quiesced; then
     MIG_PHASE=quiesced
     mig_job digest "$MIG_NS" OUT=old.digest || mig_fail quiesced "digest of the old paths" "$(printf '%s' "$MIG_LOG" | tail -n 1)" "nothing was changed in the old directories; rerun, or fix the permissions of the path named above"

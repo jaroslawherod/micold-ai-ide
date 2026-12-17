@@ -271,7 +271,7 @@ declined:
   - review: "Review A M2"
     finding: F4
     milestone: M2
-    why: "MINOR, deferred: Job wait without early ImagePullBackOff exit; preflight already pulls the helper image"
+    why: "MINOR, deferred: Job wait without early ImagePullBackOff exit; preflight already pulls the helper image. APPLIED later as a CI fix (see ci_fixes, bc6b0ea66 M6)"
   - review: "Review B M2"
     finding: F3
     milestone: M2
@@ -284,6 +284,9 @@ handover: None.
 escalation: None.
 followups: []
 ci_fixes:
+  - run: "bc6b0ea66 upgrade shard (M6, first real migration Job)"
+    cause: "pod mig-digest-1 CreateContainerError for 30 min, no event detail (describe was of the Job). Not the subPath: migrate_begin creates migration/ on the host first, and kubelet subPath errors surface as CreateContainerConfigError. Inferred cause: the helper postgres image (multi-platform, pinned by index digest) was kind-loaded via docker save; with the containerd image store the archive lacks other platforms' blobs and the node's containerd fails container creation"
+    fix: "no kind_load_image of the helper image (node pulls it by digest, as for the database); review A F4 applied: mig_job polls the Job's pod and fails at once on CreateContainerError/CreateContainerConfigError/ImagePullBackOff/InvalidImageName with reason and message, printing describe pod. Migrate suite cases: stuck pod fails fast with the reason; no docker save of the postgres image. If M6 still fails, the new message names the real cause"
   - run: "6a5043e34 upgrade shard S5 (migrate suite, non-root)"
     cause: "test bug: the pglocked PGDATA case ran migrate_pgdata/migrate_has_pgdata in a bash -c child, which does not see the sourced functions (command not found)"
     fix: "case calls them in the test shell; look-ahead done: migrate_has_daemon_toml (daemon.toml or an unsearchable daemon-<i>) used by classify and migrate_late_daemons, with cases; trap restores perms before rm. Suite all ok as nobody"
