@@ -1,4 +1,4 @@
-# Autopilot ledger — #2286 orchestrator-bots-m1-depth
+# Autopilot ledger — #2286 coordinator-m1-depth
 
 Kept by the `speckit-autopilot` skill. Records what this flow owns and how far it got. `resume`
 finds this file by its **Worktree branch** line. Keep it true.

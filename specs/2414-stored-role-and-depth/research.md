@@ -42,7 +42,7 @@
 
 ## R8: reuse from M1a
 
-`Depth`, `MaxDepth`, `DepthRefusal`, `place`, `depth_of`, `backfill`, `depth_by_id`, the check order in `specs/2286-orchestrator-bots-m1-depth/contracts/mcp-depth.md` and the `mcp_depth_limit.rs` fixtures are reused unchanged. Only role handling is new.
+`Depth`, `MaxDepth`, `DepthRefusal`, `place`, `depth_of`, `backfill`, `depth_by_id`, the check order in `specs/2286-coordinator-m1-depth/contracts/mcp-depth.md` and the `mcp_depth_limit.rs` fixtures are reused unchanged. Only role handling is new.
 
 ## R9: #2605
 

@@ -9,7 +9,7 @@ existed and failed before the implementation.
 - commit: `ae8c77f14` merged with `origin/main` at `80f2ba377`
 - recorded: cycle 0, before any change
 
-Baseline note: as in specs/2286-orchestrator-bots-m1-depth, behaviors of one source file are driven
+Baseline note: as in specs/2286-coordinator-m1-depth, behaviors of one source file are driven
 as one batch (tests written together against `todo!()` stubs, one red run, one green run) and each
 cycle's "suite" is the touched module's tests.
 
@@ -73,3 +73,39 @@ Behaviors A1-A12 (acceptance) driven in the daemon tests, batched per file: `tes
   review found no coordinator-caller test (FR-002). It passed on its first run (test-after, no red kept);
   its precondition asserts the caller reads back as a coordinator, so a create that copied the caller's
   standing would fail it. `scripts/build-lock.sh cargo test -p micold-daemon --test mcp_create_session -- a_coordinator_caller a_created_session_is_stored` -> `2 passed`.
+
+## Retroactive red (T021)
+
+These tests (A1, A2, A3, A4, A5, A6, A7, A9, A10) were written after the production change (test-after,
+admitted above). The red below is retroactive: each was obtained afterwards by a temporary mutant of the
+production behavior, run alone, and reverted (`git diff` shows no production source change). Core was not
+mutated. Each command is `scripts/build-lock.sh cargo test -p micold-daemon --test <target> <test>`.
+
+| Behavior | Mutant (temporary) | Test, target | Failing output |
+| --- | --- | --- | --- |
+| A1 | `DaemonState::worktree_standings` (`state.rs`) reads every depth one deeper | `a_worktree_created_from_default_is_stored_as_a_worker_at_depth_one`, `mcp` | `mcp_stored_role.rs:33` `left: Some(Standing { role: Worker, depth: Depth(2) })`, `right: Some(Standing { role: Worker, depth: Depth(1) })` |
+| A2 | `Catalog::record_worktree_parent` (`catalog.rs`) records the worktree with no placement | `a_depth_passed_by_an_agent_does_not_change_the_stored_depth`, `mcp` | `mcp_stored_role.rs:70` "the depth is the location's (2), not the argument's (0)": `left: Some(Standing { role: Worker, depth: Depth(1) })` |
+| A3 | `create_session` (`mcp/tools.rs`) stores `Standing::worker(Depth(depth.0 + 1))` | `a_created_session_is_stored_as_a_worker_at_its_locations_depth`, `mcp_create_session` | `mcp_create_session.rs:1031` `left: Some(Standing { role: Worker, depth: Depth(1) })`, `right: Some(Standing { role: Worker, depth: Depth(0) })` |
+| A4 | `Catalog::location_standing` (`catalog.rs`) gives a recorded worktree one more depth | `a_worktree_made_by_the_app_is_stored_as_a_worker`, `mcp` | `mcp_stored_role.rs:118` "a session started in the app-made worktree is a worker at depth 1": `left: ... Depth(2)`, `right: ... Depth(1)` |
+| A5 | `admit` (`mcp/tools.rs`) swallows a depth refusal (`.or(Ok(None))`) | `a_refused_create_records_no_standing`, `mcp` | `support/mcp.rs:265` `create_worktree succeeded: {...}` (the refused create went through) |
+| A6 | `Context::caller_standing` (`mcp/tools.rs`) reports `Standing::worker(Depth(0))` | `neighbourhood_reports_the_stored_standing_of_a_created_worktree`, `mcp` | `mcp_stored_role.rs:138` `left: {"depth": 0, "role": "worker"}`, `right: {"depth": 1, "role": "worker"}` |
+| A7 | `fill_session_standings` (`catalog.rs`) fills a `default` session at depth 1 | `a_session_in_default_reports_depth_zero_and_worker`, `mcp` | `mcp_stored_role.rs:151` `left: {"depth": 1, "role": "worker"}`, `right: {"depth": 0, "role": "worker"}` |
+| A9 | `DaemonState::worktree_standings` (`state.rs`) clamps each depth to `max_depth` | `lowering_the_maximum_moves_no_stored_standing`, `mcp` | `mcp_stored_role.rs:187` `left: {"a": ..Depth(1), "b": ..Depth(1), "c": ..Depth(1)}`, `right: {.. "b": ..Depth(2), "c": ..Depth(3)}` |
+| A10 | `fill_session_standings` (`catalog.rs`) fills a worktree session at depth 0 | `a_session_record_without_standing_is_loaded_as_a_worker_at_its_locations_depth`, `mcp` | `mcp_stored_role.rs:207` `left: Some(Standing { role: Worker, depth: Depth(0) })`, `right: Some(Standing { role: Worker, depth: Depth(1) })` |
+
+Mutants that did not fail the test (reported, not hidden):
+
+- A1, A4: a mutant that removes the write (`wp::record` in `Catalog::record_worktree_parent`; the
+  `record_worktree_parent(.., None)` call in `ops::create_unparented_worktree`) does NOT fail
+  `a_worktree_created_from_default_...` or `a_worktree_made_by_the_app_...` (exit 0, 1 passed). An
+  unrecorded worktree reads as a worker at depth 1, the same value, so a depth-1 worker cannot tell the
+  stored record from the read default. The red above is therefore on the read side, not the write side.
+- A2: the dropping of `role`/`depth` arguments lives in core (`STANDING_ARGUMENTS`, U13), which was not
+  mutated. The daemon-side mutant above fails the depth part of A2; the red for the argument drop itself
+  is the U13 cycle (`whoami has no argument "coordinator"`).
+
+Also (T019): a mutant making the session-row `role` a constant `"worker"` (`mcp/tools.rs` `rows_in`) fails the new
+`a_stored_coordinator_appears_in_a_session_row_as_a_coordinator`: `mcp_stored_role.rs:281` "the row reports the
+stored role" `left: String("worker")`, `right: "coordinator"`.
+
+Also (T018): `a_coordinator_standing_round_trips_with_its_role_and_depth` (micold-core `store::attention_seq_tests`) fails under both mutants, run one at a time and reverted: `store.rs:508` writing `Role::Worker` fails at the `"role":"coordinator"` JSON assert; `store.rs:555` reading `Role::Worker` fails with `role survives`, left `Worker`, right `Coordinator`. T020 pins the exact `{"depth": 1, "role": "worker"}` value; no mutant was run for it.

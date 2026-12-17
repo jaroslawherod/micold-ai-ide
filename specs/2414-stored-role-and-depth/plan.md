@@ -76,7 +76,7 @@ Post-design re-check: unchanged, all PASS. No violation, so Complexity Tracking 
 | FR-004 | D3, D5; contracts/mcp-role.md (Creation paths) |
 | FR-005, FR-007 | D7, D8; contracts/mcp-role.md (`neighbourhood`), data-model.md (Migration) |
 | FR-006 | D1; contracts/mcp-role.md (Descriptions), plus the docs list below |
-| FR-008 | untouched `place`/`DepthRefusal` logic; the depth check order of [M1a contract](../2286-orchestrator-bots-m1-depth/contracts/mcp-depth.md) stays |
+| FR-008 | untouched `place`/`DepthRefusal` logic; the depth check order of [M1a contract](../2286-coordinator-m1-depth/contracts/mcp-depth.md) stays |
 | FR-009 | test table below |
 | FR-010 | D3 (no change to `recorded`/`implicit`), D7 (same entries, two more fields) |
 

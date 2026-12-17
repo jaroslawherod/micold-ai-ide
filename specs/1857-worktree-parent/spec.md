@@ -167,7 +167,7 @@ state, a session in `default` reports none.
 - A child's own worktree is deleted: its record is dropped with it; nothing is left behind.
 - Depth: parents of parents are allowed; no nesting limit applies to the link itself.
   *Amended by spec 2286 M1*: the agent tools now refuse a worktree deeper than `session.max_depth`
-  (default 3); see `specs/2286-orchestrator-bots-m1-depth/spec.md`.
+  (default 3); see `specs/2286-coordinator-m1-depth/spec.md`.
 
 ## Requirements *(mandatory)*
 

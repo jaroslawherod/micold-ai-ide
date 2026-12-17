@@ -2051,6 +2051,20 @@ mod attention_seq_tests {
     }
 
     #[test]
+    fn a_coordinator_standing_round_trips_with_its_role_and_depth() {
+        let mut session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
+        session.standing = Some(Standing::stored(Role::Coordinator, crate::depth::Depth(1)));
+        let json = serde_json::to_string(&StoredSession::from_session(&session)).unwrap();
+        assert!(json.contains(r#""role":"coordinator""#), "{json}");
+        let back = serde_json::from_str::<StoredSession>(&json)
+            .unwrap()
+            .into_session();
+        let standing = back.standing.expect("a stored standing loads back");
+        assert_eq!(standing.role(), Role::Coordinator, "role survives");
+        assert_eq!(standing.depth(), crate::depth::Depth(1), "depth survives");
+    }
+
+    #[test]
     fn a_session_stored_without_an_attention_sequence_reads_as_zero() {
         let before_the_feature = r#"{ "id": "00000000-0000-0000-0000-000000000039" }"#;
         let stored: StoredSession = serde_json::from_str(before_the_feature)
