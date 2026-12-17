@@ -1,0 +1,282 @@
+# schema: ledger
+flow: feature
+issue: 2673
+slug: premerge-check
+input: "Spec 2673 for issue #2673 (feat: premerge-check.sh self-healing pre-merge gate, plus the CLAUDE.md rules from the insights report; folds in #2668). Flow feature taken from the label flow:feature, confirmed by the bot. Supervised. Orchestrator block: msg ORCHESTRATOR, bot bot-2341, unit u2673, issue 2673, depth 1, limit 3. Bot note: keep CLAUDE.md additions to a few lines, skip rules the skills or hooks already state; run only the changed scripts/tests/*.test.sh suites."
+labels:
+  - "flow:feature"
+effort: high
+model: opus
+supervised: true
+worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
+started: 2026-12-17
+phase: milestones
+next_step: "M1: PR 2698 open, reviews recorded at its head; orchestrator waits on CI and merges, then M2"
+prs:
+  - pr: 2688
+    purpose: design
+    state: merged
+    sha: 034368e3fcd60f972b093259ebc79043a9e3e679
+  - pr: 2698
+    purpose: M1
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T008
+    tier: full
+    deliverable: premerge-check.sh with one reason slug per condition, and the guard decides through the same vl_evaluate
+    pr: 2698
+    state: ci
+  - id: M2
+    tasks: T009-T017
+    tier: full
+    deliverable: ledger-repair.sh, the bounded check-act-check loop in tasks/merge.md, wait logs under .autopilot/logs, CLAUDE.md rules
+    state: queued
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR fixed)
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-review
+        status: run
+        result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR 3 MINOR fixed; round 2 2 MINOR fixed, prose only)
+  - id: T001
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 71 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T002
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases (2 red until T004, by design)
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T003
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T004
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T005
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 34 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T006
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 34 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T007
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 46 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T008
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 46 cases
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: complete
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+decisions:
+  - id: D1
+    phase: clarify
+    question: "FR-008: when is the PR-to-ledger link derivable without guessing?"
+    answer: "Only when the PR is the unit's only open PR and exactly one target fits (one milestone open/in-review/ci without pr, or no design prs[] entry); otherwise escalate"
+    by: agent-resolved
+    evidence: ".claude/skills/speckit-autopilot/schemas/enums.yml#state; spec.md FR-008 (without guessing)"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "8fcdddf20d18d5d62b1a290e7c4d034985879794:81f2bb33654130f2afeff785e7fc6b121523a694"
+    head: 0906be2d744dbe46f2a1021e4a9f6b7fe628ced6
+    verdict: "CHANGES: 3 MAJOR 3 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "56e42d727ce06f61c90d846014e2ad0bde42f3b8:0906be2d744dbe46f2a1021e4a9f6b7fe628ced6"
+    head: aba9899d89cbd7592a15f4092614b9d7e414f01f
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "dd32cb041e6db42b9ef61421364c67d56bb68652:46f0a0a93376b3afe18797acca6b4170f9e168ed"
+    head: 4090ffeb4bf812228c4c6ae9f8959a557860f554
+    verdict: "CHANGES: 3 MAJOR 3 MINOR, all fixed"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "951727bfc5b7e2c56537a5356d1c6d6cd8f9e07f:4090ffeb4bf812228c4c6ae9f8959a557860f554"
+    head: 4bfec0000f326df9e2cd4acc17edc8f73b668b60
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "7be181dcea2dbb4ced02698fddf141af62b156c7:1e074c29965b627a5b3702e068f25f99c864c91b"
+    head: ce4322f99c0293bce0b44473e088b5b0a8d08aec
+    verdict: "CHANGES: 2 MAJOR 2 MINOR, all fixed (test-design edits, checked against findings)"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "5046dce0a4f2762438a0aa2f5fd4a01a27cf2d00:4f4e6b7af37018272c2cf37668977559b9448ca2"
+    head: 3342315ad98afd55e1820e599d16171b7a41728e
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
+    head: 7004da674324b62f07adca14ecbd95ec2f25e819
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
+    head: 7004da674324b62f07adca14ecbd95ec2f25e819
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
+    head: 7004da674324b62f07adca14ecbd95ec2f25e819
+    verdict: "CLEAN: carried, prose only fixes since round 2"
+  - review: Review A
+    round: 1
+    scope: "2698"
+    snapshot: "7b1df219f3c1ea672e2f7c6e8ea0b66d73ca3ea5:a18cc86930660a2dc50cbf19355ed7c0ee62e7d9"
+    head: f0a0094d57c298d9504078251ae7340ac70a2761
+    verdict: "MINOR-ONLY: F1 MAJOR declined (plan step 2), F3 fixed, F2 F4 declined"
+  - review: Review B
+    round: 1
+    scope: "2698"
+    snapshot: "2779d4767079ccf82a1cc0452e1778b131a1b65a:0e344de1b68d396f33c7d4601554401d864f2fe5"
+    head: 0e344de1b68d396f33c7d4601554401d864f2fe5
+    verdict: "CHANGES: F1 MAJOR drift record, F2 MINOR gate lists"
+  - review: Review B
+    round: 2
+    scope: "2698"
+    snapshot: "20c207380021e67e10c919e096ed84adf3c357ed:f0a0094d57c298d9504078251ae7340ac70a2761"
+    head: f0a0094d57c298d9504078251ae7340ac70a2761
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: A
+    finding: "R1 F1 MAJOR: a worktree <unit> whose ledger lost worktree_branch answers unguarded, not ledger-repairable"
+    why: "plan.md step 2 and contracts/premerge-check.md specify it: a directory with no ledger is no unit ledger, unguarded when the branch has none either; the guard also prints UNGUARDED there (parity, SC-002). The ledger-path form reports ledger-repairable; ledger-repair.sh is M2."
+  - milestone: M1
+    review: A
+    finding: "R1 F2 MINOR: vl_unlinked reports any milestone with reviews and no pr, not only this PR's"
+    why: "matches FR-007a as written; an ambiguous target escalates in FR-008 (M2)"
+  - milestone: M1
+    review: A
+    finding: "R1 F4 MINOR: an unknown vl_evaluate slug exits 1"
+    why: "vl_evaluate emits only the six mapped slugs; exit 1 is a defensive fallback. F3 fixed in 0e344de1b."
+handover: None.
+escalation: None.
+followups: []

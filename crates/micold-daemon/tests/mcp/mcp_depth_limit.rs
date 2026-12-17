@@ -14,34 +14,32 @@ use std::sync::Arc;
 
 use mcp_support::*;
 use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::session::{AiCli, TerminalMode};
+use micold_core::session::{AiCli, Session, TerminalMode};
 use micold_core::worktree_parent::ParentChoice;
 use micold_daemon::config_load::LoadedFile;
 use micold_daemon::config_watch::ConfigRuntime;
 use micold_daemon::state::DaemonState;
 use serde_json::{json, Value};
 
-const DEFAULT: u128 = 1;
-const IN_A: u128 = 2;
-const IN_B: u128 = 3;
+pub(crate) const DEFAULT: u128 = 1;
+pub(crate) const IN_A: u128 = 2;
+pub(crate) const IN_B: u128 = 3;
 const IN_C: u128 = 4;
 const SHELL_IN_C: u128 = 5;
 
-struct Fixture {
-    state: Arc<DaemonState>,
+pub(crate) struct Fixture {
+    pub(crate) state: Arc<DaemonState>,
     addr: std::net::SocketAddr,
     project: tempfile::TempDir,
     _store: tempfile::TempDir,
 }
 
 impl Fixture {
-    /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
-    async fn new(max: Option<u8>) -> Self {
-        let project = tempfile::tempdir().unwrap();
-        let store = tempfile::tempdir().unwrap();
-        init_repo(project.path());
+    /// The session records the fixture seeds: built as a record from before spec 2414 is, with
+    /// no stored standing.
+    pub(crate) fn seeded_sessions() -> Vec<Session> {
         let ai = |id, dir| session(sid(id), dir, TerminalMode::AiCli, AiCli::ClaudeCode);
-        let sessions = vec![
+        vec![
             ai(DEFAULT, None),
             ai(IN_A, Some("a")),
             ai(IN_B, Some("b")),
@@ -52,9 +50,16 @@ impl Fixture {
                 TerminalMode::Regular,
                 AiCli::ClaudeCode,
             ),
-        ];
+        ]
+    }
+
+    /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
+    pub(crate) async fn new(max: Option<u8>) -> Self {
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        init_repo(project.path());
         let state = state_over(
-            vec![(project.path().to_path_buf(), true, sessions)],
+            vec![(project.path().to_path_buf(), true, Self::seeded_sessions())],
             store.path(),
         );
         state
@@ -72,13 +77,13 @@ impl Fixture {
         }
     }
 
-    fn path(&self) -> &Path {
+    pub(crate) fn path(&self) -> &Path {
         self.project.path()
     }
 
     /// `a` under `default`, `b` under `a` and `c` under `b`, made by hand and linked as
     /// `create_worktree` would link them (depths 1, 2 and 3).
-    fn chain_by_hand(&self) {
+    pub(crate) fn chain_by_hand(&self) {
         let mut parent = ParentChoice::Default;
         for dir in ["a", "b", "c"] {
             add_worktree(self.path(), dir);
@@ -88,27 +93,27 @@ impl Fixture {
         }
     }
 
-    async fn call(&self, caller: u128, tool: &str, args: Value) -> Value {
+    pub(crate) async fn call(&self, caller: u128, tool: &str, args: Value) -> Value {
         call_ok(self.addr, &credential(&self.state, sid(caller)), tool, args).await
     }
 
-    async fn err(&self, caller: u128, tool: &str, args: Value) -> Value {
+    pub(crate) async fn err(&self, caller: u128, tool: &str, args: Value) -> Value {
         call_err(self.addr, &credential(&self.state, sid(caller)), tool, args).await
     }
 
     /// Create worktree `dir` on a branch of the same name as `caller`, with `extra` arguments.
-    async fn create(&self, caller: u128, dir: &str, extra: Value) -> Value {
+    pub(crate) async fn create(&self, caller: u128, dir: &str, extra: Value) -> Value {
         self.call(caller, "create_worktree", literal(dir, extra))
             .await
     }
 
-    async fn refused(&self, caller: u128, dir: &str, extra: Value) -> Value {
+    pub(crate) async fn refused(&self, caller: u128, dir: &str, extra: Value) -> Value {
         self.err(caller, "create_worktree", literal(dir, extra))
             .await
     }
 
     /// Nothing of worktree `dir` exists: no branch, no directory, no recorded id or link.
-    fn assert_nothing_of(&self, dir: &str) {
+    pub(crate) fn assert_nothing_of(&self, dir: &str) {
         let branches = std::process::Command::new("git")
             .current_dir(self.path())
             .args(["branch", "--list", dir])
@@ -138,7 +143,7 @@ fn literal(dir: &str, extra: Value) -> Value {
     args
 }
 
-fn set_max_depth(state: &DaemonState, max: u8) {
+pub(crate) fn set_max_depth(state: &DaemonState, max: u8) {
     let text = format!(
         "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[session]\nmax_depth = {max}\n"
     );
@@ -179,6 +184,8 @@ async fn a_chain_grows_to_the_maximum_and_the_next_create_is_refused() {
     f.create(IN_A, "b", json!({})).await;
     let c = f.create(IN_B, "c", json!({})).await;
     assert_eq!(c["parent"], "b", "{c}");
+    let near = f.near(IN_C).await;
+    assert_eq!(placed(&near["worktree"]), at("c", 3, "worker"), "{near}");
     let error = f.refused(IN_C, "d", json!({})).await;
     assert_worktree_refusal(&error, "worktree \"d\"", 4, 3);
     f.assert_nothing_of("d");
@@ -288,7 +295,7 @@ async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
     f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }
@@ -298,7 +305,7 @@ async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
 // ---------------------------------------------------------------------------------------
 
 /// The `(ref, depth, role)` of one `neighbourhood` entry.
-fn placed(entry: &Value) -> (String, u64, String) {
+pub(crate) fn placed(entry: &Value) -> (String, u64, String) {
     (
         entry["ref"].as_str().unwrap_or_default().to_string(),
         entry["depth"]
@@ -308,7 +315,7 @@ fn placed(entry: &Value) -> (String, u64, String) {
     )
 }
 
-fn at(dir: &str, depth: u64, role: &str) -> (String, u64, String) {
+pub(crate) fn at(dir: &str, depth: u64, role: &str) -> (String, u64, String) {
     (dir.to_string(), depth, role.to_string())
 }
 
@@ -318,44 +325,52 @@ fn all_placed(entries: &Value) -> Vec<(String, u64, String)> {
 }
 
 impl Fixture {
-    async fn near(&self, caller: u128) -> Value {
+    pub(crate) async fn near(&self, caller: u128) -> Value {
         self.call(caller, "neighbourhood", json!({})).await
     }
 }
 
-/// A6 (US2 s1, SC-003): from `default`, depth 0 and role `bot`, no parent, and the maximum 3 in
-/// the same answer; its child `a` is a lead at depth 1.
+/// A6, A7 (US2 s1, s2, SC-003): from `default`, depth 0 and the stored role `worker`, no parent,
+/// and the maximum 3 in the same answer; its child `a` is a worker at depth 1.
 #[tokio::test]
-async fn default_is_the_bot_at_depth_zero_and_the_answer_reports_the_maximum() {
+async fn default_is_a_worker_at_depth_zero_and_the_answer_reports_the_maximum() {
     let f = Fixture::new(None).await;
     f.chain_by_hand();
     let out = f.near(DEFAULT).await;
     assert_eq!(out["max_depth"], 3, "{out}");
-    assert_eq!(placed(&out["worktree"]), at("default", 0, "bot"), "{out}");
+    assert_eq!(
+        placed(&out["worktree"]),
+        at("default", 0, "worker"),
+        "{out}"
+    );
     assert_eq!(out["parent"], Value::Null, "{out}");
-    assert_eq!(all_placed(&out["children"]), [at("a", 1, "lead")], "{out}");
+    assert_eq!(
+        all_placed(&out["children"]),
+        [at("a", 1, "worker")],
+        "{out}"
+    );
 }
 
-/// A7, A8 (US2 s2, s3; FR-007): along `default` → a → b → c under maximum 3, `a` and `b` are
-/// leads at depths 1 and 2 and `c` the worker at 3; each answer places the parent and child too.
+/// A6, A8 (US2 s1, s3; FR-005): along `default` → a → b → c under maximum 3, every worktree is a
+/// worker at its own depth; each answer places the parent and child too.
 #[tokio::test]
-async fn a_chain_reports_leads_above_the_maximum_and_a_worker_at_it() {
+async fn a_chain_reports_the_stored_depth_and_a_worker_at_every_level() {
     let f = Fixture::new(None).await;
     f.chain_by_hand();
     let cases = [
         (
             IN_A,
-            at("a", 1, "lead"),
-            at("default", 0, "bot"),
-            vec![at("b", 2, "lead")],
+            at("a", 1, "worker"),
+            at("default", 0, "worker"),
+            vec![at("b", 2, "worker")],
         ),
         (
             IN_B,
-            at("b", 2, "lead"),
-            at("a", 1, "lead"),
+            at("b", 2, "worker"),
+            at("a", 1, "worker"),
             vec![at("c", 3, "worker")],
         ),
-        (IN_C, at("c", 3, "worker"), at("b", 2, "lead"), vec![]),
+        (IN_C, at("c", 3, "worker"), at("b", 2, "worker"), vec![]),
     ];
     for (caller, own, parent, children) in cases {
         let out = f.near(caller).await;
@@ -366,25 +381,25 @@ async fn a_chain_reports_leads_above_the_maximum_and_a_worker_at_it() {
     }
 }
 
-/// FR-007 boundary: with the maximum lowered to 2, `b` at depth 2 is the worker and `c` beyond it
-/// is one too; `a` at depth 1 stays a lead.
+/// A9 (US2 s4): lowering the maximum changes only `max_depth`; no stored depth or role moves.
 #[tokio::test]
-async fn the_role_follows_the_maximum_in_force() {
+async fn lowering_the_maximum_moves_no_stored_role() {
     let f = Fixture::new(None).await;
     f.chain_by_hand();
+    let before = f.near(IN_B).await;
     set_max_depth(&f.state, 2);
-    let out = f.near(IN_B).await;
-    assert_eq!(out["max_depth"], 2, "{out}");
-    assert_eq!(placed(&out["worktree"]), at("b", 2, "worker"), "{out}");
-    assert_eq!(placed(&out["parent"]), at("a", 1, "lead"), "{out}");
+    let mut after = f.near(IN_B).await;
+    assert_eq!(after["max_depth"], 2, "{after}");
+    assert_eq!(before["max_depth"], 3, "{before}");
+    after["max_depth"] = json!(3);
     assert_eq!(
-        all_placed(&out["children"]),
-        [at("c", 3, "worker")],
-        "{out}"
+        before, after,
+        "lowering the maximum must change nothing but max_depth"
     );
+    assert_eq!(placed(&after["worktree"]), at("b", 2, "worker"), "{after}");
 }
 
-/// A9 (US2 s4): a sibling carries its own depth and role, like the caller.
+/// A8 (US2 s3): a sibling carries its own depth and role, like the caller.
 #[tokio::test]
 async fn a_sibling_carries_its_depth_and_role() {
     let f = Fixture::new(None).await;
@@ -393,7 +408,11 @@ async fn a_sibling_carries_its_depth_and_role() {
     f.state.refresh_worktrees(f.path());
     link(&f.state, f.path(), "b2", ParentChoice::Worktree("a".into()));
     let out = f.near(IN_B).await;
-    assert_eq!(all_placed(&out["siblings"]), [at("b2", 2, "lead")], "{out}");
+    assert_eq!(
+        all_placed(&out["siblings"]),
+        [at("b2", 2, "worker")],
+        "{out}"
+    );
 }
 
 // The cases below use the fixture of spec 1945's neighbourhood tests: `P` (no parent) with
@@ -401,30 +420,34 @@ async fn a_sibling_carries_its_depth_and_role() {
 
 use crate::mcp_worktree_parent_visibility as tree;
 
-/// A9 (US2 s4, removed parent): `R` at depth 2 under the removed `Q` sees `Q` at depth 1, a lead,
-/// still marked removed.
+/// A8 (US2 s3, removed parent): `R` at depth 2 under the removed `Q` sees `Q` at depth 1, a
+/// worker, still marked removed.
 #[tokio::test]
 async fn a_removed_parent_carries_the_depth_it_had() {
     let f = tree::Fixture::with(&[("Q", 16, true), ("R", 17, true)], &[("R", "Q")]).await;
     f.remove_worktree("Q");
     let out = f.call(17, "neighbourhood", json!({})).await;
-    assert_eq!(placed(&out["worktree"]), at("R", 2, "lead"), "{out}");
-    assert_eq!(placed(&out["parent"]), at("Q", 1, "lead"), "{out}");
+    assert_eq!(placed(&out["worktree"]), at("R", 2, "worker"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("Q", 1, "worker"), "{out}");
     assert_eq!(out["parent"]["state"], "removed", "{out}");
 }
 
-/// A10 (US2 s5, FR-002): an unparented worktree is at depth 1 under the implicit `default`, and its
+/// A10 (US2 s5, FR-002, FR-007): an unparented worktree (no stored role: reads as worker) is at depth 1 under the implicit `default`, and its
 /// children at depth 2.
 #[tokio::test]
 async fn an_unparented_worktree_is_at_depth_one() {
     let f = tree::Fixture::new().await;
     let out = f.call(tree::P, "neighbourhood", json!({})).await;
-    assert_eq!(placed(&out["worktree"]), at("P", 1, "lead"), "{out}");
-    assert_eq!(placed(&out["parent"]), at("default", 0, "bot"), "{out}");
-    assert_eq!(all_placed(&out["siblings"]), [at("X", 1, "lead")], "{out}");
+    assert_eq!(placed(&out["worktree"]), at("P", 1, "worker"), "{out}");
+    assert_eq!(placed(&out["parent"]), at("default", 0, "worker"), "{out}");
+    assert_eq!(
+        all_placed(&out["siblings"]),
+        [at("X", 1, "worker")],
+        "{out}"
+    );
     assert_eq!(
         all_placed(&out["children"]),
-        [at("A", 2, "lead"), at("B", 2, "lead")],
+        [at("A", 2, "worker"), at("B", 2, "worker")],
         "{out}"
     );
 }
@@ -437,6 +460,12 @@ async fn an_unknown_worktree_answer_carries_the_maximum() {
     let out = f.call(16, "neighbourhood", json!({})).await;
     assert_eq!(out["max_depth"], 3, "{out}");
     assert_eq!(out["worktree"], Value::Null, "{out}");
+    // Spec 2414 FR-005: the caller's own stored standing is reported here too.
+    assert_eq!(
+        out["session"],
+        json!({"depth": 1, "role": "worker"}),
+        "the caller's stored standing is reported when the worktree is unknown: {out}"
+    );
 }
 
 /// U29 (FR-002): a live directory named `default` is a worktree at depth 1, not the root, and a
@@ -451,8 +480,16 @@ async fn a_directory_named_default_is_at_depth_one() {
         ParentChoice::Worktree("default".into()),
     );
     let out = f.call(16, "neighbourhood", json!({})).await;
-    assert_eq!(placed(&out["worktree"]), at("default", 1, "lead"), "{out}");
-    assert_eq!(all_placed(&out["children"]), [at("K", 2, "lead")], "{out}");
+    assert_eq!(
+        placed(&out["worktree"]),
+        at("default", 1, "worker"),
+        "{out}"
+    );
+    assert_eq!(
+        all_placed(&out["children"]),
+        [at("K", 2, "worker")],
+        "{out}"
+    );
 }
 
 /// U30 (FR-009): depth and role add no entry: every caller's answer names only worktrees its
@@ -471,18 +508,25 @@ async fn depth_and_role_add_no_entry_beyond_the_callers_scope() {
     ] {
         let out = f.call(caller, "neighbourhood", json!({})).await;
         let visible = f.worktrees(caller).await;
+        assert_eq!(out["parent"].is_null(), caller == tree::DEFAULT, "{out}");
         let mut entries = vec![out["worktree"].clone()];
-        if !out["parent"].is_null() {
-            entries.push(out["parent"].clone());
-        }
+        entries.extend(Some(out["parent"].clone()).filter(|parent| !parent.is_null()));
         for list in ["siblings", "children"] {
             entries.extend(out[list].as_array().unwrap().iter().cloned());
         }
         for entry in &entries {
-            let (dir, _, role) = placed(entry);
+            let (dir, depth, role) = placed(entry);
             assert!(visible.contains(&dir), "{caller}: {dir} in {out}");
+            let want_depth = match dir.as_str() {
+                "default" => 0,
+                "P" | "X" => 1,
+                "A" | "B" | "Y" => 2,
+                "C" => 3,
+                other => panic!("{caller}: unexpected entry {other} in {out}"),
+            };
+            assert_eq!(depth, want_depth, "{caller}: {dir} in {out}");
             assert!(
-                ["bot", "lead", "worker"].contains(&role.as_str()),
+                ["coordinator", "worker"].contains(&role.as_str()),
                 "{caller}: {entry}"
             );
         }
@@ -574,7 +618,7 @@ async fn max_depth_edit_in_the_file_is_in_force_within_five_seconds() {
     l.f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }

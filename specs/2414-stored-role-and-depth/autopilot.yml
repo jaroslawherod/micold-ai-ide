@@ -1,0 +1,496 @@
+flow: feature
+issue: 2414
+slug: stored-role-and-depth
+input: "Issue #2414, M1b: stored role and depth (coordinator|worker) (#2286). The orchestrator (bot-2341, unit u2414) chose the feature flow because the run is supervised."
+labels: []
+effort: default
+model: opus
+supervised: true
+worktree_branch: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
+started: 2026-12-16
+phase: done
+next_step: handoff
+prs:
+  - pr: 2641
+    purpose: Design
+    state: merged
+    sha: b867c63d169492b640440c3daace81885db18948
+  - pr: 2682
+    purpose: Milestone M1
+    state: merged
+    sha: 81f2bb33654130f2afeff785e7fc6b121523a694
+  - pr: 2694
+    purpose: Close
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T017
+    tier: full
+    deliverable: "Daemon stores a coordinator or worker role and a depth at creation (always worker for now), neighbourhood reports the stored values, Role::of removed from code, tool descriptions, user guide and skill."
+    pr: 2682
+    state: merged
+tasks:
+  - id: T001-T017
+    unit: "M1 unit (u2414 milestone unit)"
+    model: sonnet
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: fmt, clippy, targeted tests
+        status: run
+        result: "run by hand (the scope was the workspace, core changed): fmt; clippy -p micold-core; clippy --workspace --all-targets green after allowing 8 arguments on create_session_in_mode; test -p micold-core --all-targets; test -p micold-daemon; mcp_stored_role 10 passed, mcp_depth_limit 17, mcp_worktree_parent_neighbourhood 14, mcp_create_session targeted tests ok; clippy -p micold-daemon -p micold-e2e --all-targets green at the head. Host-only failures, unrelated: core terminal_history_store unix::the_directory_is_0700_and_the_file_0600 (setgid dir mode); daemon git_credential lib test, gh_shim, git_credential_config, history_damaged, orchestrator (not_hosted, ws_stateless_restart) and structured_session a_structured_launch_forwards_subagent_text (session-level MICOLD_* and token environment); autospawn, client_restart_input, idle_race, spawn_fd_hygiene and version_mismatch_resolves pass with the session environment cleared"
+      - gate: check-doc-set-complete.sh
+        status: run
+        result: "complete"
+      - gate: full gate, workspace test run, sandbox suite, client e2e
+        status: excluded
+        reason: "no UI; CI runs the rest"
+decisions:
+  - id: D1
+    phase: clarify
+    question: "FR-004: role of user-created sessions and worktrees"
+    answer: worker
+    by: agent-resolved
+    evidence: "specs/2286-coordinator/plan.md#Decisions, M3, M12a"
+  - id: D2
+    phase: clarify
+    question: "FR-007: role of records stored before this feature"
+    answer: worker
+    by: agent-resolved
+    evidence: "specs/2286-coordinator/plan.md#Rollout and migration"
+  - id: D3
+    phase: plan
+    question: "Design: how are link-less worktrees and the worker-only constructor shaped"
+    answer: "Role-only worktree_roles map for link-less worktrees (not a link to default); Standing type with a worker-only constructor; builds on #2605"
+    by: agent-resolved
+    evidence: "research.md R3, R4"
+  - id: D4
+    phase: tasks
+    question: "One milestone or several for US1-US3"
+    answer: "One milestone: T002 removes Role::of, which the report uses, so the stories cannot ship apart without a red main"
+    by: agent-resolved
+    evidence: "tasks.md, Implementation Strategy"
+  - id: D5
+    phase: milestones
+    question: "tdd/test-list.md was written late (after the core batch)"
+    answer: "Accepted deviation: behaviors batched per source file, not one cycle each"
+    by: agent-resolved
+    evidence: "tdd/cycle-log.md"
+  - id: D6
+    phase: milestones
+    question: "Shape of Session.standing"
+    answer: "Option<Standing>; the catalog fills a missing one at load (worker, depth of location)"
+    by: agent-resolved
+    evidence: "catalog.rs fill_session_standings"
+  - id: D7
+    phase: milestones
+    question: "T008: where are standings exposed"
+    answer: "By standings/standing_of beside ParentView, not on it; caller_standing is a daemon method (deviation from the T008 wording)"
+    by: agent-resolved
+    evidence: "worktree_parent.rs, mcp/tools.rs"
+  - id: D8
+    phase: milestones
+    question: "Which rows carry depth and role"
+    answer: "neighbourhood session rows do; list_sessions rows do not"
+    by: agent-resolved
+    evidence: "contracts/mcp-role.md"
+  - id: D9
+    phase: milestones
+    question: "plan D6 assumed unknown arguments are accepted"
+    answer: "parse_operation rejects them. Added behavior U13 and a STANDING_ARGUMENTS drop-list (role, depth, coordinator) so FR-003 holds"
+    by: agent-resolved
+    evidence: "core mcp/tools.rs, tdd/cycle-log.md"
+  - id: D10
+    phase: milestones
+    question: "Does the unknown-worktree neighbourhood answer carry session"
+    answer: "Yes, it now carries session too"
+    by: agent-resolved
+    evidence: "mcp_stored_role.rs"
+  - id: D11
+    phase: milestones
+    question: "Difference from #2605 when merging origin/main"
+    answer: "None found"
+    by: agent-resolved
+    evidence: "71d578242"
+  - id: D12
+    phase: milestones
+    question: "git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero fails on this host"
+    answer: "Environment token; unrelated, not fixed"
+    by: agent-resolved
+    evidence: "daemon lib tests"
+  - id: D13
+    phase: milestones
+    question: "e2e tokens/mcp_depth needs a cluster"
+    answer: "Only compile-checked here; CI runs it"
+    by: agent-resolved
+    evidence: "workspace check"
+reviews:
+  - review: Code A
+    round: 1
+    scope: M1
+    snapshot: "b62d4bd0daf0a9e078744b7e04421d7f806eb04f:4345cd9db23a1a811b5c0e185444cb9ed2315b7d"
+    head: 4345cd9db23a1a811b5c0e185444cb9ed2315b7d
+    verdict: "CLEAN (6 nits, none a BLOCKER or MAJOR; declined)"
+  - review: Conformance B
+    round: 1
+    scope: M1
+    snapshot: "215b32a93e1e04fdc61d39cf2e928dc8d981e836:db2acae8d1f185b3459487dc43b72cd2764db246"
+    head: db2acae8d1f185b3459487dc43b72cd2764db246
+    verdict: "CHANGES (1 MAJOR, 3 MINOR; fixed)"
+  - review: Conformance B
+    round: 2
+    scope: M1
+    snapshot: "435d3c326a228b561198ef3fb2d6bc43f7ca1245:ffd59b70115ed7c10251240d6361cb45cdd795f2"
+    head: ffd59b70115ed7c10251240d6361cb45cdd795f2
+    verdict: CLEAN
+  - review: Code A
+    round: 2
+    scope: M1
+    snapshot: "85efeae0f674ea3bfd992609aaf4c6b51a14af9d:1e5f632b3b6fcbb414cc23319b99a8b8f09feb28"
+    head: 1e5f632b3b6fcbb414cc23319b99a8b8f09feb28
+    verdict: "CLEAN (fix diff since round 1: lint allows, test rename, new coordinator-caller test)"
+  - review: Conformance B
+    round: 3
+    scope: M1
+    snapshot: "e3bfa621eb2bd884419ebe5409281b733e342667:924ba4a15d9a67f98414cd7115e07abc0cfeec5d"
+    head: 924ba4a15d9a67f98414cd7115e07abc0cfeec5d
+    verdict: "CLEAN (re-review at the PR head: code unchanged since round 2, ledger converted to YAML)"
+  - review: Code A
+    round: 3
+    scope: M1
+    snapshot: "960f72bc1dc35e2c4e4cf81b59cbb96294938803:35a038371206abcb9eeecdeb66b151274c9524e7"
+    head: 35a038371206abcb9eeecdeb66b151274c9524e7
+    verdict: "CLEAN (merge of origin/main: round 1 found a MAJOR, a main test call missing the Standing argument; fixed in 35a038371, round 2 CLEAN)"
+  - review: Conformance B
+    round: 4
+    scope: M1
+    snapshot: "960f72bc1dc35e2c4e4cf81b59cbb96294938803:35a038371206abcb9eeecdeb66b151274c9524e7"
+    head: 35a038371206abcb9eeecdeb66b151274c9524e7
+    verdict: "CLEAN (merge of origin/main, same review and fix as Code A round 3)"
+  - review: Close review
+    round: 1
+    scope: close
+    snapshot: "0d2613c419076748ef183648d3b3a3b55371f273:78a67303bc8bb2a95fceb430942c67de9340b19a"
+    head: cca01f4690ec9d5081e9049adbd8f7292259ff54
+    verdict: "CLEAN (2 MINOR docs, fixed, prose only)"
+  - review: Close review
+    round: 1
+    scope: "2694"
+    snapshot: "0d2613c419076748ef183648d3b3a3b55371f273:78a67303bc8bb2a95fceb430942c67de9340b19a"
+    head: cca01f4690ec9d5081e9049adbd8f7292259ff54
+    verdict: "CLEAN (2 MINOR docs, fixed, prose only)"
+declined:
+  - milestone: M1
+    review: A
+    finding: "Standing derives public Deserialize, so storage can hold a coordinator"
+    why: "By design: storage is trusted and tests mint a stored coordinator this way; no daemon path creates one (Standing::worker is the only public constructor). Coordinator creation is M12a."
+  - milestone: M1
+    review: A
+    finding: "parse_operation silently drops role, depth, coordinator"
+    why: "FR-003 and contracts/mcp-role.md require a drop with no error."
+  - milestone: M1
+    review: A
+    finding: "fill_session_standings recomputes every project's standings at each adoption; the depth fallback is written twice"
+    why: "Nit, cheap at this size; left. Candidate follow-up."
+  - milestone: M1
+    review: A
+    finding: "The filled standing of an old session is in memory only, not persisted at once"
+    why: "The next save writes it; FR-007 only requires worker at the location's depth. Left."
+  - milestone: M1
+    review: A
+    finding: "A worktree placed under itself is stored as worker at depth 1, not the admitted depth"
+    why: "Unreachable edge with the same depth as the old derived code; left."
+  - milestone: M1
+    review: A
+    finding: "orchestrator-bot SKILL.md tells the bot its role is worker"
+    why: "Accurate: the limit, not the role, governs delegation this milestone (the skill says so)."
+handover: None.
+escalation: None.
+followups: []
+tokens:
+  - phase: milestone
+    kind: unit
+    unit: orchestrator
+    model_name: opus-5-5
+    effort_level: high
+    executes: self
+    input: 104
+    cache_read: 2249458
+    cache_write: 205751
+    output: 15803
+    cost_eq: 715567
+    wall_s: 96528
+    tool_calls: 36
+    rebuilds: 3
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review tasks 2414 round 1 [a0978e]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 22
+    cache_read: 485618
+    cache_write: 53091
+    output: 7552
+    cost_eq: 152708
+    wall_s: 73
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review spec 2414 round 1 [a0f6d6]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 313558
+    cache_write: 48989
+    output: 5734
+    cost_eq: 121280
+    wall_s: 54
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Milestone M1 2414 [a10833]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 534
+    cache_read: 28602199
+    cache_write: 924111
+    output: 157858
+    cost_eq: 4805183
+    wall_s: 10115
+    tool_calls: 286
+    rebuilds: 5
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review B M1 2414 [a3aa52]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 78
+    cache_read: 2373674
+    cache_write: 1185371
+    output: 16083
+    cost_eq: 1799574
+    wall_s: 5490
+    tool_calls: 35
+    rebuilds: 9
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Clarify 2414 [a4403f]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 542652
+    cache_write: 53304
+    output: 6314
+    cost_eq: 152491
+    wall_s: 50
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review plan 2414 round 1 [a55e5b]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 342590
+    cache_write: 93243
+    output: 6837
+    cost_eq: 185016
+    wall_s: 99
+    tool_calls: 15
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review A M1 2414 round 2 [a6cb4f]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 92299
+    cache_write: 35789
+    output: 1744
+    cost_eq: 62694
+    wall_s: 19
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review plan 2414 round 2 [a8daaf]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 93349
+    cache_write: 37941
+    output: 2526
+    cost_eq: 69399
+    wall_s: 20
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Spec 2414 [a8f74c]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 68
+    cache_read: 1462297
+    cache_write: 219894
+    output: 22893
+    cost_eq: 535630
+    wall_s: 344
+    tool_calls: 39
+    rebuilds: 3
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review B M1 2414 round 2 [a9b573]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 281324
+    cache_write: 41989
+    output: 3061
+    cost_eq: 95942
+    wall_s: 33
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Tasks 2414 [ab3d40]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 56
+    cache_read: 1189431
+    cache_write: 164738
+    output: 15910
+    cost_eq: 404472
+    wall_s: 1574
+    tool_calls: 34
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Review spec 2414 round 2 [ad76c3]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 26030
+    cache_write: 41031
+    output: 1512
+    cost_eq: 61456
+    wall_s: 12
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "general-purpose [aeb8a5]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 902055
+    cache_write: 90180
+    output: 11266
+    cost_eq: 259289
+    wall_s: 95
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Milestone M1 2414 (handover) [afa156]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 662239
+    cache_write: 63328
+    output: 9843
+    cost_eq: 194627
+    wall_s: 110
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestone
+    kind: unit
+    unit: "Plan 2414 [afac01]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 54
+    cache_read: 1180843
+    cache_write: 170359
+    output: 23578
+    cost_eq: 448977
+    wall_s: 386
+    tool_calls: 27
+    rebuilds: 2
+    review_rounds: -
+  - phase: milestone
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 1072
+    cache_read: 40799616
+    cache_write: 3429109
+    output: 308514
+    cost_eq: 10064305
+    wall_s: 115002
+    tool_calls: 562
+    rebuilds: 25
+    review_rounds: "4"
+  - phase: milestone
+    kind: model
+    unit: "model:opus-5-5"
+    model_name: opus-5-5
+    effort_level: -
+    executes: -
+    input: 162
+    cache_read: 3391224
+    cache_write: 401074
+    output: 35926
+    cost_eq: 1174571
+    wall_s: 96754
+    tool_calls: 75
+    rebuilds: 4
+    review_rounds: -
+  - phase: milestone
+    kind: model
+    unit: "model:sonnet-5-5"
+    model_name: sonnet-5-5
+    effort_level: -
+    executes: -
+    input: 910
+    cache_read: 37408392
+    cache_write: 3028035
+    output: 272588
+    cost_eq: 8889734
+    wall_s: 18248
+    tool_calls: 487
+    rebuilds: 21
+    review_rounds: -

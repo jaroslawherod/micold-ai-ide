@@ -14,6 +14,9 @@ and GitHub's state for each recorded PR.
 | 3 | several ledgers | Ask with one `AskUserQuestion`: each option names a ledger's feature, phase and next step. Recommend the most recently committed one. |
 | 4 | `FINAL-PR-PENDING <ledger> <pr\|none>` | The ledger reads `done` but the run's last PR never merged. Wait on and merge `<pr>`, then run the handoff. On `none`, dispatch the flow's last unit (close, or the bugfix's milestone) to open it. |
 
+- **`MERGED-WHILE-AWAY #<n> <sha>`**: the latest PR merged while no wait ran (a daemon restart kills a
+  background `wait-merge.sh` and nothing wakes the unit). Do not run `wait-merge.sh` again: record the
+  SHA in the ledger and go on to the next step.
 - **For every PR the ledger records as open**, run `scripts/autopilot/pr-state.sh <pr>`: it says the
   state and how long the PR has sat in it. `STUCK` runs the action in
   [waiting.md](../rules/waiting.md), *PR states and dwell limits*, before anything else.

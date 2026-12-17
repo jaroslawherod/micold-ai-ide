@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# The orchestrator bot's task queue (#2591): the queue is changed only through these commands, on the
+# The coordinator's task queue (#2591): the queue is changed only through these commands, on the
 # `bot-ledger` YAML `.orchestrator/<bot>.yml` (`units[].state: queued`, `queue: N`).
 #   queue.sh add <bot> <issue> [--flow F] [--goal TEXT] [--model M] [--blocked-by N,M] [--project P]
 #   queue.sh push <bot> <issue>        a queued unit to the front

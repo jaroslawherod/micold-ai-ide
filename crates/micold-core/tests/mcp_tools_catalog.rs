@@ -517,13 +517,13 @@ fn create_session_says_a_worktree_has_at_most_one_session() {
         .and_then(|t| t["description"].as_str())
         .unwrap();
     assert!(
-        description.contains("at most one session") && description.contains("naming the existing"),
+        description.contains("bound to one session") && description.contains("naming the existing"),
         "{description:?}"
     );
 }
 
-/// Feature 776, FR-015: `allow_additional_session` is an optional boolean, default false, and the
-/// description states that the limit is soft.
+/// Feature 776, FR-015, as amended by spec 2415: `allow_additional_session` is an optional
+/// boolean, default false, and the description says an agent cannot lift the binding.
 #[test]
 fn create_session_holds_the_optional_allow_additional_session_flag() {
     let tools = tools_list();
@@ -538,7 +538,10 @@ fn create_session_holds_the_optional_allow_additional_session_flag() {
     assert!(!required.iter().any(|r| r == "allow_additional_session"));
     let description = tool["description"].as_str().unwrap();
     assert!(
-        description.contains("allow_additional_session: true") && description.contains("soft"),
+        description.contains("allow_additional_session: true")
+            && description.contains("bound to one session")
+            && description.contains("refused by policy")
+            && !description.contains("soft"),
         "{description:?}"
     );
 
@@ -1227,10 +1230,11 @@ fn report_review_comment_refuses_checks_one_to_four_in_order() {
     report(json!({"comment": "C-1a2b3c4d", "outcome": "applied", "reply": "x".repeat(20_000)}));
 }
 
-/// Feature 802, FR-005 and FR-006: both descriptions say a person is asked to confirm, an agent is
-/// refused unless it sets `allow_additional_session: true`, and why.
+/// Feature 802, FR-005 and FR-006, as amended by spec 2415 (FR-007): both descriptions say an agent
+/// cannot lift the one-session binding, because `allow_additional_session: true` is refused by
+/// policy for an agent; only a person asks for another.
 #[test]
-fn session_start_tools_state_the_person_confirms_agent_refused_rule() {
+fn session_start_tools_state_the_agent_cannot_lift_the_binding() {
     let tools = tools_list();
     for name in ["create_session", "start_session"] {
         let description = tools
@@ -1239,9 +1243,10 @@ fn session_start_tools_state_the_person_confirms_agent_refused_rule() {
             .and_then(|t| t["description"].as_str())
             .unwrap();
         assert!(
-            description.contains("person is asked to confirm")
-                && description.contains("agent is refused unless it sets")
-                && description.contains("nobody is present to confirm"),
+            description.contains("An agent cannot lift that")
+                && description.contains("refused by policy")
+                && description.contains("only a person asks")
+                && !description.contains("agent is refused unless it sets"),
             "{name}: {description:?}"
         );
     }

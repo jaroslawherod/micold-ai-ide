@@ -135,6 +135,16 @@ impl Sandbox {
     }
 
     async fn build_over(child: bool, links: Links) -> Self {
+        Self::build_as(child, links, false).await
+    }
+
+    /// [`Self::new`] with a caller read back from storage as a coordinator, the way one can exist
+    /// at all in spec 2414's first milestone.
+    async fn with_coordinator_caller() -> Self {
+        Self::build_as(false, Links::Plain, true).await
+    }
+
+    async fn build_as(child: bool, links: Links, coordinator: bool) -> Self {
         let bin = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
@@ -181,6 +191,10 @@ impl Sandbox {
                 AiCli::ClaudeCode,
             ),
         ];
+        if coordinator {
+            let standing = serde_json::from_value(json!({"role": "coordinator", "depth": 1}));
+            seeded[1].standing = Some(standing.unwrap());
+        }
         if child {
             let mut c = session(
                 sid(4),
@@ -309,6 +323,15 @@ impl Sandbox {
     /// The session `create_session` answered with.
     fn created(out: &Value) -> SessionId {
         SessionId::from_uuid(out["session"].as_str().unwrap().parse().unwrap())
+    }
+
+    /// A second session in `first`'s worktree, as a catalog written before 776 holds one.
+    async fn add_legacy_session_beside(&self, first: SessionId) -> SessionId {
+        let snapshot = self.state.catalog_snapshot();
+        let dir = session_in(&snapshot, first)
+            .and_then(|s| s.worktree_dir.clone())
+            .unwrap_or_default();
+        add_session_beside(&self.state, self.project.path(), &dir, AiCli::ClaudeCode).await
     }
 
     fn kill_all(&self) {
@@ -543,10 +566,11 @@ async fn a_second_session_in_a_worktree_is_a_conflict_naming_the_existing_one() 
     assert_eq!(s.session_ids(), before, "the catalog is unchanged");
 }
 
-/// Feature 776, FR-003/FR-015 (US1 s4, s5): the refusal names the flag, and the flag creates a
-/// second session beside the first, leaving it as it was.
+/// Spec 2415, FR-001, FR-003, FR-006 (US1 s1, s2, s4, s5): the refusal of a second session names the
+/// existing one and no flag; the flag from an agent is refused by policy whether the worktree is
+/// taken or free, again on every later call, and the first session is left as it was.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_flag_creates_a_session_beside_the_existing_one() {
+async fn an_agent_cannot_put_a_second_session_in_a_worktree_with_the_flag() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let first = Sandbox::created(
@@ -556,52 +580,48 @@ async fn the_flag_creates_a_session_beside_the_existing_one() {
     let error = s
         .err(json!({"worktree": "b", "ai_cli": "claude_code"}))
         .await;
+    assert_eq!(error["category"], "conflict", "{error}");
+    let message = error["message"].as_str().unwrap_or_default();
     assert!(
-        error["message"]
-            .as_str()
-            .unwrap_or_default()
-            .ends_with("; pass allow_additional_session: true to start another on purpose"),
-        "{error}"
+        message.contains(&first.0.to_string()) && !message.contains("allow_additional_session"),
+        "{message}"
     );
     let before = session_in(&s.state.catalog_snapshot(), first)
         .cloned()
         .unwrap();
+    let ids = s.session_ids();
 
-    let out = s
-        .ok(json!({"worktree": "b", "ai_cli": "claude_code", "allow_additional_session": true}))
-        .await;
-    let second = Sandbox::created(&out);
-    assert_ne!(second, first);
-    let snapshot = s.state.catalog_snapshot();
-    let in_b =
-        |id| session_in(&snapshot, id).is_some_and(|x| x.worktree_dir.as_deref() == Some("b"));
-    assert!(
-        in_b(first) && in_b(second),
-        "both sessions are in the worktree"
-    );
+    for worktree in ["b", "b2", "b"] {
+        let error = s
+            .err(json!({"worktree": worktree, "ai_cli": "claude_code",
+                        "allow_additional_session": true}))
+            .await;
+        assert_eq!(
+            error["category"], "refused_by_policy",
+            "{worktree}: {error}"
+        );
+        assert_eq!(s.session_ids(), ids, "nothing is created in {worktree}");
+    }
     assert_eq!(
-        session_in(&snapshot, first),
+        session_in(&s.state.catalog_snapshot(), first),
         Some(&before),
         "the first session is untouched"
     );
     s.kill_all();
 }
 
-/// Feature 776, FR-013, FR-014, FR-015 (US4 s3): `start_session` of a stopped session while
-/// another of its worktree runs is a conflict naming the running one, and `allow_additional_session`
-/// lifts it.
+/// Spec 2415, FR-001, FR-003 (US1 s3): `start_session` of a stopped session while another of its
+/// worktree runs (a catalog written before 776) is a conflict naming the running one, with no flag
+/// to offer; the flag from an agent is refused by policy and nothing is spawned.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn start_session_beside_a_running_one_is_a_conflict_the_flag_lifts() {
+async fn start_session_beside_a_running_one_is_a_conflict_the_flag_does_not_lift() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let first = Sandbox::created(
         &s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
             .await,
     );
-    let second = Sandbox::created(
-        &s.ok(json!({"worktree": "b", "ai_cli": "claude_code", "allow_additional_session": true}))
-            .await,
-    );
+    let second = s.add_legacy_session_beside(first).await;
     assert!(micold_daemon::ops::stop_session(&s.state, second)
         .await
         .unwrap());
@@ -616,8 +636,7 @@ async fn start_session_beside_a_running_one_is_a_conflict_the_flag_lifts() {
     assert_eq!(error["category"], "conflict", "{error}");
     let message = error["message"].as_str().unwrap_or_default();
     assert!(
-        message.contains(&first.0.to_string())
-            && message.contains("allow_additional_session: true"),
+        message.contains(&first.0.to_string()) && !message.contains("allow_additional_session"),
         "{message}"
     );
     assert!(
@@ -625,21 +644,100 @@ async fn start_session_beside_a_running_one_is_a_conflict_the_flag_lifts() {
         "nothing was spawned"
     );
 
-    call_ok_terminal(
+    let error = call_err_terminal(
         s.addr,
         &caller,
         "start_session",
         json!({"session": second.0.to_string(), "allow_additional_session": true}),
     )
     .await;
-    assert!(s.state.live_session(second).is_some(), "both run");
+    assert_eq!(error["category"], "refused_by_policy", "{error}");
+    assert!(s.state.live_session(second).is_none(), "still not spawned");
     s.kill_all();
 }
 
-/// Feature 776, FR-015, US1 s6: with the flag a missing CLI fails as without it, and nothing is
-/// created; a non-boolean flag is an input error.
+/// Spec 2415, FR-004, FR-005 (US2 s1 to s3): the session of a worktree keeps its binding through a
+/// stop and a resume, and through a `/clear` (a new conversation of the same session): same id,
+/// same worktree, one un-archived session there, and a `create_session` for the worktree is still
+/// refused naming it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn the_flag_does_not_skip_the_cli_check_and_must_be_a_boolean() {
+async fn resume_and_clear_keep_the_binding() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let first = Sandbox::created(
+        &s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await,
+    );
+    let caller = full_view_credential(&s.state, sid(3));
+    let bound = |s: &Sandbox| {
+        let snapshot = s.state.catalog_snapshot();
+        let in_b: Vec<_> = snapshot
+            .projects
+            .iter()
+            .flat_map(|p| p.sessions.iter())
+            .filter(|x| x.worktree_dir.as_deref() == Some("b"))
+            .map(|x| x.id)
+            .collect();
+        in_b
+    };
+    let still_refused = |error: &Value| {
+        assert_eq!(error["category"], "conflict", "{error}");
+        let message = error["message"].as_str().unwrap_or_default();
+        assert!(message.contains(&first.0.to_string()), "{message}");
+    };
+    assert_eq!(bound(&s), vec![first]);
+
+    // Stop, then resume with start_session and no flag.
+    assert!(micold_daemon::ops::stop_session(&s.state, first)
+        .await
+        .unwrap());
+    still_refused(
+        &s.err(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await,
+    );
+    call_ok_terminal(
+        s.addr,
+        &caller,
+        "start_session",
+        json!({"session": first.0.to_string()}),
+    )
+    .await;
+    assert!(s.state.live_session(first).is_some(), "it runs again");
+    assert_eq!(bound(&s), vec![first], "the same session, no second one");
+
+    // `/clear`: the CLI reports a new conversation for the same session.
+    assert!(s
+        .state
+        .follow_reported_conversation(first, uuid::Uuid::new_v4()));
+    assert_eq!(bound(&s), vec![first], "a /clear adds no session");
+    still_refused(
+        &s.err(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await,
+    );
+
+    // And a resume after the `/clear` keeps it too.
+    assert!(micold_daemon::ops::stop_session(&s.state, first)
+        .await
+        .unwrap());
+    call_ok_terminal(
+        s.addr,
+        &caller,
+        "start_session",
+        json!({"session": first.0.to_string()}),
+    )
+    .await;
+    assert_eq!(bound(&s), vec![first]);
+    still_refused(
+        &s.err(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await,
+    );
+    s.kill_all();
+}
+
+/// Spec 2415, FR-001 (US1 s4): with the flag a missing CLI is not even looked at, policy refuses
+/// first and nothing is created; a non-boolean flag is an input error, decided before policy.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_flag_is_refused_before_the_cli_check_and_must_be_a_boolean() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let _ = Sandbox::created(
@@ -651,7 +749,7 @@ async fn the_flag_does_not_skip_the_cli_check_and_must_be_a_boolean() {
     let error = s
         .err(json!({"worktree": "b", "ai_cli": "codex", "allow_additional_session": true}))
         .await;
-    assert_eq!(error["category"], "service_error", "{error}");
+    assert_eq!(error["category"], "refused_by_policy", "{error}");
     assert_eq!(s.session_ids(), before, "nothing is created");
 
     let error = s
@@ -995,6 +1093,68 @@ async fn a_created_session_has_no_origin_and_no_input_names_one() {
         .cloned()
         .unwrap();
     assert_eq!(summary.origin, None);
+}
+
+/// Spec 2414 (A3, FR-001, FR-003): a session the tool creates is stored as a worker at the depth
+/// of its location (here `b`, under the caller's worktree), whatever `role` and `depth` the call
+/// carries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_created_session_is_stored_as_a_worker_at_its_locations_depth() {
+    use micold_core::depth::{Depth, Standing};
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let in_root = Sandbox::created(
+        &s.ok(json!({"worktree": "default", "ai_cli": "copilot", "role": "coordinator"}))
+            .await,
+    );
+    let in_b = Sandbox::created(
+        &s.ok(json!({"worktree": "b", "ai_cli": "claude_code", "depth": 9}))
+            .await,
+    );
+    let stored = s.state.session_standings(s.project.path());
+    assert_eq!(stored.get(&in_root), Some(&Standing::worker(Depth(0))));
+    // The caller's own worktree is a child of `default` and the parent of every other one, so
+    // `b` is at depth 2.
+    assert_eq!(stored.get(&in_b), Some(&Standing::worker(Depth(2))));
+}
+
+/// Spec 2414 (FR-002, FR-003): a caller stored as a coordinator still creates workers, in a new
+/// worktree and in a session, at the depth of the location.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_coordinator_caller_creates_workers() {
+    use micold_core::depth::{Depth, Standing};
+    let _guard = ENV.lock().await;
+    let s = Sandbox::with_coordinator_caller().await;
+    assert_eq!(
+        s.state
+            .session_standings(s.project.path())
+            .get(&sid(3))
+            .map(|x| serde_json::to_value(x).unwrap()),
+        Some(json!({"role": "coordinator", "depth": 1}))
+    );
+    let wt = s
+        .worktree_ok(
+            sid(3),
+            json!({"branch": "made", "name": "made", "role": "coordinator"}),
+        )
+        .await;
+    assert_eq!(wt["ref"], "made", "{wt}");
+    let made = s.state.worktree_standings(s.project.path());
+    assert_eq!(
+        made.get("made"),
+        Some(&Standing::worker(Depth(2))),
+        "{made:?}"
+    );
+    let created = Sandbox::created(
+        &s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await,
+    );
+    let stored = s.state.session_standings(s.project.path());
+    assert_eq!(
+        stored.get(&created),
+        Some(&Standing::worker(Depth(2))),
+        "{stored:?}"
+    );
 }
 
 /// Feature 551 (FR-013): `get_session` and `list_sessions` rows carry `origin` and `origin_state`

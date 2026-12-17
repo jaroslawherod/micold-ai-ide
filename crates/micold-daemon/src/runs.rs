@@ -487,6 +487,7 @@ async fn run_one(
             structured: Some(false),
             additional: micold_core::occupancy::Additional::No,
             parameters: None,
+            standing: state.location_standing(&project, &run.names.dir_name),
         },
         Some(first),
     )

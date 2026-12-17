@@ -767,10 +767,12 @@ const TOOLS: &[Tool] = &[
             other children) and its direct child worktrees, each with their sessions. Session \
             rows are list_sessions rows. note says when the parent is implicit or missing; a \
             session in \"default\" has no parent. max_depth is the maximum depth in force \
-            (session.max_depth); the caller's worktree, its parent (a removed one too), each \
-            sibling and each child carry depth (\"default\" is 0, a worktree its parent's plus \
-            one, 1 with no recorded parent) and role: \"bot\" at depth 0, \"worker\" at max_depth \
-            or deeper, \"lead\" in between. Lists only what the caller may see.",
+            (session.max_depth); session is the caller's own depth and role; the caller's \
+            worktree, its parent (a removed one too), each sibling, each child and each session \
+            row carry depth (\"default\" is 0, a worktree its parent's plus one, 1 with no \
+            recorded parent) and role, \"coordinator\" or \"worker\", as stored when the \
+            session or worktree was created: an agent cannot set it, and every create today \
+            stores \"worker\". Lists only what the caller may see.",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -899,14 +901,11 @@ const TOOLS: &[Tool] = &[
             the prompt is typed as the session's first input once its CLI is ready, and the call \
             returns once it is (prompt_delivered: true) or 60 s after the request \
             (prompt_delivered: false). Without a prompt, the user's default prompt template from \
-            Settings, if set, is rendered for the worktree and typed instead. A worktree has at \
-            most one session by \
-            default: a second is refused, naming the existing one and the way to ask for another. \
-            Pass allow_additional_session: true to start another beside it on purpose (the limit \
-            is soft: policy, the CLI check and every other check still apply). A person is asked to \
-            confirm a second session; an agent is refused unless it sets \
-            allow_additional_session: true, because nobody is present to confirm and silently \
-            doubling the sessions in one worktree is the harm the limit guards against. The \
+            Settings, if set, is rendered for the worktree and typed instead. A worktree is bound to one \
+            session: a second is refused, naming the existing one (start_session brings it \
+            back). An agent cannot lift that: allow_additional_session: true is refused by \
+            policy (refused_by_policy) whether or not the worktree has a session; only a person \
+            asks for another, in the app. The \
             first session of a worktree is its main session; extra sessions are helpers. A Claude \
             Code session is structured, in permission mode auto, unless structured: false asks for \
             a terminal one. Optional model, effort and permission_mode choose how the session \
@@ -924,8 +923,8 @@ const TOOLS: &[Tool] = &[
                 "prompt": {"type": "string", "description": "The session's first input; without one, \
                     the user's default prompt template from Settings, if set."},
                 "allow_additional_session": {"type": "boolean", "default": false,
-                    "description": "Create the session even though the worktree already has \
-                        one, leaving the existing session untouched."},
+                    "description": "Refused by policy for an agent (the worktree is bound to one \
+                        session); only a person asks for another, in the app."},
             }))
         },
         required: &["worktree"],
@@ -937,17 +936,16 @@ const TOOLS: &[Tool] = &[
         name: "start_session",
         description: "Start an idle, failed or resumable session, as the sidebar's start does (a \
             resumable session resumes its conversation). A session that is already starting, \
-            running or restarting is left as it is. A worktree runs one session at a time by \
-            default: starting a session while another session of its worktree is starting or \
-            running is refused (Conflict), naming the running one; stop it first, or pass \
-            allow_additional_session: true to run both on purpose (policy and every other check \
-            still apply). A person is asked to confirm; an agent is refused unless it sets the \
-            flag, because nobody is present to confirm. Returns the session's lifecycle.",
+            running or restarting is left as it is. A worktree is bound to one session and runs one at a \
+            time: starting a session while another session of its worktree is starting or \
+            running is refused (Conflict), naming the running one; stop it first. An agent cannot \
+            lift that: allow_additional_session: true is refused by policy (refused_by_policy); \
+            only a person asks to run both, in the app. Returns the session's lifecycle.",
         properties: || {
             let mut properties = session_property();
             properties["allow_additional_session"] = json!({"type": "boolean", "default": false,
-                "description": "Start the session even though another session of its \
-                    worktree is running, leaving that one untouched."});
+                "description": "Refused by policy for an agent (the worktree is bound to one \
+                    session); only a person asks to run both, in the app."});
             properties
         },
         required: &["session"],
@@ -1193,6 +1191,11 @@ fn unknown_tool(name: &str) -> OpError {
     OpError::invalid_input(format!("unknown tool \"{name}\""))
 }
 
+/// Arguments no tool accepts and every tool drops (spec 2414, FR-003): an agent cannot set the
+/// role or depth the daemon stores, so naming one is not an error but has no effect. Any other
+/// unknown argument still fails `invalid_input`.
+const STANDING_ARGUMENTS: [&str; 3] = ["role", "depth", "coordinator"];
+
 /// Validate the arguments of any catalogued tool, shipped or not, into an [`Operation`].
 pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpError> {
     let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
@@ -1205,7 +1208,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         _ => return Err(OpError::invalid_input("arguments must be an object")),
     };
     let allowed = properties_of(tool);
-    if let Some(unknown) = args.keys().find(|k| allowed.get(k.as_str()).is_none()) {
+    if let Some(unknown) = args
+        .keys()
+        .find(|k| allowed.get(k.as_str()).is_none() && !STANDING_ARGUMENTS.contains(&k.as_str()))
+    {
         return Err(OpError::invalid_input(format!(
             "{name} has no argument \"{unknown}\""
         )));
@@ -1716,6 +1722,30 @@ mod tests {
                     "{name} {value}"
                 );
             }
+        }
+    }
+
+    /// Spec 2414 U13 (FR-003): `role`, `depth` and `coordinator` among the arguments of any tool
+    /// are dropped by the parser: no error, and the operation is the one the call without them
+    /// parses to. Any other unknown argument still fails (the test below).
+    #[test]
+    fn a_role_depth_or_coordinator_argument_is_dropped_by_the_parser() {
+        let calls = [
+            ("whoami", json!({})),
+            ("neighbourhood", json!({})),
+            ("create_worktree", json!({"branch": "x", "name": "x"})),
+            ("create_worktree", json!({"type": "feat", "name": "x y"})),
+            ("create_session", json!({"worktree": "default"})),
+            ("start_session", json!({"session": SESSION})),
+            ("stop_session", json!({"session": SESSION})),
+        ];
+        for (tool, args) in calls {
+            let plain = parse_call(tool, &args).unwrap();
+            let mut extra = args.clone();
+            extra["role"] = json!("coordinator");
+            extra["depth"] = json!(9);
+            extra["coordinator"] = json!(true);
+            assert_eq!(parse_call(tool, &extra).unwrap(), plain, "{tool}");
         }
     }
 

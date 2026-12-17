@@ -1,13 +1,14 @@
-//! Depth and role of a location on the worktree parent chain (spec 2286 M1).
+//! Depth and stored role of a location on the worktree parent chain (spec 2286 M1, 2414).
 //!
 //! `default` is depth 0; a worktree is its parent's depth plus one, or 1 when it has no recorded
 //! parent. The daemon refuses an agent tool call that would create a worktree deeper than
 //! `session.max_depth`, or a new session in a worktree deeper than it.
 
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 /// The depth of a location: 0 for `default`, a worktree's fixed at its creation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
 pub struct Depth(pub u8);
 
 /// The maximum depth in force, `session.max_depth`: range 1 to 4 (`HARD_MAX = 4`); no other value
@@ -43,22 +44,43 @@ impl TryFrom<i64> for MaxDepth {
     }
 }
 
-/// The role of a location, derived from its depth and the maximum; never stored.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+/// The role of a session or worktree: stored when it is created, never computed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Role {
-    Bot,
-    Lead,
+    Coordinator,
     Worker,
 }
 
-impl Role {
-    pub fn of(depth: Depth, max: MaxDepth) -> Self {
-        match depth.0 {
-            0 => Role::Bot,
-            d if d >= max.get() => Role::Worker,
-            _ => Role::Lead,
+/// What was stored at creation: a role and a depth.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Standing {
+    role: Role,
+    depth: Depth,
+}
+
+impl Standing {
+    /// A worker at `depth`: the only standing a daemon path can build in this milestone, so no
+    /// tool argument can promote a session or worktree (spec 2414 FR-003).
+    pub fn worker(depth: Depth) -> Self {
+        Self {
+            role: Role::Worker,
+            depth,
         }
+    }
+
+    /// A standing read back from storage, whatever role it holds. Crate-private: a daemon path
+    /// cannot mint a coordinator, only load one that is already stored.
+    pub(crate) fn stored(role: Role, depth: Depth) -> Self {
+        Self { role, depth }
+    }
+
+    pub fn role(self) -> Role {
+        self.role
+    }
+
+    pub fn depth(self) -> Depth {
+        self.depth
     }
 }
 
@@ -140,46 +162,30 @@ mod tests {
     }
 
     #[test]
-    fn depth_zero_is_the_bot_for_every_maximum() {
-        for n in 1..=4 {
-            assert_eq!(Role::of(Depth(0), max(n)), Role::Bot, "default is the bot");
-        }
-    }
-
-    #[test]
-    fn role_is_lead_below_the_maximum_and_worker_at_it() {
-        for n in 2..=4u8 {
-            let m = max(n as i64);
-            assert_eq!(
-                Role::of(Depth(n - 1), m),
-                Role::Lead,
-                "below the maximum leads"
-            );
-            assert_eq!(Role::of(Depth(n), m), Role::Worker, "at the maximum works");
-            assert_eq!(
-                Role::of(Depth(n + 1), m),
-                Role::Worker,
-                "beyond it works too"
-            );
-        }
-    }
-
-    #[test]
-    fn depth_one_is_a_worker_under_maximum_one() {
-        assert_eq!(
-            Role::of(Depth(1), max(1)),
-            Role::Worker,
-            "max 1 has no leads"
-        );
-    }
-
-    #[test]
-    fn role_serialises_in_snake_case() {
-        let texts: Vec<String> = [Role::Bot, Role::Lead, Role::Worker]
+    fn role_serialises_as_coordinator_and_worker_only() {
+        let texts: Vec<String> = [Role::Coordinator, Role::Worker]
             .iter()
             .map(|r| serde_json::to_string(r).unwrap())
             .collect();
-        assert_eq!(texts, ["\"bot\"", "\"lead\"", "\"worker\""], "wire names");
+        assert_eq!(texts, ["\"coordinator\"", "\"worker\""], "wire names");
+        for old in ["\"bot\"", "\"lead\""] {
+            assert!(
+                serde_json::from_str::<Role>(old).is_err(),
+                "{old} is not a role"
+            );
+        }
+    }
+
+    #[test]
+    fn a_worker_standing_is_a_worker_at_that_depth() {
+        for n in 0..=4u8 {
+            let value = serde_json::to_value(Standing::worker(Depth(n))).unwrap();
+            assert_eq!(
+                value,
+                serde_json::json!({"role": "worker", "depth": n}),
+                "worker at depth {n}"
+            );
+        }
     }
 
     #[test]

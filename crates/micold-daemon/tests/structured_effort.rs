@@ -14,6 +14,7 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -384,6 +385,7 @@ impl Rig {
                         kind,
                         PermissionMode::Default,
                         Additional::Yes,
+                        Standing::worker(Depth(0)),
                     )
                     .expect("created")
             })

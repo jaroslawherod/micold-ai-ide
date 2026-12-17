@@ -5337,6 +5337,7 @@ impl DaemonState {
                     structured: Some(false),
                     additional: micold_core::occupancy::Additional::No,
                     parameters: None,
+                    standing: self.location_standing(project, worktree_dir),
                 };
                 crate::ops::create_session_with_prompt(self, new, Some(first)).await
             }
@@ -6979,10 +6980,16 @@ impl DaemonState {
         provider: AiCli,
         structured: Option<bool>,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
-        self.lock()
-            .catalog
-            .create_session(project, worktree_dir, provider, structured, additional)
+        self.lock().catalog.create_session(
+            project,
+            worktree_dir,
+            provider,
+            structured,
+            additional,
+            standing,
+        )
     }
 
     /// [`Self::create_session`] of a session of `kind`, refused before anything is written when
@@ -6994,6 +7001,7 @@ impl DaemonState {
         provider: AiCli,
         kind: SessionKind,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
         self.create_session_in_mode(
             project,
@@ -7002,11 +7010,13 @@ impl DaemonState {
             kind,
             PermissionMode::Default,
             additional,
+            standing,
         )
     }
 
     /// [`Self::create_session_of_kind`] in permission mode `mode` (#942, FR-013), refused before
     /// anything is written for a terminal session in another mode than Default (FR-018).
+    #[allow(clippy::too_many_arguments)] // the session's own fields, and its stored standing (2414)
     pub fn create_session_in_mode(
         &self,
         project: &Path,
@@ -7015,6 +7025,7 @@ impl DaemonState {
         kind: SessionKind,
         mode: PermissionMode,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
         self.lock().catalog.create_session_in_mode(
             project,
@@ -7023,6 +7034,7 @@ impl DaemonState {
             kind,
             mode,
             additional,
+            standing,
         )
     }
 
@@ -7220,6 +7232,44 @@ impl DaemonState {
         project: &Path,
     ) -> BTreeMap<String, micold_core::worktree_parent::ParentView> {
         self.lock().catalog.worktree_parent_views(project)
+    }
+
+    /// The stored role and depth of each of `project`'s worktrees, by directory name (spec 2414).
+    pub fn worktree_standings(
+        &self,
+        project: &Path,
+    ) -> BTreeMap<String, micold_core::depth::Standing> {
+        self.lock().catalog.worktree_standings(project)
+    }
+
+    /// The role and depth stored with each session of `project` that has them (spec 2414).
+    pub fn session_standings(
+        &self,
+        project: &Path,
+    ) -> BTreeMap<SessionId, micold_core::depth::Standing> {
+        let inner = self.lock();
+        inner
+            .catalog
+            .workspace()
+            .sessions
+            .get(project)
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(|s| Some((s.id, s.standing?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The standing a session created at `worktree_dir` (empty is the project root) is stored
+    /// with: a worker at the depth of that location (spec 2414 FR-002).
+    pub fn location_standing(
+        &self,
+        project: &Path,
+        worktree_dir: &str,
+    ) -> micold_core::depth::Standing {
+        self.lock().catalog.location_standing(project, worktree_dir)
     }
 
     /// The stable ids of `project`'s worktrees, by directory name (spec 1857, FR-014).
@@ -8654,7 +8704,21 @@ impl DaemonState {
         id: SessionId,
         additional: micold_core::occupancy::Additional,
     ) -> Option<String> {
-        use micold_core::occupancy::{start_block, start_block_text, StartBlock};
+        self.start_refusal_in(id, additional, micold_core::occupancy::start_block_text)
+    }
+
+    /// [`Self::start_refusal`] in `words`: an agent's refusal names no way to run both
+    /// (`occupancy::agent_start_block_text`, spec 2415).
+    pub fn start_refusal_in(
+        &self,
+        id: SessionId,
+        additional: micold_core::occupancy::Additional,
+        words: fn(
+            &micold_core::occupancy::ExistingSession,
+            &micold_core::session::SessionLocation,
+        ) -> String,
+    ) -> Option<String> {
+        use micold_core::occupancy::{start_block, StartBlock};
         if additional.is_yes() {
             return None;
         }
@@ -8673,7 +8737,7 @@ impl DaemonState {
             .find_map(|list| {
                 let target = list.iter().find(|s| s.id == id)?;
                 match start_block(list, id, &hosted) {
-                    StartBlock::Blocked { live } => Some(start_block_text(&live, &target.location)),
+                    StartBlock::Blocked { live } => Some(words(&live, &target.location)),
                     StartBlock::Clear => None,
                 }
             })

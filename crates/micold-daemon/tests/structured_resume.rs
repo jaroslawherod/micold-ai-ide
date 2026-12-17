@@ -14,6 +14,7 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -257,6 +258,7 @@ fn restarted_with(
             AiCli::ClaudeCode,
             kind,
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .expect("created");
     record_conversation(project, id);
@@ -407,6 +409,7 @@ async fn a_daemon_restart_keeps_the_kind_and_resumes_the_conversation() {
                 AiCli::ClaudeCode,
                 SessionKind::Structured,
                 micold_core::occupancy::Additional::Yes,
+                Standing::worker(Depth(0)),
             )
             .expect("created");
         stream_script(dir, &answering());
@@ -526,6 +529,7 @@ async fn after_a_clear_every_later_launch_resumes_the_cleared_conversation() {
             AiCli::ClaudeCode,
             SessionKind::Structured,
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .expect("created");
     let cleared = SessionId::from_uuid(uuid::Uuid::parse_str(CLEARED).unwrap());
@@ -641,6 +645,7 @@ async fn a_superseded_cleared_conversation_is_no_second_session() {
             AiCli::ClaudeCode,
             SessionKind::Structured,
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .expect("created");
     let first = SessionId::from_uuid(uuid::Uuid::new_v4());

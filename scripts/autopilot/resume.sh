@@ -20,9 +20,18 @@ report() {
   echo "NEXT $(next_step_of "$f")"
   ledger_note "$f" escalation | sed 's/^/ESCALATION /' | head -5
   ledger_note "$f" handover | sed 's/^/HANDOVER /' | head -5
+  local pr state sha last="" last_state=""
   for pr in $(ledger_prs "$f"); do
-    echo "PR #$pr $(pr_state_of "$pr")"
+    state="$(pr_state_of "$pr")"
+    echo "PR #$pr $state"
+    last="$pr"; last_state="$state"
   done
+  # #2601: a wait-merge.sh killed by a daemon restart leaves nothing to wake the unit, so the
+  # latest PR may have merged while it idled. Say so: no second wait, record the SHA and go on.
+  if [ -n "$last" ] && [ "$last_state" = MERGED ]; then
+    sha="$(gh pr view "$last" --json mergeCommit -q .mergeCommit.oid 2>/dev/null)"
+    echo "MERGED-WHILE-AWAY #$last ${sha:-UNKNOWN} (the latest PR is already merged: do not wait again, record the SHA in the ledger if missing and continue)"
+  fi
 }
 
 open=()  # bash 3.2 (macOS) has no mapfile

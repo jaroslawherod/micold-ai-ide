@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Sourced by record-verdict.sh and verdict-guard.sh: the ledger's *Review rounds* table and the
-# checks both helpers share. bash 3.2, no GNU-only flags.
+# Sourced by record-verdict.sh, verdict-guard.sh and premerge-check.sh: the ledger's *Review rounds*
+# table and the verdict rules they share, once. bash 3.2, no GNU-only flags.
 #
 #   vl_vocab_ok <verdict>        first word is CLEAN, MINOR-ONLY, CHANGES or pending
 #   vl_approved <verdict>        first word is CLEAN or MINOR-ONLY
@@ -8,8 +8,16 @@
 #   vl_rounds <ledger>           TSV rows: review round scope head verdict (columns found by name)
 #   vl_scopes <ledger> <pr>      the scopes that name <pr>: itself, milestone IDs, `design`
 #   vl_required <ledger> <pr>    TSV of the latest round per review whose scope names <pr>
-#   vl_find_ledger <branch>      sets VL_LEDGER (readable file) and VL_TMP; returns 0 found,
-#                                1 no ledger names the branch, 2 unreadable
+#   vl_find_ledger <branch>      sets VL_LEDGER (readable file), VL_LEDGER_REL (its repository-relative
+#                                path) and VL_TMP; returns 0 found, 1 no ledger names the branch, 2 unreadable
+#   vl_read_pr <pr>              sets VL_P, VL_BRANCH, VL_BASE from `gh pr view`; returns 1 when gh
+#                                fails, 2 when the head is not 40-hex or the branch is empty
+#   vl_unlinked <ledger>         the reviews scopes naming a milestone without `pr`, or `design` with
+#                                no design entry in `prs`, one per line
+#   vl_evaluate <pr> <P> <branch> <base> <ledger> [<on-carry>]
+#                                the merge decision for head P (contracts/verdict-lib.md of #2673):
+#                                0 with VL_SLUG ok|carried (VL_CARRIED: the carried heads), or 1 with
+#                                VL_SLUG, VL_WHY (the re-review text) and VL_REVIEWED
 #   vl_ledger_diff <a> <b>       0 when the heads differ only in ledger files, 1 when not, 2 error
 #   vl_identity <x> <base>       prints the patch identity of merge-base(x,base)..x (ordered stable
 #                                patch-ids, then the touched paths), ledger files excluded; returns
@@ -53,9 +61,25 @@ vl_required() {
 
 vl_cleanup() { [ -n "${VL_TMP:-}" ] && rm -f "$VL_TMP"; return 0; }
 
+vl_read_pr() {
+  local info rest
+  VL_P=""; VL_BRANCH=""; VL_BASE=""
+  info="$(gh pr view "${1#\#}" --json headRefOid,headRefName,baseRefName -q '[.headRefOid,.headRefName,(.baseRefName // "main")]|@tsv' 2>/dev/null)" ||
+    return 1
+  VL_P="${info%%$'\t'*}"; rest="${info#*$'\t'}"; VL_BRANCH="${rest%%$'\t'*}"; VL_BASE="${rest#*$'\t'}"
+  vl_is_sha "$VL_P" && [ -n "$VL_BRANCH" ] || { VL_P=""; return 2; }
+}
+
+vl_unlinked() {
+  vl_json "$1" | jq -r '. as $l | [.reviews[]? | .scope // empty | tostring] | unique | .[]
+    | select(. as $s
+        | ([$l.milestones[]? | select(.id == $s and ((.pr // "") | tostring) == "")] | length > 0)
+          or ($s == "design" and ([$l.prs[]? | select(((.purpose // "") | ascii_downcase) == "design")] | length == 0)))'
+}
+
 vl_find_ledger() {
-  local b="$1" line="" path="" wt="" l sha cand
-  VL_LEDGER=""; VL_TMP=""
+  local b="$1" line="" path="" wt="" l sha cand top
+  VL_LEDGER=""; VL_LEDGER_REL=""; VL_TMP=""
   # The branch's own checkout, when there is one: it may hold rows not pushed yet.
   while IFS= read -r line; do
     case "$line" in
@@ -66,7 +90,10 @@ vl_find_ledger() {
   if [ -n "$wt" ]; then
     . "$(dirname "${BASH_SOURCE[0]}")/ledger-of.sh"
     l="$(ledger_of "$wt")"
-    if [ -n "$l" ] && [ -f "$l" ]; then VL_LEDGER="$l"; return 0; fi
+    if [ -n "$l" ] && [ -f "$l" ]; then
+      top="$(git -C "$wt" rev-parse --show-toplevel 2>/dev/null)"
+      VL_LEDGER="$l"; VL_LEDGER_REL="${l#"$top"/}"; return 0
+    fi
   fi
   git fetch -q origin "$b" 2>/dev/null || return 2
   sha="$(git rev-parse -q --verify FETCH_HEAD 2>/dev/null)" || return 2
@@ -76,7 +103,7 @@ vl_find_ledger() {
   while IFS= read -r l; do
     [ -n "$l" ] || continue
     git show "$l" >"$VL_TMP" 2>/dev/null || return 2
-    if grep -qxF -- "worktree_branch: $b" "$VL_TMP"; then VL_LEDGER="$VL_TMP"; return 0; fi
+    if grep -qxF -- "worktree_branch: $b" "$VL_TMP"; then VL_LEDGER="$VL_TMP"; VL_LEDGER_REL="${l#*:}"; return 0; fi
   done <<<"$cand"
   return 1
 }
@@ -104,4 +131,54 @@ vl_identity() {
   [ -n "$ids" ] || return 1
   printf '%s--\n' "$ids"
   git diff --name-status -M "$mb" "$x" -- . "${ex[@]}" 2>/dev/null | sed -E 's/^([A-Z])[0-9]*/\1/' | sort
+}
+
+# vl_evaluate <pr> <P> <branch> <base> <ledger> [<on-carry>]: every required review's latest row
+# must be approved for P, for a head differing from P only in ledger files, or for a head whose work
+# replays cleanly onto P (carry-forward, FR-005/FR-006 of #1936). <on-carry> <H> <P> runs once per
+# carried H (a non-zero return with VL_WHY set refuses the row as carry-failed); without it a carry
+# has no side effect.
+vl_evaluate() {
+  local pr="$1" P="$2" branch="$3" base="$4" ledger="$5" oncarry="${6:-}" rows B=""
+  local review round scope H verdict
+  VL_SLUG=""; VL_WHY=""; VL_REVIEWED=""; VL_CARRIED=""
+  _vl_refuse() { VL_SLUG="$1"; VL_REVIEWED="$2"; VL_WHY="$3"; }
+  _vl_have() { git cat-file -e "$1^{commit}" 2>/dev/null; }
+  # Carry a verdict from H to P. Returns 0 carried, 1 not carried (sets VL_SLUG and VL_WHY).
+  _vl_carry() { # _vl_carry <H>
+    local ih ip
+    if [ -z "$B" ]; then
+      git fetch -q origin "$base" 2>/dev/null && B="$(git rev-parse -q --verify FETCH_HEAD 2>/dev/null)" || { VL_SLUG=heads-incomparable; VL_WHY="base unreadable"; return 1; }
+    fi
+    ih="$(vl_identity "$1" "$B")"; case $? in 0) ;; 1) VL_SLUG=verdict-stale; VL_WHY="reviewed head has a merge commit or no change"; return 1 ;; *) VL_SLUG=heads-incomparable; VL_WHY="heads cannot be compared"; return 1 ;; esac
+    ip="$(vl_identity "$P" "$B")"; case $? in 0) ;; 1) VL_SLUG=verdict-stale; VL_WHY="current head has a merge commit or no change"; return 1 ;; *) VL_SLUG=heads-incomparable; VL_WHY="heads cannot be compared"; return 1 ;; esac
+    [ "$ih" = "$ip" ] || { VL_SLUG=verdict-stale; VL_WHY="head changed since the review"; return 1; }
+    case " $VL_CARRIED " in *" $1 "*) return 0 ;; esac
+    if [ -n "$oncarry" ]; then
+      VL_WHY=""
+      "$oncarry" "$1" "$P" || { VL_SLUG=carry-failed; VL_WHY="${VL_WHY:-carry failed}"; return 1; }
+    fi
+    VL_CARRIED="${VL_CARRIED:+$VL_CARRIED }$1"; return 0
+  }
+
+  rows="$(vl_required "$ledger" "$pr")"
+  [ -n "$rows" ] || { _vl_refuse no-verdict "" "no verdict recorded for this PR"; return 1; }
+
+  # Heads missing locally (the decision may run on another clone than the one that pushed).
+  _vl_have "$P" || git fetch -q origin "$branch" 2>/dev/null
+
+  while IFS=$'\t' read -r review round scope H verdict; do
+    vl_approved "$verdict" || { _vl_refuse verdict-not-approved "$H" "$review round $round is not approved ($verdict)"; return 1; }
+    vl_is_sha "$H" || { _vl_refuse head-invalid "" "$review round $round has no valid head"; return 1; }
+    [ "$H" = "$P" ] && continue
+    _vl_have "$H" && _vl_have "$P" || { _vl_refuse head-unreachable "$H" "$review round $round: reviewed head or current head unreachable"; return 1; }
+    vl_ledger_diff "$H" "$P"
+    case $? in
+      0) ;;
+      1) _vl_carry "$H" || { _vl_refuse "$VL_SLUG" "$H" "$review round $round: $VL_WHY"; return 1; } ;;
+      *) _vl_refuse heads-incomparable "$H" "$review round $round: heads cannot be compared"; return 1 ;;
+    esac
+  done <<<"$rows"
+  if [ -n "$VL_CARRIED" ]; then VL_SLUG=carried; else VL_SLUG=ok; fi
+  return 0
 }

@@ -1,0 +1,67 @@
+flow: feature
+issue: 2415
+slug: one-session-per-worktree-binding
+input: "Issue #2415, M2: one session per worktree binding (#2286). Run as one autopilot unit: spec, plan, tasks and M1 in one combined PR (the orchestrator asked for it)."
+labels: []
+effort: default
+model: opus
+supervised: true
+worktree_branch: claude/project-thread-urz4xh
+started: 2026-12-17
+phase: milestones
+next_step: "PR open. Fresh-subagent reviews (spec, plan, tasks, review A and B) were not run: this unit had no Agent tool. The orchestrator dispatches them, then waits on CI and merges"
+prs:
+  - pr: 2697
+    purpose: Design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T009
+    tier: full
+    deliverable: "An agent's create_session or start_session with allow_additional_session: true is refused by policy on every call; resume and /clear keep the one session; tool text, user guide and skill say so."
+    pr: 2697
+    state: open
+tasks:
+  - id: T001-T009
+    unit: "M2 unit (spec, plan, tasks and M1 in one unit)"
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: fmt, clippy (core, daemon, e2e, all targets), targeted tests
+        status: run
+        result: "see the PR body"
+      - gate: full gate, workspace test run, sandbox suite, client e2e, kind e2e
+        status: excluded
+        reason: "no UI; CI runs the rest; the kind test mcp_structured is compiled by clippy and runs on demand"
+decisions:
+  - id: D1
+    phase: spec
+    question: "Feature 776 already refuses a second session; what does M2 add?"
+    answer: "The agent half: allow_additional_session from an MCP caller is refused by policy; the person's wire flag stays"
+    by: agent-resolved
+    evidence: "docs/design/orchestrator-roles-orca-analysis.md section 1; specs/2286-orchestrator-bots/plan.md M2; specs/776 FR-015"
+  - id: D2
+    phase: plan
+    question: "Where is the per-call check"
+    answer: "A first arm of the pure policy::decide, which runs on every tool call"
+    by: agent-resolved
+    evidence: "research.md R2"
+  - id: D3
+    phase: plan
+    question: "Keep the flag in the tool schema"
+    answer: "Yes, refused with a reason instead of an unknown-property error"
+    by: agent-resolved
+    evidence: "research.md R3"
+  - id: D4
+    phase: tasks
+    question: "One PR or a design PR plus a milestone PR"
+    answer: "One combined PR, as the orchestrator asked"
+    by: agent-resolved
+    evidence: "unit prompt"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []

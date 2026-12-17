@@ -99,6 +99,11 @@ pub enum ConfirmedOp {
 const CROSS_SESSION_OFF: &str = "reading and typing into other sessions is turned off in Settings \
     (\"Let agents read and type into other sessions\")";
 
+/// The refusal of an agent's `allow_additional_session: true` (spec 2415, FR-001).
+const BOUND_TO_ONE_SESSION: &str = "a worktree is bound to one session and an agent may not add \
+    another beside it (allow_additional_session is for a person to ask in the app); resume the \
+    existing session with start_session, or create a worktree of its own";
+
 /// Whether `operation` ends the caller's own session: a delete of the worktree it runs in, or a
 /// stop or delete of itself, by an omitted id or its own (#1602). The prompt says so, and the
 /// daemon replies first and acts after.
@@ -130,6 +135,15 @@ pub fn decide(
     };
     let is_me = |session: &SessionRef| session.0 == caller.session.0;
     match operation {
+        // The binding (spec 2415, FR-001): a worktree has one session, and no agent lifts that,
+        // whether or not the worktree has one yet. Decided here, on every call, before anything
+        // is read or created; only a person's own request (the wire) carries the soft limit.
+        Operation::CreateSession { additional, .. }
+        | Operation::StartSession { additional, .. }
+            if additional.is_yes() =>
+        {
+            refused(BOUND_TO_ONE_SESSION)
+        }
         Operation::InterruptSession { session } if is_me(session) => {
             PolicyDecision::Refuse(OpError::invalid_input(
                 "a session may not interrupt itself: the interrupt would abort the turn waiting \

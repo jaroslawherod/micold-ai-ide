@@ -211,14 +211,9 @@ impl Fixture {
             "report_review_comment" => return Some(self.sent_comment(caller).await),
             _ => return None,
         };
-        let started = self
-            .call(
-                caller,
-                "start_session",
-                json!({"session": target.0.to_string(), "allow_additional_session": true}),
-            )
-            .await;
-        assert_eq!(started["isError"], json!(false), "{started}");
+        // The fixture holds the caller and its sibling in one worktree, as a catalog written
+        // before 776 does: no agent tool starts the second (spec 2415), the daemon's own start does.
+        start_beside(&self.state, target).await;
         None
     }
 

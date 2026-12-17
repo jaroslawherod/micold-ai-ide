@@ -1,0 +1,105 @@
+# schema: ledger
+flow: feature
+issue: 2632
+slug: orchestrator-bot-resume
+input: "Spec 2632 for issue #2632 (feat(skill): /orchestrator-bot resume continues a bot from its ledger). Flow feature named by the bot's orchestrator block. Supervised. Orchestrator block: bot bot-2341, unit u2632, depth 1, limit 3. Owner clarification on the issue: no name picks the latest last_tick ledger without asking."
+labels:
+  - "flow:feature"
+effort: high
+model: opus
+supervised: true
+worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
+started: 2026-12-17
+phase: milestones
+next_step: "design PR merge, then milestone M1"
+prs:
+  - pr: 2699
+    purpose: Design
+    state: open
+milestones:
+  - id: M1
+    deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
+    tasks: T000-T010
+    tier: full
+    state: queued
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: spec-review
+        status: run
+        result: "CLEAN at round 2"
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-review
+        status: run
+        result: "CLEAN at round 2 (round 1: 2 MAJOR fixed, 3 MINOR fixed; spec FR-018, edge case, SC-005 amended)"
+decisions:
+  - id: D1
+    phase: spec
+    question: "resume with no name and several ledgers: refuse with a list, or pick one?"
+    answer: "pick the ledger with the latest last_tick, without asking (overrides the issue body)"
+    by: user
+    evidence: "issue #2632 comment (owner clarification)"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "a8c9b5d3152fe8c1db5c48ba8f7aee90e3d85bee:034368e3fcd60f972b093259ebc79043a9e3e679"
+    head: d68897e17af2c6160aaa5808e5a3da469210db3e
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR"
+  - review: Spec review
+    round: 2
+    scope: spec
+    snapshot: "6ce33328d7db68ff435f8a460c2e809a41dcc1de:d68897e17af2c6160aaa5808e5a3da469210db3e"
+    head: 0b3e2b99565f1346d256457e76cfcf23405e8f0b
+    verdict: CLEAN
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "2a9371c67a53c368c66a9ec9c6d81bd00add915f:2d58cc7b63940c051b5423e8eb05307127146582"
+    head: 405908013a4abf4605abc06272bb84daa3b7a843
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "d6cd1a4886be4d4d21a16e31feb965a136efd782:405908013a4abf4605abc06272bb84daa3b7a843"
+    head: 405908013a4abf4605abc06272bb84daa3b7a843
+    verdict: CLEAN
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "c2c25ed908a60b2a1b56ede1b3c52e31fcf07cea:6051cc5060eab4d515843794d53969c46ea22875"
+    head: 445b72736f236172ae9b322e08d9d578bd1e85cc
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR (all fixed)"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "482be30120e87dd3445a3a31db210e6bd7fd91a2:cad96162c67dd0c576a4dbdf08b1032f15f579d6"
+    head: 445b72736f236172ae9b322e08d9d578bd1e85cc
+    verdict: CLEAN
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "b3c5f5aad2b0b1c78ac506e572ae709e13f858a9:ba705c0fee56e18138be0036465b4c4f278f96f1"
+    head: ba705c0fee56e18138be0036465b4c4f278f96f1
+    verdict: "CLEAN (fix diff since 405908013; 2 MINOR, not fixed)"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "b3c5f5aad2b0b1c78ac506e572ae709e13f858a9:ba705c0fee56e18138be0036465b4c4f278f96f1"
+    head: ba705c0fee56e18138be0036465b4c4f278f96f1
+    verdict: "CLEAN (fix diff since 405908013; 2 MINOR, not fixed)"
+declined: []
+handover: None.
+escalation: None.
+followups: []

@@ -3,6 +3,7 @@
 //! explicit `false` keeps today's terminal session in Default. Non-Claude CLIs (T007) stay
 //! terminal when omitted and are refused, with nothing written, on an explicit `true` (FR-005).
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -62,7 +63,14 @@ fn a_claude_session_with_structured_omitted_is_structured_in_auto() {
     let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let state = daemon(store.path(), project.path());
     let id = state
-        .create_session(project.path(), "", AiCli::ClaudeCode, None, Additional::No)
+        .create_session(
+            project.path(),
+            "",
+            AiCli::ClaudeCode,
+            None,
+            Additional::No,
+            Standing::worker(Depth(0)),
+        )
         .expect("created");
     let (kind, mode) = recorded(store.path(), project.path(), id);
     assert_eq!(kind, SessionKind::Structured);
@@ -81,6 +89,7 @@ fn a_claude_session_with_structured_false_stays_terminal_in_default() {
             AiCli::ClaudeCode,
             Some(false),
             Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("created");
     assert_eq!(
@@ -98,7 +107,14 @@ fn a_cli_without_a_structured_mode_is_terminal_and_refuses_an_explicit_true() {
         let state = daemon(store.path(), project.path());
         for structured in [None, Some(false)] {
             let id = state
-                .create_session(project.path(), "", cli, structured, Additional::Yes)
+                .create_session(
+                    project.path(),
+                    "",
+                    cli,
+                    structured,
+                    Additional::Yes,
+                    Standing::worker(Depth(0)),
+                )
                 .expect("created");
             assert_eq!(
                 recorded(store.path(), project.path(), id),
@@ -107,7 +123,14 @@ fn a_cli_without_a_structured_mode_is_terminal_and_refuses_an_explicit_true() {
             );
         }
         let before = count(store.path(), project.path());
-        let refused = state.create_session(project.path(), "", cli, Some(true), Additional::Yes);
+        let refused = state.create_session(
+            project.path(),
+            "",
+            cli,
+            Some(true),
+            Additional::Yes,
+            Standing::worker(Depth(0)),
+        );
         assert!(
             matches!(refused, Err(CreateSessionError::Kind(KindRefusal::NotSupported(c))) if c == cli),
             "{cli:?}: {refused:?}"

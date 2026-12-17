@@ -1,4 +1,4 @@
-# Specification Quality Checklist: Role rules and audit for lifecycle commands
+# Specification Quality Checklist: Audit of lifecycle commands
 
 **Purpose**: Validate specification completeness and quality before proceeding to planning
 **Created**: 2026-12-08
@@ -31,5 +31,5 @@
 
 ## Notes
 
-- The Context section names the existing typed refusal and the role model by their user-facing
-  meaning; code paths are left to the plan.
+- Rescoped 2026-12-17 (D10): the role rule is #1736's and appears as context only; the Context
+  section names the existing typed refusal by its user-facing meaning; code paths are left to the plan.
