@@ -436,6 +436,132 @@
         }
       ]
     },
+    "ClaudeMethod": {
+      "description": "How Claude Code is signed in.",
+      "oneOf": [
+        {
+          "const": "own_sign_in",
+          "description": "The user's own sign-in (`claude.ai`).",
+          "type": "string"
+        },
+        {
+          "const": "api_key",
+          "description": "An API key.",
+          "type": "string"
+        },
+        {
+          "const": "bedrock",
+          "description": "Amazon Bedrock.",
+          "type": "string"
+        },
+        {
+          "const": "vertex",
+          "description": "Google Vertex AI.",
+          "type": "string"
+        },
+        {
+          "const": "foundry",
+          "description": "Microsoft Foundry.",
+          "type": "string"
+        }
+      ]
+    },
+    "ClaudeSignIn": {
+      "description": "Whether Claude Code is signed in on a daemon.",
+      "oneOf": [
+        {
+          "const": "signed_in",
+          "description": "Claude Code reports it is signed in (or a provider route is selected).",
+          "type": "string"
+        },
+        {
+          "const": "signed_out",
+          "description": "Claude Code reports it is not signed in.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "The state could not be determined; see [`ClaudeStateReport::reason`].",
+          "type": "string"
+        }
+      ]
+    },
+    "ClaudeStateReport": {
+      "description": "The Claude state of one daemon (contracts/claude-state.md).",
+      "properties": {
+        "checked_at": {
+          "description": "Unix seconds of the check; 0 when none ran.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ClaudeMethod"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The method, when known."
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ClaudeUnknownReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the state is unknown; absent otherwise."
+        },
+        "state": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/ClaudeSignIn"
+            }
+          ],
+          "description": "Signed in, signed out or unknown."
+        }
+      },
+      "required": [
+        "state",
+        "checked_at"
+      ],
+      "type": "object"
+    },
+    "ClaudeUnknownReason": {
+      "description": "Why a state is unknown.",
+      "oneOf": [
+        {
+          "const": "not installed",
+          "description": "The `claude` binary is not on the daemon's host.",
+          "type": "string"
+        },
+        {
+          "const": "timed out",
+          "description": "The check did not finish in time.",
+          "type": "string"
+        },
+        {
+          "const": "unrecognised output",
+          "description": "The check ran but its output was not the expected shape.",
+          "type": "string"
+        },
+        {
+          "const": "not checked",
+          "description": "No check has run yet, or the daemon predates the report.",
+          "type": "string"
+        },
+        {
+          "const": "provider route not verifiable",
+          "description": "A provider route is selected; its credential cannot be verified from here.",
+          "type": "string"
+        }
+      ]
+    },
     "ClientBindingNotice": {
       "description": "Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the\nwire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.",
       "oneOf": [
@@ -2174,6 +2300,24 @@
           "type": "object"
         },
         {
+          "description": "Run the daemon's Claude sign-in check now; answered `claude_state` with the new report\n(#1952, FR-011). Carries no credential (FR-010).",
+          "properties": {
+            "daemon": {
+              "description": "The daemon's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "refresh_claude_state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The daemon's default prompt template rendered for a worktree; answered `rendered_prompt`\n(#2061 M6c3, contracts/prompt-prefill-ws.md).",
           "properties": {
             "daemon": {
@@ -3648,6 +3792,17 @@
             }
           ],
           "description": "Its certificate, when it enrolled with one (#1729 FR-022)."
+        },
+        "claude_state": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ClaudeStateReport"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client\nshows as unknown, never as signed in."
         },
         "env_notice": {
           "description": "The names of the variables it no longer passes on to sessions, from its one-time upgrade\nnotice (#2175, FR-046): names only; absent when it sent none or none is pending.",
@@ -7052,6 +7207,19 @@
           "type": "object"
         },
         {
+          "description": "Unsolicited, no `id`: the orchestrator is shutting down (#1742, FR-007). The close 1012\nfollows at once; the client reconnects without showing an error.",
+          "properties": {
+            "type": {
+              "const": "going_away",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `list_providers` (#2061).",
           "properties": {
             "rows": {
@@ -7891,6 +8059,28 @@
           },
           "required": [
             "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `refresh_claude_state` (#1952).",
+          "properties": {
+            "report": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/ClaudeStateReport"
+                }
+              ],
+              "description": "The daemon's Claude state after the check."
+            },
+            "type": {
+              "const": "claude_state",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "report"
           ],
           "type": "object"
         },

@@ -42,7 +42,7 @@ describe("BrowserTransport", () => {
     expect(t.sockets[0]!.sent).toEqual(["hi"]);
   });
 
-  it.each([1001, 1006, 1011, 4429])("close code %i is retryable", (code) => {
+  it.each([1001, 1006, 1011, 1012, 4429])("close code %i is retryable", (code) => {
     const t = setup();
     t.transport.open();
     t.sockets[0]!.onclose!({ code, wasClean: code !== 1006 });

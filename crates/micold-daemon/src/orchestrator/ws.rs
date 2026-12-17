@@ -111,6 +111,9 @@ pub struct ApiOptions {
     /// The proxies whose `X-Forwarded-For` names the client behind them: the upgrade limit counts
     /// that address, as sign-in does (#1742, FR-003a).
     pub trusted_proxies: Vec<std::net::IpAddr>,
+    /// The drain: on the first stop signal the listener stops accepting and each connection
+    /// finishes the frame in hand, sends `going_away` and closes 1012 (#1742, FR-007, FR-008).
+    pub shutdown: super::shutdown::Shutdown,
 }
 
 impl Default for ApiOptions {
@@ -130,6 +133,7 @@ impl Default for ApiOptions {
             metrics: Arc::default(),
             limits: super::config::LimitSettings::default(),
             trusted_proxies: Vec::new(),
+            shutdown: super::shutdown::Shutdown::default(),
         }
     }
 }
@@ -150,16 +154,20 @@ pub async fn serve(
     let feed = Feed::new(Arc::clone(&directory), options.poll, options.backlog);
     let slots = Arc::new(tokio::sync::Semaphore::new(options.max_sockets));
     let upgrades = UpgradeLimit::new(options.limits, options.trusted_proxies.clone());
+    let shutdown = options.shutdown.clone();
     let mut sockets = tokio::task::JoinSet::new();
     loop {
         while sockets.try_join_next().is_some() {}
-        let (stream, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(e) => {
-                tracing::warn!(error = %e, "client API accept failed");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
+        let (stream, peer) = tokio::select! {
+            () = shutdown.token().cancelled() => break,
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    tracing::warn!(error = %e, "client API accept failed");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
         };
         let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
             tracing::warn!(peer = %peer, "client API at its socket limit; connection dropped");
@@ -176,12 +184,14 @@ pub async fn serve(
             user: std::sync::Mutex::new(None),
             metrics: Arc::clone(&options.metrics),
             limits: options.limits,
+            shutdown: shutdown.clone(),
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
         let auth_http = options.auth_http.clone();
         let upgrades = upgrades.clone();
-        sockets.spawn(async move {
+        // Tracked, so the drain waits for it; still owned by `sockets`, so an abort ends it.
+        sockets.spawn(shutdown.tracker().track_future(async move {
             let _slot = slot;
             let target = tokio::time::timeout(handshake, peek_path(&stream)).await;
             if let Ok(Some(path)) = &target {
@@ -219,8 +229,12 @@ pub async fn serve(
                 Ok(None) => {}
                 Err(_) => tracing::debug!(peer = %peer, "client API upgrade timed out"),
             }
-        });
+        }));
     }
+    // Stopped accepting: the port is released now, the open connections drain.
+    drop(listener);
+    while sockets.join_next().await.is_some() {}
+    Ok(())
 }
 
 /// The close code of an upgrade over its per-address limit (#1742, FR-003a): the web client shows
@@ -358,6 +372,8 @@ struct Connection {
     metrics: Arc<Metrics>,
     /// This socket's request budget (#1742, FR-003).
     limits: super::config::LimitSettings,
+    /// The drain this socket follows.
+    shutdown: super::shutdown::Shutdown,
 }
 
 /// One connection's request budget (#1742, FR-003): its own bucket, so one tab over its limit
@@ -397,12 +413,17 @@ impl Budget {
     }
 }
 
+/// How long the notice and the close of a draining connection may take to write.
+const GOING_AWAY_TIMEOUT: Duration = Duration::from_secs(5);
+
 /// Why a connection ends.
 enum End {
     /// The client went or was released: no close frame of ours.
     Gone,
     /// Close with this code and reason.
     Close(CloseCode, &'static str),
+    /// The orchestrator is shutting down: `going_away`, then close 1012 (#1742, FR-007).
+    GoingAway,
 }
 
 /// How many unsolicited terminal messages wait for a socket before each relay holds its own.
@@ -439,14 +460,43 @@ struct Feeding {
 
 impl Connection {
     async fn run(self, mut socket: WebSocketStream<TcpStream>) {
-        let end = self.serve(&mut socket).await;
-        if let End::Close(code, reason) = end {
-            let frame = CloseFrame {
-                code,
-                reason: reason.into(),
-            };
-            let _ = socket.close(Some(frame)).await;
+        // A socket that raced the stop: no authentication, the notice and the close.
+        let end = if self.shutdown.is_draining() {
+            self.metrics.refused(RefusalKind::ShuttingDown);
+            End::GoingAway
+        } else {
+            self.serve(&mut socket).await
+        };
+        match end {
+            End::Close(code, reason) => {
+                let frame = CloseFrame {
+                    code,
+                    reason: reason.into(),
+                };
+                let _ = socket.close(Some(frame)).await;
+            }
+            End::GoingAway => self.going_away(&mut socket).await,
+            End::Gone => {}
         }
+    }
+
+    /// Tell the client to reconnect and close 1012, bounded: a peer that stops reading must not
+    /// hold the drain (the watchdog forces the exit at the deadline anyway).
+    async fn going_away(&self, socket: &mut WebSocketStream<TcpStream>) {
+        let notice = ServerMessage {
+            id: None,
+            body: ServerBody::GoingAway,
+        };
+        let frame = CloseFrame {
+            code: CloseCode::Library(super::shutdown::CLOSE_GOING_AWAY),
+            reason: "going_away".into(),
+        };
+        let _ = tokio::time::timeout(GOING_AWAY_TIMEOUT, async {
+            if self.send(socket, &notice).await.is_ok() {
+                let _ = socket.close(Some(frame)).await;
+            }
+        })
+        .await;
     }
 
     /// Send `message` as a text frame, counting its bytes.
@@ -602,9 +652,12 @@ impl Connection {
     }
 
     async fn serve(&self, socket: &mut WebSocketStream<TcpStream>) -> End {
-        let mut principal = match self.authenticate(socket).await {
-            Ok(principal) => principal,
-            Err(end) => return end,
+        let mut principal = tokio::select! {
+            () = self.shutdown.token().cancelled() => return End::GoingAway,
+            authenticated = self.authenticate(socket) => match authenticated {
+                Ok(principal) => principal,
+                Err(end) => return end,
+            },
         };
         // Counted from authentication until the socket ends, however it ends.
         let _connected = self.metrics.connected(Gauge::ConnectedClients);
@@ -649,6 +702,10 @@ impl Connection {
             sink,
         };
         loop {
+            // A request in hand ran to its reply above; the next frame is not read (FR-008).
+            if self.shutdown.is_draining() {
+                return End::GoingAway;
+            }
             let batch = async {
                 match feeding.as_mut() {
                     Some(f) => f.subscription.batches.recv().await,
@@ -662,6 +719,7 @@ impl Connection {
                 }
             };
             tokio::select! {
+                () = self.shutdown.token().cancelled() => return End::GoingAway,
                 _ = ticker.tick() => {
                     if let Err(end) = self.refresh(&principal, socket).await {
                         return end;
@@ -1665,6 +1723,13 @@ impl Connection {
                 settings: self
                     .directory
                     .get_settings(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::RefreshClaudeState { daemon } => ServerBody::ClaudeState {
+                report: self
+                    .directory
+                    .refresh_claude_state(&daemon)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },

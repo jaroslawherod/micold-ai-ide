@@ -44,12 +44,12 @@ is the starting point; refine it from measured cost and quality.
   context. The unit applies the row to the subagents it dispatches (the Agent tool's `model`).
 - Work that needs more (a flow switch) returns `NEXT:`. A heavier model applies at once to new
   subagents, and to the session only through a fresh session.
-- Record flow, model and effort in the ledger's **Kind**, **Effort** and **Model** lines. Each
+- Record flow, model and effort in the ledger's `flow`, `effort` and `model` fields. Each
   flow file's phase table (`Executes`, model, effort per phase) refines this table: [phases](../rules/phases.md).
 
 ## Check the flow
 
-The unit writes the flow, model and effort in its ledger (**Kind**, **Effort**, **Model**), says
+The unit writes the flow, model and effort in its ledger (`flow`, `effort`, `model`), says
 whether it confirmed or overrode the bot's `flow:*`, and before the PR checks the flow against the
 real diff (`git diff --name-only origin/main...HEAD`): a chore that changed behaviour, or a docs task
 that touched code or a path a script or test reads, is the wrong flow ([switch.md](switch.md)).

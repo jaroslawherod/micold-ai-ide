@@ -18,6 +18,7 @@ mod store_support;
 mod support;
 mod ws_support;
 
+mod claude_state_relay;
 mod dispatch;
 mod github_reads_local;
 mod github_tokens;
@@ -34,6 +35,7 @@ mod one_link_per_id;
 mod project_registry;
 mod read_structured_events;
 mod restart;
+mod shutdown;
 mod store_config;
 mod store_import;
 mod store_migrations;

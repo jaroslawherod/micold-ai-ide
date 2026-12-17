@@ -8,7 +8,7 @@ and GitHub's state for each recorded PR.
 
 | Exit | Meaning | Do |
 |---|---|---|
-| 0 | `LEDGER …` | Read the flow file of the ledger's **Kind**, and resume at the first unfinished step. `HANDOVER` lines: dispatch a unit of that kind to continue from the ledger's *Handover*. |
+| 0 | `LEDGER …` | Read the flow file of the ledger's `flow`, and resume at the first unfinished step. `HANDOVER` lines: dispatch a unit of that kind to continue from the ledger's `handover`. |
 | 0 | `LEDGER-ON-MAIN …` | Run `scripts/autopilot/branch-start.sh`, then `resume.sh` again. |
 | 2 | `NONE` | Say there is no run to resume here, and stop. |
 | 3 | several ledgers | Ask with one `AskUserQuestion`: each option names a ledger's feature, phase and next step. Recommend the most recently committed one. |
@@ -20,20 +20,19 @@ and GitHub's state for each recorded PR.
 - **When GitHub and the ledger disagree, GitHub is right.** Have the next unit fix the ledger. A
   milestone marked merged whose PR is open, or whose changes are missing from `origin/main`, goes
   back to a milestone unit. If a commit on `main` reverted it, escalate (category 6).
-- A non-empty *Open escalation* means the question was never answered: ask it again, then dispatch
+- A non-empty `escalation` means the question was never answered: ask it again, then dispatch
   a fresh unit of that kind with the answer.
 - **`resume <answer>`** (a supervised run): run `scripts/autopilot/answer.sh <ledger> "<answer>"` (By `user`).
   **`resume --by supervisor <answer>`** (the supervisor resolved it from repo evidence): run
-  `scripts/autopilot/answer.sh --by supervisor <ledger> "<answer>"`, so the *Decisions* By cell says `supervisor`.
-  Exit 0: dispatch the unit to apply the answer to its source artifact and continue from *Next
-  step*. Exit 2 (a batch answer misses or repeats a question number): send the message it printed,
+  `scripts/autopilot/answer.sh --by supervisor <ledger> "<answer>"`, so the `decisions` `by` field says `supervisor`.
+  Exit 0: dispatch the unit to apply the answer to its source artifact and continue from `next_step`. Exit 2 (a batch answer misses or repeats a question number): send the message it printed,
   end the turn. Exit 3: say `ignored: no open escalation`, change nothing.
-- **`resume` alone**, supervised, with a non-empty *Open escalation*: send its banner again and end
+- **`resume` alone**, supervised, with a non-empty `escalation`: send its banner again and end
   the turn (the user asked what is pending). `scripts/autopilot/run-status.sh --json` reports a run
   as `asking` with the question.
-- **A ledger whose Issue is `none`** (a run from before every run had one): open one now
+- **A ledger whose `issue` is `none`** (a run from before every run had one): open one now
   ([issue.md](issue.md)) and pass it to the next unit, which records it.
-- **An older ledger:** **Kind** `quick` is the chore flow; **Kind** `bug` with a ledger under
-  `bugs/` is the bugfix flow; a **Phase** like `4-milestones` names the unit by its old number.
+- **An older ledger:** a `quick` flow is the chore flow; a `bug` flow with a ledger under
+  `bugs/` is the bugfix flow; a `phase` like `4-milestones` names the unit by its old number.
 
 Next: [dispatch.md](dispatch.md) or [merge.md](merge.md), as the first unfinished step says.

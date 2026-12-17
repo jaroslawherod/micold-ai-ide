@@ -28,14 +28,14 @@ A review verdict counts for the commit it covered. Every round is recorded with
 `scripts/autopilot/record-verdict.sh <ledger> <review> <round> <scope> <snapshot> <head> <verdict>`:
 `scope` is a PR number, a milestone ID or `design`, `head` is `git rev-parse HEAD` with the review's
 fixes committed (before the ledger commit), `verdict` starts with `CLEAN`, `MINOR-ONLY`, `CHANGES`
-or `pending`. The *Review rounds* table has the columns `Review | Round | Scope | Head | Snapshot | Verdict`.
+or `pending`. A `reviews` row has the fields `review`, `round`, `scope`, `head`, `snapshot`, `verdict`.
 
 Before merging, `scripts/autopilot/verdict-guard.sh <n>` (run by `wait-merge.sh`) reads the PR's
 head fresh and finds the ledger of its head branch. It allows the merge only when the latest round of
 every review whose scope names the PR is `CLEAN` or `MINOR-ONLY` for that head, or for a head that
-differs only in ledger files (`specs/*/autopilot*.md`, bugs and quick ledgers). A PR whose branch
+differs only in ledger files (`specs/*/autopilot*.yml`, bugs and quick ledgers). A PR whose branch
 no ledger names is not guarded (`UNGUARDED`). Anything else is refused: a head changed since the
-review, no row, `CHANGES` or `pending`, an unreadable PR head or ledger, or a ledger with no `Head` column (a run started before this rule re-reviews once). `gh` failing is a refusal.
+review, no row, `CHANGES` or `pending`, an unreadable PR head or ledger. `gh` failing is a refusal.
 
 ### Carrying a verdict over a clean replay
 
@@ -49,8 +49,7 @@ never do. The guard comments `verdict carried <H> -> <P>` once per pair and prin
 
 | Last line | Do |
 |---|---|
-| `MERGED <n> <sha>` | Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`; on `OVER`, tell the user in one line that `/clear` then `/speckit-autopilot resume` would restart you small, and carry on. Dispatch the next unit with the PR and SHA; it records them in the ledger. Never edit the ledger yourself between units: `branch-start.sh` refuses a dirty tree. The unit owns the task to the end: merge its own PR, confirm `gh issue view <n> --json state` is `CLOSED` (else `gh issue close <n> --comment` naming the PR and SHA; a milestone PR of an epic leaves the epic open), `scripts/autopilot/issue.sh done` where it applies, then under a supervising bot send `DONE <unit>: merged <PR> <SHA>, issue closed` ([handoff.md](handoff.md)), then remove its own worktree with `delete_worktree` (`stop_sessions: true`) when the tree is clean, else leave it and say so in the `DONE` ([../rules/supervised.md](../rules/supervised.md)). |
-| `CARRIED <n> <H> <P>` | The merge proceeds on its own (`wait-merge.sh` merges next); nothing to do. |
+| `MERGED <n> <sha>` | Run `AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py`; on `OVER`, tell the user in one line that `/clear` then `/speckit-autopilot resume` would restart you small, and carry on. Dispatch the next unit with the PR and SHA; it records them in the ledger. Never edit the ledger yourself between units: `branch-start.sh` refuses a dirty tree. The unit owns the task to the end: merge its own PR, confirm `gh issue view <n> --json state` is `CLOSED` (else `gh issue close <n> --comment` naming the PR and SHA; a milestone PR of an epic leaves the epic open), `scripts/autopilot/issue.sh done` where it applies, then under a supervising bot send the `done` message with the PR and SHA ([handoff.md](handoff.md)), then remove its own worktree with `delete_worktree` (`stop_sessions: true`) when the tree is clean, else leave it and say so in the `done` message ([../rules/supervised.md](../rules/supervised.md)). |
 | `SKIPPED-CI <n> <head> <checks>` | Printed above `MERGED`: record the skipped checks in the ledger and the epic checklist. |
 | `RED <n> <run> <log>` | In this flow's code: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with the log path and `tasks/red-ci.md` to read, at most 3 attempts. Outside it: [ci.md](ci.md). |
 | `CHECKLESS <n> <reason>` | [ci.md](ci.md), *A PR with no checks*, then run the script again. |

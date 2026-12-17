@@ -27,7 +27,7 @@ ledger when you fell back. A unit keeps its model when continued with `SendMessa
   6. the scope: for the first unit, the user's prompt or the issue's title and body verbatim; after
      a `NEXT:`, what the old unit found; for a milestone, its ID and task IDs (and `BUG-<issue>` in the
      bugfix flow).
-- **Override** a task's model or effort from the ledger and record it ([phases](../rules/phases.md)); its *Tasks* row starts `queued`. Under a bot add the `orchestrator` block: `schema.sh new orchestrator bot=<name> depth=<d> limit=<n> unit=<u> issue=<n>` ([messages](../schemas/messages.md)), never retyped.
+- **Override** a task's model or effort from the ledger and record it ([phases](../rules/phases.md)); its `tasks` row starts `queued`. Under a bot add the `orchestrator` block: `schema.sh new orchestrator bot=<name> depth=<d> limit=<n> unit=<u> issue=<n>` ([messages](../schemas/messages.md)), never retyped.
 - **Then hold:** [../rules/waiting.md](../rules/waiting.md), *The orchestrator*.
 
 ## When it returns

@@ -94,12 +94,7 @@ if [ -z "$ledger" ]; then
 else
   phase="$(phase_of "$ledger")"
   next="$(next_step_of "$ledger")"
-  if ledger_is_yaml "$ledger"; then
-    issue="$(ledger_issue "$ledger")"; flow="$(ledger_flow "$ledger")"
-  else
-    issue="$(sed -n 's/^- \*\*Issue\*\*: //p' "$ledger" | head -1)"
-    flow="$(sed -n 's/^- \*\*Kind\*\*: //p' "$ledger" | head -1)"
-  fi
+  issue="$(ledger_issue "$ledger")"; flow="$(ledger_flow "$ledger")"
   [ -n "$issue" ] || issue=none
   [ "$flow" = quick ] && flow=chore
   ledger_json="$(jq -n --arg l "$ledger" '$l')"

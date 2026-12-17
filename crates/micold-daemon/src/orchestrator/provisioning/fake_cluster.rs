@@ -17,6 +17,8 @@ struct Inner {
     pod_status: Option<Value>,
     calls: Vec<String>,
     next_uid: u64,
+    down: bool,
+    delay: std::time::Duration,
 }
 
 /// An in-memory cluster.
@@ -88,6 +90,31 @@ impl FakeCluster {
             .map(|(_, b)| b.clone())
     }
 
+    /// While `down`, every call fails as an unreachable cluster does.
+    pub fn set_unreachable(&self, down: bool) {
+        self.inner.lock().unwrap().down = down;
+    }
+
+    /// Every call takes `delay` first (the isolation probe's slow cluster).
+    pub fn set_delay(&self, delay: std::time::Duration) {
+        self.inner.lock().unwrap().delay = delay;
+    }
+
+    /// Wait the injected delay, then fail when the cluster is down.
+    async fn gate(&self) -> Result<(), ClusterError> {
+        let (down, delay) = {
+            let inner = self.inner.lock().unwrap();
+            (inner.down, inner.delay)
+        };
+        if !delay.is_zero() {
+            tokio::time::sleep(delay).await;
+        }
+        if down {
+            return Err(ClusterError::Other("the cluster is unreachable".into()));
+        }
+        Ok(())
+    }
+
     /// The calls so far, `<verb> <resource> <name>`.
     pub fn calls(&self) -> Vec<String> {
         self.inner.lock().unwrap().calls.clone()
@@ -116,6 +143,7 @@ impl Cluster for FakeCluster {
         body: &'a Value,
     ) -> BoxFuture<'a, Result<ObjectView, ClusterError>> {
         Box::pin(async move {
+            self.gate().await?;
             let mut inner = self.inner.lock().unwrap();
             let name = body["metadata"]["name"]
                 .as_str()
@@ -158,6 +186,7 @@ impl Cluster for FakeCluster {
         name: &'a str,
     ) -> BoxFuture<'a, Result<Option<ObjectView>, ClusterError>> {
         Box::pin(async move {
+            self.gate().await?;
             let mut inner = self.inner.lock().unwrap();
             inner.calls.push(format!("get {} {name}", kind.plural()));
             Ok(inner
@@ -174,6 +203,7 @@ impl Cluster for FakeCluster {
         uid: Option<&'a str>,
     ) -> BoxFuture<'a, Result<(), ClusterError>> {
         Box::pin(async move {
+            self.gate().await?;
             let mut inner = self.inner.lock().unwrap();
             inner.calls.push(format!("delete {} {name}", kind.plural()));
             if inner.refuse_delete.iter().any(|n| n == name) {
@@ -199,6 +229,7 @@ impl Cluster for FakeCluster {
         selector: &'a str,
     ) -> BoxFuture<'a, Result<Vec<ObjectView>, ClusterError>> {
         Box::pin(async move {
+            self.gate().await?;
             let inner = self.inner.lock().unwrap();
             let wanted: Vec<(&str, &str)> = selector
                 .split(',')

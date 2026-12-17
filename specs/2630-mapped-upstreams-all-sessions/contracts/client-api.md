@@ -34,6 +34,6 @@ the next start or restart with refresh, an unmapped one is refused on its next c
 
 ## Daemon wire
 
-`SessionSummary.binding_notice` (`#[serde(default)]`); `PROTOCOL_VERSION` 113 → 114 with a note in
+`SessionSummary.binding_notice` (`#[serde(default)]`); `PROTOCOL_VERSION` 114 → 115 (main took 114 for #1952) with a note in
 `protocol/version.rs`. No new `ClientMsg`: the orchestrator uses `SessionStop` and
 `SessionRestart`.

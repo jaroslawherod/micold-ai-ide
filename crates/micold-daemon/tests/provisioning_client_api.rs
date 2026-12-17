@@ -296,7 +296,7 @@ async fn a_non_owner_is_refused_and_audited_and_nothing_is_stored() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn stop_and_remove_are_refused_as_not_yet_supported_after_the_owner_check() {
+async fn stop_and_remove_of_an_unknown_daemon_are_refused_after_the_owner_check() {
     let rig = rig(Role::Owner, true).await;
     let mut ws = Client::connect(rig.addr).await;
     for (request, action) in [
@@ -311,7 +311,7 @@ async fn stop_and_remove_are_refused_as_not_yet_supported_after_the_owner_check(
     ] {
         let reply = ws.ask(request).await;
         assert_eq!(reply["code"], "refused", "{reply}");
-        assert_eq!(reply["reason"], "not_yet_supported", "{reply}");
+        assert_eq!(reply["reason"], "unknown_daemon", "{reply}");
         assert!(trail(&rig.audit).iter().any(|e| e.0 == action));
     }
 }

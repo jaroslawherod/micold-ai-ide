@@ -54,7 +54,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `image.tag` | the chart's `appVersion` | CI and the kind harness use `dev` |
 | `image.pullPolicy` | `IfNotPresent` | |
 | `state.mode` | `file` | `file` or `postgres` (needs exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`); anything else fails to render |
-| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`; with `file` it fails to render. Off, none of these exist |
+| `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`, `orchestrator.enroll.enabled` and `link.enabled`; without them it fails to render (the orchestrator mints the daemons' enrollment tokens and they dial the link Service). Off, none of these exist |
 | `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
 | `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |
@@ -68,6 +68,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `networkPolicy.dns` | kube-dns in `kube-system` | `namespaceSelector` and `podSelector` of the DNS pods |
 | `networkPolicy.gateway` / `monitoring` | `{}` | `namespaceSelector` and `podSelector` of the gateway or ingress controller (API and web ports) and of Prometheus (ops port); required while their port is in use |
 | `networkPolicy.database` | `{}` | `cidr` or `podSelector`, and `port` (5432), for `database.existingSecret`; required with it |
+| `networkPolicy.apiServer` | `cidr: ""`, `port: 6443` | egress to the Kubernetes API server, rendered with `provisioner.enabled` or `orchestrator.edgeController.enabled`; an empty `cidr` allows the port to any destination |
 | `postgres.enabled` / `image` / `size` / `storageClass` | `false` / pinned `postgres:18.7-alpine3.24` / `1Gi` / `""` | a single-instance Postgres for `state.mode=postgres` |
 | `orchestrator.api.enabled` / `port` | `false` / `8730` | the client API on the pod's loopback, reached with `kubectl port-forward` |
 | `orchestrator.api.bindAll` | `false` | every pod address; needs a provider in `orchestrator.auth.config` |
@@ -77,7 +78,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `orchestrator.enroll.enabled` / `publicUrl` | `false` / `""` | the enrollment listener on 8444; needs `ca.secret` or `state.persistence.enabled`. Empty `publicUrl`: `https://<release>-orchestrator-enroll.<namespace>.svc:8444` |
 | `orchestrator.enroll.service.type` / `annotations` | `ClusterIP` / `{}` | |
 | `orchestrator.podAnnotations` | `{}` | extra pod annotations, for example a reloader annotation (see below) |
-| `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' default and renders nothing |
+| `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time. On `SIGTERM` the orchestrator fails `/readyz`, tells clients and daemons to reconnect, finishes writes in flight and exits by 25 s after the signal (a second signal changes nothing), so 30 s, Kubernetes' default (which renders nothing), leaves 5 s of margin before `SIGKILL` (#1742) |
 | `orchestrator.limits.sessionRequestsPerSecond` | `20` | requests a second one `/api/ws` connection (one browser tab) may send; a positive integer, or `"off"` for no limit. Over the budget a request gets a `rate_limited` error and the connection stays open. Per replica: the aggregate is the value times the replicas. Rendered into `[limits]` of the orchestrator's `daemon.toml` |
 | `orchestrator.limits.sessionRequestBurst` | `100` | the burst one connection may spend at once; a positive integer, ignored with `"off"` |
 | `orchestrator.limits.upgradesPerMinute` | `60` | `/api/ws` connection upgrades a minute one source address may make (the forwarded address behind a trusted proxy); a positive integer, or `"off"`. Over it the upgrade completes and is closed 4429 `rate_limited` before any authentication frame. Per replica. Rendered into `[limits]` as `upgrades_per_minute` |
@@ -153,6 +154,10 @@ pods, or `networkPolicy.database` with `database.existingSecret`) and TCP 443 ou
 the link and enroll ports from anywhere, and the ops port from `networkPolicy.monitoring`; kubelet
 probes come from the node, which the supported CNIs allow. The web pod accepts its port from
 `networkPolicy.gateway` and opens no egress.
+
+With `provisioner.enabled` or `orchestrator.edgeController.enabled` the orchestrator may also reach the API
+server on `networkPolicy.apiServer.port` (6443), limited to `networkPolicy.apiServer.cidr` when set. The
+policy sees the post-DNAT endpoint (`kubectl get endpoints kubernetes`), not the `kubernetes` Service IP.
 
 **`clusterCIDRs` caveat.** The 443 rule is "anywhere except these ranges", so it only keeps the
 orchestrator out of the cluster if the ranges are the cluster's real pod and service CIDRs. The
