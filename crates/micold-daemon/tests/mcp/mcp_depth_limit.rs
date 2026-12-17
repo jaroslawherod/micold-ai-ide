@@ -167,6 +167,11 @@ fn message(error: &Value) -> &str {
 /// `depth` under maximum `max`, with the hand-up advice.
 fn assert_worktree_refusal(error: &Value, what: &str, depth: u8, max: u8) {
     assert_eq!(error["category"], "depth_limit", "{error}");
+    assert_eq!(error["code"], "depth_limit", "{error}");
+    assert!(
+        !error["next"].as_str().unwrap_or_default().is_empty(),
+        "{error}"
+    );
     assert_eq!(
         message(error),
         format!(
