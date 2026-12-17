@@ -119,6 +119,11 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 - Root cause: `shutdown.rs` ran `kubectl exec -c orchestrator -- sh -c "kill -TERM 1"`; the orchestrator image is distroless (no `sh`), so the exec failed and the assert hid its stderr. Order was not the cause (pod is re-resolved per call).
 - Fix: `Cluster::signal_orchestrator` signals from the kind node (`docker|podman exec <node> crictl inspect` for the host PID, then `kill`), like the kubelet; the failure message carries the stderr. Unit test for the id parser; `--no-run`, fmt, clippy clean. Not run on kind (unavailable here).
 
+## Red CI fix 2 (close PR #2658, run 49994525166)
+
+- Failure: kind `restart shutdown::a_sigterm_drains...` "/readyz never answered 503 after SIGTERM". Log: `portforward.go "lost connection to pod"` 0.3 s after the signal, then 10 s of failed polls. Root cause: a test race, not a product bug. With only an idle client the drain takes milliseconds, the process exits, the ops listener and the port-forward die with it, and a poll that starts after `signal_orchestrator` returns (kubectl get + docker exec) never sees the 503 window. Passed on #2656 by luck of timing.
+- Fix: `/readyz` is polled every 10 ms from a thread started before the signal; the 503 is no longer required to be caught but a not-ready answer must never be followed by 200; the drain itself is asserted from the drained container's own log (`shutting down` and `drained`, `logs(previous)`). The 503-on-drain wiring stays covered by `tests/orchestrator/shutdown.rs` (report_to) and `ops.rs` tests. Not run on kind; `--no-run`, fmt, clippy clean.
+
 ## Handover
 
 None.
