@@ -7,13 +7,10 @@
 
 set -uo pipefail
 
-. "$(git rev-parse --show-toplevel)/scripts/tests/lib/verdict-fixtures.sh"  # ROOT, S, tmp, check, gh, new_repo, write_ledger, pr_json
+. "$(git rev-parse --show-toplevel)/scripts/tests/lib/verdict-fixtures.sh"  # ROOT, S, tmp, check, gh, new_repo, write_ledger, pr_json, head_of, record, commit_all
 unset AUTOPILOT_MAX_WAIT
 export AUTOPILOT_POLL=0 AUTOPILOT_LOG_DIR="$tmp"
 
-head_of() { git rev-parse HEAD; }
-record() { "$S/record-verdict.sh" specs/042-x/autopilot.yml "${1:-Review B M1}" "${2:-1}" "${3:-8}" snap "${4:-$(head_of)}" "${5:-CLEAN}"; }
-commit_all() { git add -A; git commit -qm "$1"; git push -q origin wt; }
 ledger_text() { cat specs/042-x/autopilot.yml; }
 
 # --- record-verdict.sh -------------------------------------------------------------------------
@@ -98,12 +95,6 @@ pr_json "$d/fx" 7 "$(head_of)"
 check "guard does not take a milestone verdict for another PR" 7 'no verdict recorded' guard 7
 
 # --- carry-forward -------------------------------------------------------------------------------
-# replay <fx-head-var> : advance main by a commit on `origin`, rebase wt onto it, force-push.
-move_base() {
-  git switch -q main; echo "base$RANDOM" > "base$RANDOM.txt"; git add -A; git commit -qm base; git push -q origin main
-  git switch -q wt; git rebase -q main >/dev/null 2>&1; git push -q -f origin wt
-}
-comments() { [ -f "$d/fx/comments.log" ] && wc -l < "$d/fx/comments.log" || echo 0; }
 
 setup_pr; move_base; P1="$(head_of)"; pr_json_at "$P1"
 check "carry: clean replay onto a moved base is carried" 0 "^CARRIED 8 $H $P1$" guard 8
@@ -179,7 +170,7 @@ setup_pr; record "Review A M1" 1 8 "$H" CLEAN >/dev/null; commit_all ledger2; mo
 check "carry: a carry failure names the review and round" 7 're-review: Review B M1 round 1: carry comment not posted \(gh failed\)$' guard 8
 
 # Static (#2673 US3-2): the guard decides through vl_evaluate and reads the PR only through vl_read_pr.
-check "guard keeps no copy of the verdict rules" 0 '^none$' bash -c '! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' "$S/verdict-guard.sh"
+check "guard keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' "$S/verdict-guard.sh"
 check "guard reads the PR head through vl_read_pr" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && ! grep -n "gh pr view" "$0" | grep -v -- "--json comments" | grep -q . && echo ok' "$S/verdict-guard.sh"
 
 # --- wait-merge.sh -----------------------------------------------------------------------------

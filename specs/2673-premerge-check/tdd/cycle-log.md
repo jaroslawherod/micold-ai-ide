@@ -32,3 +32,22 @@ Append only. Newest last.
   `VL_REVIEWED`/`VL_CARRIED`) and `VL_LEDGER_REL` in `verdict-lib.sh`; the guard calls them, with
   `vg_post_carry` as its carry callback -> `verdict-guard.test.sh: 77 cases, 0 failed`, no assertion edited.
 - refactor: none.
+
+## Cycle 3: A1-A5, U2 (T005, T006, T008) premerge-check.sh, one slug per condition
+
+- refactor first (structural, green): `head_of`, `record`, `commit_all`, `move_base`, `comments`
+  moved to `scripts/tests/lib/verdict-fixtures.sh`; `new_repo valid` writes a schema-valid ledger.
+  `verdict-guard.test.sh: 77 cases, 0 failed`.
+- tests: `scripts/tests/premerge-check.test.sh`, 34 cases: each passing and failure slug with its
+  exit and last line, `<unit>` as a ledger path and as a worktree directory, detail lines, the
+  30 s timed case, the side-effect check after every run (`pc`), and the static case (U2).
+- red 1: `bash scripts/tests/premerge-check.test.sh` -> `premerge-check.sh: No such file or
+  directory` (exit 127); the static case passed on a missing file, so it now requires the file
+  (also in the guard's half).
+- red 2 (stub `echo reason=unimplemented; exit 1`): `FAIL ok: the verdict's head is the PR head:
+  exit 1 (want 0)` ... `premerge-check.test.sh: 34 cases, 32 failed` (the timed case and the
+  no-copy grep pass on the stub).
+- green: `scripts/premerge-check.sh` per plan D2 -> `34 cases, 1 failed` (the header named
+  `gh pr view`), header reworded -> `premerge-check.test.sh: 34 cases, 0 failed` (14 s);
+  `verdict-guard.test.sh: 77 cases, 0 failed`.
+- refactor: none beyond the fixture move above.

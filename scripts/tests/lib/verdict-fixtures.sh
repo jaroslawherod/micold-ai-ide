@@ -37,7 +37,8 @@ esac
 STUB
 chmod +x "$tmp/bin/gh"
 # Fresh origin + clone on branch `wt` holding a code commit and a ledger; echoes the clone path.
-# The ledger is YAML: a `prs` list, a `milestones` list and an empty `reviews` list.
+# The ledger is YAML: a `prs` list, a `milestones` list and an empty `reviews` list; `new_repo valid`
+# writes a ledger that `schema.sh validate ledger` accepts.
 new_repo() {
   local d; d="$(mktemp -d "$tmp/case.XXXX")"
   git init -q --bare -b main "$d/origin.git"
@@ -50,20 +51,27 @@ new_repo() {
     echo seed > seed.txt; git add -A; git commit -qm seed; git push -q origin main
     git switch -q -c wt
     mkdir -p specs/042-x/bugs
-    write_ledger specs/042-x/autopilot.yml wt
+    write_ledger specs/042-x/autopilot.yml wt "${1:-}"
     echo bug > specs/042-x/bugs/b.autopilot.yml
     echo code > code.txt; git add -A; git commit -qm code; git push -q origin wt
   )
   echo "$d"
 }
 
-write_ledger() { # write_ledger <file> <branch>
+write_ledger() { # write_ledger <file> <branch> [valid]
   {
-    echo "flow: feature"; echo "worktree_branch: $2"
+    echo "flow: feature"
+    [ "${3:-}" = valid ] && printf 'issue: 42\nslug: x\ninput: fixture\nlabels: []\neffort: high\nmodel: opus\nsupervised: true\n'
+    echo "worktree_branch: $2"
+    [ "${3:-}" = valid ] && printf 'started: 2026-12-17\nphase: milestones\nnext_step: merge\n'
     echo "prs:"; printf '  - pr: 7\n    purpose: Design\n    state: open\n'; printf '  - pr: 8\n    purpose: Milestone M1\n    state: open\n'
     echo "milestones:"; printf '  - id: M1\n    tasks: T001\n    pr: 8\n'
+    [ "${3:-}" = valid ] && printf '    tier: full\n    deliverable: x\n    state: running\n'
+    [ "${3:-}" = valid ] && printf 'tasks:\n  - id: T001\n    unit: m\n    model: opus\n    effort: high\n    executes: unit\n    state: running\n    gates:\n      - gate: g\n        status: run\n        result: ok\ndecisions: []\n'
     echo "reviews: []"
     echo "declined: []"
+    [ "${3:-}" = valid ] && printf 'handover: None.\nescalation: None.\nfollowups: []\n'
+    return 0
   } > "$1"
 }
 
@@ -71,3 +79,13 @@ pr_json() { # pr_json <fx> <n> <head-sha> [branch] [state]
   printf '{"state":"%s","mergeable":"MERGEABLE","headRefName":"%s","baseRefName":"main","comments":[],"headRefOid":"%s","mergeCommit":{"oid":"abc123"},"statusCheckRollup":[{"name":"ci complete","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://x/runs/7"}]}\n' \
     "${5:-OPEN}" "${4:-wt}" "$3" > "$1/pr-$2.json"
 }
+
+head_of() { git rev-parse HEAD; }
+record() { "$S/record-verdict.sh" specs/042-x/autopilot.yml "${1:-Review B M1}" "${2:-1}" "${3:-8}" snap "${4:-$(head_of)}" "${5:-CLEAN}"; }
+commit_all() { git add -A; git commit -qm "$1"; git push -q origin wt; }
+# Advance main by a commit on `origin`, rebase wt onto it (a clean replay) and update origin/wt.
+move_base() {
+  git switch -q main; echo "base$RANDOM" > "base$RANDOM.txt"; git add -A; git commit -qm base; git push -q origin main
+  git switch -q wt; git rebase -q main >/dev/null 2>&1; git push -q -f origin wt
+}
+comments() { [ -f "$d/fx/comments.log" ] && wc -l < "$d/fx/comments.log" || echo 0; }

@@ -27,8 +27,8 @@ behaviour. No user-guide task.
 
 **Independent Test**: `scripts/tests/premerge-check.test.sh`, one case per slug.
 
-- [ ] T005 [A1] [A2] [A3] [A4] [A5] [US1] Write `scripts/tests/premerge-check.test.sh` (sources `scripts/tests/lib/verdict-fixtures.sh`), failing first: one case per failure slug of `contracts/premerge-check.md`, with `<unit>` given both as a ledger path and as a worktree directory resolved by `ledger-of.sh` (FR-004), and one timed case that a local-heads run ends under 30 s (SC-003) (`usage`, `gh-failed`, `ledger-unreadable`, `ledger-invalid`, `ledger-repairable`, `ledger-mismatch`, `no-verdict`, `pr-link-missing`, `verdict-not-approved`, `verdict-stale`, `head-invalid`, `head-unreachable`, `heads-incomparable`) and each passing slug (`ok`, `carried`, `unguarded`), asserting exit code and last line; after every case no comment logged, `git status --porcelain` empty, no push
-- [ ] T006 [A1] [A2] [A3] [A4] [A5] [U2] [US1] Create `scripts/premerge-check.sh` per plan D2 (steps 1 to 8, detail line before `reason=`), with the slug and exit-code table in its header (FR-002); `scripts/tests/premerge-check.test.sh` (T005) and the T008 static case green
+- [X] T005 [A1] [A2] [A3] [A4] [A5] [US1] Write `scripts/tests/premerge-check.test.sh` (sources `scripts/tests/lib/verdict-fixtures.sh`), failing first: one case per failure slug of `contracts/premerge-check.md`, with `<unit>` given both as a ledger path and as a worktree directory resolved by `ledger-of.sh` (FR-004), and one timed case that a local-heads run ends under 30 s (SC-003) (`usage`, `gh-failed`, `ledger-unreadable`, `ledger-invalid`, `ledger-repairable`, `ledger-mismatch`, `no-verdict`, `pr-link-missing`, `verdict-not-approved`, `verdict-stale`, `head-invalid`, `head-unreachable`, `heads-incomparable`) and each passing slug (`ok`, `carried`, `unguarded`), asserting exit code and last line; after every case no comment logged, `git status --porcelain` empty, no push
+- [X] T006 [A1] [A2] [A3] [A4] [A5] [U2] [US1] Create `scripts/premerge-check.sh` per plan D2 (steps 1 to 8, detail line before `reason=`), with the slug and exit-code table in its header (FR-002); `scripts/tests/premerge-check.test.sh` (T005) and the T008 static case green
 
 ## Phase 3: User Story 3 - One implementation of the verdict rules (P2)
 
@@ -37,7 +37,7 @@ T008 is written before T006 (see Dependencies); T007 follows T006.
 **Goal**: the check and the guard agree, and neither keeps its own copy of the rules (the extraction of T003 and T004 is its implementation).
 
 - [ ] T007 [A6] [US3] Add the parity cases to `scripts/tests/premerge-check.test.sh`: for each fixture where both read the same inputs, the check exits 0 iff the guard prints `ALLOWED`, `CARRIED` or `UNGUARDED`; exclusions named in the case (`ledger-invalid`, `ledger-repairable`, C10, C11, `ledger-mismatch`)
-- [ ] T008 [U2] [US3] Add the static case for the check to `scripts/tests/premerge-check.test.sh`, written before T006 and failing first: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and reads the PR head only through `vl_read_pr` (the guard half is in T002); then run `scripts/check-doc-set-complete.sh origin/main HEAD` (M1 convergence)
+- [X] T008 [U2] [US3] Add the static case for the check to `scripts/tests/premerge-check.test.sh`, written before T006 and failing first: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and reads the PR head only through `vl_read_pr` (the guard half is in T002); then run `scripts/check-doc-set-complete.sh origin/main HEAD` (M1 convergence)
 
 ## Phase 4: User Story 2 - The autopilot repairs the gap itself (P1)
 
