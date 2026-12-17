@@ -1,6 +1,7 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -98,6 +99,24 @@ export interface OrchestratorApi {
   revokeDaemon(daemon: DaemonId, reason: string): Promise<void>;
   /** Every active user with their linked identities, by id. Owner only: `forbidden` otherwise; an orchestrator without it answers `unknown_type` (#1953 FR-001). */
   listUsers(): Promise<UserSummary[]>;
+  /** Which provisioner kinds this orchestrator offers (#1957 FR-024); any signed-in role may read it. */
+  listProvisioners(): Promise<ProvisionerKind[]>;
+  /** Every provisioned daemon: the rows of `Snapshot.provisioned`, for a first load (#1957). */
+  listProvisionedDaemons(): Promise<ProvisionedSummary[]>;
+  /** Stores a new provisioned daemon, stopped. A bad field or a taken name is a result, not a throw (#1957). Owner only. */
+  addProvisionedDaemon(name: string, settings: KindSettings): Promise<ProvisionSaveResult>;
+  /** Replaces the settings; refused `not_stopped` unless the daemon is stopped or failed (#1957). */
+  editProvisionedDaemon(daemon: string, settings: KindSettings): Promise<ProvisionSaveResult>;
+  /** Starts it; progress arrives as `provisioned` upserts. Refused `already_starting`, `kind_unavailable` (#1957). */
+  startProvisionedDaemon(daemon: string): Promise<void>;
+  /** Stops it. With active sessions the first call answers `confirmation_required`; repeat with `confirmSessions` (#1957 FR-006). */
+  stopProvisionedDaemon(daemon: string, confirmSessions?: string[]): Promise<ProvisionStopResult>;
+  /** Removes it. Unconfirmed it answers `confirmation_required` with what would be deleted; `confirm: true` deletes (#1957 FR-006). */
+  removeProvisionedDaemon(daemon: string, confirm?: boolean): Promise<ProvisionRemoveResult>;
+  /** The steps of the last start attempt and its failure, for the detail view (#1957). */
+  getStartAttempt(daemon: string): Promise<StartAttempt>;
+  /** Replaces a daemon whose version mismatches; refused `has_sessions` while it has any (#1957 FR-007a). */
+  replaceProvisionedDaemon(daemon: string): Promise<void>;
   /** Creates an invite; the reply is the only place its token appears. Owner only: `forbidden` otherwise; refusals `invalid_ttl`, `invalid_email` (#1733 FR-012). */
   createInvite(request: InviteRequest): Promise<InviteCreated>;
   /** Changes a user's role; takes effect on that user's next message. Refused `last_owner` when it would leave no owner, `unknown_user` for no such user. Owner only (#1733 FR-012). */
@@ -687,6 +706,45 @@ export interface UserIdentity {
   /** The provider's id for the person: present only on the signed-in user's own identities. */
   subject?: string;
 }
+
+/** A step of a provisioned daemon's start (#1957). */
+export type ProvisionStep = Step;
+
+/** How a provisioned daemon's start attempt failed, as `ProvisionedSummary.failure` carries it, in camelCase (#1957). */
+export interface ProvisionFailure {
+  step: ProvisionStep;
+  cause: string;
+  reason: string;
+  elapsedMs: number;
+}
+
+/** One step of a start attempt (#1957). */
+export interface StartStep {
+  step: ProvisionStep;
+  done: boolean;
+  elapsedMs: number;
+}
+
+/** The last start attempt: the steps run in order and why it failed, when it did (#1957). */
+export interface StartAttempt {
+  steps: StartStep[];
+  failure?: ProvisionFailure;
+}
+
+/** What an add or an edit answers (#1957): the stored row, or why it was not stored. */
+export type ProvisionSaveResult =
+  | { outcome: "saved"; row: ProvisionedSummary }
+  | { outcome: "invalid_settings"; fields: FieldError[] }
+  | { outcome: "name_in_use"; existing: string };
+
+/** What a stop answers (#1957): stopped, or the sessions it would end. */
+export type ProvisionStopResult = { outcome: "stopped" } | { outcome: "confirmation_required"; sessions: string[] };
+
+/** What a removal answers (#1957): removed (with what could not be cleaned up), or what it would delete. */
+export type ProvisionRemoveResult = { outcome: "removed"; leftovers: string[] } | { outcome: "confirmation_required"; willDelete: string[] };
+
+export type { FieldError, KindSettings, ProvisionedSummary, ProvisionerKind };
+export type { FailureRecord };
 
 /** An active user as the owner's users screen lists them (#1953 FR-001). */
 export interface UserSummary {
