@@ -376,8 +376,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// (`SessionSummary.lost_to_oom`, `WireLifecycle::WaitingForMemory`, `SessionDismissLostToOom`);
 /// 111 → 112 for #2349's retained confirmations (`ConfirmationRequested.retained`);
 /// 112 → 113 for #2341's tracker in work orders (`WorkOrder.tracker`);
-/// 113 → 114 for #1952's Claude state (`ClaudeState`, `ClaudeStateRefresh`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 114;
+/// 113 → 114 for #1952's Claude state (`ClaudeState`, `ClaudeStateRefresh`);
+/// 114 → 115 for #2630's binding notice (`SessionSummary.binding_notice`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 115;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

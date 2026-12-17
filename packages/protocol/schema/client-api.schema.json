@@ -562,6 +562,114 @@
         }
       ]
     },
+    "ClientBindingNotice": {
+      "description": "Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the\nwire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.",
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "disabled",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "unsupported",
+              "type": "string"
+            },
+            "reason": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "reason"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "file": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "name_taken",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "file"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "server_unavailable",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "error": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "write_failed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "error"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "unbound_at_start",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "relay_unavailable",
+              "type": "string"
+            },
+            "upstreams": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "upstreams"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "ClientPermissionMode": {
       "description": "How a structured session asks before Claude uses a tool (#2206): the wire's\n[`PermissionMode`](crate::session::PermissionMode) as the client API names it.",
       "oneOf": [
@@ -8534,6 +8642,17 @@
         "auto_unavailable": {
           "description": "The CLI fell back from Auto to Default when the session launched (#2206, FR-009); absent\nwhen false.",
           "type": "boolean"
+        },
+        "binding_notice": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ClientBindingNotice"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why its last start left out some or all of its MCP servers (#2630, FR-010): names and\nfiles only, never a credential value; absent after a fully bound start."
         },
         "display_name": {
           "description": "The name the user gave it, shown instead of `name` (#2061, FR-013).",
