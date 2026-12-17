@@ -101,7 +101,7 @@ Anthropic's terms for using a Claude account or provider quoted, and a pointer t
 - **FR-006**: The report MUST carry only state, method and (when unknown) a reason; no account identifier, email, organisation or token.
 - **FR-007**: The web client MUST show the state and method per daemon, and a link to the docs.
 - **FR-008**: The existing signed-out notice on a failed session start (#2205) MUST carry the docs link.
-- **FR-009**: The docs MUST describe the provider keys, quote Anthropic's terms with source and date, and point to Anthropic for edge cases.
+- **FR-009**: The docs MUST describe the provider keys, quote Anthropic's terms with source and date, and point to Anthropic for edge cases. Verified by review, not by a test: tests may not read `docs/` (`crates/micold-core/tests/documentation_is_not_read.rs`; ledger decision D3). This covers US3 scenarios 1 and 2.
 - **FR-010**: Micold MUST NOT offer a Claude login flow, nor collect, store or relay a Claude credential.
 - **FR-011**: The state shown MUST be at most 5 minutes old or carry its check time with a refresh action; a refresh runs the check again.
 

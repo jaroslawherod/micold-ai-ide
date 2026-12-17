@@ -275,6 +275,10 @@ name = "claude_provider_env"
 path = "tests/claude_provider_env.rs"
 
 [[test]]
+name = "claude_state_start"
+path = "tests/claude_state_start.rs"
+
+[[test]]
 name = "attach_apply"
 path = "tests/attach_apply.rs"
 

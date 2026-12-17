@@ -106,13 +106,22 @@ tasks:
     gates:
       - gate: check-doc-set-complete.sh
         status: run
-        result: pending
+        result: complete
       - gate: plan-drift.sh M1-M3 (merge ranges)
         status: run
         result: "no plan drift for M1, M2, M3 after full paths recorded in drift-M1..M3.md"
-      - gate: Rust scoped gate, client tests
+      - gate: speckit-tdd-verify
+        status: run
+        result: "FAIL at 0301ad0a7: 4 surviving hand mutants (D1, D2, D3, C3), 1 vacuous test; remediation T020-T028 done in the close PR, each mutant now fails a test"
+      - gate: "fmt --check, clippy -p micold-core -p micold-daemon -D warnings, targeted tests (core claude/provider lib; daemon lib claude_state, claude_provider_env, claude_state_start, orchestrator claude_state, main every_test_file)"
+        status: run
+        result: "green (gate2/gate3 logs); scoped-gate.sh picks the whole workspace when micold-core changes, left to CI"
+      - gate: client Jest (tests/settings/claudeState.test.tsx)
+        status: run
+        result: "10 passed"
+      - gate: e2e, sandbox suite
         status: excluded
-        reason: "docs only unless tdd-verify remediation changes tests"
+        reason: "tests only; no UI or container change"
 decisions:
   - id: D1
     phase: plan
