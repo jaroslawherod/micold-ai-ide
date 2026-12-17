@@ -194,6 +194,7 @@ impl TokenService {
                 .map(|(name, email)| GitIdentity { name, email });
             entry.env_allowlist = row.env_allowlist;
             entry.jira = row.jira;
+            entry.tracker = row.tracker;
             entry.default_prompt = row.default_prompt;
             mapped = row.token.as_deref().and_then(TokenId::parse);
         }
@@ -665,6 +666,7 @@ fn to_wire(
         default_prompt_max: MAX_PROJECT_PROMPT_CHARS as u32,
         tracker: row.tracker,
         jira_token_saved,
+        tracker_lagging: Vec::new(),
         token_choice: choice.to_owned(),
         placements: row
             .placements

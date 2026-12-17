@@ -1,0 +1,5 @@
+kind: gates
+about: The gate list of one task. A gate run has a result; a gate left out has a reason.
+fields:
+  task: {type: string, example: C}
+  gates: {type: list, ref: gates-item, min: 1}

@@ -25,7 +25,7 @@ notes="$feat/drift-$mid.md"
 planned_for() { # does planned path $2 cover changed file $1?
   [ "$1" = "$2" ] || [[ "$1" == */"$2" ]]
 }
-recorded() { grep -qE -- "(^|[^A-Za-z0-9_./-])$(sed 's/[].[*^$]/\\&/g' <<<"$1")([^A-Za-z0-9_./-]|$)" "$notes"; }
+recorded() { grep -qE -- "(^|[^A-Za-z0-9_./-])$(sed 's/[].[*^$()]/\\&/g' <<<"$1")([^A-Za-z0-9_./-]|$)" "$notes"; }
 
 drift=0
 while IFS= read -r f; do

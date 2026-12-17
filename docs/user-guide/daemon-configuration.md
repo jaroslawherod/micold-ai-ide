@@ -584,6 +584,7 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 | `session.secret_env` | `{}` | Variable name to secret file; set to the file's content (trailing newline stripped) at session start. |
 | `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
+| `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
 | `network.ca_file` | none | An extra CA bundle exported to sessions. |
 
 These names are reserved and refused in `session.env`, `session.secret_env` and `ai.cli.env`: `PATH`,
@@ -716,6 +717,25 @@ lines of the script's output, for a host, an SSH, a container and a Kubernetes d
 the daemon serves, and **Daemon details → Configuration** shows the failure as a warning with
 **Show output** and the same lines. The output is also in the daemon log under the `startup` target.
 The output can echo what the script read: do not print secrets.
+
+## Removing the settings keys of the retired runtimes
+
+Kubernetes is becoming the only runtime a daemon runs in. The container sandbox's settings keys
+(`sandbox`, `container_name` and the image it ran) in the application's `settings.json` are retired.
+`micold-daemon config --migrate` removes them, at the top of the file and inside its `daemon` block;
+it never runs by itself:
+
+```sh
+micold-daemon config --migrate --dry-run   # list what would go, change nothing
+micold-daemon config --migrate             # remove them
+micold-daemon config --migrate ~/.local/share/micold/settings.json   # a file you name
+```
+
+Without a file it takes `settings.json` in the application's data directory. Before it writes, it
+copies the original to `settings.json.bak` (only if that copy does not exist yet), and it prints each
+key it removed. Daemon entries you saved for a runtime that is going away stay in the file. Exit 0:
+migrated, or nothing to migrate (a second run changes nothing); exit 1: the file cannot be read or
+written; exit 2: wrong arguments.
 
 ## Loading and live reload
 

@@ -18,6 +18,7 @@ import { OverflowMenu } from "../../components/OverflowMenu";
 import { ShortcutSheet } from "../../components/ShortcutSheet";
 import { TopAppBar } from "../../components/TopAppBar";
 import { ConfirmationHost } from "../session/ConfirmationHost";
+import { useMayChange } from "../../api/useMayChange";
 import { useShortcuts } from "../navigation/shortcuts";
 import { useT } from "../../i18n/IntlProvider";
 import { modKeyLabel } from "../../platform/keyboard";
@@ -72,6 +73,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
   const pathname = usePathname();
   const params = useGlobalSearchParams<Record<string, string | string[]>>();
   const signOut = useSignOut();
+  const mayChange = useMayChange();
   const { wide } = useLayout();
   const collapsed = usePreferences((s) => s.drawerCollapsed);
   const setCollapsed = usePreferences((s) => s.setDrawerCollapsed);
@@ -81,7 +83,8 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
   useShortcuts({
     switcher: onGoTo,
     sheet: () => setSheet(true),
-    newSession: onNewSession,
+    // A viewer has no New session: Alt+N does nothing (#1736 FR-004).
+    newSession: mayChange ? onNewSession : undefined,
     next: onStep && (() => onStep(1)),
     previous: onStep && (() => onStep(-1)),
   });

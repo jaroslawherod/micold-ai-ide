@@ -10,7 +10,7 @@
 
 use std::time::Duration;
 
-use micold_e2e::cluster::http_post_within;
+use micold_e2e::cluster::{http_post_within, Cluster, PortForward};
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
@@ -27,7 +27,7 @@ fn rpc_body(body: &str) -> Value {
     serde_json::from_str(text).unwrap_or_else(|e| panic!("a JSON-RPC reply: {e}: {body}"))
 }
 
-struct Tools {
+pub(crate) struct Tools {
     addr: std::net::SocketAddr,
     path: String,
     token: String,
@@ -36,14 +36,14 @@ struct Tools {
 impl Tools {
     /// `tools/call` `tool` with `arguments`; the result's structured content, which must not be an
     /// error.
-    fn call(&self, tool: &str, arguments: Value) -> Value {
+    pub(crate) fn call(&self, tool: &str, arguments: Value) -> Value {
         let result = self.result(tool, arguments);
         assert_eq!(result["isError"], json!(false), "{tool} failed: {result}");
         result["structuredContent"].clone()
     }
 
     /// `tools/call` `tool` with `arguments`; the whole result, an error or not.
-    fn result(&self, tool: &str, arguments: Value) -> Value {
+    pub(crate) fn result(&self, tool: &str, arguments: Value) -> Value {
         let body = json!({"jsonrpc":"2.0","id":1,"method":"tools/call",
             "params":{"name":tool,"arguments":arguments}})
         .to_string();
@@ -68,7 +68,7 @@ impl Tools {
 /// The client API's id and `kind` of session `id` (an MCP session id), once it is listed.
 /// Asks on a new connection each time: a connection left unread while a tool call waits (the
 /// interrupt's 60 s confirmation) can be dropped by the orchestrator as a slow reader.
-fn listed(api: &Api, id: &str) -> (String, String) {
+pub(crate) fn listed(api: &Api, id: &str) -> (String, String) {
     api.until(
         &format!("session {id} listed"),
         Duration::from_secs(60),
@@ -85,7 +85,7 @@ fn listed(api: &Api, id: &str) -> (String, String) {
 
 /// The sessions a test created, ended when it ends, passed or not: the suite's later tests share
 /// this daemon and project and find their session's binding file among every running CLI's.
-struct Ending<'a> {
+pub(crate) struct Ending<'a> {
     api: &'a Api,
     daemon: String,
     ids: Vec<String>,
@@ -103,20 +103,24 @@ impl Drop for Ending<'_> {
     }
 }
 
-#[test]
-fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
-    let Some(cluster) = cluster_or_skip("tokens::mcp_structured") else {
-        return;
-    };
-    let _alone = claude_sessions_lock();
+/// A Claude Code session in a fresh clone's default location, created through the client API, and
+/// the micold tool server as that session's MCP client reaches it.
+pub(crate) struct Caller<'a> {
+    pub(crate) tools: Tools,
+    /// The sessions to end when the test ends, the caller first.
+    pub(crate) ids: Ending<'a>,
+    _forward: PortForward,
+}
+
+/// [`Caller`] on the first daemon: the caller of a test of the agent tools on a real stack.
+pub(crate) fn claude_caller<'a>(cluster: &Cluster, api: &'a Api) -> Caller<'a> {
     cluster
         .wait_ready(Duration::from_secs(180))
         .expect("the orchestrator pod is Ready");
-    let api = Api::open(&cluster);
     let mut ws = api.connect();
     let daemon = DAEMONS[0].to_owned();
     api.wait_online(&daemon, Duration::from_secs(120));
-    let project = cloned_project(&api, &mut ws, &daemon, "https://github.com/octo/repo");
+    let project = cloned_project(api, &mut ws, &daemon, "https://github.com/octo/repo");
     let location = api.until(
         "the project's default location",
         Duration::from_secs(60),
@@ -130,7 +134,7 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         },
     );
 
-    // The caller: any Claude Code session gives an MCP binding file.
+    // Any Claude Code session gives an MCP binding file.
     let created = ok(
         ws.ask(
             json!({"type":"create_session","daemon":daemon,"project":project,
@@ -144,22 +148,50 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         "the caller's MCP binding file",
         Duration::from_secs(60),
         || {
-            let files = binding_files(&cluster);
+            let files = binding_files(cluster);
             (!files.is_empty()).then_some(files)
         },
     );
-    let entry = server_entry(&in_daemon(&cluster, &format!("cat {}", files[0])), "micold");
-    let mut created_ids = Ending {
-        api: &api,
-        daemon: daemon.clone(),
+    let (tools, forward) = tools_of(cluster, api, &files[0]);
+    let ids = Ending {
+        api,
+        daemon,
         ids: vec![created["session"]
             .as_str()
             .expect("a session id")
             .to_owned()],
     };
-    let (port, path, token) = (entry.port, entry.path, entry.token);
-    let (_forward, addr) = api.pod_port(port);
-    let tools = Tools { addr, path, token };
+    Caller {
+        tools,
+        ids,
+        _forward: forward,
+    }
+}
+
+/// The micold tool server as the AI CLI that was given the binding file `file` reaches it.
+pub(crate) fn tools_of(cluster: &Cluster, api: &Api, file: &str) -> (Tools, PortForward) {
+    let entry = server_entry(&in_daemon(cluster, &format!("cat {file}")), "micold");
+    let (forward, addr) = api.pod_port(entry.port);
+    let tools = Tools {
+        addr,
+        path: entry.path,
+        token: entry.token,
+    };
+    (tools, forward)
+}
+
+#[test]
+fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
+    let Some(cluster) = cluster_or_skip("tokens::mcp_structured") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    let Caller {
+        tools,
+        ids: mut created_ids,
+        _forward,
+    } = claude_caller(&cluster, &api);
 
     // US2 s1, s3: create_session in the project root, beside the caller.
     let mut structured_session = None;

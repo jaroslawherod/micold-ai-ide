@@ -13,6 +13,7 @@
 # swallow any source directory that happened to be named that.
 *.log
 .env*
+!.env.example
 
 # Editor / OS
 .idea/
@@ -44,6 +45,9 @@ __pycache__/
 
 # The autopilot supervisor keeps its ledger local (specs/1813-supervisor-skill).
 /.autopilot/
+
+# Orchestrator bots keep their ledgers local (.claude/skills/orchestrator-bot, #2286).
+/.orchestrator/
 lcov.info
 mutants-diff-out/
 
@@ -58,3 +62,8 @@ apps/client/test-results/
 apps/client/playwright-report/
 apps/client/playwright-report-stack/
 apps/client/e2e/screenshots-out/
+
+# Generated UI audit and mockup screenshots (#2381): regenerate with the scripts in that directory
+specs/2381-ui-design-rules/**/*.png
+e2e-bin/
+target-e2e-images/

@@ -145,6 +145,52 @@ echo z > z.txt; git add -A; git commit -qm unpushed
 check "handoff fails on a missing ledger" 1 'ledger nope.md not found' "$S/handoff-check.sh" nope.md
 check "handoff lists an unmerged commit" 1 '1 commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
 
+# The per-task table: every task `done`, every task with a gate entry that has a result or a reason.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+tasks_ledger() {  # tasks_ledger <state> <gates run> <gates excluded>
+  cp "$d/ledger.md" "$d/tasks.md"
+  printf '\n## Tasks\n\n| Task | Assignee | Model, effort | Executes | State | PR | Gates run | Gates excluded |\n|---|---|---|---|---|---|---|---|\n| T001 | M1 unit, s1 | sonnet, medium | unit | %s | #10 | %s | %s |\n' "$1" "$2" "$3" >> "$d/tasks.md"
+}
+tasks_ledger done "scoped-gate: green" "e2e: on demand (#2475)"
+check "handoff passes when every task is done with gates" 0 '^OK$' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger running "scoped-gate: green" "e2e: on demand (#2475)"
+check "handoff lists a task that is not done" 1 'task T001 is running, not done' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger done "" ""
+check "handoff lists a task with no gate entry" 1 'task T001 has no gate' "$S/handoff-check.sh" "$d/tasks.md"
+tasks_ledger done "scoped-gate" "e2e: "
+check "handoff lists a gate without result or reason" 1 'task T001: gate "scoped-gate" has no result or reason' "$S/handoff-check.sh" "$d/tasks.md"
+check "handoff lists an empty reason" 1 'task T001: gate "e2e" has no result or reason' "$S/handoff-check.sh" "$d/tasks.md"
+
+# A squash-merged multi-commit branch has no one-to-one commits on main (git cherry shows `+`), but the trees match.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo one > f1.txt; git add -A; git commit -qm "step one"; echo two > f2.txt; git add -A; git commit -qm "step two"
+(cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
+  && echo one > f1.txt && echo two > f2.txt && git add -A && git commit -qm "squash of the branch" && git push -q origin main)
+check "handoff tolerates a squash-merged branch" 0 '^OK$' "$S/handoff-check.sh" "$d/ledger.md"
+echo three > f3.txt; git add -A; git commit -qm "after the squash"
+check "handoff still catches work added after the squash" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+
+# Unmerged work under names a naive diff misses: non-ASCII (C-quoted), pathspec magic, a deletion.
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo u > "é.txt"; git add -A; git commit -qm "non-ascii name"
+check "handoff catches an unmerged non-ASCII file" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+echo u > ":(top)z"; git add -A; git commit -qm "magic name"
+check "handoff catches an unmerged pathspec-magic name" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger "$d/ledger.md" wt done 10
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+git rm -q seed.txt; git commit -qm "delete"
+check "handoff catches an unmerged deletion" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.md"
+
 # --- wait-merge.sh -----------------------------------------------------------------------------
 export AUTOPILOT_POLL=0 AUTOPILOT_CHECKLESS_AFTER=0
 wm() { d="$(new_repo)"; export GH_FIXTURES="$d/fx" AUTOPILOT_LOG_DIR="$d"; }
@@ -886,6 +932,10 @@ check "issue new marks a feature as an enhancement" 0 '^ISSUE_NEW #42$' "$I" new
 check "issue new adds the enhancement label" 0 '--label in-progress,flow:feature,effort:high,enhancement$' cat "$d/fx/gh.log"
 check "issue new names the branch" 0 'issue comment 42 --body .*`feat/x`' cat "$d/fx/gh.log"
 check "issue flow stops when the issue cannot be read" 2 '^$' bash -c "'$I' flow 99 bug 2>/dev/null"
+IY="$d/issue.yml"; "$S/schema.sh" new issue flow=bug effort=low >"$IY"; : > "$d/fx/gh.log"
+check "issue file opens an issue from the template" 0 '^ISSUE_NEW #42$' "$I" file feat/x "$IY"
+check "issue file labels flow and effort from the template" 0 'issue create --title ci\(autopilot\): a task in one line .*in-progress,flow:bug,effort:low,bug$' cat "$d/fx/gh.log"
+check "issue file rejects a template with a missing field" 2 'invalid goal: missing' bash -c "grep -v '^goal:' '$IY' >'$d/issue-bad.yml'; '$I' file feat/x '$d/issue-bad.yml'"
 check "issue new needs the body file" 2 'issue.sh new' "$I" new feat/x "t" "$d/none.md" chore
 
 # Status: a board when configured, else one status comment that is posted, then edited.
@@ -1045,6 +1095,117 @@ CL="$ROOT/.claude/skills/speckit-autopilot/rules/cloud.md"
 DP="$ROOT/.claude/skills/speckit-autopilot/tasks/dispatch.md"
 check "cloud.md: milestone, close-out and take-over threads run on Sonnet at low effort" 0 '^ok$' bash -c "grep -q 'milestone, close-out or take-over' '$CL' && grep -q 'Sonnet at low effort' '$CL' && echo ok"
 check "dispatch.md: a FAILED cheaper unit retries with model opus explicitly" 0 '^ok$' bash -c "grep -q 'retry once with .model: \"opus\"' '$DP' && echo ok"
+
+# --- the YAML ledger (#2484): the readers take both formats ---------------------------------------
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+mkdir -p specs/quick
+yledger() {  # yledger <task state> <gate status> <gate text key> <gate text>
+  cat >specs/quick/2026-12-14-7-y.autopilot.yml <<Y
+flow: chore
+issue: 7
+worktree_branch: wt
+phase: done
+next_step: "hand off"
+prs:
+  - pr: 10
+    purpose: Chore
+    state: merged
+tasks:
+  - id: C
+    unit: C unit
+    state: $1
+    gates:
+      - gate: scoped-gate
+        status: $2
+        $3: "$4"
+handover: None.
+escalation: "Category 5: a question"
+Y
+}
+yledger done run result "green"
+YL=specs/quick/2026-12-14-7-y.autopilot.yml
+pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
+git add -A; git commit -qm yl; git push -q origin HEAD:main
+check "ledgers_of finds a YAML ledger by its branch" 0 "^$YL\$" loh ledgers_of .
+check "phase_of reads a YAML ledger" 0 '^done$' loh phase_of "$YL"
+check "ledger_prs reads a YAML ledger" 0 '^10$' loh ledger_prs "$YL"
+check "next_step_of reads a YAML ledger" 0 '^hand off$' loh next_step_of "$YL"
+check "ledger_note reads a YAML ledger's escalation" 0 '^Category 5: a question$' loh ledger_note "$YL" escalation
+check "handoff passes a YAML ledger" 0 '^OK$' "$S/handoff-check.sh" "$YL"
+yledger running run result "green"
+check "handoff lists a YAML task that is not done" 1 'task C is running, not done' "$S/handoff-check.sh" "$YL"
+yledger done run result ""
+check "handoff lists a YAML gate without a result" 1 'task C: gate "scoped-gate" has no result or reason' "$S/handoff-check.sh" "$YL"
+cp "$YL" "$YL.bak"; printf 'tasks: [unclosed\n  - x: "\n' >> "$YL"
+check "handoff refuses a YAML ledger that does not parse" 1 'not readable YAML' "$S/handoff-check.sh" "$YL"
+mv "$YL.bak" "$YL"
+yledger done excluded reason "on demand"
+git add -A; git commit -qm yl2; git push -q origin HEAD:main
+FXS="$ROOT/scripts/tests/fixtures/schema"
+sha="$(git rev-parse HEAD)"; sed "s/483fefbad/$sha/" "$FXS/done-valid.yml" | sed '/^  - pr: 2551/,/^    sha: 7a7a/d' > "$d/done.yml"
+sed -i 's/pr: 2550/pr: 10/' "$d/done.yml"
+check "handoff reads PRs and SHAs from a DONE message" 0 '^OK$' "$S/handoff-check.sh" "$YL" --done "$d/done.yml"
+sed -i "s/sha: \"$sha\"/sha: \"1111111\"/" "$d/done.yml"
+check "handoff lists a DONE sha that is not on main" 1 'sha 1111111 of PR #10 is not on origin/main' "$S/handoff-check.sh" "$YL" --done "$d/done.yml"
+check "handoff rejects an invalid DONE message" 1 'done message: invalid prs\[0\].sha' "$S/handoff-check.sh" "$YL" --done "$FXS/done-bad-sha.yml"
+# --- the YAML ledger (#2552): the writers and readers beside the Markdown ones ---------------------
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; unset AUTOPILOT_SUPERVISED
+SC="$S/schema.sh"
+yaml_ledger "$d/e.yml" wt milestones "$ONE" 11
+check "schema decision-add appends the next D row and prints its id" 0 '^D3$' "$SC" decision-add "$d/e.yml" plan "Which store?" "Postgres" supervisor "answered today"
+check "schema decision-add keeps the ledger valid" 1 'invalid (tasks|slug|input|started)' "$SC" validate ledger "$d/e.yml"
+check "schema decision-add: the row reads back" 0 '^supervisor Postgres$' bash -c "'$SC' json '$d/e.yml' | jq -r '.decisions[2] | \"\(.by) \(.answer)\"'"
+check "schema escalation clear sets None." 0 '^None\.$' bash -c "'$SC' escalation '$d/e.yml' clear && '$SC' json '$d/e.yml' | jq -r .escalation"
+check "schema escalation set takes a block" 0 '^a,b$' bash -c "'$SC' escalation '$d/e.yml' set \$'a\nb' && '$SC' json '$d/e.yml' | jq -r .escalation | paste -sd,"
+check "schema escalation leaves the fields after it" 0 '^\[\]$' bash -c "'$SC' json '$d/e.yml' | jq -c .followups"
+check "schema escalation needs clear or set" 2 'usage' "$SC" escalation "$d/e.yml" wipe
+
+# supervised.sh, answer.sh
+yaml_ledger "$d/plain.yml" wt milestones None.; SUPERVISED=true yaml_ledger "$d/sup.yml" wt milestones None.
+check "supervised: a YAML ledger's field" 0 '^$' "$SV" "$d/sup.yml"
+check "supervised: a YAML ledger without it" 1 '^$' "$SV" "$d/plain.yml"
+yaml_ledger "$d/one.yml" wt milestones "$ONE" 11
+check "answer: a YAML ledger gets a decisions item and the row printed" 0 '^\| D3 \| milestones \| Which store\? \| Postgres \| user \|' "$A" "$d/one.yml" "Postgres"
+check "answer: the YAML decision is D3, by user" 0 '^D3 user$' bash -c "'$SC' json '$d/one.yml' | jq -r '.decisions[2] | \"\(.id) \(.by)\"'"
+check "answer: the YAML escalation is None." 0 '^None\.$' bash -c "'$SC' json '$d/one.yml' | jq -r .escalation"
+before="$(cat "$d/one.yml")"
+check "answer: a second YAML call is ignored" 3 '^ignored: no open escalation$' "$A" "$d/one.yml" "Postgres"
+check "answer: the ignored YAML call leaves the ledger alone" 0 '^same$' bash -c "[ \"\$(cat '$d/one.yml')\" = '$(sed "s/'/'\\\\''/g" <<<"$before")' ] && echo same"
+yaml_ledger "$d/batch.yml" wt milestones "$BATCH" 11
+check "answer: a YAML batch takes one line per question, by --by" 0 '^\| D4 \| milestones \| Which port\? \| 80 \| supervisor \|' "$A" --by supervisor "$d/batch.yml" $'1. Postgres\n2. 80'
+check "answer: a YAML batch records both decisions" 0 '^D3 D4$' bash -c "'$SC' json '$d/batch.yml' | jq -r '[.decisions[2].id, .decisions[3].id] | join(\" \")'"
+yaml_ledger "$d/batch2.yml" wt milestones "$BATCH" 11; before="$(cat "$d/batch2.yml")"
+check "answer: a YAML batch missing a question exits 2" 2 'missing answer to question 2' "$A" "$d/batch2.yml" "1. Postgres"
+check "answer: the refused YAML batch leaves the ledger alone" 0 '^same$' bash -c "[ \"\$(cat '$d/batch2.yml')\" = '$(sed "s/'/'\\\\''/g" <<<"$before")' ] && echo same"
+
+# checkpoint.sh, brief.py, resume.sh, context-hook.py
+mkdir -p specs/quick
+yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones "Which locale wins?" 11
+HANDOVER="M1: gate green" yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones "Which locale wins?" 11
+YK=specs/quick/2026-12-15-42-y.autopilot.yml
+check "checkpoint reads a YAML ledger's phase" 2 '^PHASE milestones$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "checkpoint reads a YAML ledger's next step" 2 '^NEXT open PR 2$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "checkpoint reads a YAML ledger's handover" 2 '^HANDOVER M1: gate green$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "checkpoint reads a YAML ledger's escalation" 2 '^OPEN_ESCALATION Which locale wins\?$' env AUTOPILOT_CONTEXT_CAP=900000 "$K" "none" "$YK"
+check "brief ledger: a YAML ledger shows its state lists in full" 0 '^ok$' bash -c "out=\$('$S/brief.py' ledger '$YK' M2); grep -q '^next_step: open PR 2' <<<\"\$out\" && grep -q 'pr: 11' <<<\"\$out\" && grep -q '^handover: M1: gate green' <<<\"\$out\" && echo ok"
+yaml_ledger "$d/h.yml" wt milestones "None." 11
+printf 'reviews:\n  - review: A M2\n    round: 1\n    scope: M2\n    head: abc1234\n    snapshot: t\n    verdict: ok\n  - review: A M1\n    round: 1\n    scope: M1\n    head: abc1234\n    snapshot: t\n    verdict: ok\n' >> "$d/h.yml"
+check "brief ledger: a YAML history list keeps only the milestone's items" 0 '^ok$' bash -c "out=\$('$S/brief.py' ledger '$d/h.yml' M2); grep -q 'review: A M2' <<<\"\$out\" && ! grep -q 'review: A M1' <<<\"\$out\" && grep -q '^# (1 other item(s) not shown' <<<\"\$out\" && echo ok"
+check "brief ledger: a YAML ledger without a milestone hides every history item" 0 '^# \(2 item\(s\) not shown: schema.sh json .*jq \.decisions\)$' "$S/brief.py" ledger "$d/h.yml"
+check "resume finds a YAML ledger and its phase" 0 '^PHASE milestones$' "$S/resume.sh"
+check "resume lists a YAML ledger's open escalation" 0 '^ESCALATION Which locale wins\?$' "$S/resume.sh"
+check "resume names the YAML ledger's PR" 0 '^PR #11 ' "$S/resume.sh"
+d2="$(new_repo)"; cd "$d2/wt"; seed="$(git rev-parse HEAD)"
+yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones None.
+git add -A; git commit -qm "ledger on main"; git push -q origin HEAD:main; git reset -q --hard "$seed"; git fetch -q origin
+check "resume falls back to a YAML ledger only on origin/main" 0 '^LEDGER-ON-MAIN specs/quick/2026-12-15-42-y.autopilot.yml' "$S/resume.sh"
+git merge -q origin/main; sed -i 's/^phase: .*/phase: done/' specs/quick/2026-12-15-42-y.autopilot.yml
+git commit -qam done; git push -q origin HEAD:main; git reset -q --hard "$seed"; git fetch -q origin
+check "resume ignores a finished YAML ledger on origin/main" 2 '^NONE' "$S/resume.sh"
+d="$(new_repo)"; cd "$d/wt"; C="$S/context-hook.py"
+yaml_ledger specs/quick/2026-12-15-42-y.autopilot.yml wt milestones None.
+check "context hook: a YAML ledger names the branch" 0 '^True$' python3 -c "import importlib.util as u; sp = u.spec_from_file_location('ch', '$C'); m = u.module_from_spec(sp); sp.loader.exec_module(m); print(m.names_branch('$PWD'))"
+cd "$ROOT"
 
 echo "autopilot: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

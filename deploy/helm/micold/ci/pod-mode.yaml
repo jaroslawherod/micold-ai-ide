@@ -1,0 +1,26 @@
+# Added to ci/e2e.yaml by scripts/e2e-kind.sh when MICOLD_E2E_POD_MODE=1 (#2492 M3, FR-019): the
+# daemons in a StatefulSet of their own, no volume shared with the orchestrator pod. The Secrets
+# (micold-ca, micold-link-tls, micold-daemon-tokens) are made at random by the script, which also
+# sets daemons.enroll.caSha256 from the CA it made; the digest below only satisfies the render.
+# The test daemon sidecar of ci/e2e.yaml is a shared-pod setup and is off here.
+testDaemon:
+  enabled: false
+orchestrator:
+  env:
+    - name: MICOLD_AUTH_TEST_CONTROL
+      value: 127.0.0.1:9199
+  ca:
+    secret: micold-ca
+  enroll:
+    enabled: true
+link:
+  enabled: true
+  tls:
+    secret: micold-link-tls
+daemons:
+  mode: pod
+  count: 1
+  image: micold-daemon:e2e
+  enroll:
+    tokenSecret: micold-daemon-tokens
+    caSha256: "0000000000000000000000000000000000000000000000000000000000000000"

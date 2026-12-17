@@ -1,0 +1,3 @@
+# Contract: client API removals (FR-007)
+
+Removed from `client_api/` (core), the orchestrator, `apps/client`, `packages/protocol` and the generated types and JSON Schema: sandbox status, container and SSH daemon creation, image choice, remote-host entry. M7's first task lists the exact messages and client files by `grep -rn` (`sandbox`, `Ssh`, `Container`, `remote_host`, `image`) over `crates/micold-core/src/client_api`, `crates/micold-daemon/src/orchestrator` and `apps/client/src` and `packages/protocol`, and the PR carries that list. Gate: `Client API types drift` job green, `client_api_schema` and `client_api_vectors` tests updated, no K1 message removed.

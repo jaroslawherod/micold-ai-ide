@@ -37,12 +37,8 @@ use micold_e2e::env::cluster_or_skip;
 use micold_e2e::secret_scan::SecretScan;
 use serde_json::{json, Value};
 
-// The tokens suite's helpers, shared: this test runs on the same release.
-#[allow(dead_code)]
-#[path = "../tokens/support.rs"]
-mod support;
-
-use support::{
+// The tokens suite's helpers (`crate::support`), shared: this test runs on the same release.
+use crate::support::{
     cloned_project, forget_tokens_of, ok, ready, restart_daemon, token_id, Api, DAEMONS,
 };
 

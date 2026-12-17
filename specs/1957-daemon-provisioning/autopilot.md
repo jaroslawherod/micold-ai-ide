@@ -10,27 +10,27 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1957
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
-- **Phase**: tasks
-- **Next step**: milestone M1 after the design PR merges.
+- **Phase**: milestone M3
+- **Next step**: M3 scoped gate, reviews A and B, PR.
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2295 | Design | open | … |
+| #2295 | Design | merged | a02901a22afa03d9bddbb0057fb58247efbba3de |
+| #2521 | Design amendment + M1 | merged | 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0 |
+| #2588 | M2 chart RBAC | merged | 70c51dcf7e16bd7e22fc47475f31bfbc5d4d7e3b |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T025, T062, T029, T030 | full | core and container daemon | #… | pending |
-| M2 | T026–T028, T061, T065 | full | failures, version mismatch, edit | #… | pending |
-| M3 | T031–T035 | full | SSH host and host-key pinning | #… | pending |
-| M4 | T036–T039, T063, T040 | full | stop and remove | #… | pending |
-| M5 | T041–T045 | full | web client | #… | pending |
-| M6 | T046–T047, T066 | full | chart provisioner RBAC | #… | pending |
-| M7 | T048–T055, T064 | full | pod daemon | #… | pending |
-| M8 | T056–T058 | full | restart, FR-025 script, parity | #… | pending |
+| M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
+| M2 | T023–T025 | full | chart provisioner RBAC | #2588 | merged |
+| M3 | T026–T032 | full | pod start | #2594 | open |
+| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
+| M5 | T042–T046 | full | web client | #… | pending |
+| M6 | T047–T049 | full | restart, FR-025/FR-026 script, parity | #… | pending |
 
 ## Decisions
 
@@ -53,34 +53,54 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Spec review | 5 | design | f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | 74e9402be285b2e55e5918ca7cedc890134a6e5f:f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | CLEAN (fresh Sonnet review of rebased head; feature.json conflict kept main's) |
 | Plan review | 3 | design | f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | 74e9402be285b2e55e5918ca7cedc890134a6e5f:f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | CLEAN (fresh Sonnet review of rebased head; feature.json conflict kept main's) |
 | Tasks review | 3 | design | f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | 74e9402be285b2e55e5918ca7cedc890134a6e5f:f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0 | CLEAN (fresh Sonnet review of rebased head; feature.json conflict kept main's) |
+| Spec review | 4 | design | 7f680bf5e5f070f39c6597e127939229ca397cdd | 576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5 | CLEAN round 2 (sonnet) of amended artifacts: 1 MAJOR (Verify filter) + 1 MINOR fixed |
+| Review B | 1 | M1 | 7f680bf5e5f070f39c6597e127939229ca397cdd | 576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5 | CLEAN: 3 MINOR (Verify filter fixed, output_tail noted, plan-drift path shorthand accepted) |
+| Review B | 2 | 2521 | d1de514f22e28521740623b5e1e12ca2c0261b5e | b08ac8cb24092c3a8367c511c1e4bca4975c37bf:d1de514f22e28521740623b5e1e12ca2c0261b5e | CLEAN: 1 MINOR (Verify local env: terminal_history_store setgid, stale shared e2e rlib; CI green) |
+| Review B | 3 | 2521 | 94ab4a51ccca76f216226e6b316ded71ca412ed4 | c4e21763e34f21618d67573d7b84a66cdbbe94dd:94ab4a51ccca76f216226e6b316ded71ca412ed4 | CLEAN: fix diff since d1de514f2 (merge e33bde81e resolutions, 94ab4a51c); ws_viewer 8 pass, client_api 90 pass; no findings |
+| Review B | 1 | M2 | f7dd04c70e113f06e38ba820ecaf751a836a838e | 718013e0612e0198b6af36f4334ff8c6f09724ca:12fecbd99029638fc05af3f26bb9d08390ff8d96 | CHANGES: 2 MAJOR 1 MINOR (all fixed: drift-M2.md, gates, test); review A declined/noted |
+| Review B | 2 | 2588 | a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm) |
+| Review B | 2 | M2 | a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02 | CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm) |
+| Review A | 1 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 8b60343675e73b6c7f8ff2c6218ab7d7fa5db42f:430044783efeed96fa14aeee7bb2f6059fa485c6 | CHANGES: 5 MAJOR 3 MINOR (5 MAJOR, F7, F8 fixed; F6 declined) |
+| Review B | 1 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 8b60343675e73b6c7f8ff2c6218ab7d7fa5db42f:430044783efeed96fa14aeee7bb2f6059fa485c6 | CHANGES: 1 MAJOR (gate rows, run and recorded) 2 MINOR (doc Secret fixed, SQL-store note in drift-M3) |
+| Review A | 2 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 5b79046ff9e144a6baff59823842b1c79bad7d43:0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | CLEAN: fix diff 430044783..0a8fa1db1 holds |
+| Review B | 2 | 2594 | fe72b05b12494a9782b8156c455ed03d637212b3 | c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3 | CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted |
+| Review B | 2 | M3 | fe72b05b12494a9782b8156c455ed03d637212b3 | c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3 | CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M3 | A | F6 MINOR missing allowed sign-in Secret ends as TimedOut{pod} | The cause names the pod step; a pre-check of the Secret belongs to the M4 failure causes (T033). |
 
 ## Handover
 
-None.
+None. (M3 part 2: daemon modules compiled, provisioning_cluster_rest 6 and provisioning_pod 9 tests green, wiring, docs and ticks done. Decisions: network-policy egress to the API server left for M4 and documented as a limitation; the clone init container takes its credential from an allowed `SignIn { cli: "git" }` secret; pod_image is not the helper image. Impl preceded its tests in part 1: say so in the PR.)
+
+## Dropped by the Kubernetes-only decision
+
+Owner decision 2026-12-13: Kubernetes is the only runtime; #2492 removes the rest. Requirements (spec.md table): FR-007 container/SSH parts, FR-012 (container kind, image choices, archive upload, limits), FR-013 (SSH host kind, host-key pinning), FR-016 container side and per-daemon AI CLI install selection, FR-020 SSH parts (key pair and pinned-key deletion, revoke notice), FR-024 "all three kinds", US1 scenarios 2/2a/2b (SSH start, host key confirm/change). Added FR-026 (no import of removed modules).
+Old tasks: T004/T005 container+SSH variants, T008/T009 host-key pin rule, T011 `provision::start_linked` and its causes (replaced by neutral T011), T021, T022, T023 (container rules, archive upload endpoint and route), T024 (container sandbox test), T025 (container provisioner), T062 (container limits/AI CLI), T031–T035 (SSH host kind, host key, ssh sandbox test, docs), T038 container stop/remove, T039 and T063 (SSH stop/remove, key revoke notice), D8, D11, D15 (adapting `kube::start`, replaced by D1/D7), AI CLI install selection, `ssh_trust` table, `max_archive_bytes`, `[provisioning]` archive cap, `test-sandbox`/`test-ssh` verifications.
+Code removed: core `orchestrator/provisioning/container.rs`; daemon `provisioning/{container.rs,upload.rs,secrets.rs}`; tests `provisioning_container_sandbox.rs`, `provisioning_upload.rs`; `RequestBody::{ScanHostKey,ConfirmHostKey}`, `ServerBody::HostKeys`, audit actions scan/confirm_host_key, upload route and `ApiOptions.provision_upload`; `ProvisionKind::{Container,Ssh}`, `KindSettings::{Container,Ssh}`, `ImageSelection`, `ResourceLimits`, `ai_clis`, `copy_percent`, `pin_fingerprint`/`require_pinned`/`PinRefusal`; `ssh_trust` table; `ProvisioningConfig.max_archive_bytes`; edits to `micold_core::{provision,sandbox,ssh}` reverted to origin/main. Renumbered tasks T001–T051, milestones M1–M6 (was M1–M8).
+Still done and kept (trimmed): T001–T003, T004–T010, T012–T020, e2e API test, user guide.
+Open risk: M1 proves everything against `FakeProvisioner`; `build_provisioning` registers no provisioner until M3.
 
 ## Open escalation
 
-None. <or, one question:>
-
-```
-- **Category**: <number and name from rules/escalation.md>
-- **Question**: <one sentence>
-- **Options**:
-  1. <label> (Recommended) — <description>
-  2. <label> — <description>
-- **Recommended**: <label> — <reason>
-- **Evidence**: <paths, commands, results>
-- **Banner**: sent <date>
-```
-
-<A batch: `### Q1`, `### Q2`... each holding Question, Options, Recommended and Evidence; Category and
-Banner stay above them. `scripts/autopilot/run-status.sh` reads these fields.>
+None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI green on 2bfa5e0a7.)
 
 ## Follow-ups not done
 
-<Defects found outside this flow's work, scope deliberately cut, etc. Copied into the handoff.>
+- Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed).
+- M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`.
+- M3: networkPolicy egress to the API server with `provisioner.enabled` (and the Edge controller) still open: left for M4.
+- M2 review A (high): declined: default namespace = release namespace is the spec'd default (contract chart.md), now documented in the README. Open for M3/M4: networkPolicy egress to the API server when `provisioner.enabled` (the Edge controller has the same gap); the env vars are consumed in M3.
+
+## Gates (M3: T026-T032)
+
+| Gate | Status | Result |
+|---|---|---|
+| core pod.rs tests | run | 10 green |
+| daemon provisioning_cluster_rest, provisioning_pod, config test | run | 6, 9, 1 green |
+| scripts/autopilot/scoped-gate.sh | run | fmt, clippy green; core tests green except terminal_history_store `unix::the_directory_is_0700_and_the_file_0600` (local setgid env, known, untouched); daemon lib 692 pass, 1 local-env failure `git_credential::get_without_a_file...` (a real token in the env, untouched file) |
+| chart-provisioner.test.sh | run | 27 checks pass (helm 4.3.2) |
+| e2e-kind, sandbox | excluded | M4 owns the kind e2e; on demand in CI |

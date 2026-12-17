@@ -1,10 +1,14 @@
 // A tool call and its result as one card (2296 FR-002, FR-003). Pure: results join their call by
 // `tool_use_id`; the first call of an id owns the card, a repeated call of the same id joins it; a
 // call with no result is running; a result with no call in the list is a card of its own, so nothing
-// is hidden. The text of a call entry is `<name> <input JSON>` (spawnTree.ts).
-import type { ContentEntry } from "@micold/protocol";
+// is hidden; a call with no result before a turn outcome will get none (`noResult`, 2487). The text of a call entry is `<name> <input JSON>` (spawnTree.ts).
+import type { ContentEntry, PermissionPrompt } from "@micold/protocol";
 
-export type ToolStatus = "running" | "done" | "failed";
+/** One question of a question prompt, as the permission card and the AskUserQuestion card show it. */
+export type PromptQuestion = Extract<PermissionPrompt["ask"], { kind: "question" }>["questions"][number];
+
+/** `noResult`: the call has no result and its turn has ended, so none will come (2487). */
+export type ToolStatus = "running" | "done" | "failed" | "noResult";
 
 export interface ToolCardData {
   /** The call's id; null for a call that has none. */
@@ -53,8 +57,36 @@ export function toolCards(entries: readonly ContentEntry[]): TranscriptItem[] {
       else items.push({ type: "card", card: { id, calls: [], results: [e], status: statusOf([], [e]), seq: e.seq } });
     } else items.push({ type: "entry", entry: e });
   }
-  for (const card of cards.values()) card.status = statusOf(card.calls, card.results);
+  // `entries` is one flow's list (the caller folds each run apart), so a turn outcome never ends another flow's call.
+  const lastOutcome = entries.reduce((m, e) => (e.turn_end ? Math.max(m, e.seq) : m), -1);
+  for (const card of cards.values()) {
+    card.status = statusOf(card.calls, card.results);
+    if (card.status === "running" && lastOutcome > card.seq) card.status = "noResult";
+  }
   return items;
+}
+
+/** The questions of an AskUserQuestion call's text, or null when it is another call, cut or has none. */
+export function parseQuestions(text: string): PromptQuestion[] | null {
+  if (toolName(text) !== "AskUserQuestion") return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(text.slice(text.indexOf(" ") + 1));
+  } catch {
+    return null;
+  }
+  const list = (value as { questions?: unknown } | null)?.questions;
+  if (!Array.isArray(list)) return null;
+  const str = (v: unknown) => (typeof v === "string" ? v : "");
+  const questions = list
+    .filter((q): q is Record<string, unknown> => !!q && typeof q === "object" && str((q as Record<string, unknown>).question) !== "")
+    .map((q) => ({
+      text: str(q.question),
+      header: str(q.header),
+      multi_select: q.multiSelect === true,
+      options: (Array.isArray(q.options) ? q.options : []).filter((o) => o && typeof o === "object" && str((o as Record<string, unknown>).label) !== "").map((o) => ({ label: str((o as Record<string, unknown>).label), description: str((o as Record<string, unknown>).description) })),
+    }));
+  return questions.length > 0 ? questions : null;
 }
 
 const SUMMARY_KEYS = ["command", "file_path", "path", "pattern", "url", "query", "description", "prompt"];
@@ -68,6 +100,8 @@ export function toolName(text: string): string {
 /** A one-line summary of a call's input: the first well-known field of its JSON, else its first
  * string, else the text as written. */
 export function inputSummary(text: string): string {
+  const asked = parseQuestions(text);
+  if (asked) return oneLine(asked[0]!.text);
   const space = text.indexOf(" ");
   const rest = space < 0 ? "" : text.slice(space + 1).trim();
   let value: unknown = rest;

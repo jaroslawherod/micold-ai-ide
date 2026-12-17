@@ -15,14 +15,22 @@ on:
   # the default branch only.
   schedule:
     - cron: "17 3 * * *"
+  # #2475/#2633: the e2e jobs run on every pull request that is not documentation-only (the `run-e2e` label
+  # is harmless now). Run this
+  # workflow on a branch by hand (`gh workflow run ci.yml --ref <branch>`): a dispatch runs every job,
+  # the e2e ones included. The release workflow dispatches it for a commit with no green e2e run.
+  workflow_dispatch: {}
 
 # One live run per pull request. `labeled` fires once per label, so a PR opened with labels already
 # attached -- every Dependabot PR -- started a full pipeline per label for the same commit and queued
 # the runners behind five copies. A newer run supersedes an older one safely: its payload carries
-# every label on the PR at that moment, `full-ci` included. Pushes to main key on the run id, so they
-# never cancel each other.
+# every label on the PR at that moment, `full-ci` included.
+# Pushes to main share one group, `ci-main`, without cancelling (#2577): one run goes, one waits, and
+# a newer push replaces the waiting one, so main runs the commit in progress and then the latest
+# waiting one; the commits in between get no run. The nightly and a dispatch key on their run id and
+# are never dropped.
 concurrency:
-  group: ci-${{ github.event.pull_request.number || github.run_id }}
+  group: ci-${{ (github.event_name == 'push' && github.ref == 'refs/heads/main' && 'main') || github.event.pull_request.number || github.run_id }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -39,11 +47,11 @@ env:
   # #2382: every rust-cache step saves only on main (pushes and the nightly) with `save-if`; a pull
   # request restores main's cache, keyed by job, toolchain and Cargo.lock, and writes none. PR copies
   # of the same caches had pushed the repository past GitHub's 10 GB limit, which evicted main's.
-  # `mutants` runs on pull requests only, so it keeps the default and saves its own.
+  # `mutants` runs on demand and nightly, not on main pushes, so it saves its own, from shard 0 only (#2441).
   CARGO_TARGET_DIR: target
   # The wall-clock budget tests: instrumentation slows them past their bounds (PR #1933's first run:
   # ten_busy_sessions_are_all_saved_within_the_bound lost a session's save), so `test` leaves them out
-  # of the coverage run and `test-extra` runs them uninstrumented. Add a budget test here when it only
+  # of the coverage run and the last `test` leg runs them uninstrumented. Add a budget test here when it only
   # fails under coverage.
   NEXTEST_TIMED: 'package(micold-daemon) & (binary(=history_timing) | (binary(=history_stop_request) & test(=ten_busy_sessions_are_all_saved_within_the_bound)))'
 
@@ -59,6 +67,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read
+      # #2578: `ci-main-base.sh` lists the workflow's runs.
+      actions: read
     outputs:
       docs_only: ${{ steps.verdict.outputs.docs_only }}
       packaging: ${{ steps.verdict.outputs.packaging }}
@@ -87,6 +97,11 @@ jobs:
       # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
       shards: ${{ steps.verdict.outputs.shards }}
       shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
+      # #2475: the e2e jobs (e2e-images and the jobs that load its images, local-stack-kind, client-e2e-stack) run when this is true: on
+      # every event but a pull request, and (#2633) on every pull request that is not documentation-only (a label forces it too).
+      run_e2e: ${{ steps.verdict.outputs.run_e2e }}
+      # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
+      run_mutants: ${{ steps.verdict.outputs.run_mutants }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -98,6 +113,9 @@ jobs:
           # `labeled` trigger above exists so that applying it starts a fresh run -- re-running an
           # existing run replays the original event payload and would not see the new label. `ci:full`
           # is an alias (#2382): it forces `rust=true` and every job on.
+          GH_TOKEN: ${{ github.token }}
+          E2E_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
+          MUTANTS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-mutants') }}
           FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
           set -o pipefail
@@ -109,13 +127,29 @@ jobs:
             git fetch --quiet origin "${{ github.base_ref }}"
             BASE="origin/${{ github.base_ref }}"
           else
-            # A push. `before` is the previous tip; it is all zeroes for a new branch and may no
-            # longer exist after a force push. The script treats both as code-affecting.
-            BASE="${{ github.event.before }}"
+            # A push to main (#2578): the newest earlier commit of main that has a run, so the commits
+            # #2577 skipped are in the range. None found (the API failed, no run, a force push) is the
+            # all-zero SHA, which both scripts treat as code-affecting and plan in full. The nightly
+            # and a dispatch have no base and run everything.
+            BASE="0000000000000000000000000000000000000000"
+            if [ "${{ github.event_name }}" = push ]; then
+              found="$(REPO="${{ github.repository }}" SHA="${{ github.sha }}" RUN_ID="${{ github.run_id }}" scripts/ci-main-base.sh)" \
+                && [ -n "$found" ] && BASE="$found"
+              echo "base for the plan: $BASE"
+            fi
           fi
           scripts/classify-change.sh "$BASE" HEAD 2> "$RUNNER_TEMP/offenders.txt" \
             | tee -a "$GITHUB_OUTPUT"
           echo "full_ci=$FORCE_FULL_CI" >> "$GITHUB_OUTPUT"
+          # #2633: e2e on every pull request that is not documentation-only (it was on demand, #2475). The
+          # `run-e2e` and `full-ci` labels still force it (harmless now); a docs-only pull request skips it.
+          docs_only="$(sed -n 's/^docs_only=//p' "$GITHUB_OUTPUT" | tail -n1)"
+          if [ "${{ github.event_name }}" != pull_request ] || [ "$FORCE_FULL_CI" = true ] \
+            || [ "$E2E_LABEL" = true ] || [ "$docs_only" != true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
+          # #2568: mutants on demand: the `run-mutants` label (or full-ci), a dispatch, or the nightly.
+          # A pull request without the label, and a push, skip them (advisory).
+          if [ "${{ github.event_name }}" = workflow_dispatch ] || [ "${{ github.event_name }}" = schedule ] || { [ "${{ github.event_name }}" = pull_request ] \
+            && { [ "$FORCE_FULL_CI" = true ] || [ "$MUTANTS_LABEL" = true ]; }; }; then echo "run_mutants=true"; else echo "run_mutants=false"; fi >> "$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/offenders.txt"
           # #2382: the build plan. A plan that does not parse is dropped (empty), and every consumer
           # reads an empty plan as "everything".
@@ -218,7 +252,7 @@ jobs:
     # #2382: and a pull request that changed no Rust-affecting path skips it (`ci complete` checks the skip).
     # #2463: the plan decides, so a change only the shell suites read (scripts/**, site/**, .claude/**)
     # skips it too; an unusable plan selects it.
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -232,7 +266,7 @@ jobs:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: rustfmt
         run: cargo fmt --all -- --check
-      # FR-040: the render-free core must lint clean on its own (no iced/PTY in scope).
+      # FR-040: the render-free core must lint clean on its own (no GUI/PTY in scope).
       - name: clippy (render-free core)
         run: cargo clippy -p micold-core --all-targets -- -D warnings
       # #2382: the crates the plan selected (a change's crates and what depends on them), or the workspace.
@@ -248,7 +282,7 @@ jobs:
   shell:
     name: shell suites
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_shell == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.pr_proven != 'true' && needs.classify.outputs.plan_shell == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -281,7 +315,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10 # SC-005: the job stays under ten minutes
     steps:
@@ -349,16 +383,23 @@ jobs:
   # browser download does not count against the `client` job's ten minutes (SC-005); the browsers
   # are cached under ~/.cache/ms-playwright, keyed on the lockfile, which pins Playwright's version.
   # `--with-deps` still installs the system packages each run (apt, not cacheable here).
+  # #2618: one job per browser (matrix), so the three run in parallel instead of one after the other
+  # on two workers (main, 2026-12-15: 20.8 min of Playwright, job ~23 min; per browser 12 to 16 min of
+  # test time). `client-e2e-stack` stays unsharded: a shard would rebuild the daemon per browser.
   client-e2e:
-    name: web client e2e
+    name: web client e2e (${{ matrix.browser }})
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && (needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # #2296: three browsers over the mock ran past 20 minutes (main's run was cancelled the same way)
+    timeout-minutes: 20 # #2296: three browsers in one job ran past 20 minutes; #2618: one browser per job (the slowest, WebKit, is ~16 min of test time)
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -372,30 +413,31 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Playwright browsers
-        run: pnpm --filter @micold/client exec playwright install --with-deps chromium firefox webkit
+        run: pnpm --filter @micold/client exec playwright install --with-deps ${{ matrix.browser }}
       - name: Mock web export
         run: pnpm --filter @micold/client web:export:mock
       # #2382: the specs the plan selected (changed spec files only), every spec for `*` or any doubt, none
-      # when the plan has no spec for this change.
+      # when the plan has no spec for this change. `--pass-with-no-tests`: Firefox and WebKit skip
+      # screenshots.spec, so a plan selecting only that spec leaves them nothing to run.
       - name: Playwright
         env:
           PLAN: ${{ needs.classify.outputs.plan }}
         run: |
           specs="$(scripts/ci-plan-select.sh e2e-specs)"
           if [ "$specs" = "*" ]; then
-            pnpm --filter @micold/client e2e
+            pnpm --filter @micold/client e2e --project=${{ matrix.browser }} --pass-with-no-tests
           elif [ -n "$specs" ]; then
             # Playwright takes file filters (regexes on the path), so the repository-relative paths work.
-            pnpm --filter @micold/client e2e $specs
+            pnpm --filter @micold/client e2e --project=${{ matrix.browser }} --pass-with-no-tests $specs
           else
             echo "The plan selected no Playwright spec for this change."
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: client-e2e
+          name: client-e2e-${{ matrix.browser }}
           path: |
             apps/client/e2e/screenshots-out/
             apps/client/playwright-report/
@@ -406,24 +448,29 @@ jobs:
   # #1732 (T039, SC-001, SC-006, US3.3): the web client against the real stack, `mise run
   # client-e2e-stack` step by step: scripts/local-stack.sh in process mode (the orchestrator, one
   # daemon with the demo seed, the real web export) and Playwright in Chromium, Firefox and WebKit. Gated like
-  # client-e2e; the daemon build is what it adds.
+  # client-e2e; the daemon build is what it adds. #2633: one job per browser (matrix), each building the
+  # daemon (cache hit) and running its own Playwright project.
   client-e2e-stack:
-    name: web client e2e on the real stack
+    name: web client e2e on the real stack (${{ matrix.browser }})
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.client == 'true' || needs.classify.outputs.plan_client == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 20 # #2633: one browser per job (the three in one job took 15 min, 11 of them Playwright)
+    strategy:
+      fail-fast: false
+      matrix:
+        browser: [chromium, firefox, webkit]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+          save-if: ${{ github.ref == 'refs/heads/main' && matrix.browser == 'chromium' }}
       - run: corepack enable
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -434,9 +481,9 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Playwright browsers
-        run: pnpm --filter @micold/client exec playwright install --with-deps chromium firefox webkit
+        run: pnpm --filter @micold/client exec playwright install --with-deps ${{ matrix.browser }}
       - name: Web export for ws://127.0.0.1:8730/api/ws
         env:
           EXPO_PUBLIC_ORCHESTRATOR_URL: ws://127.0.0.1:8730/api/ws
@@ -455,11 +502,11 @@ jobs:
           case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
           MICOLD_LOCAL_DAEMON_BIN="$target/debug/micold-daemon" \
             MICOLD_LOCAL_FAKE_IDP_BIN="$target/debug/micold-fake-idp" \
-            MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist" pnpm --filter @micold/client e2e:stack
+            MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist" pnpm --filter @micold/client e2e:stack --project=${{ matrix.browser }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
-          name: client-e2e-stack
+          name: client-e2e-stack-${{ matrix.browser }}
           path: |
             apps/client/playwright-report-stack/
             apps/client/test-results/
@@ -497,7 +544,7 @@ jobs:
   linux-daemons:
     name: static Linux daemons (musl)
     needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true')
+    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -519,14 +566,14 @@ jobs:
 
   # #2382 M4b: the Rust tests start at once, in parallel with the cheap checks (`fail-fast` cancels
   # them when one goes red); they no longer wait on `lint`, or on the musl daemons, whose artifact
-  # they never read. Three jobs:
+  # they never read. Two jobs:
   # - `test-build`, only when the plan shards the tests (`shards` > 1, a large affected set): builds
   #   the instrumented tests once into a nextest archive.
   # - `test`, one leg per shard: with one shard it builds and runs the selected suites itself; with
   #   more, each leg runs its partition of the archive and compiles nothing. Every leg writes an lcov
-  #   file for `diff-coverage`.
-  # - `test-extra`: what is not the coverage run (the core alone, the build of the selected crates,
-  #   the timed tests, the doctests and the release budgets), in parallel with the two above.
+  #   file for `diff-coverage`. What is not the coverage run (the core alone, the build of the selected
+  #   crates, the timed tests, the doctests and the release budgets) is `test-extras`, a job of its own
+  #   that starts at once (#2633; it ran after the last leg's archive wait from #2619 to #2632).
   test-build:
     name: build the test archive
     needs: classify
@@ -535,7 +582,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && fromJSON(needs.classify.outputs.shards || '1') > 1
-      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
+      && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     env:
       # #1948: read at build time (micold-daemon's build.rs), so the archive's PostgreSQL cases run.
@@ -581,7 +628,7 @@ jobs:
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
       && (fromJSON(needs.classify.outputs.shards || '1') < 2 || needs.test-build.result == 'success')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
+      && needs.classify.outputs.plan_rust == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -623,7 +670,8 @@ jobs:
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
         with:
           components: llvm-tools-preview # cargo-llvm-cov, below
-      # A shard compiles nothing: its tests come from the archive.
+      # A shard compiles nothing for the coverage run: its tests come from the archive. Only an
+      # unsharded run compiles here, so only it restores (and saves) the cache.
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         if: env.SHARDS == '1'
         with:
@@ -639,7 +687,7 @@ jobs:
           # --no-fail-fast: unlike `cargo test`, nextest stops the whole run after the first failing
           # test by default, which would hide every later failure.
           # #1931: nextest runs instrumented (`cargo llvm-cov nextest`) and writes lcov for the
-          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; `test-extra` runs it.
+          # `diff-coverage` job. NEXTEST_TIMED (workflow env) stays out; `test-extras` runs it uninstrumented.
           # #2382 M4b: with shards, this leg runs partition SHARD of SHARDS of `test-build`'s archive;
           # `--no-tests=warn` because a partition can be empty. nextest extracts the archive into
           # target/llvm-cov-target (cargo-llvm-cov's `--extract-to`) and fails when that directory
@@ -676,14 +724,19 @@ jobs:
           path: lcov-${{ matrix.shard }}.info
           retention-days: 7
 
-  test-extra:
-    name: core alone, doctests and release budgets
+  # #2633: what is not the instrumented coverage run, uninstrumented (these steps were the last `test` leg's,
+  # after #2619 the `test-extra` job's): it needs `classify` only, so it starts with the first job instead
+  # of after the last shard's wait for `test-build` and its archive download (~8 min). Gated like `test`.
+  # No PostgreSQL service: none of these steps runs the store suite. `!cancelled()` on each step: all run
+  # even when an earlier one failed, as a job of their own, so one red run shows every failure.
+  test-extras:
+    name: core, build, timed and doc tests, release checks
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.plan_rust == 'true') }}
+      && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     env:
       PLAN: ${{ needs.classify.outputs.plan }}
@@ -700,15 +753,18 @@ jobs:
       # Principle I: the render-free core compiles and passes with no PTY (FR-040). #2382: under
       # nextest; `--all-targets` has no doctests either way.
       - name: Test (render-free core, no GUI)
+        if: ${{ !cancelled() }}
         run: |
           if scripts/ci-plan-select.sh has-crate micold-core; then cargo nextest run -p micold-core --all-targets --no-fail-fast; else echo "micold-core is not in the plan"; fi
       # Ensure the selected crates (the workspace unless the plan narrows it) compile.
       - name: Build (selected crates)
+        if: ${{ !cancelled() }}
         run: cargo build $(scripts/ci-plan-select.sh cargo-args)
       # The wall-clock budget tests, uninstrumented (NEXTEST_TIMED), and the doctests. Issue #1649:
       # nextest does not run doctests at all, so `cargo test --doc` still runs them; dropping it
       # would silently stop testing every `/// ```rust` example. Both run even if one fails.
       - name: Test (timed history tests, doctests)
+        if: ${{ !cancelled() }}
         shell: bash
         run: |
           timed_rc=0
@@ -717,15 +773,17 @@ jobs:
           fi
           doc_rc=0; cargo test --doc $(scripts/ci-plan-select.sh cargo-args) || doc_rc=$?
           for rc in "$timed_rc" "$doc_rc"; do [ "$rc" -eq 0 ] || exit "$rc"; done
-      # Feature 021's frame budget (SC-002) is a release-build number, so its measurements are
-      # ignored in the debug suite and run here instead (BUG-003). #2382: one nextest run
-      # over the three targets, one test at a time so the wall-clock budgets do not share the CPU.
-      - name: Test (type-ahead frame budget, release)
+      # Release-build-only checks, ignored in the debug suite: the review-comment anchor budget
+      # (BUG-001) and feature 533's refusal of a plain-`http` Jira site. #2382: one nextest run, one
+      # test at a time so the wall-clock budget does not share the CPU. The type-ahead frame budget
+      # that also ran here went with the retired desktop app's type-ahead (#2491).
+      - name: Test (release-build checks)
+        if: ${{ !cancelled() }}
         run: |
           scripts/ci-plan-select.sh has-crate micold-core || { echo "micold-core is not in the plan"; exit 0; }
-          cargo nextest run --release -p micold-core --lib --test typeahead_budget --test main \
+          cargo nextest run --release -p micold-core --lib --test main \
             --no-fail-fast --test-threads 1 \
-            -E 'binary(=typeahead_budget) | (binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
+            -E '(binary(=main) & test(jira_site_release::)) | (kind(lib) & test(review::anchor::tests::two_hundred_comments_locate_inside_the_budget))'
 
   # #1931: do the tests run the lines this pull request changed? Reads the lcov file the `test` job
   # wrote and checks the changed executable lines in scope (scripts/guardrails-scope.conf) against
@@ -742,7 +800,7 @@ jobs:
           fetch-depth: 0
       - name: Fetch the base branch
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ github.base_ref || 'main' }}
         run: git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
       # #2382 M4b: one lcov file per `test` leg (shard); the reader adds their hit counts up.
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -769,11 +827,13 @@ jobs:
   # crate's tests under nextest. Slow (#2417: the baseline alone took ~11 minutes cold, so one job
   # timed out before testing a mutant), so the mutants are split over 4 shards, each capped at 45
   # minutes, and it is skipped on a documentation-only change. Whether red blocks is
-  # GUARDRAIL_MUTANTS_BLOCK (advisory by default).
+  # GUARDRAIL_MUTANTS_BLOCK (advisory by default). #2568: on demand only (label `run-mutants`,
+  # `full-ci`/`ci:full`, or a dispatch, which diffs against main; and the nightly, which diffs against the
+  # commit of the previous nightly and files one issue for a survivor: `mutants-report`). A skipped job satisfies `ci-complete`.
   mutants:
     name: mutants on the diff (${{ matrix.shard }}/4)
     needs: classify
-    if: ${{ !cancelled() && github.event_name == 'pull_request' && needs.classify.result == 'success' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true' }}
+    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch' || github.event_name == 'schedule') && needs.classify.result == 'success' && needs.classify.outputs.run_mutants == 'true' && needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     strategy:
@@ -787,10 +847,32 @@ jobs:
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - name: Fetch the base branch
+        with:
+          # #2441: the key is the job id, not the shard, so all 4 shards share one entry; only
+          # shard 0 saves it, the others would fail to reserve the same key.
+          save-if: ${{ matrix.shard == 0 }}
+      - name: Pick the base
+        id: base
+        # A pull request: its base branch. A dispatch: main. The nightly: the commit of the previous
+        # scheduled run (what main gained since), else the last commit a day old, else the parent.
         env:
-          BASE: ${{ github.base_ref }}
-        run: git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
+          BASE: ${{ github.base_ref || 'main' }}
+          EVENT: ${{ github.event_name }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          if [ "$EVENT" = schedule ]; then
+            ref="$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?event=schedule&status=completed&per_page=5" \
+              --jq "[.workflow_runs[] | select(.id != $RUN_ID)][0].head_sha // empty" 2>/dev/null || true)"
+            { [ -n "$ref" ] && git cat-file -e "$ref^{commit}" 2>/dev/null; } \
+              || ref="$(git rev-list -1 --before='24 hours ago' HEAD)"
+            [ -n "$ref" ] || ref="HEAD~1"
+          else
+            git fetch --no-tags origin "$BASE:refs/remotes/origin/$BASE"
+            ref="origin/$BASE"
+          fi
+          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - name: Allow the namespace tests the unmutated baseline runs
         # Same setup as the test job: the orchestrator netns proof runs under `unshare -rn` and
         # `strace`, which ubuntu-24.04 restricts through AppArmor.
@@ -814,9 +896,9 @@ jobs:
           sudo install -m 0755 cargo-mutants /usr/local/bin/
       - name: Mutate the changed lines
         env:
-          BASE: ${{ github.base_ref }}
+          BASE: ${{ steps.base.outputs.ref }}
           MUTANTS_SHARD: ${{ matrix.shard }}/4
-        run: scripts/mutants-diff.sh "origin/$BASE" mutants-diff-out
+        run: scripts/mutants-diff.sh "$BASE" mutants-diff-out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
@@ -824,23 +906,49 @@ jobs:
           path: mutants-diff-out
           retention-days: 7
 
-  # Feature 027. The sandbox adapter layer is tested by the `test` job above, against an injected
-  # fake runner with nothing installed. This job covers the part a fake cannot: that the argv we construct
-  # is accepted by a real container runtime, and that the isolation it produces is real.
+  # #2568: the nightly's survivors, in ONE tracking issue (opened, or commented on while open).
+  # Advisory: it never fails the run, and is not in `ci-complete`'s needs.
+  mutants-report:
+    name: mutants tracking issue
+    needs: mutants
+    if: ${{ !cancelled() && github.event_name == 'schedule' && needs.mutants.result != 'skipped' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: mutants-diff-*
+          path: mutants-artifacts
+      - name: File the survivors
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ github.sha }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/mutants-report.sh mutants-artifacts
 
-  sandbox-runtime:
-    name: sandbox against a real runtime (linux)
-    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
+  # #2623: the `sandbox-real-runtime` and `ssh-real-runtime` tests, built once into a nextest
+  # archive that `sandbox-runtime` and `ssh-remote` run from. Each of those jobs used to compile
+  # the workspace itself (rust-cache never caches the workspace's own crates): on main run
+  # 49654359833 that was 1m45 (core, debug) + 10m15 (daemon, release) of sandbox's 19 min and 5m43
+  # of sshd's 14. One build now, under the `real-runtime` profile (Cargo.toml: release-like, no
+  # debug assertions, the workspace crates at opt-level 1), of only the real-runtime targets. It runs
+  # when either job below does, so its condition is the union of theirs.
+  real-runtime-build:
+    name: build the real-runtime test archive
     needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
+      && (needs.classify.outputs.run_e2e == 'true'
+          || github.event_name != 'pull_request'
+          || needs.classify.outputs.daemon_runtime == 'true') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -849,6 +957,57 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/install-test-tools
+        with:
+          system: "false"
+          llvm-cov: "false"
+      # Only the targets the two jobs run: `--test 'sandbox_real_*'` (a cargo glob; micold-core's
+      # and micold-daemon's) and the daemon's `ssh_real` binary. The jobs filter on test names
+      # (`sandbox_real_`, `ssh_real_`), and every test those names match lives in these targets:
+      # the old `cargo test ... sandbox_real_` / `ssh_real_` runs over every target of the crate
+      # matched nothing in any other (0 passed in each). Both features in one build: they only
+      # gate test code, except `ssh-real-runtime`'s fixture version (micold-core build.rs), which
+      # is the cargo version unless MICOLD_FIXTURE_VERSION_SUFFIX is set, and it is not here.
+      - name: Build and archive the real-runtime tests
+        run: >-
+          cargo nextest archive --cargo-profile real-runtime -p micold-core -p micold-daemon
+          --features micold-core/sandbox-real-runtime,micold-daemon/sandbox-real-runtime,micold-daemon/ssh-real-runtime
+          --test 'sandbox_real_*' --test ssh_real
+          --archive-file real-runtime-archive.tar.zst
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: real-runtime-archive
+          path: real-runtime-archive.tar.zst
+          retention-days: 1
+          compression-level: 0 # zstd already
+
+  # Feature 027. The sandbox adapter layer is tested by the `test` job above, against an injected
+  # fake runner with nothing installed. This job covers the part a fake cannot: that the argv we construct
+  # is accepted by a real container runtime, and that the isolation it produces is real.
+
+  sandbox-runtime:
+    name: sandbox against a real runtime (linux)
+    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`). #2623: its tests come
+    # from `real-runtime-build`'s archive, so it compiles nothing.
+    needs: [classify, real-runtime-build]
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on every code pull request (#2633; was on demand,
+    # label `run-e2e`), on main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true'
+      && needs.real-runtime-build.result == 'success' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: ./.github/actions/extract-real-runtime-archive
       - name: Runtime version
         run: docker version --format '{{.Server.Version}}' && docker info --format '{{.Driver}}'
       # Every test behind `sandbox-real-runtime` starts from `micold-basic:dev` (feature 806): the
@@ -873,41 +1032,32 @@ jobs:
           pin="$(grep -o 'ghcr.io/jaroslawherod/micold-basic:[^"]*' crates/micold-core/src/sandbox/basic_image.rs | head -1)"
           echo "pin: $pin"
           docker manifest inspect "$pin" >/dev/null
-      # `sandbox_real_` is a *test-name* filter, not a file filter: cargo matches it against the
-      # test function's path, and an integration target's name is not part of that path. So a test
-      # in `tests/sandbox_real_*.rs` whose function is not also named `sandbox_real_*` runs locally
-      # and is silently skipped here — no failure, just a smaller number in the summary. Every
-      # real-runtime test therefore carries the prefix in its own name.
+      # `sandbox_real_` is a *test-name* filter, not a file filter: it matches the test function's
+      # path, and an integration target's name is not part of that path. So a test in
+      # `tests/sandbox_real_*.rs` whose function is not also named `sandbox_real_*` runs locally and
+      # is silently skipped here — no failure, just a smaller number in the summary. Every
+      # real-runtime test therefore carries the prefix in its own name. (#2623: nextest's `test()`
+      # matches a substring of the same path, as cargo's filter did.)
+      #
+      # Two runs, one per crate, so each reports on its own as the two `cargo test` steps did.
+      # `micold-core`'s real-runtime targets cover the adapter -- argv a runtime accepts, the
+      # isolation it produces -- while `micold-daemon`'s cover what that isolation is *for*: the
+      # boundary probed from inside a session the daemon spawned (US1), terminal parity against a
+      # host daemon (US2), limits stopping the session and not the service (US4), the image carrying
+      # every AI CLI the application offers (FR-023a), the fingerprint refusal (FR-024d), and
+      # sessions surviving a client restart with the survival opt-in bringing the sandbox back
+      # unasked (FR-014a/b/c).
+      #
+      # The archive's profile has no debug assertions, which `sandbox_real_session_start` requires:
+      # it times the daemon on the host against the same binary provisioned into the container, and
+      # refuses to report a number from a debug build. `--no-fail-fast`, so a red test does not skip
+      # the ones after it (`sandbox_real_staleness` included). One test at a time (`-j 1`), as
+      # `--test-threads=1` did: the tests share the runtime, its networks and fixed ports.
       - name: Test (real runtime, adapter layer)
-        run: cargo test -p micold-core --features sandbox-real-runtime sandbox_real_ -- --test-threads=1
-      # The other half, and the half that carries the feature's headline claims. `micold-core`'s
-      # real-runtime targets cover the adapter -- argv a runtime accepts, the isolation it produces
-      # -- while `micold-daemon`'s cover what that isolation is *for*: the boundary probed from
-      # inside a session the daemon spawned (US1), terminal parity against a host daemon (US2),
-      # limits stopping the session and not the service (US4), the image carrying every AI CLI the
-      # application offers (FR-023a), the fingerprint refusal (FR-024d), and sessions surviving a
-      # client restart with the survival opt-in bringing the sandbox back unasked (FR-014a/b/c).
-      #
-      # They ran on no machine at all until now. The step above says `-p micold-core`, so cargo
-      # never built this crate's targets, and eleven tests -- including quickstart §B.2, which says
-      # in writing that its boxes "re-check themselves on every sandbox-runtime CI run" -- were
-      # verified exactly once, by hand, in the T120 pass. A test nothing runs is documentation.
-      #
-      # `--release` is required rather than preferred. The daemon inside the image is release-built,
-      # and `sandbox_real_session_start` compares it against `CARGO_BIN_EXE_micold-daemon`, which is
-      # whatever profile this run used: a debug host daemon against a release containerised one
-      # flatters the container, which is the wrong direction for "the sandbox is not much slower".
-      # The test refuses to report a number when the profiles disagree -- and refusing is a failure,
-      # which is why `--no-fail-fast` is here too. Without it cargo stops at that target and every
-      # target after it is skipped in silence, `sandbox_real_staleness` included.
-      #
-      # Issue 955: the step builds only the `sandbox_real_*` integration targets (`--test
-      # 'sandbox_real_*'`, a cargo glob) instead of every test binary of the crate. A run of this
-      # step spent ~930 s of its ~950 s compiling 149 release test binaries for 25 tests that take
-      # ~16 s; the 25 tests all live in those targets (`-- --list` gives 25 with and without the
-      # glob), and the daemon has no `sandbox_real_` doctests, so none are lost.
+        run: scripts/ci-real-runtime-tests.sh 'package(micold-core) & test(sandbox_real_)'
       - name: Test (real runtime, daemon)
-        run: cargo test --release -p micold-daemon --features sandbox-real-runtime --test 'sandbox_real_*' sandbox_real_ --no-fail-fast -- --test-threads=1
+        if: ${{ !cancelled() }}
+        run: scripts/ci-real-runtime-tests.sh 'package(micold-daemon) & test(sandbox_real_)'
 
   # Constitution Principle VII: documentation ships and is verified in CI.
   # Feature 021 (FR-027): the restructuring treats the existing suite as its behavior
@@ -932,29 +1082,34 @@ jobs:
   # builders are covered by the `test` job.
   ssh-remote:
     name: remote daemon over a real sshd (linux)
-    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`).
-    needs: classify
-    # Pull requests run it only when a path declared `micold-daemon-runtime` changed (or the
-    # `full-ci` label forces `daemon_runtime=true`); main pushes and the nightly schedule always run
-    # it. A skipped job satisfies `ci-complete`. An unset output (classify failed) is not 'true',
-    # but then `docs_only` is unset too and `classify` itself is red, which blocks `ci-complete`.
+    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`). #2623: its tests come
+    # from `real-runtime-build`'s archive, so it compiles nothing but the stale-daemon fixture.
+    needs: [classify, real-runtime-build]
+    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
+    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
+    # it). So, like the e2e jobs (#2475), it runs on every code pull request (#2633; was on demand,
+    # label `run-e2e`), on main pushes, the nightly and the release dispatch always
+    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
+    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
+    # red, which blocks `ci-complete`.
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true') }}
+      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true')
+      && needs.real-runtime-build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
+      # The toolchain stays: the stale-daemon fixture (tests/ssh_real_support/stale_daemon.rs)
+      # builds two more daemons with cargo, into target dirs of their own, as it always did.
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/extract-real-runtime-archive
       - name: Install the OpenSSH server
         run: sudo apt-get update && sudo apt-get install -y openssh-server
       - name: Run the real-sshd tests
-        run: cargo test -p micold-daemon --features ssh-real-runtime ssh_real_ --no-fail-fast -- --test-threads=1
+        run: scripts/ci-real-runtime-tests.sh 'package(micold-daemon) & test(ssh_real_)'
 
   kube-chart:
     name: helm chart and orchestrator image (linux)
@@ -994,27 +1149,83 @@ jobs:
           DOCKER_BUILDKIT: "1"
         run: scripts/chart-check.sh --image
 
-  kube-e2e:
-    name: orchestrator end to end on kind (linux, ${{ matrix.shard }})
-    # #1981/#1984 (FR-008, FR-009, FR-014, SC-002): the orchestrator image built, loaded into a
-    # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
-    # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
-    # The image build uses the Dockerfile's BuildKit cache mounts only (cold on every run).
-    # #2427: one serial run took ~34 min (builds 8.5, suites 24.6). Three shards, each its own
-    # cluster, run in parallel, and scripts/e2e-kind.sh creates the cluster while the images build
-    # (the images build one after the other: side by side they were slower, see e2e-kind.sh). Every suite and the seeded-breakage matrix still run, in exactly one shard:
-    #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)
-    #   auth    auth (the longest suite, ~9 min)
-    #   tokens  tokens + the pod-recovery case of restart (restart runs whole here: ~35 s more)
+  # #2473: the e2e images, built once. Every e2e job below used to compile the orchestrator (6 to 9 min) and
+  # most the daemon (2.5 to 6.5 min) cold inside `docker build`: BuildKit's cargo cache mounts are neither kept
+  # between runs nor exported by a layer cache. Here scripts/e2e-images.sh compiles in the Dockerfile's builder
+  # image (so the binaries match the runtime images' glibc) into a target dir and cargo home that
+  # `Swatinem/rust-cache` keeps between runs (main saves it, a pull request restores it), builds the five images
+  # from those binaries and saves them as one zstd artifact. The jobs that `need` it load that artifact with
+  # `./.github/actions/load-e2e-images`, which sets MICOLD_E2E_PREBUILT=1: their scripts tag the loaded images
+  # and build nothing (a local run, without the switch, builds as before). Gated like the e2e jobs (run_e2e).
+  # `client-e2e-stack` and `kube-chart` build no image from this Dockerfile for their tests and stay as they were.
+  e2e-images:
+    name: e2e images, built once (linux)
     needs: classify
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 30 # #2427: a shard runs ~13 to 19 min; was 40 for the serial job (#2277)
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      # The toolchain and the cache action are the runner's: cargo itself runs in the builder container.
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: ". -> target-e2e-images"
+          # The binaries come from the builder image's rustc, not the runner's: key on that image.
+          key: ${{ hashFiles('Dockerfile.orchestrator') }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Compile the daemon (plain and with the e2e hook) and the fakes in the builder image
+        run: scripts/e2e-images.sh compile
+      - name: Build the five images from the binaries
+        env:
+          DOCKER_BUILDKIT: "1"
+        run: scripts/e2e-images.sh build
+      # scripts/tests/e2e-images.test.sh runs in `shell suites`, off this critical path.
+      - name: Save the images
+        run: scripts/e2e-images.sh save "$RUNNER_TEMP/images.tar.zst"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-images
+          path: ${{ runner.temp }}/images.tar.zst
+          compression-level: 0 # already zstd
+          retention-days: 1
+          if-no-files-found: error
+
+  kube-e2e:
+    name: orchestrator end to end on kind (linux, ${{ matrix.shard }})
+    # #1981/#1984 (FR-008, FR-009, FR-014, SC-002): the orchestrator image built, loaded into a
+    # throwaway kind cluster, the chart installed with ci/e2e.yaml and the `micold-e2e` suites run
+    # against it by scripts/e2e-kind.sh, which deletes the cluster at exit. Gated like kube-chart.
+    # #2473: the images come from the `e2e-images` job (loaded, MICOLD_E2E_PREBUILT=1): no shard compiles them.
+    # #2475/#2633: on every code pull request (not a documentation-only one), main and the nightly.
+    # #2427: one serial run took ~34 min (builds 8.5, suites 24.6), then three shards of 14, 18 and 21 min, each
+    # compiling the images cold (5 to 9 min). #2473 rebalanced the shards by the job times of run 49666620125
+    # (pod 5, base 10, auth 14, tokens 19 min). Each shard pays ~4.5 min before its first test (runner setup, the
+    # image load, the cluster, the chart, compiling micold-e2e), so the work is moved, not split into more shards:
+    #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)   ~10 min
+    #   auth    auth, one release: `signin::` and the four `ops::a…` tests (#2633: the suite took 528 s whole)  ~8 min
+    #   auth2   auth, one release: the rest (`fresh::`, the other `ops::`, `refresh::`, `sockets::`)          ~8 min
+    #   tokens  restart, then tokens `stateless::` only (453 s, two daemon restarts), then restart's pod-recovery
+    #           case on the tokens release. Pod-recovery passes only after `stateless::` ran on the same cluster
+    #           (without it: "a task was forgotten", run 49658472644, bug #2621), so the two stay together. ~14 min
+    #   pod     ops on the shared-pod release, the other 16 tokens tests (`--skip stateless::`, ~250 s), then
+    #           #2492 M3: the release with daemons.mode=pod (ci/pod-mode.yaml)                    ~11 min
+    # Each shard has its own cluster and they run in parallel. Every suite and the seeded-breakage matrix still run,
+    # in exactly one shard (scripts/tests/e2e-images.test.sh checks it from this matrix).
+    needs: [classify, e2e-images]
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 25 # #2473: a shard runs ~10 to 14 min with the images prebuilt; was 30 (#2427), 40 for the serial job (#2277)
     strategy:
       fail-fast: false
       matrix:
@@ -1022,12 +1233,27 @@ jobs:
           - shard: base
             suites: ops,restart,link,network,ui,refusal
             matrix: "1"
+          # #2633: the longest suite in two halves, a libtest filter and its --skip complement (every test in
+          # exactly one; scripts/tests/e2e-images.test.sh checks it), each on its own cluster.
           - shard: auth
             suites: auth
             matrix: "0"
+            auth_args: "signin:: ops::a"
+          - shard: auth2
+            suites: auth
+            matrix: "0"
+            auth_args: "--skip signin:: --skip ops::a"
           - shard: tokens
             suites: restart,tokens
             matrix: "0"
+            tokens_args: "stateless::"
+          # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards; #2473: the tokens
+          # tests other than `stateless::` run here first, on the tokens release, before the pod-mode upgrade.
+          - shard: pod
+            suites: ops,tokens
+            matrix: "0"
+            pod_mode: "1"
+            tokens_args: "--skip stateless::"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1042,12 +1268,16 @@ jobs:
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The harness's own cases
         run: scripts/tests/e2e-kind.test.sh
+      - uses: ./.github/actions/load-e2e-images
       - name: Run the kind end-to-end suites
         env:
-          DOCKER_BUILDKIT: "1"
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
           MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
+          MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
+          # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
+          MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
+          MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
         if: failure()
@@ -1055,6 +1285,118 @@ jobs:
         with:
           name: kube-e2e-logs-${{ matrix.shard }}
           path: target/e2e-logs
+          if-no-files-found: ignore
+
+  kube-prod-e2e:
+    name: production path end to end on kind (linux)
+    # #1740 M5 (FR-009, FR-010, FR-015, SC-001, SC-004): Envoy Gateway and CloudNativePG on a throwaway
+    # kind cluster, the chart installed with ci/prod.yaml and random Secrets, the route checked through the
+    # Gateway's NodePort (the images come from `e2e-images`, #2473), the secret scan, the config checksum rollout and a Secret rotation, by
+    # scripts/e2e-kind-prod.sh. The sign-in, daemon and pod-delete flow is the `gateway` suite (#1740 T042,
+    # waiting for #1742). Gated like kube-e2e: every code pull request, always on main.
+    needs: [classify, e2e-images]
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install kind, kubectl, helm and the pinned cluster manifests
+        run: |
+          set -euo pipefail
+          scripts/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - name: The harness's own cases
+        run: scripts/tests/e2e-kind-common.test.sh
+      - uses: ./.github/actions/load-e2e-images
+      - name: Run the production-path end to end
+        env:
+          MICOLD_NO_BUILD_LOCK: "1"
+        run: scripts/e2e-kind-prod.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kube-prod-e2e-logs
+          path: target/e2e-logs
+          if-no-files-found: ignore
+
+  kube-policy:
+    name: network policy end to end on kind with Calico (linux)
+    # #1740 M5 (FR-006, US4-1, US4-2): a kind cluster without its default CNI and with Calico, the chart
+    # installed with ci/policy-e2e.yaml, and the `policy` suite probing what the NetworkPolicies allow,
+    # by scripts/e2e-kind-policy.sh. Gated like kube-e2e.
+    needs: [classify, e2e-images]
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          save-if: ${{ github.ref == 'refs/heads/main' }}
+      - name: Install kind, kubectl, helm and Calico at their pinned versions
+        run: |
+          set -euo pipefail
+          scripts/install-kube-tools.sh kind kubectl helm calico
+          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
+      - uses: ./.github/actions/load-e2e-images
+      - name: Run the network policy end to end
+        env:
+          MICOLD_NO_BUILD_LOCK: "1"
+        run: scripts/e2e-kind-policy.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kube-policy-logs
+          path: target/e2e-logs
+          if-no-files-found: ignore
+
+  compose-example:
+    name: compose example end to end (linux)
+    # #1740 M6 (FR-013, US6-2): deploy/examples/compose started with random secrets, /readyz polled until
+    # it answers 200, torn down, by scripts/e2e-compose.sh. Gated like kube-e2e.
+    needs: [classify, e2e-images]
+    if: >-
+      ${{ !cancelled()
+      && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
+      && needs.classify.outputs.docs_only != 'true'
+      && needs.classify.outputs.run_e2e == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: ./.github/actions/peak-memory
+      - uses: ./.github/actions/load-e2e-images
+      - name: Run the compose example
+        env:
+          MICOLD_NO_BUILD_LOCK: "1"
+          MICOLD_COMPOSE_REQUIRED: "1"
+        run: scripts/e2e-compose.sh
+      - name: Upload the failure logs
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: compose-example-logs
+          path: target/e2e-logs/compose
           if-no-files-found: ignore
 
   local-stack-kind:
@@ -1065,14 +1407,14 @@ jobs:
     # the state survived and probe, TERM it; `local-stack.sh down` then `reset` (twice) on the kept
     # cluster; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
     # kube-e2e: every pull request touching a `micold-kube` path (the chart, deploy/kind, the
-    # local-stack scripts and their tests) runs it. Times: SC-008's CI bound, 35 min, 120 s per probe.
-    needs: classify
+    # local-stack scripts and their tests) runs it. #2475/#2633: on every code pull request (`run_e2e`). Times: SC-008's CI bound, 35 min, 120 s per probe.
+    needs: [classify, e2e-images]
     if: >-
       ${{ !cancelled()
       && needs.classify.result == 'success'
+      && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.pr_proven != 'true' || needs.classify.outputs.kube_paths != 'true')
-      && (github.event_name != 'pull_request' || needs.classify.outputs.kube_paths == 'true') }}
+      && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 35
     steps:
@@ -1092,8 +1434,10 @@ jobs:
           scripts/tests/local-stack-kind.test.sh
           scripts/tests/local-stack-probe.test.sh
           scripts/tests/dockerfile-web.test.sh
+      - uses: ./.github/actions/load-e2e-images
       - name: Up, probe, restart, reuse, down, reset, teardown
         env:
+          # The web image is still built here (Dockerfile.web); the other three are the loaded ones (#2473).
           DOCKER_BUILDKIT: "1"
         run: scripts/local-stack-kind-live.sh
       - name: Pod state on failure
@@ -1138,6 +1482,16 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0 # the user-guide gate below compares against the merge base
+      # #2476: the completeness check of a documentation-only change. Every file a touched spec
+      # directory, skill or agent requires is still there; it judges no wording and takes seconds.
+      # Its own cases first, as for the gates below. Pull requests only: a push to main was checked.
+      - name: The completeness check's own cases
+        run: scripts/tests/check-doc-set-complete.test.sh
+      - name: Every file a touched doc set requires is present
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --quiet origin "${{ github.base_ref }}"
+          scripts/check-doc-set-complete.sh "origin/${{ github.base_ref }}" HEAD
       - name: Required user-guide docs exist
         run: |
           test -f docs/user-guide/sandboxed-daemon.md
@@ -1239,7 +1593,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extra, linux-daemons, sandbox-runtime, ssh-remote, kube-chart, kube-e2e, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extras, linux-daemons, real-runtime-build, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1271,18 +1625,26 @@ jobs:
           CLIENTE2E: ${{ needs.client-e2e.result }}
           CLIENTE2ESTACK: ${{ needs.client-e2e-stack.result }}
           TEST: ${{ needs.test.result }}
+          TESTEXTRAS: ${{ needs.test-extras.result }}
           # #2382 M4b: the archive job is a Rust job when the plan shards (SHARDS > 1); `fail-fast`
           # is information only (the red check it reacted to blocks by name).
           TESTBUILD: ${{ needs.test-build.result }}
-          TESTEXTRA: ${{ needs.test-extra.result }}
           FAILFAST: ${{ needs.fail-fast.result }}
           SHARDS: ${{ needs.classify.outputs.shards }}
           LINUXDAEMONS: ${{ needs.linux-daemons.result }}
+          # #2623: the archive the two jobs below run from.
+          REALRUNTIMEBUILD: ${{ needs.real-runtime-build.result }}
           SANDBOX: ${{ needs.sandbox-runtime.result }}
           SSHREMOTE: ${{ needs.ssh-remote.result }}
           KUBECHART: ${{ needs.kube-chart.result }}
+          E2EIMAGES: ${{ needs.e2e-images.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}
+          KUBEPRODE2E: ${{ needs.kube-prod-e2e.result }}
+          KUBEPOLICY: ${{ needs.kube-policy.result }}
+          COMPOSEEXAMPLE: ${{ needs.compose-example.result }}
           LOCALSTACKKIND: ${{ needs.local-stack-kind.result }}
+          # #2475: whether the e2e jobs were asked for; the verdict names the ones that were skipped.
+          RUN_E2E: ${{ needs.classify.outputs.run_e2e }}
           DOCS: ${{ needs.docs.result }}
           ASSERTIONS: ${{ needs.assertions.result }}
           # #1931: the guardrails; whether each blocks is the workflow-level GUARDRAIL_* switch.
@@ -1323,7 +1685,7 @@ jobs:
       # #956: a red `main` or nightly run must reach somebody. A pull request needs no notice (its author is watching the check).
       # `failure()` is true when the gate step above exited 1.
       - name: Notify about the red run
-        if: failure() && github.event_name != 'pull_request'
+        if: failure() && (github.event_name == 'push' || github.event_name == 'schedule')
         env:
           GH_TOKEN: ${{ github.token }}
           EVENT: ${{ github.event_name }}

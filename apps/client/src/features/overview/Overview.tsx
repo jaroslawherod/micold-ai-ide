@@ -1,12 +1,13 @@
 // The Overview (2174 US1, FR-004): a triage board. Counts per group on top, then the groups in the
 // order needs you, errors, working, idle, each a header and its worktree cards. Headers and cards
 // share one wrapping container, keyed, so a card that changes group moves without remounting and its
-// focused line keeps focus. Card widths follow the iced column rule (FR-012, research R13).
+// focused line keeps focus. Card widths follow the column rule (FR-012, research R13).
 import React, { useState } from "react";
 import { View, type LayoutChangeEvent } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { OverviewCard } from "../../components/OverviewCard";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { CARD_GAP, gridColumns } from "../../theme/layout";
@@ -71,14 +72,16 @@ export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChan
       {empty ? (
         <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
           <Notice id={snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions"} />
-          <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-            <Button mode="contained-tonal" onPress={onNewSession} accessibilityLabel={t("session.new.action")}>
-              {t("session.new.action")}
-            </Button>
-            <Button mode="outlined" onPress={onAddProject} accessibilityLabel={t("project.add.action")}>
-              {t("project.add.action")}
-            </Button>
-          </View>
+          <WhenMayChange>
+            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
+              <Button mode="contained-tonal" onPress={onNewSession} accessibilityLabel={t("session.new.action")}>
+                {t("session.new.action")}
+              </Button>
+              <Button mode="outlined" onPress={onAddProject} accessibilityLabel={t("project.add.action")}>
+                {t("project.add.action")}
+              </Button>
+            </View>
+          </WhenMayChange>
         </View>
       ) : null}
       <View

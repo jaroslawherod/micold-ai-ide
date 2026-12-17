@@ -584,6 +584,10 @@ pub struct Session {
     /// (#2383, FR-011). Persisted; cleared when the session next ends normally or the user
     /// dismisses it.
     pub lost_to_oom: bool,
+    /// The location whose task this session's task was shared from, when an agent's session
+    /// started it there (BUG-2222, BUG-2626). Persisted, so a resume after a daemon restart shares
+    /// from the same place; never on the wire.
+    pub task_from: Option<std::path::PathBuf>,
 }
 
 impl Session {
@@ -641,6 +645,7 @@ impl Session {
             was_running: false,
             resume_attempts: 0,
             lost_to_oom: false,
+            task_from: None,
         }
     }
 
@@ -700,6 +705,7 @@ impl Session {
             was_running: false,
             resume_attempts: 0,
             lost_to_oom: false,
+            task_from: None,
         }
     }
 

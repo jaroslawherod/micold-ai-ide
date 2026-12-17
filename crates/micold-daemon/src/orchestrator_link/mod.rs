@@ -15,12 +15,12 @@ use std::sync::Arc;
 use micold_core::connect::dial_address;
 use micold_core::daemon_config::DaemonConfig;
 use micold_core::endpoint::{link_endpoint, DialAddress};
+use micold_core::link_status::LinkStatusReport;
 use micold_core::orchestrator::{
     jittered, BacklogBound, LinkAnnouncement, LinkStatus, RefuseReason, RetryPolicy, TlsFailure,
     RESUME_WINDOW,
 };
 use micold_core::protocol::version::PROTOCOL_VERSION;
-use micold_core::ssh::status::LinkStatusReport;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
@@ -58,6 +58,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_PERMISSION_AUTO,
     // It serves and asks peer calls across the daemons of a project (#1727).
     micold_core::work_order::CAP_MCP_PEER,
+    // It follows the project's tracker handed with a work order (#2341, FR-010).
+    micold_core::work_order::CAP_ISSUE_TRACKER,
 ];
 
 /// Kind e2e only (#2126 M7, SC-012): a comma list that replaces the capabilities this daemon
@@ -354,6 +356,18 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
     }
 }
 
+/// The delay before the next dial after a link that was up ended with the peer's close `code`
+/// (#1742, FR-007): a close 1012 is the orchestrator draining, so the daemon redials a replica
+/// within one second, `unit` of it, not after the loss delay; anything else keeps the loss delay.
+fn delay_after_end(policy: &mut RetryPolicy, code: Option<u16>, unit: f64) -> std::time::Duration {
+    // Either way the failure backoff starts again at one second.
+    let loss = policy.after_loss();
+    if code == Some(crate::orchestrator::shutdown::CLOSE_GOING_AWAY) {
+        return std::time::Duration::from_secs(1).mul_f64(unit.clamp(0.0, 1.0));
+    }
+    jittered(loss, unit)
+}
+
 /// A value in `0.0..1.0` for the jitter, from the standard library's per-process random state.
 fn jitter_unit() -> f64 {
     let bits = std::collections::hash_map::RandomState::new()
@@ -464,12 +478,15 @@ async fn run(
         }
         let delay = match &carrier {
             Carrier::Unix(address) => match dial_address(address).await {
-                Ok(Some(stream)) => link.over(stream, false).await,
+                Ok(Some(stream)) => link.over(stream, false, None).await,
                 // Nothing listens, or the dial failed: not an error to report.
                 Ok(None) | Err(_) => link.unreachable(),
             },
             Carrier::Tls(target) => match tls::dial_tls_ws(target).await {
-                Ok(stream) => link.over(stream, true).await,
+                Ok(stream) => {
+                    let closed = stream.peer_close();
+                    link.over(stream, true, Some(closed)).await
+                }
                 Err(tls::DialError::Unreachable(e)) => {
                     tracing::debug!(error = %e, "orchestrator unreachable");
                     link.unreachable()
@@ -508,7 +525,12 @@ impl Link {
 
     /// Run the link over `stream` (a TLS one when `tls`) until it ends; the delay before the next
     /// dial.
-    async fn over<S>(&mut self, stream: S, tls: bool) -> std::time::Duration
+    async fn over<S>(
+        &mut self,
+        stream: S,
+        tls: bool,
+        closed: Option<crate::carrier::ws_stream::PeerClose>,
+    ) -> std::time::Duration
     where
         S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static,
     {
@@ -548,8 +570,14 @@ impl Link {
                 if !self.conns.is_empty() {
                     self.parked_since = Some(tokio::time::Instant::now());
                 }
+                // Not a failure: the orchestrator closing 1012 is a rollout, and the link is simply
+                // not linked until the redial (#1742, FR-007).
                 self.report.set(LinkStatus::NotLinked, "");
-                jittered(self.policy.after_loss(), jitter_unit())
+                delay_after_end(
+                    &mut self.policy,
+                    closed.and_then(|closed| closed.code()),
+                    jitter_unit(),
+                )
             }
             Ok((Handshake::Refused { reason, message }, _)) => {
                 // A revoked certificate passes TLS: the refusal says so (FR-011).
@@ -576,7 +604,34 @@ impl Link {
 
 #[cfg(test)]
 mod tests {
-    use super::CAPABILITIES;
+    use std::time::Duration;
+
+    use super::{delay_after_end, RetryPolicy, CAPABILITIES};
+
+    /// #1742 T039 (US3, contracts/client-api.md *Daemon link*): a link closed 1012 redials after a
+    /// delay in 0..=1 s, and the backoff for a failed dial starts again at one second; any other
+    /// close keeps the loss delay (1 s to 1.2 s).
+    #[test]
+    fn a_close_1012_redials_within_a_second_and_any_other_keeps_the_loss_delay() {
+        for (unit, expected) in [
+            (0.0, Duration::ZERO),
+            (0.25, Duration::from_millis(250)),
+            (0.5, Duration::from_millis(500)),
+            (1.0, Duration::from_secs(1)),
+        ] {
+            let mut policy = RetryPolicy::new();
+            let delay = delay_after_end(&mut policy, Some(1012), unit);
+            assert_eq!(delay, expected, "unit {unit}");
+            // Dials that fail while the replica starts back off from one second.
+            assert_eq!(policy.after_failure(), Duration::from_secs(2));
+        }
+        for code in [None, Some(1000), Some(1001), Some(4429)] {
+            let delay = delay_after_end(&mut RetryPolicy::new(), code, 0.0);
+            assert_eq!(delay, Duration::from_secs(1), "{code:?}");
+            let delay = delay_after_end(&mut RetryPolicy::new(), code, 1.0);
+            assert_eq!(delay, Duration::from_millis(1200), "{code:?}");
+        }
+    }
 
     /// #2206 FR-011: the link announces `permission-auto/1`, which the orchestrator's capability
     /// gate for an explicit Auto reads.

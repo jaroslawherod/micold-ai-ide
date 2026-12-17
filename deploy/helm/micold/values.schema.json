@@ -187,10 +187,34 @@
         }
       }
     },
+    "provisioner": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "namespace": {
+          "type": "string"
+        },
+        "advertiseUrl": {
+          "type": "string"
+        }
+      }
+    },
     "orchestrator": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "edgeController": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "type": "boolean"
+            }
+          }
+        },
         "api": {
           "type": "object",
           "additionalProperties": false,
@@ -318,6 +342,34 @@
           "type": "integer",
           "minimum": 1,
           "maximum": 600
+        },
+        "limits": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "sessionRequestsPerSecond": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1 },
+                { "enum": ["off"] }
+              ]
+            },
+            "sessionRequestBurst": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "upgradesPerMinute": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1 },
+                { "enum": ["off"] }
+              ]
+            },
+            "linkBytesPerSecond": {
+              "oneOf": [
+                { "type": "integer", "minimum": 1 },
+                { "enum": ["off"] }
+              ]
+            }
+          }
         }
       }
     },
@@ -327,6 +379,7 @@
       "properties": {
         "mode": {
           "type": "string",
+          "default": "pod",
           "enum": [
             "sidecar",
             "pod"
@@ -698,6 +751,146 @@
     },
     "capabilityChecks": {
       "type": "boolean"
+    },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "NetworkPolicies of the orchestrator and web pods (#1740, FR-006).",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "clusterCIDRs": {
+          "type": "array",
+          "description": "The pod and service CIDRs: the `except` of the port 443 egress rule.",
+          "items": {
+            "type": "string",
+            "minLength": 1
+          }
+        },
+        "dns": {
+          "type": "object",
+          "description": "The DNS pods egress is allowed to.",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector (matchLabels, matchExpressions) of the peer's namespace."
+            },
+            "podSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector of the peer's pods; empty selects every pod of the namespaces."
+            }
+          }
+        },
+        "gateway": {
+          "type": "object",
+          "description": "The gateway or ingress namespace allowed to reach the API and web ports.",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector (matchLabels, matchExpressions) of the peer's namespace."
+            },
+            "podSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector of the peer's pods; empty selects every pod of the namespaces."
+            }
+          }
+        },
+        "monitoring": {
+          "type": "object",
+          "description": "The monitoring namespace allowed to reach the ops port.",
+          "additionalProperties": false,
+          "properties": {
+            "namespaceSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector (matchLabels, matchExpressions) of the peer's namespace."
+            },
+            "podSelector": {
+              "type": "object",
+              "description": "A Kubernetes label selector of the peer's pods; empty selects every pod of the namespaces."
+            }
+          }
+        },
+        "database": {
+          "type": "object",
+          "additionalProperties": false,
+          "description": "The database egress for database.existingSecret (a Secret URL cannot be parsed by Helm): a cidr or a podSelector, and a port.",
+          "properties": {
+            "cidr": {
+              "type": "string"
+            },
+            "podSelector": {
+              "type": "object"
+            },
+            "namespaceSelector": {
+              "type": "object"
+            },
+            "port": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 65535
+            }
+          }
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "serviceMonitor": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A Prometheus Operator ServiceMonitor on the ops Service (#1740, FR-007).",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "interval": {
+          "type": "string",
+          "pattern": "^[0-9]+(ms|s|m|h)$"
+        },
+        "labels": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string"
+          }
+        }
+      },
+      "required": [
+        "enabled"
+      ]
+    },
+    "cloudnativepg": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "A CloudNativePG Cluster whose app Secret feeds the database URL (#1740, FR-007).",
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "instances": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "storage": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": {
+              "type": "string",
+              "minLength": 1
+            },
+            "storageClass": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "required": [
+        "enabled"
+      ]
     }
   },
   "required": [

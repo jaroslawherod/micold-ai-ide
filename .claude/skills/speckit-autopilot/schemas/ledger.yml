@@ -1,0 +1,111 @@
+kind: ledger
+about: The run ledger, `specs/**/*.autopilot.yml`. It replaces templates/autopilot-ledger.md; the readers accept both until the last Markdown run closes. Review rows are written only by record-verdict.sh.
+fields:
+  flow: {type: "enum:flow", example: chore}
+  issue: {type: int, example: 2484}
+  slug: {type: string, example: schemas}
+  input: {type: text, example: "The user's prompt, verbatim"}
+  labels: {type: list, of: string, min: 0, example: ["flow:chore"], about: "those read at entry"}
+  effort: {type: "enum:effort", example: default}
+  model: {type: "enum:model", example: sonnet, about: "the unit's model"}
+  supervised: {type: bool, example: true, about: "the run started with AUTOPILOT_SUPERVISED"}
+  worktree_branch: {type: string, example: "chore/2484_schemas", about: "exactly git branch --show-current"}
+  started: {type: date, example: 2026-12-14}
+  phase: {type: "enum:phase", example: chore, about: "the unit at work, done in the run's last PR"}
+  next_step: {type: text, example: "The one action a resumed session takes first"}
+  prs:
+    type: list
+    min: 0
+    fields:
+      pr: {type: int, example: 2550}
+      purpose: {type: string, example: Chore}
+      state: {type: "enum:state", example: open}
+      sha: {type: sha, required: false, about: "the merge SHA"}
+  milestones:
+    type: list
+    min: 0
+    fields:
+      id: {type: string, example: M1}
+      tasks: {type: string, example: T001-T018}
+      tier: {type: string, example: full}
+      deliverable: {type: string, example: "what ships"}
+      pr: {type: int, required: false}
+      state: {type: "enum:state", example: queued}
+  tasks:
+    type: list
+    min: 1
+    fields:
+      id: {type: string, example: C}
+      unit: {type: string, example: "C unit"}
+      session: {type: string, required: false, about: "the session id"}
+      model: {type: "enum:model", example: sonnet}
+      effort: {type: "enum:effort", example: medium}
+      executes: {type: "enum:executes", example: unit}
+      state: {type: "enum:state", example: running}
+      pr: {type: int, required: false}
+      gates: {type: list, ref: gates-item, min: 1, about: "gate list, see gates"}
+  decisions:
+    type: list
+    min: 0
+    fields:
+      id: {type: string, example: D1}
+      phase: {type: "enum:phase", example: plan}
+      question: {type: string, example: "the question"}
+      answer: {type: string, example: "the answer"}
+      by: {type: "enum:decided_by", example: agent-resolved}
+      evidence: {type: string, example: "path#section"}
+  reviews:
+    type: list
+    min: 0
+    about: appended by record-verdict.sh, never edited by hand
+    fields:
+      review: {type: string, example: "Review B M1"}
+      round: {type: int, example: 1}
+      scope: {type: string, example: M1}
+      head: {type: sha, example: "0123456789abcdef0123456789abcdef01234567"}
+      snapshot: {type: string, example: "tree:head"}
+      verdict: {type: string, example: "CHANGES: 2 MAJOR"}
+  declined:
+    type: list
+    min: 0
+    fields:
+      milestone: {type: string, example: M1}
+      review: {type: string, example: A}
+      finding: {type: string, example: "the finding"}
+      why: {type: string, example: "why declined"}
+  tokens:
+    type: list
+    min: 0
+    required: false
+    about: "token rows, read by token-report.sh; sum only the `unit` rows"
+    fields:
+      phase: {type: string, example: chore}
+      kind: {type: string, example: unit, about: "unit, total or model"}
+      unit: {type: string, example: orchestrator}
+      model_name: {type: string, example: sonnet-4-6}
+      effort_level: {type: string, example: medium}
+      executes: {type: string, example: self}
+      input: {type: int, example: 100}
+      cache_read: {type: int, example: 8000}
+      cache_write: {type: int, example: 1000}
+      output: {type: int, example: 200}
+      cost_eq: {type: int, example: 3150}
+      wall_s: {type: int, example: 60}
+      tool_calls: {type: int, example: 10}
+      rebuilds: {type: int, example: 0}
+      review_rounds: {type: string, required: false, example: "-"}
+  phase_times:
+    type: list
+    min: 0
+    required: false
+    about: "wall time per phase or task, appended at phase end next to the tokens rows; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued"
+    fields:
+      phase: {type: string, example: chore}
+      kind: {type: string, example: work, about: "work, ci, review, queue, blocked or owner"}
+      started_at: {type: string, example: "2026-12-16T10:00:00Z"}
+      ended_at: {type: string, example: "2026-12-16T10:20:00Z"}
+      wall_seconds: {type: int, example: 1200}
+      queued_seconds: {type: int, required: false, example: 0, about: "ci rows: seconds the first check sat queued"}
+  handover: {type: text, example: None., about: "what is done and next, or None."}
+  escalation: {type: text, example: None., about: "the open question, or None."}
+  followups: {type: list, of: string, min: 0, example: []}

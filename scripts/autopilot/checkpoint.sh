@@ -25,13 +25,11 @@ echo "UNMERGED ${unmerged:-0} commit(s)"
 git log --oneline -3 | sed 's/^/  /'
 
 if [ -n "$ledger" ] && [ -f "$ledger" ]; then
-  echo "PHASE $(sed -n 's/^- \*\*Phase\*\*: //p' "$ledger" | head -1)"
-  echo "NEXT $(sed -n 's/^- \*\*Next step\*\*: //p' "$ledger" | head -1)"
-  for sec in Handover "Open escalation"; do
-    tag="$(tr '[:lower:] ' '[:upper:]_' <<<"$sec")"
-    sed -n "/^## $sec/,/^## /p" "$ledger" | grep -v '^## ' | grep -vE '^\s*$|^None\.' \
-      | head -5 | sed "s/^/$tag /"
-  done
+  . "$here/ledger-of.sh"
+  echo "PHASE $(phase_of "$ledger")"
+  echo "NEXT $(next_step_of "$ledger")"
+  ledger_note "$ledger" handover | head -5 | sed "s/^/HANDOVER /"
+  ledger_note "$ledger" escalation | head -5 | sed "s/^/OPEN_ESCALATION /"
 elif [ -n "$ledger" ]; then
   echo "LEDGER missing: $ledger"
 fi

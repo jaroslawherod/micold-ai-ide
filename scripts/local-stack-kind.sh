@@ -3,7 +3,7 @@
 # (scripts/local-stack.sh, MICOLD_LOCAL_MODE=kind, the default). Creates or reuses the kind cluster
 # micold-local (deploy/kind/local.yaml), builds micold-orchestrator:local and micold-daemon:local (Dockerfile.orchestrator, the latter with
 # git for cloning) and micold-web:local (Dockerfile.web, for the forwarded API address), `kind load`s them, installs
-# the chart with ci/local.yaml (Postgres state, a daemon sidecar, the web client), and
+# the chart with ci/local.yaml (Postgres state, the daemon sidecars, the web client), and
 # port-forwards the API and the web client to loopback. All state (Postgres, the orchestrator, each
 # daemon) lives in a host data directory mounted into the node at /var/micold-local (#2071), and
 # Ctrl+C stops the forwards but keeps the cluster, so a rerun finds the same projects and sessions.
@@ -16,6 +16,7 @@
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
 #   MICOLD_LOCAL_DEMO=1       seed a demo project with two sessions (tests only; default: none)
 #   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub on the daemon (tests only, #2115)
+#   MICOLD_LOCAL_DAEMONS      how many daemons run, 1 to 8 (2); `up` only, any other value is refused (exit 2)
 #   MICOLD_LOCAL_EPHEMERAL=1  delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
@@ -36,9 +37,6 @@ RELEASE=micold
 CHART="$ROOT/deploy/helm/micold"
 API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"
 WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
-# The daemons the stack runs (#2317 FR-001), each a sidecar daemon-<i> with its own data directory.
-DAEMONS=2
-
 say() { echo "local-stack: $*"; }
 
 CMD="${1:-up}"
@@ -46,6 +44,14 @@ case "$CMD" in
   up | down | reset) ;;
   *) say "unknown subcommand $CMD (down or reset, or none to start the stack)" >&2; exit 2 ;;
 esac
+
+# The daemons the stack runs (#2317 FR-001, FR-002), each a sidecar daemon-<i> with its own data
+# directory. A string match, so no arithmetic runs on a long value; refused before any change.
+DAEMONS="${MICOLD_LOCAL_DAEMONS:-2}"
+if [ "$CMD" = up ] && ! [[ "$DAEMONS" =~ ^[1-8]$ ]]; then
+  say "MICOLD_LOCAL_DAEMONS=$DAEMONS is not a whole number from 1 to 8" >&2
+  exit 2
+fi
 
 # One run at a time, before anything else is run or written (FR-014). The kernel drops the lock when
 # the script exits or dies. Background children, and kind and the runtime (rootless podman's conmon
@@ -55,6 +61,8 @@ flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1;
 
 # shellcheck source=container-runtime.sh
 . "$ROOT/scripts/container-runtime.sh"
+# shellcheck source=lib/e2e-prebuilt.sh
+. "$ROOT/scripts/lib/e2e-prebuilt.sh"
 detect_container_runtime || {
   say "kind mode needs docker or podman, kind, kubectl and helm. MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
   exit 1
@@ -195,8 +203,10 @@ else
   rm -f "$kind_config"
 fi
 
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
-"$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
+# #2473: with MICOLD_E2E_PREBUILT=1 (CI's `local-stack-kind` job) the orchestrator, daemon and fake GitHub images
+# are the ones its `e2e-images` job built, tagged here; the web image is built here either way.
+e2e_image orchestrator micold-orchestrator:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
+e2e_image daemon micold-daemon:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
 # #2190: every binary the daemon starts (git, gh, claude) is in the image the sidecars run.
 MICOLD_SMOKE_DAEMON_IMAGE=micold-daemon:local "$ROOT/scripts/image-smoke.sh" 9>&-
 "$CONTAINER_RT" build -f "$ROOT/Dockerfile.web" --build-arg "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$API_PORT/api/ws" -t micold-web:local "$ROOT" 9>&-
@@ -222,7 +232,7 @@ if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
   # The fake GitHub (#2126): REST, GraphQL and git over HTTP as Service fake-github:8080, which
   # ci/local-fakes.yaml points the orchestrator and the daemon at. Up before the release, so the
   # first clone finds it.
-  "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
+  e2e_image fake-github micold-fake-github:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
   kind_load_image "$CLUSTER" micold-fake-github:local 9>&-
   kubectl --context "$CONTEXT" create namespace "$NS" --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - 9>&-
   kubectl --context "$CONTEXT" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-
@@ -231,7 +241,7 @@ fi
 DEMO_SET=""
 [ "${MICOLD_LOCAL_DEMO:-}" != 1 ] || DEMO_SET="daemons.demo=true"
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} --set "hostData.path=$NODE_DATA" ${DEMO_SET:+--set "$DEMO_SET"} --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
+  -f "$CHART/ci/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} --set "hostData.path=$NODE_DATA" --set "daemons.count=$DAEMONS" ${DEMO_SET:+--set "$DEMO_SET"} --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
   kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
   kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true
@@ -267,6 +277,8 @@ if [ -n "$link" ]; then
 else
   say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
 fi
-say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-0 -- claude   (then /login, once)"
+for i in $(seq 0 $((DAEMONS - 1))); do
+  say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-$i -- claude auth login   (local-$i, once; kept in $DATA/daemon-$i)"
+done
 wait -n || true
 say "a port-forward exited; stopping"

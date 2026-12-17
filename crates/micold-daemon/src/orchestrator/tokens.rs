@@ -358,6 +358,17 @@ impl TokenService {
         project: &str,
         token: Option<&str>,
     ) -> Result<Vec<GithubTokenRow>, TokenFailure> {
+        self.map_changed(actor, project, token)
+            .map(|(rows, _)| rows)
+    }
+
+    /// [`Self::map`], also saying whether the project's mapping changed.
+    pub fn map_changed(
+        &self,
+        actor: &str,
+        project: &str,
+        token: Option<&str>,
+    ) -> Result<(Vec<GithubTokenRow>, bool), TokenFailure> {
         let project = ProjectIdentity::new(project.trim().to_owned())
             .map_err(|_| TokenFailure::UnknownProject)?;
         let name = match token {
@@ -369,11 +380,12 @@ impl TokenService {
             ..RowChange::default()
         };
         let new_id = name.as_ref().map(|(id, _)| id.as_str());
-        if mapping_changed(self.projects.update(project.as_str(), &change)?, new_id)? {
+        let moved = mapping_changed(self.projects.update(project.as_str(), &change)?, new_id)?;
+        if moved {
             let target = name.map_or_else(String::new, |(_, name)| name);
             self.audit(actor, MAPPED, &target, project.as_str());
         }
-        self.list()
+        Ok((self.list()?, moved))
     }
 
     /// The token project `identity`, whose repository `repo_owner` owns, reads GitHub with

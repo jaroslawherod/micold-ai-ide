@@ -268,7 +268,7 @@ fn seed_json(dir: &Path, id: &str) {
     micold_core::orchestrator::store::JsonRegistryStore::in_data_dir(dir)
         .save(&[micold_core::orchestrator::DaemonRecord::new(
             micold_core::protocol::routing::WireDaemonId::new(id).unwrap(),
-            micold_core::daemon_config::Kind::Host,
+            micold_core::daemon_config::Kind::Kubernetes,
             id,
             1,
             Default::default(),

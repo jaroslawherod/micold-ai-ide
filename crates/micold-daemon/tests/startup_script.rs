@@ -44,7 +44,7 @@ impl Fixture {
         let script_path = dir.path().join("start.sh");
         std::fs::write(&script_path, script).unwrap();
         let mut toml = format!(
-            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\ndata_dir = \"{}\"\n",
+            "schema = 1\n[daemon]\nname = \"t\"\nkind = \"kubernetes\"\ndata_dir = \"{}\"\n",
             dir.path().join("data").display()
         );
         if let Some(extra) = startup_table {

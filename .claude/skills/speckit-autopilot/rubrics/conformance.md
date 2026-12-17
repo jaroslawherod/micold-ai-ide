@@ -18,10 +18,12 @@ covers everything A does not:
 - **Constitution:**
   - I: tests first.
   - II: multi-session safety.
-  - IV: local-first.
+  - IV: runs only as Kubernetes pods; state stays in the cluster.
   - VI: `cfg` arms for all three OSes.
   - VII: the user guide is updated when behaviour is user-facing.
   - VIII: UI composes shared components rather than styling widgets.
+- **Gate list.** Every task of the milestone has its *Gates run* and *Gates excluded* in the
+  ledger, each with a result or a reason. A gate left out without a reason is MAJOR.
 - **Leftovers.** No `todo!()`, `dbg!`, commented-out code, or unreachable half-wired UI.
 - **Ownership.** The diff touches no other feature's `specs/` directory and no files unrelated to
   the milestone.

@@ -1,5 +1,5 @@
 //! Micold session daemon — the user-space host that owns every PTY/VT session so they outlive the
-//! UI (feature 010). Headless by design: no iced, fully testable without a graphical environment
+//! UI (feature 010). Headless by design: no GUI, fully testable without a graphical environment
 //! (Constitution Principle I, FR-039).
 //!
 //! Phase 2 laid the transport spine — endpoint location, the single-instance startup sequence, and
@@ -15,11 +15,13 @@ pub mod catalog;
 pub mod change_reads;
 pub mod config_check;
 pub mod config_load;
+pub mod config_migrate;
 pub mod config_watch;
 pub mod credential_config;
 pub mod data_lock;
 /// The kind e2e suites' test daemon: `e2e-link idle | register | list` (#1981).
 pub mod e2e_link;
+pub mod edge;
 /// Tailing a provider's own append-only event log for busy/idle evidence (feature 026, T064).
 pub mod enroll;
 pub mod env_allowlist_edit;
@@ -30,6 +32,7 @@ pub mod gh_shim;
 pub mod git_credential;
 pub mod git_identity;
 pub mod github_reads;
+pub mod held_trackers;
 /// Capturing, seeding and saving a session terminal's history (feature 041).
 pub mod history;
 pub mod hooks;

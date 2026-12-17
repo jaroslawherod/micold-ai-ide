@@ -461,7 +461,7 @@ mod tests {
     fn record(id: &str, health: Health) -> DaemonRecord {
         let mut record = DaemonRecord::new(
             WireDaemonId::new(id).unwrap(),
-            Kind::Ssh,
+            Kind::Kubernetes,
             &format!("Daemon {id}"),
             81,
             BTreeSet::from(["git".to_owned()]),

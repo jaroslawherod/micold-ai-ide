@@ -16,9 +16,10 @@
 //! process that no longer exists — which the next start would present as a live session the user
 //! cannot attach to.
 //!
-//! The thirty-minute window is not waited out here. [`micold_daemon::idle::IDLE_STOP_ENV`] shortens
-//! it, and `idle.rs`'s own unit tests assert the real constant is thirty minutes (T006) — so the
-//! number that ships is pinned in one place and no test pays for it.
+//! The thirty-minute window is not waited out here. Each test's kubernetes `daemon.toml` shortens
+//! it through `idle_stop`, in whole seconds (that daemon ignores `MICOLD_IDLE_STOP`), and
+//! `idle.rs`'s own unit tests assert the real constant is thirty minutes (T006) — so the number
+//! that ships is pinned in one place and no test pays for it.
 
 // unix-only: isolates each daemon's endpoint through `XDG_RUNTIME_DIR` and its log through `XDG_DATA_HOME`, neither of which the Windows endpoint (one per user) or data directory (a known folder) reads, so its concurrently running daemons would share the signed-in user's own; probes liveness with `libc::kill(pid, 0)`
 #![cfg(unix)]
@@ -28,6 +29,8 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use micold_core::daemon_config::test_file::KubernetesTestConfig;
+use micold_core::daemon_config::IdleStopSetting;
 use micold_core::project::{Availability, Project};
 use micold_core::protocol::messages::WireLifecycle;
 use micold_core::session::{
@@ -38,7 +41,6 @@ use micold_core::store::{JsonFileStore, ProjectStore};
 use micold_core::terminal::LaunchMode;
 use micold_core::workspace::Workspace;
 use micold_daemon::catalog::Catalog;
-use micold_daemon::idle::IDLE_STOP_ENV;
 use micold_daemon::state::DaemonState;
 use uuid::Uuid;
 
@@ -49,17 +51,28 @@ const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");
 // T034 — does it stop?
 // ---------------------------------------------------------------------------------------------
 
+/// A kubernetes `daemon.toml` in `dir` with `idle_stop`: the file's window, as a kubernetes daemon
+/// ignores `MICOLD_IDLE_STOP` (#2492). Whole seconds only, so the shortest window is one second.
+fn idle_config(dir: &Path, idle_stop: IdleStopSetting) -> PathBuf {
+    KubernetesTestConfig {
+        idle_stop: Some(idle_stop),
+        ..Default::default()
+    }
+    .write(dir)
+}
+
 /// A daemon child with its endpoint isolated into `dir`.
 ///
 /// The environment is set on the **child** rather than on this test process, so the tests in this
 /// binary can run concurrently without one's `XDG_RUNTIME_DIR` becoming another's.
-fn spawn_daemon(dir: &Path, idle_stop: &str) -> Child {
+fn spawn_daemon(dir: &Path, idle_stop: IdleStopSetting) -> Child {
     Command::new(DAEMON_BIN)
+        .arg("--config")
+        .arg(idle_config(dir, idle_stop))
         .env("XDG_RUNTIME_DIR", dir)
         // macOS keys the endpoint on `$HOME` instead; set both so one helper isolates either.
         .env("HOME", dir)
         .env("MICOLD_LOG", "warn")
-        .env(IDLE_STOP_ENV, idle_stop)
         .spawn()
         .expect("the daemon binary must start")
 }
@@ -127,7 +140,7 @@ async fn wait_until_listening(
 #[tokio::test]
 async fn a_daemon_with_nobody_connected_exits_by_itself() {
     let dir = tempfile::tempdir().unwrap();
-    let mut daemon = spawn_daemon(dir.path(), "300ms");
+    let mut daemon = spawn_daemon(dir.path(), IdleStopSetting::Secs(1));
 
     let exited = exited_within(&mut daemon, Duration::from_secs(30));
     if !exited {
@@ -146,10 +159,10 @@ async fn a_daemon_with_nobody_connected_exits_by_itself() {
 #[tokio::test]
 async fn a_daemon_with_one_client_connected_never_exits() {
     let dir = tempfile::tempdir().unwrap();
-    // A second, not 300 ms: the window is armed at construction, so a daemon whose first probe
-    // connection lands later than the window (a loaded macOS runner) stops before the test ever
-    // reaches it and the wait below reports it never listened (#617).
-    let mut daemon = spawn_daemon(dir.path(), "1s");
+    // A whole second, the file's smallest window: the window is armed at construction, so a
+    // daemon whose first probe connection lands later than the window (a loaded macOS runner)
+    // stops before the test ever reaches it and the wait below reports it never listened (#617).
+    let mut daemon = spawn_daemon(dir.path(), IdleStopSetting::Secs(1));
     let endpoint = endpoint_in(dir.path());
     wait_until_listening(dir.path(), &endpoint, Duration::from_secs(30)).await;
 
@@ -357,15 +370,16 @@ const TEARDOWN_DONE: &str = "sessions handed off";
 /// of them. `MICOLD_LOG` is `info` rather than the `warn` the tests above use, because an ordinary
 /// stop is not a warning: the line under test is an `info!`, and a daemon filtered to `warn` would
 /// satisfy T056 by writing nothing at all.
-fn spawn_daemon_logging_to_file(dir: &Path, idle_stop: &str) -> Child {
+fn spawn_daemon_logging_to_file(dir: &Path, idle_stop: IdleStopSetting) -> Child {
     let data = dir.join("data");
     std::fs::create_dir_all(&data).expect("create the child's data dir");
     Command::new(DAEMON_BIN)
+        .arg("--config")
+        .arg(idle_config(dir, idle_stop))
         .env("XDG_RUNTIME_DIR", dir)
         .env("HOME", dir)
         .env("XDG_DATA_HOME", &data)
         .env("MICOLD_LOG", "info")
-        .env(IDLE_STOP_ENV, idle_stop)
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null())
@@ -432,7 +446,7 @@ fn logged_within(dir: &Path, marker: &str, timeout: Duration) -> bool {
 #[test]
 fn an_idle_stop_writes_one_line_naming_inactivity_before_it_tears_anything_down() {
     let dir = tempfile::tempdir().unwrap();
-    let mut daemon = spawn_daemon_logging_to_file(dir.path(), "300ms");
+    let mut daemon = spawn_daemon_logging_to_file(dir.path(), IdleStopSetting::Secs(1));
 
     let exited = exited_within(&mut daemon, Duration::from_secs(30));
     if !exited {
@@ -482,7 +496,7 @@ fn an_idle_stop_writes_one_line_naming_inactivity_before_it_tears_anything_down(
 fn a_killed_daemon_leaves_no_stop_line_behind() {
     let dir = tempfile::tempdir().unwrap();
     // An hour: this daemon has an ordinary idle rule and must be killed long before it fires.
-    let mut daemon = spawn_daemon_logging_to_file(dir.path(), "1h");
+    let mut daemon = spawn_daemon_logging_to_file(dir.path(), IdleStopSetting::Secs(3600));
 
     let armed = logged_within(dir.path(), "idle stop armed", Duration::from_secs(30));
     let _ = daemon.kill(); // SIGKILL on Unix: nothing runs on the way out, which is the point.

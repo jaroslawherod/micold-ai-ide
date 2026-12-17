@@ -1027,6 +1027,34 @@ async fn session_rows_carry_the_origin_of_a_child_and_omit_it_otherwise() {
     );
 }
 
+/// #2479: a session the startup sweep left down says why in `list_sessions` and `get_session`; a
+/// session with no recorded skip carries no `resume` field.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn session_rows_say_why_the_startup_sweep_left_a_session_down() {
+    let _guard = ENV.lock().await;
+    let s = Sandbox::with_child().await;
+    let (caller, child) = (sid(3), sid(4));
+    s.state.note_resume_skip(child, "no conversation to resume");
+
+    let got = s
+        .call("get_session", json!({"session": child.0.to_string()}))
+        .await["structuredContent"]
+        .clone();
+    assert_eq!(
+        got["resume"],
+        json!("skipped: no conversation to resume"),
+        "{got}"
+    );
+    let listed = s.call("list_sessions", json!({})).await["structuredContent"]["sessions"].clone();
+    let rows = listed.as_array().unwrap();
+    let row = |id: SessionId| rows.iter().find(|r| r["ref"] == json!(id.0.to_string()));
+    assert_eq!(
+        row(child).expect("listed")["resume"],
+        json!("skipped: no conversation to resume")
+    );
+    assert!(row(caller).expect("listed").get("resume").is_none());
+}
+
 // --- Feature 776, US2: `create_worktree` defines the session at start (FR-006) -------------------
 
 impl Sandbox {
@@ -1290,12 +1318,13 @@ async fn a_create_without_a_parent_retires_the_stale_id_of_a_reused_name() {
     let _guard = ENV.lock().await;
     let s = Sandbox::new().await;
     let project = s.project.path();
+    let placed = |choice| s.state.place_worktree(project, Some(choice)).unwrap();
     s.state
-        .record_worktree_parent(project, "feat-r", Some(&ParentChoice::Default));
+        .record_worktree_parent(project, "feat-r", placed(ParentChoice::Default).as_ref());
     s.state.record_worktree_parent(
         project,
         "feat-kid",
-        Some(&ParentChoice::Worktree("feat-r".into())),
+        placed(ParentChoice::Worktree("feat-r".into())).as_ref(),
     );
     let stale = s.state.worktree_ids(project)["feat-r"];
     let (_session, _typed, _setup) = micold_daemon::ops::create_worktree_with_session(
@@ -1342,8 +1371,12 @@ async fn an_unparented_create_retires_the_stale_id_and_survives_a_failed_write()
         let project = s.project.path();
         let name = if refuse { "feat-w2" } else { "feat-w" };
         if !refuse {
+            let placed = s
+                .state
+                .place_worktree(project, Some(ParentChoice::Default))
+                .unwrap();
             s.state
-                .record_worktree_parent(project, name, Some(&ParentChoice::Default));
+                .record_worktree_parent(project, name, placed.as_ref());
         }
         let stale = s.state.worktree_ids(project).get(name).copied();
         micold_daemon::ops::create_unparented_worktree(
@@ -1467,6 +1500,60 @@ mod project_token {
             .await;
         assert_eq!(row["isError"], json!(false), "{row}");
         assert_eq!(s.token_in("feat-t").as_deref(), Some("fake-good-agent"));
+    }
+
+    /// BUG-2626: a session resumed in a worktree after a daemon restart, when only the project's
+    /// default location was handed its task back, still gets the project's token: before the fix
+    /// its environment had no task socket, so its `gh` and git had no credential.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_session_resumed_in_a_worktree_gets_its_projects_token() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("", Some("fake-good-root"));
+        assert_eq!(s.token_in("seeded"), None, "nothing shared yet");
+        s.state
+            .start_session(sid(1), micold_core::terminal::LaunchMode::Resume)
+            .unwrap();
+        assert_eq!(s.token_in("seeded").as_deref(), Some("fake-good-root"));
+    }
+
+    /// BUG-2626: a start that is not a resume gets no share: a fresh start in a worktree with no
+    /// task of its own does not take the project's, which no agent shared there.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_fresh_start_with_no_order_gets_no_share() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("", Some("fake-good-root"));
+        s.state
+            .start_session(sid(1), micold_core::terminal::LaunchMode::Fresh)
+            .unwrap();
+        assert_eq!(s.token_in("seeded"), None);
+    }
+
+    /// BUG-2626: a child an agent in a worktree other than the project's default started gets, when
+    /// resumed after a daemon restart, the task of that worktree (recorded when it was shared),
+    /// not the project's default location's.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_child_of_a_non_default_parent_gets_the_parents_token_after_a_restart() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let parent = s.hold_token("caller", Some("fake-good-parent"));
+        s.hold_token("", Some("fake-good-root"));
+        let out = s
+            .ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await;
+        let child = Sandbox::created(&out);
+        assert_eq!(s.token_in("b").as_deref(), Some("fake-good-parent"));
+        // The restart: the child's process and every task in memory are gone, and the
+        // orchestrator's re-hold brings back the locations it ordered, not the child's.
+        s.state.stop_session(child);
+        s.state.end_task(&parent);
+        s.hold_token("caller", Some("fake-good-parent"));
+        assert_eq!(s.token_in("b"), None, "the restart dropped the share");
+        s.state
+            .start_session(child, micold_core::terminal::LaunchMode::Resume)
+            .unwrap();
+        assert_eq!(s.token_in("b").as_deref(), Some("fake-good-parent"));
     }
 
     /// The token is the caller's own location's, never one held for another location.

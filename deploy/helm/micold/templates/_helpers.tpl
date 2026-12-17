@@ -30,7 +30,7 @@ app.kubernetes.io/component: {{ index . 1 }}
 
 {{/*
 FR-003, FR-020 of #1732: the chart runs `state.mode=file` (a JSON registry on the data volume) and
-`state.mode=postgres` (the #1948 store, with `postgres.enabled` or `database.existingSecret`).
+`state.mode=postgres` (the #1948 store, with exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`).
 Anything else, `sqlite` included (the store's local-only mode), fails rather than deploying
 something that ignores the setting.
 */}}
@@ -39,14 +39,37 @@ something that ignores the setting.
 {{- if not (has $mode (list "file" "postgres")) -}}
 {{- fail (printf "state.mode=%s is not supported by this chart: use file or postgres" $mode) -}}
 {{- end -}}
-{{- if and (eq $mode "postgres") (not .Values.postgres.enabled) (not .Values.database.existingSecret) -}}
-{{- fail "state.mode=postgres needs postgres.enabled=true or database.existingSecret" -}}
+{{- if eq $mode "postgres" -}}
+{{- $sources := 0 -}}
+{{- if .Values.postgres.enabled -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if .Values.database.existingSecret -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if .Values.cloudnativepg.enabled -}}{{- $sources = add1 $sources -}}{{- end -}}
+{{- if ne (int $sources) 1 -}}
+{{- fail "state.mode=postgres needs exactly one of postgres.enabled, database.existingSecret and cloudnativepg.enabled" -}}
+{{- end -}}
+{{- else if .Values.cloudnativepg.enabled -}}
+{{- fail "cloudnativepg.enabled needs state.mode=postgres" -}}
 {{- end -}}
 {{- end -}}
 
-{{/* The Secret whose `url` key holds the database URL: the given one, else the chart's Postgres. */}}
+{{/* The CloudNativePG Cluster's name. */}}
+{{- define "micold.cnpgName" -}}
+{{- printf "%s-db" (include "micold.fullname" .) -}}
+{{- end -}}
+
+{{/*
+The Secret that holds the database URL: CloudNativePG's app Secret `<cluster>-app` (key `uri`), else
+the given one, else the chart's Postgres (key `url`).
+*/}}
 {{- define "micold.databaseSecret" -}}
-{{- default (printf "%s-postgres" (include "micold.fullname" .)) .Values.database.existingSecret -}}
+{{- if .Values.cloudnativepg.enabled -}}{{ printf "%s-app" (include "micold.cnpgName" .) }}
+{{- else -}}{{ default (printf "%s-postgres" (include "micold.fullname" .)) .Values.database.existingSecret }}
+{{- end -}}
+{{- end -}}
+
+{{/* The key of the database Secret that holds the URL. */}}
+{{- define "micold.databaseSecretKey" -}}
+{{- if .Values.cloudnativepg.enabled -}}uri{{- else -}}url{{- end -}}
 {{- end -}}
 
 {{/*
@@ -90,9 +113,8 @@ Otherwise a volume of its own at /var/lib/micold-daemon.
 {{- end -}}
 
 {{/*
-#2456: how the daemons run. `sidecar` (the default) puts `daemons.count` of them in the orchestrator
-pod beside its socket; `pod` runs each in a StatefulSet pod of its own, dialling the link Service
-over mTLS. The number of sidecars: 0 in `pod` mode.
+#2456: how the daemons run. `pod` (the default, #2492) runs each in a StatefulSet pod of its own, dialling the link Service over mTLS; `sidecar` puts `daemons.count` of them in the orchestrator
+pod beside its socket. The number of sidecars: 0 in `pod` mode.
 */}}
 {{- define "micold.sidecarCount" -}}
 {{- if eq .Values.daemons.mode "pod" -}}0{{- else -}}{{ .Values.daemons.count }}{{- end -}}
@@ -104,10 +126,10 @@ over mTLS. The number of sidecars: 0 in `pod` mode.
 {{- fail (printf "daemons.mode=%s is not supported: use sidecar or pod" .Values.daemons.mode) -}}
 {{- end -}}
 {{- if eq .Values.daemons.mode "pod" -}}
+{{- if gt (int .Values.daemons.count) 0 -}}
 {{- if not .Values.link.enabled -}}
 {{- fail "daemons.mode=pod needs link.enabled=true: the daemon pods dial the orchestrator's link Service over mTLS" -}}
 {{- end -}}
-{{- if gt (int .Values.daemons.count) 0 -}}
 {{- if not .Values.orchestrator.enroll.enabled -}}
 {{- fail "daemons.mode=pod needs orchestrator.enroll.enabled=true: the daemon pods get their client certificate from the enrollment listener" -}}
 {{- end -}}
@@ -162,11 +184,16 @@ capabilities:
 
 {{/*
 Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]), an
-[auth] table (#1733 M2, or a signing key file, #1740) or the link listener (#1740 [link_listener]).
-Non-empty text means yes.
+[auth] table (#1733 M2, or a signing key file, #1740), the link listener (#1740 [link_listener]) or
+a [limits] value other than the built-in default (#1742; the defaults need no file). Non-empty text
+means yes.
 */}}
 {{- define "micold.orchestratorConfig" -}}
-{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled -}}yes{{- end -}}
+{{- $rate := dig "limits" "sessionRequestsPerSecond" 20 .Values.orchestrator | toString -}}
+{{- $burst := dig "limits" "sessionRequestBurst" 100 .Values.orchestrator | toString -}}
+{{- $upgrades := dig "limits" "upgradesPerMinute" 60 .Values.orchestrator | toString -}}
+{{- $linkBytes := dig "limits" "linkBytesPerSecond" 33554432 .Values.orchestrator | int64 | toString -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") (ne $upgrades "60") (ne $linkBytes "33554432") -}}yes{{- end -}}
 {{- end }}
 
 {{/*
@@ -240,4 +267,55 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 {{- if and .Values.gateway.enabled .Values.gateway.host -}}{{- $hosts = append $hosts .Values.gateway.host -}}{{- end -}}
 {{- if and .Values.ingress.enabled .Values.ingress.host -}}{{- $hosts = append $hosts .Values.ingress.host -}}{{- end -}}
 {{- join "\n" ($hosts | uniq) -}}
+{{- end }}
+
+{{/* One NetworkPolicy peer from a {namespaceSelector, podSelector} value (one list item). */}}
+{{- define "micold.npPeer" -}}
+{{- with .namespaceSelector }}
+- namespaceSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- with $.podSelector }}
+  podSelector:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+{{- else }}
+{{- with .podSelector }}
+- podSelector:
+    {{- toYaml . | nindent 4 }}
+{{- end }}
+{{- end }}
+{{- end }}
+
+{{/* The networkPolicy.* prerequisites (FR-006): the peers whose port is in use must be named. */}}
+{{- define "micold.networkPolicyChecks" -}}
+{{- $np := .Values.networkPolicy -}}
+{{- if and (include "micold.apiExposed" .) (not (or $np.gateway.namespaceSelector $np.gateway.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.gateway (a namespaceSelector or podSelector of the gateway or ingress controller) for the API port" -}}
+{{- end -}}
+{{- if and .Values.web.enabled (not (or $np.gateway.namespaceSelector $np.gateway.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.gateway (a namespaceSelector or podSelector of the gateway or ingress controller) for the web port" -}}
+{{- end -}}
+{{- if and .Values.ops.enabled (not (or $np.monitoring.namespaceSelector $np.monitoring.podSelector)) -}}
+{{- fail "networkPolicy.enabled needs networkPolicy.monitoring (a namespaceSelector or podSelector of Prometheus) for the ops port; set ops.enabled=false to close it" -}}
+{{- end -}}
+{{- if and (eq .Values.state.mode "postgres") .Values.database.existingSecret (not (or $np.database.cidr $np.database.podSelector $np.database.namespaceSelector)) -}}
+{{- fail "networkPolicy.enabled with database.existingSecret needs networkPolicy.database (a cidr, a podSelector or a namespaceSelector): the policy cannot read the Secret's URL" -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+#1957: the orchestrator pod's ServiceAccount when it has one: the provisioner's (one pod, one
+account), else the Edge controller's. Empty when neither is on.
+*/}}
+{{- define "micold.orchestratorServiceAccount" -}}
+{{- if .Values.provisioner.enabled -}}
+{{- printf "%s-provisioner" (include "micold.fullname" .) -}}
+{{- else if .Values.orchestrator.edgeController.enabled -}}
+{{- printf "%s-orchestrator" (include "micold.fullname" .) -}}
+{{- end -}}
+{{- end }}
+
+{{/* The sessions namespace the provisioner creates pods in: the value, else the release namespace. */}}
+{{- define "micold.provisionerNamespace" -}}
+{{- default .Release.Namespace .Values.provisioner.namespace -}}
 {{- end }}

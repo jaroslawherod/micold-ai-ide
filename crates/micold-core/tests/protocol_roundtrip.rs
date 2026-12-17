@@ -1422,6 +1422,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             }),
             self_targeted: true,
             target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 2,
@@ -1434,6 +1435,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             loss: None,
             self_targeted: false,
             target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 3,
@@ -1446,6 +1448,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             loss: None,
             self_targeted: false,
             target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 4,
@@ -1458,6 +1461,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             loss: None,
             self_targeted: false,
             target_daemon: None,
+            retained: false,
         },
         DaemonMsg::ConfirmationRequested {
             id: 5,
@@ -1470,6 +1474,7 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
             loss: None,
             self_targeted: false,
             target_daemon: None,
+            retained: false,
         },
         DaemonMsg::DeferredActionFailed {
             project: PathBuf::from("/a"),
@@ -1608,6 +1613,7 @@ fn a_confirmation_without_target_daemon_reads_back_none() {
         loss: None,
         self_targeted: false,
         target_daemon: Some("box".into()),
+        retained: false,
     })
     .unwrap();
     value["ConfirmationRequested"]
@@ -1632,7 +1638,7 @@ fn the_minimum_compatible_version_stays_97() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 112);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 114);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

@@ -1,0 +1,11 @@
+apiVersion: v2
+name: micold-edge
+description: "A Micold customer edge (#2051). A tunnel client that dials the control site, with read-only Grafana and Kubernetes MCP servers beside it. No inbound port."
+type: application
+# The chart's own version; bumped by hand when the templates or values change.
+version: 0.1.0
+# The tunnel client image tag used when `image.tag` is empty (the micold-daemon image).
+appVersion: "0.18.0" # x-release-please-version
+home: https://github.com/jaroslawherod/micold-ai-ide
+sources:
+  - https://github.com/jaroslawherod/micold-ai-ide

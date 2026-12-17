@@ -10,7 +10,7 @@ import { monoFamily } from "../platform/fonts";
 import { shape, spacing, state } from "../theme/tokens.generated";
 import { AppIcon } from "./AppIcon";
 
-export type ToolCardStatus = ToolStatus | "noResult";
+export type ToolCardStatus = ToolStatus;
 
 const ICON: Record<ToolCardStatus, string> = {
   running: "progress-clock",

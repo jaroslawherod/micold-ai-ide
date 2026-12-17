@@ -4,6 +4,7 @@
 //! scripts/e2e-kind.sh.
 
 mod concurrent;
+mod metrics;
 mod register;
 
 use std::time::Duration;

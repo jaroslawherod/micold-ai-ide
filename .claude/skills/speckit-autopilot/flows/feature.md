@@ -2,17 +2,26 @@
 
 New behaviour. The whole Spec Kit flow, shipped as reviewed milestones.
 
-| Unit | Task files, in order | `model` | Ends with |
-|---|---|---|---|
-| Spec | [spec](../tasks/spec.md), [review](../tasks/review.md), [review-rounds](../tasks/review-rounds.md) | omit | reviewed spec, committed; no PR |
-| Clarify | [clarify](../tasks/clarify.md) | omit; `"sonnet"` when continuing a handover | `CLEAN`; no PR. Returned without it: dispatch another |
-| Plan | [plan](../tasks/plan.md), review, review-rounds | omit | reviewed plan, committed; no PR |
-| Tasks | [tasks](../tasks/tasks.md), [milestones](../tasks/milestones.md), [milestone-format](../tasks/milestone-format.md), review, review-rounds, [gate](../tasks/gate.md), [pr](../tasks/pr.md) | omit | the **design PR** |
-| Milestone K, one at a time | [implement](../tasks/implement.md), [verify](../tasks/verify.md), review, review-rounds, gate, pr | **Tier** `full`: omit. `light`, `docs`: `"sonnet"` | one PR per milestone |
-| Close | [close](../tasks/close.md), review, review-rounds, gate, pr | omit | the close PR with the ledger finished, or `NEW MILESTONES` (run them, then a new close unit). It reads milestones and milestone-format only when it finds unbuilt behaviour |
+Order, by the real skills (a unit invokes them, never imitates them): `speckit-specify`,
+`speckit-clarify` until it reports no open doubt, `speckit-plan`, `speckit-tasks`, then
+`speckit-implement` per milestone. Columns: [phases](../rules/phases.md).
 
-Omit means the session model; an orchestrator on Sonnet passes `model: "opus"` instead (dispatch). Continued with a red CI log, a unit also reads
+| Phase (unit) | Executes | Model | Effort | Task files, in order | Ends with |
+|---|---|---|---|---|---|
+| Spec | unit | omit | high | [spec](../tasks/spec.md), [review](../tasks/review.md), [review-rounds](../tasks/review-rounds.md) | reviewed spec, committed; no PR |
+| Clarify | unit | omit; `"sonnet"` when continuing a handover | medium | [clarify](../tasks/clarify.md) | `CLEAN`; no PR. Returned without it: dispatch another |
+| Plan | unit | omit | high | [plan](../tasks/plan.md), review, review-rounds | reviewed plan, committed; no PR |
+| Tasks | unit | `"sonnet"` | medium | [tasks](../tasks/tasks.md), [milestones](../tasks/milestones.md), [milestone-format](../tasks/milestone-format.md), review, review-rounds, [gate](../tasks/gate.md), [pr](../tasks/pr.md) | the **design PR** |
+| Milestone K, one at a time | unit | **Tier** `full`: omit. `light`, `docs`: `"sonnet"` | `full` high, `light` medium, `docs` low | [implement](../tasks/implement.md), [verify](../tasks/verify.md), review, review-rounds, gate, pr | one PR per milestone |
+| Re-review, round 2+ | unit | `"sonnet"` | medium | review-rounds | the verdict |
+| Close | unit | omit | medium | [close](../tasks/close.md), review, review-rounds, gate, pr | the close PR with the ledger finished, or `NEW MILESTONES` (run them, then a new close unit). It reads milestones and milestone-format only when it finds unbuilt behaviour |
+| Dispatch, merge, handoff | self | session | session | dispatch, merge and handoff (the orchestrator's own tasks) | the issue closed |
+
+Omit means the session model; an orchestrator on Sonnet passes `model: "opus"` instead (dispatch). Never `haiku`. Continued with a red CI log, a unit also reads
 [red-ci](../tasks/red-ci.md).
+
+**Requires:** the full chain: tests and TDD artifacts per milestone, a fresh reviewer on spec, plan and
+tasks, reviews A and B, `speckit-tdd-verify` at the close.
 
 - **Keeps everything:** a fresh reviewer on spec, plan and tasks; reviews A (`high`) and B on
   every milestone; cheap local checks between rounds, CI as the full gate;
@@ -23,3 +32,7 @@ Omit means the session model; an orchestrator on Sonnet passes `model: "opus"` i
 - **Ends with:** the close PR merged, then the handoff. A unit never returns `NEXT:` here; a spec
   unit that finds the work is not new behaviour escalates (category 1).
 - A ledger from an older run has **Docs-only** instead of **Tier**: `yes` is `docs`, `no` is `full`.
+
+**Milestones (#2607):** the Tasks unit cuts fewer, larger milestones ([milestones](../tasks/milestones.md)
+rules 9 to 11), because one milestone is one PR and one CI run. All of a feature's milestones belong to its
+one issue. A ledger whose `M1..Mn` are slices of one plan milestone is corrected, not extended.

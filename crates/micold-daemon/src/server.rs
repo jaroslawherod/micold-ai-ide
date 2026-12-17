@@ -220,6 +220,12 @@ fn serve_configured_projects(state: &Arc<DaemonState>) {
     });
 }
 
+/// Whether `data_dir` is the state directory of an app-owned container (`sandbox::STATE_CONTAINER_DIR`),
+/// the only place a daemon has a setup turn and a container home. A pod's data directory is never it.
+pub fn in_app_owned_container(data_dir: &std::path::Path) -> bool {
+    data_dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR)
+}
+
 /// Run the daemon: resolve the endpoint, acquire it as the single instance, then accept.
 ///
 /// One bind path, deliberately. Feature 028 removed the socket-activation branch that used to come
@@ -362,8 +368,7 @@ pub async fn run() -> io::Result<()> {
         state.set_ai_clis_dir(dir.join("ai-clis"));
         // #1439: the data directory is the container's state directory only in an app-owned
         // container; the host's is mounted there, so a host daemon reads the same `offered.json`.
-        state
-            .set_in_sandbox(dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR));
+        state.set_in_sandbox(in_app_owned_container(&dir));
         state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
         // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install
@@ -553,6 +558,24 @@ async fn resume_after_restart(state: Arc<DaemonState>) {
             source,
             micold_core::memory::sample_interval(None),
         ));
+    }
+}
+
+/// The resume sweep for sessions restored after the startup one (#2479), and the waiting loop
+/// for those it queues behind the memory gate.
+async fn resume_restored(state: Arc<DaemonState>) {
+    let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
+    let source = memory_source();
+    let launch = crate::resume::launch_resume(&state);
+    let waiting = crate::resume::after_restore(&state, config, source.as_ref(), &launch).await;
+    if waiting > 0 {
+        crate::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::memory::sample_interval(None),
+        )
+        .await;
     }
 }
 
@@ -1410,7 +1433,7 @@ where
                 activation,
             } => state.reveal_session(id, project, session, activation),
             // #1732 R9: a one-shot read of a structured session's history. It needs no
-            // attachment and takes none, so a desktop holding the project is never displaced; the
+            // attachment and takes none, so a window holding the project is never displaced; the
             // saved history is read off the connection loop.
             ClientMsg::ReadStructuredEvents {
                 project,
@@ -1547,7 +1570,7 @@ where
             // same reason.
             //
             // *Which* environment: the one a session in `cwd` would be spawned with (FR-003b), not
-            // this process's own. A service started from the desktop has the login `PATH`, which
+            // this process's own. A service started from a graphical login has the login `PATH`, which
             // lacks a version manager's directories; its sessions get them from the
             // environment-include script. `None` (Settings) is answered for the home directory.
             //
@@ -3974,6 +3997,8 @@ async fn refresh_worktrees_off_runtime(state: &Arc<DaemonState>, project: &std::
                 count = adopted,
                 "adopted sessions started outside this application"
             );
+            // #2479: a stateless daemon restores its sessions here, after the startup sweep.
+            tokio::spawn(resume_restored(Arc::clone(state)));
         }
         if origins > 0 {
             tracing::info!(

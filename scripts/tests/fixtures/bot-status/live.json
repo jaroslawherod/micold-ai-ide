@@ -1,0 +1,2 @@
+{"time":"2026-12-14T10:30:00Z","gate":"PASS","memory_gib":"1.8","uptime":"3d 4h",
+ "units":{"u2484":{"activity":"working","checks":"pass 3, pending 1, failed none"},"u2486":{"activity":"awaiting_input","checks":"none"}}}

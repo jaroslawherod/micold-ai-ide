@@ -636,16 +636,22 @@ pub async fn prompt_facts(
     let Ok(number) = facts.issue.parse::<u32>() else {
         return facts;
     };
-    if !state.github_issues_enabled() {
+    // #2341 FR-010: a project's held tracker decides, then the daemon's own switch (FR-013).
+    let Ok(held) = state.github_issues_for(project) else {
         return facts;
-    }
+    };
     let (st, project) = (Arc::clone(state), project.to_path_buf());
     let cwd = crate::work_orders::location_cwd(&project, dir_name);
     let read = tokio::task::spawn_blocking(move || {
-        let raw = GitCli::new().remote_list(&project).ok()?;
-        let repo = match choose_remote(&st.resolve_ssh_aliases(parse_remote_list(&raw))) {
-            RemoteChoice::Github { repo, .. } => repo,
-            RemoteChoice::NoGithubRemote => return None,
+        let repo = match held {
+            Some(repository) => repository,
+            None => {
+                let raw = GitCli::new().remote_list(&project).ok()?;
+                match choose_remote(&st.resolve_ssh_aliases(parse_remote_list(&raw))) {
+                    RemoteChoice::Github { repo, .. } => repo,
+                    RemoteChoice::NoGithubRemote => return None,
+                }
+            }
         };
         // With the project token of the worktree's task, when one is held there (BUG-2222).
         st.issue_lookup_at(&project, &cwd)?
@@ -1046,8 +1052,9 @@ pub struct StartDefinition<'a> {
     pub cli: AiCli,
     /// The first input, typed once the CLI is ready.
     pub prompt: Option<FirstPrompt<'a>>,
-    /// The parent to record before the session starts (spec 1945, D5), when the caller named one.
-    pub parent: Option<&'a micold_core::worktree_parent::ParentChoice>,
+    /// The parent to record before the session starts (spec 1945, D5), when the caller named one,
+    /// at the depth the limit admitted (spec 2286, D4).
+    pub parent: Option<&'a micold_core::worktree_parent::Placement>,
     /// The model, effort and permission mode the session starts with (#2226).
     pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
 }

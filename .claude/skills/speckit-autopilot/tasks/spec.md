@@ -9,9 +9,9 @@ When: the feature flow starts, or another flow returned `NEXT: feature`.
    clarification questions: do not ask them. Leave them as `[NEEDS CLARIFICATION]` markers for the
    clarify unit. After a bugfix switch the branch already holds the committed BUG record: it ships
    in the design PR.
-2. Create the ledger as `autopilot.md` in the feature directory from
-   [../templates/autopilot-ledger.md](../templates/autopilot-ledger.md). Set **Worktree branch** to
-   the exact output of `git branch --show-current`, and **Kind**, **Issue** and **Input** from your
+2. Create the ledger as `autopilot.yml` in the feature directory with
+   `scripts/autopilot/schema.sh new ledger flow=<flow> issue=<n> slug=<slug> worktree_branch=<branch> input="<prompt>"` (add `supervised=true` for a supervised run; [../schemas/formats.md](../schemas/formats.md)). Set `worktree_branch` to
+   the exact output of `git branch --show-current`, and `flow`, `issue` and `input` from your
    prompt.
 3. A fresh reviewer checks spec.md: [review.md](review.md) with
    [../rubrics/spec.md](../rubrics/spec.md).

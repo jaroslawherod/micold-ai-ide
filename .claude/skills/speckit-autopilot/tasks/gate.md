@@ -4,12 +4,18 @@ When: a task file sends you here. **GitHub Actions on the PR is the gate**: `ci 
 checked by `wait-merge.sh` before it merges. Locally a unit runs only cheap checks, picked by what
 the diff touches, so a failure it can find in a minute does not cost a CI round trip.
 
+**Gate list, before a task starts.** Write into the task's ledger row ([../rules/phases.md](../rules/phases.md)) the
+gates that apply (*Gates run*) and those left out with the reason (*Gates excluded*), from this
+file and CI's plan (#2463). Examples: a docs task has no Rust build; the real-runtime sandbox job
+and e2e run on demand only (#2475); mutants run for changed crates only. Fill each result when the
+gate finishes. A gate list is the `gates` template (`gate`, `status` `run` or `excluded`, `result` or
+`reason`; [formats](../schemas/formats.md)); `handoff-check.sh` reads it in a YAML ledger.
+
 | Diff touches | Command |
 |---|---|
 | Rust code or tests | `scripts/autopilot/scoped-gate.sh`: fmt, then clippy and tests of the changed crates |
 | Scripts | `bash scripts/tests/<the suite of the changed script>.test.sh` |
-| Only `specs/` | `scripts/check-criteria-observables.sh specs/<dir>/spec.md` |
-| Only `docs/`, `.claude/` or `*.md` | `mise run test-scripts` |
+| Docs-only (`docs/`, `*.md`, `specs/`, `.claude/skills/`, `.claude/agents/`, ledgers) | `scripts/check-doc-set-complete.sh origin/main HEAD`; no test, no wording review. A touched `spec.md` also `scripts/check-criteria-observables.sh specs/<dir>/spec.md` |
 
 - **Never run the full gate or a workspace-wide test run** in a unit: no `mise run gate`, no
   `mise run test`, no `cargo test --workspace`. Each links one executable per top-level `tests/*.rs`

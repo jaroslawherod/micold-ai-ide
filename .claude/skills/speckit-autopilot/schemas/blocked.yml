@@ -1,0 +1,10 @@
+kind: blocked
+about: A unit cannot go on and no answer from the bot or owner would change that (a red CI it cannot fix, a missing tool). The bot decides whether to restart or escalate.
+fields:
+  msg: {type: "const:BLOCKED", example: BLOCKED}
+  unit: {type: string, example: u2484}
+  issue: {type: int, example: 2484}
+  blocker: {type: text, example: "CI is red on a test this PR does not touch"}
+  tried: {type: text, example: "Read the log, reproduced locally"}
+  needs: {type: text, example: "A decision on whether to merge past the red job"}
+  pr: {type: int, required: false}
