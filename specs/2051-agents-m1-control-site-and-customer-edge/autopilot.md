@@ -63,6 +63,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review B (conformance) | 3 | M2 | 342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | 43741bd14e7fc4ffc385918d4e71d3e877fd18cc:342511a98d2e6fc203eb829fd8d3cfb0dac259e1 | CLEAN: no plan drift for M2, edge::upstream 5 passed |
 | Review A (correctness) | 5 | M2 #2663 | 3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | 3efabda9fc97d0bec9116bcf5d6548605cf7b83e:3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | CLEAN: re-review of merge b2daf27c3 since 342511a98: no code changed (only specs/2657 and feature.json from main) |
 | Review B (conformance) | 4 | M2 #2663 | 3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | 3efabda9fc97d0bec9116bcf5d6548605cf7b83e:3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074 | CLEAN: re-review of merge b2daf27c3 since 342511a98: no code or M2 spec change |
+| Review A (correctness) | 6 | M2 #2663 | 09510c797a058e2c4bba4fda18446fc009519280 | 3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074:09510c797a058e2c4bba4fda18446fc009519280 | CLEAN: re-review of merge 09510c797 (main 799abb0b4, #1727, #1952): conflicts in dial.rs, mod.rs, orchestrator/link.rs resolved keeping EdgeMcp and PeerAnswer; check --tests passes |
+| Review B (conformance) | 5 | M2 #2663 | 09510c797a058e2c4bba4fda18446fc009519280 | 3c3cd1f6e700c370dd2903fc5f1fc0321d0b7074:09510c797a058e2c4bba4fda18446fc009519280 | CLEAN: re-review of merge 09510c797: no M2 plan drift, both features wired |
 
 ## Declined review findings
 
