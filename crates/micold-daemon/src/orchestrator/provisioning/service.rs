@@ -22,10 +22,10 @@ use crate::orchestrator::authz::NOT_PERMITTED;
 use crate::orchestrator::db::provisioned::{Desired, Insert, ProvisionedRow, SqlProvisionedStore};
 use crate::orchestrator::directory::ApiError;
 
-/// Why a kind is not offered when nothing serves it.
 /// The stand-in session name for a daemon that could not be asked.
 const UNKNOWN_SESSION: &str = "unknown";
 
+/// Why a kind is not offered when nothing serves it.
 const NOT_SERVED: &str = "this orchestrator has no provisioner for this kind";
 /// Why no kind is offered when provisioning is off.
 const DISABLED: &str = "provisioning is not enabled on this orchestrator";
