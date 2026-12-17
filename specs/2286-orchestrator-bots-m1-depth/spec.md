@@ -6,7 +6,7 @@
 
 **Status**: Draft
 
-**Input**: Epic #2286, milestone M1 "depth and roles in the daemon" (`specs/2286-orchestrator-bots/plan.md`):
+**Input**: Epic #2286, milestone M1 "depth and roles in the daemon" (`specs/2286-coordinator/plan.md`):
 "Setting `orchestrator.max_depth`; creation of a worktree or session whose parent chain would exceed
 it is refused with a clear reason; `neighbourhood` reports `depth` and `role` (bot, lead, worker).
 *Test:* in-process daemon test for the refusal and for `neighbourhood`." Issue gap 1: "Depth limit:

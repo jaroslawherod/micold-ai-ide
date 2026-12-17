@@ -5,7 +5,7 @@ set -uo pipefail
 # shellcheck source=lib/autopilot-fixtures.sh
 . "$(dirname "$0")/lib/autopilot-fixtures.sh"
 SUP="$S/supervisor.sh"
-SKILL="$ROOT/.claude/skills/orchestrator-bot/supervisor.md"
+SKILL="$ROOT/.claude/skills/coordinator/supervisor.md"
 AUTO="$ROOT/.claude/skills/speckit-autopilot/SKILL.md"
 SUPMD="$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md"
 cd "$tmp" || exit 1
@@ -140,7 +140,7 @@ printf '#!/bin/sh\ncase "$2" in hw.memsize) echo 8589934592 ;; hw.pagesize) echo
 printf '#!/bin/sh\nprintf "Pages free: 100000.\\nPages inactive: 100000.\\nPages speculative: 24288.\\n"\n' > "$STUB/vm_stat"
 chmod +x "$STUB"/*
 check "macOS: limit is hw.memsize, available from vm_stat" 1 'limit 8192 MiB, used 7316, reclaimable 0, available 876, threshold 1536' env PATH="$STUB:$PATH" "$SUP" gate --ledger "$L"
-check "orchestrator-bot skill takes its cap from supervisor.sh cap" 0 '' grep -q "supervisor.sh cap" "$ROOT/.claude/skills/orchestrator-bot/SKILL.md"
+check "coordinator skill takes its cap from supervisor.sh cap" 0 '' grep -q "supervisor.sh cap" "$ROOT/.claude/skills/coordinator/SKILL.md"
 # T006: cap.
 check "cap: 6 GiB gives 3" 0 '^3$' "$SUP" cap --limit-mib 6144
 check "cap: 2 GiB gives 1" 0 '^1$' "$SUP" cap --limit-mib 2048
@@ -490,7 +490,7 @@ sk_has() { local r; r="$(RQ)"; for w in "$@"; do printf '%s' "$r" | grep -qF -- 
 check "skill3: OVER ends the turn after banners, notification and asked" 0 '^ok$' bash -c 'r="$(awk "/^## Route questions/,/^## Watcher/" "$0")"; a="$(printf "%s" "$r" | grep -n -m1 "OVER" | cut -d: -f1)"; b="$(printf "%s" "$r" | grep -n -m1 "route state <key> asked" | cut -d: -f1)"; [ -n "$a" ] && [ "$a" -gt "$b" ] && printf "%s" "$r" | grep "OVER" | grep -qF "end the turn" && echo ok' "$SKILL"
 check "skill3: names the context check" 0 '^ok$' sk_has "AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py" "OVER"
 check "skill3: OVER makes no AskUserQuestion call" 0 '^ok$' sk_has "no \`AskUserQuestion\`"
-check "skill3: the Cheaper line, verbatim" 0 'Cheaper' grep -nF 'Cheaper: /clear, then /orchestrator-bot supervise — it asks this again from the ledger.' "$SKILL"
+check "skill3: the Cheaper line, verbatim" 0 'Cheaper' grep -nF 'Cheaper: /clear, then /coordinator supervise — it asks this again from the ledger.' "$SKILL"
 check "skill3: Restart re-asks with route next --reask, no banner or notification" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "route next --reask" "without a banner or notification"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"
 check "skill3: Restart drops a session that left asking" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "route drop" "left \`asking\`"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"
 check "skill3: Restart checks the cap before asking, and loops in fours" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "context.py" "Cheaper:" "at most 4" "until every printed row is answered"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"

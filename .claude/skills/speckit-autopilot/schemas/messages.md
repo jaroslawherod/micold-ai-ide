@@ -1,8 +1,8 @@
 # Messages between sessions
 
-Every message a unit, the orchestrator and the orchestrator bot send each other is one YAML
+Every message a unit, the orchestrator and the coordinator send each other is one YAML
 document of the kinds below, defined once in [../schemas/](./) and shared with the
-`orchestrator-bot` skill. The blocks are generated (`scripts/autopilot/schema.sh drift --fix`),
+`coordinator` skill. The blocks are generated (`scripts/autopilot/schema.sh drift --fix`),
 never retyped; the drift check in `scripts/tests/autopilot-schema-drift.test.sh` fails when they
 or a task file disagree with the schema.
 
@@ -17,7 +17,7 @@ or a task file disagree with the schema.
 
 | Role | Owns | Never |
 |---|---|---|
-| Coordinator (the `orchestrator-bot` skill, bot or supervisor mode) | the queue, the ledger, the cap, every start and restart of a unit, answers to a unit's questions it can prove, cleanup of done worktrees | merges a PR, closes an issue, reads a transcript, `cd`s into a child worktree, acts on a run whose worktree `parent` is not its own, guesses an answer about scope, cost, credentials or security |
+| Coordinator (the `coordinator` skill, bot or supervisor mode) | the queue, the ledger, the cap, every start and restart of a unit, answers to a unit's questions it can prove, cleanup of done worktrees | merges a PR, closes an issue, reads a transcript, `cd`s into a child worktree, acts on a run whose worktree `parent` is not its own, guesses an answer about scope, cost, credentials or security |
 | Unit (`/speckit-autopilot #<n> supervised`) | its worktree and branch, its feature directory, the PRs in its ledger, merging them on green and closing its issue | starts the next milestone, starts or stops a sibling, asks the user directly, edits another unit's files, waits idle without a way to be woken |
 
 **One milestone per worktree.** A supervised unit runs one milestone (or one plan, bug or chore),
