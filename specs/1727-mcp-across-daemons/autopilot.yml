@@ -211,6 +211,18 @@ reviews:
     snapshot: "c7daf9906c0aaec194cf78fa7318d7f90565b906:97a350c909ad0a8f8879726b4abc37c88144642d"
     head: 97a350c909ad0a8f8879726b4abc37c88144642d
     verdict: "CLEAN (prose-only fixes of merge 1ef9a5363 findings)"
+  - review: Review A
+    round: 6
+    scope: M1
+    snapshot: "fedc2eff857ca673e4e9484d336950ccbd667574:37bc6bc4f6575df8c2e2a634013456047681baff"
+    head: 37bc6bc4f6575df8c2e2a634013456047681baff
+    verdict: "CLEAN (supersedes round 4 M1 rows; same verdict as the 2490 round 6 row, covers merge 1ef9a5363)"
+  - review: Review B
+    round: 6
+    scope: M1
+    snapshot: "fedc2eff857ca673e4e9484d336950ccbd667574:37bc6bc4f6575df8c2e2a634013456047681baff"
+    head: 37bc6bc4f6575df8c2e2a634013456047681baff
+    verdict: "CLEAN (supersedes round 4 M1 rows; same verdict as the 2490 round 6 row, covers merge 1ef9a5363)"
 declined:
   - milestone: M1
     review: A
