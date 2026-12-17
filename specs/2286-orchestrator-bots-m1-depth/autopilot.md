@@ -15,7 +15,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/2413_depth-limit-for-orchestrator-roles
 - **Started**: 2026-12-09
 - **Phase**: design PR #2328 merged; milestones M1-M3 then close (run under #2413 by bot-2341)
-- **Next step**: M3 PR open, orchestrator waits on CI and merges; then the close unit (T026–T027).
+- **Next step**: close unit running (T026–T027, tdd-verify, close PR).
 
 Note: PR #2287 (M0 skill, not this run's) squash-merged as 6e84226ec. The branch was recut on
 2026-12-09 as feat/2286_m1-depth-limit from origin/main with this run's spec, clarify and plan
@@ -30,7 +30,7 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 | #2328 | design (spec, plan, tasks, milestones) | merged | 99799fb55 |
 | #2535 | M1 (T001–T016, T028) | merged | 9860f9862 |
 | #2605 | M2 (T017–T021, T029) | merged | 80f2ba377 |
-| M3 | M3 (T022–T025, T030) | open | — |
+| #2678 | M3 (T022–T025, T030) | merged | f4d9e8d85 |
 
 ## Milestones
 
@@ -38,7 +38,7 @@ commits cherry-picked; the old branch feat/2286_epic-... is abandoned. The untra
 |---|---|---|---|---|---|
 | M1 | T001–T016, T028 | full | agent tools refuse worktrees/sessions deeper than `session.max_depth` with `depth_limit`; links store depth | #2535 | done |
 | M2 | T017–T021, T029 | full | `neighbourhood` reports `max_depth`, `depth`, `role`; bot skill uses them | #2605 | merged |
-| M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | M3 PR | PR open |
+| M3 | T022–T025, T030 | light | live edit of `session.max_depth` in force within 5 s; invalid edit kept out, `last_error` V20 | #2678 | merged |
 
 Polish T026–T027 changes no code: left to the close unit. M1 holds Foundational (10 tasks) plus
 US1 (6 + T028); the story itself is under 10 tasks, so it is not split. Behavior ids `[A*]`/`[U*]`
@@ -116,6 +116,7 @@ None.
 
 - `.orchestrator/` (the M0 bot ledger, untracked, not this run's) made the worktree dirty, so
   `branch-start.sh` refused; the rebase onto origin/main was run by hand instead.
+- Close: tdd-verify FAIL (test-after A12–A17, A4, U27, U7; A11 review only), waived in `tdd/test-list.md` *Waivers*; R3, R7 and the vacuous role check fixed. Left for a later touch: R4 (`Live::new` fixed 300 ms sleep), R5 (A16 test uses `create_session`, A16 text says a create at depth 3), R6 (A15 does not check the list), R9 (duplicate relocation test, eager tests). `speckit-converge`: UNBUILT none. plan-drift M1–M3 clean.
 - `mise run test-scripts` fails on case "a row outside the section does not count" of
   `scripts/tests/check-criteria-observables.test.sh` (want exit 1, got 0). The branch changes no
   script; the failure comes from origin/main as of 2026-12-09.

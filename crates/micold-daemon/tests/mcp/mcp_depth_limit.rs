@@ -179,6 +179,8 @@ async fn a_chain_grows_to_the_maximum_and_the_next_create_is_refused() {
     f.create(IN_A, "b", json!({})).await;
     let c = f.create(IN_B, "c", json!({})).await;
     assert_eq!(c["parent"], "b", "{c}");
+    let near = f.near(IN_C).await;
+    assert_eq!(placed(&near["worktree"]), at("c", 3, "worker"), "{near}");
     let error = f.refused(IN_C, "d", json!({})).await;
     assert_worktree_refusal(&error, "worktree \"d\"", 4, 3);
     f.assert_nothing_of("d");
@@ -471,19 +473,26 @@ async fn depth_and_role_add_no_entry_beyond_the_callers_scope() {
     ] {
         let out = f.call(caller, "neighbourhood", json!({})).await;
         let visible = f.worktrees(caller).await;
+        assert_eq!(out["parent"].is_null(), caller == tree::DEFAULT, "{out}");
         let mut entries = vec![out["worktree"].clone()];
-        if !out["parent"].is_null() {
-            entries.push(out["parent"].clone());
-        }
+        entries.extend(Some(out["parent"].clone()).filter(|parent| !parent.is_null()));
         for list in ["siblings", "children"] {
             entries.extend(out[list].as_array().unwrap().iter().cloned());
         }
         for entry in &entries {
-            let (dir, _, role) = placed(entry);
+            let (dir, depth, role) = placed(entry);
             assert!(visible.contains(&dir), "{caller}: {dir} in {out}");
-            assert!(
-                ["bot", "lead", "worker"].contains(&role.as_str()),
-                "{caller}: {entry}"
+            let (want_depth, want_role) = match dir.as_str() {
+                "default" => (0, "bot"),
+                "P" | "X" => (1, "lead"),
+                "A" | "B" | "Y" => (2, "lead"),
+                "C" => (3, "worker"),
+                other => panic!("{caller}: unexpected entry {other} in {out}"),
+            };
+            assert_eq!(
+                (depth, role.as_str()),
+                (want_depth, want_role),
+                "{caller}: {dir} in {out}"
             );
         }
     }
