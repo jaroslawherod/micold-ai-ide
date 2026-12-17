@@ -34,6 +34,9 @@ prs:
     purpose: "M4 failures, version, stop, remove"
     state: merged
     sha: 4ca775d1577f0272e16d6a372c5a6f8c216037db
+  - pr: 2667
+    purpose: "M5 web client"
+    state: open
 milestones:
   - id: M1
     tasks: "T001-T022"
@@ -63,7 +66,8 @@ milestones:
     tasks: "T042-T046"
     tier: full
     deliverable: "web client"
-    state: queued
+    pr: 2667
+    state: open
   - id: M6
     tasks: "T047-T049"
     tier: full
