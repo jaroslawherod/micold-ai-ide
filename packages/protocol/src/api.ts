@@ -1,6 +1,6 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -144,6 +144,8 @@ export interface OrchestratorApi {
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
   getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
+  /** Runs the daemon's Claude sign-in check now (joining one in flight) and resolves with the new report (#1952 FR-011). */
+  refreshClaudeState(daemon: DaemonId): Promise<ClaudeStateReport>;
   /** The daemon's default prompt template rendered for a worktree, with the title of the issue or ticket it was made from; `null` when the daemon has no template or it renders blank (#2061 M6c3). */
   renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string, issueBody?: string): Promise<string | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`, and a `defaultPromptTemplate` that does not parse is refused `unknown_placeholder` or `unbalanced_brace` with nothing stored (1161 FR-005). */
@@ -652,6 +654,8 @@ export interface DaemonDetail {
   cert?: DaemonCert;
   /** Its last reported memory state (#2383, FR-013); absent when it reported none or has no cgroup figures. */
   memory?: MemorySnapshot;
+  /** Its Claude sign-in state as last reported (#1952 FR-007); absent when it never reported, which reads as unknown, never as signed in. */
+  claudeState?: ClaudeStateReport;
 }
 
 /** Where an enrolled daemon's certificate stands; "renewing" is a hint the UI derives from the expiry, never a state. */
@@ -867,7 +871,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */

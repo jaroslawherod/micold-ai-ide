@@ -1,0 +1,20 @@
+# Plan drift, M3
+
+Paths the diff touches that no M3 task names, and why:
+
+- `apps/client/src/features/settings/ClaudeStateLine.tsx`, `DaemonConnections.tsx` (T017 names
+  `DaemonSettingsSection.tsx`): the daemon row with the details from the orchestrator (last seen,
+  certificate) is `DaemonRow` in `DaemonConnections.tsx`; `DaemonSettingsSection.tsx` holds a
+  daemon's switches, not its details. The state line is its own component beside the row.
+- `StateIndicator` (plan, principle VIII) is typed to session states (working, idle, ...); the state
+  line uses plain text naming the state, never colour alone, and the shared `RelativeTime`.
+- `apps/client/src/components/DocsLink.tsx`, `apps/client/src/platform/docs.ts`: the shared docs
+  link and its URL constant ("docs URL constant shared").
+- `packages/protocol/src/api.ts`, `src/real/RealOrchestratorApi.ts`, `src/mock/index.ts`,
+  `tests/api.test.ts`: the client reaches the orchestrator only through `@micold/protocol`, so
+  `DaemonDetail.claudeState` and `refreshClaudeState` are mapped there.
+- T016, T018a: the tests are under `apps/client/tests/` (the client's Jest root), not
+  `src/features/`; T018a's test is in the existing `tests/transcript/TranscriptView.test.tsx`.
+  The plan says vitest; the client runs Jest.
+- `docs/user-guide/web-client.md`: the guide's transcript section names the sign-in notice, so it
+  now names the docs link and the Settings row (T019's "settings page of the guide").

@@ -10,8 +10,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1952
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
-- **Phase**: milestone M2 (PR open, waiting on CI)
-- **Next step**: orchestrator waits on CI and merges M2, then M3 (T016–T019, T018a)
+- **Phase**: milestone M3 (implementing)
+- **Next step**: implement M3 (T016–T019, T018a), review, open PR
+- **M3 unit**: model opus, effort high, flow feature (full)
 
 ## Pull requests
 
@@ -19,15 +20,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2288 | Design | merged | a31d1db58412aac948f6e0d31d0408f582bc64c5 |
 | #2335 | M1 | merged | f541dfba563a63355c0775f30a01610c0b232da9 |
-| #2660 | M2 | open |  |
+| #2660 | M2 | merged | 2d8a0c2b6aeb82858cf226c521e433f7cec8216c |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T010, T008a | full | Provider routes (Bedrock/Vertex/Foundry) and docs | #2335 | merged |
-| M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #2660 | in review |
-| M3 | T016–T019, T018a | full | Claude state in the web client | #… | pending |
+| M2 | T011–T015, T014a, T015a | full | Claude state report on daemon and wire | #2660 | merged |
+| M3 | T016–T019, T018a | full | Claude state in the web client | #… | running |
+
+### M3 tasks and gates
+
+| Task | State | Assignee | Model | Effort | Gates run | Gates excluded (reason) |
+|---|---|---|---|---|---|---|
+| T016, T017 | running | M3 unit | opus | high | client jest (settings tests), `tsc` of client and protocol, protocol tests | Rust scoped gate (no Rust change); e2e (on demand, CI) |
+| T018a, T018 | running | M3 unit | opus | high | client jest (transcript test), `tsc` | same |
+| T019 | running | M3 unit | opus | high | `check-doc-set-complete.sh` | build (docs only) |
 
 ## Decisions
 

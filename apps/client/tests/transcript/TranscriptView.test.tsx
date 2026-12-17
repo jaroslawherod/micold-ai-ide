@@ -4,7 +4,9 @@ import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PermissionChoice, type PermissionPrompt, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
+import { Linking } from "react-native";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
+import { CLAUDE_SETUP_DOCS_URL } from "../../src/platform/docs";
 import { localeStore } from "../../src/i18n/localeStore";
 import { enterSends } from "../../src/platform/composerKeys";
 import { revealChips } from "../support/composerMenu";
@@ -91,6 +93,17 @@ describe("TranscriptView", () => {
     expect(screen.queryByTestId("transcript-sign-in-needed")).toBeNull();
     await send({ type: "entries", entries: [{ ...e(2, "text", "Not logged in · Please run /login"), sign_in_needed: true }] });
     expect(screen.getByTestId("transcript-sign-in-needed")).toHaveTextContent(/not signed in.*claude auth login.*-c daemon-0 -- claude auth login/);
+  });
+
+  // #1952 FR-008: the sign-in notice carries the link to the docs on setting Claude Code up.
+  it("links the sign-in notice to the Claude Code setup docs", async () => {
+    const open = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "text", "Not logged in · Please run /login"), sign_in_needed: true }] });
+    const link = screen.getByRole("link", { name: "How to set up Claude Code on a daemon" });
+    await act(async () => fireEvent.press(link));
+    expect(open).toHaveBeenCalledWith(CLAUDE_SETUP_DOCS_URL);
   });
 
   // 2198 M4 (FR-010): a CLI that exited mid-turn leaves a note in the user's language, not an empty line.
