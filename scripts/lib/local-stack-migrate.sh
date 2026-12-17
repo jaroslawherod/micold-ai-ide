@@ -149,7 +149,9 @@ migrate_preflight() {
 }
 # Called once the directory is writable: migration/ (0700) and the `preflight` record.
 migrate_begin() {
-  mkdir -p "$DATA/migration" && chmod 700 "$DATA/migration" 2>/dev/null || true
+  # Mode only at creation: copy-pg later opens it to group 70 (0770), and a rerun that resumes at
+  # `restored` must keep that, or the restore Job (UID 70) cannot read dump.sql (#2657 M6).
+  [ -d "$DATA/migration" ] || { mkdir -p "$DATA/migration" && chmod 700 "$DATA/migration"; } 2>/dev/null || true
   mig_done preflight || mig_record preflight
 }
 
