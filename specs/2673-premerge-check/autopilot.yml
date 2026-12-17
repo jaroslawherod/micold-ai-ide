@@ -10,10 +10,20 @@ model: opus
 supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
-phase: tasks
-next_step: "tasks unit"
+phase: milestones
+next_step: "M1 after the design PR merges"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T008
+    tier: full
+    deliverable: premerge-check.sh with one reason slug per condition, and the guard decides through the same vl_evaluate
+    state: queued
+  - id: M2
+    tasks: T009-T017
+    tier: full
+    deliverable: ledger-repair.sh, the bounded check-act-check loop in tasks/merge.md, wait logs under .autopilot/logs, CLAUDE.md rules
+    state: queued
 tasks:
   - id: S
     unit: spec unit
@@ -67,6 +77,12 @@ reviews:
     snapshot: "951727bfc5b7e2c56537a5356d1c6d6cd8f9e07f:4090ffeb4bf812228c4c6ae9f8959a557860f554"
     head: 4bfec0000f326df9e2cd4acc17edc8f73b668b60
     verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "7be181dcea2dbb4ced02698fddf141af62b156c7:1e074c29965b627a5b3702e068f25f99c864c91b"
+    head: ce4322f99c0293bce0b44473e088b5b0a8d08aec
+    verdict: "CHANGES: 2 MAJOR 2 MINOR, all fixed (test-design edits, checked against findings)"
 declined: []
 handover: None.
 escalation: None.
