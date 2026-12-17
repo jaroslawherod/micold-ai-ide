@@ -10,13 +10,17 @@ worktree_branch: claude/project-thread-urz4xh
 started: 2026-12-17
 phase: milestones
 next_step: "PR open. Fresh-subagent reviews (spec, plan, tasks, review A and B) were not run: this unit had no Agent tool. The orchestrator dispatches them, then waits on CI and merges"
-prs: []
+prs:
+  - pr: 2697
+    purpose: Design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T009
     tier: full
     deliverable: "An agent's create_session or start_session with allow_additional_session: true is refused by policy on every call; resume and /clear keep the one session; tool text, user guide and skill say so."
-    state: queued
+    pr: 2697
+    state: open
 tasks:
   - id: T001-T009
     unit: "M2 unit (spec, plan, tasks and M1 in one unit)"
