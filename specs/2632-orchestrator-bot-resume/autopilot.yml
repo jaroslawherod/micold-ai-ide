@@ -87,6 +87,18 @@ reviews:
     snapshot: "482be30120e87dd3445a3a31db210e6bd7fd91a2:cad96162c67dd0c576a4dbdf08b1032f15f579d6"
     head: 445b72736f236172ae9b322e08d9d578bd1e85cc
     verdict: CLEAN
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "b3c5f5aad2b0b1c78ac506e572ae709e13f858a9:ba705c0fee56e18138be0036465b4c4f278f96f1"
+    head: ba705c0fee56e18138be0036465b4c4f278f96f1
+    verdict: "CLEAN (fix diff since 405908013; 2 MINOR, not fixed)"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "b3c5f5aad2b0b1c78ac506e572ae709e13f858a9:ba705c0fee56e18138be0036465b4c4f278f96f1"
+    head: ba705c0fee56e18138be0036465b4c4f278f96f1
+    verdict: "CLEAN (fix diff since 405908013; 2 MINOR, not fixed)"
 declined: []
 handover: None.
 escalation: None.
