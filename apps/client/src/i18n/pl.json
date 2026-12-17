@@ -1045,5 +1045,9 @@
   "refusal.alreadyStarting": "Już się uruchamia.",
   "refusal.kindUnavailable": "Ten orkiestrator nie oferuje takiego rodzaju demona.",
   "refusal.notMismatched": "Wersja demona się zgadza; nie ma czego zastępować.",
-  "refusal.hasSessions": "Najpierw zakończ lub przenieś sesje demona."
+  "refusal.hasSessions": "Najpierw zakończ lub przenieś sesje demona.",
+  "provisioned.editNamed": "Edytuj {name}",
+  "provisioned.edit.title": "Edytuj {name}",
+  "provisioned.edit.note": "Zapisane ustawienia nie są tu pokazane. Wpisz ponownie każde pole; nowe wartości zadziałają przy następnym uruchomieniu.",
+  "provisioned.edit.submit": "Zapisz zmiany"
 }

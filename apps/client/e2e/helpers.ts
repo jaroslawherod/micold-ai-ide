@@ -70,6 +70,7 @@ type ProvisionMock = {
   setProvisionerKinds(kinds: { kind: string; offered: boolean; reason?: string }[]): void;
   failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;
   setProvisionedSessions(daemon: string, sessions: string[]): void;
+  setProvisionedLeftovers(leftovers: string[]): void;
   setRole(role: string): void;
 };
 

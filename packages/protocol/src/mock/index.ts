@@ -26,6 +26,8 @@ export interface MockControl {
   failProvisionStart(failure: { step: ProvisionStep; cause: string; reason?: string } | null): void;
   /** Sets the active sessions of a provisioned daemon: a stop asks to confirm them (#1957 FR-006). */
   setProvisionedSessions(daemon: string, sessions: string[]): void;
+  /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
+  setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
   pushBatch(changes: ChangeInput[]): void;
   setProviders(providers: AuthProvider[]): void;
@@ -314,6 +316,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let provisionSerial = 0;
   const provisioned = new Map<string, { row: ProvisionedSummary; settings: KindSettings; attempt: StartStep[]; failure?: ProvisionedSummary["failure"] }>();
   const provisionedSessions = new Map<string, string[]>();
+  let provisionLeftovers: string[] = [];
   const provisionTimers = new Map<string, ReturnType<typeof setTimeout>>();
   const putProvisioned = (id: string, row: ProvisionedSummary) => {
     provisioned.get(id)!.row = row;
@@ -877,7 +880,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         provisioned.delete(daemon);
         provisionedSessions.delete(daemon);
         pushBatch([{ kind: "remove", entity: { type: "provisioned", id: daemon } }]);
-        return { outcome: "removed", leftovers: [] };
+        return { outcome: "removed", leftovers: provisionLeftovers };
       },
       async getStartAttempt(daemon) {
         const entry = provisionedEntry(daemon);
@@ -1454,6 +1457,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setProvisionedSessions: (daemon, sessions) => {
       provisionedSessions.set(daemon, [...sessions]);
+    },
+    setProvisionedLeftovers: (leftovers) => {
+      provisionLeftovers = [...leftovers];
     },
     enrollDaemon: (tokenId, daemon) => {
       const found = enrollTokens.find((t) => t.tokenId === tokenId);

@@ -36,12 +36,13 @@ function parseSecrets(text: string): AllowedSecret[] | null {
 
 const wholeNumber = (text: string) => (/^\d+$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null);
 
-export function AddDaemonDialog({ kinds, onClose }: { kinds: readonly ProvisionerKind[]; onClose(): void }) {
+/** `edit`: change this stopped daemon instead of adding one. Its settings are not readable through the API, so every field starts empty and the dialog says so. */
+export function AddDaemonDialog({ kinds, onClose, edit }: { kinds: readonly ProvisionerKind[]; onClose(): void; edit?: { id: string; name: string } }) {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run } = useRequest();
   const [kind, setKind] = useState<string>(kinds[0]?.kind ?? "kubernetes");
-  const [text, setText] = useState<Record<string, string>>({ name: "", image: "", cpu: "", memory: "", storageSize: "", storageClass: "", repo: "", secrets: "" });
+  const [text, setText] = useState<Record<string, string>>({ name: edit?.name ?? "", image: "", cpu: "", memory: "", storageSize: "", storageClass: "", repo: "", secrets: "" });
   const [errors, setErrors] = useState<Errors>({});
   const set = (key: string) => (value: string) => setText((prev) => ({ ...prev, [key]: value }));
   const submit = () => {
@@ -69,7 +70,7 @@ export function AddDaemonDialog({ kinds, onClose }: { kinds: readonly Provisione
       allowed_secrets: secrets!,
     };
     run(
-      () => orchestrator.addProvisionedDaemon(text.name!.trim(), settings),
+      () => (edit ? orchestrator.editProvisionedDaemon(edit.id, settings) : orchestrator.addProvisionedDaemon(text.name!.trim(), settings)),
       (result) => {
         if (result.outcome === "saved") return onClose();
         if (result.outcome === "name_in_use") return setErrors({ name: t("provisioned.add.nameInUse") });
@@ -88,7 +89,7 @@ export function AddDaemonDialog({ kinds, onClose }: { kinds: readonly Provisione
         onChangeText={set(key)}
         autoCapitalize="none"
         autoCorrect={false}
-        disabled={busy}
+        disabled={busy || (key === "name" && edit !== undefined)}
         error={Boolean(errors[field])}
         multiline={opts.multiline}
         keyboardType={opts.numeric ? "numeric" : "default"}
@@ -102,9 +103,10 @@ export function AddDaemonDialog({ kinds, onClose }: { kinds: readonly Provisione
   );
   return (
     <AppDialog visible onDismiss={onClose} busy={busy} testID="add-daemon-dialog">
-      <Dialog.Title>{t("provisioned.add.title")}</Dialog.Title>
+      <Dialog.Title>{edit ? t("provisioned.edit.title", { name: edit.name }) : t("provisioned.add.title")}</Dialog.Title>
       <Dialog.ScrollArea>
         <View style={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
+          {edit ? <Text variant="bodySmall" testID="edit-daemon-note">{t("provisioned.edit.note")}</Text> : null}
           {kinds.length > 1 ? <ChoiceGroup label={t("provisioned.add.kind")} value={kind} options={kinds.map((k) => ({ value: k.kind, label: t(`provisioned.add.kind.${k.kind}` as MessageId) }))} onChange={setKind} /> : null}
           {input("name", "name", "provisioned.add.name")}
           {input("image", "image", "provisioned.add.image")}
@@ -126,8 +128,8 @@ export function AddDaemonDialog({ kinds, onClose }: { kinds: readonly Provisione
         <Button onPress={onClose} disabled={busy} accessibilityLabel={t("common.cancel")}>
           {t("common.cancel")}
         </Button>
-        <Button onPress={submit} disabled={busy} accessibilityLabel={t("provisioned.add.submit")}>
-          {t("provisioned.add.submit")}
+        <Button onPress={submit} disabled={busy} accessibilityLabel={edit ? t("provisioned.edit.submit") : t("provisioned.add.submit")}>
+          {edit ? t("provisioned.edit.submit") : t("provisioned.add.submit")}
         </Button>
       </Dialog.Actions>
     </AppDialog>

@@ -29,6 +29,9 @@ Forget and Revoke, and get no Start or Stop.
   the daemon to link, check the version) with the one in progress marked. The progress is read from
   the orchestrator, so a reload, another tab or another person's browser shows the same steps.
 - A failed start shows the failed step and the cause under the row; **Start** tries again.
+- **Edit** (the pencil, on a Stopped or Failed daemon) opens the same form with the name locked. The
+  API does not return the saved settings, so the form starts empty and says so: enter every field
+  again. The new values apply at the next start.
 - **Stop** asks first when the daemon has sessions, naming them; confirming ends them and deletes
   the pod, keeping the volume.
 - **Remove** (in the row's **More actions** menu) always asks, naming what it deletes (pod, volume,

@@ -1045,5 +1045,9 @@
   "refusal.alreadyStarting": "It is already starting.",
   "refusal.kindUnavailable": "This orchestrator does not offer that kind of daemon.",
   "refusal.notMismatched": "The daemon's version matches; there is nothing to replace.",
-  "refusal.hasSessions": "End or move the daemon's sessions first."
+  "refusal.hasSessions": "End or move the daemon's sessions first.",
+  "provisioned.editNamed": "Edit {name}",
+  "provisioned.edit.title": "Edit {name}",
+  "provisioned.edit.note": "The saved settings are not shown here. Enter every field again; the new values apply at the next start.",
+  "provisioned.edit.submit": "Save changes"
 }

@@ -5,10 +5,11 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
-import type { ProvisionedSummary, ProvisionerKind } from "@micold/protocol";
+import { ApiError, type ProvisionedSummary, ProvisionerKind } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
-import { useCallerRole } from "../../api/useMayChange";
+import { useCallerRole, useChangingState } from "../../api/useMayChange";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
+import { IconAction } from "../../components/IconAction";
 import { OverflowMenu } from "../../components/OverflowMenu";
 import { SettingsCard } from "../../components/SettingsCard";
 import { StepProgress } from "../../components/StepProgress";
@@ -32,11 +33,19 @@ export function ProvisionedDaemons() {
   const [kinds, setKinds] = useState<ProvisionerKind[] | null>(null);
   const [loadFailure, setLoadFailure] = useState<MessageId | null>(null);
   const [adding, setAdding] = useState(false);
+  const [editing, setEditing] = useState<ProvisionedSummary | null>(null);
+  // What a removal could not clean up outlives the row it came from (FR-021).
+  const [leftovers, setLeftovers] = useState<{ name: string; items: string[] } | null>(null);
   useEffect(() => {
     let current = true;
     orchestrator.listProvisioners().then(
       (k) => current && (setKinds(k), setLoadFailure(null)),
-      (err: unknown) => current && setLoadFailure(errorKeyOf(err)),
+      // An orchestrator that predates provisioning offers no kind; that is not a failure.
+      (err: unknown) => {
+        if (!current) return;
+        if (err instanceof ApiError && err.code === "unknown_type") setKinds([]);
+        else setLoadFailure(errorKeyOf(err));
+      },
     );
     return () => {
       current = false;
@@ -68,8 +77,13 @@ export function ProvisionedDaemons() {
       ) : null}
       {rows.length === 0 ? <Text variant="bodyMedium">{t("provisioned.none")}</Text> : null}
       {rows.map((row) => (
-        <ProvisionedRow key={row.id} row={row} owner={owner} kindOffered={offered.some((k) => k.kind === row.kind)} />
+        <ProvisionedRow key={row.id} row={row} owner={owner} kindOffered={offered.some((k) => k.kind === row.kind)} onEdit={() => setEditing(row)} onRemoved={(items) => setLeftovers(items.length > 0 ? { name: row.name, items } : null)} />
       ))}
+      {leftovers ? (
+        <Text accessibilityRole="alert" variant="bodySmall" testID="provisioned-leftovers">
+          {t("provisioned.leftovers", { name: leftovers.name, items: leftovers.items.join(", ") })}
+        </Text>
+      ) : null}
       {owner && offered.length > 0 ? (
         <View style={{ flexDirection: "row" }}>
           <Button mode="outlined" onPress={() => setAdding(true)} accessibilityLabel={t("provisioned.add")}>
@@ -78,6 +92,7 @@ export function ProvisionedDaemons() {
         </View>
       ) : null}
       {adding ? <AddDaemonDialog kinds={offered} onClose={() => setAdding(false)} /> : null}
+      {editing && owner ? <AddDaemonDialog kinds={offered} edit={{ id: editing.id, name: editing.name }} onClose={() => setEditing(null)} /> : null}
     </SettingsCard>
   );
 }
@@ -100,16 +115,16 @@ const STATE_KEYS: Record<string, MessageId> = {
   stopping: "provisioned.state.stopping",
 };
 
-function stateKey(state: string): MessageId {
-  return STATE_KEYS[state] ?? "provisioned.state.stopped";
+function stateKey(state: string): MessageId | undefined {
+  return STATE_KEYS[state];
 }
 
-function ProvisionedRow({ row, owner, kindOffered }: { row: ProvisionedSummary; owner: boolean; kindOffered: boolean }) {
+function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: ProvisionedSummary; owner: boolean; kindOffered: boolean; onEdit(): void; onRemoved(leftovers: string[]): void }) {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run, clear } = useRequest();
-  const [pending, setPending] = useState<Pending | null>(null);
-  const [leftovers, setLeftovers] = useState<string[]>([]);
+  // Reads as closed while the caller is not an owner, and stays closed after a later raise.
+  const [pending, setPending] = useChangingState<Pending | null>(null);
   const starting = row.state === "starting";
   const failed = row.state === "failed" && row.failure;
   const stepLabel = (id: string) => t(STEP_KEYS[id] ?? "provisioned.step.createSecrets");
@@ -124,7 +139,7 @@ function ProvisionedRow({ row, owner, kindOffered }: { row: ProvisionedSummary; 
       (result) => {
         if (result.outcome === "confirmation_required") return setPending({ kind: "remove", row, items: result.willDelete });
         setPending(null);
-        setLeftovers(result.leftovers);
+        onRemoved(result.leftovers);
       },
     );
   return (
@@ -134,7 +149,7 @@ function ProvisionedRow({ row, owner, kindOffered }: { row: ProvisionedSummary; 
           {row.name}
         </Text>
         <Text variant="labelMedium" testID={`provisioned-state-${row.id}`}>
-          {t(stateKey(row.state))}
+          {stateKey(row.state) ? t(stateKey(row.state)!) : row.state}
         </Text>
         {owner ? (
           <>
@@ -153,6 +168,9 @@ function ProvisionedRow({ row, owner, kindOffered }: { row: ProvisionedSummary; 
                 {t("provisioned.stop")}
               </Button>
             ) : null}
+            {row.state === "stopped" || row.state === "failed" ? (
+              <IconAction icon="pencil-outline" label={t("provisioned.editNamed", { name: row.name })} disabled={busy} onPress={onEdit} testID={`provisioned-edit-${row.id}`} />
+            ) : null}
             <OverflowMenu label={t("provisioned.more", { name: row.name })} items={[{ id: "remove", label: t("provisioned.remove"), icon: "delete-outline", destructive: true, onPress: () => (clear(), remove(false)) }]} />
           </>
         ) : null}
@@ -167,11 +185,6 @@ function ProvisionedRow({ row, owner, kindOffered }: { row: ProvisionedSummary; 
       ) : null}
       {row.state === "version_mismatch" ? (
         <Text variant="bodySmall">{t("provisioned.mismatch", { version: row.daemon_version ?? "?", supported: (row.supported_versions ?? []).join(", ") })}</Text>
-      ) : null}
-      {leftovers.length > 0 ? (
-        <Text accessibilityRole="alert" variant="bodySmall">
-          {t("provisioned.leftovers", { name: row.name, items: leftovers.join(", ") })}
-        </Text>
       ) : null}
       {failure && !pending ? (
         <Text accessibilityRole="alert" variant="bodySmall">

@@ -153,3 +153,30 @@ test("a removal names what it deletes and removes the row", async ({ page }) => 
   await confirm.getByRole("button", { name: "Remove daemon" }).click();
   await expect(section.getByTestId("provisioned-row-pv1")).toHaveCount(0);
 });
+
+test("an owner edits a stopped daemon; the form says the saved settings are not shown", async ({ page }) => {
+  const section = await openProvisioned(page);
+  await addDaemon(page, "build box");
+  await section.getByRole("button", { name: "Edit build box" }).click();
+  const dialog = page.getByTestId("add-daemon-dialog");
+  await expect(dialog.getByTestId("edit-daemon-note")).toBeVisible();
+  await expect(dialog.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  await dialog.getByRole("textbox", { name: "Image" }).fill("registry.example/daemon:2");
+  await dialog.getByRole("textbox", { name: "CPU (millicores)" }).fill("1000");
+  await dialog.getByRole("textbox", { name: "Memory (MiB)" }).fill("1024");
+  await dialog.getByRole("textbox", { name: "Storage size" }).fill("5Gi");
+  await dialog.getByRole("button", { name: "Save changes" }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(section.getByTestId("provisioned-row-pv1")).toContainText("build box");
+});
+
+test("a removal that leaves objects behind says so after the row is gone", async ({ page }) => {
+  const section = await openProvisioned(page);
+  await addDaemon(page, "build box");
+  await provisionMock(page, "setProvisionedLeftovers", ["volume pv-build-box"]);
+  await section.getByRole("button", { name: "More actions for build box" }).click();
+  await page.getByRole("menuitem", { name: "Remove" }).click();
+  await page.getByTestId("provisioned-remove-confirm").getByRole("button", { name: "Remove daemon" }).click();
+  await expect(section.getByTestId("provisioned-row-pv1")).toHaveCount(0);
+  await expect(section.getByTestId("provisioned-leftovers")).toContainText("volume pv-build-box");
+});
