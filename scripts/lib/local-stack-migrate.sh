@@ -228,6 +228,9 @@ migrate_restore() {
     || mig_fail restored "database" "CloudNativePG did not become Ready" "rerun"
   kubectl --context "$CONTEXT" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=0 9>&- >/dev/null
   kubectl --context "$CONTEXT" -n "$NS" delete job -l micold.dev/migrate --ignore-not-found 9>&- >/dev/null
+  # The restored database knows no carried daemon yet; a certificate left on a daemon volume by an
+  # earlier, deleted cluster (a rerun after a failure) would skip enrollment and never be accepted.
+  mig_job remove "$NS" PATHS="daemon-pvc-*/enrollment" || mig_fail restored "removal of stale daemon enrollments" "$(printf '%s' "$MIG_LOG" | tail -n 1)" "rerun"
   mig_job restore "$NS" CLUSTER="$RELEASE-db" || mig_fail restored "restore of the dump as app" "$(printf '%s' "$MIG_LOG" | grep -E 'MISMATCH|FOREIGN|ERROR' | head -1)" "nothing was changed in the old directories; rerun, or open an issue with the digests above"
   kubectl --context "$CONTEXT" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=1 9>&- >/dev/null
   kubectl --context "$CONTEXT" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&- >/dev/null

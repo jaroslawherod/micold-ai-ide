@@ -183,6 +183,8 @@ run_check M7 m7 || note_rc 1
 # --- M9: the removal (refused on an unverified copy first, then on the verified directory) ---------------------
 m9() {
   local before
+  # The removal takes the stack lock: the stack M7 left running is stopped first, and restarted at the end.
+  stop_stack
   before="$(digest "$WORK/m8-lists")"
   ! MICOLD_LOCAL_DATA_DIR="$WORK/m8-lists" "$ROOT/scripts/local-stack.sh" remove-old-layout --yes </dev/null || { say "removed on an unverified directory" >&2; return 1; }
   [ "$(digest "$WORK/m8-lists")" = "$before" ] || { say "a refused removal changed the unverified directory" >&2; return 1; }
@@ -192,8 +194,8 @@ m9() {
   MICOLD_LOCAL_DATA_DIR="$DATA" "$ROOT/scripts/local-stack.sh" remove-old-layout --yes </dev/null || { say "remove-old-layout --yes failed on the verified directory" >&2; return 1; }
   local p
   for p in postgres postgres-password orchestrator daemon-0 daemon-1 daemon-2; do sudo test ! -e "$DATA/$p" || { say "$p is still there" >&2; return 1; }; done
-  sudo test -e "$DATA/layout" && carried local-0,local-1,local-2 || { say "the removal took the new layout or a carried row" >&2; return 1; }
-  stop_stack; new_up "$DATA" MICOLD_LOCAL_DAEMONS=3 && [ "$(state "$DATA")" = verified ] && carried local-0,local-1,local-2
+  sudo test -e "$DATA/layout" || { say "the removal took the new layout" >&2; return 1; }
+  new_up "$DATA" MICOLD_LOCAL_DAEMONS=3 && [ "$(state "$DATA")" = verified ] && carried local-0,local-1,local-2
 }
 run_check M9 m9 || note_rc 1
 stop_stack

@@ -165,7 +165,9 @@ say("claude is found on the daemon's PATH");
 // The project's token: the orchestrator hands it to the daemon for the sessions of this project's
 // locations, and the fake GitHub takes any `fake-good*` value for a push.
 const TOKEN = "fake-good-probe-push-token";
-ok(await conn.ask({ type: "add_github_token", name: "probe", value: TOKEN, owner: "octo" }), "add_github_token");
+// A carried-over stack (the upgrade e2e) already holds the token an earlier probe added.
+const tokenAdded = await conn.ask({ type: "add_github_token", name: "probe", value: TOKEN, owner: "octo" });
+if (tokenAdded?.code !== "duplicate_name") ok(tokenAdded, "add_github_token");
 const added = ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/octo/repo" }), "add_project");
 if (added.type !== "project_added") fail(`add_project answered ${JSON.stringify(added)}`);
 const project = added.project;
