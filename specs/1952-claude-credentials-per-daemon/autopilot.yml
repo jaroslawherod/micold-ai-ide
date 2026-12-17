@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: feat/1952_triage-claude-credentials
 started: 2026-12-08
 phase: milestones
-next_step: "M3 part 4: mise run client-test on HEAD (main merge touched the client); review A round 2 (scoped, sonnet; last snapshot 3ecf0c46e013d76a721cacd0e301ee25064f641c:b3f99c5d11b8cce678124340ae3a520d56215688) on the fix diff plus the main merge; review B (conformance, sonnet); visual pass (mise run client-e2e); record verdicts; PR titled feat(1952): show each daemon's Claude state in the web client (#1952)"
+next_step: "M3 PR open: orchestrator waits on CI and merges; then the close unit"
 prs:
   - pr: 2288
     purpose: Design
@@ -42,7 +42,7 @@ milestones:
     tasks: T016-T019, T018a
     tier: full
     deliverable: "Claude state in the web client"
-    state: running
+    state: open
 tasks:
   - id: T016, T017
     unit: M3 unit
@@ -53,13 +53,13 @@ tasks:
     gates:
       - gate: client jest (settings tests), tsc of client and protocol, protocol tests
         status: run
-        result: "green at b3f99c5d1; full mise run client-test pending on HEAD"
+        result: "mise run client-test green at 27e6a69a0 (lint, typecheck, Jest 2128 passed)"
       - gate: Rust scoped gate
         status: excluded
         reason: "no Rust change"
       - gate: e2e
         status: excluded
-        reason: "on demand, CI"
+        reason: "on demand, CI; local mise run client-e2e cannot launch browsers on this host (missing X11/GTK libraries), so the visual pass is left to CI"
   - id: T018a, T018
     unit: M3 unit
     model: opus
@@ -69,13 +69,13 @@ tasks:
     gates:
       - gate: client jest (transcript test), tsc
         status: run
-        result: "green at b3f99c5d1; full mise run client-test pending on HEAD"
+        result: "mise run client-test green at 27e6a69a0 (lint, typecheck, Jest 2128 passed)"
       - gate: Rust scoped gate
         status: excluded
         reason: "no Rust change"
       - gate: e2e
         status: excluded
-        reason: "on demand, CI"
+        reason: "on demand, CI; local mise run client-e2e cannot launch browsers on this host (missing X11/GTK libraries), so the visual pass is left to CI"
   - id: T019
     unit: M3 unit
     model: opus
@@ -229,7 +229,23 @@ reviews:
     head: b3f99c5d11b8cce678124340ae3a520d56215688
     snapshot: "3ecf0c46e013d76a721cacd0e301ee25064f641c:b3f99c5d11b8cce678124340ae3a520d56215688"
     verdict: "CHANGES: F1 capability gate, F2 refresh counts from answer time, F3 refresh when not signed in, F4 commit protocol test, F5 openExternalLink + clear failure: all fixed (F2 partly, see declined)"
+  - review: "A (code-review)"
+    round: 2
+    scope: M3
+    snapshot: "ae137509f4bc26f343d08b8ddd3fe3c4d89e1833:27e6a69a0774cc5eb0a79825cf6d9fca5d333626"
+    head: d8a61bf1a9c6c05e85ea8901ed5973e032721289
+    verdict: "CLEAN (scoped, sonnet: fix diff plus main merge; round-1 fixes confirmed, F2 declined part stands)"
+  - review: "B (conformance)"
+    round: 1
+    scope: M3
+    snapshot: "ae137509f4bc26f343d08b8ddd3fe3c4d89e1833:27e6a69a0774cc5eb0a79825cf6d9fca5d333626"
+    head: d8a61bf1a9c6c05e85ea8901ed5973e032721289
+    verdict: "CLEAN (2 MINOR: F1 drift line fixed prose only, F2 accepted as follow-up; Verify: Jest 59 client + 12 protocol tests passed)"
 declined:
+  - milestone: M3
+    review: B
+    finding: "R1 F2 MINOR: ClaudeStateLine shows the state as text, not StateIndicator (Principle VIII)"
+    why: "accepted: StateIndicator is typed to session states (drift-M3.md); a generic status indicator is a follow-up"
   - milestone: design
     review: plan
     finding: "Round 1: 3 MAJOR + 2 MINOR"
@@ -277,5 +293,7 @@ declined:
 handover: None.
 escalation: None.
 followups:
+  - "M3 review B F2: a generic status indicator shared component, so ClaudeStateLine can use it instead of text (StateIndicator is typed to session states)."
+  - "M3 visual pass: mise run client-e2e could not launch browsers on the unit host (missing system libraries); screenshots left to CI or a human run."
   - "M2: the orchestrator keeps the Claude report of a daemon only while a conversation to it is open (review A F3); consider a link push over the daemon link (protocol change, outside M3's client scope)."
   - "Plan finding: Foundry has no key-path variable, so the daemon reads the file for Foundry only (spec amended; research D1)."
