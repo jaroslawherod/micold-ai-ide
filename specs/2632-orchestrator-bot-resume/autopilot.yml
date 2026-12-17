@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
 started: 2026-12-17
 phase: milestones
-next_step: "milestone M1: implement T000-T010, reviews, PR"
+next_step: "milestone M1: T007-T010 (skill text), then verify.md reviews and the PR"
 prs:
   - pr: 2699
     purpose: Design
@@ -49,11 +49,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: "script suites autopilot-schema, autopilot-schema-drift, autopilot-bot-status, autopilot-queue"
         status: run
-        result: pending
+        result: "green at fad5a87f9: schema 254, schema-drift 13, bot-status 11, queue 33 ok"
       - gate: check-doc-set-complete
         status: run
         result: pending
@@ -65,11 +65,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: "script suite autopilot-bot-ledger (new), autopilot-queue"
         status: run
-        result: pending
+        result: "green at fad5a87f9: bot-ledger 58 ok, queue 33 ok"
       - gate: Rust scoped gate
         status: excluded
         reason: "no Rust change"
@@ -94,10 +94,10 @@ decisions:
     by: user
     evidence: "issue #2632 comment (owner clarification)"
   - id: D2
-    phase: M1
+    phase: milestones
     question: "orchestrator-bot was renamed to coordinator on main (#2690) after the plan: where do resume.md and the SKILL.md edits go?"
     answer: "into .claude/skills/coordinator/ (SKILL.md, resume.md, formats.md); orchestrator-bot/SKILL.md stays the alias that forwards its arguments, so /orchestrator-bot resume still works"
-    by: unit
+    by: agent-resolved
     evidence: "ae346f730 #2286 rename; orchestrator-bot/SKILL.md is a 10-line alias"
 reviews:
   - review: Spec review
@@ -149,6 +149,18 @@ reviews:
     head: ba705c0fee56e18138be0036465b4c4f278f96f1
     verdict: "CLEAN (fix diff since 405908013; 2 MINOR, not fixed)"
 declined: []
-handover: None.
+handover: |
+  Done (commits 59f84d837..fad5a87f9, tdd.run cycles 1-4 in tdd/cycle-log.md): T000-T006 ticked.
+  owner field in schemas/bot-ledger.yml and coordinator/formats.md; scripts/autopilot/bot_ledger.py
+  (ledger_path, locked_update, write; select, owner, restarts, row, event, note, tick) with wrapper
+  bot-ledger.sh; queue.py imports the shared lock and write; new scripts/tests/autopilot-bot-ledger.test.sh.
+  The orchestrator-bot skill is now an alias of coordinator (decision D2): write resume.md and the
+  SKILL.md edits in .claude/skills/coordinator/, not orchestrator-bot/.
+  Next: T007 (coordinator/resume.md per contracts/resume-command.md and plan.md steps 1-8; SKILL.md
+  argument-hint, Inputs and limits Resume line, Ledger and Wake and recover pointers, owner check on
+  start and wake), T008-T010 (run the five suites; quickstart B scenarios: this unit is at depth 1, so
+  B8 can be run directly; record which B scenarios ran and which are left to the coordinator in the
+  PR). Then tasks/verify.md (scoped checks: the five suites and check-doc-set-complete; review A
+  high, review B conformance) and tasks/pr.md. No PR open yet; nothing pushed.
 escalation: None.
 followups: []
