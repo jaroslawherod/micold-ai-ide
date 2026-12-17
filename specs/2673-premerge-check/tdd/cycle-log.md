@@ -61,3 +61,19 @@ Append only. Newest last.
   (`46 cases, 3 failed`); restored from a copy.
 - green: `premerge-check.test.sh: 46 cases, 0 failed`.
 - refactor: none.
+
+## Cycle 5: R1-R4 (T009, T010, T011) ledger-repair.sh and the schema.py writers
+
+- fixture (structural): the `gh` stub of `scripts/tests/lib/verdict-fixtures.sh` answers
+  `gh pr list --head <b>` from the OPEN `pr-<n>.json` files.
+- tests: 21 `repair:` cases in `scripts/tests/premerge-check.test.sh` (`rp` reports `after: file
+  changed|unchanged, reviews kept|edited`): worktree_branch set, milestone link, design link, each
+  followed by the check passing; nothing missing, two candidates, another open PR in the ledger and
+  on the branch, a detached head (exit 3, unchanged); an invalid result restored (exit 4).
+- red: `bash scripts/tests/premerge-check.test.sh` -> `ledger-repair.sh: No such file or
+  directory` (exit 127), `premerge-check.test.sh: 67 cases, 16 failed`.
+- green: `schema.py set` and `schema.py link-pr` (T010), `scripts/autopilot/ledger-repair.sh` per
+  plan D3 (T011) -> `premerge-check.test.sh: 67 cases, 0 failed`.
+- deliberate mutants (another-PR check off, restore without copy, `-ge 1` candidates) ->
+  `67 cases, 4 failed`; restored.
+- refactor: none.

@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
-next_step: "M1: PR 2698 open, reviews recorded at its head; orchestrator waits on CI and merges, then M2"
+next_step: "M2: implement T009-T017 (milestone unit)"
 prs:
   - pr: 2688
     purpose: design
@@ -19,19 +19,20 @@ prs:
     sha: 034368e3fcd60f972b093259ebc79043a9e3e679
   - pr: 2698
     purpose: M1
-    state: open
+    state: merged
+    sha: 9ca6507122424c945e0ff533fdd2089a70f18642
 milestones:
   - id: M1
     tasks: T001-T008
     tier: full
     deliverable: premerge-check.sh with one reason slug per condition, and the guard decides through the same vl_evaluate
     pr: 2698
-    state: ci
+    state: merged
   - id: M2
     tasks: T009-T017
     tier: full
     deliverable: ledger-repair.sh, the bounded check-act-check loop in tasks/merge.md, wait logs under .autopilot/logs, CLAUDE.md rules
-    state: queued
+    state: running
 tasks:
   - id: S
     unit: spec unit
@@ -181,6 +182,138 @@ tasks:
       - gate: scripts/check-doc-set-complete.sh origin/main HEAD
         status: run
         result: complete
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T009
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 67 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T010
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 67 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T011
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 67 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T012
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T013
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T014
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: pending
+      - gate: shell suites
+        status: excluded
+        reason: docs-only task, no script changed
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T015
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: pending
+      - gate: shell suites
+        status: excluded
+        reason: docs-only task, no script changed
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T016
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: pending
+      - gate: shell suites
+        status: excluded
+        reason: docs-only task, no script changed
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T017
+    unit: milestone unit M2
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: pending
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: pending
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: pending
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
