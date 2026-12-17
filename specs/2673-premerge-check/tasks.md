@@ -16,10 +16,10 @@ behaviour. No user-guide task.
 **Purpose**: the refactor under the existing green guard suite (plan D1). Run
 `scripts/tests/verdict-guard.test.sh` green before T001 and after T004.
 
-- [ ] T001 Move the `gh` stub, `new_repo`, `write_ledger` and `pr_json` fixtures out of `scripts/tests/verdict-guard.test.sh` into new `scripts/tests/lib/verdict-fixtures.sh` (moved, not copied); the guard suite sources it, assertions unchanged
-- [ ] T002 Add the characterization case to `scripts/tests/verdict-guard.test.sh`: two review rows on one carried head `H` give one comment read, one `verdict carried` comment, and the `<review> round <n>: ` prefix on a carry failure; the carry case passes against the current guard before T003. Also add the guard half of the static case (US3-2), failing first: `verdict-guard.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and reads the PR head only through `vl_read_pr` (its carry-comment read in the callback stays allowed); it turns green in T004
-- [ ] T003 Extract `vl_read_pr`, `vl_evaluate` (with the `<on-carry>` callback, `VL_SLUG`/`VL_WHY`/`VL_REVIEWED`/`VL_CARRIED`), `VL_LEDGER_REL` in `vl_find_ledger` and `vl_unlinked` into `scripts/autopilot/verdict-lib.sh` per `contracts/verdict-lib.md`; the loop body moves verbatim from the guard
-- [ ] T004 Rewrite `scripts/autopilot/verdict-guard.sh` to call `vl_read_pr`, `vl_find_ledger` and `vl_evaluate` with its carry-comment callback; output lines and exit codes unchanged; `scripts/tests/verdict-guard.test.sh` (T001, T002) green with no assertion edited
+- [X] T001 [B1] Move the `gh` stub, `new_repo`, `write_ledger` and `pr_json` fixtures out of `scripts/tests/verdict-guard.test.sh` into new `scripts/tests/lib/verdict-fixtures.sh` (moved, not copied); the guard suite sources it, assertions unchanged
+- [X] T002 [B2] [U1] Add the characterization case to `scripts/tests/verdict-guard.test.sh`: two review rows on one carried head `H` give one comment read, one `verdict carried` comment, and the `<review> round <n>: ` prefix on a carry failure; the carry case passes against the current guard before T003. Also add the guard half of the static case (US3-2), failing first: `verdict-guard.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and reads the PR head only through `vl_read_pr` (its carry-comment read in the callback stays allowed); it turns green in T004
+- [X] T003 [U1] Extract `vl_read_pr`, `vl_evaluate` (with the `<on-carry>` callback, `VL_SLUG`/`VL_WHY`/`VL_REVIEWED`/`VL_CARRIED`), `VL_LEDGER_REL` in `vl_find_ledger` and `vl_unlinked` into `scripts/autopilot/verdict-lib.sh` per `contracts/verdict-lib.md`; the loop body moves verbatim from the guard
+- [X] T004 [U1] Rewrite `scripts/autopilot/verdict-guard.sh` to call `vl_read_pr`, `vl_find_ledger` and `vl_evaluate` with its carry-comment callback; output lines and exit codes unchanged; `scripts/tests/verdict-guard.test.sh` (T001, T002) green with no assertion edited
 
 ## Phase 2: User Story 1 - Know before arming the wait (P1) 🎯 MVP
 
@@ -27,8 +27,8 @@ behaviour. No user-guide task.
 
 **Independent Test**: `scripts/tests/premerge-check.test.sh`, one case per slug.
 
-- [ ] T005 [US1] Write `scripts/tests/premerge-check.test.sh` (sources `scripts/tests/lib/verdict-fixtures.sh`), failing first: one case per failure slug of `contracts/premerge-check.md`, with `<unit>` given both as a ledger path and as a worktree directory resolved by `ledger-of.sh` (FR-004), and one timed case that a local-heads run ends under 30 s (SC-003) (`usage`, `gh-failed`, `ledger-unreadable`, `ledger-invalid`, `ledger-repairable`, `ledger-mismatch`, `no-verdict`, `pr-link-missing`, `verdict-not-approved`, `verdict-stale`, `head-invalid`, `head-unreachable`, `heads-incomparable`) and each passing slug (`ok`, `carried`, `unguarded`), asserting exit code and last line; after every case no comment logged, `git status --porcelain` empty, no push
-- [ ] T006 [US1] Create `scripts/premerge-check.sh` per plan D2 (steps 1 to 8, detail line before `reason=`), with the slug and exit-code table in its header (FR-002); `scripts/tests/premerge-check.test.sh` (T005) and the T008 static case green
+- [X] T005 [A1] [A2] [A3] [A4] [A5] [US1] Write `scripts/tests/premerge-check.test.sh` (sources `scripts/tests/lib/verdict-fixtures.sh`), failing first: one case per failure slug of `contracts/premerge-check.md`, with `<unit>` given both as a ledger path and as a worktree directory resolved by `ledger-of.sh` (FR-004), and one timed case that a local-heads run ends under 30 s (SC-003) (`usage`, `gh-failed`, `ledger-unreadable`, `ledger-invalid`, `ledger-repairable`, `ledger-mismatch`, `no-verdict`, `pr-link-missing`, `verdict-not-approved`, `verdict-stale`, `head-invalid`, `head-unreachable`, `heads-incomparable`) and each passing slug (`ok`, `carried`, `unguarded`), asserting exit code and last line; after every case no comment logged, `git status --porcelain` empty, no push
+- [X] T006 [A1] [A2] [A3] [A4] [A5] [U2] [US1] Create `scripts/premerge-check.sh` per plan D2 (steps 1 to 8, detail line before `reason=`), with the slug and exit-code table in its header (FR-002); `scripts/tests/premerge-check.test.sh` (T005) and the T008 static case green
 
 ## Phase 3: User Story 3 - One implementation of the verdict rules (P2)
 
@@ -36,8 +36,8 @@ T008 is written before T006 (see Dependencies); T007 follows T006.
 
 **Goal**: the check and the guard agree, and neither keeps its own copy of the rules (the extraction of T003 and T004 is its implementation).
 
-- [ ] T007 [US3] Add the parity cases to `scripts/tests/premerge-check.test.sh`: for each fixture where both read the same inputs, the check exits 0 iff the guard prints `ALLOWED`, `CARRIED` or `UNGUARDED`; exclusions named in the case (`ledger-invalid`, `ledger-repairable`, C10, C11, `ledger-mismatch`)
-- [ ] T008 [US3] Add the static case for the check to `scripts/tests/premerge-check.test.sh`, written before T006 and failing first: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and reads the PR head only through `vl_read_pr` (the guard half is in T002); then run `scripts/check-doc-set-complete.sh origin/main HEAD` (M1 convergence)
+- [X] T007 [A6] [US3] Add the parity cases to `scripts/tests/premerge-check.test.sh`: for each fixture where both read the same inputs, the check exits 0 iff the guard prints `ALLOWED`, `CARRIED` or `UNGUARDED`; exclusions named in the case (`ledger-invalid`, `ledger-repairable`, C10, C11, `ledger-mismatch`)
+- [X] T008 [U2] [US3] Add the static case for the check to `scripts/tests/premerge-check.test.sh`, written before T006 and failing first: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff` and reads the PR head only through `vl_read_pr` (the guard half is in T002); then run `scripts/check-doc-set-complete.sh origin/main HEAD` (M1 convergence)
 
 ## Phase 4: User Story 2 - The autopilot repairs the gap itself (P1)
 

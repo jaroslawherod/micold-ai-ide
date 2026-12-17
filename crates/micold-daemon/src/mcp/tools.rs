@@ -2390,7 +2390,11 @@ async fn start_session(
     ) {
         // Another session of its worktree is live (feature 776, FR-013): refused, naming it,
         // before the session is shown `Starting` or anything is spawned.
-        if let Some(refusal) = state.start_refusal(session, additional) {
+        if let Some(refusal) = state.start_refusal_in(
+            session,
+            additional,
+            micold_core::occupancy::agent_start_block_text,
+        ) {
             return Err(OpError::new(ErrorCategory::Conflict, refusal));
         }
         // The sidebar's `SessionStart`: bringing an existing session back is a resume. Every
@@ -2968,11 +2972,11 @@ async fn session_reply(
 }
 
 /// The refusal of a second session in a worktree (feature 776): category `Conflict`, naming the
-/// existing session, in `occupancy::refusal_text`'s words.
+/// existing session, in `occupancy::agent_refusal_text`'s words (no flag: an agent cannot pass it).
 fn occupied(existing: &micold_core::occupancy::ExistingSession, dir: &str) -> OpError {
     OpError::new(
         ErrorCategory::Conflict,
-        micold_core::occupancy::refusal_text(existing, &crate::catalog::location_of(dir)),
+        micold_core::occupancy::agent_refusal_text(existing, &crate::catalog::location_of(dir)),
     )
 }
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The orchestrator bot's one status form (#2484): six fixed sections from the bot ledger and live state.
+"""The coordinator's one status form (#2484): six fixed sections from the bot ledger and live state.
 
   bot_status.py --ledger <.orchestrator/bot.yml> [--live <live.json>] [--now <time>] [--yaml]
 

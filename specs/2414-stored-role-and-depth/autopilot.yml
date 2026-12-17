@@ -8,20 +8,27 @@ model: opus
 supervised: true
 worktree_branch: feat/2414_m1b-stored-role-and-depth-coordinator-worker-2286
 started: 2026-12-16
-phase: milestones
-next_step: "Milestone PR open: the orchestrator waits on CI and merges, then the close unit runs"
+phase: done
+next_step: handoff
 prs:
   - pr: 2641
     purpose: Design
     state: merged
     sha: b867c63d169492b640440c3daace81885db18948
+  - pr: 2682
+    purpose: Milestone M1
+    state: merged
+    sha: 81f2bb33654130f2afeff785e7fc6b121523a694
+  - pr: 2694
+    purpose: Close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T017
     tier: full
     deliverable: "Daemon stores a coordinator or worker role and a depth at creation (always worker for now), neighbourhood reports the stored values, Role::of removed from code, tool descriptions, user guide and skill."
     pr: 2682
-    state: open
+    state: merged
 tasks:
   - id: T001-T017
     unit: "M1 unit (u2414 milestone unit)"
@@ -45,13 +52,13 @@ decisions:
     question: "FR-004: role of user-created sessions and worktrees"
     answer: worker
     by: agent-resolved
-    evidence: "specs/2286-orchestrator-bots/plan.md#Decisions, M3, M12a"
+    evidence: "specs/2286-coordinator/plan.md#Decisions, M3, M12a"
   - id: D2
     phase: clarify
     question: "FR-007: role of records stored before this feature"
     answer: worker
     by: agent-resolved
-    evidence: "specs/2286-orchestrator-bots/plan.md#Rollout and migration"
+    evidence: "specs/2286-coordinator/plan.md#Rollout and migration"
   - id: D3
     phase: plan
     question: "Design: how are link-less worktrees and the worker-only constructor shaped"
@@ -161,6 +168,18 @@ reviews:
     snapshot: "960f72bc1dc35e2c4e4cf81b59cbb96294938803:35a038371206abcb9eeecdeb66b151274c9524e7"
     head: 35a038371206abcb9eeecdeb66b151274c9524e7
     verdict: "CLEAN (merge of origin/main, same review and fix as Code A round 3)"
+  - review: Close review
+    round: 1
+    scope: close
+    snapshot: "0d2613c419076748ef183648d3b3a3b55371f273:78a67303bc8bb2a95fceb430942c67de9340b19a"
+    head: cca01f4690ec9d5081e9049adbd8f7292259ff54
+    verdict: "CLEAN (2 MINOR docs, fixed, prose only)"
+  - review: Close review
+    round: 1
+    scope: "2694"
+    snapshot: "0d2613c419076748ef183648d3b3a3b55371f273:78a67303bc8bb2a95fceb430942c67de9340b19a"
+    head: cca01f4690ec9d5081e9049adbd8f7292259ff54
+    verdict: "CLEAN (2 MINOR docs, fixed, prose only)"
 declined:
   - milestone: M1
     review: A

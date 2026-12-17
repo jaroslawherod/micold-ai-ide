@@ -37,8 +37,8 @@ These tools make changes, exactly as the sidebar does:
 |---|---|
 | `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli`, `prompt` or `structured` it also creates the worktree's one session in the same call (see below) |
 | `rename_worktree` | Gives a worktree a new name in the sidebar, as the sidebar's rename does. Its folder and branch stay as they are. The name cannot be empty, and `default` (the project folder) cannot be renamed |
-| `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree holds at most one session by default: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back, and says to pass `allow_additional_session: true` to start another on purpose; nothing is created. With `allow_additional_session: true` (optional, default false) the call creates a second session beside the existing one and leaves that one untouched; the policy, the AI CLI check and every other check still apply |
-| `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first or to pass `allow_additional_session: true` (optional, default false) to run both on purpose; nothing is started. Policy and every other check still apply |
+| `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree is bound to one session: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back; nothing is created. An assistant cannot ask for a second session: `allow_additional_session: true` (optional, default false) is refused by policy (`refused_by_policy`), whether or not the worktree already has a session |
+| `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first; nothing is started. `allow_additional_session: true` (optional, default false) is refused by policy for an assistant. Policy and every other check still apply |
 | `send_session_input` | Types text into another session and submits it once, as if you had typed it there and pressed Enter. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
 | `report_review_comment` | Reports the outcome of one comment of a review you sent the session: applied, or answered with a reply saying why not. See [Reporting on review comments](#reporting-on-review-comments) |
 | `send_parent_input` | Types text into the calling session's parent, without a session id, as `send_session_input` does. See [Messaging the parent](#messaging-the-parent) |
@@ -361,19 +361,18 @@ for an AI CLI with no structured mode. Like `ai_cli` and `prompt`, `structured` 
 falls back to `default` at its start and shows the same notice as a session created in the web
 client.
 
-### One session per worktree is a soft limit
+### One session per worktree is a binding
 
-A worktree, or `default`, holds one session unless you ask for more on purpose. `create_session`
-without `allow_additional_session` refuses a second session with the conflict described in the
-table above, so two assistants cannot end up editing the same files by accident. An assistant that
-really wants a second session passes `allow_additional_session: true`; a value that is not a
-boolean is an input error.
+A worktree, or `default`, holds one session, and an assistant cannot add another. `create_session`
+for a worktree that has a session is refused with the conflict described in the table above, and it
+names the session to bring back with `start_session`, so two assistants cannot end up editing the
+same files. `allow_additional_session: true` is refused by policy (`refused_by_policy`) for an
+assistant, whether or not the worktree has a session, on every call; a value that is not a boolean
+is an input error.
 
-When you start a second session yourself in an occupied worktree, the app asks you to confirm. An
-assistant is never asked: nobody is present to answer, and an assistant silently doubling the
-sessions in one worktree is the harm the limit guards against. So an assistant's `create_session`
-or `start_session` is refused unless it sets `allow_additional_session: true`, and no confirmation
-opens in any window.
+The binding survives a stop and start, a resume and a `/clear`: the session keeps its id and its
+worktree, and a second `create_session` for that worktree is still refused. When you start a second
+session yourself in an occupied worktree, the app asks you to confirm; that choice stays yours.
 
 The first session of a worktree is its **main session**; a session created with
 `allow_additional_session: true` beside it is a helper. The conflict names the main session.

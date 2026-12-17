@@ -1,6 +1,6 @@
 # Contract: stored role in the agent tools
 
-Extends `specs/2286-orchestrator-bots-m1-depth/contracts/mcp-depth.md` (the `depth_limit` refusals, their order and messages are unchanged) and #2605's `neighbourhood` fields.
+Extends `specs/2286-coordinator-m1-depth/contracts/mcp-depth.md` (the `depth_limit` refusals, their order and messages are unchanged) and #2605's `neighbourhood` fields.
 
 ## `neighbourhood`
 

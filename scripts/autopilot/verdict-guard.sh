@@ -18,59 +18,33 @@ set -uo pipefail
 trap vl_cleanup EXIT
 
 pr="${1:?usage: verdict-guard.sh <pr>}"; pr="${pr#\#}"
-P=""
-refuse() { # refuse <reviewed> <reason>
-  echo "VERDICT-REFUSED $pr reviewed ${1:-none} current ${P:-unknown} re-review: $2"; exit 7
+refuse() { # refuse <reviewed> <current> <reason>
+  echo "VERDICT-REFUSED $pr reviewed ${1:-none} current ${2:-unknown} re-review: $3"; exit 7
 }
 
-info="$(gh pr view "$pr" --json headRefOid,headRefName,baseRefName -q '[.headRefOid,.headRefName,(.baseRefName // "main")]|@tsv' 2>/dev/null)" ||
-  refuse none "PR head unreadable (gh failed)"
-P="${info%%$'\t'*}"; rest="${info#*$'\t'}"; branch="${rest%%$'\t'*}"; base="${rest#*$'\t'}"
-vl_is_sha "$P" && [ -n "$branch" ] || { P=""; refuse none "PR head unreadable"; }
+vl_read_pr "$pr"
+case $? in
+  0) ;;
+  1) refuse none "" "PR head unreadable (gh failed)" ;;
+  *) refuse none "" "PR head unreadable" ;;
+esac
+P="$VL_P"
 
-vl_find_ledger "$branch"
+vl_find_ledger "$VL_BRANCH"
 case $? in
   0) ;;
   1) echo "UNGUARDED $pr no ledger"; exit 0 ;;
-  *) refuse none "ledger unreadable" ;;
+  *) refuse none "$P" "ledger unreadable" ;;
 esac
-ledger="$VL_LEDGER"
 
-rows="$(vl_required "$ledger" "$pr")"
-[ -n "$rows" ] || refuse none "no verdict recorded for this PR"
-
-# Heads missing locally (the guard may run on another clone than the one that pushed).
-have() { git cat-file -e "$1^{commit}" 2>/dev/null; }
-have "$P" || git fetch -q origin "$branch" 2>/dev/null
-
-# Carry a verdict from H to P (FR-005/FR-006). Returns 0 carried, 1 not carried (sets WHY).
-carried=""; B=""; WHY=""
-carry() { # carry <H>
-  local ih ip body
-  if [ -z "$B" ]; then
-    git fetch -q origin "$base" 2>/dev/null && B="$(git rev-parse -q --verify FETCH_HEAD 2>/dev/null)" || { WHY="base unreadable"; return 1; }
+# The carry comment, once per (H,P): read the PR's comments, post `verdict carried H -> P` if absent.
+vg_post_carry() { # vg_post_carry <H> <P>
+  local body
+  body="$(gh pr view "$pr" --json comments -q '.comments[].body' 2>/dev/null)" || { VL_WHY="comments unreadable (gh failed)"; return 1; }
+  if ! grep -qF -- "verdict carried $1 -> $2" <<<"$body"; then
+    gh pr comment "$pr" --body "verdict carried $1 -> $2" >/dev/null 2>&1 || { VL_WHY="carry comment not posted (gh failed)"; return 1; }
   fi
-  ih="$(vl_identity "$1" "$B")"; case $? in 0) ;; 1) WHY="reviewed head has a merge commit or no change"; return 1 ;; *) WHY="heads cannot be compared"; return 1 ;; esac
-  ip="$(vl_identity "$P" "$B")"; case $? in 0) ;; 1) WHY="current head has a merge commit or no change"; return 1 ;; *) WHY="heads cannot be compared"; return 1 ;; esac
-  [ "$ih" = "$ip" ] || { WHY="head changed since the review"; return 1; }
-  case " $carried " in *" $1 "*) return 0 ;; esac
-  body="$(gh pr view "$pr" --json comments -q '.comments[].body' 2>/dev/null)" || { WHY="comments unreadable (gh failed)"; return 1; }
-  if ! grep -qF -- "verdict carried $1 -> $P" <<<"$body"; then
-    gh pr comment "$pr" --body "verdict carried $1 -> $P" >/dev/null 2>&1 || { WHY="carry comment not posted (gh failed)"; return 1; }
-  fi
-  carried="$carried $1"; return 0
 }
 
-while IFS=$'\t' read -r review round scope H verdict; do
-  vl_approved "$verdict" || refuse "$H" "$review round $round is not approved ($verdict)"
-  vl_is_sha "$H" || refuse none "$review round $round has no valid head"
-  [ "$H" = "$P" ] && continue
-  have "$H" && have "$P" || refuse "$H" "$review round $round: reviewed head or current head unreachable"
-  vl_ledger_diff "$H" "$P"
-  case $? in
-    0) ;;
-    1) carry "$H" || refuse "$H" "$review round $round: $WHY" ;;
-    *) refuse "$H" "$review round $round: heads cannot be compared" ;;
-  esac
-done <<<"$rows"
-if [ -n "$carried" ]; then echo "CARRIED $pr ${carried##* } $P"; else echo "ALLOWED $pr $P"; fi
+vl_evaluate "$pr" "$P" "$VL_BRANCH" "$VL_BASE" "$VL_LEDGER" vg_post_carry || refuse "$VL_REVIEWED" "$P" "$VL_WHY"
+if [ "$VL_SLUG" = carried ]; then echo "CARRIED $pr ${VL_CARRIED##* } $P"; else echo "ALLOWED $pr $P"; fi

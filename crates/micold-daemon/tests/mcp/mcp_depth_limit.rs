@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use mcp_support::*;
 use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::session::{AiCli, TerminalMode};
+use micold_core::session::{AiCli, Session, TerminalMode};
 use micold_core::worktree_parent::ParentChoice;
 use micold_daemon::config_load::LoadedFile;
 use micold_daemon::config_watch::ConfigRuntime;
@@ -35,13 +35,11 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
-    /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
-    pub(crate) async fn new(max: Option<u8>) -> Self {
-        let project = tempfile::tempdir().unwrap();
-        let store = tempfile::tempdir().unwrap();
-        init_repo(project.path());
+    /// The session records the fixture seeds: built as a record from before spec 2414 is, with
+    /// no stored standing.
+    pub(crate) fn seeded_sessions() -> Vec<Session> {
         let ai = |id, dir| session(sid(id), dir, TerminalMode::AiCli, AiCli::ClaudeCode);
-        let sessions = vec![
+        vec![
             ai(DEFAULT, None),
             ai(IN_A, Some("a")),
             ai(IN_B, Some("b")),
@@ -52,9 +50,16 @@ impl Fixture {
                 TerminalMode::Regular,
                 AiCli::ClaudeCode,
             ),
-        ];
+        ]
+    }
+
+    /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
+    pub(crate) async fn new(max: Option<u8>) -> Self {
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        init_repo(project.path());
         let state = state_over(
-            vec![(project.path().to_path_buf(), true, sessions)],
+            vec![(project.path().to_path_buf(), true, Self::seeded_sessions())],
             store.path(),
         );
         state
@@ -290,7 +295,7 @@ async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
     f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }
@@ -387,7 +392,10 @@ async fn lowering_the_maximum_moves_no_stored_role() {
     assert_eq!(after["max_depth"], 2, "{after}");
     assert_eq!(before["max_depth"], 3, "{before}");
     after["max_depth"] = json!(3);
-    assert_eq!(before, after);
+    assert_eq!(
+        before, after,
+        "lowering the maximum must change nothing but max_depth"
+    );
     assert_eq!(placed(&after["worktree"]), at("b", 2, "worker"), "{after}");
 }
 
@@ -453,8 +461,11 @@ async fn an_unknown_worktree_answer_carries_the_maximum() {
     assert_eq!(out["max_depth"], 3, "{out}");
     assert_eq!(out["worktree"], Value::Null, "{out}");
     // Spec 2414 FR-005: the caller's own stored standing is reported here too.
-    assert_eq!(out["session"]["role"], "worker", "{out}");
-    assert!(out["session"]["depth"].is_u64(), "{out}");
+    assert_eq!(
+        out["session"],
+        json!({"depth": 1, "role": "worker"}),
+        "the caller's stored standing is reported when the worktree is unknown: {out}"
+    );
 }
 
 /// U29 (FR-002): a live directory named `default` is a worktree at depth 1, not the root, and a
@@ -607,7 +618,7 @@ async fn max_depth_edit_in_the_file_is_in_force_within_five_seconds() {
     l.f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }

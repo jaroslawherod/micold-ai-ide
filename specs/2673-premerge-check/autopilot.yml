@@ -11,17 +11,22 @@ supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
-next_step: "M1 after the design PR merges"
+next_step: "M1: PR 2698 open, reviews recorded at its head; orchestrator waits on CI and merges, then M2"
 prs:
   - pr: 2688
     purpose: design
+    state: merged
+    sha: 034368e3fcd60f972b093259ebc79043a9e3e679
+  - pr: 2698
+    purpose: M1
     state: open
 milestones:
   - id: M1
     tasks: T001-T008
     tier: full
     deliverable: premerge-check.sh with one reason slug per condition, and the guard decides through the same vl_evaluate
-    state: queued
+    pr: 2698
+    state: ci
   - id: M2
     tasks: T009-T017
     tier: full
@@ -48,6 +53,137 @@ tasks:
       - gate: plan-review
         status: run
         result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR 3 MINOR fixed; round 2 2 MINOR fixed, prose only)
+  - id: T001
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 71 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T002
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases (2 red until T004, by design)
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T003
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T004
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: excluded
+        reason: not written until T005
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T005
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 34 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T006
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 34 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T007
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 46 cases
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: T008
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 77 cases
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 46 cases
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: complete
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
 decisions:
   - id: D1
     phase: clarify
@@ -110,7 +246,37 @@ reviews:
     snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
     head: 7004da674324b62f07adca14ecbd95ec2f25e819
     verdict: "CLEAN: carried, prose only fixes since round 2"
-declined: []
+  - review: Review A
+    round: 1
+    scope: "2698"
+    snapshot: "7b1df219f3c1ea672e2f7c6e8ea0b66d73ca3ea5:a18cc86930660a2dc50cbf19355ed7c0ee62e7d9"
+    head: f0a0094d57c298d9504078251ae7340ac70a2761
+    verdict: "MINOR-ONLY: F1 MAJOR declined (plan step 2), F3 fixed, F2 F4 declined"
+  - review: Review B
+    round: 1
+    scope: "2698"
+    snapshot: "2779d4767079ccf82a1cc0452e1778b131a1b65a:0e344de1b68d396f33c7d4601554401d864f2fe5"
+    head: 0e344de1b68d396f33c7d4601554401d864f2fe5
+    verdict: "CHANGES: F1 MAJOR drift record, F2 MINOR gate lists"
+  - review: Review B
+    round: 2
+    scope: "2698"
+    snapshot: "20c207380021e67e10c919e096ed84adf3c357ed:f0a0094d57c298d9504078251ae7340ac70a2761"
+    head: f0a0094d57c298d9504078251ae7340ac70a2761
+    verdict: CLEAN
+declined:
+  - milestone: M1
+    review: A
+    finding: "R1 F1 MAJOR: a worktree <unit> whose ledger lost worktree_branch answers unguarded, not ledger-repairable"
+    why: "plan.md step 2 and contracts/premerge-check.md specify it: a directory with no ledger is no unit ledger, unguarded when the branch has none either; the guard also prints UNGUARDED there (parity, SC-002). The ledger-path form reports ledger-repairable; ledger-repair.sh is M2."
+  - milestone: M1
+    review: A
+    finding: "R1 F2 MINOR: vl_unlinked reports any milestone with reviews and no pr, not only this PR's"
+    why: "matches FR-007a as written; an ambiguous target escalates in FR-008 (M2)"
+  - milestone: M1
+    review: A
+    finding: "R1 F4 MINOR: an unknown vl_evaluate slug exits 1"
+    why: "vl_evaluate emits only the six mapped slugs; exit 1 is a defensive fallback. F3 fixed in 0e344de1b."
 handover: None.
 escalation: None.
 followups: []
