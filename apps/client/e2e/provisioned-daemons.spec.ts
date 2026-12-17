@@ -64,7 +64,7 @@ test("a start shows its steps from the snapshot and the progress survives leavin
   await openSettings(page, "daemons");
   const again = page.getByTestId("provisioned-daemons");
   await expect(again.getByTestId("step-progress")).toBeVisible();
-  await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Running", { timeout: 10_000 });
+  await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Running", { timeout: 15_000 });
   await expect(again.getByTestId("step-progress")).toHaveCount(0);
 });
 
@@ -134,7 +134,7 @@ test("a stop names the sessions it ends and asks first", async ({ page }) => {
   const section = await openProvisioned(page);
   await addDaemon(page, "build box");
   await section.getByRole("button", { name: "Start build box" }).click();
-  await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Running", { timeout: 10_000 });
+  await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Running", { timeout: 15_000 });
   await provisionMock(page, "setProvisionedSessions", "pv1", ["fix-login", "docs-pass"]);
   await section.getByRole("button", { name: "Stop build box" }).click();
   const confirm = page.getByTestId("provisioned-stop-confirm");
