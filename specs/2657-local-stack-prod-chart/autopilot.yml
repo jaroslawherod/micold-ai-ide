@@ -27,7 +27,13 @@ tasks:
         status: excluded
         reason: "no code in the spec unit"
 decisions: []
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "8e2b44cee006c9f6916fd41f5c040aad6f9eaa40:f8a4d7595540c8bd077af69036e3c4fab3d75840"
+    head: f8a4d7595540c8bd077af69036e3c4fab3d75840
+    verdict: pending round 1 dispatched by the orchestrator
 declined: []
 handover: None.
 escalation: None.
