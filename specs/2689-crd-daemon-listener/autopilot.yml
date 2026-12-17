@@ -1,0 +1,39 @@
+flow: feature
+issue: 2689
+slug: crd-daemon-listener
+input: "CRD listener creates daemon pods from a template (runner-controller style), issue #2689; design only, stop for jaro's review"
+labels:
+  - "enhancement"
+  - "flow:feature"
+effort: high
+model: sonnet
+supervised: true
+worktree_branch: claude/project-thread-27y3xf
+started: 2026-12-17
+phase: spec
+next_step: Orchestrator runs the fresh spec review from /tmp/scratch-2689/spec-review-prompt.txt, then act on it (review-rounds.md); jaro reviews the design and answers Q1-Q3 before clarify
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: none
+        status: excluded
+        reason: spec only, no code
+decisions: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    head: a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f
+    snapshot: "50435f9e2c400aef7bd45e31096b6c8e28506ab4:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f"
+    verdict: "pending: orchestrator runs the reviewer"
+declined: []
+handover: None.
+escalation: None.
+followups: []
