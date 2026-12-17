@@ -13,6 +13,7 @@ fields:
   effort: {type: "enum:effort", required: false, example: medium, about: "the model effort from flows/cost.md, passed to create_session"}
   state: {type: "enum:state", example: running}
   queue: {type: int, example: 0, about: "start order of a queued unit, 0 when not queued"}
+  started_at: {type: string, required: false, example: "2026-12-16T10:00:00Z", about: "when the unit started; bot-status.sh shows the elapsed time in its activity cell"}
   pr: {type: int, required: false}
   blocked_by: {type: list, of: int, min: 0, required: false, about: "issues that must be closed before a queued unit starts"}
   question: {type: text, required: false, about: "the open question of an asking unit"}

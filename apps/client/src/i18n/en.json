@@ -130,6 +130,7 @@
   "session.new.next": "Next",
   "session.new.agent": "Agent",
   "session.end.action": "End session",
+  "session.restart.action": "Restart and refresh configuration",
   "session.end.title": "End session?",
   "session.end.body": "End “{name}”? Its process stops and the session is removed.",
   "terminal.label": "Terminal",

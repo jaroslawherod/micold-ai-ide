@@ -1,0 +1,7 @@
+flow: chore
+issue: 101
+started: 2026-12-16
+phase_times:
+  - {phase: chore, kind: work, started_at: "2026-12-16T10:00:00Z", ended_at: "2026-12-16T10:20:00Z", wall_seconds: 1200}
+  - {phase: chore, kind: review, started_at: "2026-12-16T10:10:00Z", ended_at: "2026-12-16T10:15:00Z", wall_seconds: 300}
+  - {phase: pr, kind: ci, started_at: "2026-12-16T10:25:00Z", ended_at: "2026-12-16T10:55:00Z", wall_seconds: 1800, queued_seconds: 240}

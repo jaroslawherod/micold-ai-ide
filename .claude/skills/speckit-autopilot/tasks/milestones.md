@@ -29,6 +29,16 @@ are the order of work. Milestones are what ships. Map phases to milestones by th
 7. **Tests travel with the code.** Every task a milestone implements has its test task in the same
    milestone (Constitution I).
 8. **A bugfix is a single milestone.**
+9. **Cut fewer, larger milestones (#2607).** One milestone is one PR and one CI run, so each extra
+   milestone costs a CI run. Merge neighbouring slices into one milestone while the result stays
+   within the flow's cap ([../flows/switch.md](../flows/switch.md) *Effort caps*); split only where
+   rule 3 or that cap forces it. Never cut a milestone for a layer (types, then logic, then wiring).
+10. **One GitHub issue per milestone (#2607).** Every milestone is covered by exactly one issue, and
+    a unit never runs a milestone that another issue covers. A feature's milestones all belong to
+    its one issue; a plan's milestones are one tracker task each. Never cut a milestone across
+    two issues, and never leave one with no issue.
+11. **Correct, do not extend.** When a ledger lists `M1..Mn` that are slices of one plan milestone,
+    correct the plan (merge them into that one milestone) instead of adding rows.
 
 Task lists need not be contiguous. When rule 4 pulls a user-guide task forward, list it
 (`T001–T020, T030`) and pass the same list to `speckit-implement`.

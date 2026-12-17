@@ -238,8 +238,8 @@ unset AUTOPILOT_RUN_STATUS
 
 # --- T007: skill text (supervised marker) ------------------------------------------------------
 check "speckit-autopilot documents the supervised argument" 0 'supervised' grep -n -i 'trailing `supervised`' "$AUTO"
-check "speckit-autopilot names the literal ledger line" 0 'Supervised\*\*: yes' grep -nF -- "- **Supervised**: yes" "$SUPMD"
-check "the literal line is the one supervised.sh matches" 0 'Supervised\*\*: yes' grep -nF -- '- **Supervised**: yes' "$S/supervised.sh"
+check "speckit-autopilot names the literal ledger line" 0 'supervised: true' grep -nF -- 'supervised: true' "$SUPMD"
+check "the literal line is the one supervised.sh matches" 0 'supervised: true' grep -nF -- 'supervised: true' "$S/supervised.sh"
 check "supervisor skill names the supervised prompt" 0 'speckit-autopilot #<n> supervised' grep -nF -- '/speckit-autopilot #<n> supervised' "$SKILL"
 check "supervisor skill never reads a transcript" 1 '^$' grep -n 'read_session_output' "$SKILL"
 check "supervisor skill runs the gate before create_worktree" 0 'supervisor.sh gate' bash -c 'g=$(grep -n "supervisor.sh gate" "$0" | head -1 | cut -d: -f1); w=$(grep -n "create_worktree. with" "$0" | head -1 | cut -d: -f1); [ "$g" -lt "$w" ] && grep -n "supervisor.sh gate" "$0"' "$SKILL"

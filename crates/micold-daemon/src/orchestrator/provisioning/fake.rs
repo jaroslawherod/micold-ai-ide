@@ -243,3 +243,38 @@ impl EnrollmentMinter for FakeMinter {
         })
     }
 }
+
+/// A [`DaemonProbe`] that answers what the test set.
+#[derive(Default)]
+pub struct FakeProbe {
+    sessions: Mutex<HashMap<String, Option<Vec<String>>>>,
+}
+
+impl FakeProbe {
+    /// A probe where no daemon runs a session.
+    pub fn new() -> Arc<Self> {
+        Arc::default()
+    }
+
+    /// `daemon` runs `sessions`; `None` means it cannot be told.
+    pub fn set(&self, daemon: &str, sessions: Option<Vec<&str>>) {
+        let sessions = sessions.map(|s| s.into_iter().map(str::to_owned).collect());
+        self.sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .insert(daemon.to_owned(), sessions);
+    }
+}
+
+impl super::DaemonProbe for FakeProbe {
+    fn sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>> {
+        let answer = self
+            .sessions
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(daemon)
+            .cloned()
+            .unwrap_or_else(|| Some(Vec::new()));
+        Box::pin(async move { answer })
+    }
+}

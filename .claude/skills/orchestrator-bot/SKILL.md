@@ -1,7 +1,7 @@
 ---
 name: orchestrator-bot
 description: Use when the user asks to run an orchestrator bot or a supervisor over work — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues", "supervise these issues", "start the queue", "run #12 #14 #15 under a cap". Delegates to child sessions up to a depth limit under a cap, relays their questions to the user and the answers back to the asking session.
-argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues] | supervise #<n> ... | autopilot:queue"
+argument-hint: "<bot-name> [projects: a,b] [depth=<n>] [goal or #issues] | supervise #<n> ... | autopilot:queue"
 user-invocable: true
 ---
 
@@ -55,8 +55,7 @@ An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` ro
 The epic is only an issue: the bot never opens a unit for it once its plan is done, never keeps a
 worktree for it and never closes it (the unit of its last milestone task does, `issue.sh done`).
 
-- The plan unit ends with `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
-  open` (the `plan-done` message: `tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
+- The plan unit ends with the `plan-done` message (`tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
   Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
   to close. A change to the plan later is a new plan unit on the same epic, never the old session.
 - **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
@@ -67,6 +66,16 @@ worktree for it and never closes it (the unit of its last milestone task does, `
 - An epic whose plan is `done` (status line `plan: done`) and still open needs no unit: it closes when
   its last milestone task closes. Never queue it again unless the user asks for a new plan.
 
+## One issue per milestone, fewer larger milestones (#2607)
+
+- Each milestone is covered by exactly one GitHub issue. A supervised unit continues to its next
+  milestone only if it is the same issue; otherwise it sends `done` and the bot starts the next
+  issue in a new worktree ([messages](../speckit-autopilot/schemas/messages.md), `done`).
+- The plan and tasks flows cut fewer, larger milestones: one milestone is one PR, one CI run.
+- A ledger listing `M1..Mn` that are slices of one plan milestone means the plan is wrong: the unit
+  corrects the plan ([milestones](../speckit-autopilot/tasks/milestones.md) rule 11), it does not
+  extend the ledger.
+
 ## Inputs and limits
 
 - `bot-name`: names the ledger `.orchestrator/<bot-name>.yml` (created on first run, never committed).
@@ -74,9 +83,19 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   project this session runs in** (`whoami` names it). For an assigned project that is not this one,
   write `unreachable: needs cross-project tools (#2286 M3)` in the ledger, tell the user and do not
   guess or act through another path.
-- `depth` (default 3, maximum 4): the longest parent chain below the bot. The bot is depth 0, its
-  children depth 1. Nothing in the daemon enforces it yet (M1), so you enforce it through the child
-  prompt below. A child at depth = limit gets no permission to create sessions.
+- `depth=` (optional, a whole number from 1): a stricter limit on the longest parent chain below
+  the bot. The daemon enforces its own maximum, `session.max_depth`: `create_worktree` and
+  `create_session` refuse anything deeper with `depth_limit`. On start, call `neighbourhood` once:
+  it reports `max_depth` and your own `depth` (0) and `role` (`bot`). Your limit is `depth=` when
+  given and at most `max_depth`; absent, it is `max_depth`. A `depth=` above `max_depth` is lowered
+  to it: tell the user ("depth=4 lowered to the daemon maximum 3"). Record the limit in the ledger
+  header notes.
+- Children learn their own depth and role from `neighbourhood` (`depth`, `role`: `bot`, `lead` or
+  `worker`), not by counting the chain. The `orchestrator` block's `depth` is that same depth; its
+  `limit` is your limit, which can be lower than `max_depth`, and a child checks `limit`. The
+  daemon's role and refusal follow its maximum only: a child whose depth equals (or passes) your
+  limit is told in its prompt to act as a worker and create no child worktrees or sessions, even
+  when `neighbourhood` reports it a `lead`.
 - Run from the project root (`default`), as the supervisor does. Never pass `parent` to
   `create_worktree`: the daemon records you.
 
@@ -98,10 +117,7 @@ and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned 
 `removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
 (unfiltered); continue, never rebuild.
 
-**Migration.** The YAML file is the bot's ledger; the Markdown ledger `.orchestrator/<bot-name>.md` is
-retired. A bot that still has one converts it once on its next wake (one `bot-row` per table row, the
-header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
-writes it again. `bot-2341` was migrated this way.
+The YAML file is the bot's ledger; there is no Markdown ledger.
 
 ## Ownership (the rules of [supervisor.md](supervisor.md), *Ownership*)
 
@@ -129,7 +145,10 @@ else goes through you.
    `create_session` with `model` and `effort` of the flow (see above) and the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
    bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n> flow=<f> model=<m> effort=<e>` (its `rules` field carries the
-   rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)).
+   rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)). `<limit>`
+   is your limit from "Inputs and limits"; when `<d>` is equal to it or above, add to the prompt: "Act as a
+   worker: do the work yourself and create no worktrees or sessions, even if `neighbourhood`
+   reports you a `lead`."
 4. Record `Worktree`, `Session`, `State running`.
 
 ## Queue
@@ -162,6 +181,8 @@ a refusal prints `refused: <why>` and exits 1.
    and the heartbeat report says why.
 4. A unit is live while its session runs and it is not `done`, `asking`-parked or paused. A unit
    waiting on the user (`asking`) keeps its slot unless the user says otherwise.
+   A unit that only waits for CI does not hold a slot (owner rule, 2026-12-15; see "Cap, priority and
+   monitoring"): it is not counted in `--running`, and `pop` may start the next unit in its place.
 5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"): `add` on
    "queue #N", `drop`, `push` and `move` on the user's word (the Kubernetes-first focus is an ordering
    input the bot sets with `push`/`move`). The bot's own `add` is for the units it creates (an epic's
@@ -190,8 +211,6 @@ Create the messages the bot sends with `schema.sh new <kind>`.
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
   `blocks`; it is plain text in the bot's session, never through `AskUserQuestion` while #2487
   is open.
-- The old prefix messages (`Q <unit>: …`, `DONE <unit>: …`) are still accepted as free text from a
-  run that started before the schemas; treat them as the same kinds and ask once for the YAML form.
 
 The bot's report to the owner is the status of "Heartbeat" below, never freehand.
 
@@ -311,6 +330,8 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
 5. Run "Queue": `queue.sh pop` and start the unit it prints, if a slot is free and the gate passes.
+   Count only live units that are not CI-waiting (see "A session that only waits for CI does not hold
+   a slot") when checking the gate.
 6. Report with the one status form, as your last output, never freehand: build the live state with
    `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --repo <owner/name> --sessions <list_sessions
    result file> > <file>` (time, gate, memory, uptime, per unit `activity` and `checks`; it runs
@@ -343,6 +364,7 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
   an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
   ledger's `cap` next to `priority` (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
   To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
+  A session that only waits for CI is not counted (see below).
 - **Queue.** Every worktree is a ledger row. Idle sessions are started in Priority order as slots
   free up: `start_session`, then `/speckit-autopilot resume`. A unit with a worktree and no session
   gets `create_session` only when a slot is free. Keep the owner's current focus (for example
@@ -356,6 +378,13 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
   progressing). Questions go to the owner as plain text here, never through `AskUserQuestion` while
   that dialog is unreliable; answers go down as `a` messages to that session only.
 - **Blocked units do not hold a slot.** A session whose remaining work waits on something it cannot do itself (another issue or PR not merged, a red `main`, a host without a needed capability, an owner decision) is not progressing, so never wait on it. Record it in the ledger as `blocked` with the blocker (issue or PR number) in `news`, ask the owner once to stop it (`stop_session` needs their OK), and start the next unit in Priority order with the freed slot. If the blocker is itself a queued unit (for example #1740 waits on #1742), start that one first. Each tick check the blockers (`gh issue view`, `gh pr view`): when one clears, resume the blocked unit in Priority order. Do not repeat a blocked unit's question every tick: report it again only when it changes.
+- **A session that only waits for CI does not hold a slot** (owner rule, 2026-12-15). A child whose
+  last output is a CI or merge wait (a background `wait-merge.sh`, or a CI wait for its own PR) does
+  not count against the running cap: leave it out of `--running` and start the next `queue.sh pop`
+  unit in its place (never a held one, and never a unit blocked on an open issue). `bot-live.sh` and
+  `bot-status.sh` show a unit's `ci_waiting` state when the data is available; otherwise judge it from
+  the last output lines. It does not apply to a finished session or one blocked on the owner: those
+  still need the owner's OK to stop.
 - **Answers that repeat.** A decision the owner already gave (for example "CI is the full gate, an
   agent may push its own branch") is passed down by you to the next session that asks, with the
   owner's wording; anything new about scope, cost, credentials or security goes to the owner.

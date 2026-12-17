@@ -22,6 +22,13 @@ Before the first `next`, and for each issue whose `Touches` cell is empty (FR-00
 
 `supervisor.sh next` then holds a queued issue whose paths overlap a `starting` or `running` row or an earlier queued issue, whatever the cap; `supervisor.sh overlap <a> <b>` answers `yes` or `no` for two lists. Issues with the same `flow:*` label and no `Touches:` line or `specs/` path share that flow file, so they run one at a time: declare `Touches:` to avoid it. A held issue stays `queued` and is released once the earlier one is `done`, `failed`, `lost` or `skipped`.
 
+## One issue per milestone (#2607)
+
+Each milestone is covered by exactly one GitHub issue. A supervised run continues to a next milestone only
+if it is the same issue; otherwise it sends `done` and you start the next issue in a new worktree. Plans cut
+fewer, larger milestones (one PR, one CI run each); `M1..Mn` that are slices of one plan milestone mean the
+plan is corrected, not extended ([milestones](../speckit-autopilot/tasks/milestones.md) rules 9 to 11).
+
 ## Ownership
 
 A run is yours by its worktree's `parent`, never by its name or by what you remember. Worktree parents: `specs/1857-worktree-parent`.
@@ -106,7 +113,7 @@ For every `running` row whose `<scratch>/<n>.json` state is `asking` (never a tr
 8. **Record.** `supervisor.sh route answer <key> user "<answer>"` per answer.
 9. **Send.** `supervisor.sh route compose <issue>`. Exit 0: its first line is `session <id>`; `send_session_input` the remaining lines as one message (they already begin with `resume`, or `resume --by supervisor` when the supervisor resolved every question) only to that session, never to another. Exit 1 prints `missing: <n> ...`: ask the person again for only the missing question, then compose again.
 10. **Mark sent.** `supervisor.sh route sent <issue> <epoch seconds>`.
-11. **Confirm.** After a `CHANGED` wake shows the run left `asking`, `supervisor.sh route drop <issue>` (the worker's *Decisions* holds the record). A run still `asking` after the send: `supervisor.sh route overdue --now <epoch seconds> --ceiling <Watcher ceiling seconds>` lists the issues whose Sent is older than the Watcher ceiling; report each whose Note does not already say it as not accepting input, then `supervisor.sh ledger set <n> Note "not accepting input"` so the next wake does not report it again; never re-sent.
+11. **Confirm.** After a `CHANGED` wake shows the run left `asking`, `supervisor.sh route drop <issue>` (the worker's `decisions` holds the record). A run still `asking` after the send: `supervisor.sh route overdue --now <epoch seconds> --ceiling <Watcher ceiling seconds>` lists the issues whose Sent is older than the Watcher ceiling; report each whose Note does not already say it as not accepting input, then `supervisor.sh ledger set <n> Note "not accepting input"` so the next wake does not report it again; never re-sent.
 
 **Upward relay (FR-012, FR-013).** With `route target` printing `parent <id>`, the supervisor is below the top tier and `parent` is read only from `list_sessions`, never from the ledger Owner or the environment. Send the step 4 banners for the batch to `<id>` with `send_session_input` (no `PushNotification`, no `AskUserQuestion`), then `supervisor.sh route state <key> asked` for each row, Via `parent`. When the parent's reply arrives, record it with `supervisor.sh route answer <key> parent "<answer>"` and go on from step 9 (send down, mark sent, confirm). A top-tier supervisor (`route target` printed `user`) asks the user directly through steps 4 to 8. A send to the parent refused as `not_found` (the daemon's sibling visibility put it out of scope) is recorded with `supervisor.sh ledger set <n> Note "<refusal>"`, then the batch is asked of the user through steps 4 to 8 (Via `user`), never retried.
 

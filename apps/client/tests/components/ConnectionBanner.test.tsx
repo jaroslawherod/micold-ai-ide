@@ -26,6 +26,15 @@ describe("ConnectionBanner", () => {
     expect(screen.queryByTestId("connection-banner")).toBeNull();
   });
 
+  it("shows nothing during a rollout redial (going_away), and the next failed attempt is a plain reconnect (#1742 US3)", async () => {
+    const { mock, view } = renderWithApi(<ConnectionBanner />);
+    await view;
+    await act(async () => mock.control.goingAway());
+    expect(screen.queryByTestId("connection-banner")).toBeNull();
+    await act(async () => mock.control.dropConnection());
+    expect(screen.getByRole("alert")).toHaveTextContent(/Reconnecting \(attempt \d+\)/);
+  });
+
   it("offers Retry when unreachable, and it asks the API to connect again", async () => {
     const { mock, view } = renderWithApi(<ConnectionBanner />);
     await view;

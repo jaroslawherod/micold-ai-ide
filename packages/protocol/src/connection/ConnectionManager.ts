@@ -2,7 +2,7 @@
 // exponential backoff and full jitter, resume by the last applied seq, request/response correlation
 // by id with a timeout, and the connection state the banner shows. Frames are JSON objects with
 // `id`, `seq` or `method`; the real wire format belongs to #1732.
-import { ApiError, type ApiErrorCode, type Clock, type ConnectionOptions, type Handle, type Transport, type Unsubscribe } from "../api";
+import { ApiError, GOING_AWAY_CLOSE, GOING_AWAY_JITTER_MS, RATE_LIMITED_CLOSE, type ApiErrorCode, type Clock, type ConnectionOptions, type Handle, type Transport, type Unsubscribe } from "../api";
 import type { ConnectionState } from "../types";
 import { DEFAULT_MAX_ATTEMPTS, retryDelay } from "./backoff";
 
@@ -40,6 +40,8 @@ export class ConnectionManager {
   private everOpened = false;
   private stopped = true;
   private seq = 0;
+  /** A `going_away` frame arrived on the open socket: its close is a rollout, whatever the code. */
+  private goingAway = false;
 
   constructor(
     private readonly transport: Transport,
@@ -47,7 +49,7 @@ export class ConnectionManager {
     private readonly options: ConnectionOptions,
   ) {
     transport.onOpen(() => this.handleOpen());
-    transport.onClose(() => this.handleClose());
+    transport.onClose((info) => this.handleClose(info.code === RATE_LIMITED_CLOSE, info.code === GOING_AWAY_CLOSE));
     transport.onMessage((frame) => this.handleFrame(frame));
   }
 
@@ -118,23 +120,37 @@ export class ConnectionManager {
   private handleOpen(): void {
     this.opening = false;
     this.attempt = 0;
+    this.goingAway = false;
     if (this.everOpened) this.transport.send(JSON.stringify({ method: "resume", params: { sinceSeq: this.seq } }));
     this.everOpened = true;
     this.setState({ kind: "connected" });
     if (this.snapshotNeeded) this.fetchSnapshot();
   }
 
-  private handleClose(): void {
+  private handleClose(rateLimited = false, goingAway = false): void {
     this.opening = false;
     for (const id of [...this.pending.keys()]) this.settle(id, "unavailable");
     if (this.stopped) return;
+    if (goingAway || this.goingAway) {
+      // The orchestrator is rolling out (#1742, FR-007): redial a replica after 0 to 1 s with no
+      // backoff and no error state; the attempt count starts over, so a rollout never goes offline.
+      this.goingAway = false;
+      this.attempt = 1;
+      this.setState({ kind: "reconnecting", attempt: 1, rollout: true });
+      this.retryTimer = this.clock.setTimeout(() => {
+        this.retryTimer = undefined;
+        this.opening = true;
+        this.transport.open();
+      }, this.options.random() * GOING_AWAY_JITTER_MS);
+      return;
+    }
     this.attempt += 1;
     const max = this.options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS;
     if (this.attempt > max) {
       this.setState({ kind: "offline" });
       return;
     }
-    this.setState({ kind: "reconnecting", attempt: this.attempt });
+    this.setState(rateLimited ? { kind: "reconnecting", attempt: this.attempt, rateLimited: true } : { kind: "reconnecting", attempt: this.attempt });
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = undefined;
       this.opening = true;
@@ -151,6 +167,10 @@ export class ConnectionManager {
     }
     if (typeof frame !== "object" || frame === null) return;
     const f = frame as Record<string, unknown>;
+    if (f.type === "going_away") {
+      this.goingAway = true;
+      return;
+    }
     if (typeof f.id === "number") {
       const p = this.pending.get(f.id);
       if (!p) return;

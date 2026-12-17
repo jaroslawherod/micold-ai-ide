@@ -55,6 +55,9 @@ fn invalid(why: impl std::fmt::Display) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, why.to_string())
 }
 
+/// How long a draining link may take to flush its queue and close its transport.
+const DRAIN_CLOSE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(5);
+
 /// Serve one connection of the local socket until it ends. An error closes it and is logged by
 /// the caller.
 pub async fn serve_connection<S>(shared: Arc<Shared>, stream: S) -> io::Result<()>
@@ -87,9 +90,16 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     let mut framed = Framed::new(stream, preamble_codec());
-    let first = tokio::time::timeout(LIVENESS_DEADLINE, framed.next())
-        .await
-        .map_err(|_| invalid("no preamble within the deadline"))?;
+    // A peer that has said nothing when the stop signal arrives is sent away at once: the
+    // transport is shut down (1012 over TLS) instead of waiting out the deadline (#1742).
+    let first = tokio::select! {
+        first = tokio::time::timeout(LIVENESS_DEADLINE, framed.next()) => first
+            .map_err(|_| invalid("no preamble within the deadline"))?,
+        () = shared.shutdown().links_token().cancelled() => {
+            let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, SinkExt::<Bytes>::close(&mut framed)).await;
+            return Ok(());
+        }
+    };
     let body = match first {
         Some(frame) => frame?,
         None => return Ok(()),
@@ -210,6 +220,12 @@ where
         Claim::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
         Claim::NeedsUpdate { snapshot } => {
             shared.save(Some(snapshot));
+            report_link(
+                &shared,
+                &announcement.id.to_string(),
+                version_outcome(announcement.protocol_version.to_string()),
+                true,
+            );
             return refuse(&mut framed, RefuseReason::VersionMismatch, &announcement).await;
         }
     };
@@ -430,6 +446,7 @@ where
             shared,
             &announcement.id.to_string(),
             refused_outcome(&reason),
+            matches!(reason, RefusalReason::VersionMismatch { .. }),
         );
         return send_bounded(&mut framed, Frame::Control(DaemonMsg::Refused { reason })).await;
     }
@@ -442,7 +459,12 @@ where
     match confirmed {
         Ok(confirmed) => {
             shared.save(Some(confirmed.snapshot));
-            report_link(shared, &announcement.id.to_string(), LinkOutcome::Accepted);
+            report_link(
+                shared,
+                &announcement.id.to_string(),
+                LinkOutcome::Accepted,
+                false,
+            );
         }
         Err(ConfirmRefused::Stale) => return Ok(()),
         Err(ConfirmRefused::AlreadyLinked) => {
@@ -470,28 +492,47 @@ where
 }
 
 /// Tell a start waiting for daemon `id` (#1957) how its link was answered.
-fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome) {
-    if let Some(service) = shared.provisioning() {
-        service.links().report(id, outcome);
+fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome, is_version: bool) {
+    let Some(service) = shared.provisioning() else {
+        return;
+    };
+    let accepted = matches!(outcome, LinkOutcome::Accepted);
+    // Only a real version refusal moves a provisioned daemon's state; any other refusal
+    // still ends a waiting start but says nothing about the version.
+    let mismatch = match &outcome {
+        LinkOutcome::Refused(LinkRefusedReason::VersionMismatch { found, supported })
+            if is_version =>
+        {
+            Some((found.clone(), supported.clone()))
+        }
+        _ => None,
+    };
+    // Nobody waits for it: the daemon is running already, so its state follows the link (FR-007a).
+    if service.links().report(id, outcome) {
+        return;
     }
+    let service = Arc::clone(service);
+    let id = id.to_owned();
+    if let Some((found, supported)) = mismatch {
+        tokio::spawn(async move { service.version_mismatch(&id, &found, &supported).await });
+    } else if accepted {
+        tokio::spawn(async move { service.linked(&id).await });
+    }
+}
+
+/// A version refusal as a start waiting for the link reads it.
+fn version_outcome(found: String) -> LinkOutcome {
+    let supported = (MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
+        .map(|v| v.to_string())
+        .collect();
+    LinkOutcome::Refused(LinkRefusedReason::VersionMismatch { found, supported })
 }
 
 /// How a `Hello` refusal reads to a start waiting for the link.
 fn refused_outcome(reason: &RefusalReason) -> LinkOutcome {
-    let supported = (MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
-        .map(|v| v.to_string())
-        .collect();
     match reason {
-        RefusalReason::VersionMismatch { client, .. } => {
-            LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
-                found: client.to_string(),
-                supported,
-            })
-        }
-        other => LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
-            found: format!("{other:?}"),
-            supported,
-        }),
+        RefusalReason::VersionMismatch { client, .. } => version_outcome(client.to_string()),
+        other => version_outcome(format!("{other:?}")),
     }
 }
 
@@ -555,8 +596,26 @@ where
     // Counted from the welcome until the transport ends (#1742, FR-002).
     let mut linked = Some(metrics.connected(Gauge::LinkedDaemons));
     let writer_metrics = Arc::clone(&metrics);
+    let draining = shared.shutdown().links_token().clone();
     let mut writing = AbortOnDrop(tokio::spawn(async move {
-        while let Some(payload) = out_rx.recv().await {
+        loop {
+            let payload = tokio::select! {
+                payload = out_rx.recv() => match payload {
+                    Some(payload) => payload,
+                    None => break,
+                },
+                // The drain (#1742, FR-007): what is queued is written, then the transport is
+                // shut down, which a TLS link sends as close 1012.
+                () = draining.cancelled() => {
+                    while let Ok(payload) = out_rx.try_recv() {
+                        let n = payload.len() as u64;
+                        send_bounded(&mut sink, payload).await?;
+                        writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
+                    }
+                    let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, sink.close()).await;
+                    break;
+                }
+            };
             let n = payload.len() as u64;
             send_bounded(&mut sink, payload).await?;
             writer_metrics.add_bytes(Channel::Link, Direction::Out, n);
@@ -622,6 +681,8 @@ where
     let mut open = true;
     let mut expired = false;
     let mut nonce = 0_u64;
+    // The next frame is read no sooner than this: the daemon's link is held to its cap (FR-005).
+    let mut read_after = tokio::time::Instant::now();
     let mut end = |open: &mut bool| {
         drop(linked.take());
         if std::mem::take(open) {
@@ -635,7 +696,14 @@ where
     };
     loop {
         tokio::select! {
-            frame = stream.next(), if open => {
+            frame = async {
+                // Only while the cap holds the link back: a timer that is already due still costs a
+                // driver tick, which a link that is not capped must not pay on every frame.
+                if read_after > tokio::time::Instant::now() {
+                    tokio::time::sleep_until(read_after).await;
+                }
+                stream.next().await
+            }, if open => {
                 // A read error, like the end of the stream, is silence: the deadline runs out
                 // first, so the record turns `offline` and the loop ends after that.
                 let Some(Ok(payload)) = frame else {
@@ -647,6 +715,11 @@ where
                     continue;
                 };
                 metrics.add_bytes(Channel::Link, Direction::In, payload.len() as u64);
+                // Never longer than half the liveness deadline: a link held back must not read as silent.
+                let held = hub
+                    .charge_inbound(daemon, payload.len())
+                    .min(micold_core::protocol::keepalive::LIVENESS_DEADLINE / 2);
+                read_after = tokio::time::Instant::now() + held;
                 if std::mem::take(&mut expired) {
                     // Silent, not gone: its routes never left this link (#1730).
                     hub.unpark(daemon);
@@ -687,6 +760,12 @@ where
                     edge.closing_because(EdgeReason::CertificateExpired);
                 }
                 shared.update(|registry| registry.reset(link));
+                return Ok(());
+            }
+            () = shared.shutdown().links_token().cancelled() => {
+                // The writer flushes its queue and closes the transport (1012 over TLS); the
+                // daemon redials a replica at once. Bounded: the watchdog forces the exit anyway.
+                let _ = tokio::time::timeout(DRAIN_CLOSE_TIMEOUT, &mut writing.0).await;
                 return Ok(());
             }
             () = reset.notified() => {

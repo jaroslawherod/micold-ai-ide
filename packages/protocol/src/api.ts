@@ -52,6 +52,8 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Restarts a session so it re-reads its configuration, mapped MCP upstreams included (#2630); resolves once the daemon did. */
+  restartSession(ref: TerminalRef): Promise<void>;
   /** Clears a session's "lost to OOM" marker (#2383 FR-011); the feed upserts the session without it. */
   dismissLostToOom(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
@@ -963,6 +965,15 @@ export class ApiError extends Error {
     if (reason !== undefined) this.reason = reason;
   }
 }
+
+/** The close code of a connection upgrade over the per-address limit (#1742, FR-003a): retried after the normal backoff. */
+export const RATE_LIMITED_CLOSE = 4429;
+
+/** The close code of an orchestrator shutting down (#1742, FR-007): "service restart"; the client redials within `GOING_AWAY_JITTER_MS`, with no error. */
+export const GOING_AWAY_CLOSE = 1012;
+
+/** The most a client waits before redialling after `GOING_AWAY_CLOSE`: a crowd does not return in step, yet a replica is reached at once. */
+export const GOING_AWAY_JITTER_MS = 1000;
 
 // Transport seam (contracts/transport.md). The wire frame format belongs to #1732.
 export interface Transport {

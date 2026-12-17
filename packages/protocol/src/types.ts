@@ -103,7 +103,8 @@ export interface AuthProvider {
 export type ConnectionState =
   | { kind: "connecting" }
   | { kind: "connected" }
-  | { kind: "reconnecting"; attempt: number }
+  /** `rateLimited`: the orchestrator closed the last socket 4429 (#1742): it retries after the normal backoff. `rollout`: it said `going_away` and closed 1012 (#1742): the client redials within a second and shows nothing. */
+  | { kind: "reconnecting"; attempt: number; rateLimited?: true; rollout?: true }
   | { kind: "offline" };
 
 /** Arrays are in the orchestrator's order; the client never sorts them. */

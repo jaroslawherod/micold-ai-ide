@@ -85,6 +85,18 @@ impl TerminalHandle {
         self.ended.load(Ordering::Acquire)
     }
 
+    /// Wait until the relay has taken everything handed to it, so what it sent toward the daemon
+    /// is counted against the link's bandwidth before the socket judges its next frame (#1742,
+    /// FR-005). A moment at most: the relay sends without waiting.
+    pub async fn drained(&self) {
+        for _ in 0..100 {
+            if self.control.capacity() == self.control.max_capacity() {
+                return;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(1)).await;
+        }
+    }
+
     /// Hand `control` to the relay, without waiting: the socket's loop serves its other streams.
     pub fn send(&self, control: Control) -> Sent {
         match self.control.try_send(control) {

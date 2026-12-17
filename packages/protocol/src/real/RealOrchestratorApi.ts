@@ -58,6 +58,9 @@ import {
   type LocationRef,
   type LocationReviewRow,
   type NewSessionKind,
+  GOING_AWAY_CLOSE,
+  GOING_AWAY_JITTER_MS,
+  RATE_LIMITED_CLOSE,
   type OrchestratorApi,
   type PermissionChoice,
   type PromptImage,
@@ -192,6 +195,8 @@ export class RealOrchestratorApi implements OrchestratorApi {
   private lastSeq = 0;
   private nextId = 1;
   private attempt = 0;
+  /** A `going_away` frame arrived on the open socket: its close is a rollout, whatever the code. */
+  private goingAway = false;
   private lastRx = 0;
   private retryTimer: Handle | undefined;
   private pingTimer: Handle | undefined;
@@ -204,7 +209,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   ) {
     this.options = { ...REAL_DEFAULTS, random: Math.random, ...options };
     transport.onOpen(() => this.handleOpen());
-    transport.onClose((info) => this.handleClose(info.fatal === true));
+    transport.onClose((info) => this.handleClose(info.fatal === true, info.code === RATE_LIMITED_CLOSE, info.code === GOING_AWAY_CLOSE));
     transport.onMessage((raw) => this.handleMessage(raw));
     transport.onVisible?.(() => this.handleVisible());
   }
@@ -320,6 +325,11 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async endSession(ref: TerminalRef): Promise<void> {
     const reply = await this.request({ type: "end_session", daemon: ref.daemon, session: ref.session });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async restartSession(ref: TerminalRef): Promise<void> {
+    const reply = await this.request({ type: "restart_session", daemon: ref.daemon, session: ref.session });
     if (reply.type !== "ok") throw new ApiError("internal");
   }
 
@@ -1010,6 +1020,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
   }
 
   private handleOpen(): void {
+    this.goingAway = false;
     this.lastRx = this.clock.now();
     // The first frame signs the socket in; nothing is sent before it (FR-002).
     const token = this.options.accessToken?.();
@@ -1019,7 +1030,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     this.schedulePing();
   }
 
-  private handleClose(fatal: boolean): void {
+  private handleClose(fatal: boolean, rateLimited = false, goingAway = false): void {
     this.cancelTimers();
     this.failAll(false);
     this.disconnectTerminals();
@@ -1027,12 +1038,24 @@ export class RealOrchestratorApi implements OrchestratorApi {
       this.goOffline();
       return;
     }
+    if (goingAway || this.goingAway) {
+      // The orchestrator is rolling out (#1742, FR-007): redial a replica after 0 to 1 s with no
+      // backoff and no error state; the attempt count starts over, so a rollout never goes offline.
+      this.goingAway = false;
+      this.attempt = 1;
+      this.setState({ kind: "reconnecting", attempt: 1, rollout: true });
+      this.retryTimer = this.clock.setTimeout(() => {
+        this.retryTimer = undefined;
+        this.openTransport();
+      }, this.options.random() * GOING_AWAY_JITTER_MS);
+      return;
+    }
     this.attempt += 1;
     if (this.attempt > (this.options.maxAttempts ?? DEFAULT_MAX_ATTEMPTS)) {
       this.goOffline();
       return;
     }
-    this.setState({ kind: "reconnecting", attempt: this.attempt });
+    this.setState(rateLimited ? { kind: "reconnecting", attempt: this.attempt, rateLimited: true } : { kind: "reconnecting", attempt: this.attempt });
     this.retryTimer = this.clock.setTimeout(() => {
       this.retryTimer = undefined;
       this.openTransport();
@@ -1093,6 +1116,9 @@ export class RealOrchestratorApi implements OrchestratorApi {
     }
     if (typeof message !== "object" || message === null) return;
     switch (message.type) {
+      case "going_away":
+        this.goingAway = true;
+        return;
       case "auth_ok":
         this.setRole(callerRoleOf(message.user?.role));
         return;

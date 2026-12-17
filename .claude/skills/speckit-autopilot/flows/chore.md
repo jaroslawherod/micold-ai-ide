@@ -23,11 +23,11 @@ diff before the PR):
 - **Keeps:** the issue, green CI, and the row above.
 - **Skips:** every Spec Kit skill, the BUG record, review B, the scoped gate, the visual pass, the
   close unit. A docs-only chore also skips the red test, review A and every prose review.
-- **Ledger:** `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.md` (gitignored, never
-  committed), **Kind** `chore`, one milestone row `C`.
+- **Ledger:** `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.yml` (gitignored, never
+  committed), `flow: chore`, one milestone row `C`.
 - **Ends with:** the PR merged, then the handoff. Or `NEXT: bug` (behaviour is broken),
   `NEXT: bugfix` (a spec is wrong) or `NEXT: feature` (new behaviour).
 - **Cap:** [switch.md](switch.md) *Effort caps*. A chore the user sized `effort:high` may pass the
   line cap when it stays one PR and changes no behaviour; say so in the PR body.
 
-Tokens: the ledger is not committed, so the unit appends its `## Tokens` rows at the phase end and returns the `Tokens:` line in `DONE`; the orchestrator posts it on the issue.
+Tokens: the ledger is not committed, so the unit appends its `tokens` rows at the phase end and returns the `Tokens:` line in `DONE`; the orchestrator posts it on the issue.

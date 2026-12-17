@@ -52,7 +52,7 @@ use tokio::sync::mpsc;
 use micold_core::scoped_credential::SecretToken;
 
 use super::github_api::Issues;
-use super::list::{self, Conversation, LIST_DEADLINE};
+use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use super::review_relay;
 use super::setup::{self, SetupHandle};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
@@ -153,6 +153,15 @@ pub struct CreateOptions<'a> {
 
 /// What the client API asks of the daemons.
 pub trait LinkDirectory: Send + Sync {
+    /// Whether `daemon`'s link has a bandwidth cap, so its senders wait their turn.
+    fn outbound_capped(&self, _daemon: &str) -> bool {
+        false
+    }
+    /// When the next frame bound for `daemon` may be taken, so its link stays within its bandwidth
+    /// cap toward it (#1742, FR-005); none when it may be taken now.
+    fn outbound_ready_at(&self, _daemon: &str) -> Option<std::time::Instant> {
+        None
+    }
     /// Every daemon, project, location and session, in the stable order (epoch and seq 0).
     fn list(&self) -> BoxFuture<'_, Snapshot>;
     /// One structured session's content; with `raw`, also the entries left out by default
@@ -218,6 +227,17 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
     fn end_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Restart a session with a configuration refresh (#2630, FR-007): its location's task gets
+    /// its order again with what the project maps now, a live session is stopped, and it starts
+    /// again resuming its conversation.
+    fn restart_session<'a>(
         &'a self,
         daemon: &'a str,
         session: &'a str,
@@ -370,6 +390,12 @@ pub trait LinkDirectory: Send + Sync {
         let _ = identity;
         async {}.boxed()
     }
+    /// The upstream credentials mapped to project `identity` changed, nothing else (#2630, FR-006):
+    /// work in hand there is handed them; its git token stays, being still the one mapped.
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        let _ = identity;
+        async {}.boxed()
+    }
     /// The upstream credential `name` changed: `Some(value)` replaced its value, `None` removed it
     /// (#2175 M16, FR-042). Every daemon holding it for work in hand is told.
     fn upstream_changed<'a>(
@@ -414,6 +440,15 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// The owner has seen `daemon`'s one-time upgrade notice: forget it (#2175, FR-046).
     fn dismiss_env_notice<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Ask `daemon` to run its Claude sign-in check now and return the report it answers with
+    /// (#1952, FR-011).
+    fn refresh_claude_state<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<micold_core::claude_state::ClaudeStateReport, ApiError>> {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
@@ -1302,6 +1337,12 @@ impl InProcess {
                 micold_core::session::KindRefusal::PlainShell.to_string(),
             ));
         }
+        // #1957 FR-007a: a provisioned daemon the orchestrator refused for its version gets no session.
+        if let Some(service) = self.provisioning() {
+            if let Some(why) = service.refuse_session(daemon).await {
+                return Err(ApiError::refused("version_mismatch", why));
+            }
+        }
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL
@@ -1634,6 +1675,63 @@ impl InProcess {
         };
         Self::operation(&mut conversation, &request, LIST_DEADLINE).await?;
         Ok(())
+    }
+
+    /// Restart a session with a configuration refresh (#2630, FR-007, research R3): its location's
+    /// task gets its order again with what the project maps now (`Hold::Change` when the book lists
+    /// the task, else `Hold::Begin`), unless a work order holds the worktree (FR-005: that order
+    /// carries its upstreams); a refused or failed hold fails the request before anything is
+    /// stopped. Then a live session is stopped and started again with `SessionRestart`, which binds
+    /// afresh and resumes the conversation (FR-008).
+    async fn restart(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (project, summary) =
+            find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+        let dir = summary.worktree_dir.as_deref().unwrap_or("");
+        let identity = project.identity.as_str();
+        let tasks = self.shared.tasks();
+        if tasks.work_order_at(daemon, identity, dir).is_none() {
+            let id = project_id(project);
+            let task = TaskId::for_location(&location_id(&id, Some(dir)));
+            let booked = tasks
+                .held_of(identity)
+                .iter()
+                .any(|r| r.daemon == daemon && r.task == task);
+            let hold = if booked { Hold::Change } else { Hold::Begin };
+            self.hold_location(
+                &mut conversation,
+                daemon,
+                &id,
+                &Placed::of(project),
+                dir,
+                hold,
+            )
+            .await?;
+        }
+        let id = summary.id;
+        if summary_is_hosted(&summary.lifecycle) {
+            conversation
+                .send(&ClientMsg::SessionStop { session: id })
+                .map_err(missing)?;
+        }
+        conversation
+            .send(&ClientMsg::SessionRestart {
+                session: id,
+                allow_additional_session: true,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the restart; a closed link or no
+        // answer in time fails the request (`ok` promises the daemon read it).
+        conversation
+            .send(&ClientMsg::Ping { nonce: 1 })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await
     }
 
     /// Clear a session's "lost to OOM" marker on its daemon (#2383, FR-011). The daemon answers by
@@ -2195,8 +2293,10 @@ impl InProcess {
     /// one where none was) to the sessions already there: they keep the task's socket and ask it
     /// on their next git command. A task is told on its own conversation, kept until the daemon
     /// answers; a session started with no task (the project mapped nothing then) has no socket to
-    /// serve and takes it on its next start.
-    async fn rehold_project(&self, identity: &str) {
+    /// serve and takes it on its next start. `upstreams_only`: only the project's upstream mapping
+    /// changed, so a daemon refusing it `upstream_unsupported` keeps serving the git token it holds,
+    /// which is still the one the project maps (#2630 review A F1).
+    async fn rehold_project(&self, identity: &str, upstreams_only: bool) {
         for row in self.shared.tasks().held_of(identity) {
             let found = Placed {
                 identity: &row.identity,
@@ -2216,6 +2316,10 @@ impl InProcess {
             }
             .await;
             if let Err(err) = sent {
+                if upstreams_only && err.reason.as_deref() == Some("upstream_unsupported") {
+                    tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new upstreams; it keeps its git token");
+                    continue;
+                }
                 tracing::warn!(daemon = %row.daemon, project = %row.project, error = %err.message, "a running location was not handed its project's new token");
                 // The new order was refused (an ambiguous choice, an upstream the daemon cannot
                 // take): the old token must not go on being served, nor the note point at it.
@@ -3052,6 +3156,23 @@ impl InProcess {
             OperationResult::StartupScript { editable, script } => Ok((editable, script)),
             _ => Err(ApiError::new(ErrorCode::Internal, "no start script")),
         }
+    }
+
+    /// Run `daemon`'s Claude sign-in check now and return its report (#1952, FR-011). A daemon
+    /// that does not announce `claude-state/1` is refused: it would not decode the request.
+    async fn claude_state_of(
+        &self,
+        daemon: &str,
+    ) -> Result<micold_core::claude_state::ClaudeStateReport, ApiError> {
+        let id = self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_CLAUDE_STATE) {
+            return Err(ApiError::refused(
+                "unsupported",
+                "this daemon is too old to report its Claude state",
+            ));
+        }
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        within(CLAUDE_CHECK_DEADLINE, conversation.refresh_claude_state()).await
     }
 
     /// Forget `daemon`'s upgrade notice, in the store when there is one (#2175, FR-046).
@@ -4153,6 +4274,15 @@ impl InProcess {
 }
 
 impl LinkDirectory for InProcess {
+    fn outbound_capped(&self, _daemon: &str) -> bool {
+        self.shared.hub().link_capped()
+    }
+
+    fn outbound_ready_at(&self, daemon: &str) -> Option<std::time::Instant> {
+        let daemon = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+        self.shared.hub().outbound_ready_at(&daemon)
+    }
+
     fn follows_issue_tracker(&self, daemon: &str) -> Option<bool> {
         self.shared
             .registry()
@@ -4188,6 +4318,7 @@ impl LinkDirectory for InProcess {
                 .await
                 .unwrap_or_default();
             let mut memory = self.shared.memories();
+            let mut claude = self.shared.claude_states();
             let details: Vec<DaemonDetail> = self
                 .shared
                 .registry()
@@ -4197,6 +4328,12 @@ impl LinkDirectory for InProcess {
                     let mut detail = detail_of(record);
                     detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
                     detail.memory = memory.remove(&detail.id);
+                    // An older daemon never reports: absent, which a client shows as unknown.
+                    let reports = detail
+                        .capabilities
+                        .iter()
+                        .any(|c| c == micold_core::work_order::CAP_CLAUDE_STATE);
+                    detail.claude_state = claude.remove(&detail.id).filter(|_| reports);
                     detail
                 })
                 .collect();
@@ -4346,6 +4483,14 @@ impl LinkDirectory for InProcess {
         session: &'a str,
     ) -> BoxFuture<'a, Result<(), ApiError>> {
         self.end(daemon, session).boxed()
+    }
+
+    fn restart_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.restart(daemon, session).boxed()
     }
 
     fn confirmations(&self) -> Vec<PendingConfirmation> {
@@ -4517,7 +4662,11 @@ impl LinkDirectory for InProcess {
     }
 
     fn project_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
-        self.rehold_project(identity).boxed()
+        self.rehold_project(identity, false).boxed()
+    }
+
+    fn project_upstreams_changed<'a>(&'a self, identity: &'a str) -> BoxFuture<'a, ()> {
+        self.rehold_project(identity, true).boxed()
     }
 
     fn forget_project<'a>(
@@ -4682,6 +4831,13 @@ impl LinkDirectory for InProcess {
         daemon: &'a str,
     ) -> BoxFuture<'a, Result<Option<PlanUsage>, ApiError>> {
         self.plan_usage(daemon).boxed()
+    }
+
+    fn refresh_claude_state<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<micold_core::claude_state::ClaudeStateReport, ApiError>> {
+        self.claude_state_of(daemon).boxed()
     }
 
     fn render_prompt_template<'a>(
@@ -5028,6 +5184,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         cert: None,
         env_notice: Vec::new(),
         memory: None,
+        claude_state: None,
     }
 }
 

@@ -41,7 +41,7 @@ Run a full round instead, with round 1's model, when:
 ## Round limit
 
 A round counts only when it follows fixes to that review's own BLOCKER or MAJOR findings, or is
-round 1 (a unit continuing a handover is past round 1 when *Review rounds* already lists the
+round 1 (a unit continuing a handover is past round 1 when `reviews` already lists the
 review). These do not count unless they find a BLOCKER or MAJOR: a `+<n> more` continuation, a full
 round forced by a missing or stale snapshot, and a round run only because another review's or a
 red gate's fixes changed code after its snapshot.

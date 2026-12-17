@@ -283,6 +283,20 @@ impl StoreHandle {
         }
     }
 
+    /// Close the pool once the connections in use are returned: the last step of a drain (#1742,
+    /// research R7), after the writes in flight. The store's own runtime does the closing, so this
+    /// awaits from any runtime and never blocks it.
+    pub async fn close(&self) {
+        let Some(rt) = &self.rt else { return };
+        let pool = self.pool.clone();
+        let (done, closed) = tokio::sync::oneshot::channel();
+        rt.spawn(async move {
+            pool.close().await;
+            let _ = done.send(());
+        });
+        let _ = closed.await;
+    }
+
     /// The connection pool.
     pub fn pool(&self) -> &AnyPool {
         &self.pool

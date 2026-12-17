@@ -252,7 +252,9 @@ requirement that replaces the one with the same number there.
 - **FR-036**: v1 MUST offer the parity matrix's v1 rows (including quick switcher, attention,
   appearance, users and invites, daemons list and revoke).
 - **FR-040**: M6 MUST offer the v1.1 rows (changes and diff review, PR and Jira status, history and
-  runs, plan usage, setup output, sandbox status).
+  runs, plan usage, setup output, sandbox status). Parallel runs of the same prompt (the desktop
+  app's parallel dialog) are out of scope (owner, 2026-12-16); "runs" means the sessions of a
+  worktree, as built by #1956.
 - **FR-044**: M7 MUST offer the v2 rows (daemon provisioning through the orchestrator, secret
   settings, Kubernetes view, large editor); only then MAY the iced app be removed.
 - **FR-045**: The client MUST NOT include a terminal emulator; terminal sessions MUST be listed with

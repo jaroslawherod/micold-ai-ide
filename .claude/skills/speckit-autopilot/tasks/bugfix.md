@@ -20,7 +20,7 @@ milestone unit does that.
 4. **`speckit-bugfix-patch`**, then **`speckit-bugfix-verify`**. A fresh reviewer checks the patch:
    [review.md](review.md) with [../rubrics/bug.md](../rubrics/bug.md).
 5. **Size it.** The fix adds behaviour the spec never intended, or the patch adds more than 10
-   tasks: set the ledger's **Phase** to `done` with the note `switched to feature`, commit the BUG
+   tasks: set the ledger's `phase` to `done` with the note `switched to feature`, commit the BUG
    record and ledger, and return `DONE` with `NEXT: feature`. The new spec cites `BUG-<issue>`.
 6. **Tier of the fix.** `light` (Sonnet ships it) when the BUG record names a confirmed root cause
    and the exact code to change, the fix is a few tasks besides the regression test, and it meets
