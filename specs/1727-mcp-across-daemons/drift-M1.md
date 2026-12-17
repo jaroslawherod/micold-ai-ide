@@ -12,3 +12,4 @@ Paths changed that no M1 task names, and why:
 Planned paths not touched: `hub.rs`, `tests/orchestrator_route/main.rs` and `tests/support/linked_daemon.rs` were reuse names; the rig reuses `tests/support/linked_daemon.rs` and the relay needs no hub change.
 
 T009 coverage: relay candidates by identity and tenant (registry unit test), the caller's own daemon left out, an offline daemon named in `unreachable` and another project not reached (`reads.rs`). A needs-update daemon and a timeout reason are not yet covered by an integration test; they are covered as reason text in core.
+- docs/user-guide/sandboxed-daemon.md: link repointed at the renamed agent-tools heading (T018).
