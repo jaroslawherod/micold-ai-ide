@@ -68,3 +68,8 @@ Behaviors A1-A12 (acceptance) driven in the daemon tests, batched per file: `tes
   not before. A11 and A12 are checks (grep, text), not tests. The daemon lib test
   `git_credential::tests::get_without_a_file_prints_nothing_and_exits_zero` fails on this host because of
   an environment token; it is unrelated and left alone.
+
+- addendum (Review B F1): `mcp_create_session.rs a_coordinator_caller_creates_workers` added after the
+  review found no coordinator-caller test (FR-002). It passed on its first run (test-after, no red kept);
+  its precondition asserts the caller reads back as a coordinator, so a create that copied the caller's
+  standing would fail it. `scripts/build-lock.sh cargo test -p micold-daemon --test mcp_create_session -- a_coordinator_caller a_created_session_is_stored` -> `2 passed`.

@@ -174,7 +174,7 @@ async fn lowering_the_maximum_moves_no_stored_standing() {
 /// A10 (US2 s5, FR-007): a session record written before the feature, with no role or depth, is
 /// loaded as a worker at the depth of its location and reported so.
 #[tokio::test]
-async fn an_old_session_record_is_loaded_as_a_worker_at_its_locations_depth() {
+async fn a_session_record_without_standing_is_loaded_as_a_worker_at_its_locations_depth() {
     let f = Fixture::new(None).await;
     f.chain_by_hand();
     let stored = f.state.session_standings(f.path());

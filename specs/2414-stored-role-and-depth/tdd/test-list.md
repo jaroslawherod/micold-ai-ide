@@ -29,11 +29,13 @@ and the text of quickstart steps 1 and 4.
 | A7  | A session started in `default` reports depth 0 and role `worker` | US2-2, FR-004 | example | DONE | mcp/mcp_stored_role.rs a_session_in_default_reports_depth_zero_and_worker |
 | A8  | Every listed parent, sibling and child, and the top-level `session` and each session row, carry stored depth and role; `max_depth` stays | US2-3, FR-005 | example | DONE | mcp/mcp_stored_role.rs every_entry_and_session_row_carries_depth_and_role |
 | A9  | Lowering `session.max_depth` changes only `max_depth`; no stored role moves | US2-4 | example | DONE | mcp/mcp_stored_role.rs lowering_the_maximum_moves_no_stored_standing |
-| A10 | A link without a role and a session record without role or depth report `worker` | US2-5, FR-007 | example | DONE | mcp/mcp_stored_role.rs an_old_session_record_is_loaded_as_a_worker_at_its_locations_depth |
+| A10 | A link without a role and a session record without role or depth report `worker` | US2-5, FR-007 | example | DONE | mcp/mcp_stored_role.rs a_session_record_without_standing_is_loaded_as_a_worker_at_its_locations_depth; link case in core: worktree_parent::tests::standing_of_reads_the_link_then_the_role_entry_then_the_worker_default |
 | A11 | No `Role::of`, `lead` or `bot` role remains in code, descriptions, guide or skill | US3-1, FR-006 | example | DONE | grep -rn "Role::of\/\"lead\"\"bot\"" crates docs .claude/skills/orchestrator-bot: only design-doc history notes |
 | A12 | Tool descriptions, guide and skill say `coordinator` and `worker`, stored at creation, not settable by an agent | US3-2, FR-006 | example | DONE | tool descriptions (core mcp/tools.rs), docs/user-guide/agent-tools.md, orchestrator-bot SKILL.md |
 
-A coordinator caller (session record JSON with `"role": "coordinator"`) still creates workers: FR-002, covered with A2 in `mcp_stored_role.rs`.
+A coordinator caller (a seeded session whose standing reads back as a coordinator) still creates workers: FR-002, covered by `mcp_create_session.rs a_coordinator_caller_creates_workers` (a worktree and a session; test-after, no red kept).
+
+A10 through `neighbourhood` covers the session record without role or depth (filled at load). The link without a role is covered in core (`worktree_parent::tests::standing_of_reads_the_link_then_the_role_entry_then_the_worker_default`), not through `neighbourhood`.
 
 ## Inner loop: unit behaviors
 
