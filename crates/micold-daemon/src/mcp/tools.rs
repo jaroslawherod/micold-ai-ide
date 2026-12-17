@@ -1047,13 +1047,14 @@ fn cross_session_policy(
 /// Logs each role row (spec 2416) that only warns for this call: it goes through this release.
 fn warn_role_rows(who: &Caller, operation: &Operation) {
     for row in policy::role_warnings(who, operation) {
-        tracing::warn!(
-            session = %who.session.0,
-            tool = operation.tool_name(),
-            code = row.code(),
-            "role rule in warn mode, call allowed: {}",
+        let line = format!(
+            "role rule in warn mode, call allowed: session={} tool={} code={}: {}",
+            who.session.0,
+            operation.tool_name(),
+            row.code(),
             row.reason()
         );
+        tracing::warn!("{line}");
     }
 }
 
