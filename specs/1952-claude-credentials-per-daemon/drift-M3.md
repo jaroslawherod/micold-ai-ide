@@ -20,3 +20,10 @@ Paths the diff touches that no M3 task names, and why:
   now names the docs link and the Settings row (T019's "settings page of the guide").
 - `apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`: T017's `{en,pl}.json`;
   `plan-drift.sh` does not expand the braces, so it lists them as unplanned.
+
+Recorded at close (full paths, so `plan-drift.sh` matches them; its path pattern has no `.ts`/`.tsx`, so it lists even planned TypeScript files):
+
+- `apps/client/src/features/settings/DaemonConnections.tsx`: the daemon row.
+- `apps/client/src/features/transcript/TranscriptView.tsx`: planned by T018 (the docs link on the sign-in notice).
+- `apps/client/tests/settings/claudeState.test.tsx`, `apps/client/tests/transcript/TranscriptView.test.tsx`: the T016 and T018a tests under the client's Jest root.
+- `packages/protocol/src/mock/index.ts`, `packages/protocol/src/real/RealOrchestratorApi.ts`, `packages/protocol/tests/api.test.ts`, `packages/protocol/tests/real/daemons.test.ts`: `DaemonDetail.claudeState` and `refreshClaudeState` mapped in `@micold/protocol`, with their tests.

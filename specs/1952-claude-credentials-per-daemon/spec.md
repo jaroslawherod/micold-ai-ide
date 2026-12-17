@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Draft
+**Status**: Closed 2026-12-17 — shipped in PRs #2288, #2335, #2660, #2677 and the close PR
 
 **Input**: User description: "Issue #1952 — Claude credentials per daemon: Bedrock/Vertex/Foundry provider files and Claude sign-in state in the web client. Part of #1722, covers FR-043."
 
