@@ -23,21 +23,10 @@ STATES="dead-no-ledger done blocked asking stuck waiting-ci running"
 
 # --- helpers -----------------------------------------------------------------------------------
 fresh() { d="$(new_repo)"; cd "$d/wt" || exit 1; export GH_FIXTURES="$d/fx"; ESC="None."; unset AUTOPILOT_SUPERVISED; }
-# rs_ledger <phase> <pr...>: specs/042-x/autopilot.md for branch wt; $ESC is its Open escalation.
+# rs_ledger <phase> <pr...>: a YAML ledger specs/042-x/autopilot.yml for branch wt; $ESC is its escalation.
 rs_ledger() {
-  local ph="$1"; shift; local f="${LEDGER:-specs/042-x/autopilot.md}"
-  mkdir -p "$(dirname "$f")"
-  {
-    echo "# Autopilot ledger — #42 x"
-    echo "- **Kind**: feature"; echo "- **Issue**: #42"
-    echo "- **Worktree branch**: ${BRANCH:-wt}"
-    echo "- **Phase**: $ph"; echo "- **Next step**: open PR 2"
-    echo; echo "## Pull requests"; echo "| PR | Purpose | Status |"
-    for p in "$@"; do echo "| #$p | x | merged |"; done
-    echo; echo "## Decisions"; echo "| D1 | see #999 |"
-    echo; echo "## Open escalation"; echo; printf '%s\n' "$ESC"
-    echo; echo "## Follow-ups not done"; echo; echo "None."
-  } > "$f"
+  local ph="$1"; shift
+  yaml_ledger "${LEDGER:-specs/042-x/autopilot.yml}" "${BRANCH:-wt}" "$ph" "$ESC" "$@"
 }
 commit_ledger() { git add -A; GIT_COMMITTER_DATE="1700000000 +0000" git commit -qm "record the run"; }
 # jc <name> <jq-filter> <regex>: the filter's output for the current worktree's JSON status.
@@ -66,15 +55,15 @@ SINGLE='- **Category**: 1 Product or scope decision
 fresh
 check "a path outside any worktree is exit 2" 2 'not a git worktree' "$RS" "$tmp"
 check "an unknown option is exit 2" 2 'unknown option' "$RS" --nope
-rs_ledger 4-milestones; LEDGER=specs/043-y/bugs/BUG-1.autopilot.md rs_ledger 2-clarify
-check "two open ledgers are exit 3 and name the feature ledger" 3 'specs/042-x/autopilot\.md' "$RS" --json .
-check "two open ledgers are exit 3 and name the bug ledger" 3 'specs/043-y/bugs/BUG-1\.autopilot\.md' "$RS" --json .
-check "two open ledgers list the first" 3 'specs/042-x/autopilot.md' "$RS" .
-check "two open ledgers list the second" 3 'specs/043-y/bugs/BUG-1.autopilot.md' "$RS" .
+rs_ledger 4-milestones; LEDGER=specs/043-y/bugs/BUG-1.autopilot.yml rs_ledger 2-clarify
+check "two open ledgers are exit 3 and name the feature ledger" 3 'specs/042-x/autopilot\.yml' "$RS" --json .
+check "two open ledgers are exit 3 and name the bug ledger" 3 'specs/043-y/bugs/BUG-1\.autopilot\.yml' "$RS" --json .
+check "two open ledgers list the first" 3 'specs/042-x/autopilot.yml' "$RS" .
+check "two open ledgers list the second" 3 'specs/043-y/bugs/BUG-1.autopilot.yml' "$RS" .
 fresh
-rs_ledger done; LEDGER=specs/043-y/autopilot-77.md rs_ledger 4-milestones
-jc "a done ledger and an open one resolve to the open one" '.ledger' '^specs/043-y/autopilot-77.md$'
-check "the worktree argument is honoured from another directory" 0 '^specs/043-y/autopilot-77.md$' \
+rs_ledger done; LEDGER=specs/043-y/autopilot-77.yml rs_ledger 4-milestones
+jc "a done ledger and an open one resolve to the open one" '.ledger' '^specs/043-y/autopilot-77.yml$'
+check "the worktree argument is honoured from another directory" 0 '^specs/043-y/autopilot-77.yml$' \
   bash -c 'cd "$2" && "$0" --json "$1" | jq -r .ledger' "$RS" "$d/wt" "$tmp"
 
 # --- dead-no-ledger ----------------------------------------------------------------------------
@@ -110,7 +99,7 @@ jc "gh unavailable: never done" '.state' '^running$'
 # --- running -----------------------------------------------------------------------------------
 fresh; rs_ledger 4-milestones
 state_case running
-jc "running: fields from the ledger" '[.issue, .flow, .phase, .next_step, .ledger] | join("|")' '^#42\|feature\|4-milestones\|open PR 2\|specs/042-x/autopilot.md$'
+jc "running: fields from the ledger" '[.issue, .flow, .phase, .next_step, .ledger] | join("|")' '^42\|feature\|4-milestones\|open PR 2\|specs/042-x/autopilot.yml$'
 jc "running: no escalation" '.escalation' '^null$'
 fresh; rs_ledger 4-milestones 10; pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
 echo "PR 10 STATE MERGED DWELL 9999 LIMIT 1 STUCK ACTION x" > "$d/fx/prstate-10"
@@ -123,7 +112,7 @@ jc "waiting-ci: the open PR is listed with its GitHub state" '.prs[0] | "\(.numb
 jc "waiting-ci: dwell from pr-state" '[.dwell_source, .since, .seconds_in_state] | join(" ")' '^pr-state 1999999990 10$'
 jc "waiting-ci: underlying equals state" '.underlying_state' '^waiting-ci$'
 jc "GitHub wins over the ledger (ledger says merged)" '.prs[0].state' '^OPEN$'
-check "(the fixture ledger says merged)" 0 '\| merged \|?$' grep '#10' specs/042-x/autopilot.md
+check "(the fixture ledger says merged)" 0 '^    state: merged$' grep -A2 'pr: 10' specs/042-x/autopilot.yml
 
 # --- asking and blocked ------------------------------------------------------------------------
 fresh; ESC="$SINGLE"; rs_ledger 3-design 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"
@@ -171,10 +160,10 @@ jc "a batch has one element per question" '.escalation.questions | map(.number) 
 jc "a batch keeps each question's options apart" '.escalation.questions | map(.options | length) | join(",")' '^2,0$'
 jc "a batch keeps each recommendation apart" '.escalation.questions | map(.recommendation) | join("|")' '^Yes\|$'
 jc "a batch keeps category and banner" '[.escalation.category, .escalation.banner] | join("|")' '^1 Product or scope decision\|sent 2026-11-10$'
-fresh; ESC="$SINGLE"; rs_ledger 3-design; ESC="None."; LEDGER=specs/050-other/autopilot.md BRANCH=other rs_ledger 4-milestones
-jc "concurrent runs: asking about one does not touch the other" '.ledger' '^specs/042-x/autopilot.md$'
+fresh; ESC="$SINGLE"; rs_ledger 3-design; ESC="None."; LEDGER=specs/050-other/autopilot.yml BRANCH=other rs_ledger 4-milestones
+jc "concurrent runs: asking about one does not touch the other" '.ledger' '^specs/042-x/autopilot.yml$'
 git switch -q -c other
-jc "concurrent runs: the other branch sees its own ledger" '[.state, .ledger] | join(" ")' '^running specs/050-other/autopilot.md$'
+jc "concurrent runs: the other branch sees its own ledger" '[.state, .ledger] | join(" ")' '^running specs/050-other/autopilot.yml$'
 git switch -q wt
 
 fresh; ESC='```
@@ -198,7 +187,7 @@ fresh; rs_ledger 4-milestones 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"; 
 AUTOPILOT_PR_STATE=/nonexistent jc "no pr-state.sh: waiting-ci, never stuck" '.state' '^waiting-ci$'
 check "no pr-state.sh: dwell from the ledger commit" 0 '^ledger 1700000000 300000000$' \
   bash -c 'AUTOPILOT_PR_STATE=/nonexistent "$0" --json "$1" | jq -r "[.dwell_source, .since, .seconds_in_state] | join(\" \")"' "$RS" "$PWD"
-echo more >> specs/042-x/autopilot.md
+echo "# more" >> specs/042-x/autopilot.yml
 check "no pr-state.sh, ledger uncommitted: dwell from the file mtime" 0 '^ledger true$' \
   bash -c 'AUTOPILOT_PR_STATE=/nonexistent "$0" --json "$1" | jq -r "[.dwell_source, (.since > 1700000000)] | join(\" \")"' "$RS" "$PWD"
 check "the helper that fails is no stuck" 0 '^waiting-ci$' \
@@ -215,7 +204,7 @@ pr_json "$d/fx" 11 OPEN > "$d/fx/pr-11.json"; rs_ledger 3-design 10 11
 jc "several open PRs: any STUCK makes the run stuck" '.state' '^stuck$'
 
 # --- a `quick` ledger is the chore flow (data-model flow) --------------------------------------
-fresh; rs_ledger 4-milestones; sed -i 's/^- \*\*Kind\*\*: feature/- **Kind**: quick/' specs/042-x/autopilot.md
+fresh; rs_ledger 4-milestones; sed -i 's/^flow: feature/flow: quick/' specs/042-x/autopilot.yml
 jc "a quick Kind reports as the chore flow" '.flow' '^chore$'
 fresh; rs_ledger 4-milestones
 jc "a feature Kind is reported unchanged" '.flow' '^feature$'
@@ -227,29 +216,12 @@ check "--json parses" 0 '^true$' bash -c '"$0" --json "$1" | jq -e "type == \"ob
 jc "--json carries every contract key" 'keys | join(",")' '^dwell_source,escalation,flow,issue,ledger,next_step,notes,phase,prs,seconds_in_state,since,state,supervised,underlying_state$'
 jc "supervised is false by default" '.supervised' '^false$'
 check "supervised is true from the environment" 0 '^true$' bash -c 'AUTOPILOT_SUPERVISED=1 "$0" --json "$1" | jq -r .supervised' "$RS" "$PWD"
-sed -i.bak 's/^- \*\*Kind\*\*: feature/&\n- **Supervised**: yes/' specs/042-x/autopilot.md; rm specs/042-x/autopilot.md.bak
+sed -i 's/^supervised: false/supervised: true/' specs/042-x/autopilot.yml
 jc "supervised is true from the ledger field" '.supervised' '^true$'
-fresh; rs_ledger 4-milestones 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"; commit_ledger; echo y >> specs/042-x/autopilot.md
-snap() { cksum specs/042-x/autopilot.md; git rev-parse HEAD; git status --porcelain; git branch --list; }
+fresh; rs_ledger 4-milestones 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"; commit_ledger; echo "# y" >> specs/042-x/autopilot.yml
+snap() { cksum specs/042-x/autopilot.yml; git rev-parse HEAD; git status --porcelain; git branch --list; }
 before="$(snap)"; "$RS" --json . >/dev/null; "$RS" . >/dev/null; after="$(snap)"
 check "a call changes no ledger, commit or file" 0 '^same$' bash -c '[ "$0" = "$1" ] && echo same' "$before" "$after"
-
-# --- a YAML ledger (#2552): the same fields and escalation shape ---------------------------------
-fresh; SUPERVISED=true yaml_ledger specs/042-x/autopilot.yml wt 3-design "$SINGLE" 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"
-jc "yaml: the state is asking" '.state' '^asking$'
-jc "yaml: the issue is the number" '.issue' '^42$'
-jc "yaml: the flow" '.flow' '^feature$'
-jc "yaml: the phase" '.phase' '^3-design$'
-jc "yaml: the next step" '.next_step' '^open PR 2$'
-jc "yaml: supervised from the ledger" '.supervised' '^true$'
-jc "yaml: the ledger path" '.ledger' 'autopilot\.yml$'
-jc "yaml: the escalation category" '.escalation.category' '^1 Product or scope decision$'
-jc "yaml: the escalation options" '.escalation.questions[0].options | map(.label) | join(",")' '^SQLite,Postgres$'
-jc "yaml: the recommendation" '.escalation.questions[0].recommendation' '^SQLite$'
-fresh; yaml_ledger specs/042-x/autopilot.yml wt 4-milestones None. 10; pr_json "$d/fx" 10 OPEN > "$d/fx/pr-10.json"
-jc "yaml: no escalation, an open PR waits on CI" '.state' '^waiting-ci$'
-jc "yaml: supervised false by default" '.supervised' '^false$'
-jc "yaml: a quick flow stays as written" '.flow' '^feature$'
 
 # --- every state has a passing text case and a passing JSON case (SC-001, FR-014) --------------
 for s in $STATES; do

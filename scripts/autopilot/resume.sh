@@ -10,7 +10,6 @@
 set -uo pipefail
 
 b="$(git branch --show-current)"
-line="- **Worktree branch**: $b"
 . "$(dirname "$0")/ledger-of.sh"
 ledgers() { ledgers_of .; }
 

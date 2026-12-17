@@ -223,6 +223,13 @@ networkPolicy:
   # Egress to the database for database.existingSecret: `cidr` or `podSelector` (with an optional
   # `namespaceSelector`), and `port` (5432). Not used with postgres.enabled or cloudnativepg.enabled.
   database: {}
+  # Egress to the Kubernetes API server, rendered only with provisioner.enabled or
+  # orchestrator.edgeController.enabled. `cidr` is the API server's address (the node or load
+  # balancer IP of the control plane, as seen after kube-proxy DNAT; `kubectl get endpoints
+  # kubernetes`), `port` its port. An empty `cidr` allows the port to any destination.
+  apiServer:
+    cidr: ""
+    port: 6443
 
 # A Prometheus Operator ServiceMonitor scraping the ops Service's /metrics (#1740, FR-007). Needs
 # the monitoring.coreos.com/v1 CRD. /metrics itself is #1742.

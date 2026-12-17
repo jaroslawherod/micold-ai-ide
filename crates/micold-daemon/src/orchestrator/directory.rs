@@ -1337,6 +1337,12 @@ impl InProcess {
                 micold_core::session::KindRefusal::PlainShell.to_string(),
             ));
         }
+        // #1957 FR-007a: a provisioned daemon the orchestrator refused for its version gets no session.
+        if let Some(service) = self.provisioning() {
+            if let Some(why) = service.refuse_session(daemon).await {
+                return Err(ApiError::refused("version_mismatch", why));
+            }
+        }
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
             NewSessionKind::Provider(name) => AiCli::ALL

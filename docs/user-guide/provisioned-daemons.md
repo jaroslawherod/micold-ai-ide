@@ -84,8 +84,41 @@ sign-in `git`: its Secret needs a `credentials` key in git-credential-store form
 
 Secret values never appear in replies, logs or the audit trail.
 
+## Failed starts
+
+A start that fails shows the **step** that failed (`create_volume`, `await_pod`, `await_link`, and
+so on) and the **cause** on the daemon's row, and the daemon is `failed`. Everything the attempt
+created is rolled back, so nothing is left behind: no pod, volume or Secret, and the enrollment token
+is revoked. If a rollback cannot remove something, the row names it. Fix the cause and start again.
+
+## Version mismatch and Replace
+
+A daemon whose version differs from the orchestrator's fails at `version_check` and is shown as
+`version_mismatch`. `replace_provisioned_daemon` rebuilds it on the orchestrator's image. It is
+refused with `has_sessions` while the daemon has sessions: end or move them first.
+
+## Editing a daemon
+
+`edit_provisioned_daemon` changes the name and the settings (image, storage, limits: `cpu_milli`,
+`memory_bytes`), only while the daemon is stopped (otherwise `not_stopped`). The new limits apply
+at the next start. A name in use is refused with `name_in_use`.
+
+## Stopping one
+
+`stop_provisioned_daemon` deletes the pod and keeps the volume, so the daemon's data is there at
+the next start. When the daemon has active sessions, the first call answers
+`confirmation_required` with the list; repeat the call with that list in `confirm_sessions` to stop
+anyway.
+
+## Removing one
+
+`remove_provisioned_daemon` always asks first: the first call answers `confirmation_required` with
+`will_delete`, the pod, volume and Secrets to be deleted. Repeat it with `confirm: true` to go
+ahead. The reply is `removed` with `leftovers`: when the cluster is unreachable, the daemon's record
+is still removed and each object that could not be deleted is listed there, to delete by hand
+(select with the label `micold.dev/daemon=<id>`).
+
 ## Not yet available
 
-Stopping and removing a provisioned daemon is refused with `not_yet_supported`. Egress from the
-orchestrator pod to the Kubernetes API is not covered by the chart's network policy yet: on a
-cluster that enforces one, allow it yourself.
+Egress from the orchestrator pod to the Kubernetes API is not covered by the chart's network policy
+yet: on a cluster that enforces one, allow it yourself.

@@ -4,6 +4,8 @@ only (pods, persistentvolumeclaims, secrets). No ClusterRole; the standing daemo
 */}}
 {{- if .Values.provisioner.enabled }}
 {{- if ne .Values.state.mode "postgres" }}{{ fail "provisioner.enabled needs state.mode=postgres (the provisioned daemons are kept in the SQL store)" }}{{ end }}
+{{- if not .Values.orchestrator.enroll.enabled }}{{ fail "provisioner.enabled needs orchestrator.enroll.enabled=true: without the enrollment listener the orchestrator has no CA service and offers no kind" }}{{ end }}
+{{- if not .Values.link.enabled }}{{ fail "provisioner.enabled needs link.enabled=true: the provisioned daemon pods dial the orchestrator's link Service" }}{{ end }}
 apiVersion: v1
 kind: ServiceAccount
 metadata:

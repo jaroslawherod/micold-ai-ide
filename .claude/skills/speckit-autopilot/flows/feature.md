@@ -27,7 +27,7 @@ tasks, reviews A and B, `speckit-tdd-verify` at the close.
   every milestone; cheap local checks between rounds, CI as the full gate;
   `speckit-tdd-verify` at the close.
 - **Effort labels** do not change this flow: each milestone's **Tier** picks its model.
-- **Ledger:** `specs/<issue>-<slug>/autopilot.md`, **Kind** `feature`. The issue number is the
+- **Ledger:** `specs/<issue>-<slug>/autopilot.yml`, `flow: feature`. The issue number is the
   spec's number.
 - **Ends with:** the close PR merged, then the handoff. A unit never returns `NEXT:` here; a spec
   unit that finds the work is not new behaviour escalates (category 1).

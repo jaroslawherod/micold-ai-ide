@@ -76,6 +76,26 @@ pub fn authorize_request(
     }
 }
 
+/// Note what a remove left on the target (FR-021): the registry row is gone, the names stay in
+/// the trail.
+pub fn record_leftovers(
+    audit: &dyn AuditStore,
+    actor: &str,
+    target: &str,
+    leftovers: &[String],
+    now: u64,
+) -> Result<(), StoreError> {
+    let detail = format!("leftovers: {}", leftovers.join(", "));
+    let entry = NewAuditEntry::new(
+        now,
+        actor,
+        ProvisionAction::Remove.as_str(),
+        target,
+        &detail,
+    )?;
+    audit.append(&entry).map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

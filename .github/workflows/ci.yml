@@ -1254,6 +1254,12 @@ jobs:
             matrix: "0"
             pod_mode: "1"
             tokens_args: "--skip stateless::"
+          # #1957 T040: the provisioner (ci/provisioner.yaml): a pod daemon added, started, stopped and removed over
+          # the client API, and the kube-system refusal with the provisioner token. `ops` runs on the shared release first.
+          - shard: provisioner
+            suites: ops
+            matrix: "0"
+            provisioner: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1264,7 +1270,7 @@ jobs:
       - name: Install kind, kubectl and helm at pinned versions
         run: |
           set -euo pipefail
-          scripts/install-kube-tools.sh kind kubectl helm
+          scripts/install-kube-tools.sh kind kubectl helm websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The harness's own cases
         run: scripts/tests/e2e-kind.test.sh
@@ -1275,6 +1281,7 @@ jobs:
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
           MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
           MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
+          MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
           MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}
