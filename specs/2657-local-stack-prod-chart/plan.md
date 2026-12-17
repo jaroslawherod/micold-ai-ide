@@ -21,7 +21,7 @@ together carry every inventory row, guarded by a registry test. An existing side
 directory is carried over by `up` itself (milestone M2): copy the daemons' and orchestrator's
 directories into the new layout, move the database by logical dump from a copy and restore into
 CloudNativePG as the `app` role, verify, and keep the old directories untouched until an opt-in removal command. Every copy, digest, dump and
-restore runs as a Job in the kind cluster (read-only `hostPath` mount of the old paths), never in `$CONTAINER_RT run`; a failed migration deletes the new cluster so the previous script still works.
+restore runs as a Job in the kind cluster (helpers mount old paths read-only; the restore and row-delete Jobs mount only `migration/` read-only), never in `$CONTAINER_RT run`; a failed migration deletes the new cluster so the previous script still works.
 
 **The first thing milestone M1 does is prove that CloudNativePG starts on a kept host directory
 (L10, FR-006)**: [Proof procedure](#first-proof-cloudnativepg-on-a-kept-data-directory).
@@ -270,7 +270,7 @@ Regression the M1 e2e catches: a daemon volume not persisted, a CA regenerated o
 
 Order:
 1. **S5 first**: `scripts/tests/local-stack-migrate.test.sh` (stub tools, temporary directories) covering every case of row S5, red, including: every helper manifest mounts the data directory only `readOnly` at `/old` (the restore and row-delete Jobs mount only `migration/` `readOnly`) and writes only through `subPath`; the stub runtime records no `run`;
-   the restore Job connects as `app` and, with the row-delete Job, runs in namespace `micold` (not `micold-migrate`) with the Secret mounted from its own namespace; the `copy-pg` Job leaves `pgdata-copy` and `migration/` writable by UID 70, and the restored-ownership check holds (proves R8's unverified claim); after a failure at each phase from `quiesced` on the stub `kind` records `delete cluster micold-local` before the exit and none for a `preflight` failure.
+   the restore Job connects as `app` and, with the row-delete Job, runs in namespace `micold` (not `micold-migrate`) with the Secret mounted from its own namespace; the `copy-pg` Job leaves `pgdata-copy` and `migration/` writable by UID 70, and the restored-ownership check holds (proves R8's unverified claim); the restore Job reads `dump.sql` as UID 70; a rerun and `verified` delete the prior restore and row-delete Jobs by label (both covered); after a failure at each phase from `quiesced` on the stub `kind` records `delete cluster micold-local` before the exit and none for a `preflight` failure.
 2. **Library**: `lib/local-stack-migrate.sh` in the phase order of the contract, `up` calls it where M1 refused; `remove-old-layout` command and mise task.
 3. **Fixture**: `deploy/e2e/previous-local-stack/` (the previous `local-stack-kind.sh` from the commit **before M1** (`baa38dce044c85f902e99282cf25a3299aa47402`, the last commit touching the script on origin/main, #2617; re-pinned and recorded in the fixture's README
    if main changes the script before M1 branches), byte for byte except two lines: `ROOT=` (the new location) and the values file `ci/local.yaml` to `ci/local-sidecar.yaml`), with a test that diffs the fixture against

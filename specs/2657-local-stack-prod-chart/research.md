@@ -103,8 +103,8 @@ by the operator (R1). A dump is version-independent. FR-022: starting Postgres o
 
 **Rejected**: copying `postgres/` into `cnpg/` (version and ownership coupling, the R1 uncertainty); a restore with `pg_restore` custom format (a plain SQL dump restores through the pod's `psql`
 with no extra client, and is readable in a failure). **Helpers run in the cluster, not in `$CONTAINER_RT run`**: Constitution IV forbids a container sandbox runtime and a database server outside the cluster, and a Job with a `hostPath` volume on `/var/micold-local`
-(the kind mount of the data directory, unchanged) reaches the same files. The Jobs use `postgres.image` (busybox tools and the Postgres binaries in one image), run as root for the copy and digests (foreign UIDs) and as UID 70 for Postgres, mount the data directory read-only
-whole and write only through `subPath` mounts of new-layout directories ([contract, Helpers](contracts/data-layout-migration.md#helpers-run-in-the-cluster-constitution-iv)). Cost: the new cluster must exist before the first copy, so `quiesced` creates it.
+(the kind mount of the data directory, unchanged) reaches the same files. The Jobs use `postgres.image` (busybox tools and the Postgres binaries in one image), run as root for the copy and digests (foreign UIDs) and as UID 70 for Postgres, mount the old paths read-only (the restore and row-delete Jobs mount only `migration/` read-only)
+and write only through `subPath` mounts of new-layout directories ([contract, Helpers](contracts/data-layout-migration.md#helpers-run-in-the-cluster-constitution-iv)). Cost: the new cluster must exist before the first copy, so `quiesced` creates it.
 **Rejected**: `$CONTAINER_RT run` helpers (the `reset` path's pre-existing pattern; copying it would add a container-runtime dependency to a feature whose point is to remove one); a Complexity Tracking row to keep them, since the in-cluster form costs only one image load and an earlier cluster creation.
 The restore connects as `app`, not as the `postgres` superuser of the database pod: with `--no-owner` the restored objects belong to the connecting role, and the orchestrator connects as `app`.
 
