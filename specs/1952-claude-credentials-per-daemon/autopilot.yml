@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: feat/1952_triage-claude-credentials
 started: 2026-12-08
-phase: close
-next_step: "close unit: tdd-verify, drift recorded, review, close PR"
+phase: done
+next_step: handoff
 prs:
   - pr: 2288
     purpose: Design
@@ -29,6 +29,9 @@ prs:
     purpose: M3
     state: merged
     sha: a3480fa1384a4b8c0e4cd3b6103a043548ffcb27
+  - pr: 2685
+    purpose: Close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T010, T008a
@@ -102,7 +105,8 @@ tasks:
     model: opus
     effort: medium
     executes: unit
-    state: running
+    state: done
+    pr: 2685
     gates:
       - gate: check-doc-set-complete.sh
         status: run
@@ -274,6 +278,18 @@ reviews:
     snapshot: "ae137509f4bc26f343d08b8ddd3fe3c4d89e1833:27e6a69a0774cc5eb0a79825cf6d9fca5d333626"
     head: d8a61bf1a9c6c05e85ea8901ed5973e032721289
     verdict: "CLEAN (2 MINOR: F1 drift line fixed prose only, F2 accepted as follow-up; Verify: Jest 59 client + 12 protocol tests passed)"
+  - review: "close (tests and docs)"
+    round: 1
+    scope: close
+    snapshot: "1b001381a0bcc629d41fde1328d43426fa95cefb:0301ad0a78f4aec2c66c7698bce10cbfd841d4a4"
+    head: a0ef958cb3b86ac70568e11db33321c1588eb9bb
+    verdict: "CHANGES: F1 T028 proof, F2 T025 proof (MAJOR, fixed); F3 F5 wording, F4 dead wait loop (MINOR, fixed)"
+  - review: "close (tests and docs)"
+    round: 2
+    scope: close
+    snapshot: fix diff of 1b001381a
+    head: a0ef958cb3b86ac70568e11db33321c1588eb9bb
+    verdict: "CLEAN (sonnet, fix diff)"
 declined:
   - milestone: M3
     review: B
