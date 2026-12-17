@@ -1,0 +1,51 @@
+# Tasks: `/orchestrator-bot resume` continues a bot from its ledger
+
+**Input**: `specs/2632-orchestrator-bot-resume/` (spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md)
+**Tests**: required (Constitution I). Each `bot-ledger.sh` command gets a failing case before its code.
+
+## Format: `[ID] [P?] [Story] Description`
+
+## Phase 1: Setup and Foundational
+
+- [ ] T001 [P] Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/orchestrator-bot/formats.md`
+- [ ] T002 Move `ledger_path`, the lock and the atomic write out of `scripts/autopilot/queue.py` into new `scripts/autopilot/bot_ledger.py` (`locked_update`, `write`); `queue.py` imports them; `scripts/tests/autopilot-queue.test.sh` stays green
+
+## Phase 2: User Story 1 - Resume the last bot without naming it (P1) 🎯 MVP
+
+**Goal**: `/orchestrator-bot resume` picks the ledger with the latest `last_tick`, reconciles, ends with the status block.
+
+- [ ] T003 [US1] Write failing tests in new `scripts/tests/autopilot-bot-ledger.test.sh` for `select` (latest `last_tick`, tie by mtime, empty/unparsable last, invalid top refuses, invalid lower listed, no ledger, refusals change no file) and `owner` (OWN, FREE, HELD exit 1 file identical)
+- [ ] T004 [US1] Implement `select` and `owner` in `scripts/autopilot/bot_ledger.py`, add wrapper `scripts/autopilot/bot-ledger.sh` (executable)
+- [ ] T005 [US1] Write failing tests for `restarts`, `row`, `event`, `note`, `tick` (under the lock, refuse a write that would invalidate, never reorder `units`, two concurrent writers lose no update) in `scripts/tests/autopilot-bot-ledger.test.sh`
+- [ ] T006 [US1] Implement `restarts`, `row`, `event`, `note`, `tick` in `scripts/autopilot/bot_ledger.py`
+- [ ] T007 [US1] Write `.claude/skills/orchestrator-bot/resume.md` (steps 1 to 8 of plan.md, per `contracts/resume-command.md`), and edit `.claude/skills/orchestrator-bot/SKILL.md`: `argument-hint`, "Inputs and limits" Resume line, "Ledger" and "Wake and recover" pointers to resume.md, owner check on start and wake
+- [ ] T008 [US1] Run `scripts/tests/autopilot-bot-ledger.test.sh`, `autopilot-queue.test.sh`, `autopilot-schema.test.sh`, `autopilot-schema-drift.test.sh`, `autopilot-bot-status.test.sh`; run quickstart A and scenarios B1, B4 and B9 and record results in the PR
+
+## Phase 3: User Story 2 - Resume a named bot (P1)
+
+- [ ] T009 [US2] Cover `select <bot>` (named ledger, unknown name lists ledgers and refuses, other ledgers untouched) in `scripts/tests/autopilot-bot-ledger.test.sh` and the named path in `resume.md`; run scenarios B2 and B3
+
+## Phase 4: User Story 3 - Recover what is not healthy (P2)
+
+- [ ] T010 [US3] Make sure `resume.md` row classes (dead, asking, reset half done, worktree gone, other project, CI-waiting), depth refusal (FR-017) and held-owner refusal (FR-018) match `contracts/resume-command.md`; run scenarios B5, B6, B7, B7b, B7c and B8 and record results in the PR
+
+## Dependencies
+
+T001, T002 first; T003 before T004; T005 before T006; T007 after T004 and T006; T009 and T010 after T007.
+
+## Implementation Strategy
+
+One milestone: the scripts, schema and skill text are small and only useful together (one issue, one PR, one CI run). Stories US2 and US3 are mostly skill text and test cases layered on the same files.
+
+## Milestones
+
+Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
+
+### M1 — `/orchestrator-bot resume` 🎯 MVP
+
+- **Tasks**: T001–T010
+- **Deliverable**: `/orchestrator-bot resume [<bot-name>]` selects a bot ledger (latest `last_tick` or named), refuses held, missing or deep cases without changing a file, reconciles rows by the existing rules and ends with the status block; `bot-ledger.sh` and the `owner` schema field exist.
+- **Satisfies**: US1, US2, US3 acceptance scenarios; FR-001 to FR-018; SC-001 to SC-005
+- **Verify**: `scripts/tests/autopilot-bot-ledger.test.sh`, `autopilot-queue.test.sh`, `autopilot-schema-drift.test.sh`, `autopilot-bot-status.test.sh`; quickstart.md A, then B scenarios
+- **Depends on**: —
+- **Tier**: full
