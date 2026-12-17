@@ -11,9 +11,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2630
 - **Worktree branch**: feat/2630_mapped-mcp-upstreams-do-not-reach-sessions-outside
 - **Started**: 2026-12-16
-- **Phase**: M2
-- **Previous PR merge SHA (M1, #2653)**: 5897acaf39fd78877b200dce2b0d40666645ed49
-- **Next step**: M2 PR open; orchestrator waits on CI and merges
+- **Phase**: close
+- **Previous PR merge SHA (M2, #2655)**: 31ae9f4b785e65dfc1a3ef3f7fd505bc2c27aca0
+- **Next step**: close unit: tdd-verify done, test-strength fixes, close PR
 
 ## Pull requests
 
@@ -21,7 +21,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2651 | design (spec, plan, tasks) | merged | a8abb9476296bf2636e39c7e823c474b11cb7e90 |
 | #2653 | M1 | merged | 5897acaf39fd78877b200dce2b0d40666645ed49 |
-| #2655 | M2 | open | — |
+| #2655 | M2 | merged | 31ae9f4b785e65dfc1a3ef3f7fd505bc2c27aca0 |
 
 Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 
@@ -30,7 +30,7 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T013 | full | Mapping change reaches running locations; restart with refresh in the web client | #2653 | merged |
-| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | #2655 | PR open |
+| M2 | T014–T023 | full | Binding notice in the app; delete leaves nothing behind | #2655 | merged |
 
 ## Tasks
 
@@ -77,6 +77,9 @@ Base: origin/main at 748336af413aabac49ca98abe6ce85ff32e7a12b (no previous PR).
 | D11 | M2 | `BindingNotice` with `#[serde(tag = "kind")]` on the daemon wire: postcard (the daemon wire's codec) cannot decode an internally tagged enum (`WontImplement`) | Two types: wire `micold_core::mcp::binding::BindingNotice` (externally tagged, postcard-safe) in `SessionSummary`; client `client_api::messages::ClientBindingNotice` (tag `kind`, JsonSchema, `file` as string) via `From<&BindingNotice>`, mapped in `directory.rs`. Client JSON is as the contract says. data-model.md to be amended | agent-resolved | protocol_roundtrip `postcard decode: WontImplement`; protocol/codec.rs uses postcard |
 | D-CI1 | M2 red CI | Run 49901120451 on PR #2655 red: whose? | Ours: web-client catalog test rejected snake_case keys session.bindingNotice.* (fixed a81d850a1, camelCase). Infra: docker.io 429 (helm/orchestrator image, e2e images, sandbox real runtime, build+test shards Initialize containers); new push reruns all, no rerun needed | agent-resolved | /tmp/ap/pr-2655-failed.log, gh run view --log-failed |
 | D-CI2 | M2 merge | PR #2655 CONFLICTING with main 4ca775d15: both sides took protocol 114 | Merged origin/main (23d78855d): main keeps 114 (#1952), #2630 moves to 115 (version.rs, schema_hash.rs, protocol_roundtrip.rs, MOCK_PROTOCOL_VERSION, contracts/client-api.md, drift-M2.md); schema keeps both blocks; api-types --check ok. Main's record-verdict.sh and verdict guard now read YAML ledgers only (autopilot.yml); this Markdown ledger's round-4 rows were written with the branch's previous recorder, so the guard on main will see no ledger (UNGUARDED) | agent-resolved | merge commit 23d78855d |
+| D12 | close | Run speckit-converge? | No: `reviews` holds a CLEAN review B for M1 (r2, r3) and M2 (r2-r4). plan-drift.sh per milestone (base = commit before its squash): M1 `deploy/e2e/fake-github.yaml` unrecorded, added to drift-M1.md (D10); M2 none | agent-resolved | plan-drift.sh output; Review rounds table |
+| D13 | close | Main's record-verdict.sh and verdict guard read YAML ledgers only; this run's ledger is Markdown | Keep the Markdown ledger as the run's record (c15f025f5 leaves historical autopilot.md files as records); the close review verdict is written into *Review rounds* by hand; the guard on main reports `UNGUARDED <pr> no ledger` (exit 0) for this branch | agent-resolved | scripts/autopilot/verdict-lib.sh globs `specs/*/autopilot.yml`; verdict-guard.sh `UNGUARDED` exit 0 |
+| D14 | close | tdd-verify verdict FAIL (F3: six behaviors test-after; F1 F2 F5 surviving mutants) | Not unbuilt behaviour (every criterion has a test). Test-only fixes for F1 F2 F5 F6 F7 F9 F11 (results below); F4 fixed in test-list.md; F3's history cannot be rebuilt, re-proven by mutant runs; F8 F10 F12-F15 left as follow-ups | agent-resolved | tdd/verification.md |
 
 ## Review rounds
 
@@ -138,10 +141,13 @@ None.
 - Clarify unit (sonnet unit, effort medium): 1 round, 3 questions all agent-resolved, 0 escalated.
 - Plan unit 2 (opus, effort high): plan review 2 rounds (r1 opus ~95k, r2 sonnet ~49k subagent tokens); D6 agent-resolved, 0 escalated.
 - M2 unit 3 (opus, effort high): review A 2 rounds (~69k), review B 2 rounds (~103k); 0 escalated.
+- Close unit (opus, effort medium): tdd-verify worker (~34k), daemon test-strength worker sonnet (~131k), 0 escalated.
 - M1 unit 2 (opus, effort high): 7 workers (~710k subagent tokens), review A 2 rounds (~94k), review B 2 rounds (~86k); D7-D9 agent-resolved, 0 escalated.
 
 ## Follow-ups not done
 
-- Automatic upstream binding at start for sessions started without a location order (D6, research R7): open an issue at close.
-- Review A r2 MINOR: on an upstream-only change, a cut link or offline daemon still revokes the git token and drops the handover note (pre-existing `project_changed` behaviour, directory.rs `rehold_project`); open an issue at close.
+- Automatic upstream binding at start for sessions started without a location order (D6, research R7): issue #2679.
+- Review A r2 MINOR: on an upstream-only change, a cut link or offline daemon still revokes the git token and drops the handover note (pre-existing `project_changed` behaviour, directory.rs `rehold_project`): issue #2680.
+- tdd/verification.md F8 (E1 history check reads a seeded file; `--resume` pinned only by A8), F10 (fixed sleeps in ws_session_token.rs), F12 (FR-006 replaced value pinned for work orders only), F13 (duplicated test setup), F14 (i18n literal test), F15 (notice E2E on the mock): test hygiene, no behaviour; left.
+- F1 test (close): one intermittent miss seen while writing it (binding file lacked the new entry right after `starts == 2`); the test polls for the entry; cause not found.
 - Scoped gate on this host: the workspace suite fails in 12 binaries from the session environment (setgid /tmp, leaked `GIT_CONFIG_*`/`CLAUDE_CODE_*` vars, daemon spawn timeouts), none in files this branch touches; CI is the gate.
