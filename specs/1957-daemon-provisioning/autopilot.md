@@ -66,6 +66,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A | 2 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 5b79046ff9e144a6baff59823842b1c79bad7d43:0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | CLEAN: fix diff 430044783..0a8fa1db1 holds |
 | Review B | 2 | 2594 | fe72b05b12494a9782b8156c455ed03d637212b3 | c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3 | CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted |
 | Review B | 2 | M3 | fe72b05b12494a9782b8156c455ed03d637212b3 | c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3 | CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted |
+| Review A | 1 | M4 | 149bd9ade5730d2cde58f2c873c78db32acb225b | b6696f8def69813c232c508ba86b926c08a0b829:8112ce2479e25c962f0e45c89422ec6f656f0655 | CHANGES: 7 MAJOR (probe unknown/offline/deadline, NeedsUpdate and non-version link report, replace stop failure, move_from race) all fixed; 1 MINOR declined |
+| Review A | 2 | M4 | 149bd9ade5730d2cde58f2c873c78db32acb225b | 6b9739f1ec927d4f3fc1b70bac39c73ac56a6841:38a27b369aaf6f956f647203060dc89622fff45d | CLEAN: fix diff holds; 2 MINOR (const docs fixed; waiter reads non-version refusal as VersionMismatch, pre-existing, noted) |
+| Review B | 1 | M4 | 149bd9ade5730d2cde58f2c873c78db32acb225b | b6696f8def69813c232c508ba86b926c08a0b829:8112ce2479e25c962f0e45c89422ec6f656f0655 | CHANGES: 2 MAJOR (stop probe None fixed, covered by A round 2; e2e-kind harness not wired: gate row records exclusion, follow-up for M6) 2 MINOR (drift paths, SC-005 wall-clock noted) |
 
 ## Declined review findings
 
