@@ -1410,6 +1410,26 @@ where
                 };
                 state.send(id, answer)
             }
+            // #1727: the orchestrator asks this daemon to serve a call of another daemon's agent.
+            // Served off the connection loop; the answer goes back on this conversation.
+            ClientMsg::PeerServe {
+                req,
+                caller_daemon,
+                identity,
+                call,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let result = crate::mcp::peer_serve::serve(
+                        Arc::clone(&state),
+                        caller_daemon,
+                        identity,
+                        call,
+                    )
+                    .await;
+                    state.send(id, DaemonMsg::PeerServed { req, result });
+                });
+            }
             ClientMsg::Goodbye => break,
             // Every session reads it when a program asks for its colours (`006` FR-003a, BUG-007).
             ClientMsg::TerminalColorScheme { scheme } => state.terminal_colors().set(scheme),
@@ -1866,6 +1886,7 @@ where
                     kind,
                     permission_mode,
                     allow_additional_session.into(),
+                    state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`

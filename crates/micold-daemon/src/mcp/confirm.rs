@@ -609,6 +609,7 @@ fn prompt(
         expires_in_ms: u32::try_from(left.as_millis()).unwrap_or(u32::MAX),
         loss: request.loss.clone(),
         self_targeted: request.self_targeted,
+        target_daemon: None,
         retained,
     }
 }

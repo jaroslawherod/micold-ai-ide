@@ -6,6 +6,7 @@
 // unix-only: the fixtures run `git` on temporary repositories.
 #![cfg(unix)]
 
+use micold_core::depth::{Depth, Standing};
 use std::path::Path;
 
 use micold_core::orchestrator::{AuditStore, Role, TenantId};
@@ -600,6 +601,7 @@ async fn a_work_order_session_binds_one_entry_per_upstream() {
             micold_core::session::AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     d.state

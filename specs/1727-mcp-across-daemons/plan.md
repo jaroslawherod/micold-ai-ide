@@ -131,7 +131,7 @@ specs/1727-mcp-across-daemons/
 crates/micold-core/src/
 ├── mcp/peer.rs                       # NEW: PeerCall/PeerAnswer, ref text form, scope + opt-out rules, row qualification
 ├── protocol/messages.rs              # ClientMsg::PeerCall, DaemonMsg::PeerAnswer/PeerServed, ClientMsg::PeerServe, ConfirmationRequested.target_daemon
-├── protocol/version.rs               # PROTOCOL_VERSION bump (110)
+├── protocol/version.rs               # PROTOCOL_VERSION bump (116)
 ├── orchestrator/announce.rs          # LinkAnnouncement.hidden_from_peers, .project_identities (optional)
 ├── orchestrator/record.rs, registry.rs # DaemonRecord keeps both; refreshed from every Welcome catalogue the orchestrator reads
 ├── work_order.rs                     # ORCHESTRATOR_CAPABILITIES gains `mcp-peer/1`

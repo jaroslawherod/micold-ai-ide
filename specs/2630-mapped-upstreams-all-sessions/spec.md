@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-16
 
-**Status**: Draft
+**Status**: Closed 2026-12-17 — shipped in PRs #2651, #2653, #2655 (closed in #2687)
 
 **Input**: GitHub issue #2630, "Mapped MCP upstreams do not reach sessions outside work orders; no
 restart that refreshes MCP config".

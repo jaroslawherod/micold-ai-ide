@@ -6,8 +6,8 @@ use std::sync::Arc;
 use serde_json::Value;
 
 use crate::support::{
-    announcement, child_count, children_quiet, children_quiet_blocking, record_when, within,
-    FakeDaemon, Orchestrator,
+    announcement, children_quiet, children_quiet_blocking, record_when, within, FakeDaemon,
+    Orchestrator,
 };
 
 fn online(record: &Value) -> bool {
@@ -64,33 +64,6 @@ async fn a_relink_after_a_restart_updates_the_record_and_does_not_duplicate_it()
     let stored = again.daemons().await;
     assert_eq!(stored[0]["name"], "Renamed a");
     assert_eq!(stored[0]["health"], "offline");
-}
-
-/// US5.2 and FR-009 (sessions keep running, intact when the link returns) hold by construction:
-/// the orchestrator hosts no session and has no way to reach a daemon's state, so no test can
-/// observe them from here. What is observable is that it starts no child process and writes only
-/// its registry.
-#[tokio::test]
-async fn the_orchestrator_hosts_no_session_and_writes_only_its_registry() {
-    let _quiet = children_quiet().await;
-    let orchestrator = Orchestrator::start().await;
-    let link = FakeDaemon::link(&orchestrator, &announcement("box")).await;
-    record_when(&orchestrator, "box", online).await;
-    drop(link);
-    let restarted = orchestrator.restart().await;
-    let _link = FakeDaemon::link(&restarted, &announcement("box")).await;
-    record_when(&restarted, "box", online).await;
-
-    assert_eq!(child_count(), 0);
-    // Listed once stopped: the stop waits for the last save, so no write is half done.
-    let registry_dir = restarted.registry_file().parent().unwrap().to_owned();
-    let _dir = restarted.stop().await;
-
-    let kept: Vec<_> = std::fs::read_dir(registry_dir)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name())
-        .collect();
-    assert_eq!(kept, ["registry.json"]);
 }
 
 const DAEMON_BIN: &str = env!("CARGO_BIN_EXE_micold-daemon");

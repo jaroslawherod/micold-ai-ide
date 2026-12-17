@@ -120,6 +120,9 @@ const MAX_SSH_GITHUB_ALIASES: usize = 256;
 pub struct DaemonState {
     inner: Mutex<Inner>,
     next_id: AtomicU64,
+    /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
+    /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
+    peer_gateway: Mutex<Option<Arc<dyn crate::mcp::peer::PeerGateway>>>,
     /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
     /// field: a git helper's answer never waits on `inner`.
     task_tokens: crate::task_tokens::TaskTokens,
@@ -1471,6 +1474,7 @@ impl DaemonState {
                 plan_usage_reported: HashMap::new(),
             }),
             next_id: AtomicU64::new(1),
+            peer_gateway: Mutex::new(None),
             task_tokens: crate::task_tokens::TaskTokens::in_base(
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
@@ -3056,6 +3060,22 @@ impl DaemonState {
         let mut env = self.env_include_vars_for(cwd);
         env.extend(self.passed_env_for(cwd));
         env
+    }
+
+    /// The gateway to the other daemons of a project, while one exists (#1727).
+    pub fn peer_gateway(&self) -> Option<Arc<dyn crate::mcp::peer::PeerGateway>> {
+        self.peer_gateway
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Install or clear the gateway with the orchestrator link's state (#1727).
+    pub fn set_peer_gateway(&self, gateway: Option<Arc<dyn crate::mcp::peer::PeerGateway>>) {
+        *self
+            .peer_gateway
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = gateway;
     }
 
     /// The tokens held for the work orders in hand (#2126 M5b).
@@ -5317,6 +5337,7 @@ impl DaemonState {
                     structured: Some(false),
                     additional: micold_core::occupancy::Additional::No,
                     parameters: None,
+                    standing: self.location_standing(project, worktree_dir),
                 };
                 crate::ops::create_session_with_prompt(self, new, Some(first)).await
             }
@@ -6959,10 +6980,16 @@ impl DaemonState {
         provider: AiCli,
         structured: Option<bool>,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
-        self.lock()
-            .catalog
-            .create_session(project, worktree_dir, provider, structured, additional)
+        self.lock().catalog.create_session(
+            project,
+            worktree_dir,
+            provider,
+            structured,
+            additional,
+            standing,
+        )
     }
 
     /// [`Self::create_session`] of a session of `kind`, refused before anything is written when
@@ -6974,6 +7001,7 @@ impl DaemonState {
         provider: AiCli,
         kind: SessionKind,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
         self.create_session_in_mode(
             project,
@@ -6982,11 +7010,13 @@ impl DaemonState {
             kind,
             PermissionMode::Default,
             additional,
+            standing,
         )
     }
 
     /// [`Self::create_session_of_kind`] in permission mode `mode` (#942, FR-013), refused before
     /// anything is written for a terminal session in another mode than Default (FR-018).
+    #[allow(clippy::too_many_arguments)] // the session's own fields, and its stored standing (2414)
     pub fn create_session_in_mode(
         &self,
         project: &Path,
@@ -6995,6 +7025,7 @@ impl DaemonState {
         kind: SessionKind,
         mode: PermissionMode,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
         self.lock().catalog.create_session_in_mode(
             project,
@@ -7003,6 +7034,7 @@ impl DaemonState {
             kind,
             mode,
             additional,
+            standing,
         )
     }
 
@@ -7200,6 +7232,44 @@ impl DaemonState {
         project: &Path,
     ) -> BTreeMap<String, micold_core::worktree_parent::ParentView> {
         self.lock().catalog.worktree_parent_views(project)
+    }
+
+    /// The stored role and depth of each of `project`'s worktrees, by directory name (spec 2414).
+    pub fn worktree_standings(
+        &self,
+        project: &Path,
+    ) -> BTreeMap<String, micold_core::depth::Standing> {
+        self.lock().catalog.worktree_standings(project)
+    }
+
+    /// The role and depth stored with each session of `project` that has them (spec 2414).
+    pub fn session_standings(
+        &self,
+        project: &Path,
+    ) -> BTreeMap<SessionId, micold_core::depth::Standing> {
+        let inner = self.lock();
+        inner
+            .catalog
+            .workspace()
+            .sessions
+            .get(project)
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(|s| Some((s.id, s.standing?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The standing a session created at `worktree_dir` (empty is the project root) is stored
+    /// with: a worker at the depth of that location (spec 2414 FR-002).
+    pub fn location_standing(
+        &self,
+        project: &Path,
+        worktree_dir: &str,
+    ) -> micold_core::depth::Standing {
+        self.lock().catalog.location_standing(project, worktree_dir)
     }
 
     /// The stable ids of `project`'s worktrees, by directory name (spec 1857, FR-014).
