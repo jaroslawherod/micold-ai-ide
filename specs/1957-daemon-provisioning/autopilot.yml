@@ -490,6 +490,7 @@ reviews:
 handover: None.
 escalation: None.
 followups:
+  - "Red CI on PR #2667 (run 50084456334, tokens job, failed twice): restart `shutdown::a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing` at shutdown.rs:150 after `lost connection to pod`. Not this flow's code (the branch changes nothing under crates/, deploy/, scripts/); the same failure is on main run 50068299794 (head f4d9e8d85). Tracked in #2684 (related #2621, #2582). Waiting for a fix on main, then merge it in."
   - "Flake on #2594 (outside this flow): ssh_real_concurrent::ssh_real_two_clients_share_one_daemon_and_one_leaving_leaves_the_other (rerun passed)."
   - "Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed)."
   - "M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`."
