@@ -2,7 +2,7 @@
 
 **Feature Branch**: `feat/1742_triage-health-metrics`
 **Created**: 2026-12-08
-**Status**: Draft
+**Status**: Closed 2026-12-17 — shipped in PRs #2358, #2516, #2565, #2654, #2656 (open test-strength follow-ups: tasks.md Phase 8, T051)
 **Input**: Issue #1742 (part of #1722, M5). Covers FR-029R and FR-038 of `specs/1722-rn-client-k8s/spec.md`.
 
 `/healthz` and `/readyz` on the ops listener already exist (#1983). This spec adds the rest of

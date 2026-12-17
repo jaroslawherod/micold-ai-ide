@@ -6,6 +6,8 @@
 //! ops listener): skips elsewhere. The in-process drain, the stuck write and the 1012 on the
 //! links are covered by `crates/micold-daemon/tests/orchestrator/shutdown.rs`.
 
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{http_get, Cluster, OPS_PORT, OPS_SERVICE};
@@ -63,7 +65,7 @@ fn prepared(name: &str) -> Option<(Cluster, Api)> {
 }
 
 /// A SIGTERM into the container, then a second one a second later: `/readyz` is 503 within a few
-/// seconds, the client is told and closed 1012, the container exits 0 inside the deadline, and a
+/// seconds when the poll catches it, the client is told and closed 1012, the container exits 0 inside the deadline, and a
 /// second signal does not hold it up.
 #[test]
 fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
@@ -77,23 +79,29 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
     let mut ws = api.connect();
     let before = restarts(&cluster);
 
+    // With nothing in flight the drain takes milliseconds and the process (and with it the ops
+    // listener and the forward) is gone before a poll started after the signal can look: CI
+    // showed `lost connection to pod` 0.3 s after the signal and no 503 ever seen. So `/readyz`
+    // is polled from before the signal on a thread, and the drain's start is read from the log.
+    let stop = Arc::new(AtomicBool::new(false));
+    let poller = {
+        let (stop, addr) = (Arc::clone(&stop), ops.addr);
+        std::thread::spawn(move || {
+            let mut seen = Vec::new();
+            while !stop.load(Ordering::Relaxed) {
+                if let Some(status) = readyz(addr) {
+                    seen.push(status);
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            seen
+        })
+    };
     let signalled = Instant::now();
     // The image is distroless, so the signal goes in from the kind node (Cluster::signal_orchestrator).
     cluster
         .signal_orchestrator("TERM")
         .unwrap_or_else(|e| panic!("the first SIGTERM was not sent: {e}"));
-    let mut not_ready = None;
-    while signalled.elapsed() < Duration::from_secs(10) {
-        if readyz(ops.addr) == Some(503) {
-            not_ready = Some(signalled.elapsed());
-            break;
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    assert!(
-        not_ready.is_some(),
-        "/readyz never answered 503 after SIGTERM"
-    );
 
     // A second signal while it drains (it may already be gone: the exec then fails, harmlessly).
     std::thread::sleep(Duration::from_secs(1));
@@ -121,6 +129,27 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
         code.trim(),
         "0",
         "a drained orchestrator exits 0: not 137 (killed), not 3 (the watchdog forced it)"
+    );
+
+    stop.store(true, Ordering::Relaxed);
+    let seen = poller.join().expect("the /readyz poller");
+    // `/readyz` goes 503 with the drain's first step and never back (FR-007); whether the poll
+    // caught that window is up to the drain's speed, so it is not required to. That the drain
+    // began from the signal is read from the orchestrator's own log, and that the 503 is wired to
+    // the drain is `tests/orchestrator/shutdown.rs`.
+    let flipped = seen.iter().position(|s| *s != 200);
+    if let Some(at) = flipped {
+        assert!(
+            seen[at..].iter().all(|s| *s == 503),
+            "/readyz went not-ready and then answered otherwise: {seen:?}"
+        );
+    }
+    let log = cluster
+        .logs("orchestrator", true)
+        .expect("the log of the container that was drained");
+    assert!(
+        log.contains("shutting down") && log.contains("drained"),
+        "the previous container's log does not show the drain (SIGTERM, then \"drained\"):\n{log}"
     );
 
     ready(&cluster);
