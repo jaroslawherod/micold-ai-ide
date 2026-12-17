@@ -5,7 +5,7 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
-import { ApiError, type ProvisionedSummary, ProvisionerKind } from "@micold/protocol";
+import { ApiError, type ProvisionedSummary, type ProvisionerKind } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useCallerRole, useChangingState } from "../../api/useMayChange";
 import { ConfirmDialog } from "../../components/ConfirmDialog";
@@ -92,7 +92,7 @@ export function ProvisionedDaemons() {
         </View>
       ) : null}
       {adding ? <AddDaemonDialog kinds={offered} onClose={() => setAdding(false)} /> : null}
-      {editing && owner ? <AddDaemonDialog kinds={offered} edit={{ id: editing.id, name: editing.name }} onClose={() => setEditing(null)} /> : null}
+      {editing && owner ? <AddDaemonDialog kinds={offered} edit={{ id: editing.id, name: editing.name, kind: editing.kind }} onClose={() => setEditing(null)} /> : null}
     </SettingsCard>
   );
 }

@@ -37,11 +37,11 @@ function parseSecrets(text: string): AllowedSecret[] | null {
 const wholeNumber = (text: string) => (/^\d+$/.test(text.trim()) && Number(text) > 0 ? Number(text) : null);
 
 /** `edit`: change this stopped daemon instead of adding one. Its settings are not readable through the API, so every field starts empty and the dialog says so. */
-export function AddDaemonDialog({ kinds, onClose, edit }: { kinds: readonly ProvisionerKind[]; onClose(): void; edit?: { id: string; name: string } }) {
+export function AddDaemonDialog({ kinds, onClose, edit }: { kinds: readonly ProvisionerKind[]; onClose(): void; edit?: { id: string; name: string; kind: string } }) {
   const t = useT();
   const { orchestrator } = useApi();
   const { busy, failure, run } = useRequest();
-  const [kind, setKind] = useState<string>(kinds[0]?.kind ?? "kubernetes");
+  const [kind, setKind] = useState<string>(edit?.kind ?? kinds[0]?.kind ?? "kubernetes");
   const [text, setText] = useState<Record<string, string>>({ name: edit?.name ?? "", image: "", cpu: "", memory: "", storageSize: "", storageClass: "", repo: "", secrets: "" });
   const [errors, setErrors] = useState<Errors>({});
   const set = (key: string) => (value: string) => setText((prev) => ({ ...prev, [key]: value }));
@@ -107,7 +107,7 @@ export function AddDaemonDialog({ kinds, onClose, edit }: { kinds: readonly Prov
       <Dialog.ScrollArea>
         <View style={{ gap: spacing.sm, paddingVertical: spacing.sm }}>
           {edit ? <Text variant="bodySmall" testID="edit-daemon-note">{t("provisioned.edit.note")}</Text> : null}
-          {kinds.length > 1 ? <ChoiceGroup label={t("provisioned.add.kind")} value={kind} options={kinds.map((k) => ({ value: k.kind, label: t(`provisioned.add.kind.${k.kind}` as MessageId) }))} onChange={setKind} /> : null}
+          {kinds.length > 1 && !edit ? <ChoiceGroup label={t("provisioned.add.kind")} value={kind} options={kinds.map((k) => ({ value: k.kind, label: t(`provisioned.add.kind.${k.kind}` as MessageId) }))} onChange={setKind} /> : null}
           {input("name", "name", "provisioned.add.name")}
           {input("image", "image", "provisioned.add.image")}
           {input("cpu", "cpu_milli", "provisioned.add.cpu", { numeric: true })}
