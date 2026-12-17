@@ -290,7 +290,7 @@ async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
     f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }
@@ -607,7 +607,7 @@ async fn max_depth_edit_in_the_file_is_in_force_within_five_seconds() {
     l.f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }

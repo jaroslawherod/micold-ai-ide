@@ -8704,7 +8704,21 @@ impl DaemonState {
         id: SessionId,
         additional: micold_core::occupancy::Additional,
     ) -> Option<String> {
-        use micold_core::occupancy::{start_block, start_block_text, StartBlock};
+        self.start_refusal_in(id, additional, micold_core::occupancy::start_block_text)
+    }
+
+    /// [`Self::start_refusal`] in `words`: an agent's refusal names no way to run both
+    /// (`occupancy::agent_start_block_text`, spec 2415).
+    pub fn start_refusal_in(
+        &self,
+        id: SessionId,
+        additional: micold_core::occupancy::Additional,
+        words: fn(
+            &micold_core::occupancy::ExistingSession,
+            &micold_core::session::SessionLocation,
+        ) -> String,
+    ) -> Option<String> {
+        use micold_core::occupancy::{start_block, StartBlock};
         if additional.is_yes() {
             return None;
         }
@@ -8723,7 +8737,7 @@ impl DaemonState {
             .find_map(|list| {
                 let target = list.iter().find(|s| s.id == id)?;
                 match start_block(list, id, &hosted) {
-                    StartBlock::Blocked { live } => Some(start_block_text(&live, &target.location)),
+                    StartBlock::Blocked { live } => Some(words(&live, &target.location)),
                     StartBlock::Clear => None,
                 }
             })

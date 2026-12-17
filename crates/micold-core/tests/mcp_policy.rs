@@ -567,10 +567,11 @@ fn every_caller_may_list_resumable_sessions() {
     }
 }
 
-/// Feature 776, FR-015: the explicit request skips the occupancy check only; the policy decision
-/// for `create_session` is the same with it set, for every kind of caller.
+/// Feature 776, FR-015, as amended by spec 2415 (FR-001): the explicit request changes the policy
+/// decision for `create_session` the same way for every kind of caller and every target: it is
+/// refused, and without it the call proceeds.
 #[test]
-fn the_explicit_request_does_not_change_the_policy_decision_for_create_session() {
+fn the_explicit_request_is_refused_for_every_kind_of_caller_and_target() {
     for location in [
         SessionLocation::Default,
         SessionLocation::Worktree("a".into()),
@@ -584,11 +585,14 @@ fn the_explicit_request_does_not_change_the_policy_decision_for_create_session()
                 additional,
                 parameters: Default::default(),
             };
+            let at = format!("{location:?} {worktree:?}");
             assert_eq!(
-                decide_for(location.clone(), &ask(Additional::Yes)),
                 decide_for(location.clone(), &ask(Additional::No)),
-                "{location:?} {worktree:?}"
+                PolicyDecision::Proceed,
+                "{at}"
             );
+            let error = refusal(decide_for(location.clone(), &ask(Additional::Yes)));
+            assert_eq!(error.category, ErrorCategory::RefusedByPolicy, "{at}");
         }
     }
 }
@@ -613,6 +617,49 @@ fn report_review_comment_proceeds_for_a_worktree_caller_and_a_default_caller() {
                 ),
                 PolicyDecision::Proceed,
                 "{location:?} {access:?}"
+            );
+        }
+    }
+}
+
+/// Spec 2415, FR-001, FR-002 (SC-003): an agent never lifts the one-session binding. Both session
+/// tools are refused by policy with the flag, for every AI CLI, from a Default and a worktree caller;
+/// without it they proceed.
+#[test]
+fn an_agent_may_not_ask_for_a_session_beside_the_bound_one() {
+    let with = |additional| {
+        let mut ops = vec![Operation::StartSession {
+            session: session(OTHER),
+            additional,
+        }];
+        for ai_cli in AiCli::ALL.map(Some).into_iter().chain([None]) {
+            for worktree in [WorktreeRef::Default, WorktreeRef::Named("b".into())] {
+                ops.push(Operation::CreateSession {
+                    worktree,
+                    ai_cli,
+                    prompt: None,
+                    additional,
+                    parameters: Default::default(),
+                });
+            }
+        }
+        ops
+    };
+    for location in [SessionLocation::Default, in_worktree("b")] {
+        for operation in with(Additional::Yes) {
+            let error = refusal(decide_for(location.clone(), &operation));
+            assert_eq!(
+                error.category,
+                ErrorCategory::RefusedByPolicy,
+                "{operation:?}"
+            );
+            assert!(error.message.contains("bound to one session"), "{error:?}");
+        }
+        for operation in with(Additional::No) {
+            assert_eq!(
+                decide_for(location.clone(), &operation),
+                PolicyDecision::Proceed,
+                "{operation:?}"
             );
         }
     }

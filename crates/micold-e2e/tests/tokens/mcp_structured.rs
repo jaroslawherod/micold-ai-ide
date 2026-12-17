@@ -193,11 +193,22 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         _forward,
     } = claude_caller(&cluster, &api);
 
-    // US2 s1, s3: create_session in the project root, beside the caller.
+    // US2 s1, s3: create_session in a worktree of its own. The caller holds the project root and
+    // a worktree has one session (spec 2415: no agent lifts that), so each gets a fresh worktree.
     let mut structured_session = None;
+    let mut structured_worktree = String::new();
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
     for (structured, expected) in [(None, "structured"), (Some(false), "terminal")] {
-        let mut args = json!({"worktree":"default","ai_cli":"claude_code",
-            "allow_additional_session":true});
+        let label = if structured.is_some() { "t" } else { "s" };
+        let made = tools.call(
+            "create_worktree",
+            json!({"branch": format!("mcp-cs-{label}-{stamp}")}),
+        );
+        let worktree = made["ref"].as_str().expect("a worktree ref").to_owned();
+        let mut args = json!({"worktree": worktree, "ai_cli":"claude_code"});
         if let Some(flag) = structured {
             args["structured"] = json!(flag);
         }
@@ -208,8 +219,22 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
         assert_eq!(kind, expected, "create_session {structured:?}");
         if structured.is_none() {
             structured_session = Some(id);
+            structured_worktree = worktree;
         }
     }
+
+    // Spec 2415, FR-001: the worktree now has its session; an agent cannot add another with the
+    // flag, and the daemon holds one session there afterwards.
+    let taken = tools.result(
+        "create_session",
+        json!({"worktree": structured_worktree, "ai_cli":"claude_code",
+               "allow_additional_session": true}),
+    );
+    assert_eq!(
+        taken["structuredContent"]["error"]["category"],
+        json!("refused_by_policy"),
+        "an agent's allow_additional_session is refused: {taken}"
+    );
 
     // D23: the session tools drive the structured session.
     let target = structured_session.expect("a structured session");
@@ -248,10 +273,6 @@ fn mcp_created_claude_sessions_are_structured_unless_structured_false() {
     );
 
     // US2 s2: create_worktree that starts a session.
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
     for (structured, expected) in [(None, "structured"), (Some(false), "terminal")] {
         let label = if structured.is_some() { "t" } else { "s" };
         let mut args = json!({"branch": format!("mcp-{label}-{stamp}"), "ai_cli":"claude_code"});
