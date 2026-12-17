@@ -1,6 +1,7 @@
 //! Feature 551 (FR-012, FR-018, US2 scenario 3): deleting an origin leaves its children where they
 //! are, marked removed, and says so in the same step through `SessionChanged`.
 
+use micold_core::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 
 use micold_core::occupancy::Additional;
@@ -46,11 +47,25 @@ fn tree(catalog: &mut Catalog, project: &Path) -> Tree {
     // The origin is the worktree's main session; its children are helpers added beside it on
     // purpose (feature 776), each with the origin the provider reported.
     let origin = catalog
-        .create_session(project, WT, AiCli::ClaudeCode, Some(false), Additional::No)
+        .create_session(
+            project,
+            WT,
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::No,
+            Standing::worker(Depth(0)),
+        )
         .unwrap();
     let mut child = |origin| {
         let id = catalog
-            .create_session(project, WT, AiCli::ClaudeCode, Some(false), Additional::Yes)
+            .create_session(
+                project,
+                WT,
+                AiCli::ClaudeCode,
+                Some(false),
+                Additional::Yes,
+                Standing::worker(Depth(0)),
+            )
             .unwrap();
         assert!(catalog.record_origin(id, origin, true).unwrap());
         id

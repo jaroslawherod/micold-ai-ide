@@ -2,8 +2,8 @@
 
 A provisioned daemon is one the orchestrator creates, starts and links itself, instead of you
 installing a daemon by hand and enrolling it. The only kind is the **Kubernetes pod**: a pod, a
-volume and Secrets in the orchestrator's own cluster. Adding and starting is done through the
-orchestrator's client API; the Settings screen for it is not part of this release.
+volume and Secrets in the orchestrator's own cluster. You manage them in the web client under **Settings > Daemons > Provisioned daemons** (see below), or
+through the orchestrator's client API.
 
 Provisioning is **off by default**. It is switched on by the orchestrator's `[provisioning]` table
 (`enabled`, `advertise_url`, `pod_namespace`, `pod_image`) and needs an orchestrator with a CA and a
@@ -11,6 +11,34 @@ SQL store.
 
 Only an **owner** can add, edit or start a provisioned daemon. Any other role gets a `forbidden`
 reply, and the refusal is written to the audit trail. A viewer or operator can still read the list.
+
+## In the web client
+
+**Settings > Daemons** has a **Provisioned daemons** card below **Connections**. Each row shows the
+daemon's name and state (Stopped, Starting, Running, Failed, Version mismatch). Only an **owner**
+sees the controls; an operator reads the rows, and a viewer sees the read-only notice that replaces
+every Settings section. Daemons you installed yourself stay in **Connections** with Reconnect,
+Forget and Revoke, and get no Start or Stop.
+
+- **Add provisioned daemon** opens a dialog with the **Kind** (shown only when more than one kind is
+  offered), **Name**, **Image**, **CPU (millicores)**, **Memory (MiB)**, **Storage size**,
+  **Storage class**, an optional **Project repository** and the **Allowed secrets**, one per line
+  as `sign_in:CLI` or `registry_pull:NAME`. A bad field or a name already in use shows beside the
+  field; the dialog stays open. A saved daemon appears in the list **Stopped**.
+- **Start** shows the steps (create secrets, create volume, create pod, wait for the pod, wait for
+  the daemon to link, check the version) with the one in progress marked. The progress is read from
+  the orchestrator, so a reload, another tab or another person's browser shows the same steps.
+- A failed start shows the failed step and the cause under the row; **Start** tries again.
+- **Edit** (the pencil, on a Stopped or Failed daemon) opens the same form with the name locked. The
+  API does not return the saved settings, so the form starts empty and says so: enter every field
+  again. The new values apply at the next start.
+- **Stop** asks first when the daemon has sessions, naming them; confirming ends them and deletes
+  the pod, keeping the volume.
+- **Remove** (in the row's **More actions** menu) always asks, naming what it deletes (pod, volume,
+  Secrets). When something could not be cleaned up, the row says what is left.
+- **Replace** shows on a daemon in Version mismatch.
+- When the orchestrator does not offer provisioning (or the pod kind), the card says so and has no
+  Add button.
 
 ## Which kinds are offered
 
@@ -84,8 +112,41 @@ sign-in `git`: its Secret needs a `credentials` key in git-credential-store form
 
 Secret values never appear in replies, logs or the audit trail.
 
+## Failed starts
+
+A start that fails shows the **step** that failed (`create_volume`, `await_pod`, `await_link`, and
+so on) and the **cause** on the daemon's row, and the daemon is `failed`. Everything the attempt
+created is rolled back, so nothing is left behind: no pod, volume or Secret, and the enrollment token
+is revoked. If a rollback cannot remove something, the row names it. Fix the cause and start again.
+
+## Version mismatch and Replace
+
+A daemon whose version differs from the orchestrator's fails at `version_check` and is shown as
+`version_mismatch`. `replace_provisioned_daemon` rebuilds it on the orchestrator's image. It is
+refused with `has_sessions` while the daemon has sessions: end or move them first.
+
+## Editing a daemon
+
+`edit_provisioned_daemon` changes the name and the settings (image, storage, limits: `cpu_milli`,
+`memory_bytes`), only while the daemon is stopped (otherwise `not_stopped`). The new limits apply
+at the next start. A name in use is refused with `name_in_use`.
+
+## Stopping one
+
+`stop_provisioned_daemon` deletes the pod and keeps the volume, so the daemon's data is there at
+the next start. When the daemon has active sessions, the first call answers
+`confirmation_required` with the list; repeat the call with that list in `confirm_sessions` to stop
+anyway.
+
+## Removing one
+
+`remove_provisioned_daemon` always asks first: the first call answers `confirmation_required` with
+`will_delete`, the pod, volume and Secrets to be deleted. Repeat it with `confirm: true` to go
+ahead. The reply is `removed` with `leftovers`: when the cluster is unreachable, the daemon's record
+is still removed and each object that could not be deleted is listed there, to delete by hand
+(select with the label `micold.dev/daemon=<id>`).
+
 ## Not yet available
 
-Stopping and removing a provisioned daemon is refused with `not_yet_supported`. Egress from the
-orchestrator pod to the Kubernetes API is not covered by the chart's network policy yet: on a
-cluster that enforces one, allow it yourself.
+Egress from the orchestrator pod to the Kubernetes API is not covered by the chart's network policy
+yet: on a cluster that enforces one, allow it yourself.

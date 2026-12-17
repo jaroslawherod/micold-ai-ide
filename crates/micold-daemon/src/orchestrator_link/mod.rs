@@ -54,9 +54,12 @@ const CAPABILITIES: &[&str] = &[
     micold_core::migration::CAP_MIGRATION_2,
     crate::startup_edit::CAPABILITY,
     micold_core::work_order::CAP_SESSION_ENV,
+    micold_core::work_order::CAP_CLAUDE_STATE,
     micold_core::work_order::CAP_MCP_RELAY,
     // It reads `PermissionMode::Auto` and launches `--permission-mode auto` (#2206).
     micold_core::work_order::CAP_PERMISSION_AUTO,
+    // It serves and asks peer calls across the daemons of a project (#1727).
+    micold_core::work_order::CAP_MCP_PEER,
     // It follows the project's tracker handed with a work order (#2341, FR-010).
     micold_core::work_order::CAP_ISSUE_TRACKER,
 ];
@@ -397,6 +400,7 @@ pub fn announcement(config: &DaemonConfig) -> LinkAnnouncement {
         tenant: None,
         streams: Vec::new(),
         boot_id: Some(boot_id()),
+        project_identities: Vec::new(),
     }
 }
 
@@ -585,19 +589,31 @@ impl Link {
         self.report.linking();
         let announced = LinkAnnouncement {
             streams: self.conns.iter().map(|(id, c)| c.position(*id)).collect(),
+            project_identities: self.state.as_ref().map_or_else(Vec::new, |state| {
+                state
+                    .catalog_snapshot()
+                    .projects
+                    .into_iter()
+                    .map(|p| p.identity)
+                    .collect()
+            }),
             ..self.announcement.clone()
         };
-        match dial::attempt_on(stream, &announced, self.cert.as_deref(), tls).await {
-            Ok(Handshake::Linked(framed)) => {
+        match dial::attempt_peer(stream, &announced, self.cert.as_deref(), tls)
+            .await
+            .map(|(handshake, peer)| (handshake, peer.then(|| announced.id.clone())))
+        {
+            Ok((Handshake::Linked(framed), peer)) => {
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
-                let ended = dial::steady_link(
+                let ended = dial::steady_peer(
                     framed,
                     self.state.clone(),
                     &mut self.conns,
                     self.bound,
                     self.cert.clone(),
+                    peer,
                     self.edge.as_ref(),
                 )
                 .await;
@@ -616,7 +632,7 @@ impl Link {
                     jitter_unit(),
                 )
             }
-            Ok(Handshake::Refused { reason, message }) => {
+            Ok((Handshake::Refused { reason, message }, _)) => {
                 // A revoked certificate passes TLS: the refusal says so (FR-011).
                 let status = match reason {
                     RefuseReason::Revoked => LinkStatus::TlsFailed(TlsFailure::Revoked),
@@ -625,7 +641,7 @@ impl Link {
                 self.report.set(status, &message);
                 jittered(self.policy.after_refusal(), jitter_unit())
             }
-            Ok(Handshake::HelloRefused(detail)) => {
+            Ok((Handshake::HelloRefused(detail), _)) => {
                 self.report
                     .set(LinkStatus::HelloRefused(detail.clone()), &detail);
                 jittered(self.policy.after_refusal(), jitter_unit())

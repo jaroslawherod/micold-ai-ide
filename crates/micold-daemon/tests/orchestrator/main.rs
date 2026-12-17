@@ -18,6 +18,7 @@ mod store_support;
 mod support;
 mod ws_support;
 
+mod claude_state_relay;
 mod dispatch;
 mod github_reads_local;
 mod github_tokens;
@@ -29,7 +30,6 @@ mod link_bandwidth;
 mod metrics;
 mod netns;
 mod no_outbound;
-mod not_hosted;
 mod one_link_per_id;
 mod project_registry;
 mod read_structured_events;

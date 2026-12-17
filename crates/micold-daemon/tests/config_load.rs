@@ -222,6 +222,39 @@ fn an_invalid_file_is_fatal_and_the_message_has_file_line_and_column() {
     );
 }
 
+/// Spec 2286 US3 s1 to s3: an absent, 1 or 4 `session.max_depth` loads; 0 and 5 stop start-up (V20).
+#[test]
+fn max_depth_outside_one_to_four_stops_startup_and_the_rest_loads() {
+    let dir = tempfile::tempdir().unwrap();
+    let load = |name: &str, rest: &str| {
+        let file = put(dir.path(), name, &config_text("t", "host", "", rest));
+        load_startup(
+            &args(&["--config", file.to_str().unwrap()]),
+            &env_of(&[]),
+            &defaults(dir.path()),
+        )
+    };
+    for (rest, expected) in [
+        ("", 3),
+        ("[session]\nmax_depth = 1\n", 1),
+        ("[session]\nmax_depth = 4\n", 4),
+    ] {
+        let startup = load("ok.toml", rest).unwrap_or_else(|e| panic!("{rest:?} loads: {e}"));
+        let file = startup.file.expect("a loaded file");
+        assert_eq!(file.config.session.max_depth().get(), expected, "{rest:?}");
+    }
+    for bad in ["0", "5"] {
+        let error = load("bad.toml", &format!("[session]\nmax_depth = {bad}\n")).unwrap_err();
+        assert!(matches!(error, LoadError::Invalid(_)), "{error}");
+        assert!(
+            error
+                .to_string()
+                .contains("`session.max_depth` must be a whole number from 1 to 4"),
+            "{error}"
+        );
+    }
+}
+
 #[test]
 fn unknown_or_incomplete_arguments_are_refused() {
     for bad in [&["--config"][..], &["--kind", "mainframe"], &["--wat"]] {

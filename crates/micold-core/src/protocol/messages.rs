@@ -721,6 +721,9 @@ pub enum ClientMsg {
     EnvNoticeAck,
     /// Ask for the daemon's memory state (#2383, FR-012); answered with [`DaemonMsg::Memory`].
     MemoryRequest,
+    /// Run the Claude sign-in check now, joining one in flight (#1952, FR-011); answered with
+    /// [`DaemonMsg::ClaudeState`].
+    ClaudeStateRefresh,
     /// Classify what stands between the user and a new worktree on `branch`, so the client can
     /// offer reuse/overwrite instead of failing (feature 016, FR-001). Read-only — the daemon
     /// mutates nothing while answering this.
@@ -1617,6 +1620,29 @@ pub enum ClientMsg {
         /// The names; sorted and deduplicated by the daemon.
         names: Vec<String>,
     },
+    /// A caller daemon asks the orchestrator to run `call` across the project's daemons (#1727,
+    /// contracts/peer.md). Sent only to an orchestrator that listed `mcp-peer/1`. The caller is the
+    /// link's daemon, never a field. Answered [`DaemonMsg::PeerAnswer`].
+    PeerCall {
+        /// Correlation id.
+        req: u64,
+        /// The project's identity, from the caller's catalogue.
+        identity: crate::project_identity::ProjectIdentity,
+        /// What to do.
+        call: crate::mcp::peer::PeerOp,
+    },
+    /// The orchestrator asks a target daemon to serve `call` for another daemon (#1727). Answered
+    /// [`DaemonMsg::PeerServed`] or [`DaemonMsg::PeerHidden`].
+    PeerServe {
+        /// Correlation id.
+        req: u64,
+        /// The caller's daemon, stamped by the orchestrator (advisory: audit only).
+        caller_daemon: crate::protocol::routing::WireDaemonId,
+        /// The project's identity.
+        identity: crate::project_identity::ProjectIdentity,
+        /// What to do.
+        call: crate::mcp::peer::PeerOp,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -1769,6 +1795,13 @@ pub enum DaemonMsg {
     Memory {
         /// The state, or `None` when this host has no memory figures.
         snapshot: Option<MemorySnapshot>,
+    },
+    /// The daemon's Claude sign-in state (#1952, FR-005, FR-006): sent once on connect, after
+    /// every check, and as the answer to [`ClientMsg::ClaudeStateRefresh`]. State, method and
+    /// reason only, never an account field.
+    ClaudeState {
+        /// The report.
+        report: crate::claude_state::ClaudeStateReport,
     },
     /// Handshake or attach refused.
     Refused {
@@ -2063,6 +2096,10 @@ pub enum DaemonMsg {
         loss: Option<LossSummary>,
         /// The caller is one of the sessions the operation ends: the dialog says so (#1602).
         self_targeted: bool,
+        /// The daemon the target is on, when it is not this one (#1727); `None` for a target on
+        /// the caller's own daemon.
+        #[serde(default)]
+        target_daemon: Option<String>,
         /// The agent's call no longer waits: the answer applies when it asks again, and
         /// `expires_in_ms` is the time left of the 10 minute retained period (#2349). Absent in a
         /// frame from an older daemon, which reads as `false`.
@@ -2272,6 +2309,25 @@ pub enum DaemonMsg {
         pos: u64,
         /// Its exit code, when it exited with one and was reaped in time.
         exit_status: Option<i32>,
+    },
+    /// The answer to [`ClientMsg::PeerCall`] (#1727).
+    PeerAnswer {
+        /// Correlation id.
+        req: u64,
+        /// The reply or the error the agent sees.
+        result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
+    },
+    /// A target daemon's answer to [`ClientMsg::PeerServe`] (#1727).
+    PeerServed {
+        /// Correlation id.
+        req: u64,
+        /// The reply or the error.
+        result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
+    },
+    /// A target daemon's refusal to serve peers: its `[mcp] hide_from_other_daemons` is on (#1727).
+    PeerHidden {
+        /// Correlation id.
+        req: u64,
     },
 }
 
@@ -2735,6 +2791,11 @@ pub struct SessionSummary {
     /// means none.
     #[serde(default)]
     pub env_received: Vec<String>,
+    /// Why the last start of this session left out some or all of its MCP servers (#2630,
+    /// FR-010): names and files only, never a credential value. Live only; `None` after a fully
+    /// bound start. Absent on an older frame means none.
+    #[serde(default)]
+    pub binding_notice: Option<crate::mcp::binding::BindingNotice>,
     /// The previous run of the session ended in an OOM kill and the user has not dismissed the
     /// marker (#2383, FR-011): durable, from the record. Absent on an older frame means `false`.
     #[serde(default)]
@@ -3977,6 +4038,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
@@ -4012,6 +4074,7 @@ mod attention_wire_tests {
             effort: Default::default(),
             auto_unavailable: false,
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),
@@ -4363,6 +4426,7 @@ mod confirmation_retained_tests {
             loss: None,
             self_targeted: false,
             retained,
+            target_daemon: None,
         }
     }
 

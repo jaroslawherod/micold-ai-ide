@@ -18,6 +18,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::mcp::peer::PeerGateway;
+use micold_core::depth::{Depth, MaxDepth, Standing};
 use micold_core::git::parse_remote_list;
 use micold_core::git::{Git, GitCli};
 use micold_core::github::{
@@ -25,19 +27,24 @@ use micold_core::github::{
 };
 use micold_core::issue_details::{details_error_json, IssueDetails};
 use micold_core::mcp::errors::{ErrorCategory, OpError};
+use micold_core::mcp::peer::{
+    qualify_rows, remote_target, PeerError, PeerOp, PeerReply, PeerTarget, ReadOp,
+};
 use micold_core::mcp::policy::{
     self, Caller, ConfirmedOp, CrossSessionAccess, PolicyDecision, TargetFacts,
 };
 use micold_core::mcp::tools::{
-    is_mutating_tool, parse_tool_call, CreateWorktreeRequest, LineCount, NonEmptyText, Operation,
-    SessionRef, StartSession, WorktreeRef,
+    is_mutating_tool, parse_call, parse_tool_call, CreateWorktreeRequest, LineCount, NonEmptyText,
+    Operation, SessionRef, StartSession, WorktreeRef,
 };
 use micold_core::naming::{self, DerivedNames, NamingError};
+use micold_core::project_identity::ProjectIdentity;
 use micold_core::prompt_template::PromptTemplate;
 use micold_core::protocol::messages::{
     ActivitySignal, ConfirmOperation, DaemonMsg, LossSummary, ProjectSnapshot, SessionSummary,
     WireLifecycle, WorktreeStatus,
 };
+use micold_core::protocol::routing::{ListKind, WireDaemonId};
 use micold_core::review::comment::{CommentRef, Outcome, Reporter, Status};
 use micold_core::session::{AiCli, SessionId, SessionKind, SessionLocation, TerminalMode};
 use micold_core::setup::SetupStart;
@@ -47,7 +54,7 @@ use micold_core::worktree::{
     BranchSituation, CreateError, CreateMode,
 };
 use micold_core::worktree_parent::{
-    neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
+    depth_of, neighbourhood, ParentChoice, ParentSide, ParentView, Placement,
 };
 use serde_json::{json, Value};
 use tokio_util::sync::CancellationToken;
@@ -75,11 +82,23 @@ pub async fn call(
     state: Arc<DaemonState>,
     caller: SessionId,
     name: String,
-    arguments: Value,
+    mut arguments: Value,
     hangup: CancellationToken,
 ) -> (Result<Value, OpError>, Option<Deferred>) {
     // The first-prompt bound is counted from here, the request (FR-017).
     let asked = tokio::time::Instant::now();
+    // #1727: with a gateway, a qualified ref names a session of another daemon of the project.
+    let gateway = state.peer_gateway();
+    if let Some(gateway) = &gateway {
+        // A ref this daemon listed with its own prefix goes back to every tool in its local form.
+        strip_own_prefix(&mut arguments, gateway.own_daemon());
+        if let Some(done) = peer_read(&state, caller, gateway.as_ref(), &name, &mut arguments).await
+        {
+            return (done, None);
+        }
+    }
+    let own_daemon = gateway.as_ref().map(|g| g.own_daemon().clone());
+    let merge_sessions = gateway.filter(|_| name == "list_sessions");
     let (parsed, follow_up) = match parse_tool_call(&name, &arguments) {
         Ok(call) => (Ok(call.operation), call.follow_up),
         Err(error) => (Err(error), None),
@@ -157,8 +176,24 @@ pub async fn call(
         Ok((Operation::SendParentInput { text }, asking)) => {
             send_parent_input(&state, caller, text, &asking, &mut reached).await
         }
-        Ok((operation, asking)) => dispatch(state, caller, operation, asked, &asking).await,
+        Ok((operation, asking)) => {
+            dispatch(Arc::clone(&state), caller, operation, asked, &asking).await
+        }
         Err(error) => Err(error),
+    };
+    // A local `get_session` row names its daemon too once a gateway exists (FR-002).
+    let result = match (result, &own_daemon) {
+        (Ok(mut row), Some(own)) if name == "get_session" => {
+            qualify_rows(std::slice::from_mut(&mut row), own, true);
+            Ok(row)
+        }
+        (result, _) => result,
+    };
+    let result = match (result, &merge_sessions) {
+        (Ok(rows), Some(gateway)) => {
+            Ok(merge_session_rows(&state, caller, gateway.as_ref(), &arguments, rows).await)
+        }
+        (result, _) => result,
     };
     if let Some(mut object) = audited {
         let parent = reached.map(|(session, parent): (SessionId, String)| {
@@ -210,6 +245,137 @@ fn confirmation_audit(
 }
 
 /// The value of audit field `name` among the session parameters a call gave (#2226, FR-013).
+/// Drop this daemon's own prefix from the `session` argument: its refs are local.
+fn strip_own_prefix(arguments: &mut Value, own: &WireDaemonId) {
+    let Some(text) = arguments.get("session").and_then(Value::as_str) else {
+        return;
+    };
+    let (daemon, local_ref) = remote_target(text, own);
+    if daemon.is_none() && local_ref != text {
+        let local_ref = local_ref.to_owned();
+        arguments["session"] = Value::String(local_ref);
+    }
+}
+
+fn peer_failure(error: PeerError) -> OpError {
+    OpError::new(error.category, error.message)
+}
+
+/// `get_session` and `read_session_output` on a ref naming another daemon: asked through the
+/// gateway, after the caller's own cross-session policy (FR-010). A ref naming this daemon is
+/// rewritten to its local form. `None` leaves the call to the local path.
+async fn peer_read(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    gateway: &dyn PeerGateway,
+    name: &str,
+    arguments: &mut Value,
+) -> Option<Result<Value, OpError>> {
+    if name != "get_session" && name != "read_session_output" {
+        return None;
+    }
+    let text = arguments.get("session")?.as_str()?.to_owned();
+    let (daemon, local_ref) = remote_target(&text, gateway.own_daemon());
+    let Some(daemon) = daemon else {
+        if local_ref != text {
+            arguments["session"] = Value::String(local_ref.to_owned());
+        }
+        return None;
+    };
+    let local_ref = local_ref.to_owned();
+    // Validate the other arguments as for a local call, with a stand-in for the session.
+    let mut stand_in = arguments.clone();
+    stand_in["session"] = Value::String(uuid::Uuid::new_v4().to_string());
+    let operation = match parse_call(name, &stand_in) {
+        Ok(operation) => operation,
+        Err(error) => return Some(Err(error)),
+    };
+    let st = Arc::clone(state);
+    let checked = blocking(move || {
+        let (who, project) = resolve_caller(&st, caller)?;
+        if matches!(operation, Operation::ReadSessionOutput { .. }) {
+            check_cross_session(&st, &who, &operation)?;
+        }
+        let op = match operation {
+            Operation::ReadSessionOutput { lines, .. } => ReadOp::ReadOutput { lines },
+            _ => ReadOp::GetSession,
+        };
+        Ok((project.identity, op))
+    })
+    .await;
+    let (identity, op) = match checked {
+        Ok(checked) => checked,
+        Err(error) => return Some(Err(error)),
+    };
+    let target = PeerTarget { daemon, local_ref };
+    Some(
+        match gateway.call(identity, PeerOp::Read { target, op }).await {
+            Ok(PeerReply::Value(blob)) => Ok(blob.value()),
+            Ok(_) => Err(OpError::service_error(
+                "the orchestrator answered a read unexpectedly",
+            )),
+            Err(error) => Err(peer_failure(error)),
+        },
+    )
+}
+
+/// `list_sessions` with a gateway: this daemon's rows and those of the other daemons of the
+/// project, each naming its daemon with a qualified `ref`, and the daemons that could not be asked
+/// (FR-002, FR-003). A worktree filter names a worktree of this daemon only.
+async fn merge_session_rows(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    gateway: &dyn PeerGateway,
+    arguments: &Value,
+    mut value: Value,
+) -> Value {
+    let mut rows = match value.get_mut("sessions").map(Value::take) {
+        Some(Value::Array(rows)) => rows,
+        _ => Vec::new(),
+    };
+    qualify_rows(&mut rows, gateway.own_daemon(), true);
+    let mut unreachable = Vec::new();
+    if arguments.get("worktree").is_none_or(Value::is_null) {
+        let st = Arc::clone(state);
+        let identity = blocking(move || caller_project(&st, caller).map(|p| p.identity)).await;
+        let asked = match identity {
+            Ok(identity) => {
+                gateway
+                    .call(
+                        identity,
+                        PeerOp::List {
+                            kind: ListKind::Sessions,
+                        },
+                    )
+                    .await
+            }
+            Err(error) => Err(PeerError {
+                category: error.category,
+                message: error.message,
+                daemon: None,
+            }),
+        };
+        match asked {
+            Ok(PeerReply::Rows {
+                rows: theirs,
+                unreachable: missing,
+            }) => {
+                if let Value::Array(theirs) = theirs.value() {
+                    rows.extend(theirs);
+                }
+                unreachable.extend(missing.into_iter().map(
+                    |m| json!({ "daemon": m.daemon.to_string(), "reason": m.reason.to_string() }),
+                ));
+            }
+            Ok(_) => {}
+            Err(error) => {
+                unreachable.push(json!({ "daemon": "orchestrator", "reason": error.message }))
+            }
+        }
+    }
+    json!({ "sessions": rows, "unreachable": unreachable })
+}
+
 fn picks_field(
     picks: &Option<micold_core::mcp::tools::SessionParameters>,
     name: &str,
@@ -406,14 +572,24 @@ async fn dispatch(
             send_session_input(&state, caller, session, text, asking).await
         }
         Operation::ReadSessionOutput { session, lines } => {
-            blocking(move || read_session_output(&state, caller, session, lines)).await
+            blocking(move || {
+                let requester = Requester::Local(resolve_caller(&state, caller)?.0);
+                read_output(&state, &requester, session, lines)
+            })
+            .await
         }
         Operation::ReportReviewComment {
             comment,
             outcome,
             reply,
         } => report_review_comment(&state, caller, comment, outcome, reply).await,
-        read => blocking(move || read_call(&state, caller, read)).await,
+        read => {
+            blocking(move || {
+                let requester = Requester::Local(resolve_caller(&state, caller)?.0);
+                read_call(&state, &requester, read)
+            })
+            .await
+        }
     }
 }
 
@@ -481,46 +657,167 @@ async fn blocking<T: Send + 'static>(
         .unwrap_or_else(|_| Err(OpError::service_error("the tool call failed unexpectedly")))
 }
 
-/// Answer a read-only tool from the catalog snapshot. **Blocking.**
-fn read_call(
+/// Who asks a read: a session of this daemon, or another daemon on behalf of a session it
+/// authenticated (spec 1727, research R5). A remote requester has no session here: no row is its
+/// own, it is never narrowed to a neighbourhood, and the cross-session policy was decided by its
+/// own daemon.
+#[derive(Debug, Clone)]
+pub(crate) enum Requester {
+    /// A session of this daemon.
+    Local(Caller),
+    /// A session of `daemon`, asking about the project `identity` names.
+    #[allow(dead_code)] // `daemon` is read once the peer serve task (T012) audits by it
+    Remote {
+        daemon: WireDaemonId,
+        identity: ProjectIdentity,
+    },
+}
+
+impl Requester {
+    /// The calling session, if it is one of this daemon's.
+    fn session(&self) -> Option<SessionId> {
+        match self {
+            Self::Local(who) => Some(who.session),
+            Self::Remote { .. } => None,
+        }
+    }
+
+    /// What the requester may see and address in `project`. **Blocking.**
+    fn scope(&self, state: &DaemonState, project: &ProjectSnapshot) -> Scope {
+        match self {
+            Self::Local(who) => scope_of(state, project, who.session),
+            Self::Remote { .. } => Scope::unrestricted(),
+        }
+    }
+
+    /// For the tools that describe the calling session itself: a remote requester asking one is a
+    /// programmer error.
+    fn require_local(&self) -> Result<(), OpError> {
+        match self {
+            Self::Local(_) => Ok(()),
+            Self::Remote { .. } => Err(OpError::invalid_input(
+                "this tool describes the calling session and is not available to a remote requester",
+            )),
+        }
+    }
+}
+
+/// The project `requester` reads, with its worktrees discovered. A remote requester's is the one
+/// whose identity it names; a daemon whose catalogue holds none answers as for a missing project.
+/// **Blocking.**
+fn requester_project(
     state: &DaemonState,
-    caller: SessionId,
-    operation: Operation,
-) -> Result<Value, OpError> {
-    let project = caller_project(state, caller)?;
+    requester: &Requester,
+) -> Result<ProjectSnapshot, OpError> {
+    match requester {
+        Requester::Local(who) => caller_project(state, who.session),
+        Requester::Remote { identity, .. } => {
+            let find = |state: &DaemonState| {
+                state
+                    .catalog_snapshot()
+                    .projects
+                    .into_iter()
+                    .find(|p| &p.identity == identity)
+            };
+            let not_found = || OpError::not_found("no such project on this daemon");
+            let project = find(state).ok_or_else(not_found)?;
+            state.ensure_worktrees(&project.path);
+            find(state).ok_or_else(not_found)
+        }
+    }
+}
+
+/// Run `read` over the catalog snapshot of `requester`'s project. **Blocking.**
+fn with_context<T>(
+    state: &DaemonState,
+    requester: &Requester,
+    read: impl FnOnce(&Context<'_>) -> Result<T, OpError>,
+) -> Result<T, OpError> {
+    let project = requester_project(state, requester)?;
     let modes = state.session_modes(&project.path);
     let skips = state.resume_skips(&project.path);
     let parents = state.worktree_parent_views(&project.path);
-    let scope = Scope::new(&project, &parents, caller);
-    let context = Context {
-        caller,
+    let scope = requester.scope(state, &project);
+    read(&Context {
+        caller: requester.session(),
         project: &project,
         modes: &modes,
         resume_skips: &skips,
         parents: &parents,
         scope: &scope,
-    };
+        standings: &Standings::of(state, &project.path),
+    })
+}
+
+/// `list_sessions`: the sessions of the requester's project it may see, optionally of one
+/// worktree. **Blocking.**
+pub(crate) fn read_sessions(
+    state: &DaemonState,
+    requester: &Requester,
+    filter: Option<&WorktreeRef>,
+) -> Result<Value, OpError> {
+    with_context(state, requester, |c| c.list_sessions(filter))
+}
+
+/// `list_worktrees`: `default` and the worktrees the requester may see, or only the direct
+/// children of `parent`. **Blocking.**
+pub(crate) fn read_worktrees(
+    state: &DaemonState,
+    requester: &Requester,
+    parent: Option<&WorktreeRef>,
+) -> Result<Value, OpError> {
+    with_context(state, requester, |c| {
+        Ok(json!({ "worktrees": c.list_worktrees(parent) }))
+    })
+}
+
+/// `get_session`: one session's row. **Blocking.**
+pub(crate) fn read_get_session(
+    state: &DaemonState,
+    requester: &Requester,
+    session: SessionRef,
+) -> Result<Value, OpError> {
+    with_context(state, requester, |c| {
+        c.get_session(SessionId::from_uuid(session.0))
+    })
+}
+
+/// Answer a read-only tool from the catalog snapshot. **Blocking.**
+fn read_call(
+    state: &DaemonState,
+    requester: &Requester,
+    operation: Operation,
+) -> Result<Value, OpError> {
     match operation {
-        Operation::Whoami => Ok(context.whoami()),
-        Operation::Neighbourhood => Ok(context.neighbourhood()),
-        Operation::ListWorktrees { parent } => Ok(json!({
-            "worktrees": context.list_worktrees(parent.as_ref())
-        })),
-        Operation::ListBranches => context.list_branches(state),
-        Operation::ListSessions { worktree } => context.list_sessions(worktree.as_ref()),
-        Operation::GetSession { session } => context.get_session(SessionId::from_uuid(session.0)),
+        Operation::Whoami => {
+            requester.require_local()?;
+            with_context(state, requester, |c| Ok(c.whoami()))
+        }
+        Operation::Neighbourhood => {
+            requester.require_local()?;
+            with_context(state, requester, |c| Ok(c.neighbourhood(state.max_depth())))
+        }
+        Operation::ListWorktrees { parent } => read_worktrees(state, requester, parent.as_ref()),
+        Operation::ListBranches => {
+            requester.require_local()?;
+            with_context(state, requester, |c| c.list_branches(state))
+        }
+        Operation::ListSessions { worktree } => read_sessions(state, requester, worktree.as_ref()),
+        Operation::GetSession { session } => read_get_session(state, requester, session),
         Operation::ListResumableSessions {
             limit,
             offset,
             worktree,
-        } => Ok(list_resumable_sessions(
-            state,
-            &project,
-            limit,
-            offset,
-            worktree.as_ref(),
-            &scope,
-        )),
+        } => with_context(state, requester, |c| {
+            Ok(list_resumable_sessions(
+                state,
+                c.project,
+                limit,
+                offset,
+                worktree.as_ref(),
+                c.scope,
+            ))
+        }),
         Operation::CreateWorktree(_)
         | Operation::CreateSession { .. }
         | Operation::StartSession { .. }
@@ -948,12 +1245,13 @@ async fn session_row_now(
         let parents = st.worktree_parent_views(&project.path);
         let scope = Scope::new(&project, &parents, caller);
         Context {
-            caller,
+            caller: Some(caller),
             project: &project,
             modes: &modes,
             resume_skips: &skips,
             parents: &parents,
             scope: &scope,
+            standings: &Standings::of(&st, &project.path),
         }
         .get_session(session)
     })
@@ -1898,12 +2196,13 @@ async fn worktree_row(
         let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
-            caller,
+            caller: Some(caller),
             project: &project,
             modes: &modes,
             resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
+            standings: &Standings::of(&st, &project.path),
         };
         context
             .worktree_rows()
@@ -2145,23 +2444,26 @@ fn not_running(session: SessionId) -> OpError {
 /// `read_session_output` (contracts/mcp-tools.md): scope, then policy with the option as it is
 /// now (FR-015, FR-016), then the last lines of the target's **primary** terminal as plain text,
 /// whichever of its processes the user has attached (FR-012). **Blocking.**
-fn read_session_output(
+pub(crate) fn read_output(
     state: &DaemonState,
-    caller: SessionId,
+    requester: &Requester,
     target: SessionRef,
     lines: LineCount,
 ) -> Result<Value, OpError> {
     let session = SessionId::from_uuid(target.0);
-    let (who, project) = resolve_caller(state, caller)?;
-    session_in(&project, &scope_of(state, &project, caller), session)?;
-    check_cross_session(
-        state,
-        &who,
-        &Operation::ReadSessionOutput {
-            session: target,
-            lines,
-        },
-    )?;
+    let project = requester_project(state, requester)?;
+    session_in(&project, &requester.scope(state, &project), session)?;
+    // A remote requester's daemon has already decided the cross-session policy.
+    if let Requester::Local(who) = requester {
+        check_cross_session(
+            state,
+            who,
+            &Operation::ReadSessionOutput {
+                session: target,
+                lines,
+            },
+        )?;
+    }
 
     if state.session_kind(session) == Some(SessionKind::Structured) {
         return read_structured_output(state, session, lines);
@@ -2503,14 +2805,15 @@ async fn create_session(
     .await?;
     // Before policy, mode, occupancy and the CLI (spec 2286, FR-005); `start_session` and resume
     // are never refused for depth.
+    let depth = match &worktree {
+        WorktreeRef::Default => Depth(0),
+        WorktreeRef::Named(dir) => micold_core::worktree_parent::depth_of(
+            &state.worktree_parent_views(&project.path),
+            Some(dir),
+        ),
+    };
     if let WorktreeRef::Named(dir) = &worktree {
-        let (depth, max) = (
-            micold_core::worktree_parent::depth_of(
-                &state.worktree_parent_views(&project.path),
-                Some(dir),
-            ),
-            state.max_depth(),
-        );
+        let max = state.max_depth();
         if depth.0 > max.get() {
             let refusal = micold_core::depth::DepthRefusal {
                 attempted: depth,
@@ -2586,6 +2889,9 @@ async fn create_session(
             structured: parameters.structured,
             additional,
             parameters: Some(&parameters),
+            // What the limit check above admitted, stored with the session (spec 2414 FR-001);
+            // no argument of the call reaches the role or the depth.
+            standing: micold_core::depth::Standing::worker(depth),
         },
         first,
     )
@@ -2631,12 +2937,13 @@ async fn session_reply(
         let skips = st.resume_skips(&project.path);
         let parents = st.worktree_parent_views(&project.path);
         let context = Context {
-            caller,
+            caller: Some(caller),
             project: &project,
             modes: &modes,
             resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
+            standings: &Standings::of(&st, &project.path),
         };
         context.get_session(session)
     })
@@ -2819,7 +3126,8 @@ fn caller_project(state: &DaemonState, caller: SessionId) -> Result<ProjectSnaps
 }
 
 struct Context<'a> {
-    caller: SessionId,
+    /// `None` for a remote requester, which has no session here.
+    caller: Option<SessionId>,
     project: &'a ProjectSnapshot,
     modes: &'a BTreeMap<SessionId, TerminalMode>,
     /// Why the startup resume sweep left a session that was running down, by session (#2479).
@@ -2828,6 +3136,25 @@ struct Context<'a> {
     parents: &'a BTreeMap<String, ParentView>,
     /// What the caller may see (spec 1857, FR-015).
     scope: &'a Scope,
+    /// The role and depth stored for each session and worktree (spec 2414).
+    standings: &'a Standings,
+}
+
+/// What was stored at creation for a project's sessions and worktrees (spec 2414 FR-005): the
+/// answers of `neighbourhood`, read from the records and never computed from `max_depth`.
+#[derive(Default)]
+struct Standings {
+    sessions: BTreeMap<SessionId, Standing>,
+    worktrees: BTreeMap<String, Standing>,
+}
+
+impl Standings {
+    fn of(state: &DaemonState, project: &std::path::Path) -> Self {
+        Self {
+            sessions: state.session_standings(project),
+            worktrees: state.worktree_standings(project),
+        }
+    }
 }
 
 /// A row's `parent` and `parent_state` (spec 1857, FR-008, FR-009); both omitted when there is no
@@ -2898,14 +3225,14 @@ impl Context<'_> {
         self.project
             .sessions
             .iter()
-            .find(|s| s.id == self.caller)
-            .expect("caller_project found the caller in this project")
+            .find(|s| Some(s.id) == self.caller)
+            .expect("a local requester's session is in its project")
     }
 
     fn whoami(&self) -> Value {
         let me = self.me();
         json!({
-            "session": self.caller.0.to_string(),
+            "session": me.id.0.to_string(),
             "project": {
                 "name": self.project.display_name,
                 "path": native(&self.project.path),
@@ -2918,11 +3245,17 @@ impl Context<'_> {
     /// `neighbourhood` (spec 1945, contracts/mcp-neighbourhood.md): the caller's worktree, parent,
     /// siblings and direct children, each with its sessions as `list_sessions` gives them, from the
     /// same derivation as [`Scope`]. Rows pass the scope too, as a defence in depth (SC-005).
-    fn neighbourhood(&self) -> Value {
+    ///
+    /// Spec 2286 (contracts/mcp-depth.md): the answer carries `max`, the maximum in force. Spec 2414
+    /// (contracts/mcp-role.md): each entry and each session row carries the depth and role stored
+    /// at creation, and `session` is the caller's own, so no role is derived from the depth.
+    fn neighbourhood(&self, max: MaxDepth) -> Value {
         let own = self.me().worktree_dir.as_deref();
         let live = live_dirs(self.project);
         if own.is_some_and(|dir| !live.contains(dir)) {
             return json!({
+                "max_depth": max.get(),
+                "session": standing_json(self.caller_standing()),
                 "worktree": null, "parent": null, "siblings": [], "children": [],
                 "note": "this session's worktree is not known to the daemon",
             });
@@ -2930,7 +3263,12 @@ impl Context<'_> {
         let near = neighbourhood(&live, self.parents, own);
         // `dir` is a worktree directory, `None` the project root; a live directory named
         // `default` is a worktree like any other.
-        let entry = |dir: Option<&str>| json!({"ref": dir.unwrap_or(WorktreeRef::DEFAULT), "sessions": self.rows_in(dir)});
+        let entry = |dir: Option<&str>| {
+            let mut entry = standing_json(self.worktree_standing(dir));
+            entry["ref"] = json!(dir.unwrap_or(WorktreeRef::DEFAULT));
+            entry["sessions"] = json!(self.rows_in(dir));
+            entry
+        };
         let (parent, note) = match near.parent {
             // Only the root, or a live directory named `default`, has no parent here.
             None => (
@@ -2957,8 +3295,19 @@ impl Context<'_> {
                 });
                 (parent, note)
             }
+            // A removed parent keeps the depth it had: one above the caller's. Nothing is stored
+            // for it any more, so it reads as a worker.
             Some(ParentSide::Removed { last_name }) => (
-                json!({"ref": last_name, "state": "removed", "recorded": true, "sessions": []}),
+                {
+                    let own_depth = self.worktree_standing(own).depth();
+                    let mut parent =
+                        standing_json(Standing::worker(Depth(own_depth.0.saturating_sub(1))));
+                    parent["ref"] = json!(last_name);
+                    parent["state"] = json!("removed");
+                    parent["recorded"] = json!(true);
+                    parent["sessions"] = json!([]);
+                    parent
+                },
                 Some(format!("the parent worktree \"{last_name}\" was removed")),
             ),
         };
@@ -2982,6 +3331,8 @@ impl Context<'_> {
             })
             .collect();
         let mut out = json!({
+            "max_depth": max.get(),
+            "session": standing_json(self.caller_standing()),
             "worktree": entry(own),
             "parent": parent,
             "siblings": siblings,
@@ -2999,8 +3350,45 @@ impl Context<'_> {
             .sessions
             .iter()
             .filter(|s| s.worktree_dir.as_deref() == dir && self.scope.allows_session(s))
-            .map(|s| self.session_row(s))
+            .map(|s| {
+                let mut row = self.session_row(s);
+                let standing = self.session_standing(s);
+                row["depth"] = json!(standing.depth().0);
+                row["role"] = json!(standing.role());
+                row
+            })
             .collect()
+    }
+
+    /// The standing stored for worktree `dir` (`None` is the project root, a worker at depth 0);
+    /// a worktree with no record reads as a worker at the depth its link gives (FR-007).
+    fn worktree_standing(&self, dir: Option<&str>) -> Standing {
+        match dir {
+            None => Standing::worker(Depth(0)),
+            Some(dir) => self
+                .standings
+                .worktrees
+                .get(dir)
+                .copied()
+                .unwrap_or_else(|| Standing::worker(depth_of(self.parents, Some(dir)))),
+        }
+    }
+
+    /// The standing stored with session `s`, read from its record and never from the call; a
+    /// session with no record of one is a worker at the depth of its location (FR-007).
+    fn session_standing(&self, s: &SessionSummary) -> Standing {
+        self.standings
+            .sessions
+            .get(&s.id)
+            .copied()
+            .unwrap_or_else(|| {
+                Standing::worker(self.worktree_standing(s.worktree_dir.as_deref()).depth())
+            })
+    }
+
+    /// The caller's own stored role and depth (spec 2414 FR-005).
+    fn caller_standing(&self) -> Standing {
+        self.session_standing(self.me())
     }
 
     /// `default` first, then every worktree the sidebar lists.
@@ -3152,7 +3540,7 @@ impl Context<'_> {
             "lifecycle": lifecycle_name(&s.lifecycle),
             "activity": activity_name(&s.activity),
             "worktree": worktree_ref(s),
-            "is_caller": s.id == self.caller,
+            "is_caller": Some(s.id) == self.caller,
         });
         // A session that was running when the daemon stopped, not running now: say why (#2479).
         if let Some(reason) = self.resume_skips.get(&s.id) {
@@ -3177,6 +3565,11 @@ impl Context<'_> {
             _ => s.provider.tool_name(),
         }
     }
+}
+
+/// A stored standing as the `depth` and `role` fields of a tool answer.
+fn standing_json(standing: Standing) -> Value {
+    json!({"depth": standing.depth().0, "role": standing.role()})
 }
 
 /// A path in the platform's native form (EC-17). Git prints Windows paths with forward slashes;
@@ -3301,5 +3694,264 @@ mod lifecycle_name_tests {
             "waiting_for_memory"
         );
         assert_eq!(lifecycle_name(&WireLifecycle::Running), "running");
+    }
+}
+
+/// Spec 1727, research R5: a requester from another daemon reads a project by its identity.
+#[cfg(test)]
+mod requester_tests {
+    use super::*;
+    use crate::catalog::Catalog;
+    use micold_core::project::{Availability, Project};
+    use micold_core::session::{Session, SessionLabel};
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::FakeProjectStore;
+    use micold_core::workspace::Workspace;
+
+    fn sid(n: u128) -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    fn session(n: u128, worktree: Option<&str>) -> Session {
+        let location = match worktree {
+            Some(dir) => SessionLocation::Worktree(dir.to_string()),
+            None => SessionLocation::Default,
+        };
+        Session::restored(
+            sid(n),
+            location,
+            SessionLabel::Pending,
+            TerminalMode::AiCli,
+            AiCli::ClaudeCode,
+        )
+    }
+
+    /// One non-git project holding `sessions`.
+    fn state_with(sessions: Vec<Session>) -> (DaemonState, tempfile::TempDir, tempfile::TempDir) {
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        let path = project.path().to_path_buf();
+        let workspace = Workspace {
+            active: Some(path.clone()),
+            projects: vec![Project::new(path.clone(), false, Availability::Available)],
+            sessions: BTreeMap::from([(path, sessions)]),
+            ..Default::default()
+        };
+        let catalog = Catalog::load(
+            Box::new(FakeProjectStore::loaded(workspace)),
+            Box::new(JsonFileSettingsStore::at(
+                store.path().join("settings.json"),
+            )),
+        );
+        (DaemonState::new(catalog), project, store)
+    }
+
+    fn remote(state: &DaemonState) -> Requester {
+        Requester::Remote {
+            daemon: WireDaemonId::new("peer").unwrap(),
+            identity: state.catalog_snapshot().projects[0].identity.clone(),
+        }
+    }
+
+    fn unknown() -> Requester {
+        Requester::Remote {
+            daemon: WireDaemonId::new("peer").unwrap(),
+            identity: ProjectIdentity::new("override:nowhere").unwrap(),
+        }
+    }
+
+    #[test]
+    fn a_remote_requester_sees_the_projects_sessions_and_none_is_its_own() {
+        let (state, _p, _s) = state_with(vec![session(1, None), session(2, Some("x"))]);
+        let out = read_sessions(&state, &remote(&state), None).unwrap();
+        let rows = out["sessions"].as_array().unwrap();
+        assert_eq!(rows.len(), 2);
+        assert!(rows.iter().all(|r| r["is_caller"] == false));
+        let one = read_get_session(&state, &remote(&state), SessionRef(sid(2).0)).unwrap();
+        assert_eq!(one["is_caller"], false);
+    }
+
+    #[test]
+    fn a_remote_requester_is_not_narrowed_by_a_neighbourhood() {
+        let (state, _p, _s) = state_with(vec![session(1, Some("mine")), session(2, Some("far"))]);
+        let wts = |v: &Value| -> Vec<String> {
+            v["sessions"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .map(|r| r["worktree"].as_str().unwrap().to_string())
+                .collect()
+        };
+        let all = read_sessions(&state, &remote(&state), None).unwrap();
+        assert_eq!(wts(&all), ["mine", "far"]);
+        let worktrees = read_worktrees(&state, &remote(&state), None).unwrap();
+        assert_eq!(worktrees["worktrees"][0]["ref"], "default");
+    }
+
+    #[test]
+    fn a_remote_requester_with_an_unknown_identity_gets_not_found() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let category = |r: Result<Value, OpError>| r.unwrap_err().category;
+        assert_eq!(
+            category(read_sessions(&state, &unknown(), None)),
+            ErrorCategory::NotFound
+        );
+        assert_eq!(
+            category(read_worktrees(&state, &unknown(), None)),
+            ErrorCategory::NotFound
+        );
+        assert_eq!(
+            category(read_get_session(&state, &unknown(), SessionRef(sid(1).0))),
+            ErrorCategory::NotFound
+        );
+        let lines = LineCount::DEFAULT;
+        assert_eq!(
+            category(read_output(&state, &unknown(), SessionRef(sid(1).0), lines)),
+            ErrorCategory::NotFound
+        );
+    }
+
+    #[test]
+    fn a_remote_read_of_output_skips_the_cross_session_policy() {
+        let (state, _p, _s) = state_with(vec![session(1, None), session(2, None)]);
+        state
+            .set_cross_session_access(CrossSessionAccess::Off)
+            .unwrap();
+        let target = SessionRef(sid(2).0);
+        let (who, _) = resolve_caller(&state, sid(1)).unwrap();
+        let lines = LineCount::DEFAULT;
+        let local = read_output(&state, &Requester::Local(who), target, lines).unwrap_err();
+        assert_eq!(local.category, ErrorCategory::RefusedByPolicy);
+        // Not refused: the session just has no running process.
+        let remote = read_output(&state, &remote(&state), target, lines).unwrap_err();
+        assert_eq!(remote.category, ErrorCategory::Conflict);
+    }
+
+    #[test]
+    fn whoami_is_for_a_local_requester_only() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let err = read_call(&state, &remote(&state), Operation::Whoami).unwrap_err();
+        assert_eq!(err.category, ErrorCategory::InvalidInput);
+    }
+
+    // Spec 1727, T015: the tools over a fake gateway.
+    use crate::mcp::peer::FakeGateway;
+    use micold_core::mcp::peer::{JsonBlob, PeerError, PeerReply};
+    use micold_core::protocol::routing::{MissingDaemon, MissingReason};
+
+    fn fake(answers: Vec<Result<PeerReply, PeerError>>) -> FakeGateway {
+        FakeGateway {
+            own: WireDaemonId::new("a").unwrap(),
+            answers: std::sync::Mutex::new(answers),
+            seen: std::sync::Mutex::new(Vec::new()),
+        }
+    }
+
+    fn rows(value: Value, missing: Vec<MissingDaemon>) -> Result<PeerReply, PeerError> {
+        Ok(PeerReply::Rows {
+            rows: JsonBlob::new(&value),
+            unreachable: missing,
+        })
+    }
+
+    #[tokio::test]
+    async fn listed_rows_are_merged_qualified_and_name_the_daemons_not_asked() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let gateway = fake(vec![rows(
+            json!([{ "ref": "b:s9", "daemon": "b" }]),
+            vec![MissingDaemon {
+                daemon: WireDaemonId::new("c").unwrap(),
+                reason: MissingReason::Offline,
+            }],
+        )]);
+        let local = json!({ "sessions": [{ "ref": "s1" }] });
+        let out = merge_session_rows(&Arc::new(state), sid(1), &gateway, &json!({}), local).await;
+        assert_eq!(out["sessions"][0]["ref"], "a:s1");
+        assert_eq!(out["sessions"][0]["daemon"], "a");
+        assert_eq!(out["sessions"][1]["ref"], "b:s9");
+        assert_eq!(out["unreachable"][0]["daemon"], "c");
+    }
+
+    #[test]
+    fn a_ref_with_this_daemons_prefix_goes_back_to_any_tool_in_local_form() {
+        let own = WireDaemonId::new("a").unwrap();
+        let mut own_ref = json!({ "session": "a:abc" });
+        strip_own_prefix(&mut own_ref, &own);
+        assert_eq!(own_ref["session"], "abc");
+        let mut foreign = json!({ "session": "b:abc" });
+        strip_own_prefix(&mut foreign, &own);
+        assert_eq!(foreign["session"], "b:abc");
+    }
+
+    #[tokio::test]
+    async fn a_list_with_a_gateway_always_holds_the_unreachable_array() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let gateway = fake(vec![rows(json!([]), Vec::new())]);
+        let local = json!({ "sessions": [] });
+        let out = merge_session_rows(&Arc::new(state), sid(1), &gateway, &json!({}), local).await;
+        assert_eq!(out["unreachable"], json!([]));
+    }
+
+    #[tokio::test]
+    async fn a_qualified_read_is_asked_through_the_gateway_and_comes_back_unchanged() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let state = Arc::new(state);
+        let row = json!({ "ref": "b:s2", "daemon": "b" });
+        let gateway = fake(vec![Ok(PeerReply::Value(JsonBlob::new(&row)))]);
+        let mut args = json!({ "session": "b:s2" });
+        let done = peer_read(&state, sid(1), &gateway, "get_session", &mut args).await;
+        assert_eq!(done.unwrap().unwrap(), row);
+        assert_eq!(gateway.seen.lock().unwrap().len(), 1);
+    }
+
+    #[tokio::test]
+    async fn an_unqualified_or_own_prefixed_ref_stays_local() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let state = Arc::new(state);
+        let gateway = fake(Vec::new());
+        let id = sid(2).0.to_string();
+        let mut plain = json!({ "session": id });
+        assert!(
+            peer_read(&state, sid(1), &gateway, "get_session", &mut plain)
+                .await
+                .is_none()
+        );
+        let mut own = json!({ "session": format!("a:{id}") });
+        assert!(peer_read(&state, sid(1), &gateway, "get_session", &mut own)
+            .await
+            .is_none());
+        assert_eq!(own["session"], id.as_str(), "own prefix is dropped");
+        assert!(gateway.seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn off_refuses_a_remote_output_read_before_any_call() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        state
+            .set_cross_session_access(CrossSessionAccess::Off)
+            .unwrap();
+        let state = Arc::new(state);
+        let gateway = fake(Vec::new());
+        let mut args = json!({ "session": "b:s2" });
+        let done = peer_read(&state, sid(1), &gateway, "read_session_output", &mut args).await;
+        assert_eq!(
+            done.unwrap().unwrap_err().category,
+            ErrorCategory::RefusedByPolicy
+        );
+        assert!(gateway.seen.lock().unwrap().is_empty());
+    }
+
+    #[tokio::test]
+    async fn a_session_the_orchestrator_cannot_find_is_not_found() {
+        let (state, _p, _s) = state_with(vec![session(1, None)]);
+        let state = Arc::new(state);
+        let gateway = fake(vec![Err(PeerError {
+            category: ErrorCategory::NotFound,
+            message: "no such session".into(),
+            daemon: None,
+        })]);
+        let mut args = json!({ "session": "zz:s2" });
+        let done = peer_read(&state, sid(1), &gateway, "get_session", &mut args).await;
+        assert_eq!(done.unwrap().unwrap_err().category, ErrorCategory::NotFound);
     }
 }

@@ -22,8 +22,16 @@ import {
   type Clock,
   type ConnectionOptions,
   type CertState,
+  type ClaudeStateReport,
   type DaemonDetail,
   type EnrollmentToken,
+  type KindSettings,
+  type ProvisionRemoveResult,
+  type ProvisionSaveResult,
+  type ProvisionStopResult,
+  type ProvisionedSummary,
+  type ProvisionerKind,
+  type StartAttempt,
   type EnrollmentTokenCreated,
   type EnrollmentTokenRequest,
   type InviteCreated,
@@ -531,6 +539,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
       ...(r.cert ? { cert: { state: r.cert.state as CertState, ...(r.cert.expires_at != null ? { expiresAt: r.cert.expires_at } : {}) } } : {}),
       ...(r.env_notice?.length ? { envNotice: [...r.env_notice] } : {}),
       ...(r.memory ? { memory: r.memory } : {}),
+      ...(r.claude_state ? { claudeState: r.claude_state } : {}),
     }));
   }
 
@@ -588,6 +597,59 @@ export class RealOrchestratorApi implements OrchestratorApi {
         ...(i.subject != null ? { subject: i.subject } : {}),
       })),
     }));
+  }
+
+  async listProvisioners(): Promise<ProvisionerKind[]> {
+    const reply = await this.request({ type: "list_provisioners" });
+    if (reply.type !== "provisioners") throw new ApiError("internal");
+    return reply.kinds;
+  }
+
+  async listProvisionedDaemons(): Promise<ProvisionedSummary[]> {
+    const reply = await this.request({ type: "list_provisioned_daemons" });
+    if (reply.type !== "provisioned_daemons") throw new ApiError("internal");
+    return reply.rows;
+  }
+
+  async addProvisionedDaemon(name: string, settings: KindSettings): Promise<ProvisionSaveResult> {
+    return saveResult(await this.request({ type: "add_provisioned_daemon", name, settings }));
+  }
+
+  async editProvisionedDaemon(daemon: string, settings: KindSettings): Promise<ProvisionSaveResult> {
+    return saveResult(await this.request({ type: "edit_provisioned_daemon", daemon, settings }));
+  }
+
+  async startProvisionedDaemon(daemon: string): Promise<void> {
+    const reply = await this.request({ type: "start_provisioned_daemon", daemon });
+    if (reply.type !== "ok") throw new ApiError("internal");
+  }
+
+  async stopProvisionedDaemon(daemon: string, confirmSessions?: string[]): Promise<ProvisionStopResult> {
+    const reply = await this.request({ type: "stop_provisioned_daemon", daemon, ...(confirmSessions ? { confirm_sessions: confirmSessions } : {}) });
+    if (reply.type === "ok") return { outcome: "stopped" };
+    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", sessions: reply.sessions ?? [] };
+    throw new ApiError("internal");
+  }
+
+  async removeProvisionedDaemon(daemon: string, confirm?: boolean): Promise<ProvisionRemoveResult> {
+    const reply = await this.request({ type: "remove_provisioned_daemon", daemon, ...(confirm !== undefined ? { confirm } : {}) });
+    if (reply.type === "removed") return { outcome: "removed", leftovers: reply.leftovers };
+    if (reply.type === "confirmation_required") return { outcome: "confirmation_required", willDelete: reply.will_delete ?? [] };
+    throw new ApiError("internal");
+  }
+
+  async getStartAttempt(daemon: string): Promise<StartAttempt> {
+    const reply = await this.request({ type: "get_start_attempt", daemon });
+    if (reply.type !== "start_attempt") throw new ApiError("internal");
+    return {
+      steps: reply.steps.map((s) => ({ step: s.step, done: s.done, elapsedMs: s.elapsed_ms })),
+      ...(reply.failure ? { failure: { step: reply.failure.step, cause: reply.failure.cause, reason: reply.failure.reason, elapsedMs: reply.failure.elapsed_ms } } : {}),
+    };
+  }
+
+  async replaceProvisionedDaemon(daemon: string): Promise<void> {
+    const reply = await this.request({ type: "replace_provisioned_daemon", daemon });
+    if (reply.type !== "ok") throw new ApiError("internal");
   }
 
   async createInvite(request: InviteRequest): Promise<InviteCreated> {
@@ -791,6 +853,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ ...body, ...(issueTitle ? { issue_title: issueTitle } : {}), ...(issueBody ? { issue_body: issueBody } : {}) });
     if (reply.type !== "rendered_prompt") throw new ApiError("internal");
     return reply.text ?? null;
+  }
+
+  async refreshClaudeState(daemon: DaemonId): Promise<ClaudeStateReport> {
+    const reply = await this.request({ type: "refresh_claude_state", daemon });
+    if (reply.type !== "claude_state") throw new ApiError("internal");
+    return reply.report;
   }
 
   async getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null> {
@@ -1376,6 +1444,19 @@ export class RealOrchestratorApi implements OrchestratorApi {
 }
 
 /** `raw: true` when asked; nothing otherwise, as an older orchestrator expects (#2061 T266). */
+function saveResult(reply: Wire.ServerMessage): ProvisionSaveResult {
+  switch (reply.type) {
+    case "provisioned_daemon":
+      return { outcome: "saved", row: reply.row };
+    case "invalid_settings":
+      return { outcome: "invalid_settings", fields: reply.fields };
+    case "name_in_use":
+      return { outcome: "name_in_use", existing: reply.existing };
+    default:
+      throw new ApiError("internal");
+  }
+}
+
 function rawOption(options: TranscriptOptions | undefined): { raw?: true } {
   return options?.raw ? { raw: true } : {};
 }

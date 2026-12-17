@@ -220,6 +220,12 @@ where
         Claim::Refused(reason) => return refuse(&mut framed, reason, &announcement).await,
         Claim::NeedsUpdate { snapshot } => {
             shared.save(Some(snapshot));
+            report_link(
+                &shared,
+                &announcement.id.to_string(),
+                version_outcome(announcement.protocol_version.to_string()),
+                true,
+            );
             return refuse(&mut framed, RefuseReason::VersionMismatch, &announcement).await;
         }
     };
@@ -440,6 +446,7 @@ where
             shared,
             &announcement.id.to_string(),
             refused_outcome(&reason),
+            matches!(reason, RefusalReason::VersionMismatch { .. }),
         );
         return send_bounded(&mut framed, Frame::Control(DaemonMsg::Refused { reason })).await;
     }
@@ -452,7 +459,12 @@ where
     match confirmed {
         Ok(confirmed) => {
             shared.save(Some(confirmed.snapshot));
-            report_link(shared, &announcement.id.to_string(), LinkOutcome::Accepted);
+            report_link(
+                shared,
+                &announcement.id.to_string(),
+                LinkOutcome::Accepted,
+                false,
+            );
         }
         Err(ConfirmRefused::Stale) => return Ok(()),
         Err(ConfirmRefused::AlreadyLinked) => {
@@ -480,28 +492,47 @@ where
 }
 
 /// Tell a start waiting for daemon `id` (#1957) how its link was answered.
-fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome) {
-    if let Some(service) = shared.provisioning() {
-        service.links().report(id, outcome);
+fn report_link(shared: &Shared, id: &str, outcome: LinkOutcome, is_version: bool) {
+    let Some(service) = shared.provisioning() else {
+        return;
+    };
+    let accepted = matches!(outcome, LinkOutcome::Accepted);
+    // Only a real version refusal moves a provisioned daemon's state; any other refusal
+    // still ends a waiting start but says nothing about the version.
+    let mismatch = match &outcome {
+        LinkOutcome::Refused(LinkRefusedReason::VersionMismatch { found, supported })
+            if is_version =>
+        {
+            Some((found.clone(), supported.clone()))
+        }
+        _ => None,
+    };
+    // Nobody waits for it: the daemon is running already, so its state follows the link (FR-007a).
+    if service.links().report(id, outcome) {
+        return;
     }
+    let service = Arc::clone(service);
+    let id = id.to_owned();
+    if let Some((found, supported)) = mismatch {
+        tokio::spawn(async move { service.version_mismatch(&id, &found, &supported).await });
+    } else if accepted {
+        tokio::spawn(async move { service.linked(&id).await });
+    }
+}
+
+/// A version refusal as a start waiting for the link reads it.
+fn version_outcome(found: String) -> LinkOutcome {
+    let supported = (MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
+        .map(|v| v.to_string())
+        .collect();
+    LinkOutcome::Refused(LinkRefusedReason::VersionMismatch { found, supported })
 }
 
 /// How a `Hello` refusal reads to a start waiting for the link.
 fn refused_outcome(reason: &RefusalReason) -> LinkOutcome {
-    let supported = (MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION)
-        .map(|v| v.to_string())
-        .collect();
     match reason {
-        RefusalReason::VersionMismatch { client, .. } => {
-            LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
-                found: client.to_string(),
-                supported,
-            })
-        }
-        other => LinkOutcome::Refused(LinkRefusedReason::VersionMismatch {
-            found: format!("{other:?}"),
-            supported,
-        }),
+        RefusalReason::VersionMismatch { client, .. } => version_outcome(client.to_string()),
+        other => version_outcome(format!("{other:?}")),
     }
 }
 
@@ -592,6 +623,9 @@ where
         Ok::<(), io::Error>(())
     }));
     let daemon = &announcement.id;
+    let peer = announcement
+        .capabilities
+        .contains(micold_core::work_order::CAP_MCP_PEER);
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
@@ -726,9 +760,25 @@ where
                 if let Some(edge) = &edge {
                     edge.seen(shared.wall_secs());
                 }
-                match inbound(hub, daemon, calls.as_ref(), &payload) {
+                match inbound(hub, daemon, peer, calls.as_ref(), &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
+                    Inbound::Peer {
+                        req,
+                        identity,
+                        call,
+                    } => {
+                        // Off the loop: a fan-out never blocks reads, acks or pings of this link.
+                        let (shared, caller, tx) =
+                            (Arc::clone(shared), daemon.clone(), ping_tx.clone());
+                        tokio::spawn(async move {
+                            let result = super::peer::answer(&shared, &caller, &identity, call).await;
+                            let reply = DaemonMsg::PeerAnswer { req, result };
+                            if let Ok(frame) = control_payload(&reply) {
+                                let _ = tx.send(Bytes::from(frame)).await;
+                            }
+                        });
+                    }
                     Inbound::Renew(csr_pem) => {
                         let reply = renew(shared, &mut identity, csr_pem).await;
                         expire = expiry(identity.as_ref());
@@ -904,6 +954,12 @@ enum Inbound {
     Handled,
     /// A `RenewRequest` with its CSR (#1729 FR-011).
     Renew(String),
+    /// A `PeerCall` from a daemon that announced `mcp-peer/1` (#1727).
+    Peer {
+        req: u64,
+        identity: micold_core::project_identity::ProjectIdentity,
+        call: micold_core::mcp::peer::PeerOp,
+    },
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
@@ -914,6 +970,7 @@ enum Inbound {
 fn inbound(
     hub: &Hub,
     daemon: &WireDaemonId,
+    peer: bool,
     calls: Option<&super::edge_proxy::LinkCalls>,
     payload: &[u8],
 ) -> Inbound {
@@ -924,6 +981,15 @@ fn inbound(
         Kind::Control => match serde_json::from_slice::<ClientMsg>(&payload[HEADER_LEN..]) {
             Ok(ClientMsg::Goodbye) => Inbound::Goodbye,
             Ok(ClientMsg::RenewRequest { csr_pem }) => Inbound::Renew(csr_pem),
+            Ok(ClientMsg::PeerCall {
+                req,
+                identity,
+                call,
+            }) if peer => Inbound::Peer {
+                req,
+                identity,
+                call,
+            },
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled

@@ -185,7 +185,9 @@ already had keep the kind they were created with.
 
 - **Not signed in**: when Claude Code on the daemon is not signed in, its reply says `Not logged in`
   and the transcript adds how to sign it in (`claude auth login` on the daemon's machine), which a
-  structured transcript cannot do itself.
+  structured transcript cannot do itself, with a link to the guide's setup section (Claude Code
+  routes). **Settings → Daemons → Connections** shows each daemon's sign-in state before you start
+  a session (see [the daemon configuration file](daemon-configuration.md#seeing-whether-claude-code-is-signed-in)).
 - **A start that failed**: a session whose start failed shows **This session did not start:** with
   the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
@@ -971,8 +973,14 @@ save.
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,
   and a daemon that is still running links again by itself. A linked daemon cannot be forgotten.
-  Adding a new daemon from here is not available yet (enrollment is tracked in #1729); a daemon
-  is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
+  Adding a daemon you install yourself is not available here (enrollment is tracked in #1729); that
+  daemon is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
+- **Provisioned daemons.** Below Connections, a card lists the daemons the orchestrator creates
+  itself in its cluster. An owner adds one with **Add provisioned daemon** (name, image, CPU,
+  memory, storage, an optional project repository and the secrets it may receive), starts it and
+  watches the start's steps, and stops or removes it after a confirmation that names the sessions
+  or objects affected. A failed start shows its step and cause. Anyone else only reads the list.
+  See [provisioned daemons](provisioned-daemons.md).
 ### Integrations
 
 For each online daemon:

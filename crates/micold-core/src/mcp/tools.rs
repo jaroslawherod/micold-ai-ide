@@ -65,8 +65,16 @@ pub struct SessionRef(pub Uuid);
 
 /// How many of a session's most recent lines `read_session_output` returns (FR-012): 1 to
 /// [`LineCount::MAX`], after clamping.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, serde::Serialize)]
+#[serde(transparent)]
 pub struct LineCount(u16);
+
+impl<'de> serde::Deserialize<'de> for LineCount {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let n = u64::deserialize(d)?;
+        LineCount::new(n).ok_or_else(|| serde::de::Error::custom("line count below 1"))
+    }
+}
 
 impl LineCount {
     /// What a call that names no count gets.
@@ -90,8 +98,16 @@ impl LineCount {
 
 /// Text an agent types into a session: never empty (FR-012a), only text, and never printed. Its
 /// `Debug` shows the length only, so no log line or panic message can carry input text (FR-018).
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize)]
+#[serde(transparent)]
 pub struct NonEmptyText(String);
+
+impl<'de> serde::Deserialize<'de> for NonEmptyText {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let text = String::deserialize(d)?;
+        NonEmptyText::new(text).ok_or_else(|| serde::de::Error::custom("not text to type"))
+    }
+}
 
 /// Why a string is not text to type into a session.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -235,7 +251,7 @@ pub enum Operation {
 
 /// The session `create_worktree` defines at the worktree's start (feature 776, FR-006): given when
 /// the call names `ai_cli` or `prompt`. A `prompt` alone takes the user's default AI CLI.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct StartSession {
     /// The session's AI CLI; `None` takes the default from Settings.
     pub ai_cli: Option<AiCli>,
@@ -243,6 +259,20 @@ pub struct StartSession {
     pub prompt: Option<String>,
     /// The model, effort and permission mode to start it with (#2226).
     pub parameters: SessionParameters,
+}
+
+impl std::fmt::Debug for StartSession {
+    /// The prompt is input text: its length only (FR-018).
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("StartSession")
+            .field("ai_cli", &self.ai_cli)
+            .field(
+                "prompt",
+                &self.prompt.as_ref().map(|p| format!("<{} bytes>", p.len())),
+            )
+            .field("parameters", &self.parameters)
+            .finish()
+    }
 }
 
 /// The names `permission_mode` accepts, with the mode each stands for (#2226, FR-002).
@@ -255,7 +285,7 @@ const PERMISSION_MODE_NAMES: [(&str, PermissionMode); 5] = [
 ];
 
 /// What `create_session` and `create_worktree` may pick for the session they create (#2226).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct SessionParameters {
     /// `model`: a name, or `default`.
     pub model: Option<ModelChoice>,
@@ -736,7 +766,13 @@ const TOOLS: &[Tool] = &[
             taken as the parent) and the parent's sessions; its sibling worktrees (the parent's \
             other children) and its direct child worktrees, each with their sessions. Session \
             rows are list_sessions rows. note says when the parent is implicit or missing; a \
-            session in \"default\" has no parent. Lists only what the caller may see.",
+            session in \"default\" has no parent. max_depth is the maximum depth in force \
+            (session.max_depth); session is the caller's own depth and role; the caller's \
+            worktree, its parent (a removed one too), each sibling, each child and each session \
+            row carry depth (\"default\" is 0, a worktree its parent's plus one, 1 with no \
+            recorded parent) and role, \"coordinator\" or \"worker\", as stored when the \
+            session or worktree was created: an agent cannot set it, and every create today \
+            stores \"worker\". Lists only what the caller may see.",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -1159,6 +1195,11 @@ fn unknown_tool(name: &str) -> OpError {
     OpError::invalid_input(format!("unknown tool \"{name}\""))
 }
 
+/// Arguments no tool accepts and every tool drops (spec 2414, FR-003): an agent cannot set the
+/// role or depth the daemon stores, so naming one is not an error but has no effect. Any other
+/// unknown argument still fails `invalid_input`.
+const STANDING_ARGUMENTS: [&str; 3] = ["role", "depth", "coordinator"];
+
 /// Validate the arguments of any catalogued tool, shipped or not, into an [`Operation`].
 pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpError> {
     let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
@@ -1171,7 +1212,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         _ => return Err(OpError::invalid_input("arguments must be an object")),
     };
     let allowed = properties_of(tool);
-    if let Some(unknown) = args.keys().find(|k| allowed.get(k.as_str()).is_none()) {
+    if let Some(unknown) = args
+        .keys()
+        .find(|k| allowed.get(k.as_str()).is_none() && !STANDING_ARGUMENTS.contains(&k.as_str()))
+    {
         return Err(OpError::invalid_input(format!(
             "{name} has no argument \"{unknown}\""
         )));
@@ -1682,6 +1726,30 @@ mod tests {
                     "{name} {value}"
                 );
             }
+        }
+    }
+
+    /// Spec 2414 U13 (FR-003): `role`, `depth` and `coordinator` among the arguments of any tool
+    /// are dropped by the parser: no error, and the operation is the one the call without them
+    /// parses to. Any other unknown argument still fails (the test below).
+    #[test]
+    fn a_role_depth_or_coordinator_argument_is_dropped_by_the_parser() {
+        let calls = [
+            ("whoami", json!({})),
+            ("neighbourhood", json!({})),
+            ("create_worktree", json!({"branch": "x", "name": "x"})),
+            ("create_worktree", json!({"type": "feat", "name": "x y"})),
+            ("create_session", json!({"worktree": "default"})),
+            ("start_session", json!({"session": SESSION})),
+            ("stop_session", json!({"session": SESSION})),
+        ];
+        for (tool, args) in calls {
+            let plain = parse_call(tool, &args).unwrap();
+            let mut extra = args.clone();
+            extra["role"] = json!("coordinator");
+            extra["depth"] = json!(9);
+            extra["coordinator"] = json!(true);
+            assert_eq!(parse_call(tool, &extra).unwrap(), plain, "{tool}");
         }
     }
 

@@ -60,25 +60,25 @@ Orchestrator side.
 
 ## Phase 6: Failures, version, edit, stop and remove (US1 s2-s4, US2)
 
-- [ ] T033 [US1] Failing test first, then implementation: a running daemon with a version different from the orchestrator's shows `VersionMismatch` with both versions and `ReplaceProvisionedDaemon` works only with no sessions (FR-007a), in `crates/micold-daemon/tests/provisioning_version.rs`
-- [ ] T034 [US1] Failing test then implementation: a new session on a `VersionMismatch` daemon is refused naming both versions (FR-007a), on the session-start path in `daemon/`
-- [ ] T035 [US1] Failing 100-repeat failure injection over every step of the fake and pod paths leaving nothing behind (SC-003, FR-009), step-timeout injection (FR-007) and the isolation probe: median of at least 20 operations on daemon B with and without A starting differs at most 10% (SC-005), in `crates/micold-daemon/tests/provisioning_failure.rs`
-- [ ] T036 [US1] Add the dedicated edit test file and the Replace interplay (the `not_stopped` refusal, edit allowed only when `Stopped` or `Failed`, ships in M1); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
-- [ ] T037 [P] [US2] Failing daemon integration tests: stop with active sessions answers `confirmation_required { sessions }` first (FR-006); stop keeps the volume (FR-020); remove always confirms (`will_delete` names), removes the registry row even when the cluster is unreachable and reports `Removed { leftovers }` (FR-021); `crates/micold-daemon/tests/provisioning_stop_remove.rs`
-- [ ] T038 [US2] Implement Supervisor stop/remove flows, confirmations, `Leftovers` and audit with `leftovers` in `daemon/provisioning/{mod,supervisor,service}.rs`
-- [ ] T039 [US2] Failing `FakeCluster` tests then pod `stop` (delete pod, keep PVC) and `remove` (pod, PVC, Secrets by label, UID precondition) in `daemon/provisioning/pod.rs`
-- [ ] T040 [US1] `mise run e2e-kind`: enabled chart pod daemon online, stop, remove; cross-namespace refusal with the provisioner token (`kube-system` pods refused, US1 s7); extend `scripts/e2e-kind.sh` (or its test driver)
-- [ ] T041 [US2] Update `docs/user-guide/provisioned-daemons.md`: failed starts, version mismatch and Replace, editing, stop, remove, leftovers
+- [x] T033 [US1] Failing test first, then implementation: a running daemon with a version different from the orchestrator's shows `VersionMismatch` with both versions and `ReplaceProvisionedDaemon` works only with no sessions (FR-007a), in `crates/micold-daemon/tests/provisioning_version.rs`
+- [x] T034 [US1] Failing test then implementation: a new session on a `VersionMismatch` daemon is refused naming both versions (FR-007a), on the session-start path in `daemon/`
+- [x] T035 [US1] Failing 100-repeat failure injection over every step of the fake and pod paths leaving nothing behind (SC-003, FR-009), step-timeout injection (FR-007) and the isolation probe: median of at least 20 operations on daemon B with and without A starting differs at most 10% (SC-005), in `crates/micold-daemon/tests/provisioning_failure.rs`
+- [x] T036 [US1] Add the dedicated edit test file and the Replace interplay (the `not_stopped` refusal, edit allowed only when `Stopped` or `Failed`, ships in M1); failing test first in `crates/micold-daemon/tests/provisioning_edit.rs`
+- [x] T037 [P] [US2] Failing daemon integration tests: stop with active sessions answers `confirmation_required { sessions }` first (FR-006); stop keeps the volume (FR-020); remove always confirms (`will_delete` names), removes the registry row even when the cluster is unreachable and reports `Removed { leftovers }` (FR-021); `crates/micold-daemon/tests/provisioning_stop_remove.rs`
+- [x] T038 [US2] Implement Supervisor stop/remove flows, confirmations, `Leftovers` and audit with `leftovers` in `daemon/provisioning/{mod,supervisor,service}.rs`
+- [x] T039 [US2] Failing `FakeCluster` tests then pod `stop` (delete pod, keep PVC) and `remove` (pod, PVC, Secrets by label, UID precondition) in `daemon/provisioning/pod.rs`
+- [x] T040 [US1] `mise run e2e-kind`: enabled chart pod daemon online, stop, remove; cross-namespace refusal with the provisioner token (`kube-system` pods refused, US1 s7); extend `scripts/e2e-kind.sh` (or its test driver)
+- [x] T041 [US2] Update `docs/user-guide/provisioned-daemons.md`: failed starts, version mismatch and Replace, editing, stop, remove, leftovers
 
 ## Phase 7: Web client (US1, US2)
 
 **Independent test**: `pnpm --filter client e2e` provisioned-daemons spec on three browsers and 600 px.
 
-- [ ] T042 [P] [US1] `OrchestratorApi` methods per request in `packages/protocol/src/api.ts`/`wire.ts`, the mock (timer-driven steps, a failure switch) in `packages/protocol/src/mock/`, a failing contract test of mock vs real shape first; real implementation in `packages/protocol/src/real/`
-- [ ] T043 [P] [US1] Failing unit test then `apps/client/src/components/StepProgress.tsx` (typed props, built for reuse, D9)
-- [ ] T044 [US1] Failing Playwright spec `apps/client/e2e/provisioned-daemons.spec.ts` (add form, progress from snapshot, reload keeps progress, failure shows step and cause, second browser sees the add, 600 px, pod kind hidden when not offered, role hiding FR-005, stop and remove confirmations)
-- [ ] T045 [US1] Implement `apps/client/src/features/settings/ProvisionedDaemons.tsx` and `AddDaemonDialog.tsx` from `AppDialog`, `ChoiceGroup`, `OverflowMenu`, `StateIndicator`, `IconAction`; standing daemons keep forget/revoke and get no lifecycle actions (US3 s1)
-- [ ] T046 [US1] Update `docs/user-guide/web-client.md` and `provisioned-daemons.md` with the add dialog and screens
+- [x] T042 [P] [US1] `OrchestratorApi` methods per request in `packages/protocol/src/api.ts`/`wire.ts`, the mock (timer-driven steps, a failure switch) in `packages/protocol/src/mock/`, a failing contract test of mock vs real shape first; real implementation in `packages/protocol/src/real/`
+- [x] T043 [P] [US1] Failing unit test then `apps/client/src/components/StepProgress.tsx` (typed props, built for reuse, D9)
+- [x] T044 [US1] Failing Playwright spec `apps/client/e2e/provisioned-daemons.spec.ts` (add form, progress from snapshot, reload keeps progress, failure shows step and cause, second browser sees the add, 600 px, pod kind hidden when not offered, role hiding FR-005, stop and remove confirmations)
+- [x] T045 [US1] Implement `apps/client/src/features/settings/ProvisionedDaemons.tsx` and `AddDaemonDialog.tsx` from `AppDialog`, `ChoiceGroup`, `OverflowMenu`, `StateIndicator`, `IconAction`; standing daemons keep forget/revoke and get no lifecycle actions (US3 s1)
+- [x] T046 [US1] Update `docs/user-guide/web-client.md` and `provisioned-daemons.md` with the add dialog and screens
 
 ## Phase 8: Restart, gate script, parity (US3, FR-025)
 

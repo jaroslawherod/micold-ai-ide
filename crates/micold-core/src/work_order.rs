@@ -41,6 +41,8 @@ pub const CAP_HELD_TOKENS: &str = "held-tokens/1";
 /// and applies the allowlist of an order (#2175). Without it the client says the allowlist is not
 /// applied.
 pub const CAP_SESSION_ENV: &str = "session-env/1";
+/// The daemon reports its Claude sign-in state and answers `ClientMsg::ClaudeStateRefresh` (#1952).
+pub const CAP_CLAUDE_STATE: &str = "claude-state/1";
 
 /// The daemon's capability: it holds upstream credentials per task, runs the credential relay and
 /// takes `UpstreamUpdate` and `UpstreamRevoke` (#2175, FR-043). Without it the orchestrator hands
@@ -68,8 +70,12 @@ pub const CAP_MIGRATION: &str = "migration/1";
 /// Jira settings in format 2; the orchestrator announces it beside step 1.
 pub const CAP_MIGRATION_2: &str = "migration/2";
 
+/// MCP tools across the daemons of one project (#1727): a daemon announcing it answers
+/// `PeerServe`; an orchestrator listing it in its verdict takes `PeerCall`.
+pub const CAP_MCP_PEER: &str = "mcp-peer/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
-pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION, CAP_MIGRATION_2];
+pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION, CAP_MIGRATION_2, CAP_MCP_PEER];
 
 /// Whether a daemon that announced `capabilities` takes work orders; a daemon that did not gets
 /// none and is driven the old way (FR-025).
@@ -791,6 +797,12 @@ mod tests {
         assert_eq!(back, order);
         // A worktree is not what a clone order asks for.
         assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
+    }
+
+    #[test]
+    fn the_orchestrator_announces_the_peer_capability() {
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&"mcp-peer/1"));
+        assert_eq!(CAP_MCP_PEER, "mcp-peer/1");
     }
 
     #[test]

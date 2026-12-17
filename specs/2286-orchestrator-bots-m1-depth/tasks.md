@@ -89,16 +89,16 @@ child carries its own depth and role.
 
 ### Tests for User Story 2 (MANDATORY — Constitution Principle I) ⚠️
 
-- [ ] T017 [US2] [A6][A7][A8][A9][A10][U28][U29][U30] Write failing tests in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs` (contract `mcp-depth.md` § `neighbourhood` additions): US2 s1-s3 from `default`, A, B, C (own entry depth and role, `max_depth: 3`, `parent` null for `default`); s4 parent, sibling and child entries carry depth and role; a removed parent carries depth = caller depth − 1 and its role with `state: "removed"`; s5 an unparented worktree and a live directory named `default` report depth 1; the unknown-worktree answer carries `max_depth`; no entry appears that scope did not already allow (FR-009)
-- [ ] T018 [P] [US2] [A6] Extend `crates/micold-e2e/tests/tokens/mcp_depth.rs`: before creating A, the `default` session's `neighbourhood` reports `max_depth: 3`, own `depth: 0`, `role: "bot"`
+- [X] T017 [US2] [A6][A7][A8][A9][A10][U28][U29][U30] Write failing tests in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs` (contract `mcp-depth.md` § `neighbourhood` additions): US2 s1-s3 from `default`, A, B, C (own entry depth and role, `max_depth: 3`, `parent` null for `default`); s4 parent, sibling and child entries carry depth and role; a removed parent carries depth = caller depth − 1 and its role with `state: "removed"`; s5 an unparented worktree and a live directory named `default` report depth 1; the unknown-worktree answer carries `max_depth`; no entry appears that scope did not already allow (FR-009)
+- [X] T018 [P] [US2] [A6] Extend `crates/micold-e2e/tests/tokens/mcp_depth.rs`: before creating A, the `default` session's `neighbourhood` reports `max_depth: 3`, own `depth: 0`, `role: "bot"`
 
 ### Implementation for User Story 2
 
-- [ ] T019 [US2] [A6][A7][A8][A9][A10][U28][U29][U30] Add top-level `max_depth` (every answer, the unknown-worktree one too) and `depth`, `role` on the `worktree`, `parent` (removed included), sibling and child entries of `neighbourhood` in `crates/micold-daemon/src/mcp/tools.rs`, computing role with `Role::of` and the live `state.max_depth()` (plan D6) (T017, T018 green)
-- [ ] T020 [US2] Update the `neighbourhood` description in `crates/micold-core/src/mcp/tools.rs` (depth, role, `max_depth`) and `crates/micold-core/tests/mcp_tools_catalog.rs` if it pins the text; in `docs/user-guide/agent-tools.md` add depth, role and `max_depth` to the `neighbourhood` row and describe roles (bot, lead, worker; positional, not enforced beyond the limit) in the depth section
-- [ ] T021 [US2] [A11] Update `.claude/skills/orchestrator-bot/SKILL.md` (FR-010, FR-010a, US2 s6): remove "Nothing in the daemon enforces it yet"; `depth=` is optional, absent = the daemon maximum read from `neighbourhood`'s `max_depth`, a value above it is lowered to it and the bot tells the user; children learn their depth and role from `neighbourhood`; a child whose depth equals the bot's limit is told in its prompt to act as a worker even when the daemon reports `lead`
+- [X] T019 [US2] [A6][A7][A8][A9][A10][U28][U29][U30] Add top-level `max_depth` (every answer, the unknown-worktree one too) and `depth`, `role` on the `worktree`, `parent` (removed included), sibling and child entries of `neighbourhood` in `crates/micold-daemon/src/mcp/tools.rs`, computing role with `Role::of` and the live `state.max_depth()` (plan D6) (T017, T018 green)
+- [X] T020 [US2] Update the `neighbourhood` description in `crates/micold-core/src/mcp/tools.rs` (depth, role, `max_depth`) and `crates/micold-core/tests/mcp_tools_catalog.rs` if it pins the text; in `docs/user-guide/agent-tools.md` add depth, role and `max_depth` to the `neighbourhood` row and describe roles (bot, lead, worker; positional, not enforced beyond the limit) in the depth section
+- [X] T021 [US2] [A11] Update `.claude/skills/orchestrator-bot/SKILL.md` (FR-010, FR-010a, US2 s6): remove "Nothing in the daemon enforces it yet"; `depth=` is optional, absent = the daemon maximum read from `neighbourhood`'s `max_depth`, a value above it is lowered to it and the bot tells the user; children learn their depth and role from `neighbourhood`; a child whose depth equals the bot's limit is told in its prompt to act as a worker even when the daemon reports `lead`
 
-- [ ] T029 [US2] [A6][A7][A8][A9][A10][A11] Outer loop: A6–A10 green in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`, A11 confirmed by review of `.claude/skills/orchestrator-bot/SKILL.md`, before US2 is complete
+- [X] T029 [US2] [A6][A7][A8][A9][A10][A11] Outer loop: A6–A10 green in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`, A11 confirmed by review of `.claude/skills/orchestrator-bot/SKILL.md`, before US2 is complete
 
 **Checkpoint**: US1 and US2 both work; a session plans for the limit before it tries.
 
@@ -114,15 +114,15 @@ child carries its own depth and role.
 
 ### Tests for User Story 3 (MANDATORY — Constitution Principle I) ⚠️
 
-- [ ] T022 [US3] [A15][A16][A17] Write failing live-reload tests whose names all contain `max_depth`: (1) in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`, with a file-backed `ConfigRuntime` and its watcher (the `setup`/`settled` pattern of `crates/micold-daemon/tests/config_reload.rs`) attached through `DaemonState::set_config`: US3 s5: edit `[session] max_depth` from 3 to 2 in the file; within 5 s a `create_worktree` at depth 3 is `depth_limit` and `neighbourhood` reports `max_depth: 2` and C as `worker`; US3 s6: edit to 5; the edit is ignored, the maximum stays 2, and `last_error` carries the V20 message; US3 s4: worktrees deeper than the new maximum and their sessions stay listed and untouched; (2) in `crates/micold-daemon/tests/config_reload.rs`, a pure reload case: a `max_depth` edit is applied live and an out-of-range one keeps the last value
-- [ ] T023 [US3] [A12][A13][A14] Write failing start-up tests whose names contain `max_depth`: in `crates/micold-daemon/tests/config_load.rs`, a `daemon.toml` with `max_depth = 0` or `5` stops start-up with the V20 error and an absent, 1 or 4 value loads; in `crates/micold-daemon/tests/config_check.rs`, `micold-daemon config check` prints `session.max_depth: <n>`
+- [x] T022 [US3] [A15][A16][A17] Write failing live-reload tests whose names all contain `max_depth`: (1) in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`, with a file-backed `ConfigRuntime` and its watcher (the `setup`/`settled` pattern of `crates/micold-daemon/tests/config_reload.rs`) attached through `DaemonState::set_config`: US3 s5: edit `[session] max_depth` from 3 to 2 in the file; within 5 s a `create_worktree` at depth 3 is `depth_limit` and `neighbourhood` reports `max_depth: 2` and C as `worker`; US3 s6: edit to 5; the edit is ignored, the maximum stays 2, and `last_error` carries the V20 message; US3 s4: worktrees deeper than the new maximum and their sessions stay listed and untouched; (2) in `crates/micold-daemon/tests/config_reload.rs`, a pure reload case: a `max_depth` edit is applied live and an out-of-range one keeps the last value
+- [x] T023 [US3] [A12][A13][A14] Write failing start-up tests whose names contain `max_depth`: in `crates/micold-daemon/tests/config_load.rs`, a `daemon.toml` with `max_depth = 0` or `5` stops start-up with the V20 error and an absent, 1 or 4 value loads; in `crates/micold-daemon/tests/config_check.rs`, `micold-daemon config check` prints `session.max_depth: <n>`
 
 ### Implementation for User Story 3
 
-- [ ] T024 [US3] [A12][A13][A14][A15][A16][A17] Make T022 and T023 pass: confirm `max_depth` rides the live `[session]` table in the reload path (`crates/micold-core/src/daemon_config/mod.rs` and the daemon's watcher) with no restart-required classification, and fix whatever the tests show missing
-- [ ] T025 [US3] In `docs/user-guide/daemon-configuration.md` state that `session.max_depth` is live (in force within 5 s, an invalid edit keeps the last good value and shows in `last_error`) and that lowering it removes nothing, only limits new creation
+- [x] T024 [US3] [A12][A13][A14][A15][A16][A17] Make T022 and T023 pass: confirm `max_depth` rides the live `[session]` table in the reload path (`crates/micold-core/src/daemon_config/mod.rs` and the daemon's watcher) with no restart-required classification, and fix whatever the tests show missing
+- [x] T025 [US3] In `docs/user-guide/daemon-configuration.md` state that `session.max_depth` is live (in force within 5 s, an invalid edit keeps the last good value and shows in `last_error`) and that lowering it removes nothing, only limits new creation
 
-- [ ] T030 [US3] [A12][A13][A14][A15][A16][A17] Outer loop: A12–A17 green (`crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`, `config_reload.rs`, `config_load.rs`, `config_check.rs`) before US3 is complete
+- [x] T030 [US3] [A12][A13][A14][A15][A16][A17] Outer loop: A12–A17 green (`crates/micold-daemon/tests/mcp/mcp_depth_limit.rs`, `config_reload.rs`, `config_load.rs`, `config_check.rs`) before US3 is complete
 
 **Checkpoint**: all three user stories work.
 
@@ -130,8 +130,8 @@ child carries its own depth and role.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T026 Run `specs/2286-orchestrator-bots-m1-depth/quickstart.md` (automated and by hand) and record the result in it
-- [ ] T027 Confirm SC-005: the existing spec 1857 and 1945 tests (`mcp_worktree_parent*.rs`, `worktree_parent.rs`) pass unchanged; note any changed assertion in the close PR
+- [x] T026 Run `specs/2286-orchestrator-bots-m1-depth/quickstart.md` (automated and by hand) and record the result in it (automated run; by-hand and kind steps not run, reason recorded)
+- [x] T027 Confirm SC-005: the existing spec 1857 and 1945 tests (`mcp_worktree_parent*.rs`, `worktree_parent.rs`) pass unchanged; note any changed assertion in the close PR
 
 ---
 
@@ -214,3 +214,4 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tier**: light
 
 Polish T026–T027 changes no code: left to the close unit.
+

@@ -77,3 +77,35 @@ holds the batch.
   (contract order); `create_session` refuses by `depth_of` after the scope check; -> 7 passed, and
   `--lib --test mcp --test mcp_create_session --test mcp_cross_session` green
 - refactor: none
+
+## Cycle 7: A6–A10, U28–U30 `neighbourhood` depth, role and `max_depth` (M2)
+
+- test: 9 new in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs` (chain fixture for A6–A9 and
+  the FR-007 boundary; spec 1945's neighbourhood fixture for the removed parent, unparented,
+  named-`default` and unknown-worktree cases, and the scope check)
+- red: `cargo test -p micold-daemon --test mcp mcp_depth_limit` -> `8 passed; 9 failed`: `left: Null
+  right: 3` (no `max_depth`), `no depth: {"ref":"default","sessions":[...]}` (no `depth` on entries);
+  `the_role_follows_the_maximum_in_force` failed for the wrong reason (`DepthRefusal` from
+  `chain_by_hand` under maximum 2): fixed the test to lower the maximum after the chain, before any
+  implementation
+- green: `Context::neighbourhood(max)` with `max_depth` at the top (unknown answer too), `depth`/`role`
+  on every entry by `depth_of` and `Role::of`, a removed parent at caller depth − 1; `read_call`
+  passes `state.max_depth()`. Two spec 1945 tests compared whole objects and failed on the added
+  fields (`a_removed_parent_has_no_sessions_and_no_siblings`, `an_unknown_worktree_gets_empty_lists_and_a_note`):
+  their expected objects gain the new fields (contract `mcp-depth.md`), nothing removed
+- refactor: none
+- A11 (skill prose): no runnable test; checked by review of `.claude/skills/orchestrator-bot/SKILL.md`
+- notes: grouped as one cycle like cycle 6 (one behaviour family, one function)
+
+## Cycle 8 (M3: live edit of `session.max_depth`, A12-A17, T022-T024, T030)
+
+- tests: `config_reload::a_max_depth_edit_is_applied_live_and_an_invalid_one_keeps_the_last_value`,
+  `config_load::max_depth_outside_one_to_four_stops_startup_and_the_rest_loads`,
+  `config_check::the_resolved_view_prints_the_max_depth`, and in `mcp_depth_limit.rs` the two `Live`
+  tests (real file and watcher through `set_config`)
+- red: none possible. V20 and the live `[session]` table shipped in M1, and `restart_keys` names no
+  `session` key, so the behaviour already held; T024 is confirm-only and changed no production code
+- red substitute (mutation): adding `("session.max_depth", ...)` to `restart_keys` makes
+  `a_max_depth_edit_is_applied_live...` fail (`restart_needed`); reverted
+- green: A12-A17 pass first run (`--test main max_depth` 3 passed, `--test mcp max_depth` 2 passed)
+- refactor: none

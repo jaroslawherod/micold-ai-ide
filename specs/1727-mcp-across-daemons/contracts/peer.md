@@ -1,7 +1,7 @@
 # Contract: peer calls (MCP tools across daemons)
 
 Feature 1727 (issue #1727, epic #1722). Covers orchestrator FR-008 and FR-009. Extends
-`specs/orchestrator/contracts/client-routing.md` (links, conversations). Protocol version 110
+`specs/orchestrator/contracts/client-routing.md` (links, conversations). Protocol version 116
 (`micold-core/src/protocol/version.rs`; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays 97: every message
 below is new or an optional field, and a daemon without capability `mcp-peer/1` is simply not asked).
 Source of truth in code: `crates/micold-core/src/mcp/peer.rs` and `protocol/messages.rs`.

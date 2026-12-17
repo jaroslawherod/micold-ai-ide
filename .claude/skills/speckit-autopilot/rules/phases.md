@@ -15,15 +15,15 @@ Each flow file ([feature](../flows/feature.md), [bugfix](../flows/bugfix.md),
 ## Overrides
 
 The orchestrator may override a phase or task from the ledger: a task that proves hard moves to a
-stronger model, a trivial one moves down. It writes the change and why in the ledger's *Decisions*
-(phase `dispatch`) and in the task's *Tasks* row (**Model, effort**). A unit never overrides itself.
+stronger model, a trivial one moves down. It writes the change and why in the ledger's `decisions`
+(`phase: dispatch`) and in the task's `tasks` row (`model`, `effort`). A unit never overrides itself.
 
 ## Per task
 
 For each task in tasks.md (feature, bugfix; the bug and chore ledgers carry one row) the ledger's
-*Tasks* table records, in this order, **before the task starts** and while it runs:
+`tasks` list records, in this order, **before the task starts** and while it runs:
 
-- the assignee (`M<K>` unit and session), model and effort, `Executes`, and the **State**
+- the assignee (`M<K>` unit and session), `model` and `effort`, `executes`, and the `state`
   (`queued`, `running`, `done`);
 - the PR, once there is one;
 - the **gate list**: *Gates run* (`<gate>: <result>`) and *Gates excluded* (`<gate>: <reason>`),

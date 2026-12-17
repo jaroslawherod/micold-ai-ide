@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Record the answer to a supervised run's open escalation: one *Decisions* row per question (By `user`, or `--by`),
-# then *Open escalation* back to `None.`. The only writer of those rows. A YAML ledger gets `decisions` items
-# (schema.sh decision-add) and `escalation: None.`; a Markdown one gets table rows.
+# Record the answer to a supervised run's open escalation: one `decisions` item per question (By `user`, or `--by`),
+# then `escalation` back to `None.`. The only writer of those rows. The ledger gets `decisions` items
+# (schema.sh decision-add) and `escalation: None.`.
 #
 # Usage: answer.sh [--by <who>] <ledger> <answer-text>     (the text after the word `resume`)
 #   --by <who>: the By cell of every row (default `user`; `supervisor` for `resume --by supervisor`)
@@ -20,24 +20,21 @@ ledger="$1"; answer="$2"
 here="$(cd "$(dirname "$0")" && pwd)"
 . "$here/ledger-of.sh"
 
-section() { awk -v h="## $1" '$0 == h { f = 1; next } f && /^## / { exit } f' "$ledger"; }
 cell() { tr '\n' ' ' <<<"$1" | sed 's/|/\\|/g; s/  */ /g; s/^ //; s/ $//'; }
 field() {  # field <text> <name>: the first line of "- **<name>**: ..."
   sed -n "s/^- \*\*$2\*\*:[ ]*//p" <<<"$1" | head -1
 }
 
-if ledger_is_yaml "$ledger"; then esc="$(ledger_note "$ledger" escalation | grep -vE '^[[:space:]]*(```.*)?$')"
-else esc="$(section "Open escalation" | grep -vE '^[[:space:]]*(```.*)?$')"; fi
+esc="$(ledger_note "$ledger" escalation | grep -vE '^[[:space:]]*(```.*)?$')"
 if [ -z "$esc" ] || [[ "$esc" == None.* ]]; then echo "ignored: no open escalation"; exit 3; fi
 
 phase="$(phase_of "$ledger")"
-if ledger_is_yaml "$ledger"; then last="$(ledger_json "$ledger" | jq -r '.decisions[]?.id' | grep -oE '[0-9]+' | sort -n | tail -1)"
-else last="$(section Decisions | grep -oE '^\| D[0-9]+ ' | grep -oE '[0-9]+' | sort -n | tail -1)"; fi
+last="$(ledger_json "$ledger" | jq -r '.decisions[]?.id' | grep -oE '[0-9]+' | sort -n | tail -1)"
 n=${last:-0}
 rows=""
 add_row() {  # add_row <question> <answer> <evidence>
   n=$((n + 1))
-  ! ledger_is_yaml "$ledger" || "$here/schema.sh" decision-add "$ledger" "$phase" "$1" "$2" "$by" "$3" >/dev/null || exit 2
+  "$here/schema.sh" decision-add "$ledger" "$phase" "$1" "$2" "$by" "$3" >/dev/null || exit 2
   rows+="| D$n | $phase | $(cell "$1") | $(cell "$2") | $(cell "$by") | $(cell "$3") |"$'\n'
 }
 
@@ -65,26 +62,5 @@ else
   done
 fi
 
-if ledger_is_yaml "$ledger"; then
-  "$here/schema.sh" escalation "$ledger" clear || exit 2
-  printf '%s' "$rows"; exit 0
-fi
-rowsf="$(mktemp)"; tmp="$(mktemp "$ledger.XXXXXX")"
-printf '%s' "$rows" > "$rowsf"
-awk -v rf="$rowsf" '
-  function flush(   i, last, line) {
-    last = 0; for (i = 1; i <= nb; i++) if (buf[i] ~ /^\|/) last = i
-    if (!last) { while (nb > 0 && buf[nb] ~ /^[ \t]*$/) nb--; last = nb
-      buf[++nb] = ""; buf[++nb] = "| # | Phase | Question | Answer | By | Evidence |"; buf[++nb] = "|---|---|---|---|---|---|"; last = nb; buf[++nb] = "" }
-    for (i = 1; i <= nb; i++) { print buf[i]; if (i == last) while ((getline line < rf) > 0) print line }
-    nb = 0
-  }
-  /^## / { if (dec) { flush(); dec = 0 } skip = 0
-    if ($0 == "## Decisions") { dec = 1; print; next }
-    if ($0 == "## Open escalation") { print; print ""; print "None."; print ""; skip = 1; next } }
-  skip { next }
-  dec { buf[++nb] = $0; next }
-  { print }
-  END { if (dec) flush() }' "$ledger" > "$tmp" && chmod --reference="$ledger" "$tmp" && mv "$tmp" "$ledger"
-rm -f "$rowsf" "$tmp"
+"$here/schema.sh" escalation "$ledger" clear || exit 2
 printf '%s' "$rows"

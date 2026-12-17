@@ -58,6 +58,11 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_renamable: "refusal.notRenamable",
   not_permitted: "refusal.notPermitted",
   not_structured: "refusal.notStructured",
+  // Provisioned daemons (#1957).
+  already_starting: "refusal.alreadyStarting",
+  kind_unavailable: "refusal.kindUnavailable",
+  not_mismatched: "refusal.notMismatched",
+  has_sessions: "refusal.hasSessions",
   // A refused prompt names why (BUG-2216, crates/micold-daemon/src/orchestrator/directory.rs).
   session_not_running: "refusal.sessionNotRunning",
   session_not_started: "refusal.sessionNotStarted",

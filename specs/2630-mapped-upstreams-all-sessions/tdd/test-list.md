@@ -4,8 +4,8 @@ loop: outside-in
 profile: .specify/memory/tdd-profile.md
 spec_criteria: 21
 planned_at: 10e109d6e
-updated_at: 10e109d6e
-suite_baseline: unknown
+updated_at: 31ae9f4b7
+suite_baseline: CI run 50052707269 on #2655 green
 ---
 
 # Test list: #2630, milestone M1
@@ -37,3 +37,23 @@ step: only targeted tests run locally, CI runs the suite.
 | E1 | E2E: map while a session runs, click *Restart and refresh configuration*: history keeps the earlier message, MCP config names `micold-<name>`, menu item visible | `crates/micold-e2e/tests/tokens/restart_refresh.rs`, `e2e/ui/session-restart-refresh.spec.ts` | quickstart §B 1-4, SC-002 | T012 | DONE (compiles, lint clean; runs in CI: kind tokens suite, client-e2e) |
 
 T013 (user guide) is documentation, not a behavior.
+
+## Milestone M2 (T014-T023)
+
+Added at the M2 unit. The daemon's skip behaviors are tested where the skip reasons already are
+(`tests/mcp_binding_spawn.rs`, the session summary of the catalog snapshot), not as private
+`state.rs` unit tests: same behaviors as T015, observed through the public summary.
+
+| ID | Behavior | Test (file) | Traces to | Task | State |
+|---|---|---|---|---|---|
+| A16 | A session in a mapped project on a daemon without a relay lists `binding_notice` `relay_unavailable` with the upstream names only (no value) in the client's session row | `tests/orchestrator/ws_upstreams.rs` | US3 AS1, FR-010, FR-011, SC-003, SC-004 | T015, T017, T018 | DONE |
+| U3 | `BindingNotice::from(&SkipReason)` maps every variant, carries names and files only; serde round trip with `kind` tag | `micold-core` `mcp/binding.rs` unit tests | FR-010, FR-011 | T014, T016 | DONE |
+| U4 | `SessionSummary.binding_notice` absent on an older frame reads as `None` | `micold-core` `protocol/messages.rs` tests | contracts/client-api.md | T017 | DONE |
+| U5 | Each skip reason at start sets the session summary's notice (disabled, unsupported, name taken, server unavailable, write failed) | `tests/mcp_binding_spawn.rs` | US3 AS2, FR-010 | T015, T018 | DONE (test after, no red recorded: verification F3) |
+| U6 | A crash respawn of a session unbound at start shows `unbound_at_start` | `tests/mcp_binding_spawn.rs` | US3 AS3 | T015, T018 | DONE (test after, no red recorded: verification F3) |
+| U7 | A fully bound start shows no notice, and clears an earlier one | `tests/mcp_binding_spawn.rs` | US3 AS4, FR-010, D4 | T015, T018 | DONE (test after, no red recorded: verification F3) |
+| A17 | Delete clean-up: two sessions in one location, delete one (file gone, other token works), delete last (token refused, file gone); last session of a work-order location ends its task | `tests/orchestrator/ws_session_token.rs` | US4 AS1-3, FR-012, SC-005 | T022 | DONE |
+| C2 | The session view renders the notice line for each kind through `session.bindingNotice.*` | `apps/client/tests/session/SessionContent.test.tsx` | US3, FR-010, Principle V | T019, T020 | DONE (test after, no red recorded: verification F3) |
+| E2 | E2E: relay-unavailable notice visible under the session header on three engines, names only | `apps/client/e2e/session-restart-refresh.spec.ts` | quickstart §B 5, SC-004 | T021 | DONE (test after, no red recorded: verification F3; green in CI web client e2e, run 50052707269) |
+
+T023 (user guide) is documentation, not a behavior.

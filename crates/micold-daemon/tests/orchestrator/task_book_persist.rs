@@ -13,7 +13,7 @@ use serde_json::json;
 use crate::linked_daemon::Daemon;
 use crate::structured::fake_stream_cli;
 use crate::ws_clone_token::{add_org_token, daemon, stand, ORG_TOKEN};
-use crate::ws_stateless_restart::{interrupted, project, served};
+use crate::ws_stateless_restart::{interrupted, interrupted_after_restart, project, served};
 use crate::ws_support::{fast, Api};
 
 /// A stack with one running location task on `d1`; the orchestrator is then stopped as a deleted
@@ -261,7 +261,7 @@ async fn a_replaced_orchestrator_lists_the_task_interrupted_when_its_daemon_rest
         a.boot_id = Some("another-boot".to_owned());
     });
     d.listed_online(&api.orchestrator).await;
-    let listed = interrupted(&mut ws, 20).await;
+    let listed = interrupted_after_restart(&mut ws, 20).await;
     assert_eq!(listed.len(), 1, "{listed:?}");
     assert_eq!(listed[0]["daemon"], "d1");
 }
@@ -338,7 +338,7 @@ async fn restarting_a_generated_id_task_leaves_one_live_task() {
     let mut ws = api.client().await;
     let d = Daemon::link_announcing(&api.orchestrator, "d1", state, |_| {});
     d.listed_online(&api.orchestrator).await;
-    let listed = interrupted(&mut ws, 20).await;
+    let listed = interrupted_after_restart(&mut ws, 20).await;
     assert_eq!(listed.len(), 1, "{listed:?}");
     let task = listed[0]["task"].as_str().expect("task").to_owned();
     let restarted = ws

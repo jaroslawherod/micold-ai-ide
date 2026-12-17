@@ -2,6 +2,7 @@
 //! client-chosen `id`, echoed in its reply; an unsolicited message (`changes`) has none. Plain
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
+use crate::mcp::binding::BindingNotice;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -557,6 +558,12 @@ pub enum RequestBody {
     },
     /// The Claude plan usage a daemon holds, as of now; answered `plan_usage` (#2061 M6c2).
     GetPlanUsage {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Run the daemon's Claude sign-in check now; answered `claude_state` with the new report
+    /// (#1952, FR-011). Carries no credential (FR-010).
+    RefreshClaudeState {
         /// The daemon's id.
         daemon: String,
     },
@@ -1636,6 +1643,7 @@ impl RequestBody {
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::GetPlanUsage { daemon }
+            | Self::RefreshClaudeState { daemon }
             | Self::RenderPromptTemplate { daemon, .. }
             | Self::GetStartup { daemon }
             | Self::GetStartupScript { daemon }
@@ -2168,6 +2176,11 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// The answer to `refresh_claude_state` (#1952).
+    ClaudeState {
+        /// The daemon's Claude state after the check.
+        report: crate::claude_state::ClaudeStateReport,
+    },
     /// The answer to `get_plan_usage` (#2061 M6c2).
     PlanUsage {
         /// The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
@@ -2655,6 +2668,10 @@ pub struct DaemonDetail {
     /// memory figures.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub memory: Option<crate::memory::MemorySnapshot>,
+    /// Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client
+    /// shows as unknown, never as signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_state: Option<crate::claude_state::ClaudeStateReport>,
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
@@ -2989,6 +3006,10 @@ pub struct Session {
     /// The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_received: Vec<String>,
+    /// Why its last start left out some or all of its MCP servers (#2630, FR-010): names and
+    /// files only, never a credential value; absent after a fully bound start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_notice: Option<ClientBindingNotice>,
     /// Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
     /// installed, its folder gone, the spawn refused. Without it a failed start showed only
     /// "Error" (#2205).
@@ -3042,6 +3063,40 @@ pub struct TurnUsage {
 }
 
 impl Eq for TurnUsage {}
+
+/// Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
+/// wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClientBindingNotice {
+    Disabled,
+    Unsupported { reason: String },
+    NameTaken { file: String },
+    ServerUnavailable,
+    WriteFailed { error: String },
+    UnboundAtStart,
+    RelayUnavailable { upstreams: Vec<String> },
+}
+
+impl From<&BindingNotice> for ClientBindingNotice {
+    fn from(notice: &BindingNotice) -> Self {
+        match notice {
+            BindingNotice::Disabled => Self::Disabled,
+            BindingNotice::Unsupported { reason } => Self::Unsupported {
+                reason: reason.clone(),
+            },
+            BindingNotice::NameTaken { file } => Self::NameTaken { file: file.clone() },
+            BindingNotice::ServerUnavailable => Self::ServerUnavailable,
+            BindingNotice::WriteFailed { error } => Self::WriteFailed {
+                error: error.clone(),
+            },
+            BindingNotice::UnboundAtStart => Self::UnboundAtStart,
+            BindingNotice::RelayUnavailable { upstreams } => Self::RelayUnavailable {
+                upstreams: upstreams.clone(),
+            },
+        }
+    }
+}
 
 /// How a structured session asks before Claude uses a tool (#2206): the wire's
 /// [`PermissionMode`](crate::session::PermissionMode) as the client API names it.
@@ -3930,6 +3985,36 @@ mod tests {
         let location: Location = serde_json::from_value(clean.clone()).unwrap();
         assert_eq!(location.status, LocationStatus::Clean);
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
+    }
+
+    /// #1952 T013: the Claude state report, its refresh request and answer, and the detail field
+    /// round-trip, and the report names no account field.
+    #[test]
+    fn claude_state_report_round_trips_without_account_fields() {
+        let request = json!({"id":1,"type":"refresh_claude_state","daemon":"d1"});
+        let parsed: ClientRequest = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), request);
+        assert_eq!(parsed.body.daemon(), Some("d1"));
+        let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
+        round_trips_server(json!({"id":1,"type":"claude_state","report":report}));
+        let unknown = json!({"state":"unknown","reason":"provider route not verifiable",
+            "checked_at":5});
+        round_trips_server(json!({"id":2,"type":"claude_state","report":unknown}));
+        let detail = json!({"id":"d","name":"n","status":"online","kind":"host",
+            "protocol_version":113,"last_seen":1,"capabilities":[],"claude_state":report});
+        let parsed: DaemonDetail = serde_json::from_value(detail.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), detail);
+        // Identity fields in a daemon's output are dropped, never carried.
+        let extra = json!({"state":"signed_in","method":"own_sign_in","checked_at":1,
+            "email":"a@b.c"});
+        let parsed: crate::claude_state::ClaudeStateReport = serde_json::from_value(extra).unwrap();
+        assert!(!serde_json::to_string(&parsed).unwrap().contains("a@b.c"));
+        // An older daemon's detail has no field: absent, not signed in.
+        let old: DaemonDetail = serde_json::from_value(json!({"id":"d","name":"n",
+            "status":"online","kind":"host","protocol_version":112,"last_seen":1,
+            "capabilities":[]}))
+        .unwrap();
+        assert!(old.claude_state.is_none());
     }
 
     /// #2061 T255: each JSON example of contracts/plan-usage-ws.md parses and serializes exactly.

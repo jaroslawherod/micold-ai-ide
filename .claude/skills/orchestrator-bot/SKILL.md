@@ -1,7 +1,7 @@
 ---
 name: orchestrator-bot
 description: Use when the user asks to run an orchestrator bot or a supervisor over work — "be the orchestrator for <projects>", "delegate this to agents and relay their questions", "run a bot over these issues", "supervise these issues", "start the queue", "run #12 #14 #15 under a cap". Delegates to child sessions up to a depth limit under a cap, relays their questions to the user and the answers back to the asking session.
-argument-hint: "<bot-name> [projects: a,b] [depth=3] [goal or #issues] | supervise #<n> ... | autopilot:queue"
+argument-hint: "<bot-name> [projects: a,b] [depth=<n>] [goal or #issues] | supervise #<n> ... | autopilot:queue"
 user-invocable: true
 ---
 
@@ -55,8 +55,7 @@ An epic handed to the bot (label `flow:plan`, or `plan #<n>`) is a `queued N` ro
 The epic is only an issue: the bot never opens a unit for it once its plan is done, never keeps a
 worktree for it and never closes it (the unit of its last milestone task does, `issue.sh done`).
 
-- The plan unit ends with `DONE <unit>: plan complete in issue #<e>, <n> tasks created, epic stays
-  open` (the `plan-done` message: `tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
+- The plan unit ends with the `plan-done` message (`tasks`, `epic_open: true`; `issue` mode sends no PR and no SHA).
   Treat it as complete: `done_received: true`, clean the worktree and session, do not wait for the epic
   to close. A change to the plan later is a new plan unit on the same epic, never the old session.
 - **Queue the tasks in dependency order.** From the `tasks` of that message (already in dependency
@@ -84,9 +83,20 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   project this session runs in** (`whoami` names it). For an assigned project that is not this one,
   write `unreachable: needs cross-project tools (#2286 M3)` in the ledger, tell the user and do not
   guess or act through another path.
-- `depth` (default 3, maximum 4): the longest parent chain below the bot. The bot is depth 0, its
-  children depth 1. Nothing in the daemon enforces it yet (M1), so you enforce it through the child
-  prompt below. A child at depth = limit gets no permission to create sessions.
+- `depth=` (optional, a whole number from 1): a stricter limit on the longest parent chain below
+  the bot. The daemon enforces its own maximum, `session.max_depth`: `create_worktree` and
+  `create_session` refuse anything deeper with `depth_limit`. On start, call `neighbourhood` once:
+  it reports `max_depth` and your own `depth` (0) and `role` (stored when your session was created: `worker`). Your limit is `depth=` when
+  given and at most `max_depth`; absent, it is `max_depth`. A `depth=` above `max_depth` is lowered
+  to it: tell the user ("depth=4 lowered to the daemon maximum 3"). Record the limit in the ledger
+  header notes.
+- Children learn their own depth and role from `neighbourhood` (`session.depth`, `session.role`:
+  `coordinator` or `worker`, stored at creation and not settable by an agent), not by counting the
+  chain. The `orchestrator` block's `depth` is that same depth; its
+  `limit` is your limit, which can be lower than `max_depth`, and a child checks `limit`. The
+  daemon's refusal follows its maximum only, and a stored role does not stop a call: a child whose
+  depth equals (or passes) your limit is told in its prompt to act as a worker and create no child
+  worktrees or sessions, whatever role `neighbourhood` reports.
 - Run from the project root (`default`), as the supervisor does. Never pass `parent` to
   `create_worktree`: the daemon records you.
 
@@ -108,10 +118,7 @@ and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned 
 `removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
 (unfiltered); continue, never rebuild.
 
-**Migration.** The YAML file is the bot's ledger; the Markdown ledger `.orchestrator/<bot-name>.md` is
-retired. A bot that still has one converts it once on its next wake (one `bot-row` per table row, the
-header lines to fields, `schema.sh validate bot-ledger` green), renames it to `.md.old` and never
-writes it again. `bot-2341` was migrated this way.
+The YAML file is the bot's ledger; there is no Markdown ledger.
 
 ## Ownership (the rules of [supervisor.md](supervisor.md), *Ownership*)
 
@@ -139,7 +146,10 @@ else goes through you.
    `create_session` with `model` and `effort` of the flow (see above) and the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
    bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n> flow=<f> model=<m> effort=<e>` (its `rules` field carries the
-   rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)).
+   rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)). `<limit>`
+   is your limit from "Inputs and limits"; when `<d>` is equal to it or above, add to the prompt: "Act as a
+   worker: do the work yourself and create no worktrees or sessions, whatever role `neighbourhood`
+   reports."
 4. Record `Worktree`, `Session`, `State running`.
 
 ## Queue
@@ -202,8 +212,6 @@ Create the messages the bot sends with `schema.sh new <kind>`.
   `tried`, `needs`, `pr`. `esc` (bot -> owner): `category`, `why`, `options`, `recommended`,
   `blocks`; it is plain text in the bot's session, never through `AskUserQuestion` while #2487
   is open.
-- The old prefix messages (`Q <unit>: …`, `DONE <unit>: …`) are still accepted as free text from a
-  run that started before the schemas; treat them as the same kinds and ask once for the YAML form.
 
 The bot's report to the owner is the status of "Heartbeat" below, never freehand.
 

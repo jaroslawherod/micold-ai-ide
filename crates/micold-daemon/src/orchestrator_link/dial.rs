@@ -98,6 +98,21 @@ pub async fn attempt_on<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
+    attempt_peer(stream, announcement, cert, tls)
+        .await
+        .map(|(handshake, _)| handshake)
+}
+
+/// [`attempt_on`], also saying whether the orchestrator's verdict listed `mcp-peer/1` (#1727).
+pub async fn attempt_peer<S>(
+    stream: S,
+    announcement: &LinkAnnouncement,
+    cert: Option<&LinkCert>,
+    tls: bool,
+) -> io::Result<(Handshake<S>, bool)>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
     let mut framed = Framed::new(stream, preamble_codec());
     let body = Bytes::from(encode_announcement(announcement));
     timeout(LIVENESS_DEADLINE, framed.send(body))
@@ -123,8 +138,10 @@ where
             .map_err(|_| timed_out("no verdict"))?
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
     }
-    match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
-        LinkVerdict::Accepted { .. } if challenged || tls || cert.is_none() => {}
+    let peer = match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
+        LinkVerdict::Accepted { capabilities } if challenged || tls || cert.is_none() => {
+            capabilities.contains(micold_core::work_order::CAP_MCP_PEER)
+        }
         // An orchestrator of the pinned CA always challenges a certificate (FR-017).
         LinkVerdict::Accepted { .. } => {
             return Err(invalid(
@@ -134,8 +151,8 @@ where
         // A refusal needs no challenge: a version mismatch is answered before any.
         LinkVerdict::Refused {
             reason, message, ..
-        } => return Ok(Handshake::Refused { reason, message }),
-    }
+        } => return Ok((Handshake::Refused { reason, message }, false)),
+    };
 
     // From here the frames are the wire protocol's.
     let mut framed = framed.map_codec(|_| ClientCodec::new());
@@ -150,9 +167,9 @@ where
         .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?
         .map_err(io::Error::from)?;
     match answer {
-        Frame::Control(DaemonMsg::Welcome { .. }) => Ok(Handshake::Linked(framed)),
+        Frame::Control(DaemonMsg::Welcome { .. }) => Ok((Handshake::Linked(framed), peer)),
         Frame::Control(DaemonMsg::Refused { reason }) => {
-            Ok(Handshake::HelloRefused(format!("{reason:?}")))
+            Ok((Handshake::HelloRefused(format!("{reason:?}")), false))
         }
         other => Err(invalid(format!(
             "expected Welcome or Refused, got {other:?}"
@@ -224,6 +241,23 @@ pub async fn steady_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
+    steady_peer(framed, state, conns, bound, cert, None, edge).await
+}
+
+/// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
+/// the link stands (#1727, FR-009): `None` when the orchestrator did not list `mcp-peer/1`.
+pub async fn steady_peer<S>(
+    framed: Framed<S, ClientCodec>,
+    state: Option<Arc<DaemonState>>,
+    conns: &mut Conns,
+    bound: BacklogBound,
+    cert: Option<Arc<LinkCert>>,
+    peer: Option<micold_core::protocol::routing::WireDaemonId>,
+    edge: Option<&EdgeLink>,
+) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
     // Raw frames: routed ones are relayed as bytes, never decoded as messages.
     let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
     let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(OUTBOUND_QUEUE);
@@ -233,6 +267,15 @@ where
         }
         Ok::<(), io::Error>(())
     }));
+    let gateway = match (&state, peer) {
+        (Some(state), Some(own)) => {
+            let gateway = crate::mcp::peer::LinkGateway::new(own, out_tx.clone());
+            state.set_peer_gateway(Some(gateway.clone()));
+            Some(gateway)
+        }
+        _ => None,
+    };
+    let _cleared = ClearGateway(gateway.as_ref().and(state.clone()));
     let mut deadline = Instant::now() + LIVENESS_DEADLINE;
     // The key of the renewal in flight, and when to try (again).
     let mut pending: Option<rcgen::KeyPair> = None;
@@ -279,6 +322,11 @@ where
                         Ok(Some(DaemonMsg::EdgeMcp { frame })) => {
                             if let Some(edge) = edge {
                                 edge(frame, out_tx.clone());
+                            }
+                        }
+                        Ok(Some(DaemonMsg::PeerAnswer { req, result })) => {
+                            if let Some(gateway) = &gateway {
+                                gateway.answered(req, result);
                             }
                         }
                         Ok(Some(_)) => {}
@@ -333,6 +381,17 @@ where
         }
     };
     result
+}
+
+/// Clears the state's peer gateway when the link ends.
+struct ClearGateway(Option<Arc<DaemonState>>);
+
+impl Drop for ClearGateway {
+    fn drop(&mut self) {
+        if let Some(state) = &self.0 {
+            state.set_peer_gateway(None);
+        }
+    }
 }
 
 /// Attach each parked conn the orchestrator still holds to this link, replaying after its

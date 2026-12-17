@@ -1,4 +1,4 @@
-# Data model: role rules and audit of lifecycle commands (#1738)
+# Data model: audit of lifecycle commands (#1738)
 
 No schema change: entries go in the existing append-only audit store
 (`micold_core::orchestrator::{AuditStore, NewAuditEntry}`; columns `at`, `actor`, `action`,
@@ -20,14 +20,14 @@ Option<LifecycleCommand>` (`None` for every other request).
 - `action() -> &'static str`.
 - `target(started: Option<&str>) -> String`: see the contract. `started` is the new session id,
   given only for an `ok` start (D6).
-- Required role: operator (owner included), `authz::may_change_lifecycle`.
+- The role rule is #1736's `authz::may_change`; nothing here restates it.
 
 ## Outcome
 
 | Variant | Detail written | When |
 |---|---|---|
 | `Ok` | `outcome=ok` | the directory call returned `Ok` |
-| `Refused { by: Role }` | `outcome=refused by=role reason=not_permitted` | `may_change_lifecycle` said no (FR-001) |
+| `Refused { by: Role }` | `outcome=refused by=role reason=forbidden` | `authz::may_change` said no (#1736) |
 | `Refused { by: Visibility }` | `outcome=refused by=visibility reason=not_permitted` | `refuse_drive` said no |
 | `Refused { by: Busy }` | `outcome=refused by=busy reason=busy` | `CREATES_IN_FLIGHT` reached (create only) |
 | `Failed { reason }` | `outcome=failed reason=<reason>` | the directory call returned an `ApiError` (its `reason`, else its `code` name), the daemon list failed (`internal`), or the create's outcome could not be learned (`outcome_unknown`) |
@@ -52,7 +52,7 @@ directory has no token store. `async fn write(&self, cmd, started, outcome)` app
 ## State: one create in flight (R3)
 
 ```text
-request ──role/visibility/busy refused──▶ audit(refused), reply refused
+request ──role/visibility/busy refused (#1736 rules)──▶ audit(refused), reply refused
    │
    ▼
 detached task: create_worktree ──Ok/Err──▶ audit(ok | failed), guard disarmed, reply to sink

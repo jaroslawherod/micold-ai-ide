@@ -52,6 +52,7 @@ pub mod link_listener;
 pub mod list;
 pub mod migrate_daemon;
 pub mod ops;
+pub mod peer;
 pub mod projects;
 pub mod provisioning;
 pub mod query;
@@ -137,6 +138,9 @@ pub struct Shared {
     /// The last memory state each daemon pushed (#2383, FR-012), by daemon id; a daemon that has
     /// no memory figures is absent. Held in memory only: a daemon pushes again when it links.
     memories: Mutex<std::collections::BTreeMap<String, micold_core::memory::MemorySnapshot>>,
+    /// The Claude sign-in state each daemon last reported (#1952), in memory only.
+    claude_states:
+        Mutex<std::collections::BTreeMap<String, micold_core::claude_state::ClaudeStateReport>>,
     /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
     handovers: handovers::Handovers,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
@@ -172,6 +176,7 @@ impl Shared {
             env_notices: Mutex::default(),
             env_notice_store: std::sync::OnceLock::new(),
             memories: Mutex::default(),
+            claude_states: Mutex::default(),
             handovers: handovers::Handovers::default(),
             tasks,
             edges,
@@ -276,6 +281,28 @@ impl Shared {
                 held.remove(daemon);
             }
         }
+    }
+
+    /// Keep the Claude sign-in state `daemon` reported (#1952).
+    pub(crate) fn note_claude_state(
+        &self,
+        daemon: &str,
+        report: micold_core::claude_state::ClaudeStateReport,
+    ) {
+        self.claude_states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(daemon.to_owned(), report);
+    }
+
+    /// The Claude sign-in state each daemon last reported.
+    pub(crate) fn claude_states(
+        &self,
+    ) -> std::collections::BTreeMap<String, micold_core::claude_state::ClaudeStateReport> {
+        self.claude_states
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
     }
 
     /// The memory state each daemon last pushed.
@@ -574,6 +601,13 @@ async fn run_ops_first(
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
         (Some(service), true) => build_provisioning(service, &opened.handle, &auth.provisioning),
+        (None, true) => {
+            tracing::warn!(
+                "provisioning: enabled, but the orchestrator has no enrollment listener \
+                 (--enroll-listen) to mint daemon tokens; no kind is offered"
+            );
+            None
+        }
         _ => None,
     };
     let served = serve_all(
@@ -1282,6 +1316,7 @@ async fn serve_all(
     }
     if let Some(service) = provisioning {
         shared.attach_provisioning(Arc::clone(&service));
+        service.set_probe(Arc::new(SessionProbe(Arc::downgrade(&shared))));
         // What a restart interrupted is settled in the background.
         tokio::spawn(async move {
             if let Err(error) = service.supervisor().restore().await {
@@ -1441,6 +1476,43 @@ struct AbortOnDrop<T>(tokio::task::JoinHandle<T>);
 impl<T> Drop for AbortOnDrop<T> {
     fn drop(&mut self) {
         self.0.abort();
+    }
+}
+
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+struct SessionProbe(std::sync::Weak<Shared>);
+
+impl provisioning::DaemonProbe for SessionProbe {
+    fn sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async move {
+            let shared = self.0.upgrade()?;
+            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+            let asked = tokio::time::timeout(
+                list::LIST_DEADLINE,
+                list::ask(
+                    &shared,
+                    &id,
+                    micold_core::protocol::routing::ListKind::Sessions,
+                ),
+            )
+            .await;
+            match asked {
+                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
+                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
+                }
+                // A daemon that is not linked (offline, or refused for its version) has no
+                // route to ask: it is not known to run a session.
+                Ok(Err(
+                    micold_core::protocol::routing::MissingReason::Offline
+                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+                )) => Some(Vec::new()),
+                // Linked but silent, or an unexpected answer: cannot be told.
+                _ => None,
+            }
+        })
     }
 }
 
@@ -1642,6 +1714,7 @@ mod tests {
             tenant: None,
             streams: Vec::new(),
             boot_id: None,
+            project_identities: Vec::new(),
         };
 
         let link = shared.update(

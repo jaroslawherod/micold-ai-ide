@@ -8,7 +8,7 @@ Wire (generated, `packages/protocol`): `DaemonDetail.claude_state?: ClaudeStateR
   "checked_at": 1796700000 }
 ```
 
-Client operation `refresh_claude_state { daemon_id }` (operator and owner roles): runs the check
+Client operation `refresh_claude_state { daemon }` (operator and owner roles): runs the check
 now (joining one in flight; the orchestrator forwards it as `ClientMsg::ClaudeStateRefresh`, the daemon answers with `DaemonMsg::ClaudeState`) and returns the new report. Same answer through the orchestrator and
 direct. Absent field (older daemon) renders as unknown, never signed in.
 

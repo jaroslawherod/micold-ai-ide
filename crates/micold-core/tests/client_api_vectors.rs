@@ -67,6 +67,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         attention: false,
         agents: Vec::new(),
         env_received: Vec::new(),
+        binding_notice: None,
         start_failure: None,
     }
 }

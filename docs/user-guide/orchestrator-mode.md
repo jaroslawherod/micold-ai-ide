@@ -495,6 +495,22 @@ daemon answers the same), with `not_found` when the session is unknown, and with
 When the orchestrator refuses the hold on the location's task, the restart fails with that reason and
 the session stays running.
 
+### Why a session has no MCP tools
+
+When a session's last start left out some or all of its MCP servers, the session view shows a line
+under the header saying why. It names upstreams, files and errors, never a token or a credential
+value. No line means the session is fully bound.
+
+| Notice | What it means | What you can do |
+|---|---|---|
+| MCP tools turned off | **Let AI sessions manage worktrees and sessions** is off under Settings → Environment. | Turn it on, then restart and refresh. |
+| Not supported | The daemon or the agent cannot take the MCP configuration; the line gives the reason. | Update the daemon or agent as the reason says, then restart and refresh. |
+| Name taken | Your own configuration in the named file (for example `~/.claude.json` or `.mcp.json`) already defines an MCP server named `micold`. | Rename or remove that `micold` entry, not the file, then restart and refresh. |
+| Tool server not running | The daemon's own tool server was not up when the session started. | Check the daemon, then restart and refresh. |
+| Binding file not written | The binding file could not be written; the line gives the error. | Fix the cause (for example disk space or permissions), then restart and refresh. |
+| Not bound when it started | The session started before binding was possible. | Choose *Restart and refresh configuration* to bind it. |
+| Relay unavailable | The daemon's relay could not bind, so the listed upstreams were not added. | Fix the relay on the daemon, then choose *Restart and refresh configuration*. |
+
 A daemon that is too old to relay (no `mcp-relay/1`) is refused for a project with credentials mapped:
 *Per-project upstream credentials need a newer daemon.* A daemon whose relay could not bind logs why
 and starts the session without those servers. Every change and hand-over is in the audit trail

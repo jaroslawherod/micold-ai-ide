@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-09
 
-**Status**: Draft
+**Status**: Closed 2026-12-17 — shipped in PRs #2535, #2605, #2678
 
 **Input**: Epic #2286, milestone M1 "depth and roles in the daemon" (`specs/2286-orchestrator-bots/plan.md`):
 "Setting `orchestrator.max_depth`; creation of a worktree or session whose parent chain would exceed

@@ -21,16 +21,25 @@ use crate::ws_support::{fast, Api, Ws};
 const REPLACED_ORG_TOKEN: &str = "fake-good-replacement-for-the-org";
 const SECOND_REPLACEMENT: &str = "fake-good-second-replacement-for-the-org";
 
+/// The id of `d1`'s project: the registry learns it from the daemon's catalog a moment after the
+/// link lists online, so wait for the row, not read once.
 pub(crate) async fn project(ws: &mut Ws) -> String {
-    let reply = ws.ask(json!({"id":1,"type":"subscribe"})).await;
-    reply["snapshot"]["projects"]
-        .as_array()
-        .expect("projects")
-        .iter()
-        .find(|p| p["daemon_id"] == "d1")
-        .and_then(|p| p["id"].as_str())
-        .unwrap_or_else(|| panic!("no project: {reply}"))
-        .to_owned()
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let reply = ws.ask(json!({"id":1,"type":"subscribe"})).await;
+        let found = reply["snapshot"]["projects"]
+            .as_array()
+            .expect("projects")
+            .iter()
+            .find(|p| p["daemon_id"] == "d1")
+            .and_then(|p| p["id"].as_str())
+            .map(str::to_owned);
+        if let Some(id) = found {
+            return id;
+        }
+        assert!(Instant::now() < deadline, "no project: {reply}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
 }
 
 /// Daemon `d1` restarted: its link dropped as a crash does and dialled again with `boot`.

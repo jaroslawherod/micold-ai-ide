@@ -135,6 +135,16 @@ impl Sandbox {
     }
 
     async fn build_over(child: bool, links: Links) -> Self {
+        Self::build_as(child, links, false).await
+    }
+
+    /// [`Self::new`] with a caller read back from storage as a coordinator, the way one can exist
+    /// at all in spec 2414's first milestone.
+    async fn with_coordinator_caller() -> Self {
+        Self::build_as(false, Links::Plain, true).await
+    }
+
+    async fn build_as(child: bool, links: Links, coordinator: bool) -> Self {
         let bin = tempfile::tempdir().unwrap();
         let home = tempfile::tempdir().unwrap();
         let project = tempfile::tempdir().unwrap();
@@ -181,6 +191,10 @@ impl Sandbox {
                 AiCli::ClaudeCode,
             ),
         ];
+        if coordinator {
+            let standing = serde_json::from_value(json!({"role": "coordinator", "depth": 1}));
+            seeded[1].standing = Some(standing.unwrap());
+        }
         if child {
             let mut c = session(
                 sid(4),
@@ -995,6 +1009,68 @@ async fn a_created_session_has_no_origin_and_no_input_names_one() {
         .cloned()
         .unwrap();
     assert_eq!(summary.origin, None);
+}
+
+/// Spec 2414 (A3, FR-001, FR-003): a session the tool creates is stored as a worker at the depth
+/// of its location (here `b`, under the caller's worktree), whatever `role` and `depth` the call
+/// carries.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_created_session_is_stored_as_a_worker_at_its_locations_depth() {
+    use micold_core::depth::{Depth, Standing};
+    let _guard = ENV.lock().await;
+    let s = Sandbox::new().await;
+    let in_root = Sandbox::created(
+        &s.ok(json!({"worktree": "default", "ai_cli": "copilot", "role": "coordinator"}))
+            .await,
+    );
+    let in_b = Sandbox::created(
+        &s.ok(json!({"worktree": "b", "ai_cli": "claude_code", "depth": 9}))
+            .await,
+    );
+    let stored = s.state.session_standings(s.project.path());
+    assert_eq!(stored.get(&in_root), Some(&Standing::worker(Depth(0))));
+    // The caller's own worktree is a child of `default` and the parent of every other one, so
+    // `b` is at depth 2.
+    assert_eq!(stored.get(&in_b), Some(&Standing::worker(Depth(2))));
+}
+
+/// Spec 2414 (FR-002, FR-003): a caller stored as a coordinator still creates workers, in a new
+/// worktree and in a session, at the depth of the location.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_coordinator_caller_creates_workers() {
+    use micold_core::depth::{Depth, Standing};
+    let _guard = ENV.lock().await;
+    let s = Sandbox::with_coordinator_caller().await;
+    assert_eq!(
+        s.state
+            .session_standings(s.project.path())
+            .get(&sid(3))
+            .map(|x| serde_json::to_value(x).unwrap()),
+        Some(json!({"role": "coordinator", "depth": 1}))
+    );
+    let wt = s
+        .worktree_ok(
+            sid(3),
+            json!({"branch": "made", "name": "made", "role": "coordinator"}),
+        )
+        .await;
+    assert_eq!(wt["ref"], "made", "{wt}");
+    let made = s.state.worktree_standings(s.project.path());
+    assert_eq!(
+        made.get("made"),
+        Some(&Standing::worker(Depth(2))),
+        "{made:?}"
+    );
+    let created = Sandbox::created(
+        &s.ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await,
+    );
+    let stored = s.state.session_standings(s.project.path());
+    assert_eq!(
+        stored.get(&created),
+        Some(&Standing::worker(Depth(2))),
+        "{stored:?}"
+    );
 }
 
 /// Feature 551 (FR-013): `get_session` and `list_sessions` rows carry `origin` and `origin_state`
