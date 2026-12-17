@@ -10,10 +10,15 @@ model: sonnet
 supervised: true
 worktree_branch: claude/project-thread-27y3xf
 started: 2026-12-17
-phase: plan
-next_step: Orchestrator runs round-1 plan review (opus) from /tmp/scratch-2689/plan-review-prompt.txt; then tasks unit after jaro's review
+phase: tasks
+next_step: Orchestrator runs plan review round 2 (sonnet fix diff), then opens the PR from /tmp/scratch-2689/pr-title.txt and pr-body.md; jaro reviews; design only, no implementation
 prs: []
-milestones: []
+milestones:
+  - id: M7
+    name: crd backend, listener and kind e2e
+    tasks: T001-T033
+    tier: full
+    state: pending
 tasks:
   - id: S
     unit: spec unit
@@ -64,8 +69,8 @@ reviews:
     round: 1
     scope: plan
     snapshot: "4afd3c5c8c749fb69005de960daae1a061ef8f27:eeeea8c940507e0d5d6098131dd05d1052d2e06d"
-    head: pending
-    verdict: "pending: orchestrator runs the reviewer (prompt in /tmp/scratch-2689/plan-review-prompt.txt)"
+    head: ff31a4a95acaa043851aebbfdbfb44005ec85acb
+    verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
 declined: []
 handover: None.
 escalation: None.
