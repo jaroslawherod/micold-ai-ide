@@ -15,10 +15,10 @@ next_step: "design PR merge, then milestone M1"
 prs: []
 milestones:
   - id: M1
-    name: "/orchestrator-bot resume"
+    deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
     tasks: T000-T010
     tier: full
-    state: pending
+    state: queued
 tasks:
   - id: S
     unit: spec unit
