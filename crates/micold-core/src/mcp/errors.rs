@@ -193,6 +193,12 @@ impl OpError {
         Self::new(ErrorCategory::NotFound, message)
     }
 
+    /// A role row's refusal (spec 2416): `refused_by_policy`, the row's code leading the message
+    /// until the refusal-code table (M23) gives it a field of its own.
+    pub fn refused_by_role(code: &str, reason: &str) -> Self {
+        Self::new(ErrorCategory::RefusedByPolicy, format!("{code}: {reason}"))
+    }
+
     pub fn invalid_input(message: impl Into<String>) -> Self {
         Self::new(ErrorCategory::InvalidInput, message)
     }
