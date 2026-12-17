@@ -65,3 +65,15 @@ export async function pickFromComposerMenu(page: Page, item: "attach" | "command
   await page.getByTestId("composer-menu").click();
   await page.getByTestId(`composer-menu-${item}`).click();
 }
+
+type ProvisionMock = {
+  setProvisionerKinds(kinds: { kind: string; offered: boolean; reason?: string }[]): void;
+  failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;
+  setProvisionedSessions(daemon: string, sessions: string[]): void;
+  setRole(role: string): void;
+};
+
+/** Calls one of the mock's provisioning or role hooks (#1957; mock builds only). */
+export async function provisionMock<K extends keyof ProvisionMock>(page: Page, hook: K, ...args: Parameters<ProvisionMock[K]>): Promise<void> {
+  await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
+}

@@ -2,8 +2,8 @@
 
 A provisioned daemon is one the orchestrator creates, starts and links itself, instead of you
 installing a daemon by hand and enrolling it. The only kind is the **Kubernetes pod**: a pod, a
-volume and Secrets in the orchestrator's own cluster. Adding and starting is done through the
-orchestrator's client API; the Settings screen for it is not part of this release.
+volume and Secrets in the orchestrator's own cluster. You manage them in the web client under **Settings > Daemons > Provisioned daemons** (see below), or
+through the orchestrator's client API.
 
 Provisioning is **off by default**. It is switched on by the orchestrator's `[provisioning]` table
 (`enabled`, `advertise_url`, `pod_namespace`, `pod_image`) and needs an orchestrator with a CA and a
@@ -11,6 +11,31 @@ SQL store.
 
 Only an **owner** can add, edit or start a provisioned daemon. Any other role gets a `forbidden`
 reply, and the refusal is written to the audit trail. A viewer or operator can still read the list.
+
+## In the web client
+
+**Settings > Daemons** has a **Provisioned daemons** card below **Connections**. Each row shows the
+daemon's name and state (Stopped, Starting, Running, Failed, Version mismatch). Only an **owner**
+sees the controls; an operator reads the rows, and a viewer sees the read-only notice that replaces
+every Settings section. Daemons you installed yourself stay in **Connections** with Reconnect,
+Forget and Revoke, and get no Start or Stop.
+
+- **Add provisioned daemon** opens a dialog with the **Kind** (shown only when more than one kind is
+  offered), **Name**, **Image**, **CPU (millicores)**, **Memory (MiB)**, **Storage size**,
+  **Storage class**, an optional **Project repository** and the **Allowed secrets**, one per line
+  as `sign_in:CLI` or `registry_pull:NAME`. A bad field or a name already in use shows beside the
+  field; the dialog stays open. A saved daemon appears in the list **Stopped**.
+- **Start** shows the steps (create secrets, create volume, create pod, wait for the pod, wait for
+  the daemon to link, check the version) with the one in progress marked. The progress is read from
+  the orchestrator, so a reload, another tab or another person's browser shows the same steps.
+- A failed start shows the failed step and the cause under the row; **Start** tries again.
+- **Stop** asks first when the daemon has sessions, naming them; confirming ends them and deletes
+  the pod, keeping the volume.
+- **Remove** (in the row's **More actions** menu) always asks, naming what it deletes (pod, volume,
+  Secrets). When something could not be cleaned up, the row says what is left.
+- **Replace** shows on a daemon in Version mismatch.
+- When the orchestrator does not offer provisioning (or the pod kind), the card says so and has no
+  Add button.
 
 ## Which kinds are offered
 
