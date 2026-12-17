@@ -322,12 +322,14 @@ kube_case ".dockerignore"                true  .dockerignore
 kube_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 kube_case "member manifest"              true  crates/micold-e2e/Cargo.toml
 kube_case "ci.yml itself"                true  .github/workflows/ci.yml
-# The local kind stack (#2071): every PR touching its chart, scripts or their tests runs local-stack-kind.
+# The local kind stack (#2071): every PR touching its chart, scripts or their tests runs the local shard of kube-prod-e2e.
 kube_case "local chart values"           true  deploy/helm/micold/ci/overlays/local.yaml
 kube_case "kind node config"             true  deploy/kind/local.yaml
 kube_case "local-stack entry"            true  scripts/local-stack.sh
 kube_case "local-stack kind mode"        true  scripts/local-stack-kind.sh
-kube_case "local-stack live check"       true  scripts/local-stack-kind-live.sh
+kube_case "local-stack local shard"      true  scripts/e2e-kind-local.sh
+kube_case "e2e inventory registry"       true  scripts/e2e-inventory.txt
+kube_case "e2e daemons-online helper"    true  scripts/e2e-daemons-online.mjs
 kube_case "local-stack probe"            true  scripts/local-stack-probe.sh
 kube_case "local-stack session probe"    true  scripts/local-stack-session-probe.sh
 kube_case "chart-local test"             true  scripts/tests/chart-local.test.sh

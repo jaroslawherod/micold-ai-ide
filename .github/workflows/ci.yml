@@ -97,7 +97,7 @@ jobs:
       # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
       shards: ${{ steps.verdict.outputs.shards }}
       shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
-      # #2475: the e2e jobs (e2e-images and the jobs that load its images, local-stack-kind, client-e2e-stack) run when this is true: on
+      # #2475: the e2e jobs (e2e-images and the jobs that load its images, client-e2e-stack) run when this is true: on
       # every event but a pull request, and (#2633) on every pull request that is not documentation-only (a label forces it too).
       run_e2e: ${{ steps.verdict.outputs.run_e2e }}
       # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
@@ -1303,12 +1303,13 @@ jobs:
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # #2657 M1 T001: `proof` is temporary, the CloudNativePG-on-a-kept-directory proof of
-    # scripts/e2e-kind-cnpg-persist.sh; it is removed when the `local` shard carries the same assertion.
+    # #2657 M1: one job, one matrix. `prod` is the production path (scripts/e2e-kind-prod.sh, rows P1..P8) and `local` the
+    # kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, rows S1..S4, L01..L15, B1..B3); scripts/e2e-inventory.txt
+    # lists the rows of each and scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts and this matrix together.
     strategy:
       fail-fast: false
       matrix:
-        shard: [prod, proof]
+        shard: [prod, local]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1321,21 +1322,33 @@ jobs:
           set -euo pipefail
           scripts/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - if: matrix.shard == 'prod'
-        name: The harness's own cases
-        run: scripts/tests/e2e-kind-common.test.sh
-      - if: matrix.shard == 'prod'
-        uses: ./.github/actions/load-e2e-images
-      - if: matrix.shard == 'prod'
-        name: Run the production-path end to end
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+      - name: The registry's own cases
+        run: scripts/tests/e2e-inventory.test.sh
+      - name: The local stack's helper suites (secrets, enrollment, sidecar fixture, doctor, session probe)
+        if: matrix.shard == 'local'
+        run: |
+          set -euo pipefail
+          scripts/tests/local-stack-secrets.test.sh
+          scripts/tests/chart-local-sidecar.test.sh
+          scripts/tests/local-stack-doctor.test.sh
+          scripts/tests/local-stack-session-probe.test.sh
+          node --test scripts/tests/local-stack-enroll.test.mjs
+      - uses: ./.github/actions/load-e2e-images
+      - name: Run the production-path end to end (rows P1..P8, the harness's own cases first)
+        if: matrix.shard == 'prod'
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e-kind-prod.sh
-      - name: Run the CloudNativePG kept-directory proof
-        if: matrix.shard == 'proof'
+      - name: Run the local stack end to end (rows S1..S4, L01..L15, B1..B3)
+        if: matrix.shard == 'local'
         env:
           MICOLD_NO_BUILD_LOCK: "1"
-        run: scripts/e2e-kind-cnpg-persist.sh
+          MICOLD_E2E_PREBUILT: "1"
+          DOCKER_BUILDKIT: "1"
+        run: scripts/e2e-kind-local.sh
       - name: Upload the failure logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -1412,54 +1425,6 @@ jobs:
           name: compose-example-logs
           path: target/e2e-logs/compose
           if-no-files-found: ignore
-
-  local-stack-kind:
-    name: local stack on kind (linux)
-    # #1732 M5 (FR-019..FR-023, SC-008): `mise run local-stack`'s kind mode for real, which no cloud
-    # session can run. Up (kept by default, #2071), probe (session over /api/ws and the web root), delete the
-    # orchestrator pod and probe (state in Postgres), rerun in the background to exercise reuse, check
-    # the state survived and probe, TERM it; `local-stack.sh down` then `reset` (twice) on the kept
-    # cluster; then a last run with MICOLD_LOCAL_EPHEMERAL=1 whose TERM must delete the cluster. Gated like
-    # kube-e2e: every pull request touching a `micold-kube` path (the chart, deploy/kind, the
-    # local-stack scripts and their tests) runs it. #2475/#2633: on every code pull request (`run_e2e`). Times: SC-008's CI bound, 35 min, 120 s per probe.
-    needs: [classify, e2e-images]
-    if: >-
-      ${{ !cancelled()
-      && needs.classify.result == 'success'
-      && needs.e2e-images.result == 'success'
-      && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 35
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      - name: Install kind, kubectl and helm at pinned versions
-        run: |
-          set -euo pipefail
-          scripts/install-kube-tools.sh kind kubectl helm
-          echo "$HOME/.local/bin" >> "$GITHUB_PATH"
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-      - name: The scripts' own cases
-        run: |
-          scripts/tests/chart-local.test.sh
-          scripts/tests/local-stack-kind.test.sh
-          scripts/tests/local-stack-probe.test.sh
-          scripts/tests/dockerfile-web.test.sh
-      - uses: ./.github/actions/load-e2e-images
-      - name: Up, probe, restart, reuse, down, reset, teardown
-        env:
-          # The web image is still built here (Dockerfile.web); the other three are the loaded ones (#2473).
-          DOCKER_BUILDKIT: "1"
-        run: scripts/local-stack-kind-live.sh
-      - name: Pod state on failure
-        if: failure()
-        run: |
-          kubectl --context kind-micold-local -n micold get pods -o wide || true
-          kubectl --context kind-micold-local -n micold describe pods || true
-          kubectl --context kind-micold-local -n micold logs --all-containers --prefix -l app.kubernetes.io/name=micold || true
 
   assertions:
     name: assertion freeze
@@ -1607,7 +1572,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extras, linux-daemons, real-runtime-build, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, local-stack-kind, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extras, linux-daemons, real-runtime-build, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1656,7 +1621,6 @@ jobs:
           KUBEPRODE2E: ${{ needs.kube-prod-e2e.result }}
           KUBEPOLICY: ${{ needs.kube-policy.result }}
           COMPOSEEXAMPLE: ${{ needs.compose-example.result }}
-          LOCALSTACKKIND: ${{ needs.local-stack-kind.result }}
           # #2475: whether the e2e jobs were asked for; the verdict names the ones that were skipped.
           RUN_E2E: ${{ needs.classify.outputs.run_e2e }}
           DOCS: ${{ needs.docs.result }}
