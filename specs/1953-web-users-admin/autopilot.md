@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1953_triage-web-users-daemons
 - **Started**: 2026-12-08
 - **Phase**: gate M2
-- **Next step**: wait for CI on the M2 PR #2681 (CI-validated; scoped clippy was unfinished at push).
+- **Next step**: wait for CI on the M2 PR #2681 (main merged in at bf6b47e79; conflicts in the client API schema, generated types, mock, RealOrchestratorApi, refusal reasons and messages.rs resolved keeping both sides; api-types regenerated).
 
 ## Pull requests
 
