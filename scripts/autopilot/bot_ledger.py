@@ -3,7 +3,9 @@
 
 Also the shared ledger access of queue.py: `ledger_path`, `locked_update` and `write`.
 """
+import datetime
 import fcntl
+import glob
 import os
 import sys
 import tempfile
@@ -61,3 +63,135 @@ def locked_update(path, fn):
         if changed:
             write(path, doc)
     return out
+
+
+class Usage(Exception):
+    pass
+
+
+def parse_opts(args, names):
+    opts, pos = {}, []
+    it = iter(args)
+    for a in it:
+        if a.startswith("--"):
+            if a[2:] not in names:
+                raise Usage("unknown option %s" % a)
+            try:
+                opts[a[2:]] = next(it)
+            except StopIteration:
+                raise Usage("%s needs a value" % a)
+        else:
+            pos.append(a)
+    return opts, pos
+
+
+def tick_time(v):
+    """`last_tick` as a sortable time, None when empty or unparsable."""
+    if not isinstance(v, str) or not v.strip():
+        return None
+    try:
+        t = datetime.datetime.fromisoformat(v.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return t if t.tzinfo else t.replace(tzinfo=datetime.timezone.utc)
+
+
+def survey(path):
+    """One ledger file: its name, last_tick, sort time, mtime and first fault (None when valid)."""
+    bot = os.path.basename(path)[:-len(".yml")]
+    tick, fault = None, None
+    try:
+        doc = schema.parse(open(path).read())
+        if isinstance(doc, dict):
+            tick = doc.get("last_tick")
+        errs = schema.validate("bot-ledger", doc)
+        fault = errs[0] if errs else None
+    except schema.YamlError as e:
+        fault = "not readable: %s" % e
+    tick = tick if isinstance(tick, str) and tick.strip() else None
+    return {"bot": bot, "path": path, "tick": tick, "time": tick_time(tick),
+            "mtime": os.stat(path).st_mtime, "fault": fault}
+
+
+def ranked(d):
+    rows = [survey(p) for p in glob.glob(os.path.join(d, "*.yml"))]
+    rows.sort(key=lambda r: r["mtime"], reverse=True)
+    rows.sort(key=lambda r: r["time"] is None)
+    rows.sort(key=lambda r: r["time"] or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc), reverse=True)
+    return rows
+
+
+def other_line(r):
+    line = "other\t%s\t%s" % (r["bot"], r["tick"] or "none")
+    return line + ("\tinvalid: %s" % r["fault"] if r["fault"] else "")
+
+
+def cmd_select(args):
+    if len(args) > 1:
+        raise Usage("usage: bot-ledger.sh select [<bot>]")
+    d = ledger_dir()
+    rows = ranked(d)
+    if not rows:
+        raise Refused("no bot ledger in %s/" % d.rstrip("/"))
+    if args:
+        path = os.path.abspath(ledger_path(args[0]))
+        top = [r for r in rows if os.path.abspath(r["path"]) == path]
+        if not top:
+            print("\n".join(other_line(r) for r in rows))
+            raise Refused("no ledger %s" % args[0])
+        top = top[0]
+    else:
+        top = rows[0]
+    rest = [r for r in rows if r is not top]
+    if top["fault"]:
+        if rest:
+            print("\n".join(other_line(r) for r in rest))
+        raise Refused("%s invalid: %s" % (top["path"], top["fault"]))
+    out = ["selected\t%s\t%s" % (top["bot"], top["tick"])]
+    if not args and rest and top["time"] is not None and rest[0]["time"] == top["time"]:
+        out.append("tie\t%s\t%s" % (top["bot"], rest[0]["bot"]))
+    out += [other_line(r) for r in rest]
+    print("\n".join(out))
+    return 0
+
+
+def cmd_owner(args):
+    o, p = parse_opts(args, ("live-sessions", "me"))
+    if len(p) != 1 or not o.get("me", "").strip():
+        raise Usage('usage: bot-ledger.sh owner <bot> --live-sessions "<id ...>" --me <id>')
+    me, live = o["me"].strip(), o.get("live-sessions", "").split()
+    held = []
+
+    def apply(doc):
+        owner = doc.get("owner") or ""
+        if owner == me:
+            return "OWN", False
+        if owner and owner in live:
+            held.append(owner)
+            return "HELD %s" % owner, False
+        doc["owner"] = me
+        return "FREE", True
+
+    print(locked_update(ledger_path(p[0]), apply))
+    return 1 if held else 0
+
+
+CMDS = {"select": cmd_select, "owner": cmd_owner}
+
+
+def main(argv):
+    if not argv or argv[0] not in CMDS:
+        print(__doc__.strip() + "\nusage: bot-ledger.sh " + "|".join(CMDS) + " ...", file=sys.stderr)
+        return 2
+    try:
+        return CMDS[argv[0]](argv[1:])
+    except Usage as e:
+        print(e, file=sys.stderr)
+        return 2
+    except Refused as e:
+        print("refused: %s" % e, file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

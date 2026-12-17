@@ -15,8 +15,8 @@
 
 **Goal**: `/orchestrator-bot resume` picks the ledger with the latest `last_tick`, reconciles, ends with the status block.
 
-- [ ] T003 [US1] Write failing tests in new `scripts/tests/autopilot-bot-ledger.test.sh` for `select` and `select <bot>` (named ledger, unknown name lists ledgers and refuses, other ledgers untouched; latest `last_tick`, tie by mtime, empty/unparsable last, invalid top refuses, invalid lower listed, no ledger, refusals change no file) and `owner` (OWN, FREE, HELD exit 1 file identical)
-- [ ] T004 [US1] Implement `select` and `owner` in `scripts/autopilot/bot_ledger.py`, add wrapper `scripts/autopilot/bot-ledger.sh` (executable)
+- [X] T003 [US1] Write failing tests in new `scripts/tests/autopilot-bot-ledger.test.sh` for `select` and `select <bot>` (named ledger, unknown name lists ledgers and refuses, other ledgers untouched; latest `last_tick`, tie by mtime, empty/unparsable last, invalid top refuses, invalid lower listed, no ledger, refusals change no file) and `owner` (OWN, FREE, HELD exit 1 file identical)
+- [X] T004 [US1] Implement `select` and `owner` in `scripts/autopilot/bot_ledger.py`, add wrapper `scripts/autopilot/bot-ledger.sh` (executable)
 - [ ] T005 [US1] Write failing tests for `restarts`, `row`, `event`, `note`, `tick` (including a `note` case that lowers the limit note to `max_depth`, FR-015; under the lock, refuse a write that would invalidate, never reorder `units`, two concurrent writers lose no update) in `scripts/tests/autopilot-bot-ledger.test.sh`
 - [ ] T006 [US1] Implement `restarts`, `row`, `event`, `note`, `tick` in `scripts/autopilot/bot_ledger.py`
 - [ ] T007 [US1] Write `.claude/skills/orchestrator-bot/resume.md` (steps 1 to 8 of plan.md, per `contracts/resume-command.md`), and edit `.claude/skills/orchestrator-bot/SKILL.md`: `argument-hint`, "Inputs and limits" Resume line, "Ledger" and "Wake and recover" pointers to resume.md, owner check on start and wake (`whoami`, then `bot-ledger.sh owner`, right after the ledger is created or read, FR-018; proved by scenario B7c)

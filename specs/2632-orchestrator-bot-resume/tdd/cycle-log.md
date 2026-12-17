@@ -32,3 +32,22 @@ Append only. Newest last.
   fn)`); `queue.py` imports them and keeps no copy.
 - green: `bash scripts/tests/autopilot-queue.test.sh` -> 33 ok, 0 failed (unchanged suite).
 - refactor: none beyond the move.
+
+## Cycle 3: A1, A2 (T003, T004) `select` and `owner`
+
+- tests: new `scripts/tests/autopilot-bot-ledger.test.sh`, 27 cases (select: one ledger, latest
+  wins, named, unknown name refused and listed, no file changed, tie by mtime, empty and unparsable
+  `last_tick` last, invalid top refused without fallback and listed others, invalid lower listed, no
+  directory, empty directory; owner: FREE records me, OWN, HELD exit 1 file identical, dead owner
+  replaced, `--me` missing or empty exit 2, missing ledger refused).
+- red: `bash scripts/tests/autopilot-bot-ledger.test.sh` against a `bot-ledger.sh` wrapper and a
+  `main` that only prints usage -> `FAIL one ledger is selected: want [selected	bot-a
+  2026-12-17T10:00:00Z] got []`, 22 of 27 failed.
+- green: `cmd_select` (`survey`, `ranked`, `other_line`) and `cmd_owner` in `bot_ledger.py`.
+  First green run had 2 failures from test mistakes, fixed in the test before any code change:
+  "empty and unparsable last_tick rank last" assumed an order between two untimed ledgers whose
+  mtimes were not set (both rank last, the contract orders them by mtime: the test now sets it);
+  "an invalid lower ledger is listed as invalid" cut by character count across tabs (now cuts by
+  field). Then the snapshot helper compared the parent directory's mtime, which other cases change
+  (now it lists only the ledger files). Suite: 27 ok, 0 failed; `autopilot-queue` 33 ok.
+- refactor: none needed.
