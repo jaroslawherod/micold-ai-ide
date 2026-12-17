@@ -24,6 +24,7 @@
 
 Absent or `null`: the last start was fully bound, or the session has not started. Kinds and fields:
 [data-model.md](../data-model.md). Never a token or a credential value (FR-011).
+The daemon wire form differs (externally tagged, postcard) but the client JSON is as shown: data-model.md D11.
 
 ## `map_project_upstreams` (changed effect)
 
@@ -33,6 +34,6 @@ the next start or restart with refresh, an unmapped one is refused on its next c
 
 ## Daemon wire
 
-`SessionSummary.binding_notice` (`#[serde(default)]`); `PROTOCOL_VERSION` 113 → 114 with a note in
+`SessionSummary.binding_notice` (`#[serde(default)]`); `PROTOCOL_VERSION` 114 → 115 (main took 114 for #1952) with a note in
 `protocol/version.rs`. No new `ClientMsg`: the orchestrator uses `SessionStop` and
 `SessionRestart`.

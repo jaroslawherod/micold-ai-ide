@@ -5311,6 +5311,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
             attention: session.unread,
             agents: agent_rows(&session.agents),
             env_received: session.env_received.clone(),
+            binding_notice: session.binding_notice.as_ref().map(Into::into),
             start_failure: match &session.lifecycle {
                 WireLifecycle::Failed { reason, .. } => Some(reason.clone()),
                 _ => None,
@@ -5491,6 +5492,7 @@ mod tests {
             model: Default::default(),
             effort: Default::default(),
             env_received: Vec::new(),
+            binding_notice: None,
             lost_to_oom: false,
             input_serial: 0,
             live_shells: Vec::new(),

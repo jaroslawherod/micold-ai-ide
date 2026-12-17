@@ -32,6 +32,8 @@ import { firstCallIds, inputSummary, oneLine, parseQuestions, toolCards, toolNam
 import { runStatus } from "./runStatus";
 import { activityOf, usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
+import { DocsLink } from "../../components/DocsLink";
+import { CLAUDE_SETUP_DOCS_URL } from "../../platform/docs";
 
 const ROLE: Record<ContentEntry["role"], MessageId> = {
   user: "session.role.user",
@@ -109,9 +111,12 @@ function Entry({ entry }: { entry: ContentEntry }) {
         <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
       {entry.sign_in_needed ? (
-        <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
-          {t("transcript.signInNeeded")}
-        </Text>
+        <>
+          <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
+            {t("transcript.signInNeeded")}
+          </Text>
+          <DocsLink url={CLAUDE_SETUP_DOCS_URL} label={t("claude.setupDocs")} testID="transcript-sign-in-docs" />
+        </>
       ) : null}
       {truncated}
     </View>

@@ -354,7 +354,9 @@
 /// And 113 → 114 for #1952's Claude state: `DaemonMsg::ClaudeState` and `ClientMsg::ClaudeStateRefresh`,
 /// sent only to a daemon announcing `claude-state/1`; a daemon without it reads as unknown, not
 /// signed in (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 114;
+/// And 114 → 115 for #2630's binding notice: `SessionSummary.binding_notice` (a defaulted field:
+/// an older peer reads it as absent; `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 115;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

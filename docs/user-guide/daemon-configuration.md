@@ -326,6 +326,22 @@ On Kubernetes, put the credential in a Secret and mount it as a file (the pod's 
 `0440` is accepted), then point `provider_file` at the mounted path, for example
 `/run/secrets/gcp-sa.json`.
 
+#### Seeing whether Claude Code is signed in
+
+**Settings → Daemons → Connections** shows, in each daemon's row, whether Claude Code is signed in
+on that daemon and by which route: *signed in* with the method (own sign-in, API key, Amazon
+Bedrock, Google Vertex AI or Microsoft Foundry), *not signed in*, or *unknown* with the reason (not
+installed, the check timed out, an unrecognised answer, not checked yet, or a provider route that
+cannot be verified). A daemon that never reported its state, such as one running an older build,
+shows *unknown*, never *signed in*. For a provider route, *signed in* means the route is selected:
+Claude Code does not prove the cloud credential works until a session uses it.
+
+The daemon checks with `claude auth status` when it starts, when a session start fails because
+Claude Code is not signed in, and when you ask. When the last check is more than five minutes old,
+the row shows when it ran and a **Check again** button, which runs the check on the daemon now
+(the daemon must be online). Each row links to this section, as does the *not signed in* notice in a
+session's transcript.
+
 #### Anthropic's terms
 
 Using Claude through a daemon is subject to Anthropic's terms, and you carry that duty. These

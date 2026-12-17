@@ -392,4 +392,21 @@ describe("mock project tracker (#2341)", () => {
     await expect(api.orchestrator.createEnrollmentToken()).rejects.toEqual(new ApiError("rate_limited", "session_rate"));
     await expect(api.orchestrator.createEnrollmentToken()).resolves.toBeDefined();
   });
+
+  // #2630: the mock has no relay, so a restart with refresh of a session whose project has upstreams
+  // mapped reports the relay-unavailable notice, and one without reports none.
+  it("restart with refresh: relay-unavailable notice naming the mapped upstreams, none when unmapped", async () => {
+    const { api } = createMockApi();
+    const session = (await api.orchestrator.getSnapshot()).sessions[0]!;
+    const notice = async () => (await api.orchestrator.getSnapshot()).sessions.find((x) => x.id === session.id)!.bindingNotice;
+    await api.orchestrator.restartSession({ daemon: d1, session: session.id });
+    expect(await notice()).toBeUndefined();
+    await api.orchestrator.addUpstreamCredential({ name: "docs", url: "https://mcp.example.com/mcp", auth: { header: "Authorization", scheme: "Bearer" }, value: "v" });
+    await api.orchestrator.mapProjectUpstreams("remote:github.com/acme-org/app", ["docs"]);
+    await api.orchestrator.restartSession({ daemon: d1, session: session.id });
+    expect(await notice()).toEqual({ kind: "relay_unavailable", upstreams: ["docs"] });
+    await api.orchestrator.mapProjectUpstreams("remote:github.com/acme-org/app", []);
+    await api.orchestrator.restartSession({ daemon: d1, session: session.id });
+    expect(await notice()).toBeUndefined();
+  });
 });
