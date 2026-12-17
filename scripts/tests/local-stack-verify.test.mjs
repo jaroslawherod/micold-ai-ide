@@ -38,6 +38,10 @@ p = await verify(api({ list_project_registry: { type: "project_registry", projec
 assert.ok(p.some((x) => x.includes("project github.com/o/r is named x")), p.join("; "));
 ok("a project_registry row renamed in the new stack is reported");
 
+p = await verify(api({ list_project_registry: { type: "project_registry", projects: [{ id: "p1", name: "one" }, { id: "p2", name: "two" }, { identity: "github.com/o/r", name: "r" }] } }), { ...expected, registry: [{ identity: "github.com/o/r", name: "" }] }, []);
+assert.ok(!p.some((x) => x.includes("github.com/o/r")), p.join("; "));
+ok("a project_registry row with an empty (derived) name passes whatever name the new stack shows");
+
 p = await verify(api({ list_sessions: { type: "sessions", rows: [{ id: "s1" }] } }), expected, []);
 assert.ok(p.some((x) => x.includes("missing session s2")), p.join("; "));
 ok("a missing session is reported");

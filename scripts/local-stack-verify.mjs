@@ -29,7 +29,8 @@ export async function verify(ask, expected, online) {
     for (const p of expected.registry ?? []) {
       const g = got.get(p.identity);
       if (!g) problems.push(`missing project ${p.identity} (${p.name})`);
-      else if (g.name !== p.name) problems.push(`project ${p.identity} is named ${g.name}, not ${p.name}`);
+      // An empty stored name is derived from the identity (0004_project_registry.sql): only presence counts.
+      else if (p.name && g.name !== p.name) problems.push(`project ${p.identity} is named ${g.name}, not ${p.name}`);
     }
   }
   const sessions = await list("list_sessions", "rows");
