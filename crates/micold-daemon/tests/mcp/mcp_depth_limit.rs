@@ -488,3 +488,114 @@ async fn depth_and_role_add_no_entry_beyond_the_callers_scope() {
         }
     }
 }
+
+// ---------------------------------------------------------------------------------------
+// The operator edits `session.max_depth` on a running daemon (US3 s4 to s6; FR-001, SC-004)
+// ---------------------------------------------------------------------------------------
+
+/// A daemon over a real `daemon.toml` and its watcher, wired in with `set_config`.
+struct Live {
+    f: Fixture,
+    file: PathBuf,
+    runtime: Arc<ConfigRuntime>,
+    _dir: tempfile::TempDir,
+    _task: tokio::task::JoinHandle<()>,
+}
+
+fn daemon_toml(session: &str) -> String {
+    format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n{session}\n")
+}
+
+/// What the application does: a temporary file in the same directory, then a rename.
+fn replace_file(path: &Path, text: &str) {
+    let part = path.with_extension("part");
+    std::fs::write(&part, text).unwrap();
+    std::fs::rename(&part, path).unwrap();
+}
+
+impl Drop for Live {
+    fn drop(&mut self) {
+        self._task.abort();
+    }
+}
+
+impl Live {
+    async fn new() -> Self {
+        let f = Fixture::new(None).await;
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("daemon.toml");
+        std::fs::write(&file, daemon_toml("")).unwrap();
+        let runtime = Arc::new(ConfigRuntime::open(&file).expect("a valid file opens"));
+        f.state.set_config(runtime.clone());
+        let task = runtime.spawn(micold_daemon::config_watch::WatchMode::Full);
+        tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+        Self {
+            f,
+            file,
+            runtime,
+            _dir: dir,
+            _task: task,
+        }
+    }
+
+    /// Edit the file and wait up to 5 s (SC-004) until `done` holds of the runtime.
+    async fn edit(&self, session: &str, done: impl Fn(&ConfigRuntime) -> bool) {
+        replace_file(&self.file, &daemon_toml(session));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !done(&self.runtime) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "the edit is not in force within 5 s"
+            );
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    }
+}
+
+/// A15, A16 (US3 s5): lowering 3 to 2 on the running daemon refuses a create at depth 3 and
+/// `neighbourhood` reports the new maximum and role; US3 s4: what is deeper stays listed.
+#[tokio::test(flavor = "multi_thread")]
+async fn max_depth_edit_in_the_file_is_in_force_within_five_seconds() {
+    let l = Live::new().await;
+    l.f.chain_by_hand();
+    l.edit("[session]\nmax_depth = 2", |r| {
+        r.current().session.max_depth().get() == 2
+    })
+    .await;
+    let error =
+        l.f.err(DEFAULT, "create_session", json!({"worktree": "c"}))
+            .await;
+    assert_eq!(error["category"], "depth_limit", "{error}");
+    let out = l.f.near(IN_C).await;
+    assert_eq!(out["max_depth"], 2, "{out}");
+    assert_eq!(placed(&out["worktree"]), at("c", 3, "worker"), "{out}");
+    // US3 s4: the worktree deeper than the new maximum and its session stay, and still start.
+    assert_eq!(placed(&out["parent"]), at("b", 2, "worker"), "{out}");
+    l.f.call(
+        DEFAULT,
+        "start_session",
+        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+    )
+    .await;
+}
+
+/// A17 (US3 s6): an out-of-range edit is ignored, 2 stays in force and `last_error` says V20.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_invalid_max_depth_edit_is_kept_out_and_reported() {
+    let l = Live::new().await;
+    l.edit("[session]\nmax_depth = 2", |r| {
+        r.current().session.max_depth().get() == 2
+    })
+    .await;
+    l.edit("[session]\nmax_depth = 5", |r| {
+        r.status().last_error.is_some()
+    })
+    .await;
+    let error = l.runtime.status().last_error.unwrap();
+    assert!(
+        error.contains("`session.max_depth` must be a whole number from 1 to 4"),
+        "{error}"
+    );
+    assert_eq!(l.f.state.max_depth().get(), 2);
+    assert_eq!(l.f.near(DEFAULT).await["max_depth"], 2);
+}

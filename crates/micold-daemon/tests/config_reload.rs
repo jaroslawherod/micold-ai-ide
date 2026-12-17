@@ -291,6 +291,36 @@ fn an_invalid_new_file_applies_none_of_its_keys() {
     assert!(runtime.status().last_error.unwrap().contains("PATH"));
 }
 
+/// `[session] max_depth = n` after `host`'s `[session.env]` table.
+fn depth(n: &str) -> String {
+    format!("[session]\nmax_depth = {n}\n")
+}
+
+/// Spec 2286 US3 s5, s6: `session.max_depth` is live; an out-of-range edit keeps the last value.
+#[test]
+fn a_max_depth_edit_is_applied_live_and_an_invalid_one_keeps_the_last_value() {
+    let (_dir, file, runtime) = setup(&host("1", "info", ""));
+    assert_eq!(runtime.current().session.max_depth().get(), 3);
+    replace(&file, &host("1", "info", &depth("2")));
+    assert_eq!(runtime.check(Instant::now()), Outcome::Applied);
+    assert_eq!(runtime.current().session.max_depth().get(), 2);
+    let status = runtime.status();
+    assert!(!status.restart_needed && status.changed_restart_keys.is_empty());
+    assert_eq!(status.last_error, None);
+
+    replace(&file, &host("1", "info", &depth("5")));
+    assert_eq!(runtime.check(Instant::now()), Outcome::Rejected);
+    assert_eq!(runtime.current().session.max_depth().get(), 2);
+    let error = runtime
+        .status()
+        .last_error
+        .expect("the rejection is reported");
+    assert!(
+        error.contains("`session.max_depth` must be a whole number from 1 to 4"),
+        "{error}"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn an_unreadable_secret_rejects_the_whole_new_file() {
