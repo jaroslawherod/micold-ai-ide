@@ -103,7 +103,8 @@ Order of evaluation, first failure wins (full table: [contracts/premerge-check.m
 1. Empty or missing argument: `usage`, nothing read.
 2. Resolve `<unit>`: a file is the ledger; a directory resolves with `ledger_of`. A path that does
    not exist is `usage`. A directory with no ledger is "no unit ledger": `unguarded` only when the
-   branch has no ledger either (step 4), else `ledger-mismatch`.
+   branch has no ledger either (step 4), else `ledger-mismatch` at step 6, after step 5 validated
+   the branch's ledger.
 3. `vl_read_pr`: either failure is `gh-failed` (C1). `gh` is called once; the retry belongs to the
    merge task.
 4. `vl_find_ledger <branch>`: 2 is `ledger-unreadable` (C3). 1 (none) with no unit ledger is

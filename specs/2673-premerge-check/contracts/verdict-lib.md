@@ -34,7 +34,7 @@ vl_unlinked <ledger>
 ```
 
 Prints, one per line, each `reviews[].scope` that is a `milestones[].id` whose entry has no `pr`,
-or `design` when no `prs[]` entry has purpose `design` with a `pr`. Empty when none.
+or `design` when no `prs[]` entry has purpose `design`. Empty when none.
 
 ```
 vl_find_ledger <branch>       (existing) also sets VL_LEDGER_REL, the repository-relative path
