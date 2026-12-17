@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-16
 
-**Status**: Draft
+**Status**: Closed 2026-12-17 — shipped in PRs #2641, #2682
 
 **Input**: Issue #2414, M1b of epic #2286 (`specs/2286-coordinator/plan.md`, "M1b stored
 role"): "Store `role` (`coordinator|worker`) and `depth` at session and worktree creation; agents
