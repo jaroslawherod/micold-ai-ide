@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Draft
+**Status**: Reviewed
 
 **Input**: Issue #2632: "Add `/orchestrator-bot resume` (optionally `resume <bot-name>`) to the
 orchestrator-bot skill. In a fresh or cleared session, the command finds the ledger
