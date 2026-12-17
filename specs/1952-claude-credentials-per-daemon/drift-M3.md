@@ -18,3 +18,5 @@ Paths the diff touches that no M3 task names, and why:
   The plan says vitest; the client runs Jest.
 - `docs/user-guide/web-client.md`: the guide's transcript section names the sign-in notice, so it
   now names the docs link and the Settings row (T019's "settings page of the guide").
+- `apps/client/src/i18n/en.json`, `apps/client/src/i18n/pl.json`: T017's `{en,pl}.json`;
+  `plan-drift.sh` does not expand the braces, so it lists them as unplanned.
