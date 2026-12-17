@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
 phase: plan
-next_step: "Plan review round 1 (fresh opus reviewer, prompt in /tmp/scratch-2657/plan-review-prompt.txt), then tasks unit. M1 task 1 is the CloudNativePG proof (plan.md, First proof); decide D1 (FR-016 shared cluster) text"
+next_step: "Plan review round 2 (sonnet, scoped to the F1-F8 fixes, prompt in /tmp/scratch-2657/plan-review-prompt.txt), then tasks unit. M1 task 1 is the CloudNativePG proof (plan.md, First proof)"
 prs: []
 milestones: []
 tasks:
@@ -40,7 +40,7 @@ decisions:
   - id: D1
     phase: plan
     question: "FR-016 says the production and local checks share one cluster; can they within 25 min per shard?"
-    answer: "No: kube-prod-e2e becomes a matrix (prod, local, upgrade), each on its own cluster; spec FR-016 and Clarification Q2 need an amendment or the owner told"
+    answer: "No: kube-prod-e2e becomes a matrix (prod, local, upgrade), each on its own cluster; spec FR-016 and Clarification Q2 amended on this branch (agent-resolved)"
     by: agent-resolved
     evidence: "specs/2657-local-stack-prod-chart/plan.md#risks-and-spec-deviations; ci.yml timeouts local-stack-kind 35 min, kube-prod-e2e 40 min; SC-008 25 min"
   - id: D2
@@ -55,6 +55,12 @@ decisions:
     answer: "M1 production topology, persistence, one e2e (proof first); M2 migration and its e2e"
     by: agent-resolved
     evidence: "specs/2657-local-stack-prod-chart/plan.md#milestones"
+  - id: D4
+    phase: plan
+    question: "Where do the migration's copy, dump and digests run, given Constitution IV forbids a container sandbox runtime and a database outside the cluster?"
+    answer: "As Jobs in the new kind cluster (hostPath /var/micold-local, old paths mounted readOnly, writes through subPath); quiesced creates the new cluster; any failure after that deletes it so the previous script works; restore runs as app"
+    by: agent-resolved
+    evidence: "plan review round 1 F1, F2, F4; specs/2657-local-stack-prod-chart/research.md R7, R8; contracts/data-layout-migration.md Helpers, Failure"
 reviews:
   - review: Spec review
     round: 1
@@ -80,6 +86,18 @@ reviews:
     snapshot: "7a4aaf034c3ccb9954668a6490672d5a9ee42fa3:8ff850a440a08a4a34035e3062567132a04baced"
     head: 8ff850a440a08a4a34035e3062567132a04baced
     verdict: "pending round 1 (opus, fresh reviewer dispatched by the orchestrator)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "7a4aaf034c3ccb9954668a6490672d5a9ee42fa3:8ff850a440a08a4a34035e3062567132a04baced"
+    head: 14d397f7412f87bff14d45d0c7728d996b7a985f
+    verdict: "CHANGES: F1-F5 MAJOR, F6-F8 MINOR, all fixed in 14d397f7412f87bff14d45d0c7728d996b7a985f"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "d3cd6e4fbf52e057e711d922e8e403fe78f732c1:14d397f7412f87bff14d45d0c7728d996b7a985f"
+    head: 14d397f7412f87bff14d45d0c7728d996b7a985f
+    verdict: "pending round 2 (sonnet, fix diff vs round 1 findings) dispatched by the orchestrator"
 declined: []
 handover: None.
 escalation: None.
