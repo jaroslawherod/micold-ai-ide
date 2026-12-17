@@ -86,16 +86,17 @@ worktree for it and never closes it (the unit of its last milestone task does, `
 - `depth=` (optional, a whole number from 1): a stricter limit on the longest parent chain below
   the bot. The daemon enforces its own maximum, `session.max_depth`: `create_worktree` and
   `create_session` refuse anything deeper with `depth_limit`. On start, call `neighbourhood` once:
-  it reports `max_depth` and your own `depth` (0) and `role` (`bot`). Your limit is `depth=` when
+  it reports `max_depth` and your own `depth` (0) and `role` (stored when your session was created: `worker`). Your limit is `depth=` when
   given and at most `max_depth`; absent, it is `max_depth`. A `depth=` above `max_depth` is lowered
   to it: tell the user ("depth=4 lowered to the daemon maximum 3"). Record the limit in the ledger
   header notes.
-- Children learn their own depth and role from `neighbourhood` (`depth`, `role`: `bot`, `lead` or
-  `worker`), not by counting the chain. The `orchestrator` block's `depth` is that same depth; its
+- Children learn their own depth and role from `neighbourhood` (`session.depth`, `session.role`:
+  `coordinator` or `worker`, stored at creation and not settable by an agent), not by counting the
+  chain. The `orchestrator` block's `depth` is that same depth; its
   `limit` is your limit, which can be lower than `max_depth`, and a child checks `limit`. The
-  daemon's role and refusal follow its maximum only: a child whose depth equals (or passes) your
-  limit is told in its prompt to act as a worker and create no child worktrees or sessions, even
-  when `neighbourhood` reports it a `lead`.
+  daemon's refusal follows its maximum only, and a stored role does not stop a call: a child whose
+  depth equals (or passes) your limit is told in its prompt to act as a worker and create no child
+  worktrees or sessions, whatever role `neighbourhood` reports.
 - Run from the project root (`default`), as the supervisor does. Never pass `parent` to
   `create_worktree`: the daemon records you.
 
@@ -147,8 +148,8 @@ else goes through you.
    bot=<bot-name> depth=<d> limit=<limit> unit=u<issue> issue=<n> flow=<f> model=<m> effort=<e>` (its `rules` field carries the
    rules; never retype it, see [the messages](../speckit-autopilot/schemas/messages.md)). `<limit>`
    is your limit from "Inputs and limits"; when `<d>` is equal to it or above, add to the prompt: "Act as a
-   worker: do the work yourself and create no worktrees or sessions, even if `neighbourhood`
-   reports you a `lead`."
+   worker: do the work yourself and create no worktrees or sessions, whatever role `neighbourhood`
+   reports."
 4. Record `Worktree`, `Session`, `State running`.
 
 ## Queue

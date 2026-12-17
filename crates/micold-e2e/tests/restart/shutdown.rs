@@ -78,6 +78,11 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
     assert_eq!(readyz(ops.addr), Some(200), "ready before the signal");
     let mut ws = api.connect();
     let before = restarts(&cluster);
+    // The drained container's log is followed live from before the signal: the kubelet does not
+    // reliably keep it for `logs --previous` once the container has restarted.
+    let followed = cluster
+        .follow_logs("orchestrator")
+        .expect("follow the orchestrator's log");
 
     // With nothing in flight the drain takes milliseconds and the process (and with it the ops
     // listener and the forward) is gone before a poll started after the signal can look: CI
@@ -144,12 +149,10 @@ fn a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing() {
             "/readyz went not-ready and then answered otherwise: {seen:?}"
         );
     }
-    let log = cluster
-        .logs("orchestrator", true)
-        .expect("the log of the container that was drained");
+    let log = followed.finish();
     assert!(
         log.contains("shutting down") && log.contains("drained"),
-        "the previous container's log does not show the drain (SIGTERM, then \"drained\"):\n{log}"
+        "the followed log does not show the drain (SIGTERM, then \"drained\"):\n{log}"
     );
 
     ready(&cluster);

@@ -89,6 +89,10 @@ pub struct Workspace {
     /// child's id. A worktree with no entry has no parent.
     pub worktree_parents:
         BTreeMap<PathBuf, BTreeMap<crate::worktree::WorktreeId, crate::worktree::ParentLink>>,
+    /// The stored role and depth of each worktree created with no parent link (spec 2414 D3),
+    /// keyed by project path, then by the worktree's id. A linked worktree keeps them on its link.
+    pub worktree_roles:
+        BTreeMap<PathBuf, BTreeMap<crate::worktree::WorktreeId, crate::depth::Standing>>,
 }
 
 impl Workspace {
@@ -174,6 +178,7 @@ impl Workspace {
         self.bindings.remove(&path);
         self.worktree_ids.remove(&path);
         self.worktree_parents.remove(&path);
+        self.worktree_roles.remove(&path);
         if self.active.as_ref() == Some(&path) {
             self.active = None;
         }

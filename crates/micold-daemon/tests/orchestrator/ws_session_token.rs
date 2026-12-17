@@ -7,6 +7,7 @@
 // unix-only: the fixtures run `git`, task sockets and the POSIX stand-in CLI.
 #![cfg(unix)]
 
+use micold_core::depth::{Depth, Standing};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -948,6 +949,7 @@ async fn restart_session_in_a_work_orders_folder_keeps_one_entry_per_upstream() 
             micold_core::session::AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     d.state
@@ -1136,6 +1138,7 @@ async fn a_daemon_side_start_asks_the_orchestrator_nothing() {
             micold_core::session::AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     d.state
@@ -1248,6 +1251,7 @@ async fn deleting_the_last_session_of_a_work_orders_folder_removes_its_binding_a
             micold_core::session::AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     d.state

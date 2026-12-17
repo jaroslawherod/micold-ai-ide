@@ -2,8 +2,8 @@
 //! Claude Code session in the project root creates `a`, `b` under `a` and `c` under `b` through the
 //! micold tool server, as its MCP client would; `d` under `c` would be depth 4 and is refused with
 //! `depth_limit` under the default maximum 3, and its branch is never made. Before any of that
-//! (spec 2286 M2, A6), the root session's `neighbourhood` reports the maximum 3 and itself as the
-//! `bot` at depth 0.
+//! (spec 2286 M2, A6), the root session's `neighbourhood` reports the maximum 3 and itself as
+//! a worker at depth 0.
 
 use micold_e2e::env::cluster_or_skip;
 use serde_json::json;
@@ -31,7 +31,7 @@ fn a_worktree_beyond_the_maximum_depth_is_refused_and_not_created() {
     let near = tools.call("neighbourhood", json!({}));
     assert_eq!(near["max_depth"], 3, "{near}");
     assert_eq!(near["worktree"]["depth"], 0, "{near}");
-    assert_eq!(near["worktree"]["role"], "bot", "{near}");
+    assert_eq!(near["worktree"]["role"], "worker", "{near}");
 
     let a = tools.call("create_worktree", json!({"branch": dir("a")}));
     let mut parent = dir("a");

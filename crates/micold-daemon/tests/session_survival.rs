@@ -15,6 +15,7 @@
 mod conn;
 
 use conn::connect_as;
+use micold_core::depth::{Depth, Standing};
 use std::time::{Duration, Instant};
 
 use alacritty_terminal::grid::Dimensions;
@@ -188,6 +189,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
                 AiCli::Copilot,
                 Some(false),
                 micold_core::occupancy::Additional::No,
+                Standing::worker(Depth(0)),
             )
             .expect("create must succeed");
         let claude_id = state
@@ -197,6 +199,7 @@ fn a_copilot_session_survives_a_daemon_restart_on_the_cli_it_was_started_on() {
                 AiCli::ClaudeCode,
                 Some(false),
                 micold_core::occupancy::Additional::No,
+                Standing::worker(Depth(0)),
             )
             .expect("create must succeed");
         (copilot_id, claude_id)
@@ -355,6 +358,7 @@ async fn a_session_outlives_the_client_that_was_connected_when_it_started() {
             AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
     assert!(state.sessions_for(&project).iter().any(|s| s.id == session));

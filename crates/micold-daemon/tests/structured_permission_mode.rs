@@ -15,6 +15,7 @@
 // unix-only: the stand-in CLI of support/structured.rs is a POSIX shell script on PATH.
 #![cfg(unix)]
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
@@ -249,6 +250,7 @@ async fn a_daemon_restart_lists_and_resumes_each_session_in_its_mode() {
                         SessionKind::Structured,
                         mode,
                         Additional::Yes,
+                        Standing::worker(Depth(0)),
                     )
                     .expect("created");
                 record_conversation(dir, id);
@@ -376,10 +378,18 @@ fn the_catalog_sets_a_structured_sessions_mode_and_refuses_a_terminal_one() {
             AiCli::ClaudeCode,
             SessionKind::Structured,
             Additional::Yes,
+            Standing::worker(Depth(0)),
         )
         .expect("structured created");
     let terminal = catalog
-        .create_session(dir, "", AiCli::ClaudeCode, Some(false), Additional::Yes)
+        .create_session(
+            dir,
+            "",
+            AiCli::ClaudeCode,
+            Some(false),
+            Additional::Yes,
+            Standing::worker(Depth(0)),
+        )
         .expect("terminal created");
 
     assert!(matches!(
@@ -445,6 +455,7 @@ impl Saved {
                 SessionKind::Structured,
                 mode,
                 Additional::Yes,
+                Standing::worker(Depth(0)),
             )
             .expect("created");
         Self {

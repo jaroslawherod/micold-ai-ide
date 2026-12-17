@@ -588,6 +588,10 @@ pub struct Session {
     /// started it there (BUG-2222, BUG-2626). Persisted, so a resume after a daemon restart shares
     /// from the same place; never on the wire.
     pub task_from: Option<std::path::PathBuf>,
+    /// The role and depth stored when the session was created (spec 2414 FR-001), never changed
+    /// afterwards. `None` for a session written before the feature, until the daemon fills it from
+    /// the session's location; set once by the creating path, never from a tool argument.
+    pub standing: Option<crate::depth::Standing>,
 }
 
 impl Session {
@@ -646,6 +650,7 @@ impl Session {
             resume_attempts: 0,
             lost_to_oom: false,
             task_from: None,
+            standing: None,
         }
     }
 
@@ -706,6 +711,7 @@ impl Session {
             resume_attempts: 0,
             lost_to_oom: false,
             task_from: None,
+            standing: None,
         }
     }
 

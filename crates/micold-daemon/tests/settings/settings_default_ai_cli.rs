@@ -25,6 +25,7 @@
 //! a field the daemon has no way to learn about, and `settings_wire` is what a session start reads
 //! to decide which CLI to run.
 
+use micold_core::depth::{Depth, Standing};
 use std::path::PathBuf;
 
 use micold_core::fs_scan::StdFolderScanner;
@@ -195,6 +196,7 @@ fn a_session_started_on_the_third_cli_records_it_and_keeps_it_across_a_restart()
             chosen,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     assert_eq!(
