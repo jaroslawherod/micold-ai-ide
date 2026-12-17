@@ -1726,6 +1726,13 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
+            RequestBody::RefreshClaudeState { daemon } => ServerBody::ClaudeState {
+                report: self
+                    .directory
+                    .refresh_claude_state(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
             RequestBody::GetPlanUsage { daemon } => ServerBody::PlanUsage {
                 usage: self
                     .directory

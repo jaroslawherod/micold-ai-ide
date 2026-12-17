@@ -17,6 +17,7 @@ pub mod attach;
 pub mod attention;
 pub mod backoff;
 pub mod cancel;
+pub mod claude_state;
 pub mod cli_reason;
 pub mod client_api;
 pub mod clock;
