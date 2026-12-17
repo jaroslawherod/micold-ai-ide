@@ -74,11 +74,11 @@ Orchestrator side.
 
 **Independent test**: `pnpm --filter client e2e` provisioned-daemons spec on three browsers and 600 px.
 
-- [ ] T042 [P] [US1] `OrchestratorApi` methods per request in `packages/protocol/src/api.ts`/`wire.ts`, the mock (timer-driven steps, a failure switch) in `packages/protocol/src/mock/`, a failing contract test of mock vs real shape first; real implementation in `packages/protocol/src/real/`
-- [ ] T043 [P] [US1] Failing unit test then `apps/client/src/components/StepProgress.tsx` (typed props, built for reuse, D9)
-- [ ] T044 [US1] Failing Playwright spec `apps/client/e2e/provisioned-daemons.spec.ts` (add form, progress from snapshot, reload keeps progress, failure shows step and cause, second browser sees the add, 600 px, pod kind hidden when not offered, role hiding FR-005, stop and remove confirmations)
-- [ ] T045 [US1] Implement `apps/client/src/features/settings/ProvisionedDaemons.tsx` and `AddDaemonDialog.tsx` from `AppDialog`, `ChoiceGroup`, `OverflowMenu`, `StateIndicator`, `IconAction`; standing daemons keep forget/revoke and get no lifecycle actions (US3 s1)
-- [ ] T046 [US1] Update `docs/user-guide/web-client.md` and `provisioned-daemons.md` with the add dialog and screens
+- [x] T042 [P] [US1] `OrchestratorApi` methods per request in `packages/protocol/src/api.ts`/`wire.ts`, the mock (timer-driven steps, a failure switch) in `packages/protocol/src/mock/`, a failing contract test of mock vs real shape first; real implementation in `packages/protocol/src/real/`
+- [x] T043 [P] [US1] Failing unit test then `apps/client/src/components/StepProgress.tsx` (typed props, built for reuse, D9)
+- [x] T044 [US1] Failing Playwright spec `apps/client/e2e/provisioned-daemons.spec.ts` (add form, progress from snapshot, reload keeps progress, failure shows step and cause, second browser sees the add, 600 px, pod kind hidden when not offered, role hiding FR-005, stop and remove confirmations)
+- [x] T045 [US1] Implement `apps/client/src/features/settings/ProvisionedDaemons.tsx` and `AddDaemonDialog.tsx` from `AppDialog`, `ChoiceGroup`, `OverflowMenu`, `StateIndicator`, `IconAction`; standing daemons keep forget/revoke and get no lifecycle actions (US3 s1)
+- [x] T046 [US1] Update `docs/user-guide/web-client.md` and `provisioned-daemons.md` with the add dialog and screens
 
 ## Phase 8: Restart, gate script, parity (US3, FR-025)
 
