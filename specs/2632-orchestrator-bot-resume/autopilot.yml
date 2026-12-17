@@ -11,17 +11,18 @@ supervised: true
 worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
 started: 2026-12-17
 phase: milestones
-next_step: "design PR merge, then milestone M1"
+next_step: "milestone M1: implement T000-T010, reviews, PR"
 prs:
   - pr: 2699
     purpose: Design
-    state: open
+    state: merged
+    sha: be8b006d61df5239ecb38d7aeb8a0d0a6fc57c01
 milestones:
   - id: M1
     deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
     tasks: T000-T010
     tier: full
-    state: queued
+    state: running
 tasks:
   - id: S
     unit: spec unit
@@ -43,6 +44,48 @@ tasks:
       - gate: plan-review
         status: run
         result: "CLEAN at round 2 (round 1: 2 MAJOR fixed, 3 MINOR fixed; spec FR-018, edge case, SC-005 amended)"
+  - id: T000-T002
+    unit: M1 unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "script suites autopilot-schema, autopilot-schema-drift, autopilot-bot-status, autopilot-queue"
+        status: run
+        result: pending
+      - gate: check-doc-set-complete
+        status: run
+        result: pending
+      - gate: Rust scoped gate
+        status: excluded
+        reason: "no Rust change"
+  - id: T003-T006
+    unit: M1 unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "script suite autopilot-bot-ledger (new), autopilot-queue"
+        status: run
+        result: pending
+      - gate: Rust scoped gate
+        status: excluded
+        reason: "no Rust change"
+  - id: T007-T010
+    unit: M1 unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "check-doc-set-complete; quickstart A and B scenarios recorded in the PR"
+        status: run
+        result: pending
+      - gate: "e2e, sandbox, client tests"
+        status: excluded
+        reason: "skill text and Python helper only; no client, Rust or container change"
 decisions:
   - id: D1
     phase: spec
@@ -50,6 +93,12 @@ decisions:
     answer: "pick the ledger with the latest last_tick, without asking (overrides the issue body)"
     by: user
     evidence: "issue #2632 comment (owner clarification)"
+  - id: D2
+    phase: M1
+    question: "orchestrator-bot was renamed to coordinator on main (#2690) after the plan: where do resume.md and the SKILL.md edits go?"
+    answer: "into .claude/skills/coordinator/ (SKILL.md, resume.md, formats.md); orchestrator-bot/SKILL.md stays the alias that forwards its arguments, so /orchestrator-bot resume still works"
+    by: unit
+    evidence: "ae346f730 #2286 rename; orchestrator-bot/SKILL.md is a 10-line alias"
 reviews:
   - review: Spec review
     round: 1
