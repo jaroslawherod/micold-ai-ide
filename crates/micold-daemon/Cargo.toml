@@ -127,6 +127,12 @@ workspace = true
 name = "orchestrator"
 path = "tests/orchestrator/main.rs"
 
+# #2666: counts the process's children, so it must not share a process with the tests of `orchestrator`
+# that spawn sessions.
+[[test]]
+name = "orchestrator_no_child"
+path = "tests/orchestrator_no_child.rs"
+
 # #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
 # backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.
 [[test]]

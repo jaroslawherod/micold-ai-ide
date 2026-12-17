@@ -416,15 +416,23 @@ fn only_from(fake: &FakeGithub, what: &str, token: &str, repo: &str) {
     );
 }
 
-/// The identity of the only project in the registry.
+/// The identity of the only project in the registry: the row appears once the orchestrator has
+/// reconciled the daemon's catalog, so wait for it, not read once.
 async fn identity(ws: &mut Ws) -> String {
-    let listed = ws
-        .ask(json!({"id":80,"type":"list_project_registry"}))
-        .await;
-    listed["projects"][0]["identity"]
-        .as_str()
-        .unwrap_or_else(|| panic!("a registry row: {listed}"))
-        .to_owned()
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let listed = ws
+            .ask(json!({"id":80,"type":"list_project_registry"}))
+            .await;
+        if let Some(identity) = listed["projects"][0]["identity"].as_str() {
+            return identity.to_owned();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a registry row: {listed}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
 }
 
 /// Save `patch` on the only project in the registry.
