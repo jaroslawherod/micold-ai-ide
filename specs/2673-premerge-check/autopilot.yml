@@ -12,7 +12,10 @@ worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
 phase: milestones
 next_step: "M1 after the design PR merges"
-prs: []
+prs:
+  - pr: 2688
+    purpose: design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T008
