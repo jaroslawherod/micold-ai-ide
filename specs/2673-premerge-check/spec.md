@@ -42,6 +42,16 @@ below produces `VERDICT-REFUSED` (exit 7) unless noted.
 | C11 | The guard itself exits non-zero without a `VERDICT-REFUSED` line, or prints no head | `guard failed: ...`, `guard gave no head` | none |
 | C12 | The ledger does not parse or fails `schema.sh validate ledger` (a missing required field such as `reviews[].round`), so `schema.sh reviews` yields wrong or no rows | surfaces as C4, C5 or C6 | any required field |
 
+## Clarifications
+
+### Session 2026-12-17
+
+- Q: Which ledger states make the PR-to-milestone link derivable without guessing (FR-008)? → A:
+  Only when the PR is the unit's only open PR and exactly one target fits (one milestone in state
+  `open`, `in-review` or `ci` with no `pr`, or for `design` no `prs[]` entry of purpose `design`);
+  otherwise escalate. _(agent-resolved: .claude/skills/speckit-autopilot/schemas/enums.yml#state,
+  spec.md#FR-008 "without guessing")_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Know before arming the wait whether the merge will be allowed (Priority: P1)
@@ -207,17 +217,19 @@ call, so each line has a running cost.
 - **FR-007**: The autopilot merge task (`tasks/merge.md`) MUST run the check before arming
   `wait-merge.sh` and map every failure slug to one action: dispatch a re-review on the current
   head and record it (`no-verdict`, `verdict-stale`, `head-invalid`, `head-unreachable` after a
-  fetch), repair and revalidate (`ledger-repairable`, `pr-link-missing`), the review-round fix
+  fetch), repair and revalidate (`ledger-repairable`, and `pr-link-missing` when FR-008 derives the
+  link), the review-round fix
   loop (`verdict-not-approved`), or escalate (everything else, `ledger-invalid` included).
 - **FR-007a**: The check MUST report `pr-link-missing`, not `no-verdict`, when no row's scope names
   the PR but a `reviews` row exists whose scope is a `milestones[].id` with no `pr`, or `design`
   with no `prs[]` entry of purpose `design`: the verdict is there, only the link is missing.
 - **FR-008**: Ledger repair MUST be limited to required fields whose value is derivable without
   guessing: `worktree_branch` from `git branch --show-current`, and a missing link between the PR
-  and the ledger (`prs[].pr` or `milestones[].pr`) only when [NEEDS CLARIFICATION: which ledger
-  states make the PR-to-milestone link derivable? Recommended: only when exactly one milestone is
-  in state `open`/`in-review`/`ci` with no `pr`, and the PR is the unit's only open PR; otherwise
-  escalate]. It MUST never write or edit a `reviews` row by hand, never invent a verdict or a head,
+  and the ledger (`prs[].pr` or `milestones[].pr`) only when the PR is the unit's only open PR and
+  exactly one target fits: for a milestone, exactly one `milestones[]` entry in state `open`,
+  `in-review` or `ci` with no `pr`; for `design`, no `prs[]` entry of purpose `design`. Any other
+  state (none or several candidates, or another open PR) is `pr-link-missing` with no automatic
+  action and escalates. It MUST never write or edit a `reviews` row by hand, never invent a verdict or a head,
   and MUST revalidate with `schema.sh validate ledger` after every repair.
 - **FR-009**: The loop MUST stop after 3 attempts that do not pass, or at the first slug with no
   automatic action, and send a `blocked` message (schema `blocked`, validated with `schema.sh`)

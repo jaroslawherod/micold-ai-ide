@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
+- [x] No [NEEDS CLARIFICATION] markers remain
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
@@ -33,4 +33,4 @@
 
 - The feature is developer tooling (shell scripts, skill text): script names, exit codes and ledger
   fields are its user-facing interface, so naming them is not an implementation leak.
-- One [NEEDS CLARIFICATION] (FR-008, derivable PR-to-milestone link) is left for the clarify unit.
+- FR-008 resolved in the clarify unit (Clarifications, session 2026-12-17).

@@ -10,8 +10,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
-phase: clarify
-next_step: "Clarify unit: resolve the FR-008 [NEEDS CLARIFICATION] (derivable PR-to-milestone link) in specs/2673-premerge-check/spec.md"
+phase: plan
+next_step: "Plan unit: write plan.md for specs/2673-premerge-check/spec.md (clarify done, 1 round, CLEAN)"
 prs: []
 milestones: []
 tasks:
@@ -25,7 +25,13 @@ tasks:
       - gate: spec-review
         status: run
         result: CLEAN in round 2 (round 1 CHANGES: 3 MAJOR fixed)
-decisions: []
+decisions:
+  - id: D1
+    phase: clarify
+    question: "FR-008: when is the PR-to-ledger link derivable without guessing?"
+    answer: "Only when the PR is the unit's only open PR and exactly one target fits (one milestone open/in-review/ci without pr, or no design prs[] entry); otherwise escalate"
+    by: agent-resolved
+    evidence: ".claude/skills/speckit-autopilot/schemas/enums.yml#state; spec.md FR-008 (without guessing)"
 reviews:
   - review: Spec review
     round: 1
