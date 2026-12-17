@@ -25,35 +25,6 @@ msg() { printf '{"type":"assistant","timestamp":"%s","message":{"id":"%s","model
 { msg 2026-12-07T10:00:00Z m1 10 100 20 5; msg 2026-12-07T10:01:00Z m2 10 200 0 5; } >"$tmp/sess.jsonl"
 msg 2026-12-07T10:00:10Z s1 4 40 8 2 >"$s/subagents/agent-abc123def.jsonl"
 echo '{"description":"review","parentAgentId":"main"}' >"$s/subagents/agent-abc123def.meta.json"
-printf -- '- **Kind**: chore\n- **Issue**: #7\n- **Started**: 2026-12-07\n\n## Review rounds\n\n| Review | Round | Scope | Head | Snapshot | Verdict |\n|---|---|---|---|---|---|\n| A | 1 | C | h | s | OK |\n\n## Follow-ups not done\n\nNone.\n' >"$tmp/l.md"
-python3 -I "$T" --ledger "$tmp/l.md" --phase chore "$tmp/sess.jsonl" >/dev/null
-ok "unit rows" "$(grep -c '^| chore | unit |' "$tmp/l.md")" "2"
-ok "orchestrator row" "$(grep '| unit | orchestrator |' "$tmp/l.md" | cut -d"|" -f5-11 | tr -d ' ')" "sonnet-4-6|-|self|20|300|20|10"
-ok "total row" "$(grep '| total |' "$tmp/l.md" | cut -d'|' -f8-11 | tr -d ' ')" "24|340|28|12"
-ok "total rounds" "$(grep '| total |' "$tmp/l.md" | cut -d'|' -f16 | tr -d ' ')" "1"
-ok "section before the next heading" "$(grep -n '^## ' "$tmp/l.md" | tail -1 | cut -d: -f2)" "## Tokens"
-ok "done-line" "$(python3 -I "$T" --done-line "$tmp/l.md")" "Tokens: #7 flow=chore input=24 cache_read=340 cache_write=28 output=12 cost_eq=$(grep '| total |' "$tmp/l.md" | cut -d'|' -f12 | tr -d ' ')"
-
-# a second phase end with unchanged transcripts adds no unit row and keeps the earlier rows
-before="$(grep '^| chore | unit |' "$tmp/l.md")"
-python3 -I "$T" --ledger "$tmp/l.md" --phase handoff "$tmp/sess.jsonl" >/dev/null
-ok "no unit row without new usage" "$(grep -c '| unit |' "$tmp/l.md")" "2"
-ok "earlier rows kept" "$(grep '^| chore | unit |' "$tmp/l.md")" "$before"
-ok "totals appended" "$(grep -c '| total |' "$tmp/l.md")" "2"
-msg 2026-12-07T10:05:00Z m3 1 10 0 1 >>"$tmp/sess.jsonl"
-python3 -I "$T" --ledger "$tmp/l.md" --phase handoff "$tmp/sess.jsonl" >/dev/null
-ok "delta row" "$(grep '^| handoff | unit |' "$tmp/l.md" | cut -d'|' -f8-11 | tr -d ' ')" "1|10|0|1"
-
-# the template's `## Tokens` heading holds a placeholder and no table; two sessions of one worktree
-printf -- '- **Kind**: chore\n- **Issue**: #8\n\n## Tokens\n\n<placeholder>\n\n## Follow-ups not done\n\nNone.\n' >"$tmp/t.md"
-msg 2026-12-07T11:00:00Z n1 3 30 0 1 >"$tmp/sess2.jsonl"
-python3 -I "$T" --ledger "$tmp/t.md" --phase p1 "$tmp/sess.jsonl" "$tmp/sess2.jsonl" >/dev/null
-ok "template heading, unit row" "$(grep -c '^| p1 | unit | orchestrator |' "$tmp/t.md")" "1"
-ok "template heading, header row" "$(grep -c '^| Phase | Kind |' "$tmp/t.md")" "1"
-msg 2026-12-07T11:05:00Z n2 2 20 0 1 >>"$tmp/sess2.jsonl"
-python3 -I "$T" --ledger "$tmp/t.md" --phase p2 "$tmp/sess.jsonl" "$tmp/sess2.jsonl" >/dev/null
-ok "two sessions, delta" "$(grep '^| p2 | unit |' "$tmp/t.md" | cut -d'|' -f8-11 | tr -d ' ')" "2|20|0|1"
-
 # a YAML ledger (schemas/ledger.yml `tokens`): summed by the report and the DONE line, unit rows only
 mkdir "$tmp/y"
 cat >"$tmp/y/l.autopilot.yml" <<'Y'
@@ -73,8 +44,11 @@ ok "yaml done-line" "$(python3 -I "$T" --done-line "$tmp/y/l.autopilot.yml")" "T
 printf 'flow: chore\nissue: 9\nstarted: 2026-12-09\n# keep me\ntokens: []\nreviews:\n  - {review: A, round: 1, scope: C, head: h, verdict: OK}\nhandover: None.\n' >"$tmp/w.autopilot.yml"
 python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase chore "$tmp/sess.jsonl" >/dev/null
 ok "yaml unit rows" "$(grep -c 'kind: unit' "$tmp/w.autopilot.yml")" "2"
-ok "yaml done-line after append" "$(python3 -I "$T" --done-line "$tmp/w.autopilot.yml" | cut -d" " -f1-7)" "Tokens: #9 flow=chore input=25 cache_read=350 cache_write=28 output=13"
+ok "yaml done-line after append" "$(python3 -I "$T" --done-line "$tmp/w.autopilot.yml" | cut -d" " -f1-7)" "Tokens: #9 flow=chore input=24 cache_read=340 cache_write=28 output=12"
 ok "yaml layout kept" "$(grep -c '^# keep me\|^handover: None.' "$tmp/w.autopilot.yml")" "2"
 python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase again "$tmp/sess.jsonl" >/dev/null
 ok "yaml no double count" "$(grep -c 'kind: unit' "$tmp/w.autopilot.yml")" "2"
+msg 2026-12-07T10:05:00Z m3 1 10 0 1 >>"$tmp/sess.jsonl"
+python3 -I "$T" --ledger "$tmp/w.autopilot.yml" --phase handoff "$tmp/sess.jsonl" >/dev/null
+ok "yaml delta row" "$(awk '/^  - / { on = ($0 ~ /phase: handoff/); u = 0; next } on && /^    kind: unit/ { u = 1 } u && /^    (input|cache_read|cache_write|output):/ { printf "%s ", $2 }' "$tmp/w.autopilot.yml" | tr -d '\n')" "1 10 0 1 "
 exit $fail

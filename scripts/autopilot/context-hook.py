@@ -112,9 +112,8 @@ def names_branch(cwd):
     top, branch = git("rev-parse", "--show-toplevel"), git("branch", "--show-current")
     if not top or not branch:
         return False
-    lines = {f"- **Worktree branch**: {branch}", f"worktree_branch: {branch}"}
-    for pattern in ("specs/*/autopilot.md", "specs/*/autopilot-*.md", "specs/*/bugs/*.autopilot.md", "specs/quick/*.autopilot.md",
-                    "specs/*/autopilot.yml", "specs/*/autopilot-*.yml", "specs/*/bugs/*.autopilot.yml", "specs/quick/*.autopilot.yml"):
+    lines = {f"worktree_branch: {branch}"}
+    for pattern in ("specs/*/autopilot.yml", "specs/*/autopilot-*.yml", "specs/*/bugs/*.autopilot.yml", "specs/quick/*.autopilot.yml"):
         for ledger in glob.glob(os.path.join(top, pattern)):
             try:
                 if lines & set(Path(ledger).read_text(errors="replace").splitlines()):
