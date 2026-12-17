@@ -73,7 +73,7 @@ Verified in this run (research R1 to R3): M5 of #1957 is open (#2667), M6 pendin
 | SC-003 | e2e A2 (`auth can-i`, no ClusterRoleBinding) |
 | SC-004 | chart-check default case |
 | SC-006 | e2e A4 |
-| US1..US5 | e2e A3; A4/A5; A8; A7; A5/A6 respectively, plus core and daemon tests below |
+| US1..US5 | e2e A3; A4/A5; A8 (US3.4) and A8b (US3.5); A7; A5/A6 respectively, plus core and daemon tests below |
 
 ## Test strategy (layer per requirement)
 
@@ -96,7 +96,7 @@ A new shard, modelled on the `provisioner` shard (#1957 T040).
 1. `.github/workflows/ci.yml`, `kube-e2e` matrix (next to `shard: provisioner`, ~line 1259): add `- shard: listener`, `suites: ops`, `matrix: "0"`, `listener: "1"`; env `MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}`. Runs with the `run-e2e` label like the others.
 2. `scripts/e2e-kind.sh`: a block `if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]` after the provisioner block; prints a skip line otherwise (the provisioner block's last lines).
 3. Share, not copy: the provisioner block's `prov_call` (websocat client call), owner sign-in (`prov_setup` lines minting the local link and token), `prov_wait_gone` and `provk` move into `scripts/e2e-kind-common.sh` as `e2e_owner_signin`, `e2e_client_call`, `e2e_wait_gone`, `e2e_ns_kubectl`; both blocks call them (the duplication budget, CLAUDE.md). `scripts/tests/e2e-kind-common.test.sh` gets cases for them.
-4. New `deploy/helm/micold/ci/listener.yaml`: `ci/provisioner.yaml` plus `provisioner.backend: crd`, `listener.enabled: true`, `listener.replicas: 2`, `daemonTemplates.default` with `maxInstances: 2`, storage `1Gi`, retention `delete`, and `daemonTemplates.keep` with retention `keep`, coordinator `cpuMilli: 250`, `memoryBytes: 268435456`. The harness loads the listener image (= the daemon image) via the existing `load-e2e-images` action; no new image.
+4. New `deploy/helm/micold/ci/listener.yaml`: `ci/provisioner.yaml` plus `provisioner.backend: crd`, `listener.enabled: true`, `listener.replicas: 2`, `daemonTemplates.default` with `maxInstances: 2`, storage `1Gi`, retention `delete`, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`, coordinator `cpuMilli: 250`, `memoryBytes: 268435456`. The harness loads the listener image (= the daemon image) via the existing `load-e2e-images` action; no new image.
 5. Setup: namespace, CA and link Secrets (`make_ca_and_link_secrets`), **`kubectl apply -f $CHART/crds/`** (helm does not upgrade CRDs; the e2e proves the documented step), `install_chart wait 300s -f ci/auth.yaml -f ci/listener.yaml --set database.existingSecret=null --set postgres.enabled=true --set provisioner.namespace=$prov_ns --set provisioner.advertiseUrl=`.
 
 **Assertions** (each `listener_fail "<text>"` on a miss; `kubectl` in the sessions namespace unless stated):
@@ -111,8 +111,8 @@ A new shard, modelled on the `provisioner` shard (#1957 T040).
 | A6 | apply a second valid instance (count 2), then a third | third `Pending/TemplateFull`, no pod for it; deleting the second frees it and the third proceeds (maxInstances, US5.1) |
 | A7 | `kubectl delete pod` of the A3 pod (no instance change) | a new pod, same name pattern, instance `Ready`, daemon `running` again within 120 s, never two pods at once (poll every 2 s) (SC-005, US4.1); orchestrator pod restarted (`rollout restart`) mid-flight does not create a second instance (US4.2) |
 | A8 | `stop_provisioned_daemon`; `remove_provisioned_daemon`; and a second daemon removed while `kubectl rollout restart deployment/<release>-listener` runs | stop: pod gone within 60 s, PVC stays, instance `Suspended`; remove: no pod, Secret or PVC with `micold.dev/daemon=<id>` within 60 s (SC-002); the listener-restart run: same; listener scaled to 0 before a delete, up afterwards: leftovers gone (US3.2) |
+| A8b | `install_chart` again with the same `-f`/`--set` plus `--set provisioner.crd.template=keep`, wait for the listener and orchestrator rollouts; add and start a daemon (from the `keep` template, `maxInstances: 1`), then `remove_provisioned_daemon` | no pod or Secret with the daemon label within 60 s, the PVC survives (US3.5); the test deletes the PVC, then restores `provisioner.crd.template=default` the same way (`install_chart` plus rollout wait) before A9 |
 | A9 | `install_chart` again with the same `-f`/`--set` plus `--set provisioner.advertiseUrl=https://127.0.0.1:1` (or `--reuse-values`), then wait for the listener and orchestrator rollouts (the pod enrols against the enrol URL but dials a link that does not answer), add and start a daemon | within ~150 s the daemon row is `failed` with cause `LinkTimeout` (the spec's `NotEnrolled`); its instance, pod, PVC and Secrets are gone; #1957's attempt count is 1 (US3.3, FR-009); then `install_chart` again with `advertiseUrl=` restored and wait for the rollouts, before A10 (or run A10 before A9) |
-| A8b | a second `DaemonTemplate` `keep` with `storage.retention: keep`; add and start a daemon from it, then `remove_provisioned_daemon` | no pod or Secret with the daemon label within 60 s, the PVC survives (US3.5); the test deletes the PVC at the end |
 | A10 | `kubectl scale deployment/<release>-listener --replicas=0`, add and start a daemon | within 30 s the row shows cause `ListenerNotRunning` (FR-019), the instance stays and is not counted `NotEnrolled`; scale back to 2: the instance reaches `Ready` and the daemon runs |
 | leak | `kubectl get daemoninstances,events -o yaml` and `kubectl logs` of the orchestrator and listener pods | no `mce_` (token prefix), no Secret `data` value (FR-012) |
 

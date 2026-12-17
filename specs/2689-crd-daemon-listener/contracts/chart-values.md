@@ -19,7 +19,7 @@ daemonTemplates:          # rendered as DaemonTemplate objects; default one from
     roles: {coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}, worker: {cpuMilli: 4000, memoryBytes: 6442450944}}
     storage: {size: 5Gi, className: "", retention: delete}
     allowedSecrets: []
-    maxInstances: 4
+    maxInstances: 4       # per template: each DaemonTemplate counts only its own instances
 ```
 
 ## What renders

@@ -50,11 +50,11 @@
 
 ## Phase 6: Kind end-to-end, docs
 
-- [ ] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `provisioner.backend: crd`, `listener.replicas: 2`, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep`)
+- [ ] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `provisioner.backend: crd`, `listener.replicas: 2`, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`)
 - [ ] T026 `listener` shard in `scripts/e2e-kind.sh` and `scripts/e2e-kind-common.sh` (apply `crds/` explicitly, `install_chart` with the listener values, `listener_fail`, dump `daemontemplates,daemoninstances` and the Lease on failure); `scripts/tests/e2e-kind-common.test.sh` cases
 - [ ] T027 e2e steps A1 to A4 in `scripts/e2e-kind.sh` (listener up, RBAC `can-i`, add and start, session on the same pod) (SC-001, SC-003, SC-006)
 - [ ] T028 e2e steps A5 to A7 (worker `Unsupported` and forbidden fields, `maxInstances`, pod delete repair and orchestrator restart) (SC-005)
-- [ ] T029 e2e steps A8 and A8b (stop keeps PVC, remove with listener restart and listener down, second template retention `keep` leaves PVC) and the leak check (SC-002, FR-012)
+- [ ] T029 e2e steps A8 and A8b (stop keeps PVC, remove with listener restart and listener down, `install_chart` with `provisioner.crd.template=keep` and rollout wait, retention `keep` leaves PVC, then restore `default` the same way) and the leak check (SC-002, FR-012)
 - [ ] T030 e2e steps A9 and A10: A9 via `install_chart` with the same `-f`/`--set` plus bad `advertiseUrl` and rollout wait, restored the same way before A10 (or A10 first); A10 listener scaled to 0 (FR-009, FR-019)
 - [ ] T031 `.github/workflows/ci.yml` `kube-e2e` listener shard
 - [ ] T032 [P] User guide `docs/user-guide/daemon-templates.md` and `docs/user-guide/provisioned-daemons.md` (CRD apply step, backend values, retention, listener off by default); Constitution VII
