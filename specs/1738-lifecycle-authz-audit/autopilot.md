@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | #PRN | in review |
+| M1 | T001–T011 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | #2695 | in review |
 | M2 | T012–T016 | full | worktree create audited once (ok/failed/busy), even after the socket closes | — | pending |
 
 The first design had M1 = the viewer role gate; #1736 delivered it (D10). The old M1 code is kept
@@ -60,6 +60,8 @@ only as the git tag `1738-m1-old`, never restored. Old M2/M3 are now M1/M2.
 | Design PR review | 3 | 2314 | 813042043aac2cdaf165b8a37afeed3cc1118359 | f38d89a96052f64a2c98928ecb4c15083d94de64:813042043aac2cdaf165b8a37afeed3cc1118359 | CLEAN: rebase onto newer main, specs/1738-* content identical to round 2 head, diff vs main touches only specs/1738-* |
 | Rescope review (spec, plan, tasks) | 1 | spec,plan,tasks | a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | 8b48a2e089a86ba28a7ee1f2fca547d4663293e6:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | CHANGES: 3 MAJOR, 3 MINOR (all fixed) |
 | Rescope review (spec, plan, tasks) | 2 | spec,plan,tasks | a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | d79945714dc68173af8dce1061626ca192eaa506:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | CLEAN: 2 nits (D8 history, long T008 parenthetical) left |
+| Review A (code-review high, M1) | 1 | M1 | c308ad9e2330dc6479aa8a85192554461b8dfd52 | (recorded by hand: record-verdict.sh cannot parse this ledger) | MINOR-ONLY: 2 important fixed, nits fixed or declined |
+| Review B (conformance, M1) | 1 | M1 | c308ad9e2330dc6479aa8a85192554461b8dfd52 | (recorded by hand: record-verdict.sh cannot parse this ledger) | CLEAN after fixes: 2 MAJOR record gaps fixed (drift-M1.md, gate list) |
 
 ## M1 local checks
 
