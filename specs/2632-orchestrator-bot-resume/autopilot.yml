@@ -10,10 +10,15 @@ model: opus
 supervised: true
 worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
 started: 2026-12-17
-phase: tasks
-next_step: "tasks unit"
+phase: design-pr
+next_step: "design PR merge, then milestone M1"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    name: "/orchestrator-bot resume"
+    tasks: T000-T010
+    tier: full
+    state: pending
 tasks:
   - id: S
     unit: spec unit
@@ -66,6 +71,18 @@ reviews:
     scope: design
     snapshot: "d6cd1a4886be4d4d21a16e31feb965a136efd782:405908013a4abf4605abc06272bb84daa3b7a843"
     head: 405908013a4abf4605abc06272bb84daa3b7a843
+    verdict: CLEAN
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "c2c25ed908a60b2a1b56ede1b3c52e31fcf07cea:6051cc5060eab4d515843794d53969c46ea22875"
+    head: 445b72736f236172ae9b322e08d9d578bd1e85cc
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR (all fixed)"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "482be30120e87dd3445a3a31db210e6bd7fd91a2:cad96162c67dd0c576a4dbdf08b1032f15f579d6"
+    head: 445b72736f236172ae9b322e08d9d578bd1e85cc
     verdict: CLEAN
 declined: []
 handover: None.
