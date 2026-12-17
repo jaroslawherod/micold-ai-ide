@@ -158,6 +158,8 @@ handover: |
   broken up that failed only for the seeded reason, up deadline 900/600 s, per-shard timeout, ci-plan-miss cases, CHECKS_LOG truncated and skips allow-listed, L14 reads the phase lines,
   stale comment). Shell suites run here: local-stack-kind, e2e-kind-common, ci-plan-miss, e2e-inventory (all green; needs a real rm on PATH and START_WAIT=600 only on a slow box).
   The PR body is written (title "#2657: Local stack runs on the production Helm chart deployment"). The PR is NOT to be merged or made ready: M1 merges together with M2.
+  CI of 71cecaca9 (run 50050106463): all green. Local shard: job 24m22s (12:25:28-12:49:50), script `ok in 1310 s` (21m50s) incl. S1-S4; phases up 171s fresh, 28s reuse, 108s stopped node, 92s recreated;
+  B1/B2/B3 ok. SC-008 (< 25 min) met but tight; local timeout set to 35 min, prod 20 (prod shard 3 min).
   NEXT: M2 = T020-T027 (the sidecar-layout carry-over and the upgrade shard) per tasks.md, in a fresh thread. See CI_RESULT below for the last run's state.
 escalation: None.
 followups: []

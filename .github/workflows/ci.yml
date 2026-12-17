@@ -1310,8 +1310,8 @@ jobs:
       && needs.classify.outputs.run_e2e == 'true' }}
     runs-on: ubuntu-latest
     # Per shard (#2657 M1, SC-008): `prod` took 3 min of work on its run, `local` ten minutes of script suites and then the live run, which
-    # the shard's own timing table (`phase <name> <n>s`, printed at its end) accounts for; the cap is a hang guard, not the budget.
-    timeout-minutes: ${{ matrix.shard == 'local' && 40 || 20 }}
+    # the shard's own timing table (`phase <name> <n>s`, printed at its end) accounts for; the cap is a hang guard (measured: local 24 min job, 22 min script; prod 3 min), not the budget.
+    timeout-minutes: ${{ matrix.shard == 'local' && 35 || 20 }}
     # #2657 M1: one job, one matrix. `prod` is the production path (scripts/e2e-kind-prod.sh, rows P1..P8) and `local` the
     # kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, rows S1..S4, L01..L15, B1..B3); scripts/e2e-inventory.txt
     # lists the rows of each and scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts and this matrix together.
