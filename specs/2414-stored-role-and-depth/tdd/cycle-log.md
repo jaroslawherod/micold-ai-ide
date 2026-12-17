@@ -9,7 +9,7 @@ existed and failed before the implementation.
 - commit: `ae8c77f14` merged with `origin/main` at `80f2ba377`
 - recorded: cycle 0, before any change
 
-Baseline note: as in specs/2286-orchestrator-bots-m1-depth, behaviors of one source file are driven
+Baseline note: as in specs/2286-coordinator-m1-depth, behaviors of one source file are driven
 as one batch (tests written together against `todo!()` stubs, one red run, one green run) and each
 cycle's "suite" is the touched module's tests.
 

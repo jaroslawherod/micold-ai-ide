@@ -22,7 +22,7 @@ M1a." Next milestones: M2 (one session per worktree) and M3 (role policy rows).
 
 ## Background
 
-M1a (`specs/2286-orchestrator-bots-m1-depth`, merged) added the daemon-side depth limit: each
+M1a (`specs/2286-coordinator-m1-depth`, merged) added the daemon-side depth limit: each
 worktree created through the agent tools records its **depth** on its parent link, and a create
 that would pass `session.max_depth` is refused with `depth_limit`. M1a also defined a **derived**
 role (`bot`, `lead`, `worker`, its FR-007), computed from depth and the maximum every time it is
