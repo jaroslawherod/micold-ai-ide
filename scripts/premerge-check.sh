@@ -57,7 +57,8 @@ fi
 urel=""
 if [ -n "$uledger" ]; then
   udir="$(cd "$(dirname "$uledger")" && pwd -P)"
-  utop="$(cd "$(git -C "$udir" rev-parse --show-toplevel 2>/dev/null)" 2>/dev/null && pwd -P)"
+  utop="$(git -C "$udir" rev-parse --show-toplevel 2>/dev/null)"
+  [ -z "$utop" ] || utop="$(cd "$utop" 2>/dev/null && pwd -P)"
   urel="$udir/$(basename "$uledger")"; [ -z "$utop" ] || urel="${urel#"$utop"/}"
 fi
 
