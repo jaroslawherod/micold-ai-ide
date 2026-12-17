@@ -53,6 +53,13 @@ check "resume prints no handover while it reads None" 0 '^ok$' \
 HANDOVER="M2: T010 done, next T011." ledger specs/042-x/autopilot.yml wt 3-design 10 11
 check "resume prints an open handover" 0 '^HANDOVER M2: T010 done, next T011\.$' "$S/resume.sh"
 
+# #2601: a wait-merge.sh killed by a daemon restart leaves the unit idle; resume says the PR merged.
+pr_json "$d/fx" 11 MERGED > "$d/fx/pr-11.json"
+check "resume says the latest PR merged while the unit was away" 0 '^MERGED-WHILE-AWAY #11 abc123 ' "$S/resume.sh"
+pr_json "$d/fx" 11 OPEN > "$d/fx/pr-11.json"
+check "resume says nothing of a merge while the latest PR is open" 0 '^ok$' \
+  bash -c "out=\$('$S/resume.sh') && ! grep -q '^MERGED-WHILE-AWAY' <<<\"\$out\" && echo ok"
+
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
 ledger specs/042-x/autopilot-77.yml wt 3-design
 check "resume finds a per-issue autopilot-<issue>.yml ledger" 0 '^LEDGER specs/042-x/autopilot-77.yml' "$S/resume.sh"
