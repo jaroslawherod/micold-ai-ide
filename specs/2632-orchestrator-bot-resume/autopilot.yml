@@ -24,7 +24,7 @@ tasks:
     gates:
       - gate: spec-review
         status: run
-        result: pending
+        result: "CLEAN at round 2"
 decisions:
   - id: D1
     phase: spec
@@ -32,7 +32,13 @@ decisions:
     answer: "pick the ledger with the latest last_tick, without asking (overrides the issue body)"
     by: user
     evidence: "issue #2632 comment (owner clarification)"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "a8c9b5d3152fe8c1db5c48ba8f7aee90e3d85bee:034368e3fcd60f972b093259ebc79043a9e3e679"
+    head: d68897e17af2c6160aaa5808e5a3da469210db3e
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR"
 declined: []
 handover: None.
 escalation: None.

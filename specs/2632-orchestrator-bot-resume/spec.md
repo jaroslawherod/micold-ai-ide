@@ -189,8 +189,8 @@ an `ESC` message with its recommended option, and the done row goes through "Cle
 - **FR-011**: For a row whose `news` says `reset requested` with no later `reset done`, resume MUST
   continue "Context reset on request" at step 3 (one `reset-resume` message once the session is
   `awaiting_input`), never repeat `/clear`. The reset steps are recorded in the row's `news` (the
-  skill's "Write `reset requested` in the ledger row") and a `reset` event; the plan confirms the
-  field.
+  skill's "Write `reset requested` in the ledger row"; `news` is the `bot-row` schema's free-text
+  field) and a `reset` event.
 - **FR-012**: After reconciliation resume MUST run "Cleanup of done units" and "Queue"
   (`queue.sh pop` when a slot is free), the same as one heartbeat tick.
 - **FR-013**: Resume MUST schedule the heartbeat at the interval the "Heartbeat" section sets unless
