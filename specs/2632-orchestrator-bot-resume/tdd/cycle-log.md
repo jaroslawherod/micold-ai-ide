@@ -24,3 +24,11 @@ Append only. Newest last.
   renamed from orchestrator-bot on main, decision D2). Suites: schema 254 ok, bot-status 11 ok,
   schema-drift 13 ok, 0 failed.
 - refactor: none needed.
+
+## Cycle 2: B1 (T002) ledger lock and atomic write move to `bot_ledger.py`
+
+- structural move, no behavior: `Refused`, `ledger_path`, `write` and the lock-parse-validate-apply
+  block of `queue.py` `main` moved to new `scripts/autopilot/bot_ledger.py` (`locked_update(path,
+  fn)`); `queue.py` imports them and keeps no copy.
+- green: `bash scripts/tests/autopilot-queue.test.sh` -> 33 ok, 0 failed (unchanged suite).
+- refactor: none beyond the move.

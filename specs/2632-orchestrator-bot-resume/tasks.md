@@ -9,7 +9,7 @@
 
 - [X] T000 [P] Write failing cases first: in `scripts/tests/autopilot-schema.test.sh` a bot ledger with `owner` validates and a non-string `owner` is refused; in `scripts/tests/autopilot-bot-status.test.sh` a ledger with `owner` renders the same status block
 - [X] T001 Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/orchestrator-bot/formats.md`
-- [ ] T002 Move `ledger_path`, the lock and the atomic write out of `scripts/autopilot/queue.py` into new `scripts/autopilot/bot_ledger.py` (`locked_update`, `write`); `queue.py` imports them; `scripts/tests/autopilot-queue.test.sh` stays green
+- [X] T002 Move `ledger_path`, the lock and the atomic write out of `scripts/autopilot/queue.py` into new `scripts/autopilot/bot_ledger.py` (`locked_update`, `write`); `queue.py` imports them; `scripts/tests/autopilot-queue.test.sh` stays green
 
 ## Phase 2: User Story 1 - Resume the last bot without naming it (P1) 🎯 MVP
 
