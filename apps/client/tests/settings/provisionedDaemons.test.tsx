@@ -74,11 +74,12 @@ describe("provisioned daemons (#1957 M5)", () => {
 
   it("walks a start's steps and ends running, then stops", async () => {
     const mock = await withDaemon();
-    mock.control.setProvisionStepMs(500);
+    mock.control.holdProvisionSteps(true);
     await press(screen.getByRole("button", { name: "Start build box" }));
     await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Starting"));
     expect(screen.getByTestId("step-progress")).toBeTruthy();
-    await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Running"), { timeout: 10_000 });
+    for (let i = 0; i < 6; i++) await act(async () => mock.control.advanceProvisionStep());
+    await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Running"));
     expect(screen.queryByTestId("step-progress")).toBeNull();
     await press(screen.getByRole("button", { name: "Stop build box" }));
     await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Stopped"));
@@ -98,7 +99,7 @@ describe("provisioned daemons (#1957 M5)", () => {
 
   it("asks before a stop that ends sessions, and stops once confirmed", async () => {
     const mock = await withDaemon();
-    mock.control.setProvisionStepMs(10_000);
+    mock.control.holdProvisionSteps(true);
     mock.control.setProvisionedSessions("pv1", ["s1", "s2"]);
     await press(screen.getByRole("button", { name: "Start build box" }));
     await waitFor(() => expect(screen.getByTestId("provisioned-state-pv1")).toHaveTextContent("Starting"));

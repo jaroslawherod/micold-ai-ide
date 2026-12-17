@@ -53,8 +53,8 @@ test("the form names a bad field and a taken name", async ({ page }) => {
 test("a start shows its steps from the snapshot and the progress survives leaving Settings", async ({ page }) => {
   const section = await openProvisioned(page);
   await addDaemon(page, "build box");
-  // Slow the mock's steps so the start is still under way when Settings is opened again, however slow the browser.
-  await provisionMock(page, "setProvisionStepMs", 1000);
+  // Hold the mock's steps so the start is still under way when Settings is opened again, however slow the browser.
+  await provisionMock(page, "holdProvisionSteps", true);
   await section.getByRole("button", { name: "Start build box" }).click();
   await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Starting");
   await expect(section.getByTestId("step-progress")).toBeVisible();
@@ -64,7 +64,8 @@ test("a start shows its steps from the snapshot and the progress survives leavin
   await openSettings(page, "daemons");
   const again = page.getByTestId("provisioned-daemons");
   await expect(again.getByTestId("step-progress")).toBeVisible();
-  await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Running", { timeout: 15_000 });
+  for (let i = 0; i < 6; i++) await provisionMock(page, "advanceProvisionStep");
+  await expect(page.getByTestId("provisioned-state-pv1")).toHaveText("Running");
   await expect(again.getByTestId("step-progress")).toHaveCount(0);
 });
 

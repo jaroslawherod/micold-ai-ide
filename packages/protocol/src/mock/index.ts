@@ -28,6 +28,10 @@ export interface MockControl {
   setProvisionedSessions(daemon: string, sessions: string[]): void;
   /** How long a start stays on each step, from now on (default `MOCK_PROVISION_STEP_MS`) (#1957). */
   setProvisionStepMs(ms: number): void;
+  /** While held, a start stays on its step until `advanceProvisionStep` runs, so a test paces it without a clock (#1957). */
+  holdProvisionSteps(hold: boolean): void;
+  /** Finishes the step each held start is on, and moves it to the next one (#1957). */
+  advanceProvisionStep(): void;
   /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
   setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
@@ -321,6 +325,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const provisionedSessions = new Map<string, string[]>();
   let provisionLeftovers: string[] = [];
   const provisionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let provisionHold = false;
+  const heldProvisionSteps = new Map<string, () => void>();
   const putProvisioned = (id: string, row: ProvisionedSummary) => {
     provisioned.get(id)!.row = row;
     pushBatch([{ kind: "upsert", entity: { type: "provisioned", value: { ...row } } }]);
@@ -337,28 +343,28 @@ export function createMockApi(): { api: Api; control: MockControl } {
     const { step: _, failure: __, ...rest } = entry.row;
     entry.attempt = [...entry.attempt.slice(0, index), { step, done: false, elapsedMs: 0 }];
     putProvisioned(id, { ...rest, state: "starting", desired: "running", step });
-    provisionTimers.set(
-      id,
-      setTimeout(() => {
-        const e = provisioned.get(id);
-        if (!e) return;
-        if (provisionFailure?.step === step) {
-          const failed = provisionFailure;
-          provisionFailure = null;
-          const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: provisionStepMs * (index + 1) };
-          e.failure = failure;
-          const { step: _s, ...row } = e.row;
-          putProvisioned(id, { ...row, state: "failed", failure });
-          return;
+    const finishStep = () => {
+      heldProvisionSteps.delete(id);
+      const e = provisioned.get(id);
+      if (!e) return;
+      if (provisionFailure?.step === step) {
+        const failed = provisionFailure;
+        provisionFailure = null;
+        const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: provisionStepMs * (index + 1) };
+        e.failure = failure;
+        const { step: _s, ...row } = e.row;
+        putProvisioned(id, { ...row, state: "failed", failure });
+        return;
+      }
+      e.attempt[index] = { step, done: true, elapsedMs: provisionStepMs };
+      if (index + 1 < PROVISION_STEPS.length) stepProvisionStart(id, index + 1);
+      else {
+        const { step: _s, ...row } = e.row;
+        putProvisioned(id, { ...row, state: "running", desired: "running" });
         }
-        e.attempt[index] = { step, done: true, elapsedMs: provisionStepMs };
-        if (index + 1 < PROVISION_STEPS.length) stepProvisionStart(id, index + 1);
-        else {
-          const { step: _s, ...row } = e.row;
-          putProvisioned(id, { ...row, state: "running", desired: "running" });
-        }
-      }, provisionStepMs),
-    );
+    };
+    if (provisionHold) heldProvisionSteps.set(id, finishStep);
+    else provisionTimers.set(id, setTimeout(finishStep, provisionStepMs));
   };
   const invalidSettings = (settings: KindSettings, name: string) => {
     const fields = [];
@@ -1463,6 +1469,12 @@ export function createMockApi(): { api: Api; control: MockControl } {
     },
     setProvisionStepMs: (ms) => {
       provisionStepMs = ms;
+    },
+    holdProvisionSteps: (hold) => {
+      provisionHold = hold;
+    },
+    advanceProvisionStep: () => {
+      for (const finish of [...heldProvisionSteps.values()]) finish();
     },
     setProvisionedLeftovers: (leftovers) => {
       provisionLeftovers = [...leftovers];
