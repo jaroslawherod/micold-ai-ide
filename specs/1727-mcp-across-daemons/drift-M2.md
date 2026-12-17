@@ -17,3 +17,5 @@ Planned paths not touched:
 - validate.rs: `hide_from_other_daemons` is a plain boolean, so serde refuses a wrong type and an unknown key at parse; there is no value range for a rule to check.
 
 Known window (not a drift): after `[mcp] hide_from_other_daemons` is switched on, the orchestrator's record learns it on the redial, at most about 250 ms of polling plus the redial delay later. The target answers `PeerHidden` from its own configuration in that window, so a read or list is still `not_found` or dropped; only a daemon that goes offline inside the window is named until its next announcement.
+
+- crates/micold-daemon/src/orchestrator_link/dial.rs: `steady_peer` takes a `stop` future so a changed `[mcp]` value ends the link between frames, never mid-frame (T022, a8743b254).

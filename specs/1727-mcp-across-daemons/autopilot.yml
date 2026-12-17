@@ -307,6 +307,18 @@ reviews:
     snapshot: "dae58efe517dc6eadf0ea35facc28de03c192c38:8d6f18cddcc6f681b79234a7896e6a0a53ea6100"
     head: 8d6f18cddcc6f681b79234a7896e6a0a53ea6100
     verdict: "CLEAN (fresh sonnet reviewer on fix diff bc16bfa0b..a8743b254)"
+  - review: Review B
+    round: 2
+    scope: M2
+    snapshot: "unknown:c9ec7e7057c3bdfec053a6e8a37f99b135561f44"
+    head: c9ec7e7057c3bdfec053a6e8a37f99b135561f44
+    verdict: "CHANGES (sonnet, 1 MAJOR: dial.rs unrecorded in drift-M2.md; fixed by a drift line, plan-drift.sh clean; Verify green)"
+  - review: Review B
+    round: 2
+    scope: "2683"
+    snapshot: "unknown:c9ec7e7057c3bdfec053a6e8a37f99b135561f44"
+    head: c9ec7e7057c3bdfec053a6e8a37f99b135561f44
+    verdict: "CHANGES (sonnet, 1 MAJOR: dial.rs unrecorded in drift-M2.md; fixed by a drift line, plan-drift.sh clean; Verify green)"
 declined:
   - milestone: M1
     review: A
