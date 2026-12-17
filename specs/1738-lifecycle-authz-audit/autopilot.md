@@ -24,7 +24,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T011 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | — | in review |
+| M1 | T001–T011 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | #PRN | in review |
 | M2 | T012–T016 | full | worktree create audited once (ok/failed/busy), even after the socket closes | — | pending |
 
 The first design had M1 = the viewer role gate; #1736 delivered it (D10). The old M1 code is kept
