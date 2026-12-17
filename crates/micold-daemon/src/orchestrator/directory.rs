@@ -52,7 +52,7 @@ use tokio::sync::mpsc;
 use micold_core::scoped_credential::SecretToken;
 
 use super::github_api::Issues;
-use super::list::{self, Conversation, LIST_DEADLINE};
+use super::list::{self, Conversation, CLAUDE_CHECK_DEADLINE, LIST_DEADLINE};
 use super::review_relay;
 use super::setup::{self, SetupHandle};
 use super::terminal::{InputSerial, Relay, TerminalHandle};
@@ -440,6 +440,15 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// The owner has seen `daemon`'s one-time upgrade notice: forget it (#2175, FR-046).
     fn dismiss_env_notice<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = daemon;
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Ask `daemon` to run its Claude sign-in check now and return the report it answers with
+    /// (#1952, FR-011).
+    fn refresh_claude_state<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<micold_core::claude_state::ClaudeStateReport, ApiError>> {
         let _ = daemon;
         async { Err(unsupported()) }.boxed()
     }
@@ -3149,6 +3158,23 @@ impl InProcess {
         }
     }
 
+    /// Run `daemon`'s Claude sign-in check now and return its report (#1952, FR-011). A daemon
+    /// that does not announce `claude-state/1` is refused: it would not decode the request.
+    async fn claude_state_of(
+        &self,
+        daemon: &str,
+    ) -> Result<micold_core::claude_state::ClaudeStateReport, ApiError> {
+        let id = self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_CLAUDE_STATE) {
+            return Err(ApiError::refused(
+                "unsupported",
+                "this daemon is too old to report its Claude state",
+            ));
+        }
+        let mut conversation = Conversation::open(&self.shared, &id).map_err(missing)?;
+        within(CLAUDE_CHECK_DEADLINE, conversation.refresh_claude_state()).await
+    }
+
     /// Forget `daemon`'s upgrade notice, in the store when there is one (#2175, FR-046).
     async fn dismiss_notice(&self, daemon: &str) -> Result<(), ApiError> {
         let (shared, daemon) = (Arc::clone(&self.shared), daemon.to_owned());
@@ -4292,6 +4318,7 @@ impl LinkDirectory for InProcess {
                 .await
                 .unwrap_or_default();
             let mut memory = self.shared.memories();
+            let mut claude = self.shared.claude_states();
             let details: Vec<DaemonDetail> = self
                 .shared
                 .registry()
@@ -4301,6 +4328,12 @@ impl LinkDirectory for InProcess {
                     let mut detail = detail_of(record);
                     detail.env_notice = notices.remove(&detail.id).unwrap_or_default();
                     detail.memory = memory.remove(&detail.id);
+                    // An older daemon never reports: absent, which a client shows as unknown.
+                    let reports = detail
+                        .capabilities
+                        .iter()
+                        .any(|c| c == micold_core::work_order::CAP_CLAUDE_STATE);
+                    detail.claude_state = claude.remove(&detail.id).filter(|_| reports);
                     detail
                 })
                 .collect();
@@ -4800,6 +4833,13 @@ impl LinkDirectory for InProcess {
         self.plan_usage(daemon).boxed()
     }
 
+    fn refresh_claude_state<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> BoxFuture<'a, Result<micold_core::claude_state::ClaudeStateReport, ApiError>> {
+        self.claude_state_of(daemon).boxed()
+    }
+
     fn render_prompt_template<'a>(
         &'a self,
         daemon: &'a str,
@@ -5144,6 +5184,7 @@ fn detail_of(record: &DaemonRecord) -> DaemonDetail {
         cert: None,
         env_notice: Vec::new(),
         memory: None,
+        claude_state: None,
     }
 }
 

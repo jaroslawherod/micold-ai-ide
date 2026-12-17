@@ -53,6 +53,7 @@ const CAPABILITIES: &[&str] = &[
     micold_core::migration::CAP_MIGRATION_2,
     crate::startup_edit::CAPABILITY,
     micold_core::work_order::CAP_SESSION_ENV,
+    micold_core::work_order::CAP_CLAUDE_STATE,
     micold_core::work_order::CAP_MCP_RELAY,
     // It reads `PermissionMode::Auto` and launches `--permission-mode auto` (#2206).
     micold_core::work_order::CAP_PERMISSION_AUTO,
@@ -598,11 +599,15 @@ mod tests {
     /// close keeps the loss delay (1 s to 1.2 s).
     #[test]
     fn a_close_1012_redials_within_a_second_and_any_other_keeps_the_loss_delay() {
-        for unit in [0.0, 0.25, 0.5, 1.0] {
+        for (unit, expected) in [
+            (0.0, Duration::ZERO),
+            (0.25, Duration::from_millis(250)),
+            (0.5, Duration::from_millis(500)),
+            (1.0, Duration::from_secs(1)),
+        ] {
             let mut policy = RetryPolicy::new();
             let delay = delay_after_end(&mut policy, Some(1012), unit);
-            assert!(delay <= Duration::from_secs(1), "{unit}: {delay:?}");
-            assert_eq!(delay, Duration::from_secs(1).mul_f64(unit), "{unit}");
+            assert_eq!(delay, expected, "unit {unit}");
             // Dials that fail while the replica starts back off from one second.
             assert_eq!(policy.after_failure(), Duration::from_secs(2));
         }
