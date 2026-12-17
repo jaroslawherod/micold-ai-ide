@@ -120,6 +120,9 @@ const MAX_SSH_GITHUB_ALIASES: usize = 256;
 pub struct DaemonState {
     inner: Mutex<Inner>,
     next_id: AtomicU64,
+    /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
+    /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
+    peer_gateway: Mutex<Option<Arc<dyn crate::mcp::peer::PeerGateway>>>,
     /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
     /// field: a git helper's answer never waits on `inner`.
     task_tokens: crate::task_tokens::TaskTokens,
@@ -1471,6 +1474,7 @@ impl DaemonState {
                 plan_usage_reported: HashMap::new(),
             }),
             next_id: AtomicU64::new(1),
+            peer_gateway: Mutex::new(None),
             task_tokens: crate::task_tokens::TaskTokens::in_base(
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
@@ -3056,6 +3060,22 @@ impl DaemonState {
         let mut env = self.env_include_vars_for(cwd);
         env.extend(self.passed_env_for(cwd));
         env
+    }
+
+    /// The gateway to the other daemons of a project, while one exists (#1727).
+    pub fn peer_gateway(&self) -> Option<Arc<dyn crate::mcp::peer::PeerGateway>> {
+        self.peer_gateway
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Install or clear the gateway with the orchestrator link's state (#1727).
+    pub fn set_peer_gateway(&self, gateway: Option<Arc<dyn crate::mcp::peer::PeerGateway>>) {
+        *self
+            .peer_gateway
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = gateway;
     }
 
     /// The tokens held for the work orders in hand (#2126 M5b).
