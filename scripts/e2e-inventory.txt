@@ -1,0 +1,43 @@
+# The one kind e2e (#2657): row|shard|description. Shards are the matrix of kube-prod-e2e in .github/workflows/ci.yml; rows of
+# `pending-M2` (S5, M1..M9) belong to the upgrade shard of M2 and need no script call or matrix entry until then.
+# scripts/tests/e2e-inventory.test.sh holds the registry, the scripts, the matrix and the spec's inventory together.
+S1|local|chart-local.test.sh: overlay allowed differences over the production render
+S2|local|local-stack-kind.test.sh: kind mode with stub tools
+S3|local|local-stack-probe.test.sh
+S4|local|dockerfile-web.test.sh
+S5|pending-M2|local-stack-migrate.test.sh
+L01|local|up on a new cluster reaches the summary within 300 s (SC-004); the fresh baseline
+L02|local|probe: link sign-in, demo session, web root 200 within 120 s
+L03|local|local-0 and local-1 online, certificate-enrolled, registered; enrollment init container ran once each
+L04|local|one sign-in command per daemon targeting pod/micold-daemon-<i> -c daemon
+L05|local|daemon containers 4 CPU/8Gi limits, 500m/512Mi requests; the orchestrator none
+L06|local|the session probe against the daemon pod
+L07|local|state survives pod deletes and a stopped stack; a deleted daemon pod returns with its volume and no new token
+L08|local|reuse: reusing cluster, up at most 70 percent of L01, data under the layout directories
+L09|local|a stopped node is started again
+L10|local|cluster deleted, data kept: back with no new token; the database from the dump
+L11|local|down keeps the data; reset removes it; reset with nothing exits 0
+L12|local|ephemeral, three daemons: the pod list; TERM deletes the cluster
+L13|local|on failure pods, describe and container logs are printed
+L14|local|each phase prints its duration
+L15|local|the secret scan against the local release
+B1|local|negative control: daemon-pvc-0 emptied, the daemon-state assertion fails
+B2|local|negative control: secrets/ca.* regenerated, the no-new-enrollment assertion fails
+B3|local|negative control: cluster without the data mount, up refuses naming local-stack-down
+P1|prod|chart installs with ci/prod.yaml and capabilityChecks on Gateway API, Envoy Gateway, CloudNativePG
+P2|prod|the HTTPRoute reaches the API through the Gateway NodePort
+P3|prod|the gateway suite (skip until crates/micold-e2e/tests/gateway exists)
+P4|prod|the secret scan of the production release
+P5|prod|the config checksum rollout
+P6|prod|Secret rotation reaches the restarted pod; the scan again
+P7|prod|failure logs are collected for the artifact
+P8|prod|the harness's own cases (e2e-kind-common.test.sh)
+M1|pending-M2|the old sidecar-layout stack is real
+M2|pending-M2|the old stack is given state
+M3|pending-M2|the new stack runs once on the old data directory (a, b, c)
+M4|pending-M2|the carried state equals the recorded state
+M5|pending-M2|the old stack is quiet and digested
+M6|pending-M2|interruptions resume
+M7|pending-M2|a second run is a no-op
+M8|pending-M2|a failed verification leaves the old data and no cluster
+M9|pending-M2|the old layout is untouched

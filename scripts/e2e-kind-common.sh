@@ -93,3 +93,28 @@ build_image() {
 }
 # build_orchestrator_image <image>: the release image (no test hook), loaded into the cluster.
 build_orchestrator_image() { build_image orchestrator "$1"; }
+
+# Check reporting (#2657, contracts/e2e-inventory.md): one `check: <ID> ok|skip <why>|FAILED <why>` line per inventory row,
+# recorded in $CHECKS_LOG, compared at the end with the rows of scripts/e2e-inventory.txt for the shard.
+CHECKS_LOG="${CHECKS_LOG:-$(mktemp "${TMPDIR:-/tmp}/micold-checks-XXXXXX")}"
+check_ok() { echo "check: $1 ok" | tee -a "$CHECKS_LOG"; }
+check_skip() { echo "check: $1 skip $2" | tee -a "$CHECKS_LOG"; }
+check_fail() { echo "check: $1 FAILED $2" | tee -a "$CHECKS_LOG" >&2; }
+# run_check <ID> <command...>: runs the command; its status is the row's verdict. Returns the status, never exits.
+run_check() {
+  local id="$1" rc=0
+  shift
+  "$@" || rc=$?
+  if [ "$rc" -eq 0 ]; then check_ok "$id"; else check_fail "$id" "exit $rc of $*"; fi
+  return "$rc"
+}
+# compare_registry <shard> [registry]: non-zero, naming each row of the shard without a check line or with a FAILED one.
+compare_registry() {
+  local shard="$1" reg="${2:-$ROOT/scripts/e2e-inventory.txt}" id sh _ bad=0
+  while IFS='|' read -r id sh _; do
+    [ "$sh" = "$shard" ] || continue
+    if grep -q "^check: $id FAILED" "$CHECKS_LOG"; then echo "failed check: $id" >&2; bad=1
+    elif ! grep -qE "^check: $id (ok|skip)" "$CHECKS_LOG"; then echo "missing check: $id" >&2; bad=1; fi
+  done < <(grep -v '^#' "$reg")
+  return "$bad"
+}

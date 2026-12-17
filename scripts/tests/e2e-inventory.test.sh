@@ -35,7 +35,7 @@ verify() {
     grep -qE "(run_check|check_ok|check_skip|check_fail|check_row)[[:space:]]+\"?$id\\b" "$root/$script" || { echo "row $id has no check call in $script"; bad=1; }
   done < <(grep -v '^#' "$reg")
   # The matrix and the registry list the same shards (pending rows aside).
-  matrix="$(grep -oE 'shard: \[[^]]*\]' "$root/.github/workflows/ci.yml" | head -n 1 | sed 's/shard: \[//; s/\]//; s/,/ /g')"
+  matrix="$(awk '/^  kube-prod-e2e:/ {f=1; next} f && /^  [a-z]/ {f=0} f' "$root/.github/workflows/ci.yml" | grep -oE 'shard: \[[^]]*\]' | head -n 1 | sed 's/shard: \[//; s/\]//; s/,/ /g')"
   for s in $matrix; do
     grep -qE "^[A-Z][0-9]+\|$s\|" "$reg" || { echo "matrix shard $s has no registry row"; bad=1; }
   done
