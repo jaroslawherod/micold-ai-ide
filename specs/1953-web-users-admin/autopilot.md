@@ -84,6 +84,8 @@ None yet.
 
 ## Notes
 
+CI red attempt 1 (run 50094707339, shard 3/4): ws_viewer sweep over every request kind exceeded the 100-request session burst once list_invites joined main's kinds (replace_provisioned_daemon, id 103, got rate_limited). Fixed: signed_in in ws_viewer.rs turns the session rate limit off.
+
 Tasks unit settled plan open points: refresh rows are never pruned (R-C); `/auth/link/start` needs no change, callback already returns `linked=1` / `error=<reason>` (R-D); `daemon_offline` is a new refusal reason (R-F). `speckit-analyze` fixes: split large tasks, reuse `CopyField` (no `CopyOnceField`), SC-003 qualified for pre-`sid` tokens, FR-006 email optional, FR-018 names the refresh refusals.
 
 M2: Review A (sonnet, diff): CLEAN, 2 MINOR left (a failed reload after create unmounts the one-time dialog; the mock never marks invites expired or redeemed). Review B (conformance): CLEAN, 1 MINOR (ledger, fixed). Verify: jest Invites 6 and protocol 341 green; ws_admin 8, invites store suite and core invite tests green. The M1 branch rebase onto main dropped the already-merged M1 commit (skipped).

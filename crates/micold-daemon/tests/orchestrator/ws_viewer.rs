@@ -6,8 +6,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use micold_core::client_api::classify::{classify, sample, Access, KINDS};
+use micold_core::orchestrator::limits::Limit;
 use micold_core::orchestrator::{AuthStore, Role};
 use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
+use micold_daemon::orchestrator::config::LimitSettings;
 use micold_daemon::orchestrator::ws::ApiOptions;
 use serde_json::{json, Value};
 
@@ -26,6 +28,12 @@ async fn signed_in(role: Role) -> (Arc<StaticAuthenticator>, Api, Ws) {
     let auth = StaticAuthenticator::new(role);
     let api = Api::start_with(ApiOptions {
         authenticator: Some(Arc::clone(&auth) as _),
+        // The sweep over every request kind outgrew the default burst of 100; the rate is not
+        // what these tests are about.
+        limits: LimitSettings {
+            session_requests_per_second: Limit::Off,
+            ..LimitSettings::default()
+        },
         ..fast()
     })
     .await;
