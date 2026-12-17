@@ -4399,6 +4399,7 @@ mod confirmation_retained_tests {
             loss: None,
             self_targeted: false,
             retained,
+            target_daemon: None,
         }
     }
 
