@@ -316,6 +316,18 @@ M7 events → M7, M8.
 - **M25 budgets and audit** (old M6 remainder): per-coordinator limits (live workers, spend),
   append-only audit of delegation and answers. *Depends:* M11, M21.
 
+## Gaps found after the Orca pin (commit 5b1d152), not yet planned
+
+Checked 2026-12-17 against this plan. None blocks M1-M3; each needs a decision before it gets a milestone.
+
+| Gap | In the plan today | Candidate home |
+| --- | --- | --- |
+| Allow-for-session on worker approvals (approve once, apply for the rest of the session) | No: M11 approvals are one-shot | M11 extension |
+| Worker usage limits reported to the coordinator | Partly: `stalled` includes "usage limit" as a cause (gap row 10) but there is no dedicated event with reset time | M7 event kind |
+| Mid-turn message delivery to a busy worker | No: M6 delivers at turn boundaries | M6 follow-up |
+| Workers on other hosts | Partly: M18/M19 select daemons in the cluster; remote daemons (2126 sub-epic D) are not named | M18 input |
+| Chat-app bots (Slack, Telegram) as a coordinator front end | No | New milestone after M21 |
+
 ## Dependency graph
 
 | Milestone | Depends on | Unlocks |
