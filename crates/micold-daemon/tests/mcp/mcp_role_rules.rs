@@ -5,6 +5,8 @@
 
 use serde_json::json;
 
+use crate::mcp_support::log;
+
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT, IN_A};
 
 fn block(rows: &[&str]) -> String {
@@ -44,7 +46,14 @@ async fn a_parent_passed_by_an_agent_is_refused_when_its_row_blocks() {
 }
 
 #[tokio::test]
-async fn a_row_in_warn_mode_lets_the_call_through() {
+async fn a_row_in_warn_mode_lets_the_call_through_and_logs_the_row() {
+    let log = log();
     let f = Fixture::new(None).await;
     f.create(DEFAULT, "w3", json!({"parent": "default"})).await;
+    let text = String::from_utf8_lossy(&log.lock().unwrap()).to_string();
+    assert!(
+        text.lines()
+            .any(|l| l.contains("role rule in warn mode") && l.contains("agent_parent")),
+        "{text}"
+    );
 }
