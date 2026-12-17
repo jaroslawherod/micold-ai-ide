@@ -22,6 +22,12 @@ Facts read from the repository (paths checked in this session):
 
 ## R1. CloudNativePG on a kept data directory
 
+**Result (T002): the proof FAILED; built on fallback (b), owner decision pending (card).** P-write ok (host directory pre-created writable by UID 26).
+P-recreate (c): a new Cluster's `initdb` bootstrap runs `pg_controldata` on the kept directory, renames it to `pgdata_<time>` and initialises a fresh `pgdata`.
+P-adopt: a PVC owned by the Cluster (ownerReference), labelled and annotated re-attaches and the pod runs, but the Cluster never gets a primary
+("DB not available", startup probe failing). Logs: `/tmp/scratch-2657/proof2.log`, `proof3.log`. Built: logical dump in `<data>/dumps/` at `down` and by a
+10 minute CronJob, restored at `up` on a fresh cluster (plan D7). The text below is the superseded first plan.
+
 **Decision**: bind the database claim to `<data>/cnpg` with a static `PersistentVolume`; prove, as M1's first task, that a recreated `Cluster` on it starts
 on the kept `pgdata` ([plan, First proof](plan.md#first-proof-cloudnativepg-on-a-kept-data-directory)); supply the application password through the bootstrap
 Secret so a new cluster does not draw a random one. Rungs, in order: plain claim; claim pre-created with the operator's own labels and annotations

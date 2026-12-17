@@ -23,9 +23,9 @@ directories into the new layout, move the database by logical dump from a copy a
 CloudNativePG as the `app` role, verify, and keep the old directories untouched until an opt-in removal command. Every copy, digest, dump and
 restore runs as a Job in the kind cluster (helpers mount old paths read-only; the restore and row-delete Jobs mount only `migration/` read-only), never in `$CONTAINER_RT run`; a failed migration deletes the new cluster so the previous script still works.
 
-**The first thing milestone M1 does is prove that CloudNativePG starts on a kept host directory
+**(The first proof below FAILED; see D7 for the built fallback. The first thing milestone M1 did was prove that CloudNativePG starts on a kept host directory
 (L10, FR-006)**: [Proof procedure](#first-proof-cloudnativepg-on-a-kept-data-directory).
-Nothing else in M1 is built before its result is known.
+Nothing else in M1 was built before its result was known.)
 
 ## Technical Context
 
@@ -160,7 +160,7 @@ Decisions and rejected alternatives are in [research.md](research.md); the exact
    `claimRef` to the claim it serves) for the orchestrator's `micold-data`, for each `daemon-micold-daemon-<i>`
    and for the database claim `micold-db-1`. The claims stay the chart's own (`volumeClaimTemplates`,
    `pvc.yaml`, CloudNativePG `storage`); the overlay only gives them the class name. Directories: `orchestrator-pvc/`,
-   `daemon-pvc-<i>/`, `cnpg/`, plus `secrets/` and `migration/`: none is a path of the old layout (FR-006).
+   `daemon-pvc-<i>/`, `dumps/`, plus `secrets/` and `migration/` (no `cnpg/`: D7): none is a path of the old layout (FR-006).
 3. **Secrets (FR-004)**: `lib/local-stack-secrets.sh` creates once, `0600` in a `0700` directory:
    `secrets/ca.{key,crt}` (10 years), `secrets/link.{key,crt}` (397 days, renewed when under 30 days remain, never
    the CA), `secrets/db-password`. Every run applies the Secrets `micold-ca`, `micold-link-tls`, the CloudNativePG
@@ -334,6 +334,18 @@ Order:
 - **R3 Between M1 and M2** an old-layout directory is refused (untouched), which would break an existing local stack if M1 merged alone. See D3.
 - **D3 (FR-013, FR-020; orchestrator decision, ledger D6)**: M1 and M2 land together. M2 is built stacked on M1; M1's PR is not merged until M2's PR is green; then both merge back to back, so `main` never refuses an existing local stack. FR-013 is satisfied by M2, not M1.
 - **R4 Host tools**: `openssl` and `node` become prerequisites of `mise run local-stack` (node is already a global mise tool; openssl is checked with the other tools and the message names it).
+
+- **D7 (FR-006, Q1; owner decision pending (card), built on the recommended option (b))**: the First proof FAILED after its one
+  diagnose-and-retry (P-write ok with the directory pre-created writable by UID 26; P-recreate (c): the new Cluster renames the kept
+  `pgdata` to `pgdata_<time>` and runs `initdb`; P-adopt: an owned, labelled, annotated claim re-attaches and the pod runs but the Cluster
+  never gets a primary; logs `/tmp/scratch-2657/proof2.log`, `proof3.log`). Built: the database claim is NOT bound to the host (kind's
+  default class; it persists while the cluster does); `down` writes `<data>/dumps/app-<UTC time>.dump` (`pg_dump -Fc` through `kubectl exec`
+  on the primary, written to a temp name and renamed) before deleting the cluster, and so does the INT/TERM path; a chart CronJob
+  `hostData.dump.enabled` (default off, on in the overlay) writes the same every 10 minutes and keeps the newest 6; `up` on a cluster it
+  just created restores the newest dump: install with `daemons.count=0`, scale the orchestrator to 0, `pg_restore --clean --if-exists
+  --no-owner --no-acl --role=app` as the postgres user through `kubectl exec -i` (no password in argv), scale it back, then enrollment.
+  No `bootstrap.secret`, no `secrets/db-password`, no `cnpg/` directory. M2's migration restores the old dump the same way (to adapt).
+- **R5 (D7)**: the dump covers changes up to the last dump: loss window 10 minutes after an unplanned loss, 0 after `down`.
 
 ## Complexity Tracking
 
