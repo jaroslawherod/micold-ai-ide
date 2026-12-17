@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
 phase: spec
-next_step: "Clarify unit: answer Q1 (CloudNativePG data directory), Q2 (time budgets), Q3 (existing local stacks) of spec.md"
+next_step: "Spec review round 1 (orchestrator dispatches), then clarify unit: Q1 (CloudNativePG data directory) and Q2 (time budgets) of spec.md; Q3 decided by the owner (migrate local data in place)"
 prs: []
 milestones: []
 tasks:
@@ -31,8 +31,8 @@ reviews:
   - review: Spec review
     round: 1
     scope: design
-    snapshot: "8e2b44cee006c9f6916fd41f5c040aad6f9eaa40:f8a4d7595540c8bd077af69036e3c4fab3d75840"
-    head: f8a4d7595540c8bd077af69036e3c4fab3d75840
+    snapshot: "137f6eb2b733ca75a6532c21cb3e9eb3e2dbb04d:c7ad3db2d2e711322b32b107a8cd985f52ea2958"
+    head: c7ad3db2d2e711322b32b107a8cd985f52ea2958
     verdict: pending round 1 dispatched by the orchestrator
 declined: []
 handover: None.
