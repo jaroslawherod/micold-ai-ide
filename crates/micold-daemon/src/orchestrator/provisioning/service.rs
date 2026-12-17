@@ -1,7 +1,7 @@
 //! The client API's provisioning requests (#1957, contracts/client-api.md): owner check, audit,
 //! validation, the store and the `Supervisor`, behind one `handle` call.
 
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use micold_core::client_api::messages::{
     ErrorCode, ProvisionedSummary, ProvisionerKind, RequestBody, ServerBody, StartStepRow,
@@ -13,12 +13,17 @@ use micold_core::orchestrator::provisioning::{
 use micold_core::orchestrator::{AuditStore, Role, StoreError};
 use tokio::sync::Notify;
 
-use super::audit::{authorize_request, ProvisionAction, RequestRefusal};
+use super::audit::{authorize_request, record_leftovers, ProvisionAction, RequestRefusal};
 use super::supervisor::{Clock, Refusal};
-use super::{Availability, EnrollmentMinter, LinkOutcomeSink, Provisioner, Supervisor};
+use super::{
+    Availability, DaemonProbe, EnrollmentMinter, LinkOutcomeSink, Provisioner, Supervisor,
+};
 use crate::orchestrator::authz::NOT_PERMITTED;
 use crate::orchestrator::db::provisioned::{Desired, Insert, ProvisionedRow, SqlProvisionedStore};
 use crate::orchestrator::directory::ApiError;
+
+/// The stand-in session name for a daemon that could not be asked.
+const UNKNOWN_SESSION: &str = "unknown";
 
 /// Why a kind is not offered when nothing serves it.
 const NOT_SERVED: &str = "this orchestrator has no provisioner for this kind";
@@ -34,6 +39,7 @@ pub struct ProvisioningService {
     links: Arc<LinkOutcomeSink>,
     clock: Clock,
     changed: Notify,
+    probe: OnceLock<Arc<dyn DaemonProbe>>,
 }
 
 fn internal(error: &StoreError) -> ApiError {
@@ -56,6 +62,17 @@ impl From<Refusal> for ApiError {
             Refusal::Unavailable(reason) => refused("kind_unavailable", reason),
             Refusal::Busy => refused("already_starting", "another operation is under way"),
             Refusal::NotAllowed(error) => refused("not_allowed", format!("{error:?}")),
+            Refusal::NotMismatched => refused(
+                "not_mismatched",
+                "only a daemon whose version is not supported is replaced",
+            ),
+            Refusal::HasSessions(sessions) => refused(
+                "has_sessions",
+                format!(
+                    "the daemon still runs sessions ({}); end them first",
+                    sessions.join(", ")
+                ),
+            ),
             Refusal::Store(error) => internal(&error),
         }
     }
@@ -124,6 +141,58 @@ impl ProvisioningService {
             links,
             clock,
             changed: Notify::new(),
+            probe: OnceLock::new(),
+        }
+    }
+
+    /// How to ask a daemon for its sessions; set once, when the registry exists.
+    pub fn set_probe(&self, probe: Arc<dyn DaemonProbe>) {
+        let _ = self.probe.set(probe);
+    }
+
+    /// The sessions of `daemon`; a daemon that cannot be asked counts as running one named
+    /// `unknown`, which the owner must confirm for a stop and which blocks a replace.
+    async fn sessions_or_unknown(&self, daemon: &str) -> Vec<String> {
+        self.sessions_of(daemon)
+            .await
+            .unwrap_or_else(|| vec![UNKNOWN_SESSION.to_owned()])
+    }
+
+    async fn sessions_of(&self, daemon: &str) -> Option<Vec<String>> {
+        match self.probe.get() {
+            Some(probe) => probe.sessions(daemon).await,
+            None => Some(Vec::new()),
+        }
+    }
+
+    /// A daemon linked with a version this orchestrator does not support (FR-007a).
+    pub async fn version_mismatch(&self, daemon: &str, found: &str, supported: &[String]) {
+        self.supervisor
+            .version_mismatch(daemon, found, supported)
+            .await;
+        self.changed.notify_one();
+    }
+
+    /// A daemon linked and is accepted.
+    pub async fn linked(&self, daemon: &str) {
+        self.supervisor.linked(daemon).await;
+        self.changed.notify_one();
+    }
+
+    /// Why a new session on `daemon` is refused, when it is a provisioned daemon with a version
+    /// mismatch (FR-007a): both versions are named.
+    pub async fn refuse_session(&self, daemon: &str) -> Option<String> {
+        let id = daemon.to_owned();
+        let row = self.db(move |s| s.get(&id)).await.ok().flatten()?;
+        match row.state {
+            ProvisionState::VersionMismatch {
+                daemon_version,
+                supported,
+            } => Some(format!(
+                "the daemon runs version {daemon_version}; this orchestrator supports {}",
+                supported.join(", ")
+            )),
+            _ => None,
         }
     }
 
@@ -247,32 +316,93 @@ impl ProvisioningService {
                 ServerBody::Ok
             }
             RequestBody::GetStartAttempt { daemon } => self.attempt(daemon).await?,
-            other => return self.not_yet_supported(role, actor, other).await,
+            RequestBody::StopProvisionedDaemon {
+                daemon,
+                confirm_sessions,
+            } => self.stop(role, actor, daemon, confirm_sessions).await?,
+            RequestBody::RemoveProvisionedDaemon { daemon, confirm } => {
+                self.remove(role, actor, daemon, confirm).await?
+            }
+            RequestBody::ReplaceProvisionedDaemon { daemon } => {
+                self.authorize(role, actor, ProvisionAction::Replace, &daemon)
+                    .await?;
+                self.replace(&daemon).await?;
+                ServerBody::Ok
+            }
+            _ => return Err(refused("unsupported", "this request is not served here")),
         };
         self.changed.notify_one();
         Ok(answer)
     }
 
-    /// Stop, remove, replace: owner-checked and audited, then refused.
-    async fn not_yet_supported(
+    /// Stop: a daemon with sessions needs the owner to confirm them by name first (FR-006).
+    async fn stop(
         &self,
         role: Role,
         actor: &str,
-        body: RequestBody,
+        daemon: String,
+        confirmed: Vec<String>,
     ) -> Result<ServerBody, ApiError> {
-        let (action, daemon) = match body {
-            RequestBody::StopProvisionedDaemon { daemon, .. } => (ProvisionAction::Stop, daemon),
-            RequestBody::RemoveProvisionedDaemon { daemon, .. } => {
-                (ProvisionAction::Remove, daemon)
+        self.authorize(role, actor, ProvisionAction::Stop, &daemon)
+            .await?;
+        let sessions = self.sessions_or_unknown(&daemon).await;
+        if sessions.iter().any(|s| !confirmed.contains(s)) {
+            return Ok(ServerBody::ConfirmationRequired {
+                sessions,
+                will_delete: Vec::new(),
+            });
+        }
+        self.supervisor.stop(&daemon).await?;
+        Ok(ServerBody::Ok)
+    }
+
+    /// Remove always confirms, naming what goes (FR-006); then it removes the row even when the
+    /// cluster cannot be reached and names the leftovers (FR-021).
+    async fn remove(
+        &self,
+        role: Role,
+        actor: &str,
+        daemon: String,
+        confirm: bool,
+    ) -> Result<ServerBody, ApiError> {
+        self.authorize(role, actor, ProvisionAction::Remove, &daemon)
+            .await?;
+        if !confirm {
+            let will_delete = self.supervisor.will_delete(&daemon).await?;
+            let sessions = self.sessions_or_unknown(&daemon).await;
+            return Ok(ServerBody::ConfirmationRequired {
+                sessions,
+                will_delete,
+            });
+        }
+        let leftovers = self.supervisor.remove(&daemon).await?;
+        if !leftovers.is_empty() {
+            let (audit, actor, target, names, now) = (
+                Arc::clone(&self.audit),
+                actor.to_owned(),
+                daemon,
+                leftovers.clone(),
+                (self.clock)(),
+            );
+            let noted = tokio::task::spawn_blocking(move || {
+                record_leftovers(audit.as_ref(), &actor, &target, &names, now)
+            })
+            .await;
+            if !matches!(noted, Ok(Ok(()))) {
+                tracing::warn!("provisioning: the leftovers of a remove were not audited");
             }
-            RequestBody::ReplaceProvisionedDaemon { daemon } => (ProvisionAction::Replace, daemon),
-            _ => return Err(refused("unsupported", "this request is not served here")),
-        };
-        self.authorize(role, actor, action, &daemon).await?;
-        Err(refused(
-            "not_yet_supported",
-            "this provisioning request is not supported yet",
-        ))
+        }
+        Ok(ServerBody::Removed { leftovers })
+    }
+
+    /// Replace a mismatched daemon, only when it runs no sessions (FR-007a).
+    async fn replace(&self, daemon: &str) -> Result<(), ApiError> {
+        let sessions = self.sessions_or_unknown(daemon).await;
+        if !sessions.is_empty() {
+            return Err(Refusal::HasSessions(sessions).into());
+        }
+        self.supervisor.replace(daemon).await?;
+        Ok(())
     }
 
     fn check(&self, name: &str, settings: &KindSettings) -> Result<(), Vec<FieldError>> {

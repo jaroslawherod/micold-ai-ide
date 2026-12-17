@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1957
 - **Worktree branch**: feat/1957_triage-daemon-provisioning
 - **Started**: 2026-12-08
-- **Phase**: milestone M3
-- **Next step**: M3 scoped gate, reviews A and B, PR.
+- **Phase**: milestone M4
+- **Next step**: M4 PR open; orchestrator waits on CI and merges; then M5.
 
 ## Pull requests
 
@@ -20,6 +20,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2295 | Design | merged | a02901a22afa03d9bddbb0057fb58247efbba3de |
 | #2521 | Design amendment + M1 | merged | 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0 |
 | #2588 | M2 chart RBAC | merged | 70c51dcf7e16bd7e22fc47475f31bfbc5d4d7e3b |
+| #2594 | M3 pod start | merged | 332ea0e1fb694cc0c82260a270e94c0208cf72ff |
+| #2664 | M4 failures, version, stop, remove | open | |
 
 ## Milestones
 
@@ -27,8 +29,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|---|---|
 | M1 | T001–T022 | full | core behind the client API (fake provisioner), code ships in the design-amendment PR | #2521 | merged |
 | M2 | T023–T025 | full | chart provisioner RBAC | #2588 | merged |
-| M3 | T026–T032 | full | pod start | #2594 | open |
-| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #… | pending |
+| M3 | T026–T032 | full | pod start | #2594 | merged |
+| M4 | T033–T041 | full | failures, version, edit, stop, remove, kind e2e | #2664 | PR open |
 | M5 | T042–T046 | full | web client | #… | pending |
 | M6 | T047–T049 | full | restart, FR-025/FR-026 script, parity | #… | pending |
 
@@ -65,16 +67,28 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A | 2 | M3 | 0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | 5b79046ff9e144a6baff59823842b1c79bad7d43:0a8fa1db191a3253e44b516e4a750fdc7f1100c5 | CLEAN: fix diff 430044783..0a8fa1db1 holds |
 | Review B | 2 | 2594 | fe72b05b12494a9782b8156c455ed03d637212b3 | c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3 | CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted |
 | Review B | 2 | M3 | fe72b05b12494a9782b8156c455ed03d637212b3 | c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3 | CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted |
+| Review A | 1 | M4 | 149bd9ade5730d2cde58f2c873c78db32acb225b | b6696f8def69813c232c508ba86b926c08a0b829:8112ce2479e25c962f0e45c89422ec6f656f0655 | CHANGES: 7 MAJOR (probe unknown/offline/deadline, NeedsUpdate and non-version link report, replace stop failure, move_from race) all fixed; 1 MINOR declined |
+| Review A | 2 | M4 | 149bd9ade5730d2cde58f2c873c78db32acb225b | 6b9739f1ec927d4f3fc1b70bac39c73ac56a6841:38a27b369aaf6f956f647203060dc89622fff45d | CLEAN: fix diff holds; 2 MINOR (const docs fixed; waiter reads non-version refusal as VersionMismatch, pre-existing, noted) |
+| Review B | 1 | M4 | 149bd9ade5730d2cde58f2c873c78db32acb225b | b6696f8def69813c232c508ba86b926c08a0b829:8112ce2479e25c962f0e45c89422ec6f656f0655 | CHANGES: 2 MAJOR (stop probe None fixed, covered by A round 2; e2e-kind harness not wired: gate row records exclusion, follow-up for M6) 2 MINOR (drift paths, SC-005 wall-clock noted) |
+| Review B | 2 | M4 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN: T040 harness wired in M4 (round 1 MAJOR fixed, deferral to M6 rejected); 3 MINOR (pod selector fixed, wait-loop text fixed, helper image pull noted) |
+| Review B | 2 | 2664 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN: T040 harness wired in M4 (round 1 MAJOR fixed, deferral to M6 rejected); 3 MINOR (pod selector fixed, wait-loop text fixed, helper image pull noted) |
+| Review A | 2 | 2664 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN (A round 2 covered the fix diff; harness changes are scripts only) |
+| Review A | 2 | M4 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN (A round 2 covered the fix diff; later changes are scripts only) |
+| Review B | 3 | 2664 | a57e1fefc19b1fc88219bbb561159ab229734215 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix (enroll+link listeners); 2 MINOR fixed (doc, half-made Secrets) |
+| Review B | 3 | M4 | a57e1fefc19b1fc88219bbb561159ab229734215 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix; 2 MINOR fixed |
+| Review B | 3 | 2664 | f8f56d2d4c216f14480412ba3bc91aa5773bee90 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix covered; head after merging origin/main (record-verdict.sh cannot append to a Markdown ledger since #2628, row added by hand) |
+| Review B | 3 | M4 | f8f56d2d4c216f14480412ba3bc91aa5773bee90 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix covered; head after merging origin/main (record-verdict.sh cannot append to a Markdown ledger since #2628, row added by hand) |
 
 ## Declined review findings
 
 | Milestone | Review | Finding | Why declined |
 |---|---|---|---|
+| M4 | A | F8 MINOR remove with confirm=true does not re-check sessions | The remove confirmation names what is deleted; sessions of a daemon being removed go with it, and the owner confirmed the removal. |
 | M3 | A | F6 MINOR missing allowed sign-in Secret ends as TimedOut{pod} | The cause names the pod step; a pre-check of the Secret belongs to the M4 failure causes (T033). |
 
 ## Handover
 
-None. (M3 part 2: daemon modules compiled, provisioning_cluster_rest 6 and provisioning_pod 9 tests green, wiring, docs and ticks done. Decisions: network-policy egress to the API server left for M4 and documented as a limitation; the clone init container takes its credential from an allowed `SignIn { cli: "git" }` secret; pod_image is not the helper image. Impl preceded its tests in part 1: say so in the PR.)
+None.
 
 ## Dropped by the Kubernetes-only decision
 
@@ -90,6 +104,8 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 
 ## Follow-ups not done
 
+- Flake on #2594 (outside this flow): ssh_real_concurrent::ssh_real_two_clients_share_one_daemon_and_one_leaving_leaves_the_other (rerun passed).
+
 - Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed).
 - M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`.
 - M3: networkPolicy egress to the API server with `provisioner.enabled` (and the Edge controller) still open: left for M4.
@@ -104,3 +120,19 @@ None. (MCP flake escalation of 2026-12-14 resolved: rerun and merge on green; CI
 | scripts/autopilot/scoped-gate.sh | run | fmt, clippy green; core tests green except terminal_history_store `unix::the_directory_is_0700_and_the_file_0600` (local setgid env, known, untouched); daemon lib 692 pass, 1 local-env failure `git_credential::get_without_a_file...` (a real token in the env, untouched file) |
 | chart-provisioner.test.sh | run | 27 checks pass (helm 4.3.2) |
 | e2e-kind, sandbox | excluded | M4 owns the kind e2e; on demand in CI |
+
+## Gates (M4: T033-T041)
+
+| Gate | Status | Result |
+|---|---|---|
+| provisioning_version, _failure, _edit, _stop_remove, _supervisor, _pod, _client_api | run | 7, 5, 7, 7, 10, 8, 6 green |
+| chart-provisioner.test.sh | run | 31 checks pass (helm 4.3.2) |
+| scripts/autopilot/scoped-gate.sh | run | fmt, clippy green; core 2271+ green except terminal_history_store 0700 (local env, untouched); daemon lib 702 pass, 1 local-env failure git_credential (untouched); 8 provisioning_* targets green |
+| doc-set check | run | pass |
+| e2e-kind | run in CI only | T040 harness wired in `scripts/e2e-kind.sh` (provisioner mode: `ci/provisioner.yaml` install, owner token via local-link, add and start through the client API, then stop/remove/kube-system refusal) and a `provisioner` shard in ci.yml (websocat pinned); no kind cluster locally, so proof is the `kube-e2e` provisioner shard on PR #2664 (runs with the run-e2e label) |
+
+## Follow-ups (M4)
+
+- Red CI 50014052873 (attempt 1): the provisioner release had no enrollment listener, so no provisioning service (kind_unavailable). Fixed: chart refuses provisioner.enabled without enroll+link, ci/provisioner.yaml enables both, harness makes the CA and link Secrets, orchestrator warns. Still unproven until the provisioner shard runs green.
+- T040 harness: wired in M4 (review B round 2 judged deferral to M6 unacceptable). Unproven until the `provisioner` kube-e2e shard runs green; helper image (alpine/git) is pulled on the kind node.
+- SC-005 isolation probe asserts a 10% median bound on wall time; if it flakes on CI use a paused clock.

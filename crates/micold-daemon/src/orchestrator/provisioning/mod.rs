@@ -23,12 +23,27 @@ use tokio::sync::mpsc::UnboundedSender;
 
 use crate::orchestrator::db::provisioned::ProvisionedRow;
 
-pub use fake::{Behavior, FakeMinter, FakeProvisioner};
+pub use fake::{Behavior, FakeMinter, FakeProbe, FakeProvisioner};
 pub use link_outcome::{
     EnrollmentGrant, EnrollmentMinter, LinkOutcome, LinkOutcomeSink, MintError, ServiceMinter,
 };
 pub use service::ProvisioningService;
 pub use supervisor::{Clock, Refusal, Supervisor};
+
+/// Asks a daemon which sessions it runs (stop confirmation, replace, FR-006, FR-007a).
+pub trait DaemonProbe: Send + Sync {
+    /// The ids of the sessions `daemon` runs; `None` when that cannot be told.
+    fn sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>>;
+}
+
+/// The probe of a deployment that cannot ask: no daemon is known to run a session.
+pub struct NoProbe;
+
+impl DaemonProbe for NoProbe {
+    fn sessions<'a>(&'a self, _daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(async { Some(Vec::new()) })
+    }
+}
 
 /// Whether a kind is offered on this orchestrator.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -156,6 +171,11 @@ pub trait Provisioner: Send + Sync {
         &'a self,
         daemon: &'a ProvisionedRow,
     ) -> BoxFuture<'a, Result<Leftovers, ProvisionFailure>>;
+    /// What a remove deletes, named for the owner's confirmation (FR-006). Also what is reported
+    /// as left behind when the target cannot be reached (FR-021).
+    fn will_delete(&self, _daemon: &ProvisionedRow) -> Vec<String> {
+        Vec::new()
+    }
     /// What the target holds now.
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState>;
     /// Delete what a failed or cancelled attempt created. The names that could not be deleted are
