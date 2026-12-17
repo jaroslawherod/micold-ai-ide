@@ -92,6 +92,24 @@ reviews:
     snapshot: "5046dce0a4f2762438a0aa2f5fd4a01a27cf2d00:4f4e6b7af37018272c2cf37668977559b9448ca2"
     head: 3342315ad98afd55e1820e599d16171b7a41728e
     verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
+    head: 7004da674324b62f07adca14ecbd95ec2f25e819
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
+    head: 7004da674324b62f07adca14ecbd95ec2f25e819
+    verdict: "CLEAN: 2 MINOR fixed, prose only"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "f493831b1576566b588b763ed9f934b07644000d:9d33e3d6f1a72d98ff0388b7e09a6f419506c892"
+    head: 7004da674324b62f07adca14ecbd95ec2f25e819
+    verdict: "CLEAN: carried, prose only fixes since round 2"
 declined: []
 handover: None.
 escalation: None.
