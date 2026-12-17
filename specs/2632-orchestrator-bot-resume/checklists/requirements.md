@@ -31,8 +31,7 @@
 
 ## Notes
 
-- One `[NEEDS CLARIFICATION]` marker is open (detecting a second live bot on the same ledger,
-  FR-018); it goes to the clarify unit.
+- FR-018 (second live bot on the same ledger) was resolved at clarify: the owner rule.
 - The skill's own tools (`list_sessions`, `queue.sh`, `bot-status.sh`) are named because the feature
   is a change to that skill's procedure; they are the observable interface, not an implementation
   choice.
