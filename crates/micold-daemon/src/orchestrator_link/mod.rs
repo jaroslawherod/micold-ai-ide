@@ -53,6 +53,7 @@ const CAPABILITIES: &[&str] = &[
     micold_core::migration::CAP_MIGRATION_2,
     crate::startup_edit::CAPABILITY,
     micold_core::work_order::CAP_SESSION_ENV,
+    micold_core::work_order::CAP_CLAUDE_STATE,
     micold_core::work_order::CAP_MCP_RELAY,
     // It reads `PermissionMode::Auto` and launches `--permission-mode auto` (#2206).
     micold_core::work_order::CAP_PERMISSION_AUTO,

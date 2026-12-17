@@ -41,6 +41,8 @@ pub const CAP_HELD_TOKENS: &str = "held-tokens/1";
 /// and applies the allowlist of an order (#2175). Without it the client says the allowlist is not
 /// applied.
 pub const CAP_SESSION_ENV: &str = "session-env/1";
+/// The daemon reports its Claude sign-in state and answers `ClientMsg::ClaudeStateRefresh` (#1952).
+pub const CAP_CLAUDE_STATE: &str = "claude-state/1";
 
 /// The daemon's capability: it holds upstream credentials per task, runs the credential relay and
 /// takes `UpstreamUpdate` and `UpstreamRevoke` (#2175, FR-043). Without it the orchestrator hands
