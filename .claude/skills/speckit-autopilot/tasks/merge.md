@@ -19,6 +19,7 @@ until grep -q '^WAIT_EXIT=' "$log" || ! kill -0 "$(cat "$log.pid")" 2>/dev/null;
 tail -6 "$log"
 ```
 
+A daemon restart kills this wait and wakes nobody: on any wake, `gh pr view <n> --json state` before waiting again (`resume.sh` prints `MERGED-WHILE-AWAY`).
 It waits for `ci complete`, runs the verdict guard and squash-merges pinned to the head; never merge
 by hand (`gate-hook.sh` denies it), `--delete-branch` or `--admin`. Tooling-only diffs: [ci.md](ci.md). A docs-only chore (no tests, only the completeness check): [docs-only.md](docs-only.md). The e2e jobs run on a PR only on demand: [e2e.md](e2e.md), before merging a change they cover.
 
