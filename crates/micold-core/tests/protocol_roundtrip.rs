@@ -1566,7 +1566,7 @@ fn claude_state_messages_have_the_contract_wire_names() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 113);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 114);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

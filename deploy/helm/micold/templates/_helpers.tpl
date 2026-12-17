@@ -191,7 +191,9 @@ means yes.
 {{- define "micold.orchestratorConfig" -}}
 {{- $rate := dig "limits" "sessionRequestsPerSecond" 20 .Values.orchestrator | toString -}}
 {{- $burst := dig "limits" "sessionRequestBurst" 100 .Values.orchestrator | toString -}}
-{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") -}}yes{{- end -}}
+{{- $upgrades := dig "limits" "upgradesPerMinute" 60 .Values.orchestrator | toString -}}
+{{- $linkBytes := dig "limits" "linkBytesPerSecond" 33554432 .Values.orchestrator | int64 | toString -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") (ne $upgrades "60") (ne $linkBytes "33554432") -}}yes{{- end -}}
 {{- end }}
 
 {{/*

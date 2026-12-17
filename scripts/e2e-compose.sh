@@ -18,6 +18,9 @@ PORT="${MICOLD_COMPOSE_OPS_PORT:-19090}"
 TIMEOUT="${MICOLD_COMPOSE_TIMEOUT:-180}"
 LOG_DIR="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/compose}"
 IMAGE="micold-orchestrator:compose-e2e"
+# shellcheck source=lib/e2e-prebuilt.sh
+. "$ROOT/scripts/lib/e2e-prebuilt.sh"
+CONTAINER_RT=docker
 
 say() { printf 'e2e-compose: %s\n' "$*"; }
 absent() {
@@ -61,8 +64,8 @@ say "docker compose config"
 compose config -q
 if [ "${MICOLD_COMPOSE_CONFIG_ONLY:-}" = 1 ]; then say "config only: done"; exit 0; fi
 
-say "building $IMAGE"
-"$ROOT/scripts/build-lock.sh" docker build -f "$ROOT/Dockerfile.orchestrator" -t "$IMAGE" "$ROOT"
+say "building $IMAGE (MICOLD_E2E_PREBUILT=1 tags the image CI's e2e-images job built instead, #2473)"
+e2e_image orchestrator "$IMAGE" "$ROOT/scripts/build-lock.sh" docker build -f "$ROOT/Dockerfile.orchestrator" -t "$IMAGE" "$ROOT"
 
 say "docker compose up"
 compose up -d

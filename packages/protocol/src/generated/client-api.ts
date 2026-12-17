@@ -287,6 +287,17 @@ export type ClientRequest1 =
        * The session's id.
        */
       session: string;
+      type: "restart_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
       type: "dismiss_lost_to_oom";
     }
   | {
@@ -1637,6 +1648,9 @@ export type ServerMessage1 =
       type: "resync_needed";
     }
   | {
+      type: "going_away";
+    }
+  | {
       /**
        * Provider ids, in the daemon's order.
        */
@@ -2035,8 +2049,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change its start script: it started with a configuration file and is not
-       * a container or pod daemon.
+       * The daemon may change its start script: it started with a configuration file that its
+       * image or chart does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -2047,8 +2061,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change it: it started with a configuration file and is not a container
-       * or pod daemon.
+       * The daemon may change it: it started with a configuration file that its image or chart
+       * does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -2928,7 +2942,8 @@ export interface DaemonDetail {
    */
   id: string;
   /**
-   * `host`, `ssh`, `container` or `kubernetes`.
+   * The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+   * a daemon still running a build from before #2492 reports the kind it started as.
    */
   kind: string;
   /**
@@ -4282,6 +4297,11 @@ export interface RegistryProject {
    * Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
    */
   tracker?: ProjectTracker | null;
+  /**
+   * The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+   * follow its `tracker` and keep their own switches. Empty while no tracker is set.
+   */
+  tracker_lagging?: string[];
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).

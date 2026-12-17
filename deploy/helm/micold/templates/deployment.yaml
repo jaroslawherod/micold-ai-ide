@@ -237,10 +237,8 @@ spec:
             {{- if .Values.provisioner.enabled }}
             - name: MICOLD_PROVISION_POD_NAMESPACE
               value: {{ include "micold.provisionerNamespace" . | quote }}
-            {{- with .Values.provisioner.advertiseUrl }}
             - name: MICOLD_PROVISION_ADVERTISE_URL
-              value: {{ . | quote }}
-            {{- end }}
+              value: {{ default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl | quote }}
             {{- end }}
             {{- with .Values.orchestrator.env }}
             {{- toYaml . | nindent 12 }}

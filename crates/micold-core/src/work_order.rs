@@ -16,8 +16,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::github::GithubRepo;
 use crate::github_token_store::TokenId;
-use crate::project_registry::{GitIdentity, ProjectEntry, ProjectTokenChoice};
+use crate::project_registry::{
+    GitIdentity, ProjectEntry, ProjectTokenChoice, ProjectTracker, TrackerKind,
+};
 use crate::protocol::messages::{ClientMsg, SessionDefinition};
 use crate::scoped_credential::SecretToken;
 use crate::worktree::CreateMode;
@@ -51,6 +54,11 @@ pub const CAP_MCP_RELAY: &str = "mcp-relay/1";
 /// daemon without it; an explicit Auto create or switch is refused with `daemon_needs_upgrade`.
 pub const CAP_PERMISSION_AUTO: &str = "permission-auto/1";
 
+/// The daemon's capability: it reads [`WorkOrder::tracker`], holds it with the task and follows it
+/// in its MCP issue tools and prompt facts (#2341, FR-010). The orchestrator hands a tracker to
+/// no daemon without it, and lists such a daemon as lagging.
+pub const CAP_ISSUE_TRACKER: &str = "issue-tracker/1";
+
 /// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
 pub const LEASE_SECS: u64 = 60;
 
@@ -79,6 +87,11 @@ pub fn takes_mcp_relay<'a>(capabilities: impl IntoIterator<Item = &'a String>) -
 /// Whether a daemon that announced `capabilities` holds per-task tokens and takes clone orders.
 pub fn takes_task_tokens<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
     capabilities.into_iter().any(|c| c == CAP_TASK_TOKEN)
+}
+
+/// Whether a daemon that announced `capabilities` follows the project's issue tracker (#2341).
+pub fn takes_issue_tracker<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities.into_iter().any(|c| c == CAP_ISSUE_TRACKER)
 }
 
 /// A task's id: the session's id, or a generated one for a task with no session.
@@ -219,9 +232,42 @@ pub struct WorkOrder {
     /// applies them to the project before the work. Absent, it keeps its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<crate::project_registry::ProjectJira>,
+    /// The project's issue tracker (#2341, FR-010), only for a daemon that announced
+    /// [`CAP_ISSUE_TRACKER`] and a project whose registry tracker is set: the daemon holds it with
+    /// the task, in memory. Absent, the daemon follows its own switches. An older reader ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<OrderTracker>,
+}
+
+/// The part of a project's tracker setting a daemon follows (#2341): which tracker, and for GitHub
+/// issues the repository to read when it is not the project's remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderTracker {
+    /// The chosen tracker.
+    pub kind: TrackerKind,
+    /// The repository to read issues from; `None` = the project remote's.
+    #[serde(default)]
+    pub github_repository: Option<GithubRepo>,
+}
+
+impl From<&ProjectTracker> for OrderTracker {
+    fn from(tracker: &ProjectTracker) -> Self {
+        Self {
+            kind: tracker.kind,
+            github_repository: tracker.github.repository.clone(),
+        }
+    }
 }
 
 impl WorkOrder {
+    /// This order without its tracker, for a daemon that did not announce [`CAP_ISSUE_TRACKER`].
+    #[must_use]
+    pub fn without_tracker(mut self) -> Self {
+        self.tracker = None;
+        self
+    }
+
     /// This order carrying `token`.
     #[must_use]
     pub fn with_token(mut self, token: HandedToken) -> Self {
@@ -401,6 +447,7 @@ pub fn build_work_order(
             env_allowlist: entry.env_allowlist.clone(),
             upstreams: Vec::new(),
             jira: entry.jira.clone(),
+            tracker: entry.tracker.as_ref().map(OrderTracker::from),
         },
         token,
     })
@@ -462,6 +509,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         env_allowlist: Vec::new(),
         upstreams: Vec::new(),
         jira: entry.jira.clone(),
+        tracker: entry.tracker.as_ref().map(OrderTracker::from),
     }
 }
 

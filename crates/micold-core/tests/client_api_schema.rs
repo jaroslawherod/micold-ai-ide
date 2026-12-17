@@ -101,3 +101,18 @@ fn a_project_carries_its_tracker_and_its_jira_token_is_set_by_identity() {
     let dismiss = request_arm(&value, "dismiss_tracker_notice");
     assert!(dismiss["properties"].get("project").is_some(), "{dismiss}");
 }
+
+/// #2492 FR-007 (US2): Kubernetes is the only runtime, so the client API names no sandbox, no SSH
+/// or container daemon, no `host` daemon kind and no remote host. The startup script's
+/// `once_per_container` value stays: a pod daemon's script runs once per container.
+#[test]
+fn the_schema_names_no_removed_runtime() {
+    let text = schema::document().to_lowercase();
+    let text = text.replace("once_per_container", "");
+    for word in ["sandbox", "ssh", "container", "remote_host", "`host`"] {
+        assert!(
+            !text.contains(word),
+            "the client API schema still names `{word}`"
+        );
+    }
+}

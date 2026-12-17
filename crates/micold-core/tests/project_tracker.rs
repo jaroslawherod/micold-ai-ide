@@ -213,3 +213,79 @@ fn the_github_repository_serializes_as_owner_and_name() {
     );
     assert_eq!(serde_json::from_value::<ProjectTracker>(v).unwrap(), t);
 }
+
+/// #2341 T023: the tracker a work order carries.
+mod in_work_orders {
+    use super::*;
+    use micold_core::project_identity::ProjectIdentity;
+    use micold_core::project_registry::{ProjectEntry, ProjectTokenChoice};
+    use micold_core::work_order::{
+        build_location_order, build_work_order, takes_issue_tracker, OrderRequest, OrderTracker,
+        TaskId, CAP_ISSUE_TRACKER,
+    };
+
+    fn entry(tracker: Option<ProjectTracker>) -> ProjectEntry {
+        let mut entry = ProjectEntry::new(
+            ProjectIdentity::new("remote:github.com/acme/app".to_owned()).unwrap(),
+        );
+        entry.tracker = tracker;
+        entry
+    }
+
+    fn request() -> OrderRequest {
+        OrderRequest {
+            task_id: TaskId::new("t1"),
+            branch: "fix-1".into(),
+            mode: Default::default(),
+            issue: None,
+            session: None,
+        }
+    }
+
+    #[test]
+    fn a_set_tracker_rides_every_order_and_round_trips_in_camel_case() {
+        let mut t = tracker(TrackerKind::GithubIssues);
+        t.github.repository = GithubRepo::parse_entry("acme/issues").ok();
+        let entry = entry(Some(t));
+        let none = ProjectTokenChoice::None;
+        let worktree = build_work_order(&entry, &none, request()).unwrap().order;
+        let location = build_location_order(&entry, &none, TaskId::new("l"), "")
+            .unwrap()
+            .order;
+        for order in [worktree, location] {
+            let want = OrderTracker {
+                kind: TrackerKind::GithubIssues,
+                github_repository: GithubRepo::parse_entry("acme/issues").ok(),
+            };
+            assert_eq!(order.tracker, Some(want));
+            let wire = serde_json::to_value(&order).unwrap();
+            assert_eq!(
+                wire["tracker"],
+                serde_json::json!({"kind":"githubIssues","githubRepository":{"owner":"acme","name":"issues"}})
+            );
+            let back: micold_core::work_order::WorkOrder = serde_json::from_value(wire).unwrap();
+            assert_eq!(back, order);
+            assert_eq!(back.without_tracker().tracker, None);
+        }
+    }
+
+    #[test]
+    fn no_tracker_leaves_the_field_off_the_wire_for_old_readers() {
+        let order = build_work_order(&entry(None), &ProjectTokenChoice::None, request())
+            .unwrap()
+            .order;
+        assert_eq!(order.tracker, None);
+        let wire = serde_json::to_value(&order).unwrap();
+        assert!(wire.get("tracker").is_none(), "absent: {wire}");
+        let old: micold_core::work_order::WorkOrder = serde_json::from_value(wire).unwrap();
+        assert_eq!(old.tracker, None, "an order without it reads as none");
+    }
+
+    #[test]
+    fn the_capability_is_named_and_read_from_the_announcement() {
+        assert_eq!(CAP_ISSUE_TRACKER, "issue-tracker/1");
+        let announced = vec!["work-order/1".to_owned(), CAP_ISSUE_TRACKER.to_owned()];
+        assert!(takes_issue_tracker(&announced));
+        assert!(!takes_issue_tracker(&announced[..1]));
+    }
+}

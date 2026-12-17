@@ -51,7 +51,7 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 | `decisions[].phase` | enum:phase | yes | spec, clarify, plan, tasks, milestones, close, bug, bugfix, chore, done |
 | `decisions[].question` | string | yes |  |
 | `decisions[].answer` | string | yes |  |
-| `decisions[].by` | enum:decided_by | yes | agent-resolved, user |
+| `decisions[].by` | enum:decided_by | yes | agent-resolved, user, supervisor |
 | `decisions[].evidence` | string | yes |  |
 | `reviews` | list | yes | appended by record-verdict.sh, never edited by hand |
 | `reviews[].review` | string | yes |  |
@@ -81,6 +81,13 @@ only `high` and `low`: `default` and `medium` set no `effort:*` label.
 | `tokens[].tool_calls` | int | yes |  |
 | `tokens[].rebuilds` | int | yes |  |
 | `tokens[].review_rounds` | string | no |  |
+| `phase_times` | list | no | wall time per phase or task, appended at phase end next to the tokens rows; read by time-report.sh. A PR's CI wait is one row of kind ci (merge watcher start to merge) with queued_seconds, the time its first check sat queued |
+| `phase_times[].phase` | string | yes |  |
+| `phase_times[].kind` | string | yes | work, ci, review, queue, blocked or owner |
+| `phase_times[].started_at` | string | yes |  |
+| `phase_times[].ended_at` | string | yes |  |
+| `phase_times[].wall_seconds` | int | yes |  |
+| `phase_times[].queued_seconds` | int | no | ci rows: seconds the first check sat queued |
 | `handover` | text | yes | what is done and next, or None. |
 | `escalation` | text | yes | the open question, or None. |
 | `followups` | list | yes |  |

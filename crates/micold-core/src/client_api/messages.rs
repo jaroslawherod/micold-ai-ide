@@ -224,6 +224,16 @@ pub enum RequestBody {
         /// The session's id.
         session: String,
     },
+    /// Restart a session with a configuration refresh: its location's task gets its order again
+    /// with the upstreams mapped now, a live session is stopped, and it starts again resuming its
+    /// conversation; answered `ok` once the daemon has read it, `not_permitted` for an unknown
+    /// daemon and `not_found` for an unknown session (#2630, FR-007, D8).
+    RestartSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
     /// Clear a session's "lost to OOM" marker; answered `ok` (#2383, FR-011).
     DismissLostToOom {
         /// The daemon's id.
@@ -1603,6 +1613,7 @@ impl RequestBody {
             | Self::ListProviders { daemon }
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
+            | Self::RestartSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
             | Self::DismissLostToOom { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
@@ -1911,6 +1922,9 @@ pub enum ServerBody {
         /// Why.
         reason: ResyncReason,
     },
+    /// Unsolicited, no `id`: the orchestrator is shutting down (#1742, FR-007). The close 1012
+    /// follows at once; the client reconnects without showing an error.
+    GoingAway,
     /// The answer to `list_providers` (#2061).
     Providers {
         /// Provider ids, in the daemon's order.
@@ -2179,16 +2193,16 @@ pub enum ServerBody {
     },
     /// The answer to `get_startup_script` and `set_startup_script` (#2061 M6a3b).
     StartupScript {
-        /// The daemon may change its start script: it started with a configuration file and is not
-        /// a container or pod daemon.
+        /// The daemon may change its start script: it started with a configuration file that its
+        /// image or chart does not fix (a pod daemon's does).
         editable: bool,
         /// The start script, `null` when the daemon has none.
         script: Option<crate::protocol::messages::StartupScriptForm>,
     },
     /// The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).
     DaemonEnvAllowlist {
-        /// The daemon may change it: it started with a configuration file and is not a container
-        /// or pod daemon.
+        /// The daemon may change it: it started with a configuration file that its image or chart
+        /// does not fix (a pod daemon's does).
         editable: bool,
         /// The names, sorted.
         names: Vec<String>,
@@ -2472,6 +2486,10 @@ pub struct RegistryProject {
     /// A Jira API token is saved for it (#2341, FR-006); never the value.
     #[serde(default)]
     pub jira_token_saved: bool,
+    /// The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+    /// follow its `tracker` and keep their own switches. Empty while no tracker is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracker_lagging: Vec<String>,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
@@ -2632,7 +2650,8 @@ pub struct DaemonDetail {
     pub name: String,
     /// Its link's state.
     pub status: DaemonStatus,
-    /// `host`, `ssh`, `container` or `kubernetes`.
+    /// The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+    /// a daemon still running a build from before #2492 reports the kind it started as.
     pub kind: String,
     /// The protocol version it announced.
     pub protocol_version: u32,
@@ -3302,6 +3321,21 @@ mod tests {
     }
 
     #[test]
+    fn a_going_away_notice_is_the_unsolicited_contract_frame() {
+        let notice = ServerMessage {
+            id: None,
+            body: ServerBody::GoingAway,
+        };
+        assert_eq!(
+            serde_json::to_value(&notice).unwrap(),
+            json!({"type": "going_away"}),
+            "contracts/client-api.md, shutdown notice"
+        );
+        let back: ServerMessage = serde_json::from_value(json!({"type": "going_away"})).unwrap();
+        assert_eq!(back, notice);
+    }
+
+    #[test]
     fn a_rate_limited_refusal_is_the_contract_frame() {
         let refusal = ServerMessage::rate_limited(
             42,
@@ -3470,6 +3504,15 @@ mod tests {
             {"seq":3,"kind":"remove","entity":{"type":"session","id":"s9"}},
             {"seq":4,"kind":"daemon_status","daemon_id":"d1","status":"needs_update"}
         ]}));
+    }
+
+    /// #2630 T005: the contract's `restart_session` example parses and serializes exactly.
+    #[test]
+    fn the_restart_session_request_round_trips() {
+        let value = json!({"id":7,"type":"restart_session","daemon":"d1","session":"s9"});
+        let parsed: ClientRequest =
+            serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
     }
 
     /// #2061 T006: each JSON example of contracts/terminal-ws.md parses and serializes exactly.
@@ -3765,7 +3808,7 @@ mod tests {
             assert_eq!(serde_json::to_value(&request).unwrap(), value);
         }
         let reply = json!({"id":20,"type":"daemon_details","rows":[{"id":"d1","name":"box",
-            "status":"online","kind":"host","protocol_version":97,"last_seen":1700000000,
+            "status":"online","kind":"kubernetes","protocol_version":97,"last_seen":1700000000,
             "capabilities":["work-order/1"]}]});
         let message: ServerMessage = serde_json::from_value(reply.clone()).unwrap();
         assert_eq!(serde_json::to_value(&message).unwrap(), reply);

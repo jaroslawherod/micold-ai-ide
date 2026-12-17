@@ -9,6 +9,7 @@
 use std::future::Future;
 use std::path::Path;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -16,7 +17,7 @@ use micold_core::memory::{MemorySnapshot, MemorySource};
 use micold_core::occupancy::Additional;
 use micold_core::resume::{give_up_reason, plan_resume};
 use micold_core::session::{
-    SessionId, SessionLifecycle, MAX_RESTART_ATTEMPTS, RESTART_STABLE_AFTER,
+    Session, SessionId, SessionLifecycle, MAX_RESTART_ATTEMPTS, RESTART_STABLE_AFTER,
 };
 use micold_core::terminal::LaunchMode;
 
@@ -73,6 +74,35 @@ fn note_skipped(state: &DaemonState, enabled: bool) {
         } else if s.lifecycle == SessionLifecycle::Idle {
             state.note_resume_skip(s.id, REASON_NO_CONVERSATION);
         }
+    }
+}
+
+/// What the sweeps of one daemon run share (#2479): whether the restart followed an `oom_kill`, so
+/// the sessions a stateless daemon restores later are planned as the startup sweep planned, and one
+/// pass at a time, so two passes never plan the same session.
+#[derive(Debug, Default)]
+pub struct Sweeps {
+    after_oom: AtomicBool,
+    pass: tokio::sync::Mutex<()>,
+    /// Restored and presented since the last [`after_restore`] took them.
+    restored: std::sync::Mutex<Vec<SessionId>>,
+    /// Whether a [`run_waiting`] loop runs: one per daemon, so the gate admits one at a time.
+    waiting_loop: AtomicBool,
+}
+
+impl Sweeps {
+    /// Hand `ids`, restored and presented just now, to the next [`after_restore`].
+    pub fn restored(&self, ids: Vec<SessionId>) {
+        if let Ok(mut pending) = self.restored.lock() {
+            pending.extend(ids);
+        }
+    }
+
+    fn take_restored(&self) -> Vec<SessionId> {
+        self.restored
+            .lock()
+            .map(|mut p| std::mem::take(&mut *p))
+            .unwrap_or_default()
     }
 }
 
@@ -144,7 +174,25 @@ pub async fn pass(
     max_attempts: u8,
     launch: Launch<'_>,
 ) -> Outcome {
-    let sessions = state.sessions_for_resume();
+    pass_where(state, snapshot, oom_lost, max_attempts, launch, |_| true).await
+}
+
+/// [`pass`] acting only on the sessions `only` accepts; the plan still counts every live session.
+async fn pass_where(
+    state: &Arc<DaemonState>,
+    snapshot: Option<&MemorySnapshot>,
+    oom_lost: bool,
+    max_attempts: u8,
+    launch: Launch<'_>,
+    only: impl Fn(&Session) -> bool,
+) -> Outcome {
+    let _one_at_a_time = state.sweeps().pass.lock().await;
+    // Out-of-scope candidates are left out of the plan; the live sessions still count for the cap.
+    let sessions: Vec<Session> = state
+        .sessions_for_resume()
+        .into_iter()
+        .filter(|s| only(s) || !micold_core::resume::is_candidate(s))
+        .collect();
     let plan = plan_resume(&sessions, snapshot, oom_lost, max_attempts);
     let mut outcome = Outcome::default();
     for id in plan.give_up {
@@ -203,6 +251,7 @@ pub async fn startup(
     let snapshot = source.snapshot().ok();
     let previous = data_dir.and_then(crate::memory::read_last);
     let oom_lost = oom_rose(previous, snapshot.as_ref().map(|s| s.events.oom_kill));
+    state.sweeps().after_oom.store(oom_lost, Ordering::Relaxed);
     if oom_lost {
         let ids: Vec<SessionId> = state
             .sessions_for_resume()
@@ -227,6 +276,39 @@ pub async fn startup(
     (oom_lost, outcome.waiting.len())
 }
 
+/// The sweep for the sessions a stateless daemon restored from their records once their project
+/// was served, after [`startup`] ran on a catalog that did not hold them yet (#2479). Plans them as
+/// the startup sweep would have, with its `oom_kill` verdict, leaving the sessions that already
+/// wait for memory to [`run_waiting`]. Returns how many wait; a disabled sweep only says why.
+pub async fn after_restore(
+    state: &Arc<DaemonState>,
+    config: ResumeConfig,
+    source: &dyn MemorySource,
+    launch: Launch<'_>,
+) -> usize {
+    note_skipped(state, config.enabled);
+    let ids = state.sweeps().take_restored();
+    if !config.enabled || ids.is_empty() {
+        return 0;
+    }
+    let oom_lost = state.sweeps().after_oom.load(Ordering::Relaxed);
+    if oom_lost {
+        state.flag_lost_to_oom(&ids);
+    }
+    let restored = |s: &Session| ids.contains(&s.id);
+    let snapshot = source.snapshot().ok();
+    let outcome = pass_where(
+        state,
+        snapshot.as_ref(),
+        oom_lost,
+        config.max_attempts,
+        launch,
+        restored,
+    )
+    .await;
+    outcome.waiting.len()
+}
+
 /// Whether any session waits for memory.
 #[must_use]
 pub fn any_waiting(state: &DaemonState) -> bool {
@@ -243,17 +325,51 @@ pub async fn run_waiting(
     source: Box<dyn MemorySource>,
     interval: Duration,
 ) {
+    let flag = &state.sweeps().waiting_loop;
+    let Some(mut held) = WaitingLoop::take(flag) else {
+        return;
+    };
     let launch = launch_resume(&state);
-    while any_waiting(&state) {
+    loop {
+        run_waiting_once(&state, config, source.as_ref(), interval, &launch).await;
+        drop(held);
+        // A session queued after the last check, while the flag was still up, is ours.
+        if !any_waiting(&state) {
+            return;
+        }
+        match WaitingLoop::take(flag) {
+            Some(again) => held = again,
+            None => return,
+        }
+    }
+}
+
+/// The one [`run_waiting`] loop's hold on its flag. Dropping it lowers the flag, so a loop that
+/// panics or is cancelled does not keep every later loop out.
+struct WaitingLoop<'a>(&'a AtomicBool);
+
+impl<'a> WaitingLoop<'a> {
+    fn take(flag: &'a AtomicBool) -> Option<Self> {
+        (!flag.swap(true, Ordering::SeqCst)).then_some(Self(flag))
+    }
+}
+
+impl Drop for WaitingLoop<'_> {
+    fn drop(&mut self) {
+        self.0.store(false, Ordering::SeqCst);
+    }
+}
+
+async fn run_waiting_once(
+    state: &Arc<DaemonState>,
+    config: ResumeConfig,
+    source: &dyn MemorySource,
+    interval: Duration,
+    launch: Launch<'_>,
+) {
+    while any_waiting(state) {
         tokio::time::sleep(interval).await;
         let snapshot = source.snapshot().ok();
-        pass(
-            &state,
-            snapshot.as_ref(),
-            true,
-            config.max_attempts,
-            &launch,
-        )
-        .await;
+        pass(state, snapshot.as_ref(), true, config.max_attempts, launch).await;
     }
 }

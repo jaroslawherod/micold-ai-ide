@@ -22,6 +22,11 @@ and `effort`.
   no cycle. `dependency_order` says it in words, naming what can run in parallel.
 - **Independently buildable:** a milestone builds and tests green on `main` with only its `depends`
   merged. When it needs something later, move that work forward or merge the two.
+- **Fewer, larger milestones (#2607).** One milestone is one PR and one CI run, so cut as few as the
+  cap allows: merge slices that are not independently observable, and split only along an acceptance
+  criterion when the cap forces it.
+- **One issue per milestone:** each milestone is exactly one tracker task, and no task covers two
+  milestones. Slices of one milestone are corrected in the plan, never listed as `M1..Mn`.
 
 The Review unit checks exactly this: each milestone independently buildable, `depends` earlier ids
 only, no cycle, flow and effort fit the change, goal and acceptance observable.

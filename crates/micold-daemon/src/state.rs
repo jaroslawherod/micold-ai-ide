@@ -6,7 +6,7 @@
 //! writer tasks own the socket sink. That keeps a slow or stuck client from blocking the state lock.
 
 use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -136,11 +136,18 @@ pub struct DaemonState {
     /// The allowlist names of the work order that started the task running in each worktree,
     /// beside [`Self::task_session_env`] (#2175, FR-044): names only.
     task_allowlist: Mutex<HashMap<PathBuf, (micold_core::work_order::TaskId, Vec<String>)>>,
+    /// The issue tracker each project's work orders handed this daemon (#2341, FR-010), in memory
+    /// and dropped with the task.
+    held_trackers: crate::held_trackers::HeldTrackers,
     /// BUG-2222: per working directory, the location tasks its sessions got from an agent's
     /// location ([`Self::share_location_task`]) rather than from an order of their own. One stays
     /// listed after the location's own order takes the directory over, as the sessions already
     /// there keep its socket. Locked only under [`Self::task_session_env`].
     shared_tasks: Mutex<HashMap<PathBuf, Vec<micold_core::work_order::TaskId>>>,
+    /// The location each shared task in `shared_tasks` came from (BUG-2626), by where it is used;
+    /// read only while the location is in `shared_tasks`, so a stale entry is never used. Locked
+    /// only under [`Self::task_session_env`].
+    task_origins: Mutex<HashMap<PathBuf, PathBuf>>,
     /// The one-time upgrade notice of the explicit session environment, once the data directory
     /// is known (#2175, FR-046).
     env_notice: std::sync::OnceLock<crate::env_notice::EnvNotice>,
@@ -148,6 +155,8 @@ pub struct DaemonState {
     memory: crate::memory::MemoryHub,
     /// The last Claude sign-in check and the one in flight (#1952).
     claude_state: Arc<crate::claude_state::ClaudeStateHub>,
+    /// What the resume sweeps of this run share (#2479).
+    sweeps: crate::resume::Sweeps,
     /// The connection count the idle rule reads (feature 028, data-model G1).
     ///
     /// Its own mutex rather than a field on `Inner`, because it is read on a timer by the idle
@@ -1092,6 +1101,23 @@ fn session_dir_var(env: &[(String, String)], var: &str) -> Option<PathBuf> {
         .map(PathBuf::from)
 }
 
+/// Whether a session's provider has recorded the conversation `id` in `cwd` (FR-006a/b), asking
+/// each provider about its own sessions (feature 026: one provider reports no conversation for ids
+/// it has never seen). Config dirs are resolved lazily, once each, and independently: one
+/// provider's unresolvable directory suppresses only its own sessions. **Blocking**: stats the
+/// provider's store.
+fn conversation_probe() -> impl Fn(SessionId, &Path, AiCli) -> bool {
+    let config_dirs: RefCell<HashMap<AiCli, Option<PathBuf>>> = RefCell::new(HashMap::new());
+    move |id, cwd, which| {
+        let provider = which.provider();
+        let mut dirs = config_dirs.borrow_mut();
+        match dirs.entry(which).or_insert_with(|| provider.config_dir()) {
+            Some(config) => provider.has_recorded_conversation(config, cwd, id.0),
+            None => false,
+        }
+    }
+}
+
 /// Project the core [`worktree::WorktreeStatus`] (git-discovery facts) onto the wire enum the client
 /// renders. `Invalid` (an on-disk dir git does not know) maps to `Prunable` — the actionable state
 /// telling the user git would drop it.
@@ -1448,10 +1474,13 @@ impl DaemonState {
             project_identities: Mutex::default(),
             location_waits: Mutex::default(),
             task_allowlist: Mutex::default(),
+            held_trackers: crate::held_trackers::HeldTrackers::default(),
             shared_tasks: Mutex::default(),
+            task_origins: Mutex::default(),
             env_notice: std::sync::OnceLock::new(),
             memory: crate::memory::MemoryHub::default(),
             claude_state: Arc::default(),
+            sweeps: crate::resume::Sweeps::default(),
             // Armed from construction: a daemon spawned by a client that dies before handshaking
             // must not outlive the machine (G1).
             presence: Mutex::new(Presence::new(micold_core::clock::now())),
@@ -2877,6 +2906,12 @@ impl DaemonState {
         let _ = self.env_notice.set(notice);
     }
 
+    /// What the resume sweeps of this run share (#2479).
+    #[must_use]
+    pub fn sweeps(&self) -> &crate::resume::Sweeps {
+        &self.sweeps
+    }
+
     /// The daemon's memory sampler state (#2383).
     #[must_use]
     pub fn memory(&self) -> &crate::memory::MemoryHub {
@@ -3379,6 +3414,7 @@ impl DaemonState {
                 }
             } else {
                 self.task_tokens.end(task);
+                self.held_trackers.end(task);
                 sessions.retain(|_, (id, _, _)| id != task);
                 allowlist.retain(|_, (id, _)| id != task);
                 shared
@@ -3403,6 +3439,7 @@ impl DaemonState {
     /// The task is over: drop its holding, its socket and its session environment (FR-009).
     pub fn end_task(&self, task: &micold_core::work_order::TaskId) {
         self.task_tokens.end(task);
+        self.held_trackers.end(task);
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3433,6 +3470,86 @@ impl DaemonState {
     /// check off `cwd` until [`Self::location_create_settled`] with it, once the start is done,
     /// one wait per start (review A F3), for as long as the start takes (F5).
     pub fn share_location_task(&self, from: &Path, cwd: &Path) -> bool {
+        if !self.share_held_task(from, cwd) {
+            return false;
+        }
+        self.location_waits
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(cwd.to_path_buf())
+            .or_default()
+            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
+        true
+    }
+
+    /// BUG-2626: a session of a child worktree, started or respawned, gets the task its agent
+    /// shared there ([`Self::share_location_task`]), which a daemon restart ends: it re-holds only
+    /// the locations an order named, never the worktrees an agent's session shared a task into.
+    ///
+    /// On a `resume` with no task in the session's location, the task is shared again from the
+    /// location the session's record names, the project's own location when it names none (a
+    /// session created before the record kept it); never on a fresh start, which has no task to
+    /// get back. The session is in the catalog, so its location is occupied and no wait is needed.
+    /// Then, a session with nothing recorded gets the place its location's shared task came from
+    /// recorded, for the next restart.
+    fn restore_shared_task(&self, id: SessionId, resume: bool) {
+        let found = {
+            let inner = self.lock();
+            inner
+                .catalog
+                .workspace()
+                .sessions
+                .iter()
+                .find_map(|(project, list)| {
+                    list.iter().find(|s| s.id == id).map(|s| {
+                        (
+                            project.clone(),
+                            s.location.cwd(project),
+                            s.task_from.clone(),
+                        )
+                    })
+                })
+        };
+        let Some((project, cwd, recorded)) = found else {
+            return;
+        };
+        if resume && self.task_at(&cwd).is_none() {
+            let from = recorded.clone().unwrap_or(project);
+            if from != cwd {
+                self.share_held_task(&from, &cwd);
+            }
+        }
+        if recorded.is_none() {
+            if let Some(origin) = self.shared_task_origin(&cwd) {
+                self.lock().catalog.set_task_from(id, &origin);
+            }
+        }
+    }
+
+    /// Where the task shared into `cwd` came from, while it is shared there.
+    fn shared_task_origin(&self, cwd: &Path) -> Option<PathBuf> {
+        let sessions = self
+            .task_session_env
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let (live, _, _) = sessions.get(cwd)?;
+        let shared = self
+            .shared_tasks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if !shared.get(cwd).is_some_and(|list| list.contains(live)) {
+            return None;
+        }
+        self.task_origins
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(cwd)
+            .cloned()
+    }
+
+    /// Share the location task held at `from` into `cwd` (see [`Self::share_location_task`]),
+    /// without a wait. True when `cwd` holds that task now.
+    fn share_held_task(&self, from: &Path, cwd: &Path) -> bool {
         let mut sessions = self
             .task_session_env
             .lock()
@@ -3463,15 +3580,13 @@ impl DaemonState {
                     .entry(cwd.to_path_buf())
                     .or_default()
                     .push(held.0.clone());
+                self.task_origins
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner)
+                    .insert(cwd.to_path_buf(), from.to_path_buf());
                 sessions.insert(cwd.to_path_buf(), held);
             }
         }
-        self.location_waits
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .entry(cwd.to_path_buf())
-            .or_default()
-            .push((AGENT_CLIENT, Instant::now() + AGENT_WAIT));
         true
     }
 
@@ -4588,6 +4703,21 @@ impl DaemonState {
     /// `SettingsChanged` to every client, so every window follows the switch (FR-008).
     pub fn set_github_issues_enabled(&self, on: bool) -> std::io::Result<()> {
         self.change_settings(|catalog| catalog.set_github_issues_enabled(on))
+    }
+
+    /// The issue tracker handed to this daemon for `project` with a work order, if any (#2341).
+    pub fn held_trackers(&self) -> &crate::held_trackers::HeldTrackers {
+        &self.held_trackers
+    }
+
+    /// Where `project`'s GitHub issues are read from: the held tracker's, else this daemon's own
+    /// switch (#2341, FR-010, FR-013). See [`crate::held_trackers::HeldTrackers::github_issues`].
+    pub fn github_issues_for(
+        &self,
+        project: &Path,
+    ) -> Result<Option<micold_core::github::GithubRepo>, crate::held_trackers::IssuesOff> {
+        self.held_trackers
+            .github_issues(project, self.github_issues_enabled())
     }
 
     /// Whether the GitHub issues integration is on (feature 1102).
@@ -7570,9 +7700,30 @@ impl DaemonState {
         if recorded.is_empty() {
             return 0;
         }
-        self.lock()
-            .catalog
-            .adopt_recorded_sessions(project, recorded)
+        // #2479: these come back after the startup presentation ran on a catalog that did not hold
+        // them yet, so the ones that were running are presented here, for the resume sweep
+        // (`crate::resume::after_restore`). The provider store is read now, off the lock.
+        let has_conversation = conversation_probe();
+        let mut found = HashSet::new();
+        for s in recorded.iter().filter(|s| s.was_running && !s.archived) {
+            let cwd = s.location.cwd(project);
+            for id in [s.resume_handle(), s.id.0] {
+                if has_conversation(SessionId::from_uuid(id), &cwd, s.provider) {
+                    found.insert(id);
+                }
+            }
+        }
+        let (added, presented) = {
+            let mut inner = self.lock();
+            let added = inner.catalog.adopt_recorded_sessions(project, recorded);
+            let presented = inner.catalog.present_interrupted_resumable_where(
+                |s| s.was_running,
+                |id, _, _, _| found.contains(&id.0),
+            );
+            (added, presented)
+        };
+        self.sweeps.restored(presented);
+        added
     }
 
     /// Record the origin each provider reports for the open sessions of `project` that have none,
@@ -8201,23 +8352,10 @@ impl DaemonState {
     /// A `Named`/`Derived` session whose conversation is gone is not handled here: it is removed by
     /// [`Self::remove_gone_sessions_at_startup`], which runs right after.
     pub fn present_interrupted_resumable_at_startup(&self) -> usize {
-        // Per session, not per workspace (feature 026). Asking one provider about every session
-        // means none of the other CLI's is ever presented as resumable — it reports no recorded
-        // conversation for ids it has never seen, which reads as "created but never started".
-        // Config dirs are resolved lazily, once each, and independently: one provider's
-        // unresolvable directory suppresses only its own sessions.
-        let config_dirs: RefCell<HashMap<AiCli, Option<PathBuf>>> = RefCell::new(HashMap::new());
+        let has_conversation = conversation_probe();
         self.lock()
             .catalog
-            .present_interrupted_resumable(|id, cwd, _mode, which| {
-                let provider = which.provider();
-                let mut dirs = config_dirs.borrow_mut();
-                let config = dirs.entry(which).or_insert_with(|| provider.config_dir());
-                match config {
-                    Some(config) => provider.has_recorded_conversation(config, cwd, id.0),
-                    None => false,
-                }
-            })
+            .present_interrupted_resumable(|id, cwd, _mode, which| has_conversation(id, cwd, which))
     }
 
     /// Every un-archived session the catalog holds, for the resume planner (#2383, T033).
@@ -8548,6 +8686,9 @@ impl DaemonState {
                 "no such session in the catalog",
             ));
         };
+
+        // BUG-2626: a session resumed in a child worktree gets its task back.
+        self.restore_shared_task(id, launch == LaunchMode::Resume);
 
         // FR-010 / T076: is the CLI actually there? Checked again *here*, at launch, and not only
         // when the choice was offered — the offer-time check answers a different question at a
@@ -10449,6 +10590,8 @@ impl DaemonState {
         // session was last given, not at the seed (FR-020a, `006` SC-011).
         let size = self.desired_size(id);
         let mut seeded = None;
+        // BUG-2626: the task an agent shared into this worktree, when a restart ended it.
+        self.restore_shared_task(id, true);
         // The allowlisted names the respawned session gets, as `start_session` records (FR-047).
         let received = self.env_received_for(&cwd);
         let spawned = match mode {

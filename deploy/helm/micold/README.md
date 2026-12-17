@@ -56,7 +56,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `state.mode` | `file` | `file` or `postgres` (needs exactly one of `postgres.enabled`, `database.existingSecret` and `cloudnativepg.enabled`); anything else fails to render |
 | `provisioner.enabled` | `false` | `true`: the orchestrator may create daemon pods in `provisioner.namespace` (#1957). Renders a ServiceAccount `<release>-provisioner` (the orchestrator pod uses it and mounts its token), a `Role` and a `RoleBinding`. Needs `state.mode=postgres`; with `file` it fails to render. Off, none of these exist |
 | `provisioner.namespace` | `""` | The one sessions namespace. Empty uses the release namespace |
-| `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty sets nothing |
+| `provisioner.advertiseUrl` | `""` | The in-cluster URL provisioned daemons dial; sets `MICOLD_PROVISION_ADVERTISE_URL`. Empty derives the link Service URL (`https://<release>-orchestrator-link.<namespace>.svc:<link.port>`) |
 | `state.persistence.enabled` | `true` | `false` loses the registry with the pod |
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
@@ -77,9 +77,11 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `orchestrator.enroll.enabled` / `publicUrl` | `false` / `""` | the enrollment listener on 8444; needs `ca.secret` or `state.persistence.enabled`. Empty `publicUrl`: `https://<release>-orchestrator-enroll.<namespace>.svc:8444` |
 | `orchestrator.enroll.service.type` / `annotations` | `ClusterIP` / `{}` | |
 | `orchestrator.podAnnotations` | `{}` | extra pod annotations, for example a reloader annotation (see below) |
-| `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' default and renders nothing |
+| `orchestrator.terminationGracePeriodSeconds` | `30` | 1 to 600; it must exceed the orchestrator's drain time. On `SIGTERM` the orchestrator fails `/readyz`, tells clients and daemons to reconnect, finishes writes in flight and exits by 25 s after the signal (a second signal changes nothing), so 30 s, Kubernetes' default (which renders nothing), leaves 5 s of margin before `SIGKILL` (#1742) |
 | `orchestrator.limits.sessionRequestsPerSecond` | `20` | requests a second one `/api/ws` connection (one browser tab) may send; a positive integer, or `"off"` for no limit. Over the budget a request gets a `rate_limited` error and the connection stays open. Per replica: the aggregate is the value times the replicas. Rendered into `[limits]` of the orchestrator's `daemon.toml` |
 | `orchestrator.limits.sessionRequestBurst` | `100` | the burst one connection may spend at once; a positive integer, ignored with `"off"` |
+| `orchestrator.limits.upgradesPerMinute` | `60` | `/api/ws` connection upgrades a minute one source address may make (the forwarded address behind a trusted proxy); a positive integer, or `"off"`. Over it the upgrade completes and is closed 4429 `rate_limited` before any authentication frame. Per replica. Rendered into `[limits]` as `upgrades_per_minute` |
+| `orchestrator.limits.linkBytesPerSecond` | `33554432` (32 MiB) | bytes a second one daemon link carries, each direction on its own; a positive integer, or `"off"`. Traffic over it is slowed, never refused; other links are unaffected. Per replica. Rendered into `[limits]` as `link_bytes_per_second` |
 | `link.enabled` / `port` | `false` / `8443` | the daemon-link listener (mTLS, terminated by the orchestrator) |
 | `link.tls.secret` | `""` | a Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA and naming the link host; mounted read-only at `/etc/micold/link-tls` |
 | `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` |

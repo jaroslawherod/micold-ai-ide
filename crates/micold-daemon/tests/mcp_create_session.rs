@@ -1502,6 +1502,60 @@ mod project_token {
         assert_eq!(s.token_in("feat-t").as_deref(), Some("fake-good-agent"));
     }
 
+    /// BUG-2626: a session resumed in a worktree after a daemon restart, when only the project's
+    /// default location was handed its task back, still gets the project's token: before the fix
+    /// its environment had no task socket, so its `gh` and git had no credential.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_session_resumed_in_a_worktree_gets_its_projects_token() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("", Some("fake-good-root"));
+        assert_eq!(s.token_in("seeded"), None, "nothing shared yet");
+        s.state
+            .start_session(sid(1), micold_core::terminal::LaunchMode::Resume)
+            .unwrap();
+        assert_eq!(s.token_in("seeded").as_deref(), Some("fake-good-root"));
+    }
+
+    /// BUG-2626: a start that is not a resume gets no share: a fresh start in a worktree with no
+    /// task of its own does not take the project's, which no agent shared there.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_fresh_start_with_no_order_gets_no_share() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        s.hold_token("", Some("fake-good-root"));
+        s.state
+            .start_session(sid(1), micold_core::terminal::LaunchMode::Fresh)
+            .unwrap();
+        assert_eq!(s.token_in("seeded"), None);
+    }
+
+    /// BUG-2626: a child an agent in a worktree other than the project's default started gets, when
+    /// resumed after a daemon restart, the task of that worktree (recorded when it was shared),
+    /// not the project's default location's.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn a_child_of_a_non_default_parent_gets_the_parents_token_after_a_restart() {
+        let _guard = ENV.lock().await;
+        let s = Sandbox::new().await;
+        let parent = s.hold_token("caller", Some("fake-good-parent"));
+        s.hold_token("", Some("fake-good-root"));
+        let out = s
+            .ok(json!({"worktree": "b", "ai_cli": "claude_code"}))
+            .await;
+        let child = Sandbox::created(&out);
+        assert_eq!(s.token_in("b").as_deref(), Some("fake-good-parent"));
+        // The restart: the child's process and every task in memory are gone, and the
+        // orchestrator's re-hold brings back the locations it ordered, not the child's.
+        s.state.stop_session(child);
+        s.state.end_task(&parent);
+        s.hold_token("caller", Some("fake-good-parent"));
+        assert_eq!(s.token_in("b"), None, "the restart dropped the share");
+        s.state
+            .start_session(child, micold_core::terminal::LaunchMode::Resume)
+            .unwrap();
+        assert_eq!(s.token_in("b").as_deref(), Some("fake-good-parent"));
+    }
+
     /// The token is the caller's own location's, never one held for another location.
     #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
     async fn a_token_held_only_for_another_location_does_not_reach_an_agents_session() {

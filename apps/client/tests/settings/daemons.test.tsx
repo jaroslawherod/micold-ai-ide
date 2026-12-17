@@ -18,7 +18,7 @@ describe("daemon connections (#2061 M5g3a)", () => {
     await openSettings();
     expect(within(row("d1")).getByText("workstation")).toBeTruthy();
     expect(screen.getByTestId("daemon-status-d1")).toHaveTextContent("Online");
-    expect(within(row("d1")).getByText(`host · protocol ${MOCK_PROTOCOL_VERSION}`, { exact: false })).toBeTruthy();
+    expect(within(row("d1")).getByText(`kubernetes · protocol ${MOCK_PROTOCOL_VERSION}`, { exact: false })).toBeTruthy();
     expect(within(row("d2")).getByText("build-box")).toBeTruthy();
   });
 

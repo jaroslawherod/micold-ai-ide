@@ -2,9 +2,9 @@
 
 When: the bug flow starts. The scope is the issue's text. No spec, plan, tasks or BUG record.
 
-1. **Ledger.** Create it from [../templates/autopilot-ledger.md](../templates/autopilot-ledger.md)
-   as `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.md`, **Kind** `bug`, **Issue** and
-   **Input** from your prompt, one milestone row `B`. The directory is gitignored: the ledger is
+1. **Ledger.** Create it with `scripts/autopilot/schema.sh new ledger flow=<flow> issue=<n> slug=<slug> worktree_branch=<branch> input="<prompt>"` (add `supervised=true` for a supervised run; [../schemas/formats.md](../schemas/formats.md))
+   as `specs/quick/<YYYY-MM-DD>-<issue>-<slug>.autopilot.yml`, `flow: bug`, `issue` and
+   `input` from your prompt, one `milestones` row `B`. The directory is gitignored: the ledger is
    never committed.
 2. **Reproduce on `origin/main`** with `systematic-debugging`. Try the report's steps and obvious
    variations: other OS arm, fresh profile, several sessions. No repro: escalate (category 5) and

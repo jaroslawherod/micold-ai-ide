@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #2341
 - **Worktree branch**: feat/2341_make-jira-and-github-issues-integration-a
 - **Started**: 2026-12-10
-- **Phase**: implement (M2)
-- **Next step**: M2 PR open, CI and merge (orchestrator)
+- **Phase**: implement (M3)
+- **Next step**: orchestrator waits on CI and merges M3, then M4
 
 ## Pull requests
 
@@ -19,15 +19,16 @@ finds this file by its **Worktree branch** line. Keep it true.
 |---|---|---|---|
 | #2345 | design (spec, plan, tasks) | merged | c3b204eca29c65a9164591ea88a3d7eec7ddf038 |
 | #2367 | M1 | merged | 42c0013e4defe0de485dd3990490208caa494a04 |
-| #2562 | M2 | open | |
+| #2562 | M2 | merged | ef84ebc682039ade5e21c8e6cb3e6be5ad362960 |
+| #2606 | M3 | open | |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
 | M1 | T001–T012 | full | Tracker setting and Jira token saved per project over the client API | #2367 | merged |
-| M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | #2562 | PR open |
-| M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | | pending |
+| M2 | T013–T022 | full | Issue and ticket lists follow a set tracker; new refusal codes | #2562 | merged |
+| M3 | T023–T031 | full | Work orders carry the tracker; daemon MCP/prompt facts follow it | #2606 | in review |
 | M4 | T032–T047 | full | *Issue tracker* group on the project card; *New worktree* gating; default tracker for new projects | | pending |
 | M5 | T048–T057 | full | Migration step 3 (switches and Jira tokens into project settings), one-time notice | | pending |
 | M6 | T058–T061 | light | *Integrations* without tracker switches for capable daemons | | pending |
@@ -66,6 +67,16 @@ table was updated to match (speckit-analyze I3, review F1).
 | T017, T022 | client Jest: issues, tickets, i18n, session errors 157 passed | `tests/i18n/screens.test.tsx` and client `tsc --noEmit`: fail on this host for missing `lowlight`/`marked` modules, outside the diff; CI runs both |
 | T018 | `--lib jira` 22 passed (`the_api_url_override_replaces_the_site_as_the_base`) | `scripts/tests/chart-local.test.sh`: SKIP, helm not on PATH; CI runs it |
 
+## Gates (M3)
+
+| Tasks | Gates run | Gates excluded |
+|---|---|---|
+| T023, T028 | `micold-core --test main -- project_tracker schema_hash protocol_roundtrip`; `mise run api-types` (new `tracker_lagging`) | |
+| T024, T025 | `micold-daemon --test orchestrator -- orders_carry a_jira_tracker a_project_lists` 5 passed | |
+| T026, T031 | `micold-daemon --test mcp -- github_issue` 21 passed | |
+| T027 | `cargo check -p micold-e2e --tests` | kind e2e `tokens::issue_tracker`: CI only (no cluster) |
+| T029, T030 | `--lib held_trackers`; clippy `-p micold-daemon --all-targets` | `scoped-gate.sh` red at `micold-core --test terminal_history_store` `the_directory_is_0700_and_the_file_0600` (host dir mode 02700, file untouched); CI runs the rest |
+
 ## Review rounds
 
 | Review | Round | Scope | Head | Snapshot | Verdict |
@@ -92,6 +103,13 @@ table was updated to match (speckit-analyze I3, review F1).
 | Review B M2 | 1 | origin/main...HEAD | f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | CHANGES: 1 MAJOR (M2 gate list missing; fixed, prose only: ledger *Gates (M2)*), 1 MINOR (T018 no red observed: accepted, the pure `base_url` test was written with the code). Verify: ws_github_api 7, ws_jira 6, client 110 passed; kind e2e CI only; no plan drift [conformance, sonnet] |
 | Review A M2 | 2 | fix diff | 7828e58834b089e9c276087d32f5e625a658f866 | 2de911a777a25778a4f535ea9d682dfa2ba52c93:7828e58834b089e9c276087d32f5e625a658f866 | CLEAN: r2 confirms F1 (fmt --check exits 0) and F4 fixed, the Internal-on-store-failure decline stands [sonnet re-review] |
 | Review B M2 | 1 | M2 | 7828e58834b089e9c276087d32f5e625a658f866 | c2e4ff4390287f1c292e0d76d4e839545f3dc6b5:f5be18e47eec7fb3556a36b4c0b22b819efaa5b0 | MINOR-ONLY: r1 MAJOR (gate list) fixed prose only in the ledger, MINOR T018 red accepted; bound to the head of review A's fmt and doc fix, no code change of B's own [conformance, sonnet] |
+| Review A M3 | 1 | M3 | 83685af9e941401b885a0ef3de4c676e2d881c76 | 58e5344b02fef2913b9b5b75eb6d8ad9f601efb3:b2f0b5a657696fede6b618a9fcae799e10e1287c | CHANGES: 2 MAJOR (held tracker kept after vacant location ends; older task's tracker returned after newer ends), fixed; 3 MINOR (clone order fixed; F4, F5 declined) |
+| Review B M3 | 1 | M3 | 83685af9e941401b885a0ef3de4c676e2d881c76 | 58e5344b02fef2913b9b5b75eb6d8ad9f601efb3:b2f0b5a657696fede6b618a9fcae799e10e1287c | CHANGES: 3 MAJOR (drift-M3.md and cycle-log M3 written, F3 declined by design, recorded in drift), gate row fixed; Verify green (5, 21, 14 passed) |
+| Review A M3 | 2 | M3 | 83685af9e941401b885a0ef3de4c676e2d881c76 | 68918d6a1309e12e23a7d793ff5e9ca8e235da6c:83685af9e941401b885a0ef3de4c676e2d881c76 | CLEAN: fixes hold, declined reasons stand [sonnet re-review] |
+| Review B M3 | 2 | M3 | 23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | 008fb4fcb445730bebc87d6b3a30d1f8a07d464b:23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | MINOR-ONLY: r1 MAJORs fixed in docs (drift-M3.md, cycle-log M3, gate row), F3 decline stands; r2 Verify 47 and 10 passed, no plan drift; MINOR no red for T024-T026 accepted [conformance, sonnet re-review] |
+| Review A M3 | 3 | M3 | 23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | 008fb4fcb445730bebc87d6b3a30d1f8a07d464b:23c1426169290dc3e9f26a124dbea7fe4ebc39a3 | CLEAN: merge of origin/main (clean, state.rs hunks identical to main's) does not touch held trackers; tests pass [sonnet re-review of the merge] |
+| Review A M3 | 4 | M3 | 2962e640c83cee59d8c78d353f8e16a58ca8d5da | 17bdc85c5b72826ddb41b076319c21c551c81fd9:2962e640c83cee59d8c78d353f8e16a58ca8d5da | CLEAN: merge of origin/main (hold_location conflict resolution, for_daemon on Change/Restore paths, held-tracker cleanup) holds [sonnet re-review] |
+| Review B M3 | 3 | M3 | a0b628514ba537414dfabd62fba0d541c628cc0e | e066b59b0c011c860c09787af3a36061e9ee0283:a0b628514ba537414dfabd62fba0d541c628cc0e | CLEAN: merge of origin/main only; no plan drift, Verify green on merged tree (17, 47, 39 passed) [conformance, sonnet re-review] |
 
 ## Declined review findings
 
