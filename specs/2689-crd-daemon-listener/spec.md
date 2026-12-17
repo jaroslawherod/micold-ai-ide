@@ -10,13 +10,13 @@
 
 ## Summary
 
-Model it on GitHub's Actions Runner Controller (ARC): a **template** says what a daemon pod looks like, a **listener** (controller) watches **custom resources** and makes the cluster match them, and the orchestrator only has to **create or delete a custom resource** to get or release a daemon instance. The orchestrator no longer needs the right to create pods, volumes or secrets for this path. First version: one coordinator is one pod, and the workers that coordinator starts run inside that same pod. The shape of the resources must let a worker get its own pod later without changing them.
+Model it on GitHub's Actions Runner Controller (ARC): a **template** says what a daemon pod looks like, a **listener** (controller) watches **custom resources** and makes the cluster match them, and the orchestrator only has to **create or delete a custom resource** to get or release a daemon instance. The orchestrator no longer needs the right to create pods, volumes or secrets for this path (the listener creates all three). First version: one coordinator is one pod, and the workers that coordinator starts run inside that same pod. The shape of the resources must let a worker get its own pod later without changing them.
 
 | ARC | Here |
 |---|---|
 | `AutoscalingRunnerSet` (holds the pod template) | **DaemonTemplate** custom resource (image, resources per role, storage, credentials allowed) |
 | `EphemeralRunner` (one runner, one pod) | **DaemonInstance** custom resource (one daemon, one pod; created by the orchestrator) |
-| controller + listener | **Listener**: watches both kinds in one namespace, creates, repairs and deletes the pod, its volume and its secrets, and writes status |
+| controller + listener | **Listener**: watches both kinds in one namespace, creates, repairs and deletes the pod, its volume and its secrets (it creates the enrolment Secret), and writes status |
 | runner registers with GitHub | the pod's daemon enrols with the orchestrator (existing single-use token flow) |
 
 ## Background: what exists today (verified in the tree)
@@ -48,7 +48,7 @@ An operator installs the chart with the listener enabled and a daemon template. 
 
 1. **Given** the listener and a template are installed, **When** the orchestrator creates a `DaemonInstance` for role `coordinator`, **Then** exactly one pod with the template's image and the coordinator limits exists in the sessions namespace, the instance's status shows each step it is in, and the daemon is online in the orchestrator within the start bound.
 2. **Given** the orchestrator has no right to create pods (only instances), **When** it creates the instance, **Then** the pod still appears (the listener holds that right).
-3. **Given** the listener is not running, **When** the orchestrator creates an instance, **Then** the instance stays `Pending` with a reason, no pod exists, and the owner sees "listener not running" rather than a hang.
+3. **Given** the listener is not running, **When** the orchestrator creates an instance, **Then** no pod exists and, within the detection bound of FR-019 (30 s), the orchestrator reports the daemon as failed with cause "listener not running" (the orchestrator writes this, since the listener cannot), rather than a hang.
 
 ---
 
@@ -58,11 +58,11 @@ In this version a worker session started by a coordinator runs on the coordinato
 
 **Why this priority**: jaro states both the first step and the direction; the first step must not paint the direction into a corner.
 
-**Independent Test**: on kind, start a coordinator instance, start a worker session from it, and confirm the worker's session runs in that pod and that no second pod appears. A contract test (no cluster) shows an instance with `role: worker` and a `parent` is accepted by the schema and reported by the listener as `Unsupported` in this version.
+**Independent Test**: on kind, start a coordinator instance, start a session on that instance's daemon (the worker case; how a coordinator itself launches workers is #2451 and is not required here), and confirm the session runs in that pod and that no second pod appears. A contract test (no cluster) shows an instance with `role: worker` and a `parent` is accepted by the schema and reported by the listener as `Unsupported` in this version.
 
 **Acceptance Scenarios**:
 
-1. **Given** a running coordinator instance, **When** it starts a worker, **Then** no new `DaemonInstance` and no new pod is created and the worker's session reports the coordinator's pod.
+1. **Given** a running coordinator instance, **When** a session is started on that instance's daemon, **Then** no new `DaemonInstance` and no new pod is created and the session reports that pod.
 2. **Given** a `DaemonInstance` with `role: worker`, **When** the listener sees it, **Then** it creates no pod, sets a status reason saying worker pods are not supported yet, and touches nothing else.
 3. **Given** the template defines limits per role, **When** only coordinator instances exist, **Then** the worker limits are unused and the coordinator pod's limits come from the coordinator entry.
 
@@ -80,7 +80,7 @@ When the orchestrator no longer needs the daemon, it deletes the `DaemonInstance
 
 1. **Given** a running instance, **When** it is deleted, **Then** its pod, secrets and (retention `delete`) volume are gone before the resource disappears.
 2. **Given** the listener was down when the instance was deleted, **When** it starts again, **Then** it completes the cleanup.
-3. **Given** a pod that did not enrol within 120 s, **When** the orchestrator releases the instance and creates a new one, **Then** the first instance's objects are gone and the second starts clean.
+3. **Given** a pod that did not enrol within 120 s, **When** the orchestrator (FR-009) deletes the instance and creates a new one, **Then** the first instance's objects are gone and the second starts clean.
 
 ---
 
@@ -106,12 +106,12 @@ Someone deletes the pod by hand, the node is lost, or the listener or orchestrat
 
 **Why this priority**: the listener turns "may create a CR" into "may run a pod", so the CR's authority must be small.
 
-**Independent Test**: contract test on the schema and a kind test that an instance carrying a field outside the allowed set is rejected, and that the instance over `maxInstances` stays `Pending` with reason `TemplateFull`.
+**Independent Test**: contract test on the schema and a kind test that an instance carrying a field outside the allowed set never reaches a pod (rejected, or pruned by the structural schema), and that the instance over `maxInstances` stays `Pending` with reason `TemplateFull`.
 
 **Acceptance Scenarios**:
 
 1. **Given** a template with `maxInstances: 2`, **When** a third instance is created, **Then** no pod is made for it and its reason names the limit.
-2. **Given** an instance that sets an image, a command, a host path or a privileged flag, **When** it is created, **Then** the API server rejects it.
+2. **Given** an instance that sets an image, a command, a host path or a privileged flag, **When** it is created, **Then** the API server rejects it (strict field validation) or prunes the unknown field, and in either case the value never reaches the pod; the test asserts the pod is unchanged, and asserts rejection only where the CRD sets strict validation.
 3. **Given** the listener's credentials, **When** it asks for pods in another namespace, **Then** the cluster refuses.
 
 ### Edge Cases
@@ -123,7 +123,7 @@ Someone deletes the pod by hand, the node is lost, or the listener or orchestrat
 - Orchestrator deletes the instance while the pod is still pulling its image: the listener stops the start and cleans up; no orphan.
 - Namespace quota exhausted or image never pulls: instance `Failed` or `Pending` with the cluster's reason copied in plain words; nothing retried forever.
 - Enrollment secret leaked in the CR: forbidden (FR-012); a status or event never contains a secret value.
-- CRDs not installed (helm does not upgrade a `crds/` directory): chart refuses to render the listener without them, or the listener's start reports exactly that.
+- CRDs not installed (helm does not upgrade a `crds/` directory): the listener fails its start with a message naming the missing CRD, and the orchestrator reports "listener not running" (FR-019). The chart does not try to detect CRDs at render time.
 - Empty input: an instance with no role or no template reference is rejected by the schema.
 - Different Kubernetes versions and CNIs: the e2e runs on kind; behaviour that depends on a network policy is stated, not assumed.
 - Browsers: no web-client change in the first version beyond the existing daemon list (Principle VI untouched; any new web text goes through the existing client's browser matrix).
@@ -137,27 +137,28 @@ Someone deletes the pod by hand, the node is lost, or the listener or orchestrat
 - **FR-003**: A **listener** MUST watch both kinds in one configured namespace and make the cluster match: for each instance it creates the pod, its volume claim and its secrets from the template; it repairs a missing or failed pod; on deletion it removes everything it created, then releases the instance.
 - **FR-004**: The orchestrator MUST be able to obtain and release a daemon instance by creating and deleting a `DaemonInstance` alone, without a right to create pods or volume claims for this path.
 - **FR-005**: An instance MUST NOT be able to set anything about the pod beyond the template reference, role, parent and a name: not an image, command, environment, volume, host path, privilege or service account. The schema MUST reject it, and the listener MUST ignore any field it does not know.
-- **FR-006**: The daemon in the pod MUST enrol with the orchestrator through the existing single-use token flow. The token MUST reach the pod through a Secret the listener mounts, never through the instance, its status, an event or a log.
+- **FR-006**: The daemon in the pod MUST enrol with the orchestrator through the existing single-use token flow. The **listener** creates the enrolment Secret for the instance (labelled and owned by it) and mounts it in the pod; the orchestrator mints the token and hands it to the listener over an authenticated orchestrator endpoint the listener calls with a chart-provisioned credential (mechanism detailed in the plan), so the orchestrator never needs the right to create Secrets. The token MUST never travel through the instance, its status, an event or a log.
 - **FR-007**: The pod's resources MUST come from the role's entry in the template (a small coordinator, a build-sized worker), so P5 limits (#2460) need no new mechanism.
 - **FR-008**: In this version a `coordinator` instance MUST run exactly one pod, and the workers that coordinator starts MUST run in that pod. A `worker` instance MUST NOT create a pod; the listener MUST report it `Unsupported` in its status and leave it alone. The resource shape MUST NOT change when worker pods are supported (additive only).
-- **FR-009**: A pod that has not enrolled within 120 seconds MUST be reported `Failed` with reason `NotEnrolled`; the orchestrator MUST release that instance and may create a new one; the listener MUST clean the old one up (matches #2460's acceptance).
+- **FR-009**: The orchestrator, which alone knows whether the daemon enrolled, MUST treat an instance that has not enrolled within 120 seconds of creation as failed with cause `NotEnrolled` and delete it; it may then create a new instance (attempts bounded by #1957's attempt ledger); the listener cleans the old one up (FR-010; matches #2460's acceptance). The listener does not itself mark `NotEnrolled` and does not retry it: FR-017's bound covers listener-side failures (pod creation errors, crash loops), `NotEnrolled` is the orchestrator's to handle.
 - **FR-010**: Deleting an instance MUST remove its pod and secrets and, with retention `delete`, its volume claim, before the instance disappears, including when the listener was down at the time of deletion. Nothing the listener created may outlive its instance.
-- **FR-011**: The listener's rights MUST be a namespaced Role in the sessions namespace only (pods, persistentvolumeclaims, secrets, the two kinds and their status and finalizers, events); no ClusterRole. The orchestrator's rights for this path MUST be only to create, get, list, watch and delete instances, read templates and manage the enrolment secrets of its own instances.
+- **FR-011**: The listener's rights MUST be a namespaced Role in the sessions namespace only (pods, persistentvolumeclaims, secrets, the two kinds and their status and finalizers, events, its own lease); no ClusterRole. The orchestrator's rights for this path MUST be only to create, get, list, watch and delete instances, read templates and get the listener lease; it MUST hold no right on pods, persistentvolumeclaims or secrets (RBAC cannot scope `create` to named objects, so the orchestrator is given no secret `create` at all).
 - **FR-012**: No secret value MAY appear in an instance, a template, a status, an event, a log line or an audit record.
 - **FR-013**: The listener MUST be off by default. With it off the chart renders no listener, no Role, no CRD use, and the `pod` backend of #1957 behaves as today.
 - **FR-014**: The orchestrator MUST show the owner a failure of the instance (cause in plain words) in the same place it shows a provisioner failure today, and MUST NOT report a daemon online from the instance status alone: online means the daemon is enrolled and linked.
 - **FR-015**: A single deployment MUST use exactly one provisioning backend (`pod` or `crd`), chosen by the chart, so the same daemon never has two writers.
 - **FR-016**: At most one listener MUST reconcile a given instance at a time, including during a rolling update.
 - **FR-017**: The listener MUST NOT retry a failing instance without limit: a bounded retry, then `Failed` with the cause until the instance is replaced.
-- **FR-018**: The feature MUST ship with a kind end-to-end test that creates an instance through the orchestrator's real path, shows the pod and the enrolled daemon, runs a worker session in the same pod, deletes the instance and shows nothing left (project rule: every milestone ships an e2e; see *Test plan*).
+- **FR-019**: The orchestrator MUST detect a missing listener: an instance with no status written within 30 seconds of creation, or a listener lease not renewed within 30 seconds, MUST be reported to the owner as a failure with cause "listener not running" (FR-014) and the instance left in place so the listener resumes it on return.
+- **FR-018**: The feature MUST ship with a kind end-to-end test that creates an instance through the orchestrator's real path, shows the pod and the enrolled daemon, runs a session on the instance's daemon in the same pod, deletes the instance and shows nothing left (project rule: every milestone ships an e2e; see *Test plan*).
 
 ### Key Entities
 
 - **DaemonTemplate**: the recipe for a daemon pod and its limits. Edited by the operator, read by the listener.
 - **DaemonInstance**: one wanted daemon. Created and deleted by the orchestrator; status written by the listener.
-- **Listener**: the controller that owns the pod, volume and secrets of an instance and nothing else.
-- **Enrollment secret**: single-use token delivered to one pod; deleted with the instance.
-- **Instance record (orchestrator)**: the orchestrator's existing provisioned-daemon row (#1957) gains a backend marker and the instance name; no new table is expected (to confirm in the plan).
+- **Listener**: the controller that owns the pod, volume and secrets (including the enrolment Secret) of an instance and nothing else.
+- **Enrollment secret**: single-use token delivered to one pod, created by the listener from a token the orchestrator mints; deleted with the instance.
+- **Instance record (orchestrator)**: reuses #1957's provisioned-daemon row; its columns are a plan matter.
 
 ## Success Criteria *(mandatory)*
 
@@ -165,16 +166,16 @@ Someone deletes the pod by hand, the node is lost, or the listener or orchestrat
 
 - **SC-001**: From creating the instance to the daemon online, a warm-image coordinator pod takes at most 120 s on the kind e2e (the same bound #2460 states for enrolment).
 - **SC-002**: After deleting an instance, no pod, secret or (retention `delete`) volume claim carrying its label exists within 60 s, in 100% of the kind e2e runs, including the run where the listener restarts during the deletion.
-- **SC-003**: With the listener enabled, the orchestrator's ServiceAccount cannot create a pod in the sessions namespace (checked by `kubectl auth can-i`), and the listener's cannot read pods in `kube-system`.
+- **SC-003**: With the listener enabled, the orchestrator's ServiceAccount cannot create a pod or a secret in the sessions namespace (checked by `kubectl auth can-i`), and the listener's cannot read pods in `kube-system`.
 - **SC-004**: With the listener off (default), the rendered chart differs from today's only by values that are not rendered: zero new objects (checked by the chart test).
 - **SC-005**: After a manual pod deletion, the instance is back to `Ready` within the same 120 s bound, with one pod, never two.
-- **SC-006**: A worker session started by a coordinator in this version creates zero additional pods.
+- **SC-006**: A session started on a coordinator instance's daemon in this version creates zero additional pods.
 
 ## Test plan (outline; the plan unit details it)
 
 - **Unit and contract (no cluster)**: pure rules in `micold_core` (template to pod manifest, phase transitions, retry bound, name derivation); the CRD schemas rejected-field table; the listener against the existing `FakeCluster` of `provisioning/fake_cluster.rs` (create, repair, delete with the listener down, leader lease).
 - **Chart**: `chart-check` cases for off by default, Role contents, no ClusterRole, refuses without the CRDs.
-- **kind e2e (mandatory, FR-018)**: a `listener` shard in `scripts/e2e-kind.sh` (as the `provisioner` shard, `MICOLD_E2E_PROVISIONER=1`, is wired), run in the `kube-e2e` job with the `run-e2e` label: install with `listener.enabled`, apply a template, create an instance through the orchestrator's owner path, wait for the daemon online, start a worker session and assert one pod, delete the pod and assert recovery, delete the instance and assert nothing left, a never-enrolling image reaches `Failed` `NotEnrolled` and is released, RBAC `can-i` checks. The real daemon image is used; no stub stands in for the daemon.
+- **kind e2e (mandatory, FR-018)**: a `listener` shard in `scripts/e2e-kind.sh` (as the `provisioner` shard, `MICOLD_E2E_PROVISIONER=1`, is wired), run in the `kube-e2e` job with the `run-e2e` label: install with `listener.enabled`, apply a template, create an instance through the orchestrator's owner path, wait for the daemon online, start a session on that daemon and assert one pod, delete the pod and assert recovery, delete the instance and assert nothing left, a never-enrolling image reaches `Failed` `NotEnrolled` and is released, RBAC `can-i` checks (the orchestrator cannot create pods or secrets; the listener cannot read pods in `kube-system`), and a listener scaled to zero reports "listener not running" within 30 s. The real daemon image is used; no stub stands in for the daemon.
 
 ## Open questions for jaro
 
@@ -183,7 +184,7 @@ Each has a recommendation; none blocks writing the plan. Three are marked for th
 - **Q1 [NEEDS CLARIFICATION]: add a backend, or replace #1957's pod backend?** Recommended: add (`provisioner.backend: pod|crd`, default `pod`), keep the pod backend for installs that do not want a controller, and decide removal later once the `crd` backend has run in production. Alternative: replace it, which deletes direct pod creation from the orchestrator and lets its Role shrink to instances only, at the cost of requiring the listener everywhere.
 - **Q2 [NEEDS CLARIFICATION]: which epic owns #2689, and does it block #2460?** Recommended: child of #2286 on the pods line, before P5 (#2460), with a dependency on #1957 M4; #2460 is reworded to consume the CRs. Alternative: fold it into #1957 as its next milestone (it is a provisioner backend), which keeps one owner for provisioning but widens a Kubernetes-only epic that is nearly done.
 - **Q3 [NEEDS CLARIFICATION]: pod or Deployment/StatefulSet per instance?** The ask says "pod deployment". Recommended: a **bare Pod** per instance (same manifest and enrol init container as #1957, so `pod.rs` is reused), with the listener doing the restart (US4), because a one-replica Deployment adds a second controller that can race with ours and a coordinator pod's durable state is not solved until M13 to M15 anyway. Alternative: a one-replica StatefulSet with a volume claim template, which gives rescheduling and a stable identity for free and is closer to the chart's standing-daemon example.
-- Not marked, decided here, change on request: the listener is a **separate Deployment** from the same image (a `listener` subcommand) rather than a thread of the orchestrator, so the orchestrator never holds pod rights; the Edge controller runs inside the orchestrator and is the cheaper precedent if you prefer one process. Template content lives in `DaemonTemplate` resources (rendered from chart values by default), not only in values, so several templates can coexist later. Enrollment tokens are minted by the orchestrator and written as a Secret it creates for the instance (the listener reads, never mints). The API group is `micold.dev`, version `v1alpha1`, so the shape can still change; `Edge` is `v1` and unaffected.
+- Not marked, decided here, change on request: the listener is a **separate Deployment** from the same image (a `listener` subcommand) rather than a thread of the orchestrator, so the orchestrator never holds pod rights; the Edge controller runs inside the orchestrator and is the cheaper precedent if you prefer one process. Template content lives in `DaemonTemplate` resources (rendered from chart values by default), not only in values, so several templates can coexist later. Enrollment tokens are minted by the orchestrator and fetched by the listener, which writes the Secret (see FR-006). The API group is `micold.dev`, version `v1alpha1`, so the shape can still change; `Edge` is `v1` and unaffected.
 
 ## Out of scope
 
