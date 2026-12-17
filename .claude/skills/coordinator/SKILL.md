@@ -97,6 +97,11 @@ worktree for it and never closes it (the unit of its last milestone task does, `
   daemon's refusal follows its maximum only, and a stored role does not stop a call: a child whose
   depth equals (or passes) your limit is told in its prompt to act as a worker and create no child
   worktrees or sessions, whatever role `neighbourhood` reports.
+- One session per worktree: the daemon binds a worktree to its session. A second `create_session` for
+  a taken worktree is refused (`conflict`, naming the session), and `allow_additional_session: true`
+  is refused by policy (`refused_by_policy`), so never pass it. To reach the worktree's session, use
+  `start_session` on its id (a resume keeps the binding, a `/clear` too); for new work, create a
+  worktree.
 - Run from the project root (`default`), as the supervisor does. Never pass `parent` to
   `create_worktree`: the daemon records you.
 
