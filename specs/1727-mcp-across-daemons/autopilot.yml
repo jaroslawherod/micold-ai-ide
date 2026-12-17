@@ -193,6 +193,24 @@ reviews:
     snapshot: "8f29dcea3f9d731a3a060b26f47920efe8e3aca4:9ff94aecb6236dd7bddd1dec64fb0a413c7c1391"
     head: 9ff94aecb6236dd7bddd1dec64fb0a413c7c1391
     verdict: "CLEAN (fresh sonnet reviewer on merge fbf18d03c; supersedes round 2 at 542f270de)"
+  - review: Review A
+    round: 6
+    scope: "2490"
+    snapshot: "c7daf9906c0aaec194cf78fa7318d7f90565b906:97a350c909ad0a8f8879726b4abc37c88144642d"
+    head: 97a350c909ad0a8f8879726b4abc37c88144642d
+    verdict: "CLEAN (merge 1ef9a5363 of #2630: A CLEAN; B F1,F2 MAJOR, F3 MINOR version numbers in spec prose, fixed prose only)"
+  - review: Review B
+    round: 6
+    scope: "2490"
+    snapshot: "c7daf9906c0aaec194cf78fa7318d7f90565b906:97a350c909ad0a8f8879726b4abc37c88144642d"
+    head: 97a350c909ad0a8f8879726b4abc37c88144642d
+    verdict: "CLEAN (merge 1ef9a5363 of #2630: A CLEAN; B F1,F2 MAJOR, F3 MINOR version numbers in spec prose, fixed prose only)"
+  - review: "Review B (merge delta)"
+    round: 4
+    scope: "2490"
+    snapshot: "c7daf9906c0aaec194cf78fa7318d7f90565b906:97a350c909ad0a8f8879726b4abc37c88144642d"
+    head: 97a350c909ad0a8f8879726b4abc37c88144642d
+    verdict: "CLEAN (prose-only fixes of merge 1ef9a5363 findings)"
 declined:
   - milestone: M1
     review: A
