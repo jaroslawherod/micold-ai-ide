@@ -10,8 +10,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Issue**: #1742
 - **Worktree branch**: claude/project-thread-9wixl1
 - **Started**: 2026-12-08
-- **Phase**: M4
-- **Next step**: M4: round-2 reviews of the round-1 fix diff (the unit had no Agent tool; fix range in the unit's return), then the orchestrator opens the PR from /tmp/pr/ and waits for it to merge; then close (T051)
+- **Phase**: done
+- **Next step**: handoff
 
 ## Pull requests
 
@@ -21,7 +21,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | #2516 | M1 | merged | 58bf03a0bfee4cb99d9df4d44bbda5650611ad99 |
 | #2565 | M2 | merged | f3ce19c1c61d083f78421fbdefc47310c272383b |
 | #2654 | M3 | merged | 4962365a353bfb814a72bc08fff7b5abb6a36fda |
-| — | M4 | branch claude/project-thread-9wixl1 pushed, PR to be opened by the orchestrator | — |
+| #2656 | M4 | merged | b8c267de697115b46c93fb511ad310e86451be88 |
+| — | Close | PR opened by the orchestrator from /tmp/pr/close-title.txt and close-body.md | — |
 
 ## Milestones
 
@@ -30,7 +31,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | M1 | T001–T014 | full | Metrics on the ops listener | #2516 | merged |
 | M2 | T015–T025 | full | Per-session request limit (rate_limited) | #2565 | merged |
 | M3 | T026–T037 | full | Upgrade limit (4429) and link bandwidth cap | #2654 | merged |
-| M4 | T038–T050 | full | Graceful shutdown on SIGTERM | — | implemented, in review |
+| M4 | T038–T050 | full | Graceful shutdown on SIGTERM | #2656 | merged |
 
 US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept whole (13 tasks): its scenarios share one drain sequence and the client/daemon reconnect handling must ship with the 1012 notice. Polish T051 (quickstart §B, no code) is left to the close unit.
 
@@ -118,6 +119,11 @@ US2 split along its scenarios (2.1–2.4/2.6 vs 2.5/2.7): ~23 tasks. US3 kept wh
 - Root cause: `shutdown.rs` ran `kubectl exec -c orchestrator -- sh -c "kill -TERM 1"`; the orchestrator image is distroless (no `sh`), so the exec failed and the assert hid its stderr. Order was not the cause (pod is re-resolved per call).
 - Fix: `Cluster::signal_orchestrator` signals from the kind node (`docker|podman exec <node> crictl inspect` for the host PID, then `kill`), like the kubelet; the failure message carries the stderr. Unit test for the id parser; `--no-run`, fmt, clippy clean. Not run on kind (unavailable here).
 
+## Red CI fix 2 (close PR #2658, run 49994525166)
+
+- Failure: kind `restart shutdown::a_sigterm_drains...` "/readyz never answered 503 after SIGTERM". Log: `portforward.go "lost connection to pod"` 0.3 s after the signal, then 10 s of failed polls. Root cause: a test race, not a product bug. With only an idle client the drain takes milliseconds, the process exits, the ops listener and the port-forward die with it, and a poll that starts after `signal_orchestrator` returns (kubectl get + docker exec) never sees the 503 window. Passed on #2656 by luck of timing.
+- Fix: `/readyz` is polled every 10 ms from a thread started before the signal; the 503 is no longer required to be caught but a not-ready answer must never be followed by 200; the drain itself is asserted from the drained container's own log (`shutting down` and `drained`, `logs(previous)`). The 503-on-drain wiring stays covered by `tests/orchestrator/shutdown.rs` (report_to) and `ops.rs` tests. Not run on kind; `--no-run`, fmt, clippy clean.
+
 ## Handover
 
 None.
@@ -136,3 +142,6 @@ None.
 - M2 red CI (run 49350513476, web client diff coverage 40%: mock `rateLimitNext` uncovered): added a jest test in packages/protocol/tests/mockProjects.test.ts; passes locally.
 - M4: #1740 T042 (orchestrator pod delete, SC-002, in the gateway suite) and T048 (the `/metrics` scrape check) wait on this milestone and stay with #1740; the M4 kind test is `crates/micold-e2e/tests/restart/shutdown.rs`.
 - M4: a daemon's link in `after_claim` before `steady` (Hello wait) is not interrupted by the drain; the watchdog bounds it. Only the first-frame wait and `steady` react to the token.
+- Close: `speckit-tdd-verify` verdict FAIL (`tdd/verification.md`): history squashed so no test-first is provable, 3 HIGH smells. Fixed here: T054 (literal delays in the 1012 redial test, passes). Left open, none adds behaviour, tracked here and in tasks.md Phase 8 (project convention: follow-ups live in the ledger, no GitHub issue unless the owner asks): T052 (reconnect.spec.ts asserts no observable redial), T053 (TLS 1012 test passes under a plain drop), T055 (mutation run, needs `mise run mutants-diff`; not available in the cloud thread), T056 (test-list.md and waivers for 24 TEST_AFTER rows, needs the owner), T057-T063 (non-blocking). The close reviewer, `speckit-converge` and the TDD workers were not run: no Agent tool; Review B was CLEAN or MINOR-ONLY for every milestone, so converge is skipped by rule (verdicts in *Review rounds* above).
+- Close: T051 (quickstart §B on Chromium, Firefox and Safari) not run: the cloud thread has no real browsers, kind or orchestrator image. Recorded in quickstart.md; a human runs it.
+- Close: #1740 T042 (orchestrator pod delete, SC-002) and T048 (`/metrics` scrape check) are unblocked by #2656 and stay with #1740. MINORs declined in M3/M4 reviews: see *Declined review findings* (M3 request test does not assert the cap; M4 F3 1012 test; M4 F4 no deterministic test; enroll_http test uses a fixed 300 ms sleep).
