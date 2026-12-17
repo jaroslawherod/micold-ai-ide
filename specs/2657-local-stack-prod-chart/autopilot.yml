@@ -40,6 +40,12 @@ reviews:
     snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
     head: 96e4e5efacf55a8af25b9b0f779f22c4534b3016
     verdict: "pending round 2 (sonnet, fix diff vs the round 1 findings) dispatched by the orchestrator"
+  - review: spec
+    round: 2
+    scope: design
+    snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+    head: 41e1bb104a0d3b3a8ccc8f779b16c3df18e97c73
+    verdict: "CLEAN (2 MINORs applied: FR-002 web ports, SC-011 order)"
 declined: []
 handover: None.
 escalation: None.

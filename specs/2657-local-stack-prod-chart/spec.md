@@ -428,7 +428,8 @@ projects and sessions, run the new `up`, and compare.
   (a) images and pull policy (the orchestrator, daemon, web and fake-GitHub images, and the daemon
   image of the daemon pods and their enrollment init container); (b) test fakes, present only with
   `MICOLD_LOCAL_FAKES=1` or `MICOLD_LOCAL_DEMO=1` (the fake GitHub, the demo seed); (c) access: no
-  Gateway route, no OAuth provider configuration, the web client enabled, the API's allowed origins
+  Gateway route, no OAuth provider configuration, the web client enabled, the web client's ports
+  (`web.containerPort`, `web.service.port` 8731), the API's allowed origins
   for the forwarded ports, the API and web client reached by port-forward and a one-time link;
   (d) the data binding: the claims of the daemons, of the database and of the orchestrator's volume
   bound to the host data directory, with the sizes that go with it; (e) the daemon count
@@ -604,12 +605,12 @@ projects and sessions, run the new `up`, and compare.
   daemon restart), worktrees, daemon names and sign-in markers are present, with 0 extra commands and
   0 new enrollments done by hand, and 0 bytes of the old directories changed from the point the old
   stack is quiet (digests taken then, never on a running Postgres) to verification.
-- **SC-011**: After the opt-in removal on a verified migration, 0 old-layout paths remain and 100
-  percent of the projects, sessions and daemons of SC-009 are still present; on an unverified one, 0
-  files are removed.
 - **SC-010**: With the migration stopped at each of its phase boundaries and rerun, 100 percent of
   the runs end in the state of an uninterrupted run (0 duplicate or missing rows), and a rerun after
   completion changes 0 files and 0 rows.
+- **SC-011**: After the opt-in removal on a verified migration, 0 old-layout paths remain and 100
+  percent of the projects, sessions and daemons of SC-009 are still present; on an unverified one, 0
+  files are removed.
 
 ## Out of Scope
 
