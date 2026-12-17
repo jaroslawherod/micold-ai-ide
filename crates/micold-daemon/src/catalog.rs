@@ -15,6 +15,7 @@
 use micold_core::agent_run::AgentSignal;
 use micold_core::attach::{cap_per_location, AttachOutcome, RefuseReason};
 use micold_core::attention::{NotificationKind, NotificationKinds};
+use micold_core::depth::{Depth, Standing};
 use micold_core::occupancy::{occupancy, refusal_text, Additional, ExistingSession, Occupancy};
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -368,7 +369,7 @@ impl Catalog {
     ) -> Self {
         let loaded = project_store.load();
         let settings = settings_store.load();
-        Self {
+        let mut catalog = Self {
             workspace: loaded.workspace,
             settings: settings.settings,
             project_store: Some(Arc::new(OrderedStore::new(project_store))),
@@ -380,7 +381,9 @@ impl Catalog {
             identities: Mutex::default(),
             github_aliases: Arc::default(),
             records: None,
-        }
+        };
+        catalog.fill_session_standings();
+        catalog
     }
 
     /// Adopt the catalog from the conventional per-user locations. Falls back to an ephemeral,
@@ -477,6 +480,7 @@ impl Catalog {
         if list.is_empty() {
             self.workspace.sessions.remove(project);
         }
+        self.fill_session_standings();
         added
     }
 
@@ -1049,9 +1053,18 @@ impl Catalog {
         provider: AiCli,
         structured: Option<bool>,
         additional: Additional,
+        standing: Standing,
     ) -> Result<SessionId, CreateSessionError> {
         let (kind, mode) = new_session_kind(provider, structured)?;
-        self.create_session_in_mode(project, worktree_dir, provider, kind, mode, additional)
+        self.create_session_in_mode(
+            project,
+            worktree_dir,
+            provider,
+            kind,
+            mode,
+            additional,
+            standing,
+        )
     }
 
     /// [`Self::create_session`] of a session of `kind`, refused before anything is written when
@@ -1064,6 +1077,7 @@ impl Catalog {
         provider: AiCli,
         kind: SessionKind,
         additional: Additional,
+        standing: Standing,
     ) -> Result<SessionId, CreateSessionError> {
         self.create_session_in_mode(
             project,
@@ -1072,11 +1086,13 @@ impl Catalog {
             kind,
             PermissionMode::Default,
             additional,
+            standing,
         )
     }
 
     /// [`Self::create_session_of_kind`] in permission mode `mode` (#942, FR-013), refused before
     /// anything is written for a terminal session in a mode other than Default (FR-018).
+    #[allow(clippy::too_many_arguments)] // the session's own fields, and its stored standing (2414)
     pub fn create_session_in_mode(
         &mut self,
         project: &Path,
@@ -1085,6 +1101,7 @@ impl Catalog {
         kind: SessionKind,
         mode: PermissionMode,
         additional: Additional,
+        standing: Standing,
     ) -> Result<SessionId, CreateSessionError> {
         kind.check(provider).map_err(CreateSessionError::Kind)?;
         kind.check_mode(mode).map_err(CreateSessionError::Mode)?;
@@ -1099,6 +1116,8 @@ impl Catalog {
         // so nothing here re-decides it.
         let mut session = Session::start_new_of_kind(location, provider, kind);
         session.permission_mode = mode;
+        // The role and depth are stored with the session and never recomputed (spec 2414 FR-001).
+        session.standing = Some(standing);
         let id = session.id;
         let list = self
             .workspace
@@ -1804,7 +1823,7 @@ impl Catalog {
     fn edit_worktree_parents<R>(
         &mut self,
         project: &Path,
-        rule: impl FnOnce(&mut wp::Ids, &mut wp::Links) -> (bool, R),
+        rule: impl FnOnce(&mut wp::Ids, &mut wp::Links, &mut wp::Roles) -> (bool, R),
     ) -> io::Result<R> {
         let mut ids = self
             .workspace
@@ -1816,7 +1835,12 @@ impl Catalog {
             .worktree_parents
             .remove(project)
             .unwrap_or_default();
-        let (changed, out) = rule(&mut ids, &mut links);
+        let mut roles = self
+            .workspace
+            .worktree_roles
+            .remove(project)
+            .unwrap_or_default();
+        let (changed, out) = rule(&mut ids, &mut links, &mut roles);
         if !ids.is_empty() {
             self.workspace
                 .worktree_ids
@@ -1826,6 +1850,11 @@ impl Catalog {
             self.workspace
                 .worktree_parents
                 .insert(project.to_path_buf(), links);
+        }
+        if !roles.is_empty() {
+            self.workspace
+                .worktree_roles
+                .insert(project.to_path_buf(), roles);
         }
         if changed {
             self.persist()?;
@@ -1840,7 +1869,9 @@ impl Catalog {
         project: &Path,
         live: &BTreeSet<String>,
     ) -> io::Result<()> {
-        self.edit_worktree_parents(project, |ids, links| (wp::reconcile(ids, links, live), ()))
+        self.edit_worktree_parents(project, |ids, links, roles| {
+            (wp::reconcile(ids, links, roles, live), ())
+        })
     }
 
     /// Record a worktree just created: a fresh id, and `parent` as its link when given.
@@ -1850,17 +1881,17 @@ impl Catalog {
         dir_name: &str,
         parent: Option<&wp::Placement>,
     ) -> io::Result<()> {
-        self.edit_worktree_parents(project, |ids, links| {
-            wp::record(ids, links, dir_name, parent);
+        self.edit_worktree_parents(project, |ids, links, roles| {
+            wp::record(ids, links, roles, dir_name, parent);
             (true, ())
         })
     }
 
     /// The worktree `dir_name` was deleted: tombstone its children, drop its own entries.
     pub fn forget_worktree_parent(&mut self, project: &Path, dir_name: &str) -> io::Result<()> {
-        self.edit_worktree_parents(project, |ids, links| {
+        self.edit_worktree_parents(project, |ids, links, roles| {
             let known = ids.contains_key(dir_name);
-            wp::forget(ids, links, dir_name);
+            wp::forget(ids, links, roles, dir_name);
             (known, ())
         })
     }
@@ -1882,6 +1913,68 @@ impl Catalog {
                 .get(project)
                 .unwrap_or(&empty_links),
         )
+    }
+
+    /// The stored role and depth of each worktree of `project` that has an id, by directory name
+    /// (spec 2414 FR-007): a worktree from before the feature reads as a worker.
+    pub fn worktree_standings(
+        &self,
+        project: &Path,
+    ) -> std::collections::BTreeMap<String, Standing> {
+        let (empty_ids, empty_links, empty_roles) =
+            (wp::Ids::new(), wp::Links::new(), wp::Roles::new());
+        wp::standings(
+            self.workspace
+                .worktree_ids
+                .get(project)
+                .unwrap_or(&empty_ids),
+            self.workspace
+                .worktree_parents
+                .get(project)
+                .unwrap_or(&empty_links),
+            self.workspace
+                .worktree_roles
+                .get(project)
+                .unwrap_or(&empty_roles),
+        )
+    }
+
+    /// What a session created at `worktree_dir` (empty is the project root) is stored as: a worker
+    /// at the depth of that location (spec 2414 FR-002). For a session the app, a run or a review
+    /// creates, which names no depth of its own.
+    pub fn location_standing(&self, project: &Path, worktree_dir: &str) -> Standing {
+        if worktree_dir.is_empty() {
+            return Standing::worker(Depth(0));
+        }
+        Standing::worker(
+            self.worktree_standings(project)
+                .get(worktree_dir)
+                .map_or(Depth(1), |s| s.depth()),
+        )
+    }
+
+    /// Give every session that was stored without a role and depth the migration standing: a
+    /// worker at the depth of its location (spec 2414 FR-007). Returns how many it filled.
+    pub fn fill_session_standings(&mut self) -> usize {
+        let mut filled = 0;
+        let projects: Vec<PathBuf> = self.workspace.sessions.keys().cloned().collect();
+        for project in projects {
+            let standings = self.worktree_standings(&project);
+            let Some(list) = self.workspace.sessions.get_mut(&project) else {
+                continue;
+            };
+            for session in list.iter_mut().filter(|s| s.standing.is_none()) {
+                let depth = match &session.location {
+                    SessionLocation::Default => Depth(0),
+                    SessionLocation::Worktree(dir) => {
+                        standings.get(dir).map_or(Depth(1), |s| s.depth())
+                    }
+                };
+                session.standing = Some(Standing::worker(depth));
+                filled += 1;
+            }
+        }
+        filled
     }
 
     /// The worktree ids of `project`, by directory name.

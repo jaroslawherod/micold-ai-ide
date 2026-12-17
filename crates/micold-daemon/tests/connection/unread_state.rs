@@ -9,6 +9,7 @@
 //! per simulated window, all sharing one `DaemonState` on a real `JsonFileStore`.
 
 use futures_util::SinkExt;
+use micold_core::depth::{Depth, Standing};
 use micold_core::protocol::codec::Frame;
 use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg};
 use micold_core::session::{AiCli, SessionId};
@@ -33,6 +34,7 @@ impl Service {
                 AiCli::ClaudeCode,
                 Some(false),
                 micold_core::occupancy::Additional::No,
+                Standing::worker(Depth(0)),
             )
             .expect("the session is created");
         self.live

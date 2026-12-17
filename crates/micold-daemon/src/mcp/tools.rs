@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::mcp::peer::PeerGateway;
-use micold_core::depth::{Depth, MaxDepth, Role};
+use micold_core::depth::{Depth, MaxDepth, Standing};
 use micold_core::git::parse_remote_list;
 use micold_core::git::{Git, GitCli};
 use micold_core::github::{
@@ -745,6 +745,7 @@ fn with_context<T>(
         resume_skips: &skips,
         parents: &parents,
         scope: &scope,
+        standings: &Standings::of(state, &project.path),
     })
 }
 
@@ -1250,6 +1251,7 @@ async fn session_row_now(
             resume_skips: &skips,
             parents: &parents,
             scope: &scope,
+            standings: &Standings::of(&st, &project.path),
         }
         .get_session(session)
     })
@@ -2200,6 +2202,7 @@ async fn worktree_row(
             resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
+            standings: &Standings::of(&st, &project.path),
         };
         context
             .worktree_rows()
@@ -2802,14 +2805,15 @@ async fn create_session(
     .await?;
     // Before policy, mode, occupancy and the CLI (spec 2286, FR-005); `start_session` and resume
     // are never refused for depth.
+    let depth = match &worktree {
+        WorktreeRef::Default => Depth(0),
+        WorktreeRef::Named(dir) => micold_core::worktree_parent::depth_of(
+            &state.worktree_parent_views(&project.path),
+            Some(dir),
+        ),
+    };
     if let WorktreeRef::Named(dir) = &worktree {
-        let (depth, max) = (
-            micold_core::worktree_parent::depth_of(
-                &state.worktree_parent_views(&project.path),
-                Some(dir),
-            ),
-            state.max_depth(),
-        );
+        let max = state.max_depth();
         if depth.0 > max.get() {
             let refusal = micold_core::depth::DepthRefusal {
                 attempted: depth,
@@ -2885,6 +2889,9 @@ async fn create_session(
             structured: parameters.structured,
             additional,
             parameters: Some(&parameters),
+            // What the limit check above admitted, stored with the session (spec 2414 FR-001);
+            // no argument of the call reaches the role or the depth.
+            standing: micold_core::depth::Standing::worker(depth),
         },
         first,
     )
@@ -2936,6 +2943,7 @@ async fn session_reply(
             resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
+            standings: &Standings::of(&st, &project.path),
         };
         context.get_session(session)
     })
@@ -3128,6 +3136,25 @@ struct Context<'a> {
     parents: &'a BTreeMap<String, ParentView>,
     /// What the caller may see (spec 1857, FR-015).
     scope: &'a Scope,
+    /// The role and depth stored for each session and worktree (spec 2414).
+    standings: &'a Standings,
+}
+
+/// What was stored at creation for a project's sessions and worktrees (spec 2414 FR-005): the
+/// answers of `neighbourhood`, read from the records and never computed from `max_depth`.
+#[derive(Default)]
+struct Standings {
+    sessions: BTreeMap<SessionId, Standing>,
+    worktrees: BTreeMap<String, Standing>,
+}
+
+impl Standings {
+    fn of(state: &DaemonState, project: &std::path::Path) -> Self {
+        Self {
+            sessions: state.session_standings(project),
+            worktrees: state.worktree_standings(project),
+        }
+    }
 }
 
 /// A row's `parent` and `parent_state` (spec 1857, FR-008, FR-009); both omitted when there is no
@@ -3219,24 +3246,25 @@ impl Context<'_> {
     /// siblings and direct children, each with its sessions as `list_sessions` gives them, from the
     /// same derivation as [`Scope`]. Rows pass the scope too, as a defence in depth (SC-005).
     ///
-    /// Spec 2286 (contracts/mcp-depth.md): the answer carries `max`, the maximum in force, and each
-    /// entry its depth and the role that depth has under `max`.
+    /// Spec 2286 (contracts/mcp-depth.md): the answer carries `max`, the maximum in force. Spec 2414
+    /// (contracts/mcp-role.md): each entry and each session row carries the depth and role stored
+    /// at creation, and `session` is the caller's own, so no role is derived from the depth.
     fn neighbourhood(&self, max: MaxDepth) -> Value {
         let own = self.me().worktree_dir.as_deref();
         let live = live_dirs(self.project);
         if own.is_some_and(|dir| !live.contains(dir)) {
             return json!({
                 "max_depth": max.get(),
+                "session": standing_json(self.caller_standing()),
                 "worktree": null, "parent": null, "siblings": [], "children": [],
                 "note": "this session's worktree is not known to the daemon",
             });
         }
         let near = neighbourhood(&live, self.parents, own);
-        let placed = |depth: Depth| json!({"depth": depth.0, "role": Role::of(depth, max)});
         // `dir` is a worktree directory, `None` the project root; a live directory named
         // `default` is a worktree like any other.
         let entry = |dir: Option<&str>| {
-            let mut entry = placed(depth_of(self.parents, dir));
+            let mut entry = standing_json(self.worktree_standing(dir));
             entry["ref"] = json!(dir.unwrap_or(WorktreeRef::DEFAULT));
             entry["sessions"] = json!(self.rows_in(dir));
             entry
@@ -3267,11 +3295,13 @@ impl Context<'_> {
                 });
                 (parent, note)
             }
-            // A removed parent keeps the depth it had: one above the caller's.
+            // A removed parent keeps the depth it had: one above the caller's. Nothing is stored
+            // for it any more, so it reads as a worker.
             Some(ParentSide::Removed { last_name }) => (
                 {
-                    let own_depth = depth_of(self.parents, own);
-                    let mut parent = placed(Depth(own_depth.0.saturating_sub(1)));
+                    let own_depth = self.worktree_standing(own).depth();
+                    let mut parent =
+                        standing_json(Standing::worker(Depth(own_depth.0.saturating_sub(1))));
                     parent["ref"] = json!(last_name);
                     parent["state"] = json!("removed");
                     parent["recorded"] = json!(true);
@@ -3302,6 +3332,7 @@ impl Context<'_> {
             .collect();
         let mut out = json!({
             "max_depth": max.get(),
+            "session": standing_json(self.caller_standing()),
             "worktree": entry(own),
             "parent": parent,
             "siblings": siblings,
@@ -3319,8 +3350,45 @@ impl Context<'_> {
             .sessions
             .iter()
             .filter(|s| s.worktree_dir.as_deref() == dir && self.scope.allows_session(s))
-            .map(|s| self.session_row(s))
+            .map(|s| {
+                let mut row = self.session_row(s);
+                let standing = self.session_standing(s);
+                row["depth"] = json!(standing.depth().0);
+                row["role"] = json!(standing.role());
+                row
+            })
             .collect()
+    }
+
+    /// The standing stored for worktree `dir` (`None` is the project root, a worker at depth 0);
+    /// a worktree with no record reads as a worker at the depth its link gives (FR-007).
+    fn worktree_standing(&self, dir: Option<&str>) -> Standing {
+        match dir {
+            None => Standing::worker(Depth(0)),
+            Some(dir) => self
+                .standings
+                .worktrees
+                .get(dir)
+                .copied()
+                .unwrap_or_else(|| Standing::worker(depth_of(self.parents, Some(dir)))),
+        }
+    }
+
+    /// The standing stored with session `s`, read from its record and never from the call; a
+    /// session with no record of one is a worker at the depth of its location (FR-007).
+    fn session_standing(&self, s: &SessionSummary) -> Standing {
+        self.standings
+            .sessions
+            .get(&s.id)
+            .copied()
+            .unwrap_or_else(|| {
+                Standing::worker(self.worktree_standing(s.worktree_dir.as_deref()).depth())
+            })
+    }
+
+    /// The caller's own stored role and depth (spec 2414 FR-005).
+    fn caller_standing(&self) -> Standing {
+        self.session_standing(self.me())
     }
 
     /// `default` first, then every worktree the sidebar lists.
@@ -3497,6 +3565,11 @@ impl Context<'_> {
             _ => s.provider.tool_name(),
         }
     }
+}
+
+/// A stored standing as the `depth` and `role` fields of a tool answer.
+fn standing_json(standing: Standing) -> Value {
+    json!({"depth": standing.depth().0, "role": standing.role()})
 }
 
 /// A path in the platform's native form (EC-17). Git prints Windows paths with forward slashes;

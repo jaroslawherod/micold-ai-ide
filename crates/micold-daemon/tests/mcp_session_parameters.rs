@@ -17,6 +17,7 @@ mod stand_in_cli;
 #[path = "support/structured.rs"]
 mod structured;
 
+use micold_core::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -672,6 +673,7 @@ async fn a_pick_on_a_never_started_session_sends_no_control_request() {
             SessionKind::Structured,
             PermissionMode::Auto,
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .unwrap();
     let model =

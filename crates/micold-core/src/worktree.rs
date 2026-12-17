@@ -68,6 +68,10 @@ pub struct ParentLink {
     /// changed afterwards, so renaming or removing an ancestor leaves it as it was.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub depth: Option<u8>,
+    /// The child's role (spec 2414 FR-001), stored with its depth and never changed afterwards.
+    /// Absent in a link written before the feature: it reads as `worker` and `reconcile` stores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub role: Option<crate::depth::Role>,
 }
 
 impl ParentLink {
@@ -1303,6 +1307,7 @@ mod parent_link_tests {
             removed: false,
             last_name: "default".into(),
             depth: None,
+            role: None,
         };
         let json = serde_json::to_value(&link).unwrap();
         assert!(
@@ -1313,5 +1318,33 @@ mod parent_link_tests {
             serde_json::from_str(r#"{"parent":"default","removed":false,"last_name":"default"}"#)
                 .expect("a link written before spec 2286 still loads");
         assert_eq!(old.depth, None, "an older link has no stored depth");
+    }
+
+    #[test]
+    fn a_link_with_a_depth_and_no_role_loads_with_role_none() {
+        let old: ParentLink = serde_json::from_str(
+            r#"{"parent":"default","removed":false,"last_name":"default","depth":2}"#,
+        )
+        .expect("a link written before spec 2414 still loads");
+        assert_eq!(old.depth, Some(2), "the stored depth is kept");
+        assert_eq!(old.role, None, "no role was stored");
+    }
+
+    #[test]
+    fn a_link_with_depth_and_role_round_trips_and_an_unset_role_is_not_written() {
+        let link = ParentLink {
+            parent: ParentRef::Default,
+            removed: false,
+            last_name: "default".into(),
+            depth: Some(1),
+            role: Some(crate::depth::Role::Worker),
+        };
+        let json = serde_json::to_value(&link).unwrap();
+        assert_eq!(json["role"], "worker", "the role is stored: {json}");
+        let back: ParentLink = serde_json::from_value(json).unwrap();
+        assert_eq!(back, link, "both fields round-trip");
+        let bare = ParentLink { role: None, ..link };
+        let json = serde_json::to_value(&bare).unwrap();
+        assert!(json.get("role").is_none(), "no role key when unset: {json}");
     }
 }

@@ -12,6 +12,7 @@
 // unix-only: the stand-in CLI of support/structured.rs and the PTY.
 #![cfg(unix)]
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
@@ -277,7 +278,15 @@ impl Rig {
             .iter()
             .map(|p| {
                 state
-                    .create_session_in_mode(p.path(), "", cli, kind, mode, Additional::Yes)
+                    .create_session_in_mode(
+                        p.path(),
+                        "",
+                        cli,
+                        kind,
+                        mode,
+                        Additional::Yes,
+                        Standing::worker(Depth(0)),
+                    )
                     .expect("created")
             })
             .collect();
