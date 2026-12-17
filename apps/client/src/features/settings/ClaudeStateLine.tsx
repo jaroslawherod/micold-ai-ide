@@ -1,7 +1,11 @@
 // A daemon's Claude Code sign-in state in its Settings row (#1952 US2; FR-007, FR-011): signed in
 // with the method, not signed in, or unknown with the reason; a daemon that never reported is
-// unknown, never signed in. A check older than the freshness bound shows when it ran and offers a
-// refresh, which runs the check again on the daemon. The docs link is always there.
+// unknown, never signed in. A check older than the freshness bound shows when it ran; a refresh,
+// which runs the check again on the daemon, is offered then and whenever the state is not signed in,
+// on a daemon that announces it can check. The docs link is always there. The age of a reported
+// check compares the daemon's stamp with this browser's clock, as every other server time here does;
+// a check this row just ran counts from when its answer came, so a skewed daemon clock cannot keep it
+// stale.
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
@@ -29,32 +33,45 @@ export interface ClaudeStateLineProps {
   report: ClaudeStateReport | undefined;
   /** The check runs on the daemon, so only a linked one can be asked. */
   online: boolean;
+  /** Whether the daemon announces `claude-state/1`: an older one cannot run the check on request. */
+  canCheck: boolean;
 }
 
-export function ClaudeStateLine({ daemon, name, report, online }: ClaudeStateLineProps) {
+/** An answer to this row's own refresh, with the browser time it came. */
+interface Checked {
+  report: ClaudeStateReport;
+  at: number;
+}
+
+export function ClaudeStateLine({ daemon, name, report, online, canCheck }: ClaudeStateLineProps) {
   const t = useT();
   const { orchestrator } = useApi();
-  const { busy, failure, run } = useRequest();
-  const [checked, setChecked] = useState<ClaudeStateReport | undefined>(undefined);
-  // A new report from the details list replaces an older refresh answer.
-  useEffect(() => setChecked(undefined), [report]);
-  const shown = checked ?? report ?? NOT_REPORTED;
+  const { busy, failure, run, clear } = useRequest();
+  const [checked, setChecked] = useState<Checked | undefined>(undefined);
+  // A new report from the details list replaces an older refresh answer, and its failure.
+  useEffect(() => {
+    setChecked(undefined);
+    clear();
+  }, [report, clear]);
+  const shown = checked?.report ?? report ?? NOT_REPORTED;
+  const checkedAt = checked ? checked.at : shown.checked_at;
   const now = useNow() / 1000;
-  const stale = shown.checked_at === 0 || now - shown.checked_at > CLAUDE_STATE_FRESH_SECS;
+  const stale = checkedAt === 0 || now - checkedAt > CLAUDE_STATE_FRESH_SECS;
+  const offerCheck = canCheck && (stale || shown.state !== "signed_in");
   return (
     <View style={{ gap: spacing.xs }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.xs, flexWrap: "wrap" }}>
         <Text variant="bodySmall" testID={`daemon-claude-${daemon}`}>
           {stateText(t, shown)}
         </Text>
-        {stale && shown.checked_at > 0 ? (
+        {stale && checkedAt > 0 ? (
           <>
             <Text variant="bodySmall">· {t("settings.daemons.claude.checked")}</Text>
-            <RelativeTime at={shown.checked_at * 1000} testID={`daemon-claude-checked-${daemon}`} />
+            <RelativeTime at={checkedAt * 1000} testID={`daemon-claude-checked-${daemon}`} />
           </>
         ) : null}
-        {stale ? (
-          <Button compact disabled={busy || !online} onPress={() => run(() => orchestrator.refreshClaudeState(daemon), setChecked)} accessibilityLabel={t("settings.daemons.claude.refresh", { name })}>
+        {offerCheck ? (
+          <Button compact disabled={busy || !online} onPress={() => run(() => orchestrator.refreshClaudeState(daemon), (next) => setChecked({ report: next, at: Date.now() / 1000 }))} accessibilityLabel={t("settings.daemons.claude.refresh", { name })}>
             {t("settings.daemons.claude.refreshShort")}
           </Button>
         ) : null}

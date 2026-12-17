@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { ClaudeStateReport, MemorySnapshot } from "../generated/client-api";
@@ -63,6 +63,8 @@ export interface MockControl {
   setMemory(daemon: DaemonId, memory: MemorySnapshot | null): void;
   /** Sets the Claude sign-in state a daemon reports (#1952 FR-007); `null` clears it, as a daemon that never reported. */
   setClaudeState(daemon: DaemonId, report: ClaudeStateReport | null): void;
+  /** Sets what a daemon says it can do (default: the Claude state check); without `claude-state/1` a refresh is refused `unsupported`, as from an older daemon. */
+  setCapabilities(daemon: DaemonId, capabilities: string[]): void;
   /** Marks a session "lost to OOM" and/or "waiting for memory", as a daemon restart after an OOM kill does (#2383); the feed upserts it. */
   setSessionMemoryState(session: SessionId, state: { lostToOom?: boolean; waitingForMemory?: boolean }): void;
   /** Gives a session a long existing history of `LONG_TRANSCRIPT_ENTRIES` entries (prompts, replies, tool calls and results) that ends with the reply "Echo: long history" and a finished turn, as a session opened long after it ran has (#2249). */
@@ -218,6 +220,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   const envNotices = new Map<DaemonId, string[]>();
   const memories = new Map<DaemonId, MemorySnapshot>();
   const claudeStates = new Map<DaemonId, ClaudeStateReport>();
+  const capabilities = new Map<DaemonId, string[]>();
+  const capabilitiesOf = (daemon: DaemonId) => capabilities.get(daemon) ?? [CLAUDE_STATE_CAPABILITY];
   const githubTokens = new Map<DaemonId, GithubTokensState>();
   // #2126 M6: what each daemon holds; a daemon with no entry is too old to report it.
   const heldTokens = new Map<DaemonId, HeldTokenEntry[]>();
@@ -717,7 +721,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       // Daemon connections (#2061 M5g3a). A fixture daemon is a linked kubernetes daemon; a test turns one
       // offline with `pushChange` before it can be forgotten.
       async listDaemonDetails() {
-        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "kubernetes", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}), ...(claudeStates.has(d.id) ? { claudeState: { ...claudeStates.get(d.id)! } } : {}) }));
+        return snap.daemons.map((d) => ({ id: d.id, name: d.name, status: d.status, kind: "kubernetes", protocolVersion: MOCK_PROTOCOL_VERSION, lastSeen: MOCK_LAST_SEEN, capabilities: [...capabilitiesOf(d.id)], ...(daemonCerts.has(d.id) ? { cert: { ...daemonCerts.get(d.id)! } } : {}), ...(envNotices.get(d.id)?.length ? { envNotice: [...(envNotices.get(d.id) ?? [])] } : {}), ...(memories.has(d.id) ? { memory: { ...memories.get(d.id)! } } : {}), ...(claudeStates.has(d.id) ? { claudeState: { ...claudeStates.get(d.id)! } } : {}) }));
       },
       // Enrollment (#1729 FR-019): the Owner's tokens, kept in memory with their secrets dropped.
       async createEnrollmentToken(request = {}) {
@@ -951,6 +955,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       // The check runs now: the daemon's state as set, or an own sign-in when none was set, checked at the wall clock.
       async refreshClaudeState(daemon) {
+        if (!capabilitiesOf(daemon).includes(CLAUDE_STATE_CAPABILITY)) throw new ApiError("refused", "unsupported");
         const report: ClaudeStateReport = { ...(claudeStates.get(daemon) ?? { state: "signed_in", method: "own_sign_in" }), checked_at: Math.floor(Date.now() / 1000) };
         claudeStates.set(daemon, report);
         return { ...report };
@@ -1270,6 +1275,9 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setMemory: (daemon, memory) => {
       if (memory) memories.set(daemon, { ...memory });
       else memories.delete(daemon);
+    },
+    setCapabilities: (daemon, next) => {
+      capabilities.set(daemon, [...next]);
     },
     setClaudeState: (daemon, report) => {
       if (report) claudeStates.set(daemon, { ...report });

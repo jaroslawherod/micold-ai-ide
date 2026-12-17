@@ -1,9 +1,10 @@
 // A link into the published user guide (#1952 FR-007, FR-008): focusable, read as a link, opened
-// with the platform's URL handler (a new tab on the web).
+// in a new tab with no opener and no referrer (`openExternalLink`).
 import React from "react";
-import { Linking, Pressable } from "react-native";
+import { Pressable } from "react-native";
 import { Text, useTheme } from "react-native-paper";
 import { useFocusRing } from "../platform/focusRing";
+import { openExternalLink } from "../platform/openLink";
 
 export interface DocsLinkProps {
   /** The page to open. */
@@ -21,7 +22,7 @@ export function DocsLink({ url, label, testID }: DocsLinkProps) {
       accessibilityRole="link"
       accessibilityLabel={label}
       testID={testID}
-      onPress={() => void Linking.openURL(url)}
+      onPress={() => openExternalLink(url)}
       onFocus={ring.onFocus}
       onBlur={ring.onBlur}
       style={[{ alignSelf: "flex-start" }, ring.style]}

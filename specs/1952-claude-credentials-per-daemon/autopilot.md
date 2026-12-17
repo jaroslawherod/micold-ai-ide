@@ -11,7 +11,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1952_triage-claude-credentials
 - **Started**: 2026-12-08
 - **Phase**: milestone M3 (implementing)
-- **Next step**: implement M3 (T016–T019, T018a), review, open PR
+- **Next step**: M3 review A round 2 (scoped, sonnet) on the fix diff, then review B, visual pass, PR
 - **M3 unit**: model opus, effort high, flow feature (full)
 
 ## Pull requests
@@ -34,9 +34,9 @@ finds this file by its **Worktree branch** line. Keep it true.
 
 | Task | State | Assignee | Model | Effort | Gates run | Gates excluded (reason) |
 |---|---|---|---|---|---|---|
-| T016, T017 | running | M3 unit | opus | high | client jest (settings tests), `tsc` of client and protocol, protocol tests | Rust scoped gate (no Rust change); e2e (on demand, CI) |
-| T018a, T018 | running | M3 unit | opus | high | client jest (transcript test), `tsc` | same |
-| T019 | running | M3 unit | opus | high | `check-doc-set-complete.sh` | build (docs only) |
+| T016, T017 | done | M3 unit | opus | high | client jest (settings tests), `tsc` of client and protocol, protocol tests | Rust scoped gate (no Rust change); e2e (on demand, CI) |
+| T018a, T018 | done | M3 unit | opus | high | client jest (transcript test), `tsc` | same |
+| T019 | done | M3 unit | opus | high | `check-doc-set-complete.sh` | build (docs only) |
 
 ## Decisions
 
@@ -69,8 +69,11 @@ finds this file by its **Worktree branch** line. Keep it true.
 | B (conformance) | 2 | M2 | 94e173c775dc14ec0a2876d269651e714d1af294 | e5f565c423f244842b5bc6d2ba1a123a263ff8c2:94e173c775dc14ec0a2876d269651e714d1af294 | CLEAN (fix diff plus main merge; 1 MINOR accepted) |
 | A (code-review) | 3 | M2 | 4c0bc177572d0cea5de921041a86b0da83c95c01 | 7217100ed063d94a71e28fbce0db325611bfd8cf:4c0bc177572d0cea5de921041a86b0da83c95c01 | CLEAN (red-CI fix: connect report only after a check, refresh by memory barrier; round-3 MAJOR on clock skew fixed and re-reviewed; combined A+B pass, 1 MINOR accepted) |
 | B (conformance) | 3 | M2 | 4c0bc177572d0cea5de921041a86b0da83c95c01 | 7217100ed063d94a71e28fbce0db325611bfd8cf:4c0bc177572d0cea5de921041a86b0da83c95c01 | CLEAN (same combined pass; spec text reworded for on-connect) |
+| A (code-review) | 1 | M3 | b3f99c5d11b8cce678124340ae3a520d56215688 | 3ecf0c46e013d76a721cacd0e301ee25064f641c:b3f99c5d11b8cce678124340ae3a520d56215688 | CHANGES: F1 capability gate, F2 refresh counts from answer time, F3 refresh when not signed in, F4 commit protocol test, F5 openExternalLink + clear failure: all fixed (F2 partly, see declined) |
 
 ## Declined review findings
+
+M3 review A R1: F2 (freshness compares the browser clock with the daemon's `checked_at`) fixed in part: an answer to the row's own refresh counts from the browser time it came, so it cannot stay stale; a reported check's age still compares clocks, as `lastSeen` and certificate times in the same row do; an age on the wire would change the client API for a display hint.
 
 M1 review A R1: F3 MINOR declined (no extra test). M1 review B R1 (part 1 and part 2, on the pre-fix tree and the fixed tree): F1 (log capture, other CLI, unreadable file) fixed by tests; F2/F3 plan drift fixed by drift-M1.md; F4 no `tdd/cycle-log.md`: declined, the tdd skills were not run for this feature (tests written with the code, WIP commit); F5 (Foundry respawn with an unreadable file) accepted gap, MINOR; docs MINOR (AUP fragment is an exact quote) declined.
 
@@ -85,6 +88,9 @@ M2 review A R1: F2 (RefreshClaudeState awaited inline in the ws request loop) de
 
 ## Handover
 
+M3 (continue from here): T016–T019, T018a implemented and ticked, committed with review A round 1 fixes. `mise run client-test` (lint, typecheck, Jest 2125 passed) was green at b3f99c5d1, before the fixes; after the fixes only the claudeState, TranscriptView, daemons and lastSeen suites were run (green). Next: run `mise run client-test` detached on HEAD (node_modules installed in the worktree); review A round 2 (scoped, sonnet; snapshot 3ecf0c46e013d76a721cacd0e301ee25064f641c:b3f99c5d11b8cce678124340ae3a520d56215688); review B (conformance, sonnet); visual pass (`mise run client-e2e`); record verdicts; PR per tasks/pr.md (title `feat(1952): show each daemon's Claude state in the web client (#1952)`). Link-push follow-up (M2 A F3) considered and not done: the orchestrator keeps the last report after a conversation ends (not cleared), like memory, and the row shows the check time and a refresh when it is old; a push over the link is a protocol change outside M3's client scope. Keep it in *Follow-ups not done*.
+
+Previous: 
 None. M2 is implemented, merged with origin/main (protocol now 114), verified (`cargo check` of core and daemon with tests, claude_state tests in both crates, `scripts/api-types.sh --check`, fmt) and reviewed (A, B round 1). PR for M2 is open; clippy and the full test run are left to CI. Next: orchestrator waits on CI, then M3.
 
 ## Open escalation

@@ -639,6 +639,9 @@ export interface Hunk {
 /** One file's diff (#2098). A text diff with no hunks is a file that is unchanged. */
 export type FileDiff = { kind: "text"; hunks: Hunk[] } | { kind: "binary" } | { kind: "not_utf8" } | { kind: "mode_only" } | { kind: "too_large"; added: number; removed: number };
 
+/** The capability a daemon announces when it can run the Claude sign-in check on request (#1952 FR-011); an older daemon cannot. */
+export const CLAUDE_STATE_CAPABILITY = "claude-state/1";
+
 /** A daemon as the registry holds it (#2061 M5g3a); `lastSeen` is Unix seconds, absent when it never answered. */
 export interface DaemonDetail {
   id: DaemonId;

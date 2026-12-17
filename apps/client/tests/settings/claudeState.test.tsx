@@ -3,16 +3,17 @@
 // docs. A state older than five minutes carries its check time and a refresh; a daemon that never
 // reported reads as unknown, never as signed in.
 import React from "react";
-import { Linking } from "react-native";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
-import { daemonId, type ClaudeStateReport } from "@micold/protocol";
+import { CLAUDE_STATE_CAPABILITY, daemonId, type ClaudeStateReport } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { SettingsSections } from "../../src/features/settings/SettingsPage";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
 import { localeStore } from "../../src/i18n/localeStore";
 import { CLAUDE_SETUP_DOCS_URL } from "../../src/platform/docs";
+import { openExternalLink } from "../../src/platform/openLink";
 import { renderWithApi } from "../support/renderWithApi";
 
+jest.mock("../../src/platform/openLink", () => ({ openExternalLink: jest.fn() }));
 jest.mock("expo-router", () => require("../support/mockRouter").expoRouter);
 jest.setTimeout(20_000);
 
@@ -21,9 +22,10 @@ const NOW = 1_700_000_000;
 const MINUTE = 60;
 const d1 = daemonId("d1");
 
-async function open(report: ClaudeStateReport | null) {
+async function open(report: ClaudeStateReport | null, capabilities = [CLAUDE_STATE_CAPABILITY]) {
   const mock = createMockApi();
   mock.control.setClaudeState(d1, report);
+  mock.control.setCapabilities(d1, capabilities);
   const { view } = renderWithApi(
     <SnapshotProvider>
       <SettingsSections sections={["daemons"]} />
@@ -50,11 +52,12 @@ describe("Claude state in Settings", () => {
   });
 
   it("shows a signed-out daemon as not signed in, with a link to the setup docs", async () => {
-    const open_ = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
     const { row } = await open({ state: "signed_out", checked_at: NOW - MINUTE });
     expect(row.getByTestId("daemon-claude-d1")).toHaveTextContent("Claude Code: not signed in");
     await act(async () => fireEvent.press(row.getByRole("link", { name: "How to set up Claude Code on a daemon" })));
-    expect(open_).toHaveBeenCalledWith(CLAUDE_SETUP_DOCS_URL);
+    expect(openExternalLink).toHaveBeenCalledWith(CLAUDE_SETUP_DOCS_URL);
+    // A user who has just signed in need not wait five minutes to see it.
+    expect(row.getByRole("button", { name: "Check Claude Code on workstation again" })).toBeTruthy();
   });
 
   it("shows an unknown state with its reason", async () => {
@@ -75,6 +78,22 @@ describe("Claude state in Settings", () => {
     await act(async () => fireEvent.press(row.getByRole("button", { name: "Check Claude Code on workstation again" })));
     expect(row.getByTestId("daemon-claude-d1")).toHaveTextContent("Claude Code: signed in (API key)");
     expect(row.queryByTestId("daemon-claude-checked-d1")).toBeNull();
+  });
+
+  it("counts a check it just ran as fresh, whatever the daemon's clock says", async () => {
+    const { mock, row } = await open({ state: "signed_in", method: "own_sign_in", checked_at: NOW - 10 * MINUTE });
+    // The daemon's clock runs an hour behind the browser's.
+    const refresh = jest.spyOn(mock.api.orchestrator, "refreshClaudeState").mockResolvedValue({ state: "signed_in", method: "own_sign_in", checked_at: NOW - 60 * MINUTE });
+    await act(async () => fireEvent.press(row.getByRole("button", { name: "Check Claude Code on workstation again" })));
+    expect(refresh).toHaveBeenCalledWith(d1);
+    expect(row.queryByTestId("daemon-claude-checked-d1")).toBeNull();
+    expect(row.queryByRole("button", { name: "Check Claude Code on workstation again" })).toBeNull();
+  });
+
+  it("offers no check on a daemon too old to run one", async () => {
+    const { row } = await open(null, []);
+    expect(row.getByTestId("daemon-claude-d1")).toHaveTextContent("Claude Code: unknown (not checked yet)");
+    expect(row.queryByRole("button", { name: "Check Claude Code on workstation again" })).toBeNull();
   });
 
   it("reads a daemon that never reported as unknown, never as signed in, and offers a check", async () => {
