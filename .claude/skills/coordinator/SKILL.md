@@ -1,7 +1,7 @@
 ---
 name: coordinator
 description: Use when the user asks to run a coordinator or a supervisor over work — "be the coordinator for <projects>", "delegate this to agents and relay their questions", "run a coordinator over these issues", "supervise these issues", "start the queue", "run #12 #14 #15 under a cap". Delegates to child sessions up to a depth limit under a cap, relays their questions to the user and the answers back to the asking session.
-argument-hint: "<bot-name> [projects: a,b] [depth=<n>] [goal or #issues] | supervise #<n> ... | autopilot:queue"
+argument-hint: "<bot-name> [projects: a,b] [depth=<n>] [goal or #issues] | resume [<bot-name>] | supervise #<n> ... | autopilot:queue"
 user-invocable: true
 ---
 
@@ -79,6 +79,8 @@ worktree for it and never closes it (the unit of its last milestone task does, `
 ## Inputs and limits
 
 - `bot-name`: names the ledger `.orchestrator/<bot-name>.yml` (created on first run, never committed).
+- `resume [<bot-name>]`: continue a bot whose session ended, from its ledger; no name picks the
+  ledger with the latest `last_tick`. Follow [resume.md](resume.md).
 - `projects`: the projects this bot is assigned (one or more). **Today the micold tools see only the
   project this session runs in** (`whoami` names it). For an assigned project that is not this one,
   write `unreachable: needs cross-project tools (#2286 M3)` in the ledger, tell the user and do not
@@ -120,8 +122,14 @@ check it with `schema.sh validate bot-ledger <file>`. Each unit is one `bot-row`
 today's date to `resets`. Events (`started`, `merged`, `done`, `answered`, `restart`, `reset`,
 `deleted`, `left`) go to `events` with their time; notes with a date to `notes`; `Cap`, `Priority`
 and the owner's focus are the header fields `cap`, `priority`, `focus`; cleaned units go to
-`removed`. On a restart read the ledger first, then `list_sessions` and `list_worktrees`
-(unfiltered); continue, never rebuild.
+`removed`. A bot whose session ended is continued with `resume`: [resume.md](resume.md); continue,
+never rebuild.
+
+**Owner.** The header field `owner` is the session id of the bot acting on the ledger. On a start or
+wake by `/coordinator <bot-name>`, right after the ledger is created or read, run `whoami` and
+`scripts/autopilot/bot-ledger.sh owner <bot-name> --live-sessions "<ids>" --me <your session id>`
+(`<ids>`: the `list_sessions` rows that are not `stopped`). `HELD <id>`: tell the user the bot is live
+in session `<id>`, change nothing and stop. `OWN` or `FREE`: you hold the ledger.
 
 The YAML file is the bot's ledger; there is no Markdown ledger.
 
@@ -241,8 +249,9 @@ A child's `q` message (see "Message format") arrives as input to your session. F
 ## Wake and recover
 
 After starting children, end the turn; do not poll. The user, a child's `DONE`/`Q` message, or a
-fresh `/coordinator <bot-name>` wakes you. On each wake: reread the ledger; for each `running`
-row check `list_sessions` (absent or stopped = dead). A dead child: restart once with
+fresh `/coordinator <bot-name>` wakes you; a new session continues with `resume`
+([resume.md](resume.md)). On each wake: reread the ledger (and run the owner check of "Ledger"); for
+each `running` row check `list_sessions` (absent or stopped = dead). A dead child: restart once with
 `create_session` in its worktree and `/speckit-autopilot resume` (or its original prompt), then
 escalate to the user instead of restarting again. Never touch a child's branch, PR or work. Then run
 "Cleanup of done units".
