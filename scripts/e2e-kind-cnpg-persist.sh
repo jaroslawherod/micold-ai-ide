@@ -10,7 +10,7 @@
 #   P-write     a cluster starts on the empty directory: pgdata/PG_VERSION, a marker row as `app`
 #   P-recreate  delete Cluster, claim, PV and the kind cluster, keep the directory; a new cluster on it:
 #               (a) starts on the kept pgdata (marker present), (b) initdb fails, data untouched, (c) empties it
-#   P-adopt     only after (b): the claim pre-created with the operator's labels and annotations
+#   P-adopt     after (b) or (c): the directory restored from the copy, the claim pre-created owned by the Cluster
 #   P-password  `app` connects with the password of the bootstrap Secret kept across the recreation
 #   P-uri       the `<cluster>-app` Secret's `uri` names the same password and connects
 #
@@ -63,8 +63,10 @@ ensure_cluster() {
   wait_deployment cnpg-system cnpg-controller-manager 300s
 }
 
-# apply_storage [claim]: the StorageClass, the PV (claimRef to the operator's claim), the bootstrap
-# Secret with the kept password, and, with `claim`, the claim pre-created as the operator would make it.
+# apply_storage: the StorageClass, the PV (claimRef to the operator's claim) and the bootstrap Secret
+# with the kept password. apply_claim <cluster-uid>: the claim pre-created as the operator would make it
+# (operator v1.31.0 lists a cluster's claims by their controller ownerReference, reads the instance serial
+# from the nodeSerial annotation, and re-attaches a Pod to a ready claim that has none: "dangling").
 apply_storage() {
   k create namespace "$NS" >/dev/null 2>&1 || true
   k apply -f - >/dev/null <<EOF
@@ -92,29 +94,35 @@ metadata: {name: $DB-bootstrap, namespace: $NS}
 type: kubernetes.io/basic-auth
 stringData: {username: app, password: "$PASSWORD"}
 EOF
-  if [ "${1:-}" = claim ]; then
-    k apply -f - >/dev/null <<EOF
+}
+
+apply_claim() {
+  k apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: $DB-1
   namespace: $NS
-  labels: {cnpg.io/cluster: $DB, cnpg.io/instanceName: $DB-1, cnpg.io/pvcRole: PG_DATA}
+  labels: {cnpg.io/cluster: $DB, cnpg.io/instanceName: $DB-1, cnpg.io/pvcRole: PG_DATA, cnpg.io/instanceRole: primary, role: primary}
   annotations: {cnpg.io/nodeSerial: "1", cnpg.io/pvcStatus: ready}
+  ownerReferences:
+    - {apiVersion: postgresql.cnpg.io/v1, kind: Cluster, name: $DB, uid: "$1", controller: true, blockOwnerDeletion: true}
 spec:
   accessModes: [ReadWriteOnce]
   storageClassName: $SC
   volumeName: $PV
   resources: {requests: {storage: 1Gi}}
 EOF
-  fi
 }
 
+# apply_db [paused]: `paused` sets cnpg.io/reconciliationLoop=disabled so the claim can be created first.
 apply_db() {
+  local ann=""
+  [ "${1:-}" = paused ] && ann=', annotations: {cnpg.io/reconciliationLoop: disabled}'
   k apply -f - >/dev/null <<EOF
 apiVersion: postgresql.cnpg.io/v1
 kind: Cluster
-metadata: {name: $DB, namespace: $NS}
+metadata: {name: $DB, namespace: $NS$ann}
 spec:
   instances: 1
   storage: {size: 1Gi, storageClass: $SC}
@@ -207,18 +215,28 @@ case "$state" in
   a) proof P-recreate ok "(a) the operator started Postgres on the kept pgdata, marker present" ;;
   b) proof P-recreate FAILED "(b) the operator did not start on the non-empty directory; data untouched; trying P-adopt" >&2 ;;
   b-changed) fail P-recreate "(b') the operator did not start and the directory differs from the copy; see the diff" ;;
-  *) fail P-recreate "(c) the directory was emptied or the marker is gone" ;;
+  *) proof P-recreate FAILED "(c) the operator re-ran initdb (it renames a kept pgdata to pgdata_<time> and creates a new one); restoring the copy and trying P-adopt" >&2 ;;
 esac
 
-# ---- P-adopt (only after (b)) ----
-if [ "$state" = b ]; then
-  say "deleting the new Cluster, claim and PV, then pre-creating the claim as the operator would"
+# ---- P-adopt (after (b) or (c)) ----
+if [ "$state" != a ]; then
+  say "deleting the new Cluster, claim, jobs and PV"
   k -n "$NS" delete cluster "$DB" --wait=true --timeout=180s >/dev/null 2>&1 || true
   k -n "$NS" delete job --all --wait=true --timeout=60s >/dev/null 2>&1 || true
   k -n "$NS" delete pvc --all --wait=true --timeout=60s >/dev/null 2>&1 || true
   k delete pv "$PV" --wait=true --timeout=60s >/dev/null 2>&1 || true
-  apply_storage claim
-  apply_db
+  if [ "$state" = c ]; then
+    say "restoring the directory from the copy taken before the recreation (contents only: the kind node bind-mounts it)"
+    root find "$data/cnpg" -mindepth 1 -delete
+    root cp -a "$work/data.before/cnpg/." "$data/cnpg/"
+    root test -f "$data/cnpg/pgdata/PG_VERSION" || fail P-adopt "restoring the copy failed"
+  fi
+  say "creating the Cluster paused, then its claim as the operator would, owned by the Cluster"
+  apply_storage
+  apply_db paused
+  uid="$(k -n "$NS" get cluster "$DB" -o jsonpath='{.metadata.uid}')"
+  apply_claim "$uid"
+  k -n "$NS" annotate cluster "$DB" cnpg.io/reconciliationLoop- >/dev/null
   if wait_db 240 && sql app "$PASSWORD" "select v from proof_marker" 2>/dev/null | grep -q "kept-$PASSWORD"; then
     observe "P-adopt ok"
     proof P-adopt ok "the operator adopted the pre-created claim and started on the kept pgdata, marker present"
