@@ -11,21 +11,23 @@ finds this file by its **Worktree branch** line. Keep it true.
 - **Worktree branch**: feat/1738_triage-web-lifecycle
 - **Started**: 2026-12-08
 - **Phase**: tasks
-- **Next step**: design PR #2314 open, rebased head re-reviewed (scope 2314, round 3 CLEAN after rebase onto newer main) (tasks review CLEAN round 2; specs-only gate green, full gate left to CI); after it merges, milestone M1 (T001–T009)
+- **Next step**: rescoped design PR open (spec, plan, tasks rewritten for the audit only, D10); after it merges, M1 (T001–T011)
 
 ## Pull requests
 
 | PR | Purpose | Status | Merge SHA |
 |---|---|---|---|
-| #2314 | design (spec, plan, tasks) | open | — |
+| #2314 | design (spec, plan, tasks) | merged | 1fc4d963c3f0d68e42c8413419773e0634a24164 |
 
 ## Milestones
 
 | ID | Tasks | Tier | Deliverable | PR | Status |
 |---|---|---|---|---|---|
-| M1 | T001–T009 | full | Viewers are refused the 4 lifecycle requests (role before visibility); operator/owner relayed; user guide roles text | — | pending |
-| M2 | T010–T016 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | — | pending |
-| M3 | T017–T021 | full | worktree create audited once (ok/failed/busy), even after the socket closes | — | pending |
+| M1 | T001–T011 | full | start/stop/restart and every role/visibility refusal leave one audit row (user actor, no prompt, audit failure harmless) | — | pending |
+| M2 | T012–T016 | full | worktree create audited once (ok/failed/busy), even after the socket closes | — | pending |
+
+The first design had M1 = the viewer role gate; #1736 delivered it (D10). The old M1 code is kept
+only as the git tag `1738-m1-old`, never restored. Old M2/M3 are now M1/M2.
 
 ## Decisions
 
@@ -40,6 +42,7 @@ finds this file by its **Worktree branch** line. Keep it true.
 | D7 | clarify | May an operator stop another user's session? | Yes, no per-user session ownership | agent-resolved | specs/orchestrator/spec.md FR-019 |
 | D8 | tasks | US2 split? | Yes: M2 (start/stop/restart + refusals), M3 (detached worktree create + guard), split along US2 scenario 1; US2 had 11 tasks | agent-resolved | milestones.md rule 3 |
 | D9 | tasks | FR-007 store fault in the test? | A raising BEFORE INSERT trigger on audit_log installed by the seed, not a dropped table (rows stay readable; sqlx applies only unrecorded migrations); plan.md test-layers row updated | agent-resolved | plan.md FR-007 row; db/mod.rs migrate::run_forward |
+| D10 | spec | #1736 (be316f946) landed the role rule on main (`ws.rs` `Access::Write if !authz::may_change(role)` → `error {code:"forbidden"}`, before visibility, incl. the four lifecycle requests). Keep #1738's role rule? | No. Drop US1, FR-001..FR-004, SC-001/002 as work (kept as context, error code `forbidden`); #1738 = audit only (US2, FR-005..FR-008, SC-003/004); milestones M2/M3 become M1/M2 (option A) | user | owner decision option A; #1736 be316f946; ws.rs lines 914-920; docs/user-guide/orchestrator-mode.md; origin/main has no lifecycle audit call (`grep` of ws.rs, tokens.rs `audit()`) |
 
 ## Review rounds
 
@@ -54,6 +57,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Design PR review | 1 | 2314 | 3be78b03353a47b3919b96ef6f1f9f651913235f | 791b73ded80eb9c1e22d3f6c9baff03983bace42:3be78b03353a47b3919b96ef6f1f9f651913235f | MINOR-ONLY: 1 MINOR declined |
 | Design PR review | 2 | 2314 | 4a6d7c753828c378b55e039d7cc52adc0c395d1b | 32e5ebd801e272ce4e03285f6fa562c2e1457064:4a6d7c753828c378b55e039d7cc52adc0c395d1b | CLEAN: rebase only, content identical to round 1 head |
 | Design PR review | 3 | 2314 | 813042043aac2cdaf165b8a37afeed3cc1118359 | f38d89a96052f64a2c98928ecb4c15083d94de64:813042043aac2cdaf165b8a37afeed3cc1118359 | CLEAN: rebase onto newer main, specs/1738-* content identical to round 2 head, diff vs main touches only specs/1738-* |
+| Rescope review (spec, plan, tasks) | 1 | spec,plan,tasks | a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | 8b48a2e089a86ba28a7ee1f2fca547d4663293e6:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | CHANGES: 3 MAJOR, 3 MINOR (all fixed) |
+| Rescope review (spec, plan, tasks) | 2 | spec,plan,tasks | a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | d79945714dc68173af8dce1061626ca192eaa506:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f | CLEAN: 2 nits (D8 history, long T008 parenthetical) left |
 
 ## Declined review findings
 
@@ -72,7 +77,10 @@ None.
 
 ## Follow-ups not done
 
-- The client API has no delete-worktree or delete-session request; when one is added it needs a
-  lifecycle rule (spec FR-004).
+- A viewer can still approve an agent's `answer_confirmation` (stop/delete session, delete
+  worktree); #1736's gate covers direct write requests only (review A of the old M1, pre-existing).
+  Outside this spec.
+- The client API has no delete-worktree or delete-session request; when one is added it needs the
+  same audit.
 - Token, upstream and project audit rows still name `client:<role>`; only lifecycle rows name the
   user (plan research R4). Moving the others to `lifecycle_actor()` is a separate change.

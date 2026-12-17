@@ -130,8 +130,8 @@ child carries its own depth and role.
 
 ## Phase 6: Polish & Cross-Cutting Concerns
 
-- [ ] T026 Run `specs/2286-orchestrator-bots-m1-depth/quickstart.md` (automated and by hand) and record the result in it
-- [ ] T027 Confirm SC-005: the existing spec 1857 and 1945 tests (`mcp_worktree_parent*.rs`, `worktree_parent.rs`) pass unchanged; note any changed assertion in the close PR
+- [x] T026 Run `specs/2286-orchestrator-bots-m1-depth/quickstart.md` (automated and by hand) and record the result in it (automated run; by-hand and kind steps not run, reason recorded)
+- [x] T027 Confirm SC-005: the existing spec 1857 and 1945 tests (`mcp_worktree_parent*.rs`, `worktree_parent.rs`) pass unchanged; note any changed assertion in the close PR
 
 ---
 
@@ -214,3 +214,4 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Tier**: light
 
 Polish T026–T027 changes no code: left to the close unit.
+

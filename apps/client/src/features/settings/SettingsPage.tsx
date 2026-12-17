@@ -25,6 +25,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useSignOut } from "../shell/signOut";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { DaemonConnections } from "./DaemonConnections";
+import { ProvisionedDaemons } from "./ProvisionedDaemons";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "./DaemonSettingsSection";
 import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "./OrchestratorGithubTokens";
 import { OrchestratorUpstreams } from "./OrchestratorUpstreams";
@@ -222,6 +223,7 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
       return (
         <>
           <DaemonConnections daemons={known} />
+          <ProvisionedDaemons />
           {noDaemon}
           {online.map((d) => (
             <DaemonsSettings key={d.id} daemon={d} />
