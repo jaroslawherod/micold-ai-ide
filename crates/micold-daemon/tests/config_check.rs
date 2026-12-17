@@ -126,6 +126,27 @@ fn an_invalid_file_exits_two_with_a_positioned_error_and_prints_no_view() {
     assert!(text(&output.stdout).is_empty());
 }
 
+/// Spec 2286: `config check` prints the maximum depth in force, 3 when the file sets none.
+#[test]
+fn the_resolved_view_prints_the_max_depth() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("daemon.toml");
+    for (rest, shown) in [("", "3"), ("[session]\nmax_depth = 2\n", "2")] {
+        std::fs::write(
+            &file,
+            format!("schema = 1\n[daemon]\nname = \"t\"\nkind = \"host\"\n{rest}"),
+        )
+        .unwrap();
+        let output = check(&[file.to_str().unwrap()]);
+        assert_eq!(output.status.code(), Some(0));
+        let stdout = text(&output.stdout);
+        assert!(
+            stdout.contains(&format!("session.max_depth: {shown}\n")),
+            "{stdout}"
+        );
+    }
+}
+
 #[test]
 fn every_semantic_error_is_printed() {
     let dir = tempfile::tempdir().unwrap();
