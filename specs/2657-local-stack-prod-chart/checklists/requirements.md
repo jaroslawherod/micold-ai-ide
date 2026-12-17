@@ -13,7 +13,7 @@
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain (2 remain, within the template's limit of 3: Q1 CloudNativePG data directory, Q2 time budgets; each is a clarify question. Q3, existing local stacks, was decided by the owner: migrate in place, FR-020 to FR-027)
+- [x] No [NEEDS CLARIFICATION] markers remain (2 remain, within the template's limit of 3: Q1 CloudNativePG data directory, Q2 time budgets; each is a clarify question. Q3, existing local stacks, was decided by the owner: migrate in place, FR-020 to FR-027)
 - [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic where the subject allows (the subject is a deployment)

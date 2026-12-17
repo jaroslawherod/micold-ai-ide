@@ -11,10 +11,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
-phase: plan
-next_step: "Plan review round 3 (sonnet, scoped to the r2 F1-F4 fixes, prompt in /tmp/scratch-2657/plan-review-prompt.txt), then tasks unit. M1 task 1 is the CloudNativePG proof (plan.md, First proof)"
+phase: tasks
+next_step: "Tasks written; fresh tasks reviewer (prompt /tmp/scratch-2657/tasks-review-prompt.txt) and analyze, then open the design PR from the scratchpad title and body; M1 task 1 is the CloudNativePG proof"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T019
+    tier: full
+    deliverable: "production topology, persistence and the one e2e (proof of CloudNativePG on a kept directory first)"
+    state: queued
+  - id: M2
+    tasks: T020-T027
+    tier: full
+    deliverable: "an existing sidecar-layout local stack carried over in place, with the upgrade shard"
+    state: queued
 tasks:
   - id: SPEC
     unit: spec unit
@@ -61,6 +71,12 @@ decisions:
     answer: "As Jobs in the new kind cluster (hostPath /var/micold-local, old paths mounted readOnly, writes through subPath); quiesced creates the new cluster; any failure after that deletes it so the previous script works; restore runs as app"
     by: agent-resolved
     evidence: "plan review round 1 F1, F2, F4; specs/2657-local-stack-prod-chart/research.md R7, R8; contracts/data-layout-migration.md Helpers, Failure"
+  - id: D5
+    phase: plan
+    question: "Plan round 3 returned CHANGES at the round cap (F1 MAJOR: restore Job UID)"
+    answer: "plan round 3 MAJOR (restore Job UID) fixed per the finding's own fix without a 4th round; proven by the M2 S5 e2e task"
+    by: agent-resolved
+    evidence: "/tmp/scratch-2657/plan-review-r3-findings.md; commit cdd01470"
 reviews:
   - review: Spec review
     round: 1
@@ -110,6 +126,12 @@ reviews:
     snapshot: "ee848dd95940335c11fe0e88030b30e191018c5f:248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
     head: 248ca6f8e810cc8fabec01229cf28fdb451ae8ea
     verdict: "pending round 3 (sonnet, scoped to r2 fixes) dispatched by the orchestrator"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "ee848dd95940335c11fe0e88030b30e191018c5f:248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
+    head: cdd01470098a12d962a19d832a7b9070b648b0aa
+    verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, fixed per the finding's own fix in cdd01470098a12d962a19d832a7b9070b648b0aa; no 4th round"
 declined: []
 handover: None.
 escalation: None.
