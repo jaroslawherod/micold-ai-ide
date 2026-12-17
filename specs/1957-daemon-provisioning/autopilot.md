@@ -76,6 +76,8 @@ finds this file by its **Worktree branch** line. Keep it true.
 | Review A | 2 | M4 | 2186508729bb42a49ac740e3deedc9c477781caa | 9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa | CLEAN (A round 2 covered the fix diff; later changes are scripts only) |
 | Review B | 3 | 2664 | a57e1fefc19b1fc88219bbb561159ab229734215 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix (enroll+link listeners); 2 MINOR fixed (doc, half-made Secrets) |
 | Review B | 3 | M4 | a57e1fefc19b1fc88219bbb561159ab229734215 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix; 2 MINOR fixed |
+| Review B | 3 | 2664 | f8f56d2d4c216f14480412ba3bc91aa5773bee90 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix covered; head after merging origin/main (record-verdict.sh cannot append to a Markdown ledger since #2628, row added by hand) |
+| Review B | 3 | M4 | f8f56d2d4c216f14480412ba3bc91aa5773bee90 | 779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118 | CLEAN: red-CI fix covered; head after merging origin/main (record-verdict.sh cannot append to a Markdown ledger since #2628, row added by hand) |
 
 ## Declined review findings
 
