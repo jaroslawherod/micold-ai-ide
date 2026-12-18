@@ -12,7 +12,8 @@ worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
 started: 2026-12-18
 phase: milestones
 next_step: "milestone M1 after the design PR merges"
-prs: []
+prs:
+  - 2711
 milestones:
   - id: M1
     tasks: "T001-T011"
