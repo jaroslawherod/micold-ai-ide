@@ -228,6 +228,12 @@ async fn retention_keep_leaves_the_volume() {
     let w = world(Retention::Keep);
     let name = w.store.create(coordinator("d1"));
     w.passes(2).await;
+    // An owner reference would let the cluster's garbage collector delete the claim anyway.
+    let claim = w.cluster.body(ObjectKind::Pvc, "micold-d1-data").unwrap();
+    assert!(
+        claim["metadata"]["ownerReferences"].is_null(),
+        "the claim must not be owned by the instance: {claim}"
+    );
     w.store.delete(&name);
     w.passes(3).await;
     assert!(w.store.get(&name).is_none());

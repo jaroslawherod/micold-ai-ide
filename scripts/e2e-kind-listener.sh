@@ -101,6 +101,36 @@ listener_phase() {
   lisk get daemoninstance "$1" -o jsonpath='{.status.phase}/{.status.reason}' 2>/dev/null
 }
 
+# listener_wait_phase <instance> <phase/reason> [tries]: the instance reaches it within tries*2 s.
+listener_wait_phase() {
+  local i
+  for i in $(seq 1 "${3:-30}"); do
+    [ "$(listener_phase "$1")" = "$2" ] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# listener_show <instance> [daemon]: the instance's yaml and the daemon's row, for a miss.
+listener_show() {
+  say "listener: instance $1:" >&2
+  lisk get daemoninstance "$1" -o yaml >&2 2>&1 || true
+  [ -z "${2:-}" ] || say "listener: row $2: $(e2e_client_call '{"id": 3, "type": "list_provisioned_daemons"}' |
+    jq -c --arg d "$2" '.rows[]? | select(.id == $d)')" >&2
+}
+
+# listener_stop <daemon>: stop it, confirming the sessions the orchestrator names (an unknown
+# session list right after an orchestrator restart asks for confirmation).
+listener_stop() {
+  local answer sessions
+  answer="$(e2e_client_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$1\", \"confirm_sessions\": []}")" || return 1
+  sessions="$(jq -c '.sessions // empty' <<<"$answer")"
+  if [ -n "$sessions" ]; then
+    answer="$(e2e_client_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$1\", \"confirm_sessions\": $sessions}")" || return 1
+  fi
+  case "$answer" in *'"error'* | *confirmation_required*) say "listener: stop answered: $answer" >&2; return 1 ;; esac
+}
+
 listener_setup() {
   k create namespace "$lis_ns" >/dev/null 2>&1 || true
   if ! k -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
@@ -253,11 +283,11 @@ EOF
     listener_ok A7
 
     # A8: stop keeps the claim, the instance Suspended; remove leaves nothing (SC-002).
-    e2e_client_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null ||
-      listener_fail "A8 stop request"
-    e2e_wait_gone "$lis_ns" pod "$sel" 30 || listener_fail "A8 the pod of $did is there after stop"
+    listener_stop "$did" || listener_fail "A8 stop request"
+    e2e_wait_gone "$lis_ns" pod "$sel" 30 || { listener_fail "A8 the pod of $did is there after stop"; listener_show "$inst" "$did"; }
     [ -n "$(lisk get pvc -l "$sel" -o name)" ] || listener_fail "A8 stop deleted the claim of $did"
-    [ "$(listener_phase "$inst")" = "Suspended/" ] || listener_fail "A8 instance is $(listener_phase "$inst") after stop"
+    listener_wait_phase "$inst" "Suspended/" 30 ||
+      { listener_fail "A8 instance is $(listener_phase "$inst") after stop"; listener_show "$inst" "$did"; }
     e2e_client_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null ||
       listener_fail "A8 remove request"
     for kind in pod pvc secret daemoninstance; do
@@ -301,7 +331,8 @@ EOF
     for kind in pod secret; do
       e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$kid" 30 || listener_fail "A8b a $kind of $kid is left"
     done
-    [ -n "$(lisk get pvc -l "micold.dev/daemon=$kid" -o name)" ] || listener_fail "A8b retention keep deleted the claim"
+    [ -n "$(lisk get pvc -l "micold.dev/daemon=$kid" -o name)" ] ||
+      { listener_fail "A8b retention keep deleted the claim"; lisk get daemontemplate keep -o yaml >&2 2>&1 || true; }
     lisk delete pvc -l "micold.dev/daemon=$kid" --wait=false >/dev/null 2>&1 || true
     listener_ok A8b
   else
@@ -330,6 +361,9 @@ EOF
 
   # A10: no listener: the start fails ListenerNotRunning (FR-019); back up, the daemon runs.
   k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null || listener_fail "A10 scale the listener to 0"
+  # A terminating replica still leads and would renew the lease (and even make the pod).
+  k -n "$ns" wait --for=delete pod -l app.kubernetes.io/component=listener --timeout=120s >/dev/null 2>&1 ||
+    listener_fail "A10 listener pods still there after scaling to 0"
   lisk delete lease micold-listener --ignore-not-found >/dev/null 2>&1 || true
   if nid="$(listener_add_start e2e-nolistener)"; then
     cause=""
@@ -338,7 +372,10 @@ EOF
       case "$cause" in *ListenerNotRunning* | *listener_not_running*) break ;; esac
       sleep 2
     done
-    case "$cause" in *ListenerNotRunning* | *listener_not_running*) ;; *) listener_fail "A10 cause '$cause'" ;; esac
+    case "$cause" in
+      *ListenerNotRunning* | *listener_not_running*) ;;
+      *) listener_fail "A10 cause '$cause'"; listener_show "micold-$nid" "$nid" ;;
+    esac
     k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null || listener_fail "A10 scale the listener back to 2"
     e2e_client_call "{\"id\": 13, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$nid\"}" >/dev/null ||
       listener_fail "A10 start request"

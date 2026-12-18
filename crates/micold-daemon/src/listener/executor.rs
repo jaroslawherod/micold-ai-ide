@@ -260,8 +260,12 @@ impl Executor {
             helper_image: &self.helper_image,
             enrollment,
         });
-        let owned = |mut body: Value| {
+        let labelled = |mut body: Value| {
             body["metadata"]["labels"][names::INSTANCE_LABEL] = json!(instance.name);
+            body
+        };
+        let owned = |body: Value| {
+            let mut body = labelled(body);
             body["metadata"]["ownerReferences"] = json!([{
                 "apiVersion": format!("{GROUP}/{VERSION}"),
                 "kind": INSTANCE_KIND,
@@ -274,8 +278,10 @@ impl Executor {
         if let Some(enroll) = manifest.enroll_secret {
             bodies.push((ObjectKind::Secret, owned(enroll)));
         }
+        // The claim gets no owner reference: the garbage collector would delete it with the
+        // instance and break retention `keep` (US3.5). The finalizer deletes it under `delete`.
         if pvc {
-            bodies.push((ObjectKind::Pvc, owned(manifest.pvc)));
+            bodies.push((ObjectKind::Pvc, labelled(manifest.pvc)));
         }
         bodies.push((ObjectKind::Pod, owned(manifest.pod)));
         for (kind, body) in bodies {
