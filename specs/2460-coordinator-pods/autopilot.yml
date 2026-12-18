@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: spec
-next_step: "Spec review round 2 (sonnet) from /tmp/scratch-2460/spec-review-r2-prompt.txt; act on it per review-rounds.md; then clarify unit (FR-006 marker: session location before M14, and the empty-projects case)"
+next_step: "Clarify: apply jaro answers to Q1/Q2 (FR-006 location, empty projects) in spec.md, record decided by user, run clarify round 2; then plan unit"
 prs: []
 milestones: []
 tasks:
@@ -76,7 +76,20 @@ reviews:
     snapshot: "f15b336ae932dcd8f9164e70c327f0d59036b84d:919cb642e49b89841bdb1c17afba21b4680c408a"
     head: 919cb642e49b89841bdb1c17afba21b4680c408a
     verdict: pending
+  - review: Spec review
+    round: 2
+    scope: spec.md
+    snapshot: "f15b336ae932dcd8f9164e70c327f0d59036b84d:919cb642e49b89841bdb1c17afba21b4680c408a"
+    head: 81b1edc22edde6a297150bab6e481a1bba6b1a19
+    verdict: "CLEAN: F1 MINOR fixed (US2 scenario 5)"
 declined: []
 handover: None.
-escalation: None.
+escalation: |
+  Category 1 (product/scope decision the repo does not settle), clarify round 1, two questions.
+  Q1 (FR-006): Until M14 (#2453) gives a coordinator a project-less state area, where does the coordinator session run on its pod?
+    A (Recommended): make this feature depend on M14 like on M12a (specified in parallel, MUST NOT merge before M14); the session runs in its M14 state area. Evidence: specs/2286-coordinator/plan.md decision 3 and its principle III row (a coordinator session is bound to its state area; the default-location exception disappears for coordinators); mvp.md D2 accepts that the state area is lost with the daemon disk, which matches jaro 2026-12-18 decision; mvp.md row P5 (#2460) already sits after M18, which depends on M14; M14 is sized S and needs only M2 (#2415, closed) and M12a, which this feature already waits for.
+    B: run the session in the default location of the first selected project now, and move it to the state area when M14 lands (no new dependency, but a temporary exception to principle III and a later migration).
+  Q2 (Edge Cases, FR-006): What happens to a coordinator with no selected project, at creation or when set_coordinator_projects empties the selection while it runs?
+    A (Recommended, follows Q1=A): it is allowed; the session runs in its state area and the briefing says it has no projects. Evidence: specs/2286-coordinator/mvp.md (b) "a coordinator has no project; the user selects the projects it may use"; #2451 body sets no minimum.
+    B (required if Q1=B): creation with no project is refused with a shown cause, and emptying the selection of a running coordinator is refused.
 followups: []

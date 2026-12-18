@@ -72,6 +72,11 @@ coordinator session started again, from the orchestrator's state alone.
 - Q: Workers? → A: Workers a coordinator starts keep running in the coordinator's pod (#2689 FR-008);
   a pod per worker, placement (M18 #2454) and the namespace-quota cap stay in #2460's remaining scope,
   as do Pods 4 (#2459) and the local-stack scripts. _(scope)_
+- Q: How does the user start a `failed` coordinator again, when M12a gives no start operation? →
+  A: Like the removal: unless M12a ships one, this feature adds a user-only
+  `start_coordinator {coordinator}`, accepted only for a `failed` coordinator (any other state is
+  refused with its state named); a coordinator or worker call is refused. _(agent-resolved:
+  specs/2460-coordinator-pods/spec.md#FR-007 pattern; #2451 issue body lists no start operation)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -120,8 +125,9 @@ instances deleted and recreated, then the coordinator `failed` with the cause sh
 2. **Given** 3 consecutive failed attempts (FR-005), **When** the third fails, **Then** no further
    instance is created, the coordinator is `failed`, and the user sees the cause in plain words
    (for example "the daemon did not come online within 120 seconds").
-3. **Given** a `failed` coordinator, **When** the user asks to start it again, **Then** a fresh
-   series of attempts begins.
+3. **Given** a `failed` coordinator, **When** the user calls `start_coordinator` on it, **Then** a
+   fresh series of attempts begins; the same call on a coordinator in any other state is refused
+   with its state named, and from a coordinator or worker session it is refused.
 4. **Given** the listener is not running (#2689 FR-019), **When** a coordinator is created, **Then**
    the coordinator shows "listener not running", no attempt is consumed, and the start resumes when
    the listener returns.
@@ -261,7 +267,9 @@ volume claim of it remains, and its record is gone or marked removed.
   coordinator entry says `keep`, the instance is not created, and the coordinator is `failed` with
   the cause shown (`coordinator.pod.retention_keep`). If M12a
   ships no removal, this feature adds a user-only `remove_coordinator {coordinator}`; a coordinator
-  or worker call is refused. The removal is audited as M12a audits its operations.
+  or worker call is refused. Likewise, if M12a ships no start operation, this feature adds a
+  user-only `start_coordinator {coordinator}`, accepted only for a `failed` coordinator (it begins a
+  new series, FR-005). Removal and start are audited as M12a audits its operations.
 - **FR-008**: The orchestrator MUST treat the coordinator's daemon as lost when its instance is gone
   or `Failed`, or when the daemon has not relinked within 180 s of losing its link while the
   instance exists. Recovery MUST NOT depend on any data on the lost pod or its volume.
