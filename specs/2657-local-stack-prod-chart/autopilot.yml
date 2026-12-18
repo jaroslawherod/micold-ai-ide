@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
 phase: implement
-next_step: "M2 review round 2 (prompt specs/2657-local-stack-prod-chart/review-M2-r2.md, sonnet), then CI with run-e2e on #2662"
+next_step: "Fix upgrade e2e M4 (last red check), then mark #2662 ready and squash-merge (approved)"
 prs: [2662]
 milestones:
   - id: M1
@@ -280,7 +280,20 @@ declined:
     finding: F4
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
-handover: None.
+handover: >-
+  2026-12-18 01:45Z. PR #2662 head 89c3a954c. Upgrade e2e: S5,M1,M2,M6,M3,M5,M7,M8,M9 ok; only M4 red:
+  local-stack-session-probe on the carried stack says "before the restart, the session's gh is not
+  authenticated with the project's token (gh auth token: no oauth token)". The probe's token "probe"
+  (owner octo) was added on the old stack in M2 and add_github_token now answers duplicate_name
+  (tolerated since b0f6cd795), so the token row carried over; suspect the value file
+  <orchestrator data_dir>/github-tokens/<id> did not (path or owner UID differs between the pinned
+  old chart, deploy/e2e/previous-local-stack, and the new orchestrator at /var/lib/micold), or the
+  project_tokens mapping of the old identity does not reach the new local-0: project. A real carry-over
+  gap if so: fix in migration + keep M4 as the e2e. Fixes this thread: \gexec via stdin, migration/
+  mode kept on rerun, verify accepts empty registry name, stale daemon enrollments removed before
+  restore, M9 stops the stack first, probe unique worktree branches. Flakes seen (unrelated, re-run):
+  real-stack chromium structured-default.spec:71, web chromium worktree-session.spec:51, shard 1
+  change_reads, codex_resume.
 escalation: None.
 followups: []
 ci_fixes:
