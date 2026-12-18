@@ -148,6 +148,20 @@ pub fn decide(readings: &Readings, gate: &StartGate, new: Role) -> Result<(), Re
     Ok(())
 }
 
+/// The available memory below which `decide` refuses a start on a `limit_mib` cgroup.
+#[must_use]
+pub fn memory_floor_mib(limit_mib: u64, gate: &StartGate) -> u64 {
+    gate.min_available_mib
+        .unwrap_or_else(|| threshold_mib(limit_mib))
+}
+
+/// The one minute load above which `decide` refuses a start on `cores` cores.
+#[must_use]
+pub fn load_limit(cores: u64, gate: &StartGate) -> f64 {
+    #[allow(clippy::cast_precision_loss)]
+    gate.max_load.unwrap_or(cores as f64)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -252,5 +266,61 @@ mod tests {
             live_coordinators: 9,
         };
         assert!(decide(&r, &StartGate::default(), Role::Worker).is_ok());
+    }
+
+    #[test]
+    fn the_floor_and_the_load_limit_are_the_ones_decide_uses() {
+        let gate = StartGate::default();
+        assert_eq!(memory_floor_mib(GIB6, &gate), 1536);
+        assert_eq!(memory_floor_mib(20 * 1024, &gate), 3072);
+        let set = StartGate {
+            min_available_mib: Some(700),
+            max_load: Some(2.5),
+            ..StartGate::default()
+        };
+        assert_eq!(memory_floor_mib(GIB6, &set), 700);
+        assert!((load_limit(4, &gate) - 4.0).abs() < f64::EPSILON);
+        assert!((load_limit(4, &set) - 2.5).abs() < f64::EPSILON);
+    }
+
+    /// #2452 FR-002: over a table, `decide` refuses on memory or load exactly when the facts' own
+    /// comparison does.
+    #[test]
+    fn decide_refuses_on_memory_or_load_exactly_when_the_facts_do() {
+        use crate::orchestrator::facts::DaemonFacts;
+        let gates = [
+            StartGate::default(),
+            StartGate {
+                min_available_mib: Some(2000),
+                max_load: Some(1.5),
+                ..StartGate::default()
+            },
+        ];
+        for gate in gates {
+            for available in [0, 1535, 1536, 1999, 2000, 2001, GIB6] {
+                for load in [None, Some(0.0), Some(1.5), Some(1.6), Some(4.0), Some(4.1)] {
+                    let mut r = readings(0, 0);
+                    r.memory = Some(MemoryFigures {
+                        limit_mib: GIB6,
+                        available_mib: available,
+                    });
+                    r.load1 = load;
+                    let facts = DaemonFacts::from_readings(&r, &gate);
+                    let facts_refuse = facts
+                        .memory
+                        .zip(facts.memory_floor_mib)
+                        .is_some_and(|(m, floor)| m.available_mib < floor)
+                        || facts.load1.is_some_and(|l| l > facts.load_limit);
+                    let refused = matches!(
+                        decide(&r, &gate, Role::Worker),
+                        Err(Refusal {
+                            check: Check::Memory | Check::Load,
+                            ..
+                        })
+                    );
+                    assert_eq!(refused, facts_refuse, "{available} MiB, load {load:?}");
+                }
+            }
+        }
     }
 }
