@@ -177,6 +177,12 @@ reviews:
     snapshot: "a12785d5cd55721a9bd4288e8c307a8e740d8bea:a6cde5bdf464f126f24cac9d22707cb64ddaf440"
     head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
     verdict: CLEAN re-review of 35ec2c84a..2d0712275
+  - review: conformance B
+    round: 2
+    scope: M1
+    snapshot: "5446ac93bbf2d84cf011192c1da8dcff71c4e854:740be3482058a8c6ed14987914efce3ecc336843"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN round 3 reviewer at 740be3482058a8c6ed14987914efce3ecc336843; first pass at 2d0712275 found MAJOR (drift paths unrecorded), fixed in drift-M1.md"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
