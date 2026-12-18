@@ -6,7 +6,8 @@
 
 **Status**: Draft
 
-**Input**: Issue #2460 (Pods 5, epic #2286), cut to coordinator pods. jaro, 2026-12-18: "start the
+**Input**: Issue #2460 (Pods 5, epic #2286), cut to coordinator pods, with the local cut of M14
+(#2453, coordinator state area) folded in as its first milestone (jaro, 2026-12-18). jaro, 2026-12-18: "start the
 coordinator and orchestrator of pods at runtime"; "the ochestrator state not be lost but daemons it
 can be lsot". When a coordinator is created (M12a #2451, `create_coordinator {name, projects[]}`),
 the orchestrator obtains a dedicated daemon pod for it through the `crd` provisioner backend of
@@ -36,8 +37,8 @@ coordinator session started again, from the orchestrator's state alone.
   token hand-over notes (`orchestrator/handovers.rs`, `db/handovers.rs`: which credential was handed
   to which daemon for which task) and the project registry (`db/projects.rs`, with repository URL, so
   a daemon can clone a project by URL: `ProjectAddUrl` in `orchestrator/directory.rs`).
-- **What lives only on the daemon**: the AI CLI conversation, the worktrees and their files, and (once
-  M14 #2453 lands) the coordinator's local state repository. #2309 put "100% of daemon data on
+- **What lives only on the daemon**: the AI CLI conversation, the worktrees and their files, and
+  the coordinator's local state repository that this feature adds (FR-017, the M14 #2453 cut). #2309 put "100% of daemon data on
   volumes"; for coordinator pods this feature relaxes that (see Clarifications).
 
 ## Clarifications
@@ -77,6 +78,17 @@ coordinator session started again, from the orchestrator's state alone.
   `start_coordinator {coordinator}`, accepted only for a `failed` coordinator (any other state is
   refused with its state named); a coordinator or worker call is refused. _(agent-resolved:
   specs/2460-coordinator-pods/spec.md#FR-007 pattern; #2451 issue body lists no start operation)_
+- Q: Where does the coordinator session run on its pod, given that M14 (#2453) had not given a
+  coordinator a project-less state area? → A: This feature builds the local cut of M14 itself, as
+  its first milestone (its PRs also say `Refs #2453`): a state area that is a worktree of a local git
+  repo on the coordinator's daemon, belonging to no project, with the coordinator session bound to
+  it. The state area is daemon state: it is lost with the daemon and recreated empty on recovery;
+  the new session is briefed from orchestrator state. _(decided by user: jaro, 2026-12-18, "Build
+  M14 here first")_ Effect: FR-006, FR-017 to FR-021, User Story 5, SC-007.
+- Q: What happens to a coordinator with no selected project, at creation or when
+  `set_coordinator_projects` empties the selection while it runs? → A: It is allowed. The session
+  runs in its state area as for any coordinator, and the briefing says it has no projects.
+  _(decided by user: jaro, 2026-12-18)_ Effect: FR-011, FR-021, Edge Cases.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -171,6 +183,37 @@ on it, and its briefing names the coordinator's projects and the interrupted uni
 
 ---
 
+### User Story 5 - A coordinator works in its own state area (Priority: P1, milestone 1, M14 cut #2453)
+
+A coordinator's session runs in a state area of its own on the daemon it is placed on: a worktree of
+a local git repository that belongs to the coordinator, not to any project. Its notes and decisions
+there survive a daemon restart and a context reset on the same daemon; they are lost with the daemon.
+
+**Why this priority**: the coordinator session needs a location that belongs to no project (plan
+decision 3, Principle III); the pod of User Story 1 has nowhere else to start it.
+
+**Independent Test**: on one daemon, create a coordinator and start its session; the session's
+location is the coordinator's state area with the layout of FR-017; write a note; restart the daemon
+and reset the session's context; the note is still there and committed.
+
+**Acceptance Scenarios**:
+
+1. **Given** a created coordinator, **When** its session is started on a daemon, **Then** the
+   coordinator's state area exists on that daemon with the layout of FR-017, and the session is
+   bound to it.
+2. **Given** a session bound to a coordinator's state area, **When** a second session is started in
+   it, **Then** it is refused (M2 binding).
+3. **Given** a running coordinator that has written to `notes/` and `decisions.md`, **When** its
+   daemon restarts or its context is reset, **Then** the content is still there and each change is a
+   commit in the state area's repository.
+4. **Given** a coordinator whose daemon is lost (User Story 3), **When** its session starts on the
+   new daemon, **Then** its state area there is new and holds only the initial layout, and the
+   briefing says the previous state area is gone.
+5. **Given** a coordinator with no selected project, **When** its session starts, **Then** it runs in
+   its state area and the briefing says it has no projects.
+
+---
+
 ### User Story 4 - Removing a coordinator releases its pod (Priority: P2)
 
 **Why this priority**: issue acceptance (cleanup); nothing may outlive its coordinator.
@@ -203,9 +246,10 @@ volume claim of it remains, and its record is gone or marked removed.
   last cause shown, instead of restarting forever.
 - A long-lived coordinator lost three times, each after more than 10 minutes of `running`: each loss
   begins a new series, so it is recovered every time and never ends `failed` for spaced losses.
-- A coordinator with no selected project: at `create_coordinator`, or when
-  `set_coordinator_projects` empties the selection while it runs. What happens depends on the FR-006
-  clarification (see the question there); until then this case is open.
+- A coordinator with no selected project, at `create_coordinator` or when
+  `set_coordinator_projects` empties the selection while it runs: allowed (FR-021); the session runs
+  in its state area, and the next briefing says it has no projects. Its running session is not
+  stopped.
 - `set_coordinator_projects` while running: stored as M12a defines; the new selection is used by the
   next briefing; no pod is recreated for it.
 - The coordinator session ends on its own (crash, exit) while the daemon stays online: treated as a
@@ -252,14 +296,9 @@ volume claim of it remains, and its record is gone or marked removed.
   alone never resets the count. The "listener not running" condition MUST NOT consume an attempt.
 - **FR-006**: Once the daemon is online, the orchestrator MUST make the coordinator's selected
   projects available on it (by repository URL, the existing add path) and start exactly one
-  structured coordinator session there, whose first prompt is the briefing (FR-011). Where the
-  session runs is [NEEDS CLARIFICATION: until M14 (#2453) gives a coordinator a project-less state
-  area, which location does the coordinator session use: (A, recommended) the default location of
-  its first selected project, moved to M14's state area when M14 lands; (B) block this feature on
-  M14?; and with that choice, what happens to a coordinator with no selected project, at creation
-  or when its last project is removed while it runs: (A) creation refused with a shown cause, and
-  emptying the selection of a running coordinator refused, or (B) the session runs in a project-less
-  location (only possible with M14)?].
+  structured coordinator session there, whose first prompt is the briefing (FR-011). The session
+  runs in the coordinator's state area on that daemon (FR-017, FR-018), never in a project's
+  location.
 - **FR-007**: Removing a coordinator MUST stop its session, delete its instance, and leave nothing it
   created in the namespace (#2689 FR-010), including when a start or recovery is under way. Every
   coordinator instance MUST use storage retention `delete`, so that neither a removal nor the
@@ -284,8 +323,9 @@ volume claim of it remains, and its record is gone or marked removed.
   records, never copied from the old daemon.
 - **FR-011**: The briefing MUST name the coordinator, its selected projects, and every unit of this
   coordinator that was live on the lost daemon (project, worktree, attempt, PR), and say that the
-  previous session and its worktrees are gone. It MUST NOT name any daemon (#2450 FR-009). On a
-  first start it names the coordinator and its projects only. When only the session ended and the
+  previous session, its worktrees and its state area are gone. It MUST NOT name any daemon (#2450
+  FR-009). On a first start it names the coordinator and its projects only. A coordinator with no
+  selected project is briefed that it has no projects. When only the session ended and the
   daemon stayed online (Edge Cases), it names the coordinator, its projects and every unit of this
   coordinator still live on that daemon, and says that the previous session ended while those units
   and their worktrees are still there.
@@ -304,14 +344,45 @@ volume claim of it remains, and its record is gone or marked removed.
   shown today, and every new web text is an i18n key (dotted, for example
   `coordinator.pod.failed`).
 - **FR-016**: The feature MUST ship a kind e2e shard (run with the `run-e2e` label) that covers: a
-  created coordinator gets one pod with the coordinator resources and one session on it; a worker it
+  created coordinator gets one pod with the coordinator resources and one session on it, in its
+  state area; a worker it
   starts adds no pod; a never-enrolling image is deleted and retried 3 times, then `failed`; deleting
   the pod and its volume claim brings the coordinator back on a new instance with one session whose
   briefing names the interrupted unit; an orchestrator restart creates no second instance; removing
   the coordinator leaves nothing within 60 s. It MUST NOT touch `scripts/local-stack-kind.sh`,
   `deploy/helm/micold/ci/local*.yaml` or `scripts/e2e-kind-local.sh`.
 
-### Dependency on M12a (#2451)
+### Coordinator state area (milestone 1, the M14 cut of #2453)
+
+Built first, as its own milestone and PR(s) (`Refs #2460`, `Refs #2453`). It needs M2 (#2415,
+merged) and M12a (#2451), not the pods of FR-001 to FR-016, and serves both a dedicated pod and a
+daemon a coordinator's session is started on by hand (User Story 1, scenario 4).
+
+- **FR-017**: When a coordinator session of a coordinator created through `create_coordinator` is
+  started on a daemon, the runtime (not the session) MUST create that coordinator's state area on
+  that daemon if it is not there: a worktree of a local git repository on that daemon, one
+  repository per coordinator, belonging to no project, with the layout `memory.md`, `decisions.md`,
+  `notes/`, `coordinator.toml` and `ledger.md`. `ledger.md` is a mirror written only by the runtime
+  from the coordinator's unit rows (#2450). If the state area is already there (same daemon), it is
+  reused as it is.
+- **FR-018**: The coordinator session MUST be bound to its state area through M2's one session per
+  worktree binding: a second session in it is refused, and resume and context reset keep the
+  binding. The implicit coordinator of M5 gets no state area (see Clarifications).
+- **FR-019**: Each change in the state area MUST be committed in its local repository (one commit per
+  change), so its history is kept on that daemon. Nothing is pushed anywhere.
+- **FR-020**: The state area is daemon state (jaro, 2026-12-18): it MUST survive a restart of the
+  same daemon and a context reset, and MAY be lost with the daemon. On a new daemon (recovery,
+  FR-009) it MUST be created empty with the initial layout, never copied from the old daemon or its
+  volume; what the new session knows comes from the briefing (FR-011). Removing the coordinator
+  (FR-007) removes its state area with the daemon it was on.
+- **FR-021**: A coordinator with no selected project MUST be accepted at `create_coordinator`, and
+  emptying the selection of a running coordinator through `set_coordinator_projects` MUST be
+  accepted without stopping its session; its session runs in its state area as any coordinator's.
+
+### Dependency on M12a (#2451); M14 (#2453) built here
+
+M14's local cut (#2453) is not a dependency: it is this feature's first milestone (FR-017 to
+FR-021), and its PRs say `Refs #2453` as well as `Refs #2460`.
 
 M12a is not merged and is specified in parallel. This feature needs from it only:
 
@@ -335,6 +406,8 @@ it; this feature MUST NOT merge before M12a.
   state, last failure cause, attempts in the current series. Orchestrator state: never lost.
 - **Daemon instance**: #2689's `DaemonInstance` and #1957's provisioned-daemon row, role
   `coordinator`. Daemon state: may be lost.
+- **State area**: a coordinator's worktree of a local git repository on the daemon it is placed on
+  (FR-017), bound to its session. Daemon state: may be lost; recreated empty on a new daemon.
 - **Briefing**: the first prompt of a coordinator session, built only from orchestrator state.
 - **Unit row**: #2450's record; its state is set to `stopped` on a loss.
 
@@ -353,6 +426,9 @@ it; this feature MUST NOT merge before M12a.
   (checked by listing instances throughout the e2e step).
 - **SC-005**: After a removal, nothing created for the coordinator remains within 60 s.
 - **SC-006**: No briefing, start result or event in the tests names a daemon id.
+- **SC-007**: In the state area test, a note and a decision written before a daemon restart and a
+  context reset on the same daemon are present and committed after them, in 100% of runs; after a
+  pod loss, the new state area holds only the initial layout.
 
 ## Assumptions
 
@@ -372,5 +448,7 @@ it; this feature MUST NOT merge before M12a.
 ## Out of scope
 
 Worker pods and worker placement (M18 #2454), the namespace-quota cap, Pods 4 (#2459), automatic
-restart of the units of a lost pod (M9, M19), durable coordinator state on the daemon (M13 to M15),
+restart of the units of a lost pod (M9, M19), the rest of plan M14 and durable coordinator state
+(push to an internal git server M13, lease and move M15, template copy M16, layout-violation
+refusal, `state-unsynced`),
 the coordinator web registry (M21), the local-stack scripts and values files, and the `pod` backend.

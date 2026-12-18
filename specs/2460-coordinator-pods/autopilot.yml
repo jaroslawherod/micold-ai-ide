@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: spec
-next_step: "Clarify: apply jaro answers to Q1/Q2 (FR-006 location, empty projects) in spec.md, record decided by user, run clarify round 2; then plan unit"
+next_step: "Clarify round 2 on spec.md (M14 cut folded in as milestone 1); then plan unit"
 prs: []
 milestones: []
 tasks:
@@ -57,6 +57,18 @@ decisions:
     answer: "delete required; template keep makes the coordinator failed with a shown cause (round 1 F1)"
     by: agent-resolved
     evidence: "spec.md FR-007; #2689 FR-010"
+  - id: D6
+    phase: clarify
+    question: "Where does the coordinator session run on its pod before M14 (#2453)?"
+    answer: "Build M14's local cut here as milestone 1 (Refs #2453): state area = worktree of a local git repo on the coordinator's daemon, session bound to it; lost with the daemon, recreated empty on recovery, briefing from orchestrator state"
+    by: user
+    evidence: "decision card, jaro 2026-12-18, option Build M14 here first; spec.md FR-017 to FR-021"
+  - id: D7
+    phase: clarify
+    question: "Coordinator with no selected project?"
+    answer: "Allowed at creation and when emptied while running; session runs in its state area, briefing says it has no projects"
+    by: user
+    evidence: "decision card, jaro 2026-12-18; spec.md FR-021"
 reviews:
   - review: Spec review
     round: 1
@@ -84,12 +96,5 @@ reviews:
     verdict: "CLEAN: F1 MINOR fixed (US2 scenario 5)"
 declined: []
 handover: None.
-escalation: |
-  Category 1 (product/scope decision the repo does not settle), clarify round 1, two questions.
-  Q1 (FR-006): Until M14 (#2453) gives a coordinator a project-less state area, where does the coordinator session run on its pod?
-    A (Recommended): make this feature depend on M14 like on M12a (specified in parallel, MUST NOT merge before M14); the session runs in its M14 state area. Evidence: specs/2286-coordinator/plan.md decision 3 and its principle III row (a coordinator session is bound to its state area; the default-location exception disappears for coordinators); mvp.md D2 accepts that the state area is lost with the daemon disk, which matches jaro 2026-12-18 decision; mvp.md row P5 (#2460) already sits after M18, which depends on M14; M14 is sized S and needs only M2 (#2415, closed) and M12a, which this feature already waits for.
-    B: run the session in the default location of the first selected project now, and move it to the state area when M14 lands (no new dependency, but a temporary exception to principle III and a later migration).
-  Q2 (Edge Cases, FR-006): What happens to a coordinator with no selected project, at creation or when set_coordinator_projects empties the selection while it runs?
-    A (Recommended, follows Q1=A): it is allowed; the session runs in its state area and the briefing says it has no projects. Evidence: specs/2286-coordinator/mvp.md (b) "a coordinator has no project; the user selects the projects it may use"; #2451 body sets no minimum.
-    B (required if Q1=B): creation with no project is refused with a shown cause, and emptying the selection of a running coordinator is refused.
+escalation: None.
 followups: []
