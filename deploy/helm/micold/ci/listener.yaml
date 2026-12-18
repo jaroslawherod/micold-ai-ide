@@ -1,0 +1,35 @@
+# The crd backend's daemon listener (#2689, FR-018): ci/provisioner.yaml's prerequisites with the
+# chart defaults for the rest (provisioner on, backend crd, listener on). scripts/e2e-kind.sh's
+# `listener` shard installs it with ci/auth.yaml and postgres in the release (no database in kind);
+# the Secrets micold-ca and micold-link-tls are made at random there.
+state:
+  mode: postgres
+database:
+  existingSecret: db
+provisioner:
+  namespace: sessions
+orchestrator:
+  ca:
+    secret: micold-ca
+  enroll:
+    enabled: true
+link:
+  enabled: true
+  tls:
+    secret: micold-link-tls
+listener:
+  replicas: 2
+daemonTemplates:
+  default:
+    roles:
+      coordinator: {cpuMilli: 250, memoryBytes: 268435456}
+      worker: {cpuMilli: 250, memoryBytes: 268435456}
+    storage: {size: 1Gi, className: "", retention: delete}
+    maxInstances: 2
+  keep:
+    roles:
+      coordinator: {cpuMilli: 250, memoryBytes: 268435456}
+      worker: {cpuMilli: 250, memoryBytes: 268435456}
+    storage: {size: 1Gi, className: "", retention: keep}
+    allowedSecrets: []
+    maxInstances: 1

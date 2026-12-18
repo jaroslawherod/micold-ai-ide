@@ -81,5 +81,38 @@ else
   fail "keeps every other document whole (out: $out)"
 fi
 
+# #2689: e2e_wait_gone and e2e_client_call over fake kubectl and websocat on PATH.
+mkdir -p "$work/bin"
+cat >"$work/bin/kubectl" <<'EOF'
+#!/usr/bin/env bash
+n="$(cat "$FAKE_STATE" 2>/dev/null || echo 0)"
+echo $((n + 1)) >"$FAKE_STATE"
+[ "$n" -lt "${FAKE_LEFT:-0}" ] && echo "pod/x"
+exit 0
+EOF
+cat >"$work/bin/websocat" <<'EOF'
+#!/usr/bin/env bash
+cat >"$FAKE_SENT"
+printf '%s\n' '{"id": 9, "type": "other"}' '{"id": 7, "rows": []}'
+EOF
+chmod +x "$work/bin/kubectl" "$work/bin/websocat"
+CLUSTER=fake
+if PATH="$work/bin:$PATH" FAKE_STATE="$work/s1" FAKE_LEFT=2 E2E_POLL=0 e2e_wait_gone ns pod a=b 5; then
+  ok "e2e_wait_gone returns once the objects are gone"
+else
+  fail "e2e_wait_gone returns once the objects are gone"
+fi
+if PATH="$work/bin:$PATH" FAKE_STATE="$work/s2" FAKE_LEFT=9 E2E_POLL=0 e2e_wait_gone ns pod a=b 3; then
+  fail "e2e_wait_gone fails while an object stays"
+else
+  ok "e2e_wait_gone fails while an object stays"
+fi
+if command -v jq >/dev/null 2>&1; then
+  reply="$(PATH="$work/bin:$PATH" FAKE_SENT="$work/sent" MICOLD_E2E_OWNER_TOKEN=tok MICOLD_E2E_CLIENT_URL=ws://x PROV_CALL_WAIT=0 \
+    e2e_client_call '{"id": 7, "type": "list_provisioned_daemons"}')"
+  [ "$reply" = '{"id":7,"rows":[]}' ] && ok "e2e_client_call prints the reply with its id" || fail "e2e_client_call reply ($reply)"
+  [ "$(head -n1 "$work/sent")" = '{"type":"auth","token":"tok"}' ] && ok "e2e_client_call signs in first" || fail "e2e_client_call signs in first"
+fi
+
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]

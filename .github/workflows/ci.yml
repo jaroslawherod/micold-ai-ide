@@ -1260,6 +1260,12 @@ jobs:
             suites: ops
             matrix: "0"
             provisioner: "1"
+          # #2689: the crd backend's daemon listener (ci/listener.yaml, scripts/e2e-kind-listener.sh): CRDs
+          # applied, add/start/stop/remove through DaemonInstance objects, RBAC, repair and the leak check.
+          - shard: listener
+            suites: ops
+            matrix: "0"
+            listener: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1282,6 +1288,7 @@ jobs:
           MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
           MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
           MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
+          MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
           MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}

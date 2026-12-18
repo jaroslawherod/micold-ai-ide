@@ -1,0 +1,221 @@
+# The `listener` shard of scripts/e2e-kind.sh (#2689, FR-018; plan.md *kind e2e plan*): the crd
+# backend's daemon listener on kind. Sourced by scripts/e2e-kind.sh with MICOLD_E2E_LISTENER=1, after
+# the other suites; uses its cluster, ns, CHART, install_chart, make_ca_and_link_secrets, note_rc
+# and the scripts/e2e-kind-common.sh helpers. Every miss is a `listener_fail`; the run goes on.
+# Steps A1..A10 and the leak check; A4 (a session on the pod) and A9 (NotEnrolled on a dead link)
+# are left to the next part of M7.
+
+lis_ns="${MICOLD_E2E_LISTENER_NAMESPACE:-$ns-sessions}"
+lisk() { e2e_ns_kubectl "$lis_ns" "$@"; }
+listener_fail() {
+  say "listener: FAIL $*" >&2
+  note_rc 1
+  listener_failed=1
+}
+listener_ok() { say "listener: $* ok"; }
+listener_failed=0
+lis_sa="system:serviceaccount:$lis_ns:micold-listener"
+prov_sa_name="system:serviceaccount:$ns:micold-provisioner"
+# The release's values: the listener file plus postgres in the release (no database in kind).
+lis_values=(-f "$CHART/ci/auth.yaml" -f "$CHART/ci/listener.yaml" --set database.existingSecret=null
+  --set postgres.enabled=true --set "provisioner.namespace=$lis_ns" --set provisioner.advertiseUrl=)
+
+# listener_dump: the listener's objects and the Lease, into the failure logs.
+listener_dump() {
+  mkdir -p "$log_dir"
+  lisk get daemontemplates,daemoninstances -o yaml >"$log_dir/listener-objects.yaml" 2>&1 || true
+  lisk get lease micold-listener -o yaml >"$log_dir/listener-lease.yaml" 2>&1 || true
+  lisk get pods,pvc,secrets -o wide >"$log_dir/listener-sessions.txt" 2>&1 || true
+}
+
+# listener_install [helm args...]: the listener release with extra arguments, then both rollouts.
+listener_install() {
+  install_chart wait 300s "${lis_values[@]}" "$@" || return 1
+  k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null &&
+    k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null
+}
+
+# listener_add_start <name>: add and start a daemon; prints its id.
+listener_add_start() {
+  local added id
+  added="$(e2e_client_call "{\"id\": 1, \"type\": \"add_provisioned_daemon\", \"name\": \"$1\", \"settings\": {\"kind\": \"kubernetes\", \"image\": \"$DAEMON_IMAGE\", \"storage_size\": \"1Gi\", \"cpu_milli\": 250, \"memory_bytes\": 268435456}}")" || return 1
+  id="$(jq -r '.row.id // empty' <<<"$added")"
+  [ -n "$id" ] || { say "listener: add answered: $added" >&2; return 1; }
+  e2e_client_call "{\"id\": 2, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$id\"}" >/dev/null || return 1
+  echo "$id"
+}
+
+# listener_row <id> <field>: the field of the daemon's list_provisioned_daemons row.
+listener_row() {
+  e2e_client_call '{"id": 3, "type": "list_provisioned_daemons"}' |
+    jq -r --arg d "$1" --arg f "$2" '.rows[]? | select(.id == $d) | .[$f] // empty | tostring'
+}
+
+# listener_wait_state <id> <state> [tries]: the row reaches the state within tries*2 seconds.
+listener_wait_state() {
+  local i
+  for i in $(seq 1 "${3:-60}"); do
+    [ "$(listener_row "$1" state)" = "$2" ] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# listener_phase <instance>: the instance's status.phase (and reason, after a slash).
+listener_phase() {
+  lisk get daemoninstance "$1" -o jsonpath='{.status.phase}/{.status.reason}' 2>/dev/null
+}
+
+listener_setup() {
+  k create namespace "$lis_ns" >/dev/null 2>&1 || true
+  if ! k -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
+    k -n "$ns" delete secret micold-ca micold-link-tls --ignore-not-found >/dev/null 2>&1 || true
+    local work
+    work="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-lis-XXXXXX")"
+    make_ca_and_link_secrets "$work" || { rm -rf "$work"; return 1; }
+    rm -rf "$work"
+  fi
+  # helm installs crds/ only on a first install and never upgrades them: the documented step.
+  k apply --server-side --force-conflicts -f "$CHART/crds/" >/dev/null || return 1
+  listener_install || return 1
+  e2e_owner_signin "$ns"
+}
+
+if ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+  listener_fail "needs websocat and jq on PATH (scripts/install-kube-tools.sh websocat)"
+elif ! listener_setup; then
+  listener_fail "setup (CRDs, release, owner sign-in)"
+else
+  # A1: two listener pods, one Lease holder, the default template.
+  ready="$(k -n "$ns" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')"
+  [ "$ready" = 2 ] || listener_fail "A1 listener ready replicas $ready, expected 2"
+  holder="$(lisk get lease micold-listener -o jsonpath='{.spec.holderIdentity}' 2>/dev/null)"
+  [ -n "$holder" ] || listener_fail "A1 the Lease has no holder"
+  lisk get daemontemplate default >/dev/null 2>&1 || listener_fail "A1 no DaemonTemplate default"
+  [ "$listener_failed" = 1 ] || listener_ok A1
+
+  # A2: RBAC. The orchestrator creates instances only; the listener stays in the sessions namespace.
+  for what in pods secrets persistentvolumeclaims; do
+    [ "$(k auth can-i create "$what" -n "$lis_ns" --as="$prov_sa_name")" = no ] ||
+      listener_fail "A2 the orchestrator may create $what"
+  done
+  [ "$(k auth can-i create daemoninstances.micold.dev -n "$lis_ns" --as="$prov_sa_name")" = yes ] ||
+    listener_fail "A2 the orchestrator may not create daemoninstances"
+  [ "$(k auth can-i get pods -n kube-system --as="$lis_sa")" = no ] || listener_fail "A2 the listener may read kube-system"
+  if k get clusterrolebindings -o json | jq -e --arg a micold-listener --arg b micold-provisioner \
+    '[.items[].subjects[]? | select(.kind == "ServiceAccount" and (.name == $a or .name == $b))] | length > 0' >/dev/null; then
+    listener_fail "A2 a ClusterRoleBinding names a micold ServiceAccount"
+  fi
+  lis_token="$(lisk create token micold-listener 2>/dev/null || true)"
+  api="$(k config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
+  code="$(curl -sk -o /dev/null -w '%{http_code}' -X POST "$api/api/v1/namespaces/kube-system/pods" \
+    -H "Authorization: Bearer $lis_token" -H 'Content-Type: application/json' \
+    -d '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"e2e-forbidden"},"spec":{"containers":[{"name":"c","image":"busybox"}]}}')"
+  [ "$code" = 403 ] || listener_fail "A2 listener pod create in kube-system answered $code, expected 403"
+  listener_ok A2
+
+  # A3: add and start; the instance, its pod with the template's limits, Ready, running (SC-001).
+  if ! did="$(listener_add_start e2e)"; then
+    listener_fail "A3 add and start"
+  else
+    inst="micold-$did"
+    sel="micold.dev/daemon=$did"
+    listener_wait_state "$did" running || listener_fail "A3 $did is $(listener_row "$did" state), not running"
+    [ "$(listener_phase "$inst")" = "Ready/" ] || listener_fail "A3 instance $inst is $(listener_phase "$inst")"
+    lim="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].spec.containers[0].resources.limits.cpu} {.items[0].spec.containers[0].resources.limits.memory}')"
+    [ "$lim" = "250m 268435456" ] || listener_fail "A3 pod limits '$lim'"
+    listener_ok A3
+
+    # A5: a worker instance gets no pod and reason Unsupported; forbidden fields are refused.
+    cat <<EOF | lisk apply -f - >/dev/null || listener_fail "A5 worker apply"
+apiVersion: micold.dev/v1alpha1
+kind: DaemonInstance
+metadata: {name: e2e-worker}
+spec: {templateRef: default, daemonId: e2e-worker, role: worker, parent: $inst}
+EOF
+    sleep 10
+    [ "$(listener_phase e2e-worker)" = "Pending/Unsupported" ] || listener_fail "A5 worker is $(listener_phase e2e-worker)"
+    [ -z "$(lisk get pods -l micold.dev/daemon=e2e-worker -o name)" ] || listener_fail "A5 a pod for the worker"
+    if printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: e2e-forbidden}\nspec: {templateRef: default, daemonId: e2e-forbidden, role: coordinator, image: evil, privileged: true}\n' |
+      lisk apply --validate=strict -f - >/dev/null 2>&1; then
+      listener_fail "A5 forbidden fields accepted under strict validation"
+    fi
+    lisk delete daemoninstance e2e-worker --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    listener_ok A5
+
+    # A7: a deleted pod is repaired; never two pods at once (SC-005).
+    old="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].metadata.uid}')"
+    lisk delete pods -l "$sel" --wait=false >/dev/null
+    repaired=0
+    for i in $(seq 1 60); do
+      [ "$(lisk get pods -l "$sel" -o name | wc -l)" -le 1 ] || listener_fail "A7 two pods of $did"
+      now="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
+      if [ -n "$now" ] && [ "$now" != "$old" ] && [ "$(listener_phase "$inst")" = "Ready/" ]; then repaired=1; break; fi
+      sleep 2
+    done
+    [ "$repaired" = 1 ] || listener_fail "A7 the pod of $did was not repaired"
+    listener_wait_state "$did" running || listener_fail "A7 $did not running after the repair"
+    listener_ok A7
+
+    # A8: stop keeps the claim, the instance Suspended; remove leaves nothing (SC-002).
+    e2e_client_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null ||
+      listener_fail "A8 stop request"
+    e2e_wait_gone "$lis_ns" pod "$sel" 30 || listener_fail "A8 the pod of $did is there after stop"
+    [ -n "$(lisk get pvc -l "$sel" -o name)" ] || listener_fail "A8 stop deleted the claim of $did"
+    [ "$(listener_phase "$inst")" = "Suspended/" ] || listener_fail "A8 instance is $(listener_phase "$inst") after stop"
+    e2e_client_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null ||
+      listener_fail "A8 remove request"
+    for kind in pod pvc secret daemoninstance; do
+      e2e_wait_gone "$lis_ns" "$kind" "$sel" 30 || listener_fail "A8 a $kind of $did is left after remove"
+    done
+    listener_ok A8
+  fi
+
+  # A8b: the keep template leaves the claim on remove (US3.5), then the default comes back.
+  if listener_install --set provisioner.crd.template=keep && e2e_owner_signin "$ns" && kid="$(listener_add_start e2e-keep)"; then
+    listener_wait_state "$kid" running || listener_fail "A8b $kid not running"
+    e2e_client_call "{\"id\": 12, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$kid\", \"confirm\": true}" >/dev/null
+    for kind in pod secret; do
+      e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$kid" 30 || listener_fail "A8b a $kind of $kid is left"
+    done
+    [ -n "$(lisk get pvc -l "micold.dev/daemon=$kid" -o name)" ] || listener_fail "A8b retention keep deleted the claim"
+    lisk delete pvc -l "micold.dev/daemon=$kid" --wait=false >/dev/null 2>&1 || true
+    listener_ok A8b
+  else
+    listener_fail "A8b install with the keep template, add and start"
+  fi
+  listener_install && e2e_owner_signin "$ns" || listener_fail "A8b restoring the default template"
+
+  # A10: no listener: the start fails ListenerNotRunning (FR-019); back up, the daemon runs.
+  k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null
+  lisk delete lease micold-listener --ignore-not-found >/dev/null 2>&1 || true
+  if nid="$(listener_add_start e2e-nolistener)"; then
+    cause=""
+    for i in $(seq 1 30); do
+      cause="$(listener_row "$nid" failure)"
+      case "$cause" in *ListenerNotRunning* | *listener_not_running*) break ;; esac
+      sleep 2
+    done
+    case "$cause" in *ListenerNotRunning* | *listener_not_running*) ;; *) listener_fail "A10 cause '$cause'" ;; esac
+    k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null
+    e2e_client_call "{\"id\": 13, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$nid\"}" >/dev/null
+    listener_wait_state "$nid" running || listener_fail "A10 $nid not running once the listener is back"
+    listener_ok A10
+  else
+    listener_fail "A10 add and start"
+  fi
+  k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null 2>&1 || true
+
+  # Leak check (FR-012): no token and no Secret value in the objects, events or logs.
+  leak="$(
+    lisk get daemoninstances,events -o yaml 2>/dev/null
+    k -n "$ns" logs -l app.kubernetes.io/instance=micold --all-containers --tail=-1 2>/dev/null
+  )"
+  grep -q 'mce_' <<<"$leak" && listener_fail "leak: a token (mce_) in the objects, events or logs"
+  for v in $(lisk get secrets -l micold.dev/daemon -o jsonpath='{range .items[*]}{.data.*}{" "}{end}' 2>/dev/null); do
+    grep -qF "$v" <<<"$leak" && listener_fail "leak: a Secret value in the objects, events or logs"
+  done
+  listener_ok leak
+fi
+[ -z "${E2E_PF_PID:-}" ] || kill "$E2E_PF_PID" 2>/dev/null || true
+[ "$listener_failed" = 0 ] || listener_dump

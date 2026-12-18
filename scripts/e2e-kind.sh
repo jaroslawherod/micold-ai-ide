@@ -31,6 +31,8 @@
 #            minted in the orchestrator pod), add and start a pod daemon over the client API with websocat
 #            (needs websocat and jq; scripts/install-kube-tools.sh pins websocat), wait for it to run, then
 #            stop, remove and the kube-system refusal below. Without the variable the block prints a skip line.
+#   listener #2689: with MICOLD_E2E_LISTENER=1, after the other suites: CRDs applied, ci/listener.yaml
+#            installed, the listener's steps A1..A10 and the leak check (scripts/e2e-kind-listener.sh)
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
 #            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
@@ -80,6 +82,12 @@ done
 cluster="${MICOLD_E2E_CLUSTER:-micold-e2e}"
 ns="${MICOLD_E2E_NAMESPACE:-micold-e2e}"
 log_dir="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/$cluster}"
+# #2689: the shared client-API and kubectl helpers (e2e_client_call, e2e_owner_signin, ...).
+CLUSTER="$cluster"
+NS="$ns"
+# shellcheck source=e2e-kind-common.sh
+. "$ROOT/scripts/e2e-kind-common.sh"
+say() { echo "e2e-kind: $*"; }
 
 if [ -n "${MICOLD_E2E_SUITES:-}" ]; then
   IFS=, read -r -a chosen <<<"$MICOLD_E2E_SUITES"
@@ -157,6 +165,9 @@ want_prov=0
 [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ] && want_prov=1
 if [ "$want_prov" = 1 ]; then
   command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_PROVISIONER=1: the CA and link certificate)" >&2; exit 1; }
+fi
+if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]; then
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_LISTENER=1: the CA and link certificate)" >&2; exit 1; }
 fi
 want_auth=0
 case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
@@ -382,21 +393,11 @@ fi
 # MICOLD_E2E_PROV_DAEMON (its id) and skips the setup.
 if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   prov_ns="${MICOLD_E2E_PROVISIONER_NAMESPACE:-$ns-sessions}"
-  provk() { kubectl --context "kind-$cluster" -n "$prov_ns" "$@"; }
+  provk() { e2e_ns_kubectl "$prov_ns" "$@"; }
   prov_fail() { say "provisioner: $*" >&2; note_rc 1; }
-  prov_origin="http://127.0.0.1:8081" # ci/auth.yaml's allowOrigins
-  # prov_call <json>: one client API request: the socket signs in with the first frame (an access
-  # token), then the request, and the reply with the request's id is printed (jq). The sleep keeps stdin
-  # open until the reply arrived: websocat closes the socket at the end of stdin.
-  prov_call() {
-    local id
-    id="$(jq -r .id <<<"$1")"
-    { printf '%s\n' "$(jq -nc --arg t "$MICOLD_E2E_OWNER_TOKEN" '{type: "auth", token: $t}')" "$1"; sleep "${PROV_CALL_WAIT:-3}"; } |
-      websocat --origin "$prov_origin" "$MICOLD_E2E_CLIENT_URL" | jq -c --argjson id "$id" 'select(.id == $id)'
-  }
+  prov_call() { e2e_client_call "$@"; }
   prov_pf_pid=""
   prov_setup() {
-    local pod link
     kubectl --context "kind-$cluster" create namespace "$prov_ns" >/dev/null 2>&1 || true
     # The orchestrator needs the CA and the link certificate (ci/provisioner.yaml: the enrollment and
     # link listeners): the first run of this suite had neither, built no provisioning service and
@@ -412,18 +413,8 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     install_chart wait 300s -f "$CHART/ci/auth.yaml" -f "$CHART/ci/provisioner.yaml" \
       --set database.existingSecret=null --set postgres.enabled=true \
       --set "provisioner.namespace=$prov_ns" --set provisioner.advertiseUrl= || return 1
-    pod="$(kubectl --context "kind-$cluster" -n "$ns" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
-    link="$(kubectl --context "kind-$cluster" -n "$ns" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
-      --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
-    kubectl --context "kind-$cluster" -n "$ns" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
-    prov_pf_pid=$!
-    local i
-    for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
-    MICOLD_E2E_OWNER_TOKEN="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $prov_origin" \
-      -H 'Content-Type: application/json' -d "$(jq -nc --arg t "$link" '{token: $t}')" | jq -r .access_token)" || return 1
-    [ -n "$MICOLD_E2E_OWNER_TOKEN" ] && [ "$MICOLD_E2E_OWNER_TOKEN" != null ] || return 1
-    MICOLD_E2E_CLIENT_URL="ws://127.0.0.1:18730/api/ws"
-    export MICOLD_E2E_OWNER_TOKEN MICOLD_E2E_CLIENT_URL
+    e2e_owner_signin "$ns" || return 1
+    prov_pf_pid="$E2E_PF_PID"
     local added
     added="$(prov_call "{\"id\": 1, \"type\": \"add_provisioned_daemon\", \"name\": \"e2e\", \"settings\": {\"kind\": \"kubernetes\", \"image\": \"$DAEMON_IMAGE\", \"storage_size\": \"1Gi\", \"cpu_milli\": 250, \"memory_bytes\": 268435456}}")" || return 1
     MICOLD_E2E_PROV_DAEMON="$(jq -r '.row.id // empty' <<<"$added")"
@@ -439,15 +430,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     say "provisioner: the daemon is $state, not running, after the wait" >&2
     return 1
   }
-  # prov_wait_gone <kind> <selector>: no object of the kind carries the label within 120s.
-  prov_wait_gone() {
-    local i
-    for i in $(seq 1 60); do
-      [ -z "$(provk get "$1" -l "$2" -o name 2>/dev/null)" ] && return 0
-      sleep 2
-    done
-    return 1
-  }
+  prov_wait_gone() { e2e_wait_gone "$prov_ns" "$@"; }
   if ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     prov_fail "needs websocat and jq on PATH (scripts/install-kube-tools.sh websocat)"
   elif [ -z "${MICOLD_E2E_PROV_DAEMON:-}" ] && ! prov_setup; then
@@ -487,6 +470,14 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   [ -z "$prov_pf_pid" ] || kill "$prov_pf_pid" 2>/dev/null || true
 else
   say "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)"
+fi
+
+# #2689: the crd backend's daemon listener (the `listener` shard; scripts/e2e-kind-listener.sh).
+if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]; then
+  # shellcheck source=e2e-kind-listener.sh
+  . "$ROOT/scripts/e2e-kind-listener.sh"
+else
+  say "listener e2e skipped (MICOLD_E2E_LISTENER not set)"
 fi
 
 case " ${suites[*]} " in

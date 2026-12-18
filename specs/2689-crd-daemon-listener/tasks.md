@@ -45,18 +45,18 @@
 ## Phase 5: User Stories 4 and 5 - Repair, bounds and legibility (P2)
 
 - [x] T022 [US4] Orchestrator restart re-reads instances, no duplicate created, in `crd.rs`; test in `crd_provisioner.rs` (US4.2)
-- [ ] T023 [US5] `kubectl get daemoninstances` printer columns (name, role, phase, reason) in the CRD generator `crd.rs`, regenerate T007 files; fixture test
-- [ ] T024 [US5] `maxInstances` and forbidden-field cases confirmed in the fixture table and `reconcile::plan` table (US5.1, US5.2); add anything missing from T007/T008
+- [x] T023 [US5] `kubectl get daemoninstances` printer columns (name, role, phase, reason) in the CRD generator `crd.rs`, regenerate T007 files; fixture test
+- [x] T024 [US5] `maxInstances` and forbidden-field cases confirmed in the fixture table and `reconcile::plan` table (US5.1, US5.2); add anything missing from T007/T008
 
 ## Phase 6: Kind end-to-end, docs
 
-- [ ] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `listener.replicas: 2`; `provisioner.enabled` and backend `crd` are the defaults, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`)
-- [ ] T026 `listener` shard in `scripts/e2e-kind.sh` and `scripts/e2e-kind-common.sh` (apply `crds/` explicitly, `install_chart` with the listener values, `listener_fail`, dump `daemontemplates,daemoninstances` and the Lease on failure); `scripts/tests/e2e-kind-common.test.sh` cases
+- [x] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `listener.replicas: 2`; `provisioner.enabled` and backend `crd` are the defaults, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`)
+- [x] T026 `listener` shard in `scripts/e2e-kind.sh` and `scripts/e2e-kind-common.sh` (apply `crds/` explicitly, `install_chart` with the listener values, `listener_fail`, dump `daemontemplates,daemoninstances` and the Lease on failure); `scripts/tests/e2e-kind-common.test.sh` cases
 - [ ] T027 e2e steps A1 to A4 in `scripts/e2e-kind.sh` (listener up, RBAC `can-i`, add and start, session on the same pod) (SC-001, SC-003, SC-006)
 - [ ] T028 e2e steps A5 to A7 (worker `Unsupported` and forbidden fields, `maxInstances`, pod delete repair and orchestrator restart) (SC-005)
 - [ ] T029 e2e steps A8 and A8b (stop keeps PVC, remove with listener restart and listener down, `install_chart` with `provisioner.crd.template=keep` and rollout wait, retention `keep` leaves PVC, then restore `default` the same way) and the leak check (SC-002, FR-012)
 - [ ] T030 e2e steps A9 and A10: A9 via `install_chart` with the same `-f`/`--set` plus bad `advertiseUrl` and rollout wait, restored the same way before A10 (or A10 first); A10 listener scaled to 0 (FR-009, FR-019)
-- [ ] T031 `.github/workflows/ci.yml` `kube-e2e` listener shard
+- [x] T031 `.github/workflows/ci.yml` `kube-e2e` listener shard
 - [ ] T032 [P] User guide `docs/user-guide/daemon-templates.md` and `docs/user-guide/provisioned-daemons.md` (CRD apply step, backend values, retention, `crd` default, `backend: pod` opt-in and the upgrade note for pod installs); Constitution VII
 - [ ] T033 Quickstart run: `quickstart.md` §A (unit and chart checks) and §B (kind) pass; record results in the PR
 - [ ] T034 Existing pod-backend users: set `provisioner.backend: pod` explicitly in `deploy/helm/micold/ci/provisioner.yaml` (and any other values file with `provisioner.enabled: true`) so the #1957 `provisioner` kind shard (`MICOLD_E2E_PROVISIONER=1`) keeps covering the pod backend now that the default is `crd`; add a `scripts/chart-check.sh` case that `ci/provisioner.yaml` renders the pod Role; release-notes and user-guide upgrade note (pin `backend: pod` before upgrading, apply `crds/` first)
