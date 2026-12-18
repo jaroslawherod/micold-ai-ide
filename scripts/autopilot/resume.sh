@@ -44,7 +44,8 @@ esac
 
 git fetch -q origin
 . "$(dirname "$0")/unmerged-of.sh"
-if [ "$(unmerged_count 2>/dev/null || echo 0)" -gt 0 ]; then
+# A failed check counts as unmerged (the message is on stderr): never hide a pending final PR.
+if n="$(unmerged_count)"; [ "${n:-1}" -gt 0 ]; then
   done_ledger="$(ledgers | grep -v '^specs/quick/' | head -1)"  # a quick run commits no ledger
   if [ -n "$done_ledger" ]; then
     pr="$(final_pr_open "$b")"

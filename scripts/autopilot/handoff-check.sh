@@ -23,12 +23,11 @@ dirty="$(git status --porcelain)"
 
 if ! git fetch -q origin; then
   left+=("git fetch origin failed")
-elif ! n="$(unmerged_count 2>"${TMPDIR:-/tmp}/unmerged.$$")"; then
-  left+=("$(head -1 "${TMPDIR:-/tmp}/unmerged.$$")")
+elif ! n="$(unmerged_count 2>&1)"; then
+  left+=("${n:-unmerged check failed}")
 elif [ "$n" -gt 0 ]; then
   left+=("$n commit(s) not on origin/main")
 fi
-rm -f "${TMPDIR:-/tmp}/unmerged.$$"
 
 if ! verr="$("$(dirname "${BASH_SOURCE[0]}")/schema.sh" json "$ledger" 2>&1 >/dev/null)"; then
   left+=("ledger is not readable YAML: $(printf '%s' "$verr" | head -1)")

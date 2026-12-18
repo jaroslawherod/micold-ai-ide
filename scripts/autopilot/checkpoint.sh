@@ -21,8 +21,8 @@ else
   echo "CHANGED none"
 fi
 . "$here/unmerged-of.sh"
-unmerged="$(unmerged_count 2>/dev/null)"
-echo "UNMERGED ${unmerged:-0} commit(s)"
+unmerged="$(unmerged_count 2>/dev/null)" || unmerged=unknown
+echo "UNMERGED $unmerged commit(s)"
 git log --oneline -3 | sed 's/^/  /'
 
 if [ -n "$ledger" ] && [ -f "$ledger" ]; then
