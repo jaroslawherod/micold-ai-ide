@@ -55,7 +55,7 @@ reviews:
     head: 524d1c8f506b721d1e07dfc231b30e234aeb3745
     verdict: CLEAN
 declined:
-  - "Review 1 F6 (checklists/requirements.md missing): the clarify unit generates checklists; the spec has no ticked claims"
+  - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
 handover: None.
 escalation: None.
 followups:
