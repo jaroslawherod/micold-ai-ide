@@ -112,6 +112,8 @@ m2() {
   local i out
   # The old stack's daemon-0 is a container of the orchestrator pod, not a pod of its own.
   env MICOLD_PROBE_TIMEOUT=180 MICOLD_PROBE_LAYOUT=sidecar "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the old stack" >&2; return 1; }
+  # M4 diagnostics (#2657): the old daemon's git env and its clones' origins, beside the new stack's.
+  k -n "$NS" exec "deployment/$NS-orchestrator" -c daemon-0 -- sh -c 'env | grep -E "^(GIT_|MICOLD_GITHUB)" ; for g in $(find / -xdev -maxdepth 6 -name .git -path "*octo/repo*" 2>/dev/null); do echo "$g origin=$(git -C "$(dirname "$g")" config --get remote.origin.url)"; done' >&2 || true
   for i in 0 1 2; do
     k -n "$NS" exec "deployment/$NS-orchestrator" -c "daemon-$i" -- sh -c 'echo signed-in >"$HOME/.e2e-signin"' || { say "cannot write the sign-in marker in daemon-$i" >&2; return 1; }
   done

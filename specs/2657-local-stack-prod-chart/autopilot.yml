@@ -281,6 +281,14 @@ declined:
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
 handover: >-
+  2026-12-18 05:10Z (thread 2). Fix 1 pushed (d8a4da4+c964ad1): first install runs the orchestrator at 0
+  replicas when a restore follows (TokenService::open deleted carried value files with no row yet); CI now
+  shows github-tokens/<id> carried and audit_log token.handed for the probe project. M4 STILL red: the
+  carried clone /var/lib/micold-daemon/repos/octo/repo has origin http://fake-github:8080/octo/repo.git
+  while the new session's MICOLD_TASK_HOST=github.com, so the gh shim (gh_shim::resolve: origin host must
+  equal task host) gives no token. Old-stack M2 passes, so the old layout's clone/task host differ from the
+  new one; commit after 620ecaa prints the old daemon's GIT_/MICOLD_GITHUB env and clone origins in M2 to
+  find why (fixture env vs real gap). Diagnostics m4_diag in e2e-kind-upgrade.sh (remove or keep slim).
   2026-12-18 02:10Z M4 cause found: the first install (daemons.count=0) started the orchestrator on the
   new EMPTY database; TokenService::open deletes every github-tokens/<id> value file with no row, so the
   carried files were gone before the restore. Fix: chart orchestrator.replicas, first install runs it at 0
