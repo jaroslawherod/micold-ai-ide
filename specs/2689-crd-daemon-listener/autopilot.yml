@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: M7 review A (diff, opus high) and review B (conformance, sonnet) from /tmp/scratch-2689/*-prompt.txt, then PR from pr-title.txt/pr-body.md
+next_step: M7 review A round 2 (sonnet, fix diff) from /tmp/scratch-2689/review-a2-prompt.txt; then PR from pr-title.txt/pr-body.md
 prs:
   - pr: 2691
     kind: design
@@ -81,6 +81,19 @@ tasks:
       - gate: kind e2e listener shard and local-stack-kind live (quickstart B)
         status: excluded
         reason: no kind in cloud; CI with run-e2e
+  - id: M7-review-fixes
+    unit: milestone unit M7 (part 7)
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo fmt; clippy -p micold-core -p micold-daemon --all-targets -D warnings; core daemon_instance tests; daemon listener_reconcile (17), crd_provisioner (10), listener_enrollment
+        status: run
+        result: green (new tests red first)
+      - gate: kind e2e listener shard (A4 create_session)
+        status: excluded
+        reason: no kind in cloud; CI with run-e2e
   - id: S
     unit: spec unit
     model: sonnet
@@ -142,6 +155,18 @@ reviews:
     snapshot: "4afd3c5c8c749fb69005de960daae1a061ef8f27:eeeea8c940507e0d5d6098131dd05d1052d2e06d"
     head: ff31a4a95acaa043851aebbfdbfb44005ec85acb
     verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
+  - review: Review A
+    round: 1
+    scope: M7
+    snapshot: "4accc2284d0beb6a10dfc6b2b8e677e53e90fa1a:9e5bc1d9d71c6793178835412a4cb9db5eef375e"
+    head: 84a154e886b98c547c359b193cdb525504f40f17
+    verdict: "CHANGES: 2 MAJOR, 4 MINOR all fixed in 84a154e88 (test-first); needs round 2 sonnet fix-diff review"
+  - review: Review B
+    round: 1
+    scope: M7
+    snapshot: "4accc2284d0beb6a10dfc6b2b8e677e53e90fa1a:9e5bc1d9d71c6793178835412a4cb9db5eef375e"
+    head: 84a154e886b98c547c359b193cdb525504f40f17
+    verdict: "MINOR-ONLY: A9 comment, SC-004 wording, CA Secret doc fixed in 84a154e88 (prose only)"
 declined: []
 handover: None.
 escalation: None.
