@@ -42,9 +42,11 @@ decisions:
   - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
   - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
 reviews: []
-declined: []
+declined:
+  - "Review 1 F6 (checklists/requirements.md missing): the clarify unit generates checklists; the spec has no ticked claims"
 handover: None.
 escalation: None.
 followups:
+  - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
   - "Delete supervisor.sh cap and gate with their callers (M5 queue, M20 skill shrink); flip start_gate.mode default to block one release later"
   - "Live-count refusal has a core table test only; a daemon test needs live child processes"
