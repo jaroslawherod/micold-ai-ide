@@ -73,6 +73,7 @@ crates/micold-daemon/
 ├── src/orchestrator/tokens.rs                    # TokenService builds SqlUnitStore
 ├── src/orchestrator/mod.rs                       # pass with_units(tokens' units)
 ├── tests/orchestrator/ws_units.rs                # NEW: start-path integration tests
+├── tests/orchestrator/main.rs                    # + mod ws_units
 └── tests/fixtures/orchestrator/{sqlite,postgres}/v0017.sql, tests/orchestrator/store_migrations.rs
 ```
 
@@ -87,7 +88,7 @@ crate beside the other `db/*` stores; the hook in the existing `InProcess::creat
    names (FR-010). `UnitError` {Invalid(&'static str), LiveUnitExists, NotFound, Store(StoreError)}.
 2. **Store trait (core `store.rs`)**: `UnitStore` per [contracts/unit-store.md](contracts/unit-store.md):
    `ensure_coordinator`, `start_unit`, `live_unit`, `units`, `set_state`, `set_pr`, `raise_attempt`.
-   `MemoryUnitStore` (mutex over a vec) backs the core tests and directory tests without a database.
+   `MemoryUnitStore` (mutex over a vec) backs the core tests without a database.
 3. **SQL (daemon `db/units.rs`)**: `SqlUnitStore::new(handle, tenant)`. Tables and the partial unique index in
    [data-model.md](data-model.md). `start_unit` creates the implicit coordinator (`INSERT … ON CONFLICT DO
    NOTHING`) and the unit in one write transaction (`begin_write`); the unique-violation maps to
@@ -108,7 +109,7 @@ crate beside the other `db/*` stores; the hook in the existing `InProcess::creat
 ## Test strategy
 
 Acceptance tests first, from the spec's scenarios: core model and `MemoryUnitStore` (validation, states, serialize
-has no daemon, raise), `SqlUnitStore` on SQLite (create, restart persistence on a reopened file, second live
+has no daemon, raise), `SqlUnitStore` on SQLite (create, restart persistence on a reopened file, second live, `set_state` to running beside a live unit refused (memory and SQLite),
 refused, ended then new row, unknown state skipped, concurrent raises both count, daemon removal keeps row),
 integration tests in new `tests/orchestrator/ws_units.rs` over `ws_support.rs` `Api::start_with_tokens` (the layer that exercises `create` through `/api/ws`, with the real `SqlUnitStore`): worker start records, root start records with key `.`, terminal start, beside-live start and refused start record nothing, result and events name no daemon, project column and serialized record hold no daemon id, restart reopens the same data dir and reads the row back (SC-001),
 migration chain test with `v0017.sql`. PostgreSQL: dialect parity via the migration test that already runs both
