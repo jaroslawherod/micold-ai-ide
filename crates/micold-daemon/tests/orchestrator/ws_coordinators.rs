@@ -172,8 +172,9 @@ async fn invalid_input_is_refused_and_leaves_the_store_unchanged() {
     refused(&ws.ask(set(9, &id, &[B, C])).await, "unknown_project");
     refused(&ws.ask(set(10, "implicit", &[A])).await, "reserved_name");
     assert_eq!(coordinators(api.orchestrator.dir.path()).await, before);
-    assert!(
-        trail(api.orchestrator.dir.path()).await.len() == 1,
+    assert_eq!(
+        trail(api.orchestrator.dir.path()).await.len(),
+        1,
         "only the creation is audited"
     );
 

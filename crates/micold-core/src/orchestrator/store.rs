@@ -702,14 +702,6 @@ mod coordinator_store_tests {
     }
 
     #[test]
-    fn the_reserved_name_cannot_reach_the_store() {
-        assert_eq!(
-            NewCoordinator::new("implicit", vec![]),
-            Err(CoordinatorError::ReservedName)
-        );
-    }
-
-    #[test]
     fn set_projects_returns_the_lists_before_and_after() {
         let store = MemoryCoordinatorStore::default();
         let made = store.create(new("api", &["a"]), "client:owner").unwrap();

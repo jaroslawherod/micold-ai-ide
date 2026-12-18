@@ -10,15 +10,18 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
-phase: milestones
-next_step: "M1 round-1 findings fixed and committed (not pushed); scoped round-2 re-reviews A and B (sonnet) pending, prompts /tmp/scratch-2451/m1-review-<a|b>-r2-prompt.txt; then push and open the M1 PR (title/body in /tmp/scratch-2451/)"
-prs: []
+phase: done
+next_step: handoff
+prs:
+  - {pr: 2728, purpose: design, state: merged, sha: fddec1b3f3874b2b7f48f73addbf8cefd23a9eee}
+  - {pr: 2735, purpose: "milestone M1", state: merged, sha: e0129748b4be6ca2fbd2e16d05e37aad9690b091}
 milestones:
   - id: M1
+    pr: 2735
     tasks: T001-T018
     tier: full
     deliverable: "Owner or operator creates a coordinator and replaces its project selection over /api/ws; persisted on SQLite and PostgreSQL, registry-checked, audited, viewer refused, no agent route (e2e ws_coordinators.rs)"
-    state: running
+    state: done
 tasks:
   - id: S
     unit: spec unit
@@ -42,7 +45,7 @@ tasks:
     model: sonnet
     effort: medium
     executes: self
-    state: running
+    state: done
     gates:
       - {gate: "doc-set-complete", status: run, result: "complete at tasks commit"}
       - {gate: "Rust scoped gate", status: excluded, reason: "docs-only design PR"}
@@ -51,7 +54,7 @@ tasks:
     model: opus
     effort: high
     executes: self
-    state: running
+    state: done
     gates:
       - {gate: "cargo fmt --all --check", status: run, result: "clean at 451b7b910"}
       - {gate: "cargo clippy -p micold-core -p micold-daemon --all-targets -- -D warnings", status: run, result: "clean at 451b7b910"}
@@ -60,6 +63,19 @@ tasks:
       - {gate: "scripts/autopilot/scoped-gate.sh (T018)", status: excluded, reason: "its steps (fmt, clippy and the tests of the two changed crates' touched targets) run above one by one, scoped as the orchestrator directed; the full daemon test set is CI's"}
       - {gate: "PostgreSQL migration and concurrent-set tests", status: excluded, reason: "no MICOLD_TEST_POSTGRES_URL here; CI runs them"}
       - {gate: "kind-cluster e2e, sandbox, visual pass", status: excluded, reason: "no pod, daemon or UI touched (plan, Kind e2e)"}
+  - id: C
+    unit: close unit
+    model: opus
+    effort: medium
+    executes: self
+    state: done
+    gates:
+      - {gate: "speckit-tdd-verify (inline, no subagent available)", status: run, result: "PASS_WITH_GAPS: 10 LIKELY, 1 N/A, 0 HIGH smells, 7 of 7 deliberate mutants caught (tdd/verification.md)"}
+      - {gate: "speckit-converge", status: excluded, reason: "M1 review B round 2 CLEAN"}
+      - {gate: "plan-drift.sh M1 fddec1b3f..abdf19958", status: run, result: "4 UNPLANNED paths, all recorded in drift-M1.md"}
+      - {gate: "cargo fmt --all --check; cargo test -p micold-core --lib -- coordinator; cargo test -p micold-daemon --test orchestrator -- ws_coordinators; clippy core+daemon -D warnings", status: run, result: "green after T019, T020: fmt clean; core coordinator 27 passed; ws_coordinators 7 passed; clippy clean"}
+      - {gate: "check-criteria-observables.sh spec.md", status: run, result: "spec has no observables table (not opted in)"}
+      - {gate: "check-doc-set-complete.sh origin/main HEAD", status: run, result: "complete"}
 decisions:
   - {id: D1, phase: clarify, question: "Who is refused", answer: "Agent callers (M23 refusal code) and viewers (forbidden); the user path is the owner/operator /api/ws path", by: agent-resolved, evidence: "authz.rs, user_ops.rs"}
   - {id: D2, phase: clarify, question: "Implicit coordinator backfill", answer: "Coordinator record named implicit, empty selection, idempotent", by: agent-resolved, evidence: "plan.md M12a"}
@@ -88,6 +104,8 @@ reviews:
   - review: Review A
     round: 3
     scope: spec
+    snapshot: "17fc4504712536d3c361c76b7fd0091a0431d067:bb923d737c912cd47dd29a6377be7d600ad311d0"
+    head: 4253e0a6a733d34a03c728fcb162974126b606a6
     verdict: "CLEAN (2 MINOR fixed)"
   - review: Review plan
     round: 1
@@ -131,3 +149,19 @@ reviews:
     snapshot: "f370922f76c8b5a08fd837697416df0a262d46d6:84b3f6a31da61363c9545d7c7205ebb926a995c0"
     head: 451b7b91079a6526e4956bf6a7e6f61cfc91e5e3
     verdict: "CHANGES: 1 MAJOR, 2 MINOR (B-F1 test command fixed, B-F2 scoped-gate entry added, B-F3 none)"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "5b3272af3a769cf0f8b35534754452c3ccfa1bff:abdf19958b47030efa5f263822f0ebf93d1708db"
+    head: abdf19958b47030efa5f263822f0ebf93d1708db
+    verdict: "CLEAN (sonnet, scoped to 451b7b910 fixes)"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "5b3272af3a769cf0f8b35534754452c3ccfa1bff:abdf19958b47030efa5f263822f0ebf93d1708db"
+    head: abdf19958b47030efa5f263822f0ebf93d1708db
+    verdict: "CLEAN: 1 MINOR (fixed in close PR, prose only: plan.md:149, research.md:15 test command)"
+declined: []
+handover: None.
+escalation: None.
+followups: []
