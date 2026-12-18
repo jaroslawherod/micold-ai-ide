@@ -40,4 +40,8 @@ ok "heartbeat document validates" "$("$ROOT/scripts/autopilot/schema.sh" validat
 echo '{"time":"t","gate":"FAIL","live":0}' >"$tmp/fail.json"
 ok "queue blocked by a failed gate" "$("$B" --ledger "$FX/bot.yml" --live "$tmp/fail.json" | grep '^| 1 | u2490')" "| 1 | u2490 | #2490 | gate FAIL |"
 ok "a bad ledger is refused" "$(printf 'bot: x\n' >"$tmp/bad.yml"; "$B" --ledger "$tmp/bad.yml" --live "$tmp/live.json" 2>&1 | head -1)" "invalid projects: missing"
+# a ledger with owner (#2632) renders the same status block
+sed 's/^cap: 2$/&\nowner: 6b0f2c9e-sess/' "$FX/bot.yml" >"$tmp/owner.yml"
+ok "owner field validates in the fixture" "$("$ROOT/scripts/autopilot/schema.sh" validate bot-ledger "$tmp/owner.yml")" "valid bot-ledger"
+ok "owner leaves the status unchanged" "$("$B" --ledger "$tmp/owner.yml" --live "$FX/live.json" | cmp - "$tmp/out.txt" && echo same)" "same"
 exit $fail

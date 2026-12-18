@@ -43,7 +43,9 @@ case "${#open[@]}" in
 esac
 
 git fetch -q origin
-if [ -n "$(git cherry origin/main HEAD 2>/dev/null | grep '^+')" ]; then
+. "$(dirname "$0")/unmerged-of.sh"
+# A failed check counts as unmerged (the message is on stderr): never hide a pending final PR.
+if n="$(unmerged_count)"; [ "${n:-1}" -gt 0 ]; then
   done_ledger="$(ledgers | grep -v '^specs/quick/' | head -1)"  # a quick run commits no ledger
   if [ -n "$done_ledger" ]; then
     pr="$(final_pr_open "$b")"

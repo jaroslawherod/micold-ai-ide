@@ -47,12 +47,12 @@ cleanup). The row class decided on resume (research R8):
 |---|---|---|---|
 | 1 | other project | `project` is not this project | stays `unreachable`, no tool call names it |
 | 2 | worktree gone | not `done`, `worktree` set and absent from `list_worktrees` | report; no create (a `done` row falls through to cleanup, which skips a gone worktree) |
-| 3 | asking | `state: asking` | `ESC` again with `question`, `recommended`; no send |
-| 4 | reset half done | `news` contains `reset requested`, no later `reset done` | "Context reset on request" step 3 once `awaiting_input` |
-| 5 | dead | `running`, session absent or stopped | "Wake and recover": restart if `restarts` is 0, else escalate |
+| 3 | dead | `starting`, `running` or `asking`, session absent, stopped or never recorded | "Wake and recover": restart if `restarts` is 0 (the `restart` event written before the restart), else escalate |
+| 4 | asking | `state: asking`, session live | `ESC` again with `question`, `recommended`; no send |
+| 5 | reset half done | `news` contains `reset requested`, no later `reset done`, session live | "Context reset on request" step 3 once `awaiting_input` |
 | 6 | CI-waiting | `running`, last output is a CI or merge wait | no send, not counted in `--running` |
 | 7 | healthy | `running`, session live | no send |
-| 8 | the rest | `done`, `queued`, `blocked`, `failed`, `starting` | cleanup, queue and the tick's own rules |
+| 8 | the rest | `done`, `queued`, `blocked`, `failed` | cleanup, queue and the tick's own rules |
 
 ## Selection result (output of `bot-ledger.sh select`)
 

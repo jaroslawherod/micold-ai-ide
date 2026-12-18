@@ -69,5 +69,5 @@ ok "a bad option is refused" "$("$Q" add bot-t 20 --bogus x 2>&1)" "refused: unk
 for i in 31 32 33 34 35 36; do "$Q" add bot-c "$i" >/dev/null & done; wait
 ok "concurrent adds all land" "$("$Q" list bot-c | wc -l)" "6"
 ok "concurrent queue numbers are distinct" "$("$Q" list bot-c | cut -f1 | sort -n | tr '\n' ' ')" "1 2 3 4 5 6 "
-ok "no temp file is left" "$(ls -A "$tmp" | grep -c '^\.queue-')" "0"
+ok "no temp file is left" "$(ls -A "$tmp" | grep -c '^\.ledger-')" "0"
 exit $fail

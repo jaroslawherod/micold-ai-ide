@@ -50,9 +50,8 @@ scripts/autopilot/ledger-repair.sh <ledger> <pr>
 | Last line | Exit | Meaning |
 |---|---|---|
 | `repaired <field>=<value>` (one per write) | 0 | written and `schema.sh validate ledger` passes |
-| `nothing to repair` | 0 | no derivable gap; the caller re-runs the check |
-| `not derivable: <why>` | 3 | none or several candidates, another open PR, detached head; nothing written |
-| `invalid after repair: <field>` | 4 | validation failed; the file is restored |
+| `not derivable: <why>` | 3 | nothing to repair, none or several candidates (only scopes `vl_unlinked` reports count), another open PR, detached head; nothing written |
+| the `invalid …` lines of `schema.sh validate ledger` | 4 | validation failed; the file is restored |
 | usage text | 2 | bad arguments |
 
 It never commits or pushes; the merge task does. Rules: plan D3, [../data-model.md](../data-model.md).

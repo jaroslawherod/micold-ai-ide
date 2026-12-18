@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Draft
+**Status**: Closed 2026-12-18 — shipped in PRs #2688, #2698, #2701
 
 **Input**: Issue #2673, "feat: premerge-check.sh self-healing pre-merge gate, plus the CLAUDE.md rules from the insights report" (folds in #2668).
 

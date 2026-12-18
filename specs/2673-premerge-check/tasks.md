@@ -47,21 +47,21 @@ T012 and T013 are US4 work (scenario 3, the log directory), placed here because 
 
 **Independent Test**: the `ledger-repair` cases of `scripts/tests/premerge-check.test.sh`; the loop is prose, checked by review B against the plan's action map.
 
-- [ ] T009 [US2] Add the repair cases to `scripts/tests/premerge-check.test.sh`, failing first: `worktree_branch` set from the current branch; milestone link and design link set; two candidates, another open PR and a detached head each give `not derivable`, exit 3 and the file unchanged; `reviews` never edited; an invalid result after the write restores the file, exit 4
-- [ ] T010 [US2] Add the `set <ledger> worktree_branch <value>` and `link-pr <ledger> <pr> <milestone-id|design>` subcommands to `scripts/autopilot/schema.py`, with `schema.sh` dispatch if it lists subcommands
-- [ ] T011 [US2] Create `scripts/autopilot/ledger-repair.sh <ledger> <pr>` per plan D3 (derivation rules, revalidation, exit codes 0, 3, 4); the repair cases of T009 green
-- [ ] T012 [US4] Add the case to `scripts/tests/verdict-guard.test.sh`: `wait-merge.sh` with `AUTOPILOT_LOG_DIR` unset logs under the clone's `.autopilot/logs/`
-- [ ] T013 [US4] Change `scripts/autopilot/wait-merge.sh` to default its log directory to `<worktree>/.autopilot/logs/` (fallback `${TMPDIR:-/tmp}` outside a work tree), plan D5; T012 green
-- [ ] T014 [US2] Add the section *Before arming: premerge-check* to `.claude/skills/speckit-autopilot/tasks/merge.md` (the bounded check-act-check loop and the slug-to-action map of plan D4, `blocked` message validated with `schema.sh validate blocked`, on 3 failed checks or a slug with no action; `gh-failed`: `gh auth status` and one more check; a rejected fast-forward push merges `origin/<branch>`, re-checks and counts as an attempt), point the `VERDICT-REFUSED` row at it, and change the wait recipe to `log=.autopilot/logs/pr-<n>.log` without `AUTOPILOT_LOG_DIR`
-- [ ] T015 [P] [US2] Name `scripts/premerge-check.sh` and `scripts/autopilot/ledger-repair.sh` in the script list of `.claude/skills/speckit-autopilot/README.md`
+- [X] T009 [US2] Add the repair cases to `scripts/tests/premerge-check.test.sh`, failing first: `worktree_branch` set from the current branch; milestone link and design link set; two candidates, another open PR and a detached head each give `not derivable`, exit 3 and the file unchanged; `reviews` never edited; an invalid result after the write restores the file, exit 4
+- [X] T010 [US2] Add the `set <ledger> worktree_branch <value>` and `link-pr <ledger> <pr> <milestone-id|design>` subcommands to `scripts/autopilot/schema.py`, with `schema.sh` dispatch if it lists subcommands
+- [X] T011 [US2] Create `scripts/autopilot/ledger-repair.sh <ledger> <pr>` per plan D3 (derivation rules, revalidation, exit codes 0, 3, 4); the repair cases of T009 green
+- [X] T012 [US4] Add the case to `scripts/tests/verdict-guard.test.sh`: `wait-merge.sh` with `AUTOPILOT_LOG_DIR` unset logs under the clone's `.autopilot/logs/`
+- [X] T013 [US4] Change `scripts/autopilot/wait-merge.sh` to default its log directory to `<worktree>/.autopilot/logs/` (fallback `${TMPDIR:-/tmp}` outside a work tree), plan D5; T012 green
+- [X] T014 [US2] Add the section *Before arming: premerge-check* (in the new `.claude/skills/speckit-autopilot/tasks/premerge.md`, linked from `tasks/merge.md`; drift-M2.md) to `.claude/skills/speckit-autopilot/tasks/merge.md` (the bounded check-act-check loop and the slug-to-action map of plan D4, `blocked` message validated with `schema.sh validate blocked`, on 3 failed checks or a slug with no action; `gh-failed`: `gh auth status` and one more check; a rejected fast-forward push merges `origin/<branch>`, re-checks and counts as an attempt), point the `VERDICT-REFUSED` row at it, and change the wait recipe to `log=.autopilot/logs/pr-<n>.log` without `AUTOPILOT_LOG_DIR`
+- [X] T015 [P] [US2] Name `scripts/premerge-check.sh` and `scripts/autopilot/ledger-repair.sh` in the script list of `.claude/skills/speckit-autopilot/README.md`
 
 ## Phase 5: User Story 4 - CLAUDE.md states the missing rules (P3)
 
-- [ ] T016 [P] [US4] Add the section *Merging and shared shells* to `CLAUDE.md`, at most 8 lines, with exactly the rules marked "add" in plan D6 (the `premerge-check.sh` line first; the `PATH` rule merged into the existing `PATH` paragraph); the diff stays within 10 lines (SC-005)
+- [X] T016 [P] [US4] Add the section *Merging and shared shells* to `CLAUDE.md`, at most 8 lines, with exactly the rules marked "add" in plan D6 (the `premerge-check.sh` line first; the `PATH` rule merged into the existing `PATH` paragraph); the diff stays within 10 lines (SC-005)
 
 ## Phase 6: Convergence
 
-- [ ] T017 Run `scripts/tests/verdict-guard.test.sh` and `scripts/tests/premerge-check.test.sh` (quickstart §A) and `scripts/check-doc-set-complete.sh origin/main HEAD`; all green
+- [X] T017 Run `scripts/tests/verdict-guard.test.sh` and `scripts/tests/premerge-check.test.sh` (quickstart §A) and `scripts/check-doc-set-complete.sh origin/main HEAD`; all green
 
 ## Dependencies and order
 
@@ -100,3 +100,12 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `scripts/tests/premerge-check.test.sh` (repair cases) and `scripts/tests/verdict-guard.test.sh` (log case) pass; quickstart §A; the `tasks/merge.md` slug map covers every slug of `contracts/premerge-check.md`
 - **Depends on**: M1
 - **Tier**: full
+
+## Phase 7: TDD remediation
+
+T018-T021 cleared 2026-12-18 (verification.md finding 1 was the FAIL; now PASS).
+
+- [X] T018 [R3] Add a case to `scripts/tests/premerge-check.test.sh` (near line 188): detached worktree plus a reviewed milestone in `ci` with no `pr` gives `not derivable`, exit 3, file unchanged; prove it by deleting the `[ -n "$branch" ]` guard at `scripts/autopilot/ledger-repair.sh:46` (case must fail), restore; `bash scripts/tests/premerge-check.test.sh` green (finding 1)
+- [X] T019 [US2] Add a case that every failure slug of `contracts/premerge-check.md` appears in `.claude/skills/speckit-autopilot/tasks/premerge.md`; `bash scripts/tests/premerge-check.test.sh` green (finding 2)
+- [X] T020 [US4] Add a case that `CLAUDE.md` section *Merging and shared shells* is at most 8 lines; `bash scripts/tests/premerge-check.test.sh` green (finding 3)
+- [X] T021 Add T014-T016 rows to `specs/2673-premerge-check/tdd/test-list.md` and bump `updated_at` (finding 4)

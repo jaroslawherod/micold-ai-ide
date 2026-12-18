@@ -61,3 +61,39 @@ Append only. Newest last.
   (`46 cases, 3 failed`); restored from a copy.
 - green: `premerge-check.test.sh: 46 cases, 0 failed`.
 - refactor: none.
+
+## Cycle 5: R1-R4 (T009, T010, T011) ledger-repair.sh and the schema.py writers
+
+- fixture (structural): the `gh` stub of `scripts/tests/lib/verdict-fixtures.sh` answers
+  `gh pr list --head <b>` from the OPEN `pr-<n>.json` files.
+- tests: 21 `repair:` cases in `scripts/tests/premerge-check.test.sh` (`rp` reports `after: file
+  changed|unchanged, reviews kept|edited`): worktree_branch set, milestone link, design link, each
+  followed by the check passing; nothing missing, two candidates, another open PR in the ledger and
+  on the branch, a detached head (exit 3, unchanged); an invalid result restored (exit 4).
+- red: `bash scripts/tests/premerge-check.test.sh` -> `ledger-repair.sh: No such file or
+  directory` (exit 127), `premerge-check.test.sh: 67 cases, 16 failed`.
+- green: `schema.py set` and `schema.py link-pr` (T010), `scripts/autopilot/ledger-repair.sh` per
+  plan D3 (T011) -> `premerge-check.test.sh: 67 cases, 0 failed`.
+- deliberate mutants (another-PR check off, restore without copy, `-ge 1` candidates) ->
+  `67 cases, 4 failed`; restored.
+- refactor: none.
+
+## Cycle 6: L1 (T012, T013) wait-merge.sh logs under the worktree
+
+- tests: 2 cases in `scripts/tests/verdict-guard.test.sh`: a red `ci complete` with
+  `AUTOPILOT_LOG_DIR` unset prints `RED 8 7 <clone>/.autopilot/logs/pr-8-failed.log`, and the file
+  exists.
+- red: `bash scripts/tests/verdict-guard.test.sh` -> `RED 8 7 /tmp/pr-8-failed.log`,
+  `verdict-guard.test.sh: 79 cases, 2 failed`.
+- green: `wait-merge.sh` defaults `logdir` to `<toplevel>/.autopilot/logs` (`${TMPDIR:-/tmp}`
+  outside a work tree) and creates it, plan D5 -> `verdict-guard.test.sh: 79 cases, 0 failed`.
+- refactor: none.
+
+## Review A fix (M2): the PR link targets only a reviewed scope
+
+- tests: 2 cases in `scripts/tests/premerge-check.test.sh`: M1 reviewed but `running`, an
+  unreviewed M2 in `ci` with no `pr`; the repair is `not derivable` and the file is unchanged.
+- red: `bash scripts/tests/premerge-check.test.sh` -> `69 cases, 2 failed` (exit 0: it linked M2).
+- green: `ledger-repair.sh` keys the milestone candidates on the `vl_unlinked` scopes ->
+  `premerge-check.test.sh: 69 cases, 0 failed`.
+- refactor: none.

@@ -4,7 +4,7 @@ loop: outside-in
 profile: .specify/memory/tdd-profile.md
 spec_criteria: 9
 planned_at: ceb31570c
-updated_at: ceb31570c
+updated_at: 2026-12-18
 suite_baseline: scripts/tests/verdict-guard.test.sh green (71 cases) at ceb31570c
 ---
 
@@ -28,6 +28,14 @@ point of every acceptance behavior is the script itself (`scripts/premerge-check
 | A5 | A local-heads run ends under 30 s | `scripts/tests/premerge-check.test.sh` | SC-003 | T005, T006 | DONE |
 | U2 | Static: `premerge-check.sh` calls none of `vl_approved`, `vl_is_sha`, `vl_identity`, `vl_ledger_diff`, and reads the PR head only through `vl_read_pr` | `scripts/tests/premerge-check.test.sh` | US3 AS2, FR-005 | T008, T006 | DONE |
 | A6 | Parity: on every fixture both read alike, the check exits 0 iff the guard prints `ALLOWED`, `CARRIED` or `UNGUARDED` | `scripts/tests/premerge-check.test.sh` | US3 AS1, SC-002, FR-010 | T007 | DONE |
+| R1 | `ledger-repair.sh` sets a missing `worktree_branch` from the ledger worktree's current branch, exit 0, one `repaired` line | `scripts/tests/premerge-check.test.sh` | US2 AS2, FR-008 | T009, T010, T011 | DONE |
+| R2 | It links the PR to the one milestone in `open`/`in-review`/`ci` without `pr`, or appends a `design` entry when only the design review is unlinked; the check then passes | `scripts/tests/premerge-check.test.sh` | US2 AS2, FR-008 | T009, T010, T011 | DONE |
+| R3 | Two candidates, another open PR (ledger or `gh`) and a detached head each print `not derivable`, exit 3, file unchanged | `scripts/tests/premerge-check.test.sh` | FR-008 | T009, T011 | DONE |
+| R4 | A write that leaves the ledger invalid restores the file, exit 4; no repair edits `reviews` | `scripts/tests/premerge-check.test.sh` | FR-008 | T009, T011 | DONE |
+| L1 | `wait-merge.sh` with `AUTOPILOT_LOG_DIR` unset logs under the clone's `.autopilot/logs/` | `scripts/tests/verdict-guard.test.sh` | US4 AS3, FR-012 | T012, T013 | DONE |
+| M1 | Static: every failure slug of `contracts/premerge-check.md` (parsed from it) appears in `tasks/premerge.md` | `scripts/tests/premerge-check.test.sh` | FR-007, FR-009 | T014, T019 | DONE |
+| M2 | Static: `README.md` of the autopilot skill names `premerge-check.sh` and `ledger-repair.sh` | none mechanical (doc edit, checked by `scripts/check-doc-set-complete.sh`) | FR-002 | T015 | DONE |
+| M3 | Static: `CLAUDE.md` section *Merging and shared shells* has at most 8 body lines | `scripts/tests/premerge-check.test.sh` | FR-011, SC-005 | T016, T020 | DONE |
 
 ## Out of scope (M1)
 
