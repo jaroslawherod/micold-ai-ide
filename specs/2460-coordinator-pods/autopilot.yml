@@ -1,0 +1,58 @@
+flow: feature
+issue: 2460
+slug: coordinator-pods
+input: "Spec 2460 (cut of Pods 5): coordinator pods created at runtime through the crd provisioner (#2689); orchestrator state never lost, daemon state may be lost (jaro 2026-12-18); depends on M12a #2451"
+labels:
+  - "in-progress"
+  - "flow:feature"
+  - "effort:low"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-20qzqf
+started: 2026-12-18
+phase: spec
+next_step: "Spec review round 1 (opus) from /tmp/scratch-2460/spec-review-prompt.txt (no Agent tool in the spec unit); act on its findings per review-rounds.md; then clarify unit (FR-006 marker: session location before M14)"
+prs: []
+milestones: []
+tasks:
+  - id: spec
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec quality checklist
+        status: run
+        result: pass except one NEEDS CLARIFICATION (FR-006)
+decisions:
+  - id: D1
+    phase: spec
+    question: Is orchestrator or daemon state the recovery source for coordinator pods?
+    answer: Orchestrator state only; daemon state may be lost (relaxes #2309 for coordinator pods)
+    by: user
+    evidence: "issue #2460 thread, jaro 2026-12-18"
+  - id: D2
+    phase: spec
+    question: Does the implicit M5 coordinator get a pod?
+    answer: No; only coordinators created through create_coordinator
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/spec.md#Clarifications"
+  - id: D3
+    phase: spec
+    question: Attempt bound for never-enrolling coordinator pods
+    answer: 3 consecutive attempts per series, then failed
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/spec.md#Assumptions"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec.md
+    head: 92a53226a1b8767bbc1a560a83097695d556e119
+    snapshot: "0c05d0b6a4dcde8c1555c3109880312aafc649a0:92a53226a1b8767bbc1a560a83097695d556e119"
+    verdict: pending
+declined: []
+handover: None.
+escalation: None.
+followups: []
