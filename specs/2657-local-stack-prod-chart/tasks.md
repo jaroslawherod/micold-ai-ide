@@ -84,7 +84,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 
 ## Phase 6: TDD remediation
 
-Audit `tdd/verification.md` (verdict FAIL at 92a5322). The feature is not done until T028 to T031 are cleared.
+Audit `tdd/verification.md` (verdict FAIL at 92a5322). T028, T030, T031, T033 and T035 were fixed at close; T029, T032 and T034 are deferred follow-ups (see the ledger).
 
 - [x] T028 [US2] (finding 2, `scripts/tests/local-stack-secrets.test.sh:15-23`) Add a case: delete `ca.key` and `ca.crt` from a made directory, rerun `secrets_init`, assert the new `link.crt` verifies against the new `ca.crt` (`openssl verify -CAfile`); proof: `bash scripts/tests/local-stack-secrets.test.sh`, and the mutant that drops `rm -f link.key link.crt` in `scripts/lib/local-stack-secrets.sh:14` must fail it
 - [ ] T029 [US1] (finding 1) Run the kind, migrate, doctor, enroll and verify suites in an environment with a real `rm` and the full history, record in `tdd/cycle-log.md` a red command and its failure output for B1 and B3 to B8, B10 (revert or stash the production file, run the test, paste the failing summary) and the green; proof: each log row names a command and an `N failed` line — deferred (close unit): the history is one squash (00e5c8b), so red evidence for B1, B3-B8, B10 cannot be recovered; follow-up
