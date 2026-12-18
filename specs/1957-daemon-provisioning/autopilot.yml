@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: feat/1957_triage-daemon-provisioning
 started: 2026-12-08
 phase: milestones
-next_step: "M5 PR open; orchestrator waits on CI and merges; then M6"
+next_step: "M6 PR open; orchestrator waits on CI and merges; then the close unit"
 prs:
   - pr: 2295
     purpose: "Design"
@@ -36,6 +36,10 @@ prs:
     sha: 4ca775d1577f0272e16d6a372c5a6f8c216037db
   - pr: 2667
     purpose: "M5 web client"
+    state: merged
+    sha: fb2b01b07a6b5dd5e90954be3286f103129aee40
+  - pr: 2693
+    purpose: "M6 restart, gate script, parity"
     state: open
 milestones:
   - id: M1
@@ -67,12 +71,13 @@ milestones:
     tier: full
     deliverable: "web client"
     pr: 2667
-    state: open
+    state: merged
   - id: M6
     tasks: "T047-T049"
     tier: full
     deliverable: "restart, FR-025/FR-026 script, parity"
-    state: queued
+    pr: 2693
+    state: open
 tasks:
   - id: M3
     unit: "milestone M3"
@@ -105,7 +110,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: merged
     gates:
       - gate: client unit, protocol, typecheck, lint
         status: run
@@ -116,6 +121,25 @@ tasks:
       - gate: playwright provisioned-daemons
         status: excluded
         reason: "no browser launches in the unit sandbox; run in CI with the run-e2e label"
+  - id: M6
+    unit: "milestone M6"
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt, clippy (micold-core, micold-e2e) green; provisioning_restart 2 and provisioning_api 2 green. scoped-gate.sh itself stopped on micold-core terminal_history_store unix::the_directory_is_0700_and_the_file_0600 (file mode in the unit sandbox, untouched code; CI decides)"
+      - gate: no-client-provisioning.test.sh
+        status: run
+        result: "9 checks green, repository clean"
+      - gate: check-doc-set-complete
+        status: run
+        result: "complete"
+      - gate: e2e-kind
+        status: excluded
+        reason: "M6 adds only the in-process restart suite; the kind shard is unchanged"
 decisions: []
 declined:
   - milestone: M4
@@ -490,6 +514,9 @@ reviews:
 handover: None.
 escalation: None.
 followups:
+  - "M6 gap (review B F1): SC-007's re-link of a real provisioned pod after an orchestrator restart has no cluster test; provisioning_restart.rs proves the orchestrator keeps the row running and touches no target. The kind `restart` suite does not provision a pod. Add a provisioned daemon to the kind restart suite if the owner wants SC-007 proven end to end."
+  - "M6: #2684 (restart shutdown test flake, 'lost connection to pod') is still open on main at M6 start; nothing under crates/micold-daemon shutdown code changed here. A red tokens job on the M6 PR with that test is that flake."
+  - "M6: T048 found one real FR-026 dependency, pod.rs used crate::kube::clone; replaced by a local clone_dest with the same output (dns_slug + sha256 8). T047 passed on first run: restore() (M4) already did the work, so the test pins FR-022 rather than driving new code."
   - "Red CI on PR #2667 (run 50084456334, tokens job, failed twice): restart `shutdown::a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing` at shutdown.rs:150 after `lost connection to pod`. Not this flow's code (the branch changes nothing under crates/, deploy/, scripts/); the same failure is on main run 50068299794 (head f4d9e8d85). Tracked in #2684 (related #2621, #2582). Waiting for a fix on main, then merge it in."
   - "Flake on #2594 (outside this flow): ssh_real_concurrent::ssh_real_two_clients_share_one_daemon_and_one_leaving_leaves_the_other (rerun passed)."
   - "Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed)."

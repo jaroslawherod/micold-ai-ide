@@ -180,7 +180,7 @@ async fn every_entry_and_session_row_carries_depth_and_role() {
 /// A9 (US2 s4): lowering `session.max_depth` changes only `max_depth`.
 #[tokio::test]
 async fn lowering_the_maximum_moves_no_stored_standing() {
-    let f = Fixture::new(None).await;
+    let f = Fixture::unconfigured().await;
     f.chain_by_hand();
     let before = f.state.worktree_standings(f.path());
     set_max_depth(&f.state, 1);
