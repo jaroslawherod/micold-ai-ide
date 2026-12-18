@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: plan
-next_step: "Plan review round 1 (Opus) pending: prompt /tmp/scratch-2460/plan-review-prompt.txt; then tasks unit"
+next_step: "Plan review round 2 (sonnet) pending: prompt /tmp/scratch-2460/plan-review-r2-prompt.txt; then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -133,6 +133,18 @@ reviews:
     scope: plan.md research.md data-model.md contracts/ quickstart.md
     head: abaa23544d186246bd1bd59d68a5bc92d4f013ea
     snapshot: "e587d8e3c4e398917c0558aaad53d3cf2a1d5a8b:abaa23544d186246bd1bd59d68a5bc92d4f013ea"
+    verdict: pending
+  - review: Plan review
+    round: 1
+    scope: plan.md research.md data-model.md contracts/ quickstart.md
+    snapshot: "e587d8e3c4e398917c0558aaad53d3cf2a1d5a8b:abaa23544d186246bd1bd59d68a5bc92d4f013ea"
+    head: 0e106751a054bcaf72b4862540cfbfda9a047c42
+    verdict: "CHANGES: F1-F4 MAJOR fixed (F3 take-over, D11 amends spec Edge Case), F5-F7 MINOR fixed"
+  - review: Plan review
+    round: 2
+    scope: "plan.md research.md data-model.md contracts/ quickstart.md spec.md (D11)"
+    snapshot: "d5ae30593be3048517207174aa016999b96d7742:0e106751a054bcaf72b4862540cfbfda9a047c42"
+    head: 0e106751a054bcaf72b4862540cfbfda9a047c42
     verdict: pending
 declined: []
 handover: None.
