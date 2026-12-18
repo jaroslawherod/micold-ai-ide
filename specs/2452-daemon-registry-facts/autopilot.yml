@@ -12,10 +12,10 @@ supervised: false
 worktree_branch: claude/project-thread-7i7ocp
 started: 2026-12-18
 phase: tasks
-next_step: tasks review (orchestrator), then design PR open, then M1
+next_step: tasks review round 2 (sonnet, fix diff) by the orchestrator, then M1
 prs: []
 milestones:
-  - {id: M1, tasks: "T001-T016", tier: full, state: pending, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
+  - {id: M1, tasks: "T001-T018", tier: full, state: pending, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
 tasks:
   - {id: CP, unit: "Clarify+Plan (merged with spec-fix by the orchestrator to save cost)", model: sonnet, effort: high, executes: self, state: done, note: "spec fixed per Review A round 1; clarify: no open doubt, none for jaro, nothing escalated; plan.md, research.md, data-model.md, contracts/daemon-facts.md, quickstart.md written; plan review pending"}
   - id: S
@@ -36,6 +36,8 @@ decisions:
 reviews:
   - {review: "A (spec)", round: 1, model: opus, verdict: CHANGES, findings: "F1-F5 MAJOR, F6-F8 MINOR", fixed: "all (F1 link-control ClientMsg + capability gate, F2 link_live, F3 real-daemon e2e + FactsProbe, F4 floor and load limit in facts, F5 projects dropped, F6 clear at confirm, F7 values 1/10/30 s, F8 touches)", note: "the fix changes behaviour claims; round 2 (sonnet, fix diff) is the orchestrator's"}
   - {review: "B (plan)", round: 1, model: opus, verdict: CHANGES, findings: "MAJOR-1..4, MINOR-1..8", fixed: "all (M1 new readings fn, check_start_gate/state.rs untouched, cores as #2713 affinity_cores; M2 worker_cap Option; M3 structural change key; M4 stale e2e steps below PING_INTERVAL with FakeDaemon pongs; MINOR-1..8 in plan/spec/research/data-model/contracts/quickstart)", note: "spec round 1 fixes are covered by this round; re-review of the fix diff is the orchestrator's"}
+  - {review: "B (plan)", round: 2, model: sonnet, verdict: PASS, findings: "none", fixed: "n/a", note: "fix diff of round 1"}
+  - {review: "C (tasks)", round: 1, model: sonnet, verdict: CHANGES, findings: "F1-F4 MAJOR, F5-F7 MINOR", fixed: "all (F1/F2 compile-level stubs and test-support in Phase 2 before the e2e; F3 one filter per run; F4 wire stubs in T001, capability red tests T004 then impl T008; F5 paths, lib.rs mod, T012 file named, link and readings split red/green; F6 spec FR-009; F7 polish tasks stay with the close unit; ApiOptions at orchestrator/ws.rs:78); tasks renumbered T001-T021", note: "round 2 on the fix diff is the orchestrator's"}
 declined: []
 
 handover: None.
