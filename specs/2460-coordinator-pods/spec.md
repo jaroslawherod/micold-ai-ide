@@ -102,6 +102,11 @@ coordinator session started again, from the orchestrator's state alone.
   daemon gets a new state area there (FR-017); moving it is M15. _(agent-resolved:
   .specify/memory/constitution.md#III "create, switch between, and clean up worktrees on the
   user's behalf"; #2453 body defers move to M15)_ Effect: FR-020.
+- Q (plan): #2689's listener repairs a deleted pod and claim, and the daemon re-enrols under the same
+  identity within the 180 s bound; is that a loss (US3.1 expects a new instance) or a relink
+  (FR-009 keeps the instance)? → A: A loss: a coordinator daemon that relinks without the state area
+  recorded on it lost its volume; a relink with the area present keeps the instance (US3.3).
+  _(agent-resolved: specs/2689-crd-daemon-listener/spec.md US4; plan research R9)_ Effect: FR-008.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -323,8 +328,10 @@ volume claim of it remains, and its record is gone or marked removed.
   user-only `start_coordinator {coordinator}`, accepted only for a `failed` coordinator (it begins a
   new series, FR-005). Removal and start are audited as M12a audits its operations.
 - **FR-008**: The orchestrator MUST treat the coordinator's daemon as lost when its instance is gone
-  or `Failed`, or when the daemon has not relinked within 180 s of losing its link while the
-  instance exists. Recovery MUST NOT depend on any data on the lost pod or its volume.
+  or `Failed`, when the daemon has not relinked within 180 s of losing its link while the
+  instance exists, or when it relinks without the state area recorded on it (its volume was lost:
+  #2689's listener repairs a deleted pod and claim with a fresh volume under the same identity; plan
+  research R9). Recovery MUST NOT depend on any data on the lost pod or its volume.
 - **FR-009**: On a loss, the orchestrator MUST set the coordinator `recovering`, delete the old
   instance, retire the old daemon's identity (a returning old daemon is refused at link), create a
   new instance, and continue as FR-005 and FR-006. A daemon that relinks within the 180 s bound

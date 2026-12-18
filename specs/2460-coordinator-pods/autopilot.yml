@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
-phase: spec
-next_step: "Plan unit (clarify CLEAN after round 3; spec includes M14 cut #2453 as milestone 1)"
+phase: plan
+next_step: "Plan review round 1 (Opus) pending: prompt /tmp/scratch-2460/plan-review-prompt.txt; then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -26,6 +26,16 @@ tasks:
       - gate: spec quality checklist
         status: run
         result: pass except one NEEDS CLARIFICATION (FR-006)
+  - id: plan
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: M12a state check (origin/main 6d4da4ea1)
+        status: run
+        result: "not merged; design branch origin/claude/project-thread-794ikq read (plan/tasks CLEAN)"
 decisions:
   - id: D1
     phase: spec
@@ -81,6 +91,12 @@ decisions:
     answer: "Runtime deletes it on each daemon that has one (online now, offline on relink); FR-020"
     by: agent-resolved
     evidence: "constitution III (clean up worktrees); #2453 body (move is M15)"
+  - id: D10
+    phase: plan
+    question: "A listener-repaired pod with a fresh volume relinks under the same identity: loss (US3.1) or relink (FR-009)?"
+    answer: "Loss: a coordinator daemon that relinks without its recorded state area lost its volume; relink with the area present keeps the instance; FR-008 amended"
+    by: agent-resolved
+    evidence: "specs/2689-crd-daemon-listener/spec.md US4; research.md R9"
 reviews:
   - review: Spec review
     round: 1
@@ -106,6 +122,12 @@ reviews:
     snapshot: "f15b336ae932dcd8f9164e70c327f0d59036b84d:919cb642e49b89841bdb1c17afba21b4680c408a"
     head: 81b1edc22edde6a297150bab6e481a1bba6b1a19
     verdict: "CLEAN: F1 MINOR fixed (US2 scenario 5)"
+  - review: Plan review
+    round: 1
+    scope: plan.md research.md data-model.md contracts/ quickstart.md
+    head: abaa23544d186246bd1bd59d68a5bc92d4f013ea
+    snapshot: "e587d8e3c4e398917c0558aaad53d3cf2a1d5a8b:abaa23544d186246bd1bd59d68a5bc92d4f013ea"
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
