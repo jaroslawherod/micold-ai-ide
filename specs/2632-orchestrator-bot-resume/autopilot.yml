@@ -17,6 +17,9 @@ prs:
     purpose: Design
     state: merged
     sha: be8b006d61df5239ecb38d7aeb8a0d0a6fc57c01
+  - pr: 2707
+    purpose: M1
+    state: open
 milestones:
   - id: M1
     deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
