@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Closed 2026-12-18 — shipped in PRs #2699, #2707
+**Status**: Closed 2026-12-18 — shipped in PRs #2699, #2707; agent-run quickstart scenarios B4, B5, B6, B7c, B9 not yet run (ledger `followups`)
 
 **Input**: Issue #2632: "Add `/orchestrator-bot resume` (optionally `resume <bot-name>`) to the
 orchestrator-bot skill. In a fresh or cleared session, the command finds the ledger

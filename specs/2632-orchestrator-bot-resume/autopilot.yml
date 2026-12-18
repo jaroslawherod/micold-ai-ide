@@ -10,8 +10,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2632_feat-skill-orchestrator-bot-resume-continues-a-bot
 started: 2026-12-17
-phase: milestones
-next_step: "M1 PR open: CI and merge by the orchestrator (wait-merge.sh)"
+phase: done
+next_step: handoff
 prs:
   - pr: 2699
     purpose: Design
@@ -19,13 +19,14 @@ prs:
     sha: be8b006d61df5239ecb38d7aeb8a0d0a6fc57c01
   - pr: 2707
     purpose: M1
-    state: open
+    state: merged
+    sha: 2d9ae824efae767ef41f51261073b1c459d66e0d
 milestones:
   - id: M1
     deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
     tasks: T000-T010
     tier: full
-    state: running
+    state: merged
 tasks:
   - id: S
     unit: spec unit
@@ -89,6 +90,22 @@ tasks:
       - gate: "e2e, sandbox, client tests"
         status: excluded
         reason: "skill text and Python helper only; no client, Rust or container change"
+  - id: close
+    unit: Close unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "speckit-tdd-verify; plan-drift M1"
+        status: run
+        result: "verification FAIL (test-strength and process only, no unbuilt behaviour); T011-T017 remediated; no plan drift for M1"
+      - gate: "script suites bot-ledger, queue, schema, bot-status, coordinator-resume-doc; check-doc-set-complete"
+        status: run
+        result: "83, 33, 254, 11, 6 ok, 0 failed; doc set complete"
+      - gate: "scoped-gate (Rust), e2e, sandbox"
+        status: excluded
+        reason: "tests and spec docs only; no Rust, client or container change"
 decisions:
   - id: D1
     phase: spec
@@ -188,7 +205,8 @@ declined:
     why: "contracts/resume-command.md step 8 orders bot-live, bot-status (printed last), then tick, as Heartbeat step 6 does; tick prints nothing"
 handover: None.
 escalation: None.
-followups: []
+followups:
+  - "Run quickstart B4, B5, B6, B7c, B9 and the agent part of B1, B2 for /coordinator resume in a fresh root coordinator session with live children (needs depth 0; units run at depth 1); record results in specs/2632-orchestrator-bot-resume/quickstart.md Results"
 tokens:
   - phase: M1 unit
     kind: unit
