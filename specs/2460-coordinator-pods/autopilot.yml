@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: tasks
-next_step: "Tasks review round 1 (opus) pending: prompt /tmp/scratch-2460/tasks-review-prompt.txt; then close checklists, docs check, design PR files in /tmp/scratch-2460"
+next_step: "Tasks review round 2 (sonnet) of the fix diff: prompt /tmp/scratch-2460/tasks-review-r2-prompt.txt; then docs-only checks, pr-title.txt and pr-body.md in /tmp/scratch-2460"
 prs: []
 milestones:
   - id: M1
@@ -118,6 +118,12 @@ decisions:
     answer: "Take-over: the interrupted row is started again on the same row, crd ensure adopts the instance; not counted; spec Edge Case amended"
     by: agent-resolved
     evidence: "FR-005, FR-014; provisioning/crd.rs ensure (AlreadyExists, same daemon id); core provisioning/state.rs Failed->Starting allowed"
+  - id: D12
+    phase: tasks
+    question: "Milestones M1 to M3 exceed the ~800 changed-line guide: split? (tasks review r1 F4)"
+    answer: "Estimates: M1 ~2500 lines (area + link messages + store + runtime service + generated schema + tests), M2 ~2400, M3 ~1500. Kept whole (milestones.md rule 3, 9): M1 has no split by acceptance scenario because scenario 1 alone needs the link messages, store, area and service to be observable, so any cut is by layer; M2 cannot ship US1 without US2's bound, since a start with no bound creates pods forever on a broken image, and both share the one step() machine and its test file; M3 recovery and removal share the per-coordinator task and the removing precedence (plan.md Milestones). Each keeps its own kind e2e step (C1-C3, C4-C6, C7-C9)."
+    by: agent-resolved
+    evidence: "milestones.md rules 3, 9; plan.md#Milestones; tasks.md"
 reviews:
   - review: Spec review
     round: 1

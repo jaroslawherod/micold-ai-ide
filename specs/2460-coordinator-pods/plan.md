@@ -11,7 +11,7 @@
 Milestone 1 (Refs #2453) gives a coordinator a **state area** on the daemon its session runs on: a local git
 repository per coordinator under the daemon's data dir, its worktree `state` bound to the coordinator session
 through the existing one-session-per-worktree binding, committed per change, lost with the daemon. One new link
-request starts a coordinator session there with role `coordinator`. Milestones 2 to 4 give every coordinator created
+request starts a coordinator session there with role `coordinator`. Milestones 2 and 3 give every coordinator created
 through `create_coordinator` (with the `crd` backend) a **dedicated daemon pod**: a pure core state machine decides,
 an orchestrator reconcile task acts through #1957's `Supervisor` and #2689's `DaemonInstance`s, and a new SQL record
 (orchestrator state, never lost) is the only input to recovery. A lost pod is replaced and a new session briefed from
