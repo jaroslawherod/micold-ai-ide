@@ -118,6 +118,18 @@ reviews:
     scope: code
     head: ece4af57296750dca53b13f20eca6a9d48d799ee
     verdict: "A: CHANGES 1 MAJOR (flaky 'd1' substring over random UUIDs, fixed); B: CLEAN, 3 MINOR"
+  - review: Review B M1
+    round: 1
+    scope: code
+    snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
+    head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
+    verdict: CLEAN
+  - review: Review A M1
+    round: 1
+    scope: code
+    snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
+    head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
+    verdict: "CLEAN (1 MAJOR test flake fixed)"
 declined:
   - "Review B F2 (no_capacity fake-daemon test): not reachable over ws, M4 gate is in the MCP layer; unknown project and unknown_provider used, stated in the PR"
   - "Review B F3 (events stream names no daemon): the start result and stored record are checked; events carry no daemon by existing design, minor"
