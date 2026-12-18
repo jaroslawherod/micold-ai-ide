@@ -65,7 +65,7 @@ fn api_error(code: u16, reason: &str) -> (u16, Value) {
     (
         code,
         json!({"kind": "Status", "apiVersion": "v1", "status": "Failure",
-               "message": format!("{reason}"), "reason": reason, "code": code}),
+               "message": reason, "reason": reason, "code": code}),
     )
 }
 
