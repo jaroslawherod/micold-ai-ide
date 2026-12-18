@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
-phase: spec
-next_step: "clarify unit"
+phase: clarify
+next_step: "plan unit"
 prs: []
 milestones: []
 tasks:
@@ -24,13 +24,14 @@ tasks:
     gates:
       - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
 decisions:
-  - {id: D1, phase: spec, question: "Who is refused", answer: "Agent callers (M23 refusal code) and viewers (forbidden); the user path is the owner/operator /api/ws path", by: agent-resolved, evidence: "authz.rs, user_ops.rs"}
-  - {id: D2, phase: spec, question: "Implicit coordinator backfill", answer: "Coordinator record named implicit, empty selection, idempotent", by: agent-resolved, evidence: "plan.md M12a"}
-  - {id: D3, phase: spec, question: "How is an agent refused (review A F1)", answer: "Agents have no route: no daemon MCP tool or link message kind carries the requests; same names get the unknown answer; no M23 row", by: agent-resolved, evidence: "mcp/peer.rs, orchestrator/peer.rs, mcp/errors.rs"}
-  - {id: D4, phase: spec, question: "What is an accessible project (review A F2)", answer: "A project in the tenant's registry; per-user access out of scope", by: agent-resolved, evidence: "db/projects.rs:113, ws.rs ListProjectRegistry"}
-  - {id: D5, phase: spec, question: "Who may create or change (review A F3)", answer: "Owner and operator; viewer forbidden via may_change; user_ops.rs is not the path", by: agent-resolved, evidence: "authz.rs:27, ws.rs:2112"}
-  - {id: D6, phase: spec, question: "Agent refusal assertion (review A r2 F1)", answer: "Drop the link-send scenario (link messages are typed enums); keep the enumeration and assert the MCP invalid_input unknown tool answer", by: agent-resolved, evidence: "mcp/tools.rs unknown_tool, protocol/codec.rs"}
-  - {id: D7, phase: spec, question: "Classification and reserved name (review A r2 F2, F3)", answer: "Both requests classify Access::Write (FR-012); name implicit reserved at create", by: agent-resolved, evidence: "classify.rs:220, ws.rs:914"}
+  - {id: D1, phase: clarify, question: "Who is refused", answer: "Agent callers (M23 refusal code) and viewers (forbidden); the user path is the owner/operator /api/ws path", by: agent-resolved, evidence: "authz.rs, user_ops.rs"}
+  - {id: D2, phase: clarify, question: "Implicit coordinator backfill", answer: "Coordinator record named implicit, empty selection, idempotent", by: agent-resolved, evidence: "plan.md M12a"}
+  - {id: D3, phase: clarify, question: "How is an agent refused (review A F1)", answer: "Agents have no route: no daemon MCP tool or link message kind carries the requests; same names get the unknown answer; no M23 row", by: agent-resolved, evidence: "mcp/peer.rs, orchestrator/peer.rs, mcp/errors.rs"}
+  - {id: D4, phase: clarify, question: "What is an accessible project (review A F2)", answer: "A project in the tenant's registry; per-user access out of scope", by: agent-resolved, evidence: "db/projects.rs:113, ws.rs ListProjectRegistry"}
+  - {id: D5, phase: clarify, question: "Who may create or change (review A F3)", answer: "Owner and operator; viewer forbidden via may_change; user_ops.rs is not the path", by: agent-resolved, evidence: "authz.rs:27, ws.rs:2112"}
+  - {id: D6, phase: clarify, question: "Agent refusal assertion (review A r2 F1)", answer: "Drop the link-send scenario (link messages are typed enums); keep the enumeration and assert the MCP invalid_input unknown tool answer", by: agent-resolved, evidence: "mcp/tools.rs unknown_tool, protocol/codec.rs"}
+  - {id: D7, phase: clarify, question: "Classification and reserved name (review A r2 F2, F3)", answer: "Both requests classify Access::Write (FR-012); name implicit reserved at create", by: agent-resolved, evidence: "classify.rs:220, ws.rs:914"}
+  - {id: D8, phase: clarify, question: "Name comparison and order of projects[]", answer: "Exact comparison, selection is a set; no requirement changed", by: agent-resolved, evidence: "spec edge cases, FR-002, FR-007"}
 reviews:
   - review: Review A
     round: 1
