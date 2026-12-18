@@ -107,6 +107,13 @@ coordinator session started again, from the orchestrator's state alone.
   (FR-009 keeps the instance)? → A: A loss: a coordinator daemon that relinks without the state area
   recorded on it lost its volume; a relink with the area present keeps the instance (US3.3).
   _(agent-resolved: specs/2689-crd-daemon-listener/spec.md US4; plan research R9)_ Effect: FR-008.
+- Q (plan): An orchestrator restart during a start: the Edge Cases said it counts as a failed
+  attempt and is retried, but FR-005's list of failed attempts is closed and FR-014 takes an
+  existing instance over. Which holds? → A: FR-005 and FR-014: the interrupted start's instance is
+  taken over (started again on the same row; the crd backend adopts the existing instance) and the
+  interruption is not a failed attempt. _(agent-resolved: FR-005, FR-014;
+  crates/micold-daemon/src/orchestrator/provisioning/crd.rs `ensure` takes over an existing
+  instance; plan Design 6)_ Effect: Edge Cases.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -254,9 +261,9 @@ volume claim of it remains, and its record is gone or marked removed.
 ### Edge Cases
 
 - Orchestrator restarts in the middle of a start, a replacement or a removal: it resumes from its
-  stored state (#1957 FR-022 rules: an interrupted start counts as a failed attempt and is retried
-  within the bound; a removal under way finishes). It never creates a second instance for one
-  coordinator.
+  stored state (FR-014: the instance of an interrupted start is taken over and the start resumed,
+  not counted as a failed attempt (FR-005); a removal under way finishes). It never creates a
+  second instance for one coordinator.
 - The `DaemonTemplate` has no coordinator entry or the quota refuses the pod: the listener's failure
   (`QuotaExceeded`, `Unschedulable`) counts as a failed attempt and its cause is shown.
 - A coordinator that crash-loops (its session or daemon is lost again within 10 minutes of each

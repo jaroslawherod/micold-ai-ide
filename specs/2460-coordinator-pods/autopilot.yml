@@ -97,6 +97,12 @@ decisions:
     answer: "Loss: a coordinator daemon that relinks without its recorded state area lost its volume; relink with the area present keeps the instance; FR-008 amended"
     by: agent-resolved
     evidence: "specs/2689-crd-daemon-listener/spec.md US4; research.md R9"
+  - id: D11
+    phase: plan
+    question: "Orchestrator restart during a coordinator pod start: failed attempt (old Edge Case) or take-over (FR-005 closed list, FR-014)?"
+    answer: "Take-over: the interrupted row is started again on the same row, crd ensure adopts the instance; not counted; spec Edge Case amended"
+    by: agent-resolved
+    evidence: "FR-005, FR-014; provisioning/crd.rs ensure (AlreadyExists, same daemon id); core provisioning/state.rs Failed->Starting allowed"
 reviews:
   - review: Spec review
     round: 1
