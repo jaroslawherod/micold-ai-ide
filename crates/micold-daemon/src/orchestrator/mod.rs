@@ -1062,6 +1062,7 @@ pub async fn run_configured_with_api(
 /// (`--data-dir`, `--socket`, each also settable by environment, and `--config`). Settings, a
 /// runtime, then [`run`]. Returns only on an error.
 pub fn main(args: &[OsString]) -> io::Result<()> {
+    enroll_http::install_process_provider();
     // `auth <command>`: offline commands on the store (#1733).
     if args.first().is_some_and(|arg| arg == "auth") {
         return auth_cli::main(&args[1..]);

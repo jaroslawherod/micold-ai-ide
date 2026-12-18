@@ -73,6 +73,7 @@ fn wall_secs() -> u64 {
 /// `micold-daemon listener`: runs until killed.
 pub fn main() -> std::io::Result<()> {
     let invalid = |m: String| std::io::Error::new(std::io::ErrorKind::InvalidInput, m);
+    crate::orchestrator::enroll_http::install_process_provider();
     let config = ListenerConfig::from_env(&|k| std::env::var(k).ok()).map_err(invalid)?;
     let _ = tracing_subscriber::fmt()
         .with_env_filter(tracing_subscriber::EnvFilter::from_default_env())

@@ -186,6 +186,10 @@ name = "crd_provisioner"
 path = "tests/crd_provisioner.rs"
 
 [[test]]
+name = "kube_client_tls"
+path = "tests/kube_client_tls.rs"
+
+[[test]]
 name = "listener_enrollment"
 path = "tests/listener_enrollment.rs"
 

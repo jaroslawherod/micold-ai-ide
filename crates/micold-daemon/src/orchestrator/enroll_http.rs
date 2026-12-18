@@ -170,6 +170,16 @@ pub fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
+/// Installs ring as rustls' process-wide default provider, once; a later call is a no-op. The
+/// binary links both ring and aws-lc-rs (ureq's platform verifier), so rustls cannot choose one and
+/// `kube::Client` (which takes the process default) panics without this (#2689). The orchestrator
+/// and the listener call it before anything builds a TLS config.
+pub fn install_process_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = Arc::unwrap_or_clone(ring_provider()).install_default();
+    }
+}
+
 /// A TLS acceptor presenting `cert`, TLS 1.2 and 1.3 on the ring provider, no client certificate.
 pub fn acceptor(cert: Arc<ServerCert>) -> io::Result<TlsAcceptor> {
     let config = rustls::ServerConfig::builder_with_provider(ring_provider())
