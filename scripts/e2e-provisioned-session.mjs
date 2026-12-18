@@ -49,6 +49,8 @@ async function until(what, step) {
 }
 const ok = (reply, what) => { if (reply.type === "error") throw new Error(`${what} refused: ${reply.code}: ${reply.message}`); return reply; };
 
+process.on("uncaughtException", (e) => fail(e.message));
+process.on("unhandledRejection", (e) => fail(String(e?.message ?? e)));
 const conn = await connect().catch((e) => fail(e.message));
 const daemon = await until(`daemon ${name} online`, async () => {
   const r = ok(await conn.ask({ type: "list_daemons" }), "list_daemons");
@@ -56,8 +58,8 @@ const daemon = await until(`daemon ${name} online`, async () => {
 });
 say(`daemon ${name} (${daemon}) enrolled and is online`);
 
-const added = await until("add_project on the provisioned daemon", async () =>
-  ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/olden/repo" }), "add_project"));
+// Asked once: a retry after a lost reply would be refused as a duplicate.
+const added = ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/olden/repo" }).catch((e) => fail(e.message)), "add_project");
 if (added.type !== "project_added") fail(`add_project answered ${JSON.stringify(added)}`);
 const project = added.project;
 const location = await until("the clone in the provisioned pod", async () => {

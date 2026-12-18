@@ -33,8 +33,11 @@ spec:
   {{- with (default $.Values.daemons.env $t.env) }}
   env:
     {{- range . }}
+    {{- if has .name (list "HOME" "MICOLD_LOG_STDERR") }}
+    {{- fail (printf "daemonTemplates.%s env (or daemons.env it inherits) must not set %s: the pod sets it" $name .name) }}
+    {{- end }}
     - name: {{ .name | quote }}
-      value: {{ .value | toString | quote }}
+      value: {{ .value | default "" | toString | quote }}
     {{- end }}
   {{- end }}
   {{- if $t.maxInstances }}

@@ -70,6 +70,9 @@ else
   fail "template own env renders ($(cat "$work/townenv.err"))"
 fi
 
+rejects "an inherited reserved env name is refused" reservedenv 'must not set HOME' \
+  "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'daemons.env[0].name=HOME' --set 'daemons.env[0].value=/x'
+
 rejects "backend crd with listener.enabled=false is refused" nolistener 'needs listener\.enabled=true' \
   "${ON[@]}" --set provisioner.backend=crd --set listener.enabled=false
 

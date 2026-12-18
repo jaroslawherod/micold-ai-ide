@@ -149,7 +149,7 @@ provisioned_ready() {
   # structured Claude session there that answers.
   local session=1
   if [ "$phase" = Ready ]; then
-    node "$ROOT/scripts/e2e-provisioned-session.mjs" "$ROOT/scripts/local-stack-signin.mjs" 8730 180 local-prov || session=0
+    node "$ROOT/scripts/e2e-provisioned-session.mjs" "$ROOT/scripts/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" 180 local-prov || session=0
     [ "$session" = 1 ] || k -n "$NS" logs "pod/micold-$pid" -c daemon --tail 60 >&2 || true
   fi
   e2e_client_call "{\"id\": 3, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$pid\", \"confirm\": true}" >/dev/null || true
