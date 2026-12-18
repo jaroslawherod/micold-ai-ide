@@ -206,6 +206,7 @@ fn cause_name(cause: &FailureCause) -> &'static str {
         FailureCause::Cancelled => "cancelled",
         FailureCause::Unsupported => "unsupported",
         FailureCause::Internal => "internal",
+        FailureCause::ListenerNotRunning => "listener_not_running",
     }
 }
 

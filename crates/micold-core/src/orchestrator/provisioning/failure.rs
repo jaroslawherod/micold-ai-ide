@@ -105,6 +105,8 @@ pub enum FailureCause {
     Unsupported,
     /// The provisioning task failed unexpectedly.
     Internal,
+    /// The `crd` backend's listener wrote no status in time, or its lease is stale (#2689).
+    ListenerNotRunning,
 }
 
 impl FailureCause {
@@ -143,6 +145,9 @@ impl FailureCause {
             FailureCause::Cancelled => "stopped by you".into(),
             FailureCause::Unsupported => "not supported yet".into(),
             FailureCause::Internal => "the provisioning task failed unexpectedly".into(),
+            FailureCause::ListenerNotRunning => {
+                "the daemon listener is not running; no daemon instance was acted on".into()
+            }
         }
     }
 
@@ -154,6 +159,7 @@ impl FailureCause {
                 | FailureCause::Interrupted
                 | FailureCause::Unsupported
                 | FailureCause::Internal
+                | FailureCause::ListenerNotRunning
                 | FailureCause::TimedOut { .. }
                 | FailureCause::LinkTimeout
                 | FailureCause::LinkRefused(_)
@@ -273,6 +279,7 @@ mod tests {
             (FailureCause::Cancelled, "stopped by you"),
             (FailureCause::Unsupported, "not supported"),
             (FailureCause::Internal, "unexpectedly"),
+            (FailureCause::ListenerNotRunning, "listener is not running"),
         ];
         for (cause, needle) in cases {
             let text = cause.text();

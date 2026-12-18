@@ -1,0 +1,477 @@
+//! The two resources' fields (data-model.md): what a template allows, what an instance asks for,
+//! and the status the listener writes. An instance names a template, a role and a daemon; it never
+//! carries an image, command, env, volume or privilege (FR-005).
+
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
+
+use crate::orchestrator::provisioning::settings::is_quantity;
+use crate::orchestrator::provisioning::{AllowedSecret, KubernetesSettings};
+
+/// Smallest processor request, millicpus.
+pub const CPU_MILLI_MIN: u32 = 50;
+/// Largest processor request, millicpus.
+pub const CPU_MILLI_MAX: u32 = 64_000;
+/// Smallest memory request, bytes (64 MiB).
+pub const MEMORY_BYTES_MIN: u64 = 64 * 1024 * 1024;
+/// Instances a template allows when it does not say.
+pub const DEFAULT_MAX_INSTANCES: u32 = 4;
+
+/// The role a daemon plays.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    /// One pod of its own.
+    Coordinator,
+    /// Runs inside a coordinator's pod; not made by the listener in this version (FR-008).
+    Worker,
+}
+
+/// Resource requests of one role.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Resources {
+    /// Processor request, millicpus (50 to 64000).
+    #[schemars(range(min = 50, max = 64000))]
+    pub cpu_milli: u32,
+    /// Memory request, bytes (at least 64 MiB).
+    #[schemars(range(min = 67108864))]
+    pub memory_bytes: u64,
+}
+
+/// Resources per role.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Roles {
+    /// A coordinator's pod.
+    pub coordinator: Resources,
+    /// A worker's share; unused for pods in this version.
+    pub worker: Resources,
+}
+
+/// What releasing an instance does to its volume claim.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Retention {
+    /// The claim is deleted with the instance.
+    #[default]
+    Delete,
+    /// The claim stays.
+    Keep,
+}
+
+/// The volume of an instance.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct Storage {
+    /// The claim's size, a Kubernetes quantity such as `5Gi`.
+    #[schemars(length(min = 1))]
+    pub size: String,
+    /// The storage class; the cluster default when absent.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub class_name: Option<String>,
+    /// What release does to the claim.
+    #[serde(default)]
+    pub retention: Retention,
+}
+
+/// A credential an instance's pod may mount.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateSecret {
+    /// The AI CLI whose sign-in Secret is mounted.
+    #[schemars(length(min = 1))]
+    pub sign_in: String,
+}
+
+fn default_max_instances() -> u32 {
+    DEFAULT_MAX_INSTANCES
+}
+
+/// The desired shape of every instance made from a template.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DaemonTemplateSpec {
+    /// The daemon image.
+    #[schemars(length(min = 1))]
+    pub image: String,
+    /// Resources per role.
+    pub roles: Roles,
+    /// The volume.
+    pub storage: Storage,
+    /// Credentials an instance's pod may mount.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub allowed_secrets: Vec<TemplateSecret>,
+    /// The most instances that may use the template at once.
+    #[serde(default = "default_max_instances")]
+    #[schemars(range(min = 1))]
+    pub max_instances: u32,
+}
+
+fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
+    if !(CPU_MILLI_MIN..=CPU_MILLI_MAX).contains(&r.cpu_milli) {
+        Some(format!("roles.{role}.cpuMilli must be 50 to 64000"))
+    } else if r.memory_bytes < MEMORY_BYTES_MIN {
+        Some(format!("roles.{role}.memoryBytes must be at least 64 MiB"))
+    } else {
+        None
+    }
+}
+
+impl DaemonTemplateSpec {
+    /// Why the template cannot make pods, in plain words; `None` when it can.
+    pub fn refusal(&self) -> Option<String> {
+        if self.image.trim().is_empty() {
+            return Some("image must not be empty".into());
+        }
+        if let Some(r) = resources_refusal("coordinator", &self.roles.coordinator)
+            .or_else(|| resources_refusal("worker", &self.roles.worker))
+        {
+            return Some(r);
+        }
+        if !is_quantity(self.storage.size.trim()) {
+            return Some("storage.size must be a Kubernetes quantity like 5Gi".into());
+        }
+        if self.max_instances == 0 {
+            return Some("maxInstances must be at least 1".into());
+        }
+        let mut seen = std::collections::BTreeSet::new();
+        for secret in &self.allowed_secrets {
+            if !seen.insert(secret.sign_in.as_str()) {
+                return Some(format!("allowedSecrets lists {} twice", secret.sign_in));
+            }
+        }
+        None
+    }
+}
+
+/// The settings the pod of a `role` instance is built from (FR-007).
+pub fn settings_for(template: &DaemonTemplateSpec, role: Role) -> KubernetesSettings {
+    let resources = match role {
+        Role::Coordinator => &template.roles.coordinator,
+        Role::Worker => &template.roles.worker,
+    };
+    KubernetesSettings {
+        image: template.image.clone(),
+        storage_size: template.storage.size.clone(),
+        storage_class: template.storage.class_name.clone(),
+        cpu_milli: resources.cpu_milli,
+        memory_bytes: resources.memory_bytes,
+        allowed_secrets: template
+            .allowed_secrets
+            .iter()
+            .map(|s| AllowedSecret::SignIn {
+                cli: s.sign_in.clone(),
+            })
+            .collect(),
+        project_repo: None,
+    }
+}
+
+/// What the listener last saw of a template.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DaemonTemplateStatus {
+    /// The template generation this status answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+    /// Instances counted against `maxInstances`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub instances: Option<u32>,
+}
+
+/// The template an instance is made from.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TemplateRef {
+    /// The template's name.
+    #[schemars(length(min = 1, max = 253))]
+    pub name: String,
+}
+
+/// The coordinator a worker runs in.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ParentRef {
+    /// The coordinator instance's name.
+    #[schemars(length(min = 1, max = 253))]
+    pub name: String,
+}
+
+/// One daemon the orchestrator asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DaemonInstanceSpec {
+    /// The template.
+    pub template_ref: TemplateRef,
+    /// The role.
+    pub role: Role,
+    /// The coordinator, for a worker only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<ParentRef>,
+    /// The orchestrator's daemon id.
+    #[schemars(regex(pattern = r"^[A-Za-z0-9_.-]{1,64}$"))]
+    pub daemon_id: String,
+    /// The daemon's name as people see it.
+    #[schemars(length(min = 1, max = 80))]
+    pub display_name: String,
+    /// Delete the pod and keep the volume.
+    #[serde(default)]
+    pub suspended: bool,
+}
+
+impl DaemonInstanceSpec {
+    /// Why the instance is not acceptable, as the CRD's validation says it.
+    pub fn refusal(&self) -> Option<&'static str> {
+        let id_ok = (1..=64).contains(&self.daemon_id.len())
+            && self
+                .daemon_id
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | '-'));
+        let name_chars = self.display_name.chars().count();
+        if !id_ok {
+            Some("daemonId must be 1 to 64 of A-Z a-z 0-9 _ . -")
+        } else if !(1..=80).contains(&name_chars) || self.display_name.chars().any(char::is_control)
+        {
+            Some("displayName must be 1 to 80 characters, no control characters")
+        } else if (self.role == Role::Worker) != self.parent.is_some() {
+            Some("parent is required for a worker and forbidden for a coordinator")
+        } else {
+            None
+        }
+    }
+}
+
+/// Where an instance is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Phase {
+    /// Waiting: see the reason.
+    Pending,
+    /// The listener is making the objects.
+    Creating,
+    /// The pod exists and is not running yet.
+    Starting,
+    /// The pod runs.
+    Ready,
+    /// The pod is deleted, the volume kept.
+    Suspended,
+    /// The listener gave up; terminal until replaced.
+    Failed,
+    /// Deleted; the listener is releasing the objects.
+    Terminating,
+}
+
+impl Phase {
+    /// Whether an instance in this phase counts against its template's `maxInstances`.
+    pub fn counts(self) -> bool {
+        matches!(
+            self,
+            Phase::Creating | Phase::Starting | Phase::Ready | Phase::Suspended
+        )
+    }
+}
+
+/// Why an instance is where it is (a closed set; messages never carry a secret, FR-012).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub enum Reason {
+    /// The named template does not exist.
+    TemplateMissing,
+    /// The template is not valid.
+    TemplateInvalid,
+    /// The template's `maxInstances` is reached.
+    TemplateFull,
+    /// The role is not made by the listener.
+    Unsupported,
+    /// The image could not be pulled.
+    ImagePull,
+    /// No node can run the pod.
+    Unschedulable,
+    /// The quota refused an object.
+    QuotaExceeded,
+    /// The daemon keeps crashing.
+    CrashLoop,
+    /// The volume could not be made or bound.
+    StorageFailed,
+    /// The orchestrator gave no enrolment token.
+    EnrollmentTokenUnavailable,
+    /// Something unexpected.
+    Internal,
+}
+
+impl Reason {
+    /// Every reason.
+    pub const ALL: [Reason; 11] = [
+        Reason::TemplateMissing,
+        Reason::TemplateInvalid,
+        Reason::TemplateFull,
+        Reason::Unsupported,
+        Reason::ImagePull,
+        Reason::Unschedulable,
+        Reason::QuotaExceeded,
+        Reason::CrashLoop,
+        Reason::StorageFailed,
+        Reason::EnrollmentTokenUnavailable,
+        Reason::Internal,
+    ];
+
+    /// The reason in plain words.
+    pub fn message(self) -> &'static str {
+        match self {
+            Reason::TemplateMissing => "the daemon template does not exist",
+            Reason::TemplateInvalid => "the daemon template is not valid",
+            Reason::TemplateFull => "the daemon template's instance limit is reached",
+            Reason::Unsupported => "worker daemons run in a coordinator's pod; none is created",
+            Reason::ImagePull => "the daemon image could not be pulled",
+            Reason::Unschedulable => "no node can run the daemon pod",
+            Reason::QuotaExceeded => "the namespace quota refused the daemon's objects",
+            Reason::CrashLoop => "the daemon keeps crashing",
+            Reason::StorageFailed => "the daemon volume could not be created or bound",
+            Reason::EnrollmentTokenUnavailable => {
+                "the orchestrator did not give an enrolment token yet"
+            }
+            Reason::Internal => "the listener failed unexpectedly",
+        }
+    }
+}
+
+/// What the listener last did with an instance; written only by the listener.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "camelCase")]
+pub struct DaemonInstanceStatus {
+    /// The phase.
+    pub phase: Phase,
+    /// Why, as a code.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<Reason>,
+    /// Why, in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub message: Option<String>,
+    /// The pod, once created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pod_name: Option<String>,
+    /// The template generation the pod was built from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_generation: Option<i64>,
+    /// Failed attempts so far.
+    #[serde(default)]
+    pub attempts: u32,
+    /// When the phase last changed, RFC 3339.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_transition_time: Option<String>,
+    /// The instance generation this status answers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub observed_generation: Option<i64>,
+}
+
+impl DaemonInstanceStatus {
+    /// A status in `phase`, no reason.
+    pub fn new(phase: Phase) -> Self {
+        Self {
+            phase,
+            reason: None,
+            message: None,
+            pod_name: None,
+            template_generation: None,
+            attempts: 0,
+            last_transition_time: None,
+            observed_generation: None,
+        }
+    }
+
+    /// The same status with `reason` and its message.
+    pub fn with_reason(mut self, reason: Reason) -> Self {
+        self.reason = Some(reason);
+        self.message = Some(reason.message().to_owned());
+        self
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    pub(crate) fn template() -> DaemonTemplateSpec {
+        serde_json::from_value(json!({
+            "image": "micold-daemon:1",
+            "roles": {
+                "coordinator": {"cpuMilli": 250, "memoryBytes": 268435456},
+                "worker": {"cpuMilli": 100, "memoryBytes": 134217728}
+            },
+            "storage": {"size": "1Gi"},
+            "allowedSecrets": [{"signIn": "claude"}]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_template_defaults_retention_and_max_instances() {
+        let t = template();
+        assert_eq!(t.storage.retention, Retention::Delete);
+        assert_eq!(t.max_instances, 4);
+        assert_eq!(t.refusal(), None);
+    }
+
+    #[test]
+    fn a_template_refuses_out_of_bound_values_and_duplicates() {
+        let mut t = template();
+        t.roles.coordinator.cpu_milli = 10;
+        assert!(t.refusal().unwrap().contains("cpuMilli"));
+        let mut t = template();
+        t.roles.worker.memory_bytes = 1;
+        assert!(t.refusal().unwrap().contains("memoryBytes"));
+        let mut t = template();
+        t.storage.size = "lots".into();
+        assert!(t.refusal().unwrap().contains("storage.size"));
+        let mut t = template();
+        t.allowed_secrets.push(TemplateSecret {
+            sign_in: "claude".into(),
+        });
+        assert!(t.refusal().unwrap().contains("twice"));
+        let mut t = template();
+        t.image = " ".into();
+        assert!(t.refusal().is_some());
+    }
+
+    #[test]
+    fn settings_take_the_role_resources_and_the_template_rest() {
+        let t = template();
+        let c = settings_for(&t, Role::Coordinator);
+        assert_eq!((c.cpu_milli, c.memory_bytes), (250, 268435456));
+        assert_eq!(c.image, "micold-daemon:1");
+        assert_eq!(c.storage_size, "1Gi");
+        assert_eq!(
+            c.allowed_secrets,
+            [AllowedSecret::SignIn {
+                cli: "claude".into()
+            }]
+        );
+        let w = settings_for(&t, Role::Worker);
+        assert_eq!((w.cpu_milli, w.memory_bytes), (100, 134217728));
+    }
+
+    #[test]
+    fn an_instance_spec_is_camel_case_and_checks_role_and_parent() {
+        let spec: DaemonInstanceSpec = serde_json::from_value(json!({
+            "templateRef": {"name": "default"}, "role": "coordinator",
+            "daemonId": "d1", "displayName": "coord-1"
+        }))
+        .unwrap();
+        assert!(!spec.suspended);
+        assert_eq!(spec.refusal(), None);
+        let mut worker = spec.clone();
+        worker.role = Role::Worker;
+        assert!(worker.refusal().is_some());
+        let mut bad = spec;
+        bad.daemon_id = "a b".into();
+        assert!(bad.refusal().is_some());
+    }
+
+    #[test]
+    fn the_status_uses_the_documented_words() {
+        let status = DaemonInstanceStatus::new(Phase::Pending).with_reason(Reason::TemplateFull);
+        assert_eq!(
+            serde_json::to_value(&status).unwrap(),
+            json!({"phase": "Pending", "reason": "TemplateFull",
+                   "message": Reason::TemplateFull.message(), "attempts": 0})
+        );
+        assert!(Phase::Suspended.counts() && !Phase::Pending.counts() && !Phase::Failed.counts());
+    }
+}

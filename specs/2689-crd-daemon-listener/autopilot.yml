@@ -8,17 +8,21 @@ labels:
 effort: high
 model: sonnet
 supervised: true
-worktree_branch: claude/project-thread-27y3xf
+worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
-phase: tasks
-next_step: Orchestrator runs plan review round 2 (sonnet fix diff), then opens the PR from /tmp/scratch-2689/pr-title.txt and pr-body.md; jaro reviews; design only, no implementation
-prs: []
+phase: milestones
+next_step: M7 implementation (T001-T036), unit in progress
+prs:
+  - pr: 2691
+    kind: design
+    state: merged
+    merge_sha: 72c42f9f8
 milestones:
   - id: M7
     name: crd backend, listener and kind e2e
-    tasks: T001-T033
+    tasks: T001-T036
     tier: full
-    state: pending
+    state: running
 tasks:
   - id: S
     unit: spec unit
@@ -39,8 +43,13 @@ decisions:
   - id: D2
     phase: clarify
     question: "Q1 add or replace backend"
-    answer: "Add crd as second backend, provisioner.backend pod|crd default pod"
-    by: recommendation (jaro may change)
+    answer: "Add crd as second backend; crd is the DEFAULT backend (provisioner.backend crd|pod), provisioner.enabled defaults true, including the local stack"
+    by: user (jaro, 2026-12-18)
+  - id: D4
+    phase: tasks
+    question: "Q4 provisioner render guards with a defaulted enabled"
+    answer: "Guards fail only when provisioner.enabled is set explicitly; the default skips provisioner objects and NOTES.txt warns"
+    by: recommendation (taken)
   - id: D3
     phase: clarify
     question: "Q3 pod vs Deployment/StatefulSet"
