@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
-phase: clarify
-next_step: "plan unit"
+phase: plan
+next_step: "Review plan round 1 (opus), then tasks unit"
 prs: []
 milestones: []
 tasks:
@@ -49,3 +49,9 @@ reviews:
     round: 3
     scope: spec
     verdict: "CLEAN (2 MINOR fixed)"
+  - review: Review plan
+    round: 1
+    scope: plan
+    snapshot: "53c37975b042c7bfba84f9c6662212f2bc5f9731:afd258a13085303c1edfff25854a921db971960a"
+    head: pending
+    verdict: pending
