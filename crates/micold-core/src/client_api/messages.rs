@@ -812,6 +812,28 @@ pub enum RequestBody {
         /// The token; `null` (or blank) removes the stored one.
         token: Option<crate::protocol::messages::SecretText>,
     },
+    /// Create a coordinator with its project selection in one step; answered `coordinator` with
+    /// its id (#2451, FR-003). User-only (owner or operator): no tool or link message carries it.
+    /// Refused `unknown_project`, `duplicate_name`, `reserved_name`, `invalid_name`,
+    /// `invalid_project` or `too_many_projects`.
+    CreateCoordinator {
+        /// The coordinator's name, unique per tenant; `implicit` is reserved.
+        name: String,
+        /// The projects it may use: registry identities, each once.
+        projects: Vec<String>,
+        /// A template (M16): accepted and not interpreted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        template: Option<String>,
+    },
+    /// Replace a coordinator's project selection in one step; answered `coordinator`. The same set
+    /// succeeds and is not audited (#2451, FR-004). User-only, as `create_coordinator`; an unknown
+    /// coordinator is `not_found`.
+    SetCoordinatorProjects {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The projects it may use: registry identities, each once.
+        projects: Vec<String>,
+    },
     /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
     /// is none (#2341). Owner only, as `update_project`.
     DismissTrackerNotice {
@@ -1684,6 +1706,8 @@ impl RequestBody {
             | Self::DeleteProject { .. }
             | Self::SetProjectJiraToken { .. }
             | Self::DismissTrackerNotice { .. }
+            | Self::CreateCoordinator { .. }
+            | Self::SetCoordinatorProjects { .. }
             | Self::CreateEnrollmentToken { .. }
             | Self::ListProvisioners
             | Self::ListProvisionedDaemons
@@ -2208,6 +2232,11 @@ pub enum ServerBody {
         /// The names, sorted.
         names: Vec<String>,
     },
+    /// The answer to `create_coordinator` and `set_coordinator_projects` (#2451).
+    Coordinator {
+        /// The coordinator as stored.
+        coordinator: CoordinatorRow,
+    },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {
         /// A token is stored for the project.
@@ -2417,6 +2446,17 @@ pub struct UpstreamCredentialRow {
     pub saved: bool,
     /// The identities of the projects mapped to it.
     pub mapped_projects: Vec<String>,
+}
+
+/// A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRow {
+    /// Its id.
+    pub id: String,
+    /// Its name, unique per tenant.
+    pub name: String,
+    /// The projects it may use, sorted.
+    pub projects: Vec<String>,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
@@ -4218,5 +4258,75 @@ mod tests {
         let value = serde_json::to_value(&msg).unwrap();
         assert!(value.get("commands").is_none(), "{value}");
         assert!(value.get("commands_seq").is_none(), "{value}");
+    }
+}
+
+/// #2451 (contracts/coordinator-api.md): the two coordinator requests and their answer.
+#[cfg(test)]
+mod coordinator_wire_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn request(value: serde_json::Value) -> ClientRequest {
+        serde_json::from_value(value).expect("a request")
+    }
+
+    #[test]
+    fn create_coordinator_is_the_contract_request() {
+        let create = request(json!({"id": 1, "type": "create_coordinator", "name": "api",
+            "projects": ["a", "b"]}));
+        assert_eq!(
+            create.body,
+            RequestBody::CreateCoordinator {
+                name: "api".into(),
+                projects: vec!["a".into(), "b".into()],
+                template: None
+            }
+        );
+        assert_eq!(create.body.daemon(), None);
+    }
+
+    #[test]
+    fn a_create_coordinator_with_a_template_is_accepted() {
+        let create = request(json!({"id": 1, "type": "create_coordinator", "name": "api",
+            "projects": [], "template": "default"}));
+        assert!(matches!(
+            create.body,
+            RequestBody::CreateCoordinator { template: Some(ref t), .. } if t == "default"
+        ));
+    }
+
+    #[test]
+    fn set_coordinator_projects_is_the_contract_request() {
+        let set = request(json!({"id": 2, "type": "set_coordinator_projects",
+            "coordinator": "c1", "projects": ["a"]}));
+        assert_eq!(
+            set.body,
+            RequestBody::SetCoordinatorProjects {
+                coordinator: "c1".into(),
+                projects: vec!["a".into()]
+            }
+        );
+        assert_eq!(set.body.daemon(), None);
+    }
+
+    #[test]
+    fn the_answer_is_a_coordinator_frame_with_id_name_and_projects() {
+        let answer = ServerMessage::reply(
+            1,
+            ServerBody::Coordinator {
+                coordinator: CoordinatorRow {
+                    id: "c1".into(),
+                    name: "api".into(),
+                    projects: vec!["a".into(), "b".into()],
+                },
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(&answer).unwrap(),
+            json!({"id": 1, "type": "coordinator",
+                "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"]}})
+        );
     }
 }

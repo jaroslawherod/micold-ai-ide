@@ -85,11 +85,19 @@ impl SqlUnitStore {
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Any>,
     ) -> Result<(), sqlx::Error> {
+        // #2451 (FR-008): the record is named `implicit`, with no creator.
         sqlx::query(
-            "INSERT INTO coordinators (tenant_id, id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            "INSERT INTO coordinators (tenant_id, id, name, created_at) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT DO NOTHING",
         )
         .bind(self.tenant())
         .bind(IMPLICIT_COORDINATOR.to_owned())
+        .bind(IMPLICIT_COORDINATOR.to_owned())
+        .bind(to_i64(
+            SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs()),
+        ))
         .execute(&mut **tx)
         .await?;
         Ok(())
