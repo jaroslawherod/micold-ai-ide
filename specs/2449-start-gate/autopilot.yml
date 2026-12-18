@@ -86,9 +86,9 @@ reviews:
     verdict: CHANGES
   - review: tasks
     round: 2
-    scope: "fix: prose and task-list only, checked by unit"
-    snapshot: "ddf9156045214f45bb106c6baee67aeda7ad03de:c4d0dae5dac74ec98154b9ea222ed0c462bc7436"
-    head: 30ba68176c9138408db4bba5bf8ce738c1a61c56
+    scope: "fix diff of round 1 (fresh sonnet reviewer; the earlier unit self-check did not count). F1 MINOR fixed: T006 names the test config sites"
+    snapshot: "aebcbcdf0dce6a1491ec795ddd2b06d21cac5d17:6464ec9fd70c1dd8ed5f65e2def17fcb88313333"
+    head: 6464ec9fd70c1dd8ed5f65e2def17fcb88313333
     verdict: CLEAN
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
