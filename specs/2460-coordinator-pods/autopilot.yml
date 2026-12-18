@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
-phase: tasks
-next_step: "Tasks review round 2 (sonnet) of the fix diff: prompt /tmp/scratch-2460/tasks-review-r2-prompt.txt; then docs-only checks, pr-title.txt and pr-body.md in /tmp/scratch-2460"
+phase: pr
+next_step: "Design PR: orchestrator opens it from /tmp/scratch-2460/pr-title.txt and pr-body.md, waits CI, merges"
 prs: []
 milestones:
   - id: M1
@@ -177,12 +177,6 @@ reviews:
     round: 1
     scope: tasks.md plan.md checklists/
     snapshot: "8e795680e0456fb40165c36eb9a3c24e1ddd545d:fb76fc6b3c49b4de46b2bac1b976409f9cb159e7"
-    head: fb76fc6b3c49b4de46b2bac1b976409f9cb159e7
-    verdict: pending
-  - review: Tasks review
-    round: 1
-    scope: tasks.md plan.md checklists/
-    snapshot: "8e795680e0456fb40165c36eb9a3c24e1ddd545d:fb76fc6b3c49b4de46b2bac1b976409f9cb159e7"
     head: 3116c9734626f27f3fda4acbb1dbbdfe06bfa671
     verdict: "CHANGES: F1-F4 MAJOR fixed (F4 kept whole, D12), F5-F7 MINOR fixed"
   - review: Tasks review
@@ -191,6 +185,12 @@ reviews:
     snapshot: "121be784be5dc01db7990cda01bbbc5fcd0d52ad:3116c9734626f27f3fda4acbb1dbbdfe06bfa671"
     head: 3116c9734626f27f3fda4acbb1dbbdfe06bfa671
     verdict: pending
+  - review: Tasks review
+    round: 2
+    scope: "tasks.md plan.md checklists/ (fix diff)"
+    snapshot: "121be784be5dc01db7990cda01bbbc5fcd0d52ad:3116c9734626f27f3fda4acbb1dbbdfe06bfa671"
+    head: 503e18f986ebdfc47e0123f8553967e18b370127
+    verdict: "CLEAN: 1 MINOR fixed (stale pending row dropped)"
 declined: []
 handover: None.
 escalation: None.
