@@ -91,7 +91,7 @@ Spec-named files that stay untouched: core `orchestrator/auth.rs` (no user store
 
 ## Design
 
-1. **Model (core `coordinator.rs`)**: `CoordinatorRecord {id: CoordinatorId, name, creator: Option<String>, projects: Vec<String>}`
+1. **Model (core `coordinator.rs`)**: `CoordinatorRecord {id: CoordinatorId, name, creator: Option<String>, created_at: i64, projects: Vec<String>}`
    (serde; `projects` sorted, a set). `validate_projects(Vec<String>)` (at most `MAX_PROJECTS`, deduplicated, each non-empty; a bad id is `Invalid("invalid_project")`) is shared by `NewCoordinator::new(name, projects)` and `set_projects`, so the store enforces the limits on both paths (FR-010); `NewCoordinator::new` validates: `name` non-empty after trim,
    at most `MAX_NAME_BYTES` = 128, not `implicit`; at most `MAX_PROJECTS` = 256; projects deduplicated and each non-empty.
    `CoordinatorError {Invalid(&'static str), ReservedName, DuplicateName, NotFound, Store(StoreError)}`. The caller's

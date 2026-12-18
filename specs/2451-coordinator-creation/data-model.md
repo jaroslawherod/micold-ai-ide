@@ -22,7 +22,7 @@ Unique index `coordinators_name (tenant_id, name)`. No project column (no owner 
 
 ## Rust types (core `orchestrator/coordinator.rs`)
 
-- `CoordinatorRecord` (serde): id, name, creator, projects (sorted set).
+- `CoordinatorRecord` (serde): id, name, creator, created_at (unix seconds), projects (sorted set).
 - `NewCoordinator`: name, projects; `new` enforces FR-010 (name non-blank, at most 128 bytes, not `implicit`; at most 256 projects, deduplicated).
 - `ProjectChange {before, after}`: `changed()` compares as sets.
 - `CoordinatorError`: Invalid(&'static str), ReservedName, DuplicateName, NotFound, Store(StoreError).

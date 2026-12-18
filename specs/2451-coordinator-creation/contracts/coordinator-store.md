@@ -4,7 +4,7 @@ Synchronous like `UnitStore`; the implementation is bound to one tenant. The reg
 
 | method | behavior | errors |
 |---|---|---|
-| `create(NewCoordinator, creator: &str) -> CoordinatorRecord` | one transaction: row with a new UUID id, its selection; creator and time stored | Invalid, ReservedName, DuplicateName, Store |
+| `create(NewCoordinator, creator: &str) -> CoordinatorRecord` | one transaction: row with a new UUID id, its selection; creator and `created_at` stored and returned in the record | Invalid, ReservedName, DuplicateName, Store |
 | `set_projects(&CoordinatorId, Vec<String>) -> ProjectChange` | one transaction, first statement after `begin_write` a row-lock `UPDATE` of the coordinator (0 rows: NotFound), then reads the old list, replaces it; returns before and after | Invalid (over 256, empty id), NotFound, Store |
 | `get(&CoordinatorId) -> Option<CoordinatorRecord>` | the record with its selection | Store |
 | `list() -> Vec<CoordinatorRecord>` | all records, `implicit` included (the FK rules out a selection row naming no coordinator) | Store |
