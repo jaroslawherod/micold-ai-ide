@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
 phase: spec
-next_step: "Review A round 2 (scoped re-review, prompt /tmp/scratch-2451/review-a-r2-prompt.txt, sonnet), then clarify unit"
+next_step: "Review A round 3 (scoped re-review, prompt /tmp/scratch-2451/review-a-r3-prompt.txt, sonnet), then clarify unit"
 prs: []
 milestones: []
 tasks:
@@ -29,6 +29,8 @@ decisions:
   - {id: D3, phase: spec, question: "How is an agent refused (review A F1)", answer: "Agents have no route: no daemon MCP tool or link message kind carries the requests; same names get the unknown answer; no M23 row", by: agent-resolved, evidence: "mcp/peer.rs, orchestrator/peer.rs, mcp/errors.rs"}
   - {id: D4, phase: spec, question: "What is an accessible project (review A F2)", answer: "A project in the tenant's registry; per-user access out of scope", by: agent-resolved, evidence: "db/projects.rs:113, ws.rs ListProjectRegistry"}
   - {id: D5, phase: spec, question: "Who may create or change (review A F3)", answer: "Owner and operator; viewer forbidden via may_change; user_ops.rs is not the path", by: agent-resolved, evidence: "authz.rs:27, ws.rs:2112"}
+  - {id: D6, phase: spec, question: "Agent refusal assertion (review A r2 F1)", answer: "Drop the link-send scenario (link messages are typed enums); keep the enumeration and assert the MCP invalid_input unknown tool answer", by: agent-resolved, evidence: "mcp/tools.rs unknown_tool, protocol/codec.rs"}
+  - {id: D7, phase: spec, question: "Classification and reserved name (review A r2 F2, F3)", answer: "Both requests classify Access::Write (FR-012); name implicit reserved at create", by: agent-resolved, evidence: "classify.rs:220, ws.rs:914"}
 reviews:
   - review: Review A
     round: 1
@@ -36,3 +38,9 @@ reviews:
     snapshot: "27fdf2a86a0e07991be679ef842039e5463ab352:4d6a5cb6d18b4b7c60e9ef25aedd27213d354134"
     head: 4d6a5cb6d18b4b7c60e9ef25aedd27213d354134
     verdict: "CHANGES: 4 MAJOR, 3 MINOR (fixed)"
+  - review: Review A
+    round: 2
+    scope: spec
+    snapshot: "bb301141ae925201a81ca20ef86c51be418868fb:98107703827779be82fabaabdf4ef6ce4b110fca"
+    head: 7105522e9c06e75632370b069180fb2d0e91b368
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (fixed)"
