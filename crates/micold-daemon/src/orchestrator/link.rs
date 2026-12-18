@@ -458,6 +458,8 @@ where
         .confirm(link, shared.now(), shared.wall_secs());
     match confirmed {
         Ok(confirmed) => {
+            // What this daemon reported on an earlier link is not this link's (#2452, FR-006).
+            shared.facts().clear(announcement.id.as_str());
             shared.save(Some(confirmed.snapshot));
             report_link(
                 shared,
@@ -751,7 +753,9 @@ where
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
                     Inbound::Facts(facts) => {
-                        let _ = facts;
+                        shared
+                            .facts()
+                            .store(daemon.as_str(), link, facts, shared.now(), shared.wall_secs());
                     }
                     Inbound::Peer {
                         req,
@@ -970,7 +974,7 @@ struct Caps {
 fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbound {
     let Caps {
         peer,
-        facts: _facts,
+        facts: facts_cap,
     } = caps;
     let Ok((envelope, _)) = EnvelopeHeader::parse(payload) else {
         return Inbound::Invalid;
@@ -988,6 +992,7 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                 identity,
                 call,
             },
+            Ok(ClientMsg::DaemonFacts { facts }) if facts_cap => Inbound::Facts(facts),
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled

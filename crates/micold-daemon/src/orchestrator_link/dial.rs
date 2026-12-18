@@ -112,6 +112,27 @@ pub async fn attempt_peer<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
+    attempt_caps(stream, announcement, cert, tls)
+        .await
+        .map(|(handshake, listed)| {
+            (
+                handshake,
+                listed.contains(micold_core::work_order::CAP_MCP_PEER),
+            )
+        })
+}
+
+/// [`attempt_on`], also giving the capabilities the orchestrator's verdict listed (#2452): empty
+/// for a refusal.
+pub async fn attempt_caps<S>(
+    stream: S,
+    announcement: &LinkAnnouncement,
+    cert: Option<&LinkCert>,
+    tls: bool,
+) -> io::Result<(Handshake<S>, std::collections::BTreeSet<String>)>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
     let mut framed = Framed::new(stream, preamble_codec());
     let body = Bytes::from(encode_announcement(announcement));
     timeout(LIVENESS_DEADLINE, framed.send(body))
@@ -137,9 +158,9 @@ where
             .map_err(|_| timed_out("no verdict"))?
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
     }
-    let peer = match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
+    let listed = match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
         LinkVerdict::Accepted { capabilities } if challenged || tls || cert.is_none() => {
-            capabilities.contains(micold_core::work_order::CAP_MCP_PEER)
+            capabilities.into_iter().collect()
         }
         // An orchestrator of the pinned CA always challenges a certificate (FR-017).
         LinkVerdict::Accepted { .. } => {
@@ -150,7 +171,12 @@ where
         // A refusal needs no challenge: a version mismatch is answered before any.
         LinkVerdict::Refused {
             reason, message, ..
-        } => return Ok((Handshake::Refused { reason, message }, false)),
+        } => {
+            return Ok((
+                Handshake::Refused { reason, message },
+                std::collections::BTreeSet::new(),
+            ))
+        }
     };
 
     // From here the frames are the wire protocol's.
@@ -166,10 +192,11 @@ where
         .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?
         .map_err(io::Error::from)?;
     match answer {
-        Frame::Control(DaemonMsg::Welcome { .. }) => Ok((Handshake::Linked(framed), peer)),
-        Frame::Control(DaemonMsg::Refused { reason }) => {
-            Ok((Handshake::HelloRefused(format!("{reason:?}")), false))
-        }
+        Frame::Control(DaemonMsg::Welcome { .. }) => Ok((Handshake::Linked(framed), listed)),
+        Frame::Control(DaemonMsg::Refused { reason }) => Ok((
+            Handshake::HelloRefused(format!("{reason:?}")),
+            std::collections::BTreeSet::new(),
+        )),
         other => Err(invalid(format!(
             "expected Welcome or Refused, got {other:?}"
         ))),
@@ -238,7 +265,7 @@ pub async fn steady_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    steady_peer(framed, state, conns, bound, cert, None).await
+    steady_peer(framed, state, conns, bound, cert, None, None).await
 }
 
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
@@ -250,6 +277,7 @@ pub async fn steady_peer<S>(
     bound: BacklogBound,
     cert: Option<Arc<LinkCert>>,
     peer: Option<micold_core::protocol::routing::WireDaemonId>,
+    facts: Option<super::facts::FactsTiming>,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -272,6 +300,10 @@ where
         _ => None,
     };
     let _cleared = ClearGateway(gateway.as_ref().and(state.clone()));
+    // Only when the verdict listed `daemon-facts/1`: an older orchestrator cannot decode the frame.
+    let mut reporter = facts
+        .zip(state.clone())
+        .map(|(timing, state)| super::facts::Reporter::new(timing, state));
     let mut deadline = Instant::now() + LIVENESS_DEADLINE;
     // The key of the renewal in flight, and when to try (again).
     let mut pending: Option<rcgen::KeyPair> = None;
@@ -334,6 +366,17 @@ where
                     }
                 }
             },
+            () = async {
+                match reporter.as_mut() {
+                    Some(reporter) => reporter.tick().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if let Some(facts) = reporter.as_mut().and_then(super::facts::Reporter::due) {
+                    // A full queue drops this one: the next report follows within the interval.
+                    let _ = out_tx.try_send(control_frame(&ClientMsg::DaemonFacts { facts }));
+                }
+            }
             _ = acks.tick() => {
                 unacked = 0;
                 send_acks(conns, &out_tx);

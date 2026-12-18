@@ -52,6 +52,10 @@ pub struct FactsBook {
 }
 
 impl FactsBook {
+    fn held_map(&self) -> std::sync::MutexGuard<'_, BTreeMap<String, StoredFacts>> {
+        self.held.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Keep `facts` of `daemon`, received on `link` at `now`, replacing its earlier entry.
     pub fn store(
         &self,
@@ -61,19 +65,55 @@ impl FactsBook {
         now: Instant,
         wall: u64,
     ) {
-        let _ = (daemon, link, facts, now, wall);
+        self.held_map().insert(
+            daemon.to_owned(),
+            StoredFacts {
+                facts,
+                received: now,
+                wall_secs: wall,
+                link,
+            },
+        );
     }
 
     /// Forget what `daemon` reported.
     pub fn clear(&self, daemon: &str) {
-        let _ = daemon;
+        self.held_map().remove(daemon);
+    }
+
+    /// The ids that hold a report.
+    #[must_use]
+    pub fn held(&self) -> Vec<String> {
+        self.held_map().keys().cloned().collect()
     }
 
     /// One view per registry record, as of `now`.
     #[must_use]
     pub fn views(&self, registry: &Registry, now: Instant) -> Vec<FactsView> {
-        let _ = (registry, now, &self.held, CAP_DAEMON_FACTS, FACTS_STALE);
-        Vec::new()
+        let held = self.held_map();
+        registry
+            .list()
+            .into_iter()
+            .map(|record| {
+                // A daemon that did not announce the capability reads unknown, whatever was stored.
+                let announced = record.capabilities.contains(CAP_DAEMON_FACTS);
+                let stored = held.get(record.id.as_str()).filter(|_| announced);
+                let age = stored.map(|s| now.saturating_duration_since(s.received));
+                let on_current_link =
+                    stored.is_some_and(|s| registry.confirmed_link(&record.id) == Some(s.link));
+                let placeable = record.health == Health::Online
+                    && registry.link_live(&record.id)
+                    && on_current_link
+                    && age.is_some_and(|age| age <= FACTS_STALE);
+                FactsView {
+                    daemon: record.id,
+                    facts: stored.map(|s| s.facts),
+                    age,
+                    health: record.health,
+                    placeable,
+                }
+            })
+            .collect()
     }
 }
 
@@ -83,18 +123,29 @@ impl FactsBook {
 pub struct FactsProbe(std::sync::Arc<OnceLock<Weak<Shared>>>);
 
 impl FactsProbe {
+    /// Point this probe at `shared`; a second call changes nothing.
+    pub(crate) fn attach(&self, shared: &std::sync::Arc<Shared>) {
+        let _ = self.0.set(std::sync::Arc::downgrade(shared));
+    }
+
     /// The views of the orchestrator this probe is attached to; none before it starts.
     #[must_use]
     pub fn views(&self) -> Vec<FactsView> {
-        let _ = (&self.0, PoisonError::<()>::into_inner);
-        Vec::new()
+        let Some(shared) = self.0.get().and_then(Weak::upgrade) else {
+            return Vec::new();
+        };
+        let registry = shared.registry();
+        shared.facts().views(&registry, shared.now())
     }
 
     /// The ids that hold a stored report, whatever the registry says: a test reads that a forgotten
     /// daemon's entry is gone, which no view can show.
     #[must_use]
     pub fn held(&self) -> Vec<String> {
-        Vec::new()
+        self.0
+            .get()
+            .and_then(Weak::upgrade)
+            .map_or_else(Vec::new, |shared| shared.facts().held())
     }
 }
 

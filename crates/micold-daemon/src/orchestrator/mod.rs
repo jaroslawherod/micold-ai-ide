@@ -155,6 +155,8 @@ pub struct Shared {
     metrics: Arc<Metrics>,
     /// The drain every listener and connection task follows (#1742, FR-007).
     shutdown: shutdown::Shutdown,
+    /// What each daemon last reported of its headroom (#2452), in memory only.
+    facts: facts::FactsBook,
 }
 
 impl Shared {
@@ -182,6 +184,7 @@ impl Shared {
             edges: Arc::default(),
             metrics,
             shutdown: shutdown::Shutdown::default(),
+            facts: facts::FactsBook::default(),
         }
     }
 
@@ -199,6 +202,11 @@ impl Shared {
     /// The `Edge` resources and their links (#2051).
     pub(crate) fn edges(&self) -> &Arc<edge_registry::EdgeRegistry> {
         &self.edges
+    }
+
+    /// What each daemon last reported of its headroom (#2452).
+    pub(crate) fn facts(&self) -> &facts::FactsBook {
+        &self.facts
     }
 
     /// The figures `/metrics` reports (#1742).
@@ -1385,6 +1393,9 @@ async fn serve_all(
         metrics,
         shutdown.clone(),
     )?;
+    if let Some(probe) = api.as_ref().and_then(|api| api.options.facts.as_ref()) {
+        probe.attach(&shared);
+    }
     if let Some(api) = &api {
         // Each daemon link is held to this many bytes a second in each direction (FR-005).
         shared

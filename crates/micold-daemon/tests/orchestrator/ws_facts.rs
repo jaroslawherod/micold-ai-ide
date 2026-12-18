@@ -18,7 +18,7 @@ use micold_daemon::orchestrator::facts::{FactsProbe, FactsView};
 use micold_daemon::orchestrator_link::facts::FactsTiming;
 use serde_json::json;
 
-use crate::history::{ai_session, catalog, fake_cli};
+use crate::history::{ai_session, catalog};
 use crate::support::{announcement, record_when, within, FakeDaemon, LinkedDaemon};
 use crate::ws_support::Api;
 
@@ -92,7 +92,6 @@ async fn pong(daemon: &mut LinkedDaemon) {
 /// starts on it raises its stored live-worker count with no other trigger.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_real_daemons_facts_arrive_at_link_and_follow_a_session_start() {
-    fake_cli();
     let dir = tempfile::tempdir().unwrap();
     let session = ai_session();
     let id = session.id;
@@ -107,7 +106,14 @@ async fn a_real_daemons_facts_arrive_at_link_and_follow_a_session_start() {
     assert!(first.placeable, "a fresh report on a live link: {first:?}");
     assert!(facts.cores >= 1 && facts.load_limit > 0.0, "{facts:?}");
 
-    crate::mcp::start_beside(&state, id).await;
+    // A live session of the daemon, as a start leaves it: a `cat` in a pty registered as the
+    // session's primary process. No AI CLI stand-in goes on `PATH`, which would disturb the other
+    // tests of this binary.
+    let mut cmd = portable_pty::CommandBuilder::new("cat");
+    cmd.cwd(std::env::temp_dir());
+    let pty = micold_daemon::supervisor::PtySession::spawn(id, cmd, 1_000, Some((80, 24)))
+        .expect("a process starts");
+    let _held = state.register_session(pty);
     let raised = view_when(&probe, "real", |v| {
         v.facts.is_some_and(|f| f.live_workers == 1)
     })

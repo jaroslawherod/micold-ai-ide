@@ -10,40 +10,59 @@ use crate::state::DaemonState;
 /// The one minute load from the text of `/proc/loadavg`.
 #[must_use]
 pub fn parse_loadavg(text: &str) -> Option<f64> {
-    let _ = text;
-    None
+    text.split_whitespace().next()?.parse().ok()
 }
 
 /// The cores this process may run on (its CPU affinity), at least 1.
 #[must_use]
 pub fn affinity_cores() -> u64 {
-    0
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: `set` is a zeroed `cpu_set_t` of the size passed; `sched_getaffinity` writes
+        // within it and reads nothing else.
+        let counted = unsafe {
+            let mut set: libc::cpu_set_t = std::mem::zeroed();
+            (libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut set) == 0)
+                .then(|| libc::CPU_COUNT(&set))
+        };
+        if let Some(cores) = counted.and_then(|n| u64::try_from(n).ok()) {
+            return cores.max(1);
+        }
+    }
+    std::thread::available_parallelism().map_or(1, |n| n.get() as u64)
+}
+
+/// The start gate's settings for `state`: its own `[session.start_gate]`.
+#[must_use]
+pub fn gate(state: &DaemonState) -> StartGate {
+    state
+        .config_current()
+        .map(|config| config.session.start_gate)
+        .unwrap_or_default()
 }
 
 /// The readings `state` gives the start gate right now.
 #[must_use]
 pub fn readings(state: &DaemonState) -> Readings {
-    let _ = (
-        state,
-        MemoryFigures {
-            limit_mib: 0,
-            available_mib: 0,
-        },
-    );
+    let (live_workers, live_coordinators) = state.live_session_counts();
     Readings {
-        memory: None,
-        load1: None,
-        cores: 0,
-        live_workers: 0,
-        live_coordinators: 0,
+        memory: state.memory().snapshot().map(|m| MemoryFigures {
+            limit_mib: m.limit_mib,
+            available_mib: m.available_mib,
+        }),
+        load1: std::fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|text| parse_loadavg(&text)),
+        cores: affinity_cores(),
+        live_workers,
+        live_coordinators,
     }
 }
 
 /// The report `state` sends its orchestrator: its readings with its own `[session.start_gate]`.
 #[must_use]
 pub fn facts(state: &DaemonState) -> DaemonFacts {
-    let gate = StartGate::default();
-    DaemonFacts::from_readings(&readings(state), &gate)
+    DaemonFacts::from_readings(&readings(state), &gate(state))
 }
 
 #[cfg(test)]

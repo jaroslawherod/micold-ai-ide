@@ -4396,6 +4396,7 @@ impl LinkDirectory for InProcess {
                 Forgotten::Removed => {
                     // Its parked routes end now, not at the resume window (#1730).
                     self.shared.hub().end_link(&id);
+                    self.shared.facts().clear(id.as_str());
                     self.forget_setups(daemon).await;
                     if let Err(e) = self.dismiss_notice(daemon).await {
                         tracing::warn!(daemon, error = %e.message, "a forgotten daemon's environment notice was not forgotten");

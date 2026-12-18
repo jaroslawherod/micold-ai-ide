@@ -5,7 +5,10 @@
 //! `min_interval`), and at least every `interval`. `available_mib` and `load1` move every second
 //! and only ride the periodic report.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+
+use crate::state::DaemonState;
 
 use micold_core::orchestrator::facts::{
     DaemonFacts, StructuralKey, FACTS_INTERVAL, FACTS_MIN_INTERVAL,
@@ -45,8 +48,52 @@ impl SendRule {
 
     /// Whether `facts` go now, as of `now`; true records them as sent.
     pub fn due(&mut self, now: Instant, facts: &DaemonFacts) -> bool {
-        let _ = (now, facts, &self.timing, &self.last);
-        false
+        let key = facts.structural_key();
+        let go = match self.last {
+            None => true,
+            Some((sent, last_key)) => {
+                let since = now.saturating_duration_since(sent);
+                since >= self.timing.interval
+                    || (key != last_key && since >= self.timing.min_interval)
+            }
+        };
+        if go {
+            self.last = Some((now, key));
+        }
+        go
+    }
+}
+
+/// One link's report loop: its rule, its clock and the state it reads.
+pub struct Reporter {
+    rule: SendRule,
+    state: Arc<DaemonState>,
+    ticker: tokio::time::Interval,
+}
+
+impl Reporter {
+    #[must_use]
+    pub fn new(timing: FactsTiming, state: Arc<DaemonState>) -> Self {
+        // Checked as often as a change may be sent; the first tick is at once, which is the
+        // report right after the link is confirmed.
+        let mut ticker = tokio::time::interval(timing.min_interval);
+        ticker.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+        Self {
+            rule: SendRule::new(timing),
+            state,
+            ticker,
+        }
+    }
+
+    /// Resolves at the next moment a report may be due.
+    pub async fn tick(&mut self) {
+        self.ticker.tick().await;
+    }
+
+    /// The report to send now, if the rule says one is due.
+    pub fn due(&mut self) -> Option<DaemonFacts> {
+        let facts = crate::facts_readings::facts(&self.state);
+        self.rule.due(Instant::now(), &facts).then_some(facts)
     }
 }
 
