@@ -1,0 +1,3 @@
+Run docker/build-push-action
+2026-12-17T10:00:01.0Z ERROR: failed to solve: failed to fetch anonymous token: unexpected status from GET request to https://auth.docker.io/token: 429 Too Many Requests
+exit 1

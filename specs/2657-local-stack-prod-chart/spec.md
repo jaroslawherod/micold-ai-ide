@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Draft
+**Status**: Closed 2026-12-18 — shipped in PRs #2662
 
 **Input**: GitHub issue #2657, "the local stack should use production deployment helm chart". Owner
 decision (jaro, 2026-12-17): production topology, local access. `mise run local-stack` installs the
