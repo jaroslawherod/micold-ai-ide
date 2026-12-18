@@ -1,0 +1,36 @@
+flow: feature
+issue: 2452
+slug: daemon-registry-facts
+input: "#2452 M17 daemon registry facts; spec unit, cloud thread, no PR in this unit"
+labels:
+  - "flow:feature"
+  - "effort:low"
+  - "in-progress"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-7i7ocp
+started: 2026-12-18
+phase: spec
+next_step: clarify
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: sonnet
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
+decisions:
+  - {id: D1, phase: spec, question: "Persist the facts?", answer: "No: held in orchestrator memory with reported_at; a daemon pushes at link; db/registry.rs untouched", by: agent-resolved, evidence: "stale facts across a restart would mislead placement; memory snapshot and Claude state are held the same way"}
+  - {id: D2, phase: spec, question: "Who reports health?", answer: "The registry link health plus fact age; no wire field", by: agent-resolved, evidence: "a dead daemon cannot report; liveness.rs already flips Health"}
+  - {id: D3, phase: spec, question: "Where is the e2e test?", answer: "crates/micold-daemon/tests/orchestrator/ws_facts.rs (in-process orchestrator, real link)", by: agent-resolved, evidence: "owner requires an e2e per milestone; ws_units.rs is the sibling"}
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "Review A spec not run: the Agent tool was unavailable in this unit; the clarify unit or orchestrator must dispatch autopilot-reviewer (opus, round 1) on spec.md"
