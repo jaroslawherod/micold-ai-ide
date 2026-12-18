@@ -88,8 +88,8 @@ Orchestrator side.
 
 ## Phase 9: Polish (close unit, no code)
 
-- [ ] T050 Run quickstart.md §A to §D and record results in the PR
-- [ ] T051 Tick all tasks, set the spec status to implemented, and update `docs/SUMMARY.md` if any new doc is unlinked
+- [x] T050 Run quickstart.md §A to §D and record results in the PR
+- [x] T051 Tick all tasks, set the spec status to implemented, and update `docs/SUMMARY.md` if any new doc is unlinked
 
 ## Dependencies
 
