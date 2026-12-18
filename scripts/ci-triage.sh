@@ -107,8 +107,8 @@ accuracy() {
   jq -e '(.runs | type) == "array" and (.runs | length) > 0 and all(.runs[];
       (.run | type) == "number" and (.date | type) == "string" and (.event | type) == "string"
       and (.jobs | type) == "array" and (.jobs | length) > 0 and all(.jobs[];
-        (.job | type) == "number" and (.name | type) == "string" and (.reason | type) == "string" and .reason != ""
-        and (.label | IN("INFRA", "KNOWN_FLAKE", "CODE")) and (.label != "KNOWN_FLAKE" or (.flake | type) == "string")
+        (.job | type) == "number" and (.name | type) == "string" and .name != "" and (.reason | type) == "string" and .reason != ""
+        and (.label | IN("INFRA", "KNOWN_FLAKE", "CODE")) and (.label != "KNOWN_FLAKE" or ((.flake | type) == "string" and .flake != ""))
         and (.excerpt | type) == "string" and (.excerpt | split("\n") | length) <= 40))' <<<"$json" >/dev/null \
     || die "invalid $fixture: each run needs run, date, event and jobs; each job job, name, label (INFRA|KNOWN_FLAKE|CODE, KNOWN_FLAKE with its flake id), reason and an excerpt of at most 40 lines"
   [ "$(jq '[.runs[].run] | length == (unique | length)' <<<"$json")" = true ] || die "invalid $fixture: a run is listed twice"

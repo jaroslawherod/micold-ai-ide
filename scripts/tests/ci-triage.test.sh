@@ -164,12 +164,20 @@ grep -qx 'accuracy: 80.0%' <<<"$out" && grep -q 'FAIL: accuracy below 90%' <<<"$
 labeled "$work/flake.yaml" KNOWN_FLAKE "FAIL [ 0.5s] micold-daemon::pty resize_is_applied"
 acc "$work/flake.yaml" "$FX/flakes-one.yaml"
 exit_is "a KNOWN_FLAKE label without its flake id is rejected" 2
-sed -i 's/^        label: KNOWN_FLAKE$/&\n        flake: no-such-entry/' "$work/flake.yaml"
+sed -i 's/^        label: KNOWN_FLAKE$/&\n        flake: ""/' "$work/flake.yaml"
+acc "$work/flake.yaml" "$FX/flakes-one.yaml"
+exit_is "a KNOWN_FLAKE label with an empty flake id is rejected" 2
+sed -i 's/^        flake: ""$/        flake: no-such-entry/' "$work/flake.yaml"
 acc "$work/flake.yaml" "$FX/flakes-one.yaml"
 exit_is "a KNOWN_FLAKE label naming no ci/flakes.yaml entry is rejected" 2
 sed -i 's/no-such-entry/pty-resize/' "$work/flake.yaml"
 acc "$work/flake.yaml" "$FX/flakes-one.yaml"
 exit_is "a KNOWN_FLAKE label matched by its entry is correct" 0
+
+labeled "$work/noname.yaml" INFRA "429 Too Many Requests"
+sed -i 's/^        name: test$/        name: ""/' "$work/noname.yaml"
+acc "$work/noname.yaml" "$FX/flakes-empty.yaml"
+exit_is "a job with an empty name is rejected" 2
 
 labeled "$work/long.yaml" CODE $(seq 1 41)
 acc "$work/long.yaml" "$FX/flakes-empty.yaml"
