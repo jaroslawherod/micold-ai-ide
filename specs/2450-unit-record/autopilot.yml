@@ -64,6 +64,18 @@ reviews:
     snapshot: "86f6123dc9dbb73d5266e43ccc941c276549dcf8:9dd56fbf0137b460a881993614438408054db05e"
     head: 541f23c0da5a09aff56d2d6795fba27d23927814
     verdict: "CLEAN (3 MINOR, prose, fixed)"
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "cb2713bbb2eeff7643960e2fe28d5129699b2fba:8e14872aa6475d0d1d978bfe4ad11172cf417f51"
+    head: 0a293725752e792f853d170aeb13b596a48ec5d0
+    verdict: "CHANGES: 2 MAJOR (fixed: Satisfies range, T009 test order), 2 MINOR (T003 order declined, renumbered)"
+  - review: speckit-analyze
+    round: 1
+    scope: design
+    snapshot: "cb2713bbb2eeff7643960e2fe28d5129699b2fba:8e14872aa6475d0d1d978bfe4ad11172cf417f51"
+    head: 0a293725752e792f853d170aeb13b596a48ec5d0
+    verdict: "CLEAN (0 CRITICAL/HIGH; F1-F4,F6,F9 fixed)"
 declined: []
 handover: None.
 escalation: None.
