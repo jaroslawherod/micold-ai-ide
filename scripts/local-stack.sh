@@ -2,7 +2,7 @@
 # Run the whole stack locally (#1732). Two modes, by MICOLD_LOCAL_MODE:
 #   kind     (default, M5, FR-019) a kind cluster running it all: scripts/local-stack-kind.sh
 #   process  (M4, FR-017) the processes below, directly on this machine
-# `down` and `reset` (#2071) go to scripts/local-stack-kind.sh in any mode.
+# `down` and `reset` (#2071) and `remove-old-layout [--yes]` (#2657 M2) go to scripts/local-stack-kind.sh in any mode.
 #
 # Process mode (research R11/R12): the orchestrator with its
 # client API, one daemon that dials it (with MICOLD_LOCAL_DEMO=1 on a demo project: a worktree and two sessions), and
@@ -244,7 +244,10 @@ client_ca_file = \"$ca/ca.crt\"
 
 if [ "${BASH_SOURCE[0]}" = "$0" ]; then
   # down and reset (#2071) are kind mode's: they touch no port, so a running stack's ports do not stop them.
-  case "${1:-}" in down | reset) exec "$ROOT/scripts/local-stack-kind.sh" "$1" ;; esac
+  case "${1:-}" in
+    down | reset) exec "$ROOT/scripts/local-stack-kind.sh" "$1" ;;
+    remove-old-layout) exec "$ROOT/scripts/local-stack-kind.sh" "$@" ;;
+  esac
   case "${MICOLD_LOCAL_MODE:-kind}" in
     # The kind mode forwards the same two ports: refuse a held one before creating anything.
     kind) check_ports || exit 1; exec "$ROOT/scripts/local-stack-kind.sh" "$@" ;;
