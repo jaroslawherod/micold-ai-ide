@@ -281,6 +281,7 @@ declined:
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
 handover: >-
+  2026-12-18 06:15Z: run 2 passed the token check; M4 then hit a fixed probe-work branch already carried; BRANCH made unique.
   2026-12-18 05:55Z (thread 3). M4 cause: NOT the origin (m4_diag read get-url in the pod env, whose
   GIT_CONFIG insteadOf rewrote github.com to the fake; diag now reads remote.origin.url). The probe's
   sessionCredentials took the FIRST stream-json process: on a carried stack that is the old M2 probe session,

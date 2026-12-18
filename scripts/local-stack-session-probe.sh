@@ -325,7 +325,8 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 }
 
 // ---- Worktree, the real Claude Code, then a commit and a push (#2199) ----
-const BRANCH = "probe-work";
+// #2657: unique, since a stack carried over from the old layout keeps the old probe's worktree.
+const BRANCH = `probe-work-${Date.now().toString(36)}`;
 const PUSHED = "probe-pushed";
 const MCP_PUSHED = "probe-mcp-pushed";
 const work = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: BRANCH, from: "new" }), "create_worktree");
