@@ -13,16 +13,15 @@ started: 2026-12-18
 phase: done
 next_step: handoff
 prs:
-  - pr: 2728
-    purpose: design
-    state: open
+  - {pr: 2728, purpose: design, state: merged, sha: fddec1b3f3874b2b7f48f73addbf8cefd23a9eee}
+  - {pr: 2735, purpose: "milestone M1", state: merged, sha: e0129748b4be6ca2fbd2e16d05e37aad9690b091}
 milestones:
   - id: M1
     pr: 2735
     tasks: T001-T018
     tier: full
     deliverable: "Owner or operator creates a coordinator and replaces its project selection over /api/ws; persisted on SQLite and PostgreSQL, registry-checked, audited, viewer refused, no agent route (e2e ws_coordinators.rs)"
-    state: running
+    state: done
 tasks:
   - id: S
     unit: spec unit
