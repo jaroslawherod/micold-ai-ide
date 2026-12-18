@@ -133,6 +133,12 @@ implementation PR yet). Each entry: decision, rationale, alternatives rejected.
   relinks without the state area recorded on it has lost its volume and is treated as lost. The orchestrator
   restarts the session with `require_existing_area: true`; `area_missing` is a loss (FR-009 replaces the instance).
   A relink with the area present (same volume, US3.3) keeps the instance.
+- **Probe** (one classification per observation): the restart is sent only while linked and only when the recorded
+  session is missing from `DaemonProbe::sessions`; a listed session sends nothing (US3.3). The answer classifies:
+  `area_missing` → loss; `CoordinatorSessionStarted` → session end (that session is the restart, counted by the
+  series rule); `Occupied` → the session is there after all, the instance kept and the named session recorded,
+  nothing counted. A fresh volume is thus first seen as "session gone, daemon online" but counted once, as a loss,
+  never also as a session end.
 - **Alternatives**: a volume id in the link announcement (rejected: a protocol field for what one request answers);
   keep the instance and start a new area on the repaired daemon (rejected: contradicts US3.1 and SC-003).
 
@@ -150,9 +156,27 @@ implementation PR yet). Each entry: decision, rationale, alternatives rejected.
 
 - **Decision**: the 120 s enrol bound (`CrdBounds::enrol`) and the 180 s relink bound get environment overrides
   (`MICOLD_PROVISION_CRD_ENROL_SECS`, `MICOLD_COORDINATOR_RELINK_SECS`), set by the chart from
-  `provisioner.crd.enrolSeconds` and `coordinators.relinkSeconds` (defaults 120 and 180, unchanged), and lowered to
-  30 and 45 in the new `deploy/helm/micold/ci/coordinator.yaml`. The bound values themselves are tested at their
-  defaults in core with a fake clock.
+  `provisioner.crd.enrolSeconds` and `coordinators.relinkSeconds` (defaults 120 and 180, unchanged), and set to
+  30 and 150 in the new `deploy/helm/micold/ci/coordinator.yaml`. The relink bound stays above the listener's
+  120 s repair bound (#2689 SC-005, a pod start, not a knob) as the spec's Assumptions require, so in C7 the
+  repaired daemon always relinks first and the loss is always the `area_missing` path (R9), never a race with the
+  relink timeout. The bound values themselves are tested at their defaults in core with a fake clock.
+- **Budget** of the `coordinator` shard (worst case per step with these knobs, against the 25 min `timeout-minutes`
+  of `ci.yml` kube-e2e):
+
+  | step | worst case | why |
+  |---|---|---|
+  | setup (kind, images, release) | 270 s | the ~4.5 min every shard pays |
+  | C4 | 180 s | SC-001 |
+  | C5 | 30 s | one session start |
+  | C6 | 240 s | 3 × (listener status ≤ 30 s + enrol 30 s) + 60 s leak check; image restore is one patch |
+  | C7 | 330 s | relink bound 150 s + a new start 180 s (typical: repair ≤ 120 s, then the start) |
+  | C8 | 120 s | orchestrator rollout ≤ 60 s, take-over and relink ≤ 60 s |
+  | C9 | 60 s | FR-007 cleanup bound |
+  | total | 1230 s (20.5 min) | under 25 min; typical ~12 min |
+
+  C1 to C3 add at most ~90 s (one daemon start already running in the shard, two session starts, one restart) to
+  the `provisioner` shard.
 - **Rationale**: three never-enrolling attempts at 120 s plus a 420 s recovery would not fit the kind shard's
   25 min timeout beside the other steps.
 - **Alternatives**: a separate shard per milestone (rejected: each pays ~4.5 min of setup); defaults in e2e

@@ -164,14 +164,23 @@ them. The daemon-side work is one file (`state_area.rs`) behind three link arms.
    i18n keys `coordinator.*`.
 6. **Loss and recovery (M3; FR-008 to FR-012, FR-014, R9).** Each tick observes: instance absent or `Failed`; the
    link down past `relink` (`unlinked_since`, set on the first tick that sees `!has_link`); the session gone from
-   `DaemonProbe::sessions`; on relink, a restart with `require_existing_area: true` answering `area_missing`. A loss:
+   `DaemonProbe::sessions`. While linked and the recorded session is missing from `DaemonProbe::sessions` (after a
+   relink or not), the task sends one `CoordinatorSessionStart` with `require_existing_area: true` and the
+   `after_session_end` briefing, and its answer alone classifies the observation, once: `area_missing` is a loss (the
+   volume is fresh, D10); `CoordinatorSessionStarted` is a session end (the new session is the restart); `Occupied`
+   means the session is there after all (US3.3): the instance is kept, the named session recorded, nothing counted.
+   A session listed by `DaemonProbe::sessions` sends nothing. A loss:
    state `recovering`; collect the coordinator's `running` units on the old daemon, set them `stopped` (FR-012);
    `Supervisor::remove` the old row; `revoke_daemon` the old id (a returning daemon is refused at link); then as M2's
    start, with `Briefing::after_loss(name, projects, units)`. A session end with the daemon online: one new session
    with `Briefing::after_session_end`, counted by the series rule. On orchestrator start (`mod.rs`, after
    `Supervisor::restore`), every non-`removed` dedicated record gets its task: an existing instance is taken over
-   (the row is `Running`, or `Failed` "interrupted" by `restore`, which counts as a failed attempt), a missing one is
-   recreated as a loss, `removing` is finished (FR-014). The compare-and-set on `instance` and one task per
+   (FR-014), a missing one is recreated as a loss, `removing` is finished. Take-over: a `Running` row is kept as is; a
+   row `restore` marked `Failed {interrupted}` (a start under way when the orchestrator stopped) is started again
+   through `Supervisor::start` on the **same** row, whose crd `ensure` takes over the existing `DaemonInstance`
+   (`AlreadyExists` with the same daemon id, unsuspended if needed; `provisioning/crd.rs`); the transition
+   `Failed → Starting` is allowed (`check_transition`). The interruption is no failed attempt: FR-005's list is
+   closed, so the series count is unchanged and the enrol clock restarts. The compare-and-set on `instance` and one task per
    coordinator keep FR-013.
 7. **Removal of a dedicated pod (M4; FR-007, US4).** `remove_coordinator` on a dedicated coordinator: state
    `removing`, `Supervisor::cancel` of a start in flight, end the session, `Supervisor::remove` the row (the listener
@@ -213,12 +222,14 @@ Red first for each row; layer named per requirement.
 | link contract | core `tests/schema_hash.rs` (one bump), round-trip serde of the three messages; tagged project absent from identities (daemon test) |
 | FR-001, FR-002, FR-004, FR-006 | orchestrator `tests/orchestrator/coordinator_pods.rs` with `FakeInstances` and a fake clock: one instance per create, `starting` then `running` only after link plus session, projects added by URL, record survives a store reopen |
 | FR-003, FR-007 (keep) | orchestrator test with a fake template: `settings_for` resources on the row; `keep` → `failed`, no instance, no attempt |
-| FR-005 | core unit `coordinator_pod.rs`: 3 failed attempts → failed; listener-not-running uncounted; loss within 600 s counts; after 600 s a new series; `start_coordinator` resets |
-| FR-008, FR-009, FR-012 | core unit (relink at 179 s keeps, 181 s loses; `area_missing` loses) and orchestrator test (old row removed, old id revoked, units `stopped` with daemon kept, new row) |
+| FR-005 | core unit `coordinator_pod.rs`: 3 failed attempts → failed; listener-not-running uncounted; an interrupted start taken over uncounted; loss within 600 s counts; after 600 s a new series; `start_coordinator` resets |
+| FR-008, FR-009, FR-012 | core unit (relink at 179 s keeps, 181 s loses; session listed: no start sent; session missing: one start with `require_existing_area`, then `area_missing` → one loss, `Started` → one session end, `Occupied` → kept, session recorded, nothing counted; a fresh volume counts once, as a loss) and orchestrator test (old row removed, old id revoked, units `stopped` with daemon kept, new row) |
 | FR-010, FR-011 (recovery) | orchestrator test: the briefing is built from store reads only (the fake old daemon is unreachable); it names projects and the interrupted unit, no daemon id (SC-006 grep over answers and briefing) |
-| FR-013, FR-014 | orchestrator test: restart the in-process orchestrator mid-start, mid-recovery and mid-removal on the same store: never two instances in `FakeInstances`, interrupted start counted |
+| FR-013, FR-014 | orchestrator test: restart the in-process orchestrator mid-start, mid-recovery and mid-removal on the same store: never two instances in `FakeInstances`, the interrupted start's instance taken over (same row and instance, `attempts` unchanged) |
+| FR-020 (orchestrator side) | orchestrator test: `remove_coordinator` with the area's daemon offline marks `remove_pending`; on that daemon's next link `CoordinatorAreaRemove` is sent and the row deleted on the answer; online daemons get it at once |
+| US4 races | orchestrator test with `FakeInstances`: removal during a start in flight (`Supervisor::cancel`, no instance left, never `running`) and during a recovery (no new instance after `removing`); two removals: one effect |
 | FR-015 | orchestrator test (provisioning service refusals) + client test `provisionedDaemons.test.tsx` (state, cause, refusal text through i18n) |
-| FR-016, SC-001 to SC-005, SC-007 | kind e2e C1 to C9 (quickstart), run by the `run-e2e` label |
+| FR-016, SC-001 to SC-005, SC-007 | kind e2e C1 to C9 (quickstart), run by the `run-e2e` label; SC-007's first half in C2, its second half (fresh layout after loss) in C7 |
 
 ## Complexity Tracking
 

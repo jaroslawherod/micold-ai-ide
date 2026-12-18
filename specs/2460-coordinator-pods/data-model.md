@@ -27,8 +27,9 @@ like 0016 to 0018. Fixtures `tests/fixtures/orchestrator/{sqlite,postgres}/v0019
 | unlinked_since | BIGINT | when the current daemon's link was first seen down; null while linked |
 | updated_at | BIGINT NOT NULL | unix seconds |
 
-A write that changes `instance` is a compare-and-set on the old value (`UPDATE … WHERE instance IS $old`), so two
-writers can never install two instances (FR-013).
+A write that changes `instance` is a compare-and-set on the old value, so two writers can never install two
+instances (FR-013): `WHERE instance IS $old` on SQLite, `WHERE instance IS NOT DISTINCT FROM $old` on PostgreSQL
+(where `IS` takes no value), both matching a null old value.
 
 ### `coordinator_areas` (where a state area exists; FR-020)
 
@@ -64,8 +65,9 @@ pod.
 
 Series rule (FR-005): a series begins at creation, at `start_coordinator` of a `failed` coordinator, and at a loss or
 session end of a coordinator `running` for at least `stable`; a failed attempt is an enrol timeout, a refused or
-failed instance, an interrupted start (orchestrator restart), or a loss or session end within `stable` of
-`running_since`; the third failed attempt of a series is `Failed`. `ListenerNotRunning` never counts.
+failed instance, or a loss or session end within `stable` of `running_since`; the third failed attempt of a series
+is `Failed`. `ListenerNotRunning` never counts, nor does a start interrupted by an orchestrator restart: its instance
+is taken over (plan *Design* 6, FR-014).
 
 ### `orchestrator/briefing.rs` (NEW)
 
@@ -108,5 +110,5 @@ registry sync and of user project add/remove/rename.
 
 `coordinator.pod.failed`, `coordinator.pod.not_enrolled`, `coordinator.pod.listener_not_running`,
 `coordinator.pod.retention_keep`, `coordinator.pod.quota_exceeded`, `coordinator.pod.unschedulable`,
-`coordinator.pod.no_template`, `coordinator.pod.lost`, `coordinator.pod.session_ended`, `coordinator.pod.interrupted`,
+`coordinator.pod.no_template`, `coordinator.pod.lost`, `coordinator.pod.session_ended`,
 `coordinator.pod.owned` (the refusal of FR-015), `coordinator.state.<state>` for each state.
