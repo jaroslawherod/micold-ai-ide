@@ -169,6 +169,18 @@ reviews:
     snapshot: "098e2525fd627958fe691542ee936acfdd82044d:12eaf147bbcb6a1f0c7343509c3c9c98fd5e1236"
     head: 12eaf147bbcb6a1f0c7343509c3c9c98fd5e1236
     verdict: "CLEAN (1 MINOR: event check vs deleted/left after row removal, not fixed)"
+  - review: Review A
+    round: 2
+    scope: "2707"
+    snapshot: "098e2525fd627958fe691542ee936acfdd82044d:12eaf147bbcb6a1f0c7343509c3c9c98fd5e1236"
+    head: 12eaf147bbcb6a1f0c7343509c3c9c98fd5e1236
+    verdict: "CLEAN (1 MINOR: event check vs deleted/left after row removal, not fixed; re-recorded with PR scope)"
+  - review: Review B
+    round: 1
+    scope: "2707"
+    snapshot: "8f19acca31a0a3c1307f079f372ae2e71e10bdd1:53160f101732d1b2fafee83f7b3386ce6e8a88b7"
+    head: 12eaf147bbcb6a1f0c7343509c3c9c98fd5e1236
+    verdict: "CLEAN (2 MINOR: temp prefix fixed; tick order declined; re-recorded with PR scope)"
 declined:
   - milestone: M1
     review: B
