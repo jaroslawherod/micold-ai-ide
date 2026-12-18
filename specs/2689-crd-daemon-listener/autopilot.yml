@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: M7 implementation continues from T018, see handover
+next_step: M7 implementation continues (T027-T030 gaps, T033, T036), see handover
 prs:
   - pr: 2691
     kind: design
@@ -44,12 +44,24 @@ tasks:
         status: excluded
         reason: cloud container has no kind; CI with run-e2e label
   - id: T012-T020,T022-T036
-    unit: milestone unit M7 (next)
+    unit: milestone unit M7 (parts 2-5)
     model: opus
     effort: high
     executes: unit
-    state: pending
-    gates: []
+    state: running
+    gates:
+      - gate: scripts/chart-check.sh (helm v4.3.2, kubeconform v0.7.0)
+        status: run
+        result: green (20 values sets, chart-listener 37 checks)
+      - gate: scripts/tests/e2e-kind.test.sh, e2e-kind-common.test.sh, chart-*.test.sh
+        status: run
+        result: green
+      - gate: scripts/check-doc-set-complete.sh
+        status: run
+        result: complete
+      - gate: kind e2e listener shard
+        status: excluded
+        reason: cloud container has no kind; CI kube-e2e shard listener with run-e2e
   - id: S
     unit: spec unit
     model: sonnet
@@ -76,6 +88,11 @@ decisions:
     question: "Q4 provisioner render guards with a defaulted enabled"
     answer: "Guards fail only when provisioner.enabled is set explicitly; the default skips provisioner objects and NOTES.txt warns"
     by: recommendation (taken)
+  - id: D5
+    phase: implement
+    question: "T035 soft guard: how does the chart tell an explicit provisioner.enabled from the default"
+    answer: "provisioner.enabled defaults to null (unset = on when prerequisites hold, else skipped with a NOTES.txt warning); explicit true fails on the first unmet prerequisite; crd backend also requires a CA Secret (orchestrator.ca.secret or listener.caSecret), the schema already requires orchestrator.ca.secret with link.enabled"
+    by: recommendation (orchestrator, taken)
   - id: D3
     phase: clarify
     question: "Q3 pod vs Deployment/StatefulSet"
@@ -108,18 +125,20 @@ reviews:
     verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
 declined: []
 handover: |
-  Parts 1-3: T001-T017, T021, T022 (see git log). Part 4 (pushed): T018/T019 chart: values provisioner.backend
-  (crd default) + provisioner.crd.template, listener.*, daemonTemplates.default, schema; templates
-  listener-{deployment,credential,rbac}.yaml, provisioner-crd-rbac.yaml, daemontemplate.yaml, listener
-  NetworkPolicy; provisioner-rbac.yaml pod Role only for backend pod; orchestrator Deployment sets
-  MICOLD_PROVISION_{BACKEND,CRD_TEMPLATE,LISTENER_CREDENTIAL_FILE,LISTENER_LEASE} and mounts the credential;
-  listener trusts listener.caSecret else orchestrator.ca.secret (ca.crt only). ci/provisioner.yaml pins
-  backend: pod (part of T034). T020 partly: scripts/tests/chart-listener.test.sh (29 green, helm v4.3.2);
-  all chart-*.test.sh green. FR-009 gap closed: supervisor releases the attempt on ListenerNotRunning
-  (ProvisionedStore::release_attempt), test a_listener_not_running_failure_uses_up_no_attempt.
-  provisioner.enabled default is STILL false: flipping it is T035 (needs the soft-guard design, helm cannot
-  tell a defaulted value from an explicit one; consider enabled: "auto"/null) together with golden
-  chart-default.golden.yaml. Next: T020 scripts/chart-check.sh cases (needs kubeconform), T023, T024,
-  T025-T036. Open risk: with no orchestrator.ca.secret the listener has no CA for the enroll Service.
+  Parts 1-4: T001-T019, T021, T022. Part 5 (pushed): T020 (chart-check validates micold.dev CRs from
+  crds/, runs chart-listener.test.sh), T023/T024 (already covered by part 1 tests: printer columns,
+  TemplateFull, Unsupported, pruned fields), T025 ci/listener.yaml, T026+T031 listener shard
+  (scripts/e2e-kind-listener.sh sourced by e2e-kind.sh with MICOLD_E2E_LISTENER=1; ci.yml kube-e2e
+  shard listener; client helpers e2e_client_call/e2e_owner_signin/e2e_wait_gone/e2e_ns_kubectl moved
+  into e2e-kind-common.sh), T032/T034 docs (docs/user-guide/daemon-templates.md, upgrade notes in
+  provisioned-daemons.md), T035 (D5: enabled null soft guard, micold.provisionerOn/Missing helpers,
+  NOTES.txt, ci/prod.yaml + ci/policy.yaml opt out). CA risk: crd needs a CA Secret (prerequisite).
+  Open, next unit: T027 A4 (session on the same pod), T028 A6 (maxInstances 3rd instance TemplateFull)
+  and the orchestrator rollout restart in A7, T029 A8 listener-restart and scaled-to-0 remove runs,
+  T030 A9 (bad advertiseUrl -> NotEnrolled/LinkTimeout); A1-A3, A5, A7, A8, A8b, A10 and leak exist.
+  T036 local stack (ci/local.yaml needs enroll, link, CA + link Secrets made by local-stack-kind.sh,
+  kubectl apply crds/ before helm, wait listener, local-stack e2e assertion, local-stack test case).
+  T033 quickstart record. Then verify.md (review A high + B conformance; scoped gate incl. clippy for
+  the part 1-4 Rust left unchecked) and PR files in /tmp/scratch-2689.
 escalation: None.
 followups: []
