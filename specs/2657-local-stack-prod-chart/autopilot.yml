@@ -281,6 +281,12 @@ declined:
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
 handover: >-
+  2026-12-18 05:55Z (thread 3). M4 cause: NOT the origin (m4_diag read get-url in the pod env, whose
+  GIT_CONFIG insteadOf rewrote github.com to the fake; diag now reads remote.origin.url). The probe's
+  sessionCredentials took the FIRST stream-json process: on a carried stack that is the old M2 probe session,
+  resumed by the new daemon (pid 166, worktree issue-probe-mxsj2epd) with NO MICOLD_TASK_* env; the new
+  session (pid 170) had the task. Fix: probe selects the process under its own worktree. Real gap left as a
+  followup: a carried session resumed after the upgrade has no task token. NEXT: CI green -> ready -> merge.
   2026-12-18 05:35Z (thread 2, end). Run 9acc90c: old sidecar daemon env = GIT_CONFIG insteadOf
   (fake-github:8080 for https://github.com/) + MICOLD_GITHUB_API_URL, same as the new pods; the M2 find
   printed no clone (old clone root unknown, fix the find). Carried clone origin is http://fake-github:8080/
@@ -315,7 +321,8 @@ handover: >-
   real-stack chromium structured-default.spec:71, web chromium worktree-session.spec:51, shard 1
   change_reads, codex_resume.
 escalation: None.
-followups: []
+followups:
+  - "A session carried from the old sidecar stack and resumed by the new daemon pod gets no task env (no MICOLD_TASK_*), so its gh/git lack the project's token until restarted (seen in upgrade e2e M4, pid 166). Needs a rehold for old-catalog sessions + an e2e assertion on the resumed carried session."
 ci_fixes:
   - run: "bc6b0ea66 upgrade shard (M6, first real migration Job)"
     cause: "pod mig-digest-1 CreateContainerError for 30 min, no event detail (describe was of the Job). Not the subPath: migrate_begin creates migration/ on the host first, and kubelet subPath errors surface as CreateContainerConfigError. Inferred cause: the helper postgres image (multi-platform, pinned by index digest) was kind-loaded via docker save; with the containerd image store the archive lacks other platforms' blobs and the node's containerd fails container creation"

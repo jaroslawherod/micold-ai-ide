@@ -202,8 +202,11 @@ const inDaemonBash = (script) => execFileSync("kubectl", ["--context", process.e
  * when `resumed`), runs the session's own `gh auth token` (the daemon's gh shim, which asks the task
  * socket) and `git credential fill` for the project's repository. Undefined while no such process runs.
  */
-const sessionCredentials = (resumed) => credentialsOf(String.raw`
+// #2657: only a process in this probe's worktree (`under`, a path suffix): a stack carried over from the old
+// layout already runs the old probe's session, resumed, and the first stream-json process may be that one.
+const sessionCredentials = (resumed, under = "") => credentialsOf(String.raw`
     for p in /proc/[0-9]*; do
+      case "$(readlink $p/cwd 2>/dev/null)" in *"${under}") ;; *) continue ;; esac
       if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e stream-json; then
         if [ "${resumed ? "yes" : "no"}" = no ] || tr '\0' '\n' <$p/cmdline | grep -qx -e --resume; then pid=$p; break; fi
       fi
@@ -258,11 +261,12 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 // that entry must carry `sign_in_needed`, which the client turns into the sign-in steps. A signed-in
 // stack gets an answer instead. Before #2205 nothing said why such a session showed only "Error".
 {
-  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: `issue-probe-${Date.now().toString(36)}`, from: "new" }), "create_worktree");
+  const branch = `issue-probe-${Date.now().toString(36)}`;
+  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch, from: "new" }), "create_worktree");
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" }, structured: true, prompt: "Reply with the single word OK." }), "create_session structured");
   const opened = ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript");
   // BUG-2222: the baseline: the session the create started has the project's token in its gh and git.
-  assertCredentials(await until("the structured claude's process", async () => sessionCredentials(false)), "before the restart");
+  assertCredentials(await until("the structured claude's process", async () => sessionCredentials(false, `/.claude/worktrees/${branch}`)), "before the restart");
   say("the structured session's gh and git get the project's token");
   const answer = await until("the real claude's answer in the structured transcript", async () => {
     const rows = (await conn.ask({ type: "list_sessions" })).rows ?? [];
