@@ -11,10 +11,11 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-7i7ocp
 started: 2026-12-18
-phase: plan
-next_step: plan review, then tasks unit
+phase: tasks
+next_step: tasks review (orchestrator), then design PR open, then M1
 prs: []
-milestones: []
+milestones:
+  - {id: M1, tasks: "T001-T016", tier: full, state: pending, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
 tasks:
   - {id: CP, unit: "Clarify+Plan (merged with spec-fix by the orchestrator to save cost)", model: sonnet, effort: high, executes: self, state: done, note: "spec fixed per Review A round 1; clarify: no open doubt, none for jaro, nothing escalated; plan.md, research.md, data-model.md, contracts/daemon-facts.md, quickstart.md written; plan review pending"}
   - id: S
@@ -34,10 +35,13 @@ decisions:
   - {id: D6, phase: plan, question: "start_gate.rs change vs open PR #2713", answer: "additive pub fns memory_floor_mib and load_limit only; decide untouched; follow-up to call them from decide after #2713 merges", by: agent-resolved, evidence: "orchestrator instruction"}
 reviews:
   - {review: "A (spec)", round: 1, model: opus, verdict: CHANGES, findings: "F1-F5 MAJOR, F6-F8 MINOR", fixed: "all (F1 link-control ClientMsg + capability gate, F2 link_live, F3 real-daemon e2e + FactsProbe, F4 floor and load limit in facts, F5 projects dropped, F6 clear at confirm, F7 values 1/10/30 s, F8 touches)", note: "the fix changes behaviour claims; round 2 (sonnet, fix diff) is the orchestrator's"}
+  - {review: "B (plan)", round: 1, model: opus, verdict: CHANGES, findings: "MAJOR-1..4, MINOR-1..8", fixed: "all (M1 new readings fn, check_start_gate/state.rs untouched, cores as #2713 affinity_cores; M2 worker_cap Option; M3 structural change key; M4 stale e2e steps below PING_INTERVAL with FakeDaemon pongs; MINOR-1..8 in plan/spec/research/data-model/contracts/quickstart)", note: "spec round 1 fixes are covered by this round; re-review of the fix diff is the orchestrator's"}
 declined: []
 
 handover: None.
 escalation: None.
 followups:
+  - "Orchestrator: tasks review (rubrics/tasks.md) and speckit-analyze not yet run (no Agent tool); then open the design PR from /tmp/ap2452/pr-title-design.md and pr-body-design.md"
+  - "After #2713 merges: check_start_gate calls the new facts_readings function (one affinity_cores); decide calls memory_floor_mib and load_limit"
   - "Orchestrator: review A round 2 (sonnet, fix diff of spec.md) and plan review (opus, rubrics/plan.md) not yet run; the unit had no Agent tool"
   - "After #2713 merges: make start_gate::decide call memory_floor_mib and load_limit"
