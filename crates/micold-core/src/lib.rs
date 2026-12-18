@@ -23,6 +23,7 @@ pub mod client_api;
 pub mod clock;
 pub mod connect;
 pub mod daemon_config;
+pub mod daemon_instance;
 pub mod daemon_resources;
 pub mod daemons;
 pub mod depth;

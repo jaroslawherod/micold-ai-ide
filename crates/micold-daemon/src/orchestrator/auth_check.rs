@@ -457,9 +457,11 @@ client_secret_file = "{secret}"
     fn every_chart_ci_auth_config_passes_the_check() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../deploy/helm/micold/ci");
         let mut checked = 0;
-        for entry in std::fs::read_dir(&dir).unwrap() {
+        // `ci/overlays/` holds overlays installed over a values file: an `[auth]` block there is
+        // deployed too (#2657), so it is checked like a values file.
+        let overlays = std::fs::read_dir(dir.join("overlays")).unwrap();
+        for entry in std::fs::read_dir(&dir).unwrap().chain(overlays) {
             let path = entry.unwrap().path();
-            // `ci/overlays/` holds overlays installed over a values file, not values files.
             if path.is_dir() {
                 continue;
             }

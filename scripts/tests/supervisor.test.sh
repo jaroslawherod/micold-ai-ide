@@ -9,6 +9,8 @@ SKILL="$ROOT/.claude/skills/coordinator/supervisor.md"
 AUTO="$ROOT/.claude/skills/speckit-autopilot/SKILL.md"
 SUPMD="$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md"
 cd "$tmp" || exit 1
+# The memory-derived cap is host-dependent; cases below that test it set AUTOPILOT_SUP_CAP themselves.
+export AUTOPILOT_SUP_CAP=9
 
 # --- helpers -----------------------------------------------------------------------------------
 # mk <cap> <issues...>: a fresh ledger L in a per-case directory.
@@ -528,6 +530,21 @@ check "skill4: step 6 names route target and the parent send" 0 '^ok$' sk_has "r
 check "skill4: not_found records the refusal and asks the user, never retried" 0 '^ok$' sk_has "ledger set <n> Note \"<refusal>\"" "Via \`user\`" "never retried"
 check "skill4: exit 2 and an unmatched row mean the user" 0 '^ok$' sk_has "exits 2" "is_caller"
 check "skill4: top tier asks the user" 0 '^ok$' sk_has "top-tier" "only from \`list_sessions\`"
+
+
+# --- #2602: one cap source, awaiting_input frees its slot ---------------------------------------
+mk 5 21 22 23 24
+check "cap: the derived cap lowers a higher ledger Cap (table)" 0 '^cap 2 occupied 0$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "cap: the ledger Cap may lower the derived cap" 0 '^cap 5 occupied 0$' bash -c 'AUTOPILOT_SUP_CAP=9 "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "cap: next honours the derived cap" 0 '^2$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" next --ledger "$1" | wc -l | tr -d " "' "$SUP" "$L"
+check "cap: gate uses the derived cap" 1 '^FAIL cap: 2 running, cap 2' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" ledger set --ledger "$1" 21 State running && AUTOPILOT_SUP_CAP=2 "$0" ledger set --ledger "$1" 22 State running && AUTOPILOT_SUP_CAP=2 "$0" gate --ledger "$1"' "$SUP" "$L"
+check "awaiting_input: is a ledger state" 0 '^awaiting_input$' bash -c '"$0" ledger set --ledger "$1" 21 State awaiting_input && "$0" ledger get --ledger "$1" 21 State' "$SUP" "$L"
+check "awaiting_input: does not count as occupied" 0 '^cap 2 occupied 1$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "awaiting_input: its slot is free, so next starts another" 0 '^23$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" next --ledger "$1"' "$SUP" "$L"
+mk 3 31 32
+"$SUP" ledger set --ledger "$L" 31 State awaiting_input; "$SUP" ledger set --ledger "$L" 31 Touches a/b
+"$SUP" ledger set --ledger "$L" 32 Touches a/b/c
+check "awaiting_input: still holds its paths" 0 '^$' "$SUP" next --ledger "$L"
 
 echo "supervisor: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

@@ -19,6 +19,7 @@ installs the last three at the versions the project uses). It creates a kind clu
 | The web client | `http://127.0.0.1:8731` |
 | Two daemons, `local-0` and `local-1`, linked to the orchestrator: each a container `daemon-<i>` of the orchestrator pod with its own data directory `daemon-<i>/` | no address; they dial the orchestrator inside the cluster |
 | Postgres | none; only the orchestrator uses it |
+| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, at most 2). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local

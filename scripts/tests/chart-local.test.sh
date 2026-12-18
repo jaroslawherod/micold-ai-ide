@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # S1 (#2657, FR-001, FR-002, SC-001): the local stack installs the production values plus one
 # overlay. Renders ci/prod.yaml (A) and ci/prod.yaml + ci/overlays/local.yaml (B, B' with the fakes and
-# the demo) and fails on any difference outside the five allowed groups of
+# the demo) and fails on any difference outside the allowed groups of
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
-# fakes, (c) access, (d) the data binding, (e) the daemon count. Negative controls (a daemon mode,
+# fakes, (c) access, (d) the data binding, (e) the daemon count, and (f) #2689's provisioner and listener (FR-020). Negative controls (a daemon mode,
 # a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
 # (scripts/install-kube-tools.sh); skips without it. The previous release's sidecar values are checked
 # by chart-local-sidecar.test.sh.
@@ -11,7 +11,11 @@
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CHART="$ROOT/deploy/helm/micold"
-command -v helm >/dev/null 2>&1 || { echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0; }
+if ! command -v helm >/dev/null 2>&1; then
+  # CI installs helm: a skip there would pass the check silently.
+  [ "${CI:-}" = true ] && { echo "chart-local.test: FAIL: helm is not on PATH and CI=true"; exit 1; }
+  echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0
+fi
 
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
@@ -44,6 +48,8 @@ d	^CronJob/micold-db-dump
 d	^PersistentVolumeClaim/micold-data:.*storageClassName$
 d	:.*volumeClaimTemplates(\[daemon\]\.spec\.storageClassName)?$
 e	^StatefulSet/micold-daemon:.*\.replicas$
+f	^(DaemonTemplate/default|Deployment/micold-listener|Role/micold-listener|RoleBinding/micold-listener|Secret/micold-listener-credential|ServiceAccount/micold-listener|ServiceAccount/micold-provisioner|Role/micold-orchestrator-instances|RoleBinding/micold-orchestrator-instances)$
+f	^Deployment/micold-orchestrator:.*\.(automountServiceAccountToken|serviceAccountName|volumes\[listener-credential\]|volumeMounts\[listener-credential\])$
 ALLOWED
 
 # diffrender <A.yaml> <B.yaml>: print every difference as "<Kind>/<name>:<path>" (a document only in one
@@ -178,7 +184,7 @@ assert "CronJob" in {d["kind"] for d in b}
 PY
 
 # The exact state.mode refusal is the chart's own (kept).
-out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set state.mode=bogus)"
+out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set state.mode=bogus --set provisioner.enabled=false)"
 grep -qF "state.mode=bogus is not supported by this chart: use file or postgres" <<<"$out" && pass "state.mode=bogus refused with the exact message" || fail "state.mode=bogus: $out"
 
 # Default off: the chart's defaults and ci/prod.yaml alone render no PersistentVolume and no dump CronJob.

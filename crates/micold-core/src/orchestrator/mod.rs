@@ -26,6 +26,7 @@ pub mod route;
 pub mod signin;
 pub mod store;
 pub mod token;
+pub mod unit;
 pub mod users;
 
 pub use announce::{
@@ -56,7 +57,12 @@ pub use resume::{
 };
 pub use revocation::{NoRevocations, RevocationSource};
 pub use store::{
-    JsonRegistryStore, MemoryRegistryStore, RegistrySaver, RegistryStore, SchemaError, StoreError,
+    JsonRegistryStore, MemoryRegistryStore, MemoryUnitStore, RegistrySaver, RegistryStore,
+    SchemaError, StoreError, UnitStore,
+};
+pub use unit::{
+    CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState,
+    IMPLICIT_COORDINATOR,
 };
 
 /// The tenant a daemon that announces none belongs to.

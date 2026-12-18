@@ -42,6 +42,7 @@ pub mod http;
 pub mod idle;
 pub mod input_driver;
 pub mod jira_reads;
+pub mod listener;
 pub mod logging;
 pub mod mcp;
 pub mod mcp_relay;

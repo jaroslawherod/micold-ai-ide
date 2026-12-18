@@ -1,0 +1,49 @@
+flow: feature
+issue: 2452
+slug: daemon-registry-facts
+input: "#2452 M17 daemon registry facts; spec unit, cloud thread, no PR in this unit"
+labels:
+  - "flow:feature"
+  - "effort:low"
+  - "in-progress"
+effort: high
+model: sonnet
+supervised: false
+worktree_branch: claude/project-thread-7i7ocp
+started: 2026-12-18
+phase: tasks
+next_step: tasks review round 2 (sonnet, fix diff) by the orchestrator, then M1
+prs: []
+milestones:
+  - {id: M1, tasks: "T001-T018", tier: full, state: pending, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
+tasks:
+  - {id: CP, unit: "Clarify+Plan (merged with spec-fix by the orchestrator to save cost)", model: sonnet, effort: high, executes: self, state: done, note: "spec fixed per Review A round 1; clarify: no open doubt, none for jaro, nothing escalated; plan.md, research.md, data-model.md, contracts/daemon-facts.md, quickstart.md written; plan review pending"}
+  - id: S
+    unit: spec unit
+    model: sonnet
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
+decisions:
+  - {id: D1, phase: spec, question: "Persist the facts?", answer: "No: held in orchestrator memory with reported_at; a daemon pushes at link; db/registry.rs untouched", by: agent-resolved, evidence: "stale facts across a restart would mislead placement; memory snapshot and Claude state are held the same way"}
+  - {id: D2, phase: spec, question: "Who reports health?", answer: "The registry link health plus fact age; no wire field", by: agent-resolved, evidence: "a dead daemon cannot report; liveness.rs already flips Health"}
+  - {id: D3, phase: spec, question: "Where is the e2e test?", answer: "crates/micold-daemon/tests/orchestrator/ws_facts.rs (in-process orchestrator, real link)", by: agent-resolved, evidence: "owner requires an e2e per milestone; ws_units.rs is the sibling"}
+  - {id: D4, phase: spec, question: "M17 Touches in the epic plan", answer: "core daemons.rs and db/registry.rs dropped (D1); facts type is core orchestrator/facts.rs; DaemonFacts memory is what placement reads, note_memory stays for DaemonDetail", by: agent-resolved, evidence: "review A F8"}
+  - {id: D5, phase: clarify, question: "Push or request; where decoded", answer: "push, link-control ClientMsg::DaemonFacts, gated by daemon-facts/1 in the verdict", by: agent-resolved, evidence: "link.rs:958-975 decodes link control as ClientMsg; an unknown variant ends the link"}
+  - {id: D6, phase: plan, question: "start_gate.rs change vs open PR #2713", answer: "additive pub fns memory_floor_mib and load_limit only; decide untouched; follow-up to call them from decide after #2713 merges", by: agent-resolved, evidence: "orchestrator instruction"}
+reviews:
+  - {review: "A (spec)", round: 1, model: opus, verdict: CHANGES, findings: "F1-F5 MAJOR, F6-F8 MINOR", fixed: "all (F1 link-control ClientMsg + capability gate, F2 link_live, F3 real-daemon e2e + FactsProbe, F4 floor and load limit in facts, F5 projects dropped, F6 clear at confirm, F7 values 1/10/30 s, F8 touches)", note: "the fix changes behaviour claims; round 2 (sonnet, fix diff) is the orchestrator's"}
+  - {review: "B (plan)", round: 1, model: opus, verdict: CHANGES, findings: "MAJOR-1..4, MINOR-1..8", fixed: "all (M1 new readings fn, check_start_gate/state.rs untouched, cores as #2713 affinity_cores; M2 worker_cap Option; M3 structural change key; M4 stale e2e steps below PING_INTERVAL with FakeDaemon pongs; MINOR-1..8 in plan/spec/research/data-model/contracts/quickstart)", note: "spec round 1 fixes are covered by this round; re-review of the fix diff is the orchestrator's"}
+  - {review: "B (plan)", round: 2, model: sonnet, verdict: PASS, findings: "none", fixed: "n/a", note: "fix diff of round 1"}
+  - {review: "C (tasks)", round: 1, model: sonnet, verdict: CHANGES, findings: "F1-F4 MAJOR, F5-F7 MINOR", fixed: "all (F1/F2 compile-level stubs and test-support in Phase 2 before the e2e; F3 one filter per run; F4 wire stubs in T001, capability red tests T004 then impl T008; F5 paths, lib.rs mod, T012 file named, link and readings split red/green; F6 spec FR-009; F7 polish tasks stay with the close unit; ApiOptions at orchestrator/ws.rs:78); tasks renumbered T001-T021", note: "round 2 on the fix diff is the orchestrator's"}
+declined: []
+
+handover: None.
+escalation: None.
+followups:
+  - "Orchestrator: tasks review (rubrics/tasks.md) and speckit-analyze not yet run (no Agent tool); then open the design PR from /tmp/ap2452/pr-title-design.md and pr-body-design.md"
+  - "After #2713 merges: check_start_gate calls the new facts_readings function (one affinity_cores); decide calls memory_floor_mib and load_limit"
+  - "Orchestrator: review A round 2 (sonnet, fix diff of spec.md) and plan review (opus, rubrics/plan.md) not yet run; the unit had no Agent tool"
+  - "After #2713 merges: make start_gate::decide call memory_floor_mib and load_limit"

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Draft, design for owner review (this run stops here; nothing is built)
+**Status**: Closed 2026-12-18 — shipped in PRs #2691 (design), #2706 (M7). Open follow-ups: `tasks.md` Phase 7 (T037-T045, test strength from `tdd/verification.md`)
 
 **Input**: Issue #2689. jaro, 2026-12-17: "I would like to implmenet something similar to github runners. That there is an listener and daemon template then orchestrator can create an instance by creating the crd the listener should create pod deployment. Initially start with 1 coordinator = 1 pod and workers created by coordinator are running withing same pod but that will change in future"
 
@@ -185,7 +185,7 @@ Someone deletes the pod by hand, the node is lost, or the listener or orchestrat
 - **SC-001**: From creating the instance to the daemon online, a warm-image coordinator pod takes at most 120 s on the kind e2e (the same bound #2460 states for enrolment).
 - **SC-002**: After deleting an instance, no pod, secret or (retention `delete`) volume claim carrying its label exists within 60 s, in 100% of the kind e2e runs, including the run where the listener restarts during the deletion.
 - **SC-003**: With the listener enabled, the orchestrator's ServiceAccount cannot create a pod or a secret in the sessions namespace (checked by `kubectl auth can-i`), and the listener's cannot read pods in `kube-system`.
-- **SC-004**: A fresh default install (no values) renders the `crd` backend: the listener (Deployment, ServiceAccount, Role, credential Secret, NetworkPolicy egress), the CRDs, the orchestrator instance Role and one `DaemonTemplate`, and nothing else new (no pod Role). With `provisioner.enabled=false` (whatever the backend) the chart renders zero new objects and is identical to the pre-feature chart without the provisioner (checked by the chart test). `backend: pod` with the provisioner enabled renders exactly today's `provisioner-rbac.yaml`.
+- **SC-004**: A fresh default install (no values) that meets the provisioner prerequisites (postgres state, enroll and link enabled) renders the `crd` backend; one that lacks them renders none of the provisioner objects and warns in NOTES (Q4). The `crd` render is: the listener (Deployment, ServiceAccount, Role, credential Secret, NetworkPolicy egress), the CRDs, the orchestrator instance Role and one `DaemonTemplate`, and nothing else new (no pod Role). With `provisioner.enabled=false` (whatever the backend) the chart renders zero new objects and is identical to the pre-feature chart without the provisioner (checked by the chart test). `backend: pod` with the provisioner enabled renders exactly today's `provisioner-rbac.yaml`.
 - **SC-005**: After a manual pod deletion, the instance is back to `Ready` within the same 120 s bound, with one pod, never two.
 - **SC-006**: A session started on a coordinator instance's daemon in this version creates zero additional pods.
 - **SC-007**: On the local stack (FR-020), the local-stack e2e (the `local-stack-kind` CI job, folded into the production-chart kind e2e per #2657) asserts the listener Deployment is Ready and that a daemon instance can be added and reaches `Ready`; a second `mise run local-stack` run (CRDs already present) still passes.

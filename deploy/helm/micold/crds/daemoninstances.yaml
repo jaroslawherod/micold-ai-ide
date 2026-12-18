@@ -1,0 +1,217 @@
+{
+  "apiVersion": "apiextensions.k8s.io/v1",
+  "kind": "CustomResourceDefinition",
+  "metadata": {
+    "name": "daemoninstances.micold.dev"
+  },
+  "spec": {
+    "group": "micold.dev",
+    "names": {
+      "kind": "DaemonInstance",
+      "listKind": "DaemonInstanceList",
+      "plural": "daemoninstances",
+      "shortNames": [
+        "dinst"
+      ],
+      "singular": "daemoninstance"
+    },
+    "scope": "Namespaced",
+    "versions": [
+      {
+        "additionalPrinterColumns": [
+          {
+            "jsonPath": ".spec.role",
+            "name": "Role",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.phase",
+            "name": "Phase",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.reason",
+            "name": "Reason",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".status.podName",
+            "name": "Pod",
+            "type": "string"
+          },
+          {
+            "jsonPath": ".metadata.creationTimestamp",
+            "name": "Age",
+            "type": "date"
+          }
+        ],
+        "name": "v1alpha1",
+        "schema": {
+          "openAPIV3Schema": {
+            "properties": {
+              "spec": {
+                "properties": {
+                  "daemonId": {
+                    "description": "The orchestrator's daemon id.",
+                    "pattern": "^[A-Za-z0-9_.-]{1,64}$",
+                    "type": "string"
+                  },
+                  "displayName": {
+                    "description": "The daemon's name as people see it.",
+                    "maxLength": 80,
+                    "minLength": 1,
+                    "type": "string"
+                  },
+                  "parent": {
+                    "description": "The coordinator, for a worker only.",
+                    "nullable": true,
+                    "properties": {
+                      "name": {
+                        "description": "The coordinator instance's name.",
+                        "maxLength": 253,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "type": "object"
+                  },
+                  "role": {
+                    "description": "The role.",
+                    "enum": [
+                      "coordinator",
+                      "worker"
+                    ],
+                    "type": "string"
+                  },
+                  "suspended": {
+                    "default": false,
+                    "description": "Delete the pod and keep the volume.",
+                    "type": "boolean"
+                  },
+                  "templateRef": {
+                    "description": "The template.",
+                    "properties": {
+                      "name": {
+                        "description": "The template's name.",
+                        "maxLength": 253,
+                        "minLength": 1,
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "name"
+                    ],
+                    "type": "object"
+                  }
+                },
+                "required": [
+                  "templateRef",
+                  "role",
+                  "daemonId",
+                  "displayName"
+                ],
+                "type": "object",
+                "x-kubernetes-validations": [
+                  {
+                    "message": "parent is required for a worker and forbidden for a coordinator",
+                    "rule": "self.role == 'worker' ? has(self.parent) : !has(self.parent)"
+                  },
+                  {
+                    "message": "only spec.suspended may change",
+                    "rule": "oldSelf.templateRef == self.templateRef && oldSelf.role == self.role && oldSelf.daemonId == self.daemonId && oldSelf.displayName == self.displayName && has(oldSelf.parent) == has(self.parent) && (!has(self.parent) || oldSelf.parent == self.parent)"
+                  }
+                ]
+              },
+              "status": {
+                "properties": {
+                  "attempts": {
+                    "default": 0,
+                    "description": "Failed attempts so far.",
+                    "format": "uint32",
+                    "minimum": 0,
+                    "type": "integer"
+                  },
+                  "lastTransitionTime": {
+                    "description": "When the phase last changed, RFC 3339.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "message": {
+                    "description": "Why, in plain words.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "observedGeneration": {
+                    "description": "The instance generation this status answers.",
+                    "format": "int64",
+                    "nullable": true,
+                    "type": "integer"
+                  },
+                  "phase": {
+                    "description": "The phase.",
+                    "enum": [
+                      "Pending",
+                      "Creating",
+                      "Starting",
+                      "Ready",
+                      "Suspended",
+                      "Failed",
+                      "Terminating"
+                    ],
+                    "type": "string"
+                  },
+                  "podName": {
+                    "description": "The pod, once created.",
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "reason": {
+                    "description": "Why, as a code.",
+                    "enum": [
+                      "TemplateMissing",
+                      "TemplateInvalid",
+                      "TemplateFull",
+                      "Unsupported",
+                      "ImagePull",
+                      "Unschedulable",
+                      "QuotaExceeded",
+                      "CrashLoop",
+                      "StorageFailed",
+                      "EnrollmentTokenUnavailable",
+                      "NameClash",
+                      "Internal"
+                    ],
+                    "nullable": true,
+                    "type": "string"
+                  },
+                  "templateGeneration": {
+                    "description": "The template generation the pod was built from.",
+                    "format": "int64",
+                    "nullable": true,
+                    "type": "integer"
+                  }
+                },
+                "required": [
+                  "phase"
+                ],
+                "type": "object"
+              }
+            },
+            "required": [
+              "spec"
+            ],
+            "type": "object"
+          }
+        },
+        "served": true,
+        "storage": true,
+        "subresources": {
+          "status": {}
+        }
+      }
+    ]
+  }
+}

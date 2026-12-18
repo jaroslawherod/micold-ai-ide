@@ -48,6 +48,13 @@ why. **The pod kind is offered** when the chart switched the provisioner on
 URL) and the orchestrator pod has a ServiceAccount token. Otherwise every add and start is refused
 with the reason `kind_unavailable`, and the orchestrator works as it did before.
 
+From #2689 the provisioner is on by default when its prerequisites are set, and its default
+backend is `crd`: the orchestrator writes `DaemonInstance` objects and the daemon listener creates
+the pods from an administrator's `DaemonTemplate`, whose settings win over the ones below. See
+[Daemon templates and the daemon listener](daemon-templates.md) for the CRD step, the values and
+the upgrade notes (pin `provisioner.backend: pod` to keep this page's pod backend; opt out with
+`provisioner.enabled: false`).
+
 ## Adding one
 
 Send `add_provisioned_daemon` with a name and the pod settings:
