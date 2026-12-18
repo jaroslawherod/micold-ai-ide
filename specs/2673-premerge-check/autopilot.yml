@@ -10,8 +10,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
-phase: close
-next_step: "close: tdd-verify, review, open the close PR"
+phase: done
+next_step: handoff
 prs:
   - pr: 2688
     purpose: design
@@ -25,6 +25,9 @@ prs:
     purpose: M2
     state: merged
     sha: 14f44052cce9b00c29c657fedc5d1aab59d41aaa
+  - pr: 2709
+    purpose: close
+    state: open
 milestones:
   - id: M1
     tasks: T001-T008
@@ -327,11 +330,17 @@ tasks:
     model: opus
     effort: medium
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/check-doc-set-complete.sh origin/main HEAD
         status: run
-        result: pending
+        result: complete
+      - gate: scripts/tests/premerge-check.test.sh
+        status: run
+        result: green, 73 cases
+      - gate: scripts/tests/verdict-guard.test.sh
+        status: run
+        result: green, 79 cases
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
@@ -445,7 +454,17 @@ reviews:
     snapshot: "e99a380f529ca499c38b4248ad094afd6273bd9e:653b3eb4320f87ad09527f534c429cc57df0622f"
     head: 653b3eb4320f87ad09527f534c429cc57df0622f
     verdict: "CLEAN: same scoped round; no rule dropped, Verify suites 69/0 and 79/0"
+  - review: Close review
+    round: 1
+    scope: "2709"
+    snapshot: "427bf05c0deccdfc4e5ccf91d8df00878e989c7f:20f03fba536fd0c30d3b641e57f9b0979aa4220f"
+    head: e613aa83bdd76e4adb623c07fade867f755167b6
+    verdict: "CLEAN: 3 MINOR, F1 F2 fixed prose only in e613aa83b, F3 declined"
 declined:
+  - milestone: close
+    review: Close review
+    finding: "R1 F3 MINOR: rename test-list ids M1-M3 (collide with milestone names)"
+    why: "taste; the ids are scoped to the test-list table"
   - milestone: M1
     review: A
     finding: "R1 F1 MAJOR: a worktree <unit> whose ledger lost worktree_branch answers unguarded, not ledger-repairable"
