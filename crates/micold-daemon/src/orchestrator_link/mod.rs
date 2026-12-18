@@ -25,6 +25,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod dial;
+pub mod facts;
 pub mod renew;
 pub mod resend;
 pub mod tls;
@@ -224,6 +225,19 @@ pub fn spawn_with(
         }
     };
     spawn_certified(config, announcement, served, cert)
+}
+
+/// [`spawn_with`], reporting facts on `timing` instead of the contract's (#2452): a test shortens
+/// the interval to see a report in milliseconds.
+#[doc(hidden)]
+pub fn spawn_timed(
+    config: &Arc<DaemonConfig>,
+    announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    timing: facts::FactsTiming,
+) -> Option<LinkHandle> {
+    let _ = timing;
+    spawn_with(config, announcement, served)
 }
 
 /// [`spawn_with`], presenting `cert` at connect and renewing it over the link (#1729 M2); the

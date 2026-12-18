@@ -39,6 +39,7 @@ pub mod edge_proxy;
 pub mod edge_registry;
 pub mod enroll_api;
 pub mod enroll_http;
+pub mod facts;
 pub mod feed;
 pub mod github_api;
 pub mod handovers;

@@ -626,6 +626,9 @@ where
     let peer = announcement
         .capabilities
         .contains(micold_core::work_order::CAP_MCP_PEER);
+    let facts_cap = announcement
+        .capabilities
+        .contains(micold_core::work_order::CAP_DAEMON_FACTS);
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
@@ -744,9 +747,12 @@ where
                 if let Some(edge) = &edge {
                     edge.seen(shared.wall_secs());
                 }
-                match inbound(hub, daemon, peer, &payload) {
+                match inbound(hub, daemon, Caps { peer, facts: facts_cap }, &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
+                    Inbound::Facts(facts) => {
+                        let _ = facts;
+                    }
                     Inbound::Peer {
                         req,
                         identity,
@@ -943,14 +949,29 @@ enum Inbound {
         identity: micold_core::project_identity::ProjectIdentity,
         call: micold_core::mcp::peer::PeerOp,
     },
+    /// A daemon's `DaemonFacts` from a link that announced `daemon-facts/1` (#2452).
+    Facts(micold_core::orchestrator::facts::DaemonFacts),
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
 }
 
+/// The capabilities `inbound` acts on, from the daemon's announcement.
+#[derive(Debug, Clone, Copy)]
+struct Caps {
+    /// `mcp-peer/1`: a `PeerCall` is answered.
+    peer: bool,
+    /// `daemon-facts/1`: a `DaemonFacts` is kept.
+    facts: bool,
+}
+
 /// One frame from a daemon: a routed frame goes to its client, `Goodbye` ends the link, any other
 /// message is ignored.
-fn inbound(hub: &Hub, daemon: &WireDaemonId, peer: bool, payload: &[u8]) -> Inbound {
+fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbound {
+    let Caps {
+        peer,
+        facts: _facts,
+    } = caps;
     let Ok((envelope, _)) = EnvelopeHeader::parse(payload) else {
         return Inbound::Invalid;
     };
@@ -1033,4 +1054,49 @@ async fn expiry(identity: Option<&LinkIdentity>) {
         .map_or(0, |d| d.as_secs());
     let left = identity.not_after().saturating_sub(now) + 1;
     tokio::time::sleep(std::time::Duration::from_secs(left)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use micold_core::orchestrator::facts::{DaemonFacts, MemoryFigures};
+
+    use super::*;
+
+    fn facts() -> DaemonFacts {
+        DaemonFacts {
+            memory: Some(MemoryFigures {
+                limit_mib: 6144,
+                available_mib: 4000,
+            }),
+            live_workers: 2,
+            live_coordinators: 1,
+            worker_cap: Some(3),
+            memory_floor_mib: Some(1536),
+            load_limit: 4.0,
+            load1: Some(0.5),
+            cores: 4,
+        }
+    }
+
+    fn frame(msg: &ClientMsg) -> Vec<u8> {
+        control_payload(msg).expect("encodes")
+    }
+
+    fn read(facts_cap: bool, payload: &[u8]) -> Inbound {
+        let daemon = WireDaemonId::new("a").unwrap();
+        let caps = Caps {
+            peer: false,
+            facts: facts_cap,
+        };
+        inbound(&Hub::default(), &daemon, caps, payload)
+    }
+
+    /// #2452 FR-004: a report is kept only from a daemon that announced the capability; from any
+    /// other it is ignored and the link stays.
+    #[test]
+    fn a_facts_frame_is_kept_only_from_a_daemon_that_announced_the_capability() {
+        let payload = frame(&ClientMsg::DaemonFacts { facts: facts() });
+        assert!(matches!(read(true, &payload), Inbound::Facts(got) if got == facts()));
+        assert!(matches!(read(false, &payload), Inbound::Handled));
+    }
 }
