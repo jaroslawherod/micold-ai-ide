@@ -49,5 +49,5 @@ tasks:
     state: done
     gates:
       - gate: none
-        status: skipped
+        status: excluded
         result: design only
