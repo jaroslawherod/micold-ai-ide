@@ -1426,6 +1426,11 @@ pub enum ClientMsg {
         /// Echo of the [`DaemonMsg::LinkPing`] nonce.
         nonce: u64,
     },
+    /// An edge's MCP frame to the orchestrator: a response or error for a call (#2051, FR-006).
+    EdgeMcp {
+        /// The frame.
+        frame: crate::edge::frame::McpFrame,
+    },
     /// A daemon's acknowledgement on its orchestrator link (#1730 FR-007): it has every
     /// orchestrator-to-daemon frame of `conn` up to `seq`, so the orchestrator trims its backlog.
     LinkAck {
@@ -1828,6 +1833,11 @@ pub enum DaemonMsg {
     LinkPing {
         /// Opaque echo value.
         nonce: u64,
+    },
+    /// The orchestrator's MCP frame to an edge: a request or a cancel (#2051, FR-006).
+    EdgeMcp {
+        /// The frame.
+        frame: crate::edge::frame::McpFrame,
     },
     /// The orchestrator's acknowledgement on a daemon link (#1730 FR-007): it has every
     /// daemon-to-orchestrator frame of `conn` up to `seq`, so the daemon trims its backlog.

@@ -11,58 +11,10 @@ use std::time::Duration;
 use micold_core::edge::crd::Reason;
 use micold_core::edge::EdgeName;
 use micold_core::orchestrator::ca::CertLifetime;
-use micold_core::orchestrator::enroll::CreateToken;
 use micold_core::orchestrator::{LinkAnnouncement, RefuseReason};
-use micold_core::protocol::routing::WireDaemonId;
 use micold_daemon::orchestrator_link::dial::Handshake;
 use micold_daemon::orchestrator_link::renew::LinkCert;
-use rcgen::{CertificateParams, DistinguishedName, KeyPair, PKCS_ECDSA_P256_SHA256};
-use support::{dial, eventually, linked, off, orchestrator, owner, Ca};
-
-fn edge_announcement(id: &str, edge: bool) -> LinkAnnouncement {
-    let mut capabilities = vec!["sessions", "cert-renew"];
-    if edge {
-        capabilities.push("edge-mcp");
-    }
-    serde_json::from_value(serde_json::json!({
-        "id": id,
-        "kind": "host",
-        "protocol_version": micold_core::protocol::version::PROTOCOL_VERSION,
-        "capabilities": capabilities,
-    }))
-    .unwrap()
-}
-
-/// Enroll with a token bound to `name`, or `None` when the service refuses the token or the
-/// enrollment (a name that already holds a certificate).
-async fn enroll_bound(
-    service: &Arc<micold_core::orchestrator::enroll::EnrollmentService>,
-    ca: &Ca,
-    name: &str,
-) -> Option<LinkCert> {
-    let (service, ca_pem, name) = (Arc::clone(service), ca.cert_pem.clone(), name.to_owned());
-    off(move || {
-        let key = KeyPair::generate_for(&PKCS_ECDSA_P256_SHA256).unwrap();
-        let mut params = CertificateParams::new(Vec::<String>::new()).unwrap();
-        params.distinguished_name = DistinguishedName::new();
-        let csr = params.serialize_request(&key).unwrap().pem().unwrap();
-        let created = service
-            .create(
-                &owner(),
-                &CreateToken {
-                    bound_daemon_id: Some(WireDaemonId::new(name).unwrap()),
-                    ..CreateToken::default()
-                },
-                support::now(),
-            )
-            .ok()?;
-        let enrolled = service
-            .enroll(&created.token, csr.as_bytes(), support::now())
-            .ok()?;
-        LinkCert::from_pem(&key.serialize_pem(), &enrolled.certificate_pem, &ca_pem).ok()
-    })
-    .await
-}
+use support::{dial, edge_announcement, enroll_bound, eventually, linked, orchestrator, Ca};
 
 fn edge(name: &str) -> EdgeName {
     name.parse().unwrap()

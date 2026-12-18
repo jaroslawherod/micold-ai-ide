@@ -9,6 +9,7 @@ use std::sync::Arc;
 use bytes::Bytes;
 use futures_util::{SinkExt, StreamExt};
 use micold_core::connect::{hello_message, Credentials};
+use micold_core::edge::frame::McpFrame;
 use micold_core::orchestrator::announce::CertFrame;
 use micold_core::orchestrator::{
     encode_announcement, jittered, BacklogBound, ConnResume, LinkAnnouncement, LinkVerdict,
@@ -203,7 +204,7 @@ pub async fn steady<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    steady_link(framed, state, conns, bound, None).await
+    steady_link(framed, state, conns, bound, None, None).await
 }
 
 /// [`steady`], renewing `cert` over the link when it is due (#1729 FR-011): a `RenewRequest` with
@@ -223,6 +224,7 @@ where
         &mut Conns::new(),
         BacklogBound::default(),
         cert,
+        None,
     )
     .await
 }
@@ -234,11 +236,12 @@ pub async fn steady_link<S>(
     conns: &mut Conns,
     bound: BacklogBound,
     cert: Option<Arc<LinkCert>>,
+    edge: Option<&EdgeLink>,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    steady_peer(framed, state, conns, bound, cert, None).await
+    steady_peer(framed, state, conns, bound, cert, None, edge).await
 }
 
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
@@ -250,6 +253,7 @@ pub async fn steady_peer<S>(
     bound: BacklogBound,
     cert: Option<Arc<LinkCert>>,
     peer: Option<micold_core::protocol::routing::WireDaemonId>,
+    edge: Option<&EdgeLink>,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -315,6 +319,11 @@ where
                             }
                         }
                         Ok(Some(DaemonMsg::LinkResume { conns: held })) => resume(conns, &held, &out_tx),
+                        Ok(Some(DaemonMsg::EdgeMcp { frame })) => {
+                            if let Some(edge) = edge {
+                                edge(frame, out_tx.clone());
+                            }
+                        }
                         Ok(Some(DaemonMsg::PeerAnswer { req, result })) => {
                             if let Some(gateway) = &gateway {
                                 gateway.answered(req, result);
@@ -463,6 +472,15 @@ fn link_control(payload: &[u8]) -> io::Result<Option<DaemonMsg>> {
     serde_json::from_slice::<DaemonMsg>(body)
         .map(Some)
         .map_err(invalid)
+}
+
+/// The edge hook: gets each MCP frame the orchestrator sends, and the link's outbound queue to
+/// answer on. It must not block.
+pub type EdgeLink = Arc<dyn Fn(McpFrame, mpsc::Sender<Bytes>) + Send + Sync>;
+
+/// An MCP frame for the orchestrator, as the link's outbound queue carries it.
+pub fn edge_frame(frame: McpFrame) -> Bytes {
+    control_frame(&ClientMsg::EdgeMcp { frame })
 }
 
 fn control_frame(msg: &ClientMsg) -> Bytes {

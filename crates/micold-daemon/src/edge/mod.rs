@@ -12,7 +12,11 @@ use micold_core::edge::EdgeName;
 use micold_core::orchestrator::announce::EDGE_MCP;
 
 use crate::enroll::{enroll, EnrollArgs};
-use crate::orchestrator_link::{announcement, spawn_with};
+use crate::orchestrator_link::{announcement, edge_frame, spawn_edge, EdgeLink};
+use micold_core::edge::frame::McpFrame;
+use std::collections::HashMap;
+use std::sync::Mutex;
+use upstream::Upstreams;
 
 pub mod upstream;
 
@@ -34,6 +38,10 @@ pub struct EdgeArgs {
     pub enroll_url: String,
     /// The CA's SHA-256, lower-case hex.
     pub ca_sha256: String,
+    /// The pod's MCP servers, `name=url` comma-separated (`MICOLD_EDGE_UPSTREAMS`).
+    pub upstreams: String,
+    /// The limit of one call to an MCP server (`MICOLD_EDGE_CALL_TIMEOUT_SECONDS`).
+    pub call_timeout: Duration,
 }
 
 impl EdgeArgs {
@@ -74,6 +82,11 @@ impl EdgeArgs {
             link_url: need("MICOLD_EDGE_LINK_URL")?,
             enroll_url: need("MICOLD_EDGE_ENROLL_URL")?,
             ca_sha256: need("MICOLD_EDGE_CA_SHA256")?.to_ascii_lowercase(),
+            upstreams: env("MICOLD_EDGE_UPSTREAMS").unwrap_or_default(),
+            call_timeout: env("MICOLD_EDGE_CALL_TIMEOUT_SECONDS")
+                .and_then(|v| v.parse().ok())
+                .filter(|secs| *secs > 0)
+                .map_or(upstream::DEFAULT_CALL_TIMEOUT, Duration::from_secs),
         })
     }
 
@@ -132,12 +145,49 @@ pub async fn run(args: EdgeArgs) -> Result<(), String> {
     let config = Arc::new(config);
     let mut announced = announcement(&config);
     announced.capabilities.insert(EDGE_MCP.to_owned());
-    let link = spawn_with(&config, announced, None)
+    let servers = upstream::parse_servers(&args.upstreams)?;
+    let hook = frame_handler(Upstreams::new(servers, args.call_timeout));
+    let link = spawn_edge(&config, announced, hook)
         .ok_or_else(|| "the edge has no link to dial".to_owned())?;
     while !link.is_finished() {
         tokio::time::sleep(Duration::from_secs(1)).await;
     }
     Err("the link task ended".to_owned())
+}
+
+/// The link's frame hook: each `Request` runs against its MCP server on a task of its own and its
+/// answer goes back as a `Response` or `Error`; a `Cancel` stops the call.
+pub fn frame_handler(upstreams: Arc<Upstreams>) -> EdgeLink {
+    let running: Arc<Mutex<HashMap<u64, tokio::task::AbortHandle>>> = Arc::default();
+    Arc::new(move |frame, out| match frame {
+        McpFrame::Request {
+            call_id,
+            server,
+            json,
+        } => {
+            let (upstreams, table) = (Arc::clone(&upstreams), Arc::clone(&running));
+            let mut calls = running.lock().expect("calls lock");
+            let task = tokio::spawn(async move {
+                let reply = match upstreams.call(server, json).await {
+                    Ok(json) => McpFrame::Response { call_id, json },
+                    Err((code, message)) => McpFrame::Error {
+                        call_id,
+                        code,
+                        message,
+                    },
+                };
+                table.lock().expect("calls lock").remove(&call_id);
+                let _ = out.send(edge_frame(reply.bounded())).await;
+            });
+            calls.insert(call_id, task.abort_handle());
+        }
+        McpFrame::Cancel { call_id } => {
+            if let Some(task) = running.lock().expect("calls lock").remove(&call_id) {
+                task.abort();
+            }
+        }
+        McpFrame::Response { .. } | McpFrame::Error { .. } => {}
+    })
 }
 
 /// The subcommand's entry point: its exit status.

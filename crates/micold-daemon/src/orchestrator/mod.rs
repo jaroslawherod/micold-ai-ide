@@ -160,6 +160,10 @@ impl Shared {
         saves: Arc<SaveQueue>,
         metrics: Arc<Metrics>,
     ) -> Self {
+        let edges: Arc<edge_registry::EdgeRegistry> = Arc::default();
+        let tasks = task_book::TaskBook::default();
+        let proxy = Arc::clone(edges.proxy());
+        tasks.on_end(move |daemon, task| proxy.revoke_task(daemon, task));
         Self {
             registry: Mutex::new(registry),
             clock,
@@ -174,8 +178,8 @@ impl Shared {
             memories: Mutex::default(),
             claude_states: Mutex::default(),
             handovers: handovers::Handovers::default(),
-            tasks: task_book::TaskBook::default(),
-            edges: Arc::default(),
+            tasks,
+            edges,
             metrics,
             shutdown: shutdown::Shutdown::default(),
         }
@@ -1371,11 +1375,26 @@ async fn serve_all(
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         let migrating =
             has_tokens.then(|| AbortOnDrop(tokio::spawn(Arc::clone(&directory).migrate_linked())));
+        let mut options = api.options;
+        let proxy = Arc::clone(shared.edges().proxy());
+        let base = std::env::var("MICOLD_EDGE_MCP_URL")
+            .ok()
+            .filter(|v| !v.is_empty())
+            .or_else(|| {
+                api.listener
+                    .local_addr()
+                    .ok()
+                    .map(|addr| format!("http://127.0.0.1:{}", addr.port()))
+            });
+        if let Some(base) = base {
+            proxy.set_base_url(base);
+        }
+        options.edge_mcp = Some(proxy);
         let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
             directory,
-            api.options,
+            options,
         )));
         (serving, migrating)
     });

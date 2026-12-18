@@ -128,7 +128,11 @@ impl Writer {
 pub struct TaskBook {
     inner: Mutex<Inner>,
     writer: Mutex<Option<Writer>>,
+    on_end: Mutex<Option<EndHook>>,
 }
+
+/// What runs when a task ends.
+type EndHook = std::sync::Arc<dyn Fn(&str, &str) + Send + Sync>;
 
 impl Drop for TaskBook {
     /// Writes what is still queued before the process lets go of the store.
@@ -227,10 +231,33 @@ impl TaskBook {
 
     /// The task is over (or was refused): forget it.
     pub fn end(&self, daemon: &str, task: &TaskId) {
-        let mut inner = self.lock();
-        if inner.rows.remove(&key(daemon, task)).is_some() {
-            self.write(Write::Delete(daemon.to_owned(), task.clone()));
+        let removed = {
+            let mut inner = self.lock();
+            let removed = inner.rows.remove(&key(daemon, task)).is_some();
+            if removed {
+                self.write(Write::Delete(daemon.to_owned(), task.clone()));
+            }
+            removed
+        };
+        if removed {
+            self.ended(daemon, [task.as_str()]);
         }
+    }
+
+    /// Run the end hook for `tasks` of `daemon`.
+    fn ended<'a>(&self, daemon: &str, tasks: impl IntoIterator<Item = &'a str>) {
+        let hook = self.on_end.lock().expect("end hook lock").clone();
+        if let Some(hook) = hook {
+            for task in tasks {
+                hook(daemon, task);
+            }
+        }
+    }
+
+    /// Run `hook` with the daemon and task id whenever a task ends or its daemon is forgotten
+    /// (#2051: its edge grants are revoked).
+    pub fn on_end(&self, hook: impl Fn(&str, &str) + Send + Sync + 'static) {
+        *self.on_end.lock().expect("end hook lock") = Some(std::sync::Arc::new(hook));
     }
 
     /// `daemon` announced `boot_id`. A changed one means the daemon restarted: its running tasks
@@ -286,10 +313,20 @@ impl TaskBook {
     /// the writer queue, behind the changes already queued, so a late `Put` or `Boot` cannot
     /// bring them back after the cascade of `SqlSetupStore::forget_daemon`.
     pub fn forget_daemon(&self, daemon: &str) {
-        let mut inner = self.lock();
-        inner.rows.retain(|(d, _), _| d != daemon);
-        inner.boots.remove(daemon);
-        self.write(Write::Forget(daemon.to_owned()));
+        let mut gone = Vec::new();
+        {
+            let mut inner = self.lock();
+            inner.rows.retain(|(d, t), _| {
+                let keep = d != daemon;
+                if !keep {
+                    gone.push(t.clone());
+                }
+                keep
+            });
+            inner.boots.remove(daemon);
+            self.write(Write::Forget(daemon.to_owned()));
+        }
+        self.ended(daemon, gone.iter().map(String::as_str));
     }
 
     /// The tasks of `daemon` that a restart interrupted (every daemon with `None`).
@@ -446,6 +483,34 @@ mod tests {
             book.work_order_at("d1", "remote:x/z", "w1"),
             None,
             "another project"
+        );
+    }
+
+    #[test]
+    fn the_end_hook_runs_for_a_removed_row_only_and_for_a_forgotten_daemon() {
+        let book = TaskBook::default();
+        let ended = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let seen = std::sync::Arc::clone(&ended);
+        book.on_end(move |d, t| seen.lock().unwrap().push(format!("{d}/{t}")));
+        begin(&book, "d1", "a", "d1:p", "w1");
+        begin(&book, "d2", "a", "d2:p", "w1");
+        begin(&book, "d2", "b", "d2:p", "w2");
+        book.end("d3", &task("a"));
+        assert!(ended.lock().unwrap().is_empty(), "no row, no hook");
+        book.end("d1", &task("a"));
+        book.end("d1", &task("a"));
+        book.forget_daemon("d2");
+        let mut ended = ended.lock().unwrap().clone();
+        ended.sort();
+        let a = task("a");
+        let b = task("b");
+        assert_eq!(
+            ended,
+            vec![
+                format!("d1/{}", a.as_str()),
+                format!("d2/{}", a.as_str()),
+                format!("d2/{}", b.as_str()),
+            ]
         );
     }
 

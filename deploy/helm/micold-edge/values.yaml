@@ -67,4 +67,9 @@ ports:
   grafana: 8000
   kubernetes: 8001
 
+mcp:
+  # How long the edge waits for one MCP server call before it answers the session with an error.
+  # At most 70: the control site gives up on a call after 75 s.
+  callTimeoutSeconds: 60
+
 resources: {}

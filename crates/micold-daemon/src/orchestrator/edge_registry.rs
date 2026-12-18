@@ -34,6 +34,7 @@ pub struct EdgeRegistry {
     changed: watch::Sender<u64>,
     /// Registry-wide link counter, so a recreated `Edge` never repeats a generation.
     links: std::sync::atomic::AtomicU64,
+    proxy: Arc<super::edge_proxy::EdgeProxy>,
 }
 
 impl Default for EdgeRegistry {
@@ -42,11 +43,27 @@ impl Default for EdgeRegistry {
             edges: Mutex::default(),
             changed: watch::channel(0).0,
             links: std::sync::atomic::AtomicU64::new(0),
+            proxy: Arc::default(),
         }
     }
 }
 
 impl EdgeRegistry {
+    /// The MCP calls over the edges' links (#2051, M2).
+    pub fn proxy(&self) -> &Arc<super::edge_proxy::EdgeProxy> {
+        &self.proxy
+    }
+
+    /// The names of the edges that exist.
+    pub fn names(&self) -> Vec<EdgeName> {
+        self.edges
+            .lock()
+            .expect("edge registry lock")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
     fn edit<T>(&self, change: impl FnOnce(&mut BTreeMap<EdgeName, Entry>) -> T) -> T {
         let out = change(&mut self.edges.lock().expect("edge registry lock"));
         self.changed.send_modify(|n| *n += 1);
@@ -165,8 +182,10 @@ impl EdgeLinkGuard {
     }
 }
 
-impl Drop for EdgeLinkGuard {
-    fn drop(&mut self) {
+impl EdgeLinkGuard {
+    /// The link is lost: the edge shows offline now, not when the link's task ends after its
+    /// deadline (FR-006).
+    pub fn went_offline(&self) {
         let reason = *self.closing.lock().expect("closing lock");
         let generation = self.generation;
         self.registry.edit(|edges| {
@@ -178,6 +197,12 @@ impl Drop for EdgeLinkGuard {
                 entry.state.reason = reason;
             }
         });
+    }
+}
+
+impl Drop for EdgeLinkGuard {
+    fn drop(&mut self) {
+        self.went_offline();
     }
 }
 
