@@ -5451,16 +5451,16 @@ impl DaemonState {
         let inner = self.lock();
         let workspace = inner.catalog.workspace();
         let (mut workers, mut coordinators) = (0, 0);
-        for (id, live) in &inner.sessions {
-            // A session still starting counts too, so concurrent starts cannot pass the cap.
-            if !inner.starting.contains_key(id)
-                && !live
-                    .procs
-                    .get(&SessionProcess::Primary)
-                    .is_some_and(|p| p.is_alive())
-            {
-                continue;
-            }
+        // A session still starting counts too, even before it has an entry in `sessions`.
+        let mut ids: std::collections::BTreeSet<SessionId> =
+            inner.starting.keys().copied().collect();
+        ids.extend(inner.sessions.iter().filter_map(|(id, live)| {
+            live.procs
+                .get(&SessionProcess::Primary)
+                .is_some_and(|p| p.is_alive())
+                .then_some(*id)
+        }));
+        for id in &ids {
             let Some((_, session)) = workspace.find_session(*id) else {
                 continue;
             };
