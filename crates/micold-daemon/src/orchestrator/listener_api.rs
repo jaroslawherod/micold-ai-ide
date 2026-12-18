@@ -38,6 +38,52 @@ pub trait DaemonLookup: Send + Sync {
     fn standing<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, DaemonStanding>;
 }
 
+/// [`DaemonLookup`] over the `provisioned_daemons` rows and the enrolment store.
+pub struct StoreLookup {
+    rows: Arc<super::db::provisioned::SqlProvisionedStore>,
+    enrollment: Arc<micold_core::orchestrator::enroll::EnrollmentService>,
+}
+
+impl StoreLookup {
+    /// A lookup over `rows` and `enrollment`.
+    pub fn new(
+        rows: Arc<super::db::provisioned::SqlProvisionedStore>,
+        enrollment: Arc<micold_core::orchestrator::enroll::EnrollmentService>,
+    ) -> Self {
+        Self { rows, enrollment }
+    }
+}
+
+impl DaemonLookup for StoreLookup {
+    fn standing<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, DaemonStanding> {
+        use micold_core::orchestrator::provisioning::ProvisionState;
+        use micold_core::protocol::routing::WireDaemonId;
+        let (rows, enrollment, id) = (
+            Arc::clone(&self.rows),
+            Arc::clone(&self.enrollment),
+            daemon_id.to_owned(),
+        );
+        Box::pin(async move {
+            tokio::task::spawn_blocking(move || {
+                let Ok(wire) = WireDaemonId::new(&id) else {
+                    return DaemonStanding::Unknown;
+                };
+                if matches!(enrollment.enrolled(&wire), Ok(Some(_))) {
+                    return DaemonStanding::Enrolled;
+                }
+                match rows.get(&id) {
+                    Ok(Some(row)) if matches!(row.state, ProvisionState::Starting { .. }) => {
+                        DaemonStanding::Starting
+                    }
+                    _ => DaemonStanding::Unknown,
+                }
+            })
+            .await
+            .unwrap_or(DaemonStanding::Unknown)
+        })
+    }
+}
+
 /// The endpoint's state.
 pub struct ListenerApi {
     credential: Vec<u8>,
