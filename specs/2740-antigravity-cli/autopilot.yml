@@ -5,10 +5,10 @@ input: "Spec+Plan+Tasks 2740 (design only): Google Antigravity CLI (agy) support
 labels:
   - "flow:feature"
 effort: low
-model: session
+model: sonnet
 worktree_branch: claude/project-thread-pa9kou
 started: 2026-12-18
-phase: design
+phase: milestones
 next_step: orchestrator runs one fresh reviewer over the design files (/tmp/scratch-2740/review-prompt.txt), then opens the design PR
 prs: []
 milestones:
@@ -39,3 +39,5 @@ declined: []
 handover: "None."
 escalation: "None."
 followups: []
+supervised: false
+tasks: []
