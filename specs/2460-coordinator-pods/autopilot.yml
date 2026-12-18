@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: milestones
-next_step: "M1 continue once M12a #2451 is on origin/main: T005/T006, T011-T014, then verify (reviews A and B) and the M1 PR"
+next_step: "M1 verify: act on reviews A (code-review high) and B (conformance) dispatched from /tmp/scratch-2460/m1-review-{A,B}.txt, then fill REVIEW_A/REVIEW_B in /tmp/scratch-2460/m1-pr-body.md, record verdicts, push and hand the PR text over"
 prs: []
 milestones:
   - id: M1
@@ -96,18 +96,33 @@ tasks:
         status: excluded
         reason: "kind/kubectl unavailable in the cloud container; T013 waits on M12a"
   - id: M1-T005-T006-T011-T014
-    unit: milestone unit M1
+    unit: milestone unit M1 part 3 (local branch m1-2460, merged origin/main e0129748b with M12a)
     model: opus
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
-      - gate: M12a state check (origin/main 12cbc1664, 2026-12-18)
+      - gate: M12a state check
         status: run
-        result: "not merged: PR #2728 is a draft with spec artifacts only, no create_coordinator, CoordinatorStore or migration 0018 in code"
-      - gate: M12a state check (origin/main fddec1b3f, 2026-12-18 19:21)
+        result: "merged on origin/main as e0129748b (#2735); merged into m1-2460 at 543bf80c1, protocol 117 -> 118 after #2452"
+      - gate: cargo fmt --check; cargo check --workspace --all-targets
         status: run
-        result: "not merged: no create_coordinator or CoordinatorStore under crates/ on origin/main"
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-core --lib; --test main schema_hash protocol_roundtrip client_api"
+        status: run
+        result: "pass (2389; 87; 11)"
+      - gate: "cargo test -p micold-daemon --test orchestrator: coordinator_runtime_store ws_coordinator ws_migration store_migrations ws_viewer"
+        status: run
+        result: "pass; T005 red against todo!() stubs (2 failed), T011 red by mutation (implicit refusal and pending send removed: 2 failed)"
+      - gate: "scripts/tests/e2e-inventory.test.sh, e2e-kind-common.test.sh; scripts/check-doc-set-complete.sh"
+        status: run
+        result: pass
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
 decisions:
   - id: D15
     phase: milestones
@@ -266,21 +281,30 @@ reviews:
     snapshot: "121be784be5dc01db7990cda01bbbc5fcd0d52ad:3116c9734626f27f3fda4acbb1dbbdfe06bfa671"
     head: 503e18f986ebdfc47e0123f8553967e18b370127
     verdict: "CLEAN: 1 MINOR fixed (stale pending row dropped)"
+  - review: Review A M1 (code-review high)
+    round: 1
+    scope: "origin/main...HEAD"
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 225bf777a9f35488d55603c9b30de9cb51f94d47
+    verdict: pending
+  - review: Review B M1 (conformance)
+    round: 1
+    scope: "origin/main...HEAD"
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 225bf777a9f35488d55603c9b30de9cb51f94d47
+    verdict: pending
 declined: []
 handover: |
-  Note (2026-12-18, local-stack thread): PR #2731 (#2722) merged: provisioned pods get DaemonTemplate env (defaults daemons.env); sign-in claude token_file /etc/micold/signin/claude/token; scripts/e2e-provisioned-session.mjs (kind L16) checks enrolment, clone, structured session: reuse it in C-steps. Message the "Make coordinator pods work on local stack" thread when coordinator code merges.
-  Done (local commits on m1-2460, not pushed): T001-T004 (part 1) and T007-T010 (part 2).
-  T008 crates/micold-daemon/src/state_area.rs: StateArea::{at, ensure, exists, write_ledger, commit_changes, remove, watch},
-  existing(), StartRefusal, Started; repo <data_dir>/coordinator-areas/<id> (main, empty root commit), worktree
-  .claude/worktrees/state (branch state), layout committed; runtime git author (-c user.*), no hooks, no signing; one global
-  commit mutex; AreaWatch = notify watcher + thread, 2 s settle. T010: DaemonState::{data_dir, start_coordinator_session,
-  write_coordinator_ledger, remove_coordinator_area, watch_existing_areas (called at boot in server.rs), area_of}; field
-  area_watches; Catalog::{register_area_project (not made active), area_of}; Standing::coordinator_area() in core depth.rs;
-  server.rs arms for the three ClientMsg (spawn_blocking; Busy names the occupant; NotFound "area_missing" = server::AREA_MISSING);
-  spawn_session_start reply now carries its OperationResult; refuse_area_project on ProjectAdd/Remove/Rename;
-  CAP_COORDINATOR_AREA announced; orchestrator_link::announced_identities, list.rs and watch.rs skip tagged projects.
-  Tests: tests/state_area.rs (wired in tests/main.rs), 3 area tests in one_session_per_worktree.rs, 1 in cleared_session_restart.rs.
-  Next: when M12a #2451 is on origin/main: T005/T006, T011-T014, then verify.md (review A high, review B once) and the M1 PR.
-  Reviews A and B not run yet (milestone incomplete). Root-only core settings test failures remain environment noise.
+  Done on m1-2460 (pushed to claude/project-thread-20qzqf, draft PR #2737): all of M1 T001-T014. Merged origin/main
+  (M12a e0129748b) at 543bf80c1; protocol 118. T005/T006 migration 0019 + db/coordinator_runtime.rs; T011/T012
+  orchestrator/coordinator_runtime.rs (start_session, get, remove, remove_pending_on), LinkDirectory::coordinator_area
+  (directory.rs, InProcess::on_each_link shared with migrate_linked, remove_areas_linked spawned in mod.rs), ws.rs arms,
+  client_api messages/classify, core coordinator_pod.rs (Placement, PodState), briefing::ledger_mirror, generated TS;
+  T013 scripts/e2e-kind-coordinator-area.sh sourced in e2e-kind.sh provisioner block; T014 docs/user-guide/coordinators.md.
+  Drift: specs/2460-coordinator-pods/drift-M1.md. Reviews A and B round 1 not yet returned (prompts in
+  /tmp/scratch-2460/m1-review-A.txt and -B.txt, snapshot 07103cb22:225bf777a). PR title/body drafted in
+  /tmp/scratch-2460/m1-pr-title.txt and m1-pr-body.md (REVIEW_A/REVIEW_B placeholders).
+  Next: act on the review findings (review-rounds.md), record verdicts with scripts/autopilot/record-verdict.sh, fill the
+  body, push, return DONE with PR #2737.
 escalation: None.
 followups: []
