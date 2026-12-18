@@ -21,11 +21,11 @@ description: "Task list for the unit record in the orchestrator store (M5 cut)"
 
 ## Phase 2: User Story 1 - a started worker has a unit row that outlives the orchestrator (P1) 🎯 MVP
 
-- [ ] T004 [US1] Add `crates/micold-daemon/migrations/sqlite/0017_units.sql` and `migrations/postgres/0017_units.sql` (tables and partial unique index of `data-model.md`; `COLLATE "C"` on PostgreSQL)
-- [ ] T005 [P] [US1] Add fixtures `crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0017.sql` and extend the migration chain in `crates/micold-daemon/tests/orchestrator/store_migrations.rs`
-- [ ] T006 [US1] Write failing `SqlUnitStore` tests on SQLite (create, restart persistence on a reopened file, second live refused, `set_state` running beside live refused, ended then new row, unknown state skipped, concurrent raises both count, daemon removal keeps the row; NotFound for `set_state`/`set_pr`/`raise_attempt`; empty names and PR below 1 refused) in `crates/micold-daemon/src/orchestrator/db/units.rs` test module
+- [ ] T004 [US1] Write failing `SqlUnitStore` tests on SQLite (create, restart persistence on a reopened file, second live refused, `set_state` running beside live refused, ended then new row, unknown state skipped, concurrent raises both count, daemon removal keeps the row; NotFound for `set_state`/`set_pr`/`raise_attempt`; empty names and PR below 1 refused) in `crates/micold-daemon/src/orchestrator/db/units.rs` test module
+- [ ] T005 [US1] Add `crates/micold-daemon/migrations/sqlite/0017_units.sql` and `migrations/postgres/0017_units.sql` (tables and partial unique index of `data-model.md`; `COLLATE "C"` on PostgreSQL)
+- [ ] T006 [P] [US1] Add fixtures `crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0017.sql` that seed `coordinators` and `units`, so the existing chain test in `store_migrations.rs` covers them
 - [ ] T007 [US1] Add `SqlUnitStore` (`start_unit` in one write transaction, unique violation to `LiveUnitExists`, atomic `raise_attempt`, skip-and-log load) in `crates/micold-daemon/src/orchestrator/db/units.rs`; `pub mod units` in `db/mod.rs`
-- [ ] T008 [US1] Write failing start-path integration tests (worker start records; root start keyed `.`; terminal, beside-live and refused start record nothing; restart reads the row back; a failing store or a `LiveUnitExists` race leaves the started session intact) in `crates/micold-daemon/tests/orchestrator/ws_units.rs`, `mod ws_units` in `tests/orchestrator/main.rs`
+- [ ] T008 [US1] Write failing start-path integration tests (worker start records; root start keyed `.`; terminal, beside-live and refused start record nothing and the refusal, e.g. `no_capacity`, reaches the caller unchanged; restart reads the row back; a failing store or a `LiveUnitExists` race leaves the started session intact) in `crates/micold-daemon/tests/orchestrator/ws_units.rs`, `mod ws_units` in `tests/orchestrator/main.rs`
 - [ ] T009 [US2] Write failing tests that the start result and events name no daemon, and that the stored project column and serialized record hold no daemon id, in `crates/micold-daemon/tests/orchestrator/ws_units.rs`
 - [ ] T010 [US1] Add `InProcess.units`, `with_units` and the `record_unit` hook (via `spawn_blocking`, errors logged at `warn`) in `crates/micold-daemon/src/orchestrator/directory.rs`
 - [ ] T011 [US1] Build `SqlUnitStore` in `TokenService::open` (`crates/micold-daemon/src/orchestrator/tokens.rs`) and pass `with_units` in `serve_all` (`crates/micold-daemon/src/orchestrator/mod.rs`)
@@ -37,7 +37,7 @@ description: "Task list for the unit record in the orchestrator store (M5 cut)"
 
 ## Dependencies
 
-T001 -> T002 -> T003 -> T006/T007 -> T008 -> T009 -> T010 -> T011. T004 precedes T006; T005 is parallel with T006.
+T001 -> T002 -> T003 -> T004 -> T005 -> T006/T007 -> T008 -> T009 -> T010 -> T011. T006 (fixtures) is parallel with T007.
 
 ## Implementation Strategy
 
