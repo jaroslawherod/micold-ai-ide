@@ -486,3 +486,68 @@ async fn a_secret_of_the_same_name_owned_by_something_else_is_kept_and_a_name_cl
     assert!(secret["metadata"]["labels"]["micold.dev/instance"].is_null());
     assert!(!w.has(ObjectKind::Pod, "micold-d1"));
 }
+
+/// A store whose list always fails: the pass errors, the leader keeps renewing.
+struct BrokenStore;
+
+impl InstanceStore for BrokenStore {
+    fn instances(&self) -> BoxFuture<'_, Result<Vec<InstanceObject>, String>> {
+        Box::pin(async { Err("api down".to_owned()) })
+    }
+    fn templates(&self) -> BoxFuture<'_, Result<Vec<TemplateObject>, String>> {
+        Box::pin(async { Err("api down".to_owned()) })
+    }
+    fn set_status<'a>(
+        &'a self,
+        _: &'a str,
+        _: &'a DaemonInstanceStatus,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+    fn set_finalizer<'a>(&'a self, _: &'a str, _: bool) -> BoxFuture<'a, Result<(), String>> {
+        Box::pin(async { Ok(()) })
+    }
+}
+
+#[tokio::test]
+async fn a_failed_pass_keeps_the_lead_and_retries_after_a_renew() {
+    let w = world(Retention::Delete);
+    let mut exec = executor(&w.store, &w.cluster, &w.tokens);
+    exec.store = Arc::new(BrokenStore);
+    let lease = Arc::new(MemoryLease::default());
+    let listener = Listener {
+        exec,
+        lease: lease.clone(),
+        identity: "a".into(),
+        wake: Arc::new(tokio::sync::Notify::new()),
+    };
+    assert_eq!(
+        listener.step(100, true).await,
+        Some(Some(micold_daemon::listener::run::RENEW))
+    );
+    assert_eq!(lease.holder().as_deref(), Some("a"));
+}
+
+#[tokio::test(start_paused = true)]
+async fn run_reconciles_at_once_and_again_on_a_watch_wake_up() {
+    let w = world(Retention::Delete);
+    let lease = Arc::new(MemoryLease::default());
+    let listener = replica(&w, &lease, "a");
+    let wake = listener.wake.clone();
+    let task = tokio::spawn(async move { listener.run().await });
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert_eq!(lease.holder().as_deref(), Some("a"), "leads at once");
+    let calls = w.cluster.calls().len();
+    w.store.create(coordinator("d1"));
+    wake.notify_one();
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+    assert!(
+        w.store.get("micold-d1").unwrap().has_finalizer,
+        "a wake-up runs a pass without waiting for the resync"
+    );
+    for _ in 0..4 {
+        tokio::time::sleep(micold_daemon::listener::run::RENEW).await;
+    }
+    assert!(w.cluster.calls().len() > calls, "requeued passes follow");
+    task.abort();
+}

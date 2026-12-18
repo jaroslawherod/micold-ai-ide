@@ -23,6 +23,7 @@ mod config_projects;
 mod config_reload;
 mod every_test_file_is_wired;
 mod image_binaries;
+mod kube_adapters;
 mod log_redaction;
 mod mcp_relay;
 mod pasted_cleanup;
