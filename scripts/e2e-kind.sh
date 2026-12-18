@@ -444,6 +444,43 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   else
     did="$MICOLD_E2E_PROV_DAEMON"
     sel="micold.dev/daemon=$did"
+
+    # US3 scenario 2, FR-022, SC-007 (#1957 T047): an orchestrator restart leaves the pod alone (same
+    # pod uid) and the daemon re-links by itself: listed running and online within 120 s.
+    prov_online() {
+      prov_call "{\"id\": 4, \"type\": \"list_daemons\"}" | jq -e --arg d "$did" '[.rows[]? | select(.id == $d and .status == "online")] | length == 1' >/dev/null
+    }
+    prov_back() {
+      local i st
+      for i in $(seq 1 60); do
+        st="$(prov_call "{\"id\": 3, \"type\": \"list_provisioned_daemons\"}" | jq -r --arg d "$did" '.rows[]? | select(.id == $d) | .state')"
+        [ "$st" = running ] && prov_online && return 0
+        sleep 2
+      done
+      say "provisioner: after the restart the daemon is ${st:-unlisted}, or not online" >&2
+      return 1
+    }
+    if ! prov_online; then
+      prov_fail "the started daemon $did is not online in list_daemons before the restart"
+    else
+      uid_before="$(provk get pod -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
+      say "provisioner: restarting the orchestrator; pod $uid_before must stay and re-link"
+      orch_deploy="$(kubectl --context "kind-$cluster" -n "$ns" get deploy -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
+      kubectl --context "kind-$cluster" -n "$ns" rollout restart "$orch_deploy" >/dev/null &&
+        kubectl --context "kind-$cluster" -n "$ns" rollout status "$orch_deploy" --timeout=300s >/dev/null ||
+        prov_fail "the orchestrator did not roll out again"
+      E2E_PF_PID="$prov_pf_pid"
+      if ! e2e_owner_signin "$ns"; then
+        prov_fail "owner sign-in after the orchestrator restart"
+      else
+        prov_pf_pid="$E2E_PF_PID"
+        prov_back || prov_fail "the daemon $did did not come back running and online after the orchestrator restart"
+        uid_after="$(provk get pod -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
+        [ -n "$uid_before" ] && [ "$uid_before" = "$uid_after" ] ||
+          prov_fail "the restart touched the target: pod uid $uid_before became ${uid_after:-none}"
+      fi
+    fi
+
     say "provisioner: the daemon $did is online; stopping it"
     prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "stop request failed"
     prov_wait_gone pod "$sel" || prov_fail "the pod of $did is still there after stop"

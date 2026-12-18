@@ -309,7 +309,7 @@ async fn a_permission_prompt_is_pushed_answered_and_resolved() {
     let daemon = api
         .daemon("d1", catalog(dir.path(), vec![structured]))
         .await;
-    crate::mcp::serve_tool_server(&daemon.state, bindings.path().to_path_buf()).await;
+    crate::mcp::serve_tool_server_as_is(&daemon.state, bindings.path().to_path_buf()).await;
     let script = gated_prompt(dir.path(), "gate1", "p1") + &gated_prompt(dir.path(), "gate2", "p2");
     stream_script(dir.path(), &script);
     daemon

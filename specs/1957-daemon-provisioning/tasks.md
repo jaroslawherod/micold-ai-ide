@@ -82,14 +82,14 @@ Orchestrator side.
 
 ## Phase 8: Restart, gate script, parity (US3, FR-025)
 
-- [ ] T047 [P] [US3] Failing `micold-e2e` restart test: running provisioned daemons re-link within 60 s with no re-provision (FR-022, SC-007), in `crates/micold-e2e/tests/provisioning_restart.rs`; make it pass
-- [ ] T048 [P] [US3] Failing `scripts/tests/no-client-provisioning.test.sh`: `apps/client` and `packages/protocol` reference no cluster client, `kubectl` or `kubeconfig`; only orchestrator crates use `micold_core::orchestrator::provisioning`; no leftover container, SSH, upload, host-key or `public_key` names in the provisioning code and `packages/protocol`; nothing under it imports `micold_core::{sandbox,ssh,provision,kube}` (FR-025, FR-026, D16); then make it pass, wired into `mise run gate`
-- [ ] T049 [US3] Parity rows: each row of the parity matrix's "daemon provisioning" entry gets a named e2e spec (SC-006); update the matrix doc and `docs/SUMMARY.md` links
+- [x] T047 [P] [US3] Failing `micold-e2e` restart test: running provisioned daemons re-link within 60 s with no re-provision (FR-022, SC-007), in `crates/micold-e2e/tests/provisioning_restart.rs`; make it pass
+- [x] T048 [P] [US3] Failing `scripts/tests/no-client-provisioning.test.sh`: `apps/client` and `packages/protocol` reference no cluster client, `kubectl` or `kubeconfig`; only orchestrator crates use `micold_core::orchestrator::provisioning`; no leftover container, SSH, upload, host-key or `public_key` names in the provisioning code and `packages/protocol`; nothing under it imports `micold_core::{sandbox,ssh,provision,kube}` (FR-025, FR-026, D16); then make it pass, wired into `mise run gate`
+- [x] T049 [US3] Parity rows: each row of the parity matrix's "daemon provisioning" entry gets a named e2e spec (SC-006); update the matrix doc and `docs/SUMMARY.md` links
 
 ## Phase 9: Polish (close unit, no code)
 
-- [ ] T050 Run quickstart.md §A to §D and record results in the PR
-- [ ] T051 Tick all tasks, set the spec status to implemented, and update `docs/SUMMARY.md` if any new doc is unlinked
+- [x] T050 Run quickstart.md §A to §D and record results in the PR
+- [x] T051 Tick all tasks, set the spec status to implemented, and update `docs/SUMMARY.md` if any new doc is unlinked
 
 ## Dependencies
 
