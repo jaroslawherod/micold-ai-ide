@@ -23,6 +23,7 @@ Answer: the same `coordinator` body.
 | a project not in the tenant registry | `refused`, reason `unknown_project` |
 | name used in the tenant | `refused`, reason `duplicate_name` |
 | name `implicit` | `refused`, reason `reserved_name` |
+| a set of the `implicit` coordinator (FR-008: it keeps an empty selection) | `refused`, reason `reserved_name` |
 | blank name or over 128 bytes | `refused`, reason `invalid_name` |
 | more than 256 projects | `refused`, reason `too_many_projects` |
 | an empty project id | `refused`, reason `invalid_project` |

@@ -170,6 +170,7 @@ async fn invalid_input_is_refused_and_leaves_the_store_unchanged() {
     refused(&ws.ask(create(7, "x", &[""])).await, "invalid_project");
     code(&ws.ask(set(8, "ghost", &[A])).await, "not_found");
     refused(&ws.ask(set(9, &id, &[B, C])).await, "unknown_project");
+    refused(&ws.ask(set(10, "implicit", &[A])).await, "reserved_name");
     assert_eq!(coordinators(api.orchestrator.dir.path()).await, before);
     assert!(
         trail(api.orchestrator.dir.path()).await.len() == 1,
@@ -177,7 +178,7 @@ async fn invalid_input_is_refused_and_leaves_the_store_unchanged() {
     );
 
     // An empty selection is accepted on a set.
-    let emptied = ws.ask(set(10, &id, &[])).await;
+    let emptied = ws.ask(set(11, &id, &[])).await;
     assert_eq!(emptied["coordinator"]["projects"], json!([]), "{emptied}");
     assert!(coordinators(api.orchestrator.dir.path()).await[0]
         .projects

@@ -46,7 +46,7 @@ description: "Task list for coordinator creation and project selection (M12a)"
 
 ## Phase 3: Polish (cross-cutting, same milestone)
 
-- [x] T017 Regenerate `packages/protocol/schema/client-api.schema.json` and `packages/protocol/src/generated/client-api.ts` with `scripts/api-types.sh`; run `scripts/api-types.sh --check` and `scripts/build-lock.sh cargo test -p micold-core --test client_api_schema` (no `PROTOCOL_VERSION` bump: `client_api/` is outside the hash).
+- [x] T017 Regenerate `packages/protocol/schema/client-api.schema.json` and `packages/protocol/src/generated/client-api.ts` with `scripts/api-types.sh`; run `scripts/api-types.sh --check` and `scripts/build-lock.sh cargo test -p micold-core --test main client_api` (the `client_api_schema` module of the aggregated `tests/main.rs`; `autotests = false`) (no `PROTOCOL_VERSION` bump: `client_api/` is outside the hash).
 - [x] T018 Run `grep -rn "coordinators" docs` and update any schema doc that lists orchestrator tables; confirm no user-guide page is needed (no UI, no user-facing behaviour) and say `docs-not-needed` in the PR body if the user-guide gate asks. Run `scripts/autopilot/scoped-gate.sh` (the diff-coverage gate is CI's) for `micold-core` and `micold-daemon` before the PR.
 
 ## Dependencies and order

@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::auth::UserId;
 use super::coordinator::{
-    validate_projects, CoordinatorError, CoordinatorRecord, NewCoordinator, ProjectChange,
+    unix_now, validate_set, CoordinatorError, CoordinatorRecord, NewCoordinator, ProjectChange,
 };
 use super::record::{DaemonRecord, OwnerId, TenantId};
 use super::registry::Snapshot;
@@ -633,9 +633,7 @@ impl CoordinatorStore for MemoryCoordinatorStore {
             id: CoordinatorId::new(format!("coordinator-{}", rows.len() + 1)),
             name: new.name().to_owned(),
             creator: Some(creator.to_owned()),
-            created_at: std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX)),
+            created_at: unix_now(),
             projects: new.projects().to_vec(),
         };
         rows.push(record.clone());
@@ -647,14 +645,18 @@ impl CoordinatorStore for MemoryCoordinatorStore {
         id: &CoordinatorId,
         projects: Vec<String>,
     ) -> Result<ProjectChange, CoordinatorError> {
-        let after = validate_projects(projects)?;
+        let after = validate_set(id, projects)?;
         let mut rows = self.lock();
         let row = rows
             .iter_mut()
             .find(|r| &r.id == id)
             .ok_or(CoordinatorError::NotFound)?;
         let before = std::mem::replace(&mut row.projects, after.clone());
-        Ok(ProjectChange { before, after })
+        Ok(ProjectChange {
+            name: row.name.clone(),
+            before,
+            after,
+        })
     }
 
     fn get(&self, id: &CoordinatorId) -> Result<Option<CoordinatorRecord>, CoordinatorError> {
@@ -714,11 +716,21 @@ mod coordinator_store_tests {
         let change = store
             .set_projects(&made.id, vec!["b".into(), "a".into()])
             .unwrap();
+        assert_eq!(change.name, "api");
         assert_eq!(
             (change.before, change.after),
             (vec!["a".into()], vec!["a".into(), "b".into()])
         );
         assert_eq!(store.get(&made.id).unwrap().unwrap().projects, ["a", "b"]);
+    }
+
+    #[test]
+    fn set_projects_of_the_implicit_coordinator_is_refused_reserved() {
+        let store = MemoryCoordinatorStore::default();
+        assert_eq!(
+            store.set_projects(&CoordinatorId::implicit(), vec!["a".into()]),
+            Err(CoordinatorError::ReservedName)
+        );
     }
 
     #[test]

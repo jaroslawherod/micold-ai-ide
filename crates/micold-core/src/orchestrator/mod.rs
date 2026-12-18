@@ -46,8 +46,8 @@ pub use cert_identity::{
     check_link_certificate, identity_of, CertIdentity, CertificateRefusal, IdentityError,
 };
 pub use coordinator::{
-    validate_projects, CoordinatorError, CoordinatorRecord, NewCoordinator, ProjectChange,
-    MAX_NAME_BYTES, MAX_PROJECTS,
+    unix_now, validate_projects, validate_set, CoordinatorError, CoordinatorRecord, NewCoordinator,
+    ProjectChange, MAX_NAME_BYTES, MAX_PROJECTS,
 };
 pub use dial::{jittered, LinkStatus, RetryPolicy, TlsFailure};
 pub use liveness::Heartbeat;

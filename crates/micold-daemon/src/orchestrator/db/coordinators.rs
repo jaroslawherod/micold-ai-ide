@@ -6,10 +6,9 @@
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use micold_core::orchestrator::{
-    validate_projects, CoordinatorError, CoordinatorId, CoordinatorRecord, CoordinatorStore,
+    unix_now, validate_set, CoordinatorError, CoordinatorId, CoordinatorRecord, CoordinatorStore,
     NewCoordinator, ProjectChange, TenantId,
 };
 use sqlx::any::AnyRow;
@@ -71,9 +70,7 @@ impl CoordinatorStore for SqlCoordinatorStore {
         creator: &str,
     ) -> Result<CoordinatorRecord, CoordinatorError> {
         let id = uuid::Uuid::new_v4().to_string();
-        let created_at = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        let created_at = unix_now();
         self.run(async {
             let mut tx = self.db.begin_write().await?;
             sqlx::query(
@@ -114,7 +111,7 @@ impl CoordinatorStore for SqlCoordinatorStore {
         id: &CoordinatorId,
         projects: Vec<String>,
     ) -> Result<ProjectChange, CoordinatorError> {
-        let after = validate_projects(projects)?;
+        let after = validate_set(id, projects)?;
         self.run(async {
             let mut tx = self.db.begin_write().await?;
             // The row lock: on PostgreSQL `begin_write` locks no row, so two sets of one
@@ -128,6 +125,13 @@ impl CoordinatorStore for SqlCoordinatorStore {
             if locked.rows_affected() == 0 {
                 return Ok(Err(CoordinatorError::NotFound));
             }
+            let name: String = sqlx::query_scalar(
+                "SELECT name FROM coordinators WHERE tenant_id = $1 AND id = $2",
+            )
+            .bind(self.tenant())
+            .bind(id.as_str().to_owned())
+            .fetch_one(&mut *tx)
+            .await?;
             let before: Vec<String> = sqlx::query_scalar(
                 "SELECT project FROM coordinator_projects \
                  WHERE tenant_id = $1 AND coordinator_id = $2 ORDER BY project",
@@ -156,6 +160,7 @@ impl CoordinatorStore for SqlCoordinatorStore {
             }
             tx.commit().await?;
             Ok(Ok(ProjectChange {
+                name,
                 before,
                 after: after.clone(),
             }))
@@ -419,7 +424,24 @@ mod tests {
             .unwrap();
         assert_eq!(change.before, ["a"]);
         assert_eq!(change.after, ["a", "b"]);
+        assert_eq!(change.name, "api", "the name is read in the write");
         assert!(change.changed());
+    }
+
+    /// #2451 (FR-008): `implicit` keeps an empty selection; a set of it is refused, rows untouched.
+    #[test]
+    fn set_projects_of_the_implicit_coordinator_is_refused_reserved() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = handle(dir.path());
+        SqlUnitStore::new(Arc::clone(&handle), TenantId::default())
+            .ensure_coordinator()
+            .unwrap();
+        let store = SqlCoordinatorStore::new(handle, TenantId::default());
+        assert_eq!(
+            store.set_projects(&CoordinatorId::implicit(), vec!["a".into()]),
+            Err(CoordinatorError::ReservedName)
+        );
+        assert_eq!(count(&store, "coordinator_projects"), 0);
     }
 
     #[test]

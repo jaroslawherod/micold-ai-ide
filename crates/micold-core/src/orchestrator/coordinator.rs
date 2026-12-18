@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use super::store::StoreError;
 use super::unit::{CoordinatorId, IMPLICIT_COORDINATOR};
+use crate::client_api::messages::CoordinatorRow;
 
 /// The longest coordinator name, in bytes.
 pub const MAX_NAME_BYTES: usize = 128;
@@ -29,6 +30,21 @@ pub struct CoordinatorRecord {
     pub created_at: i64,
     /// The projects it may use: a sorted set.
     pub projects: Vec<String>,
+}
+
+impl From<CoordinatorRecord> for CoordinatorRow {
+    fn from(record: CoordinatorRecord) -> Self {
+        Self {
+            id: record.id.to_string(),
+            name: record.name,
+            projects: record.projects,
+        }
+    }
+}
+
+/// Now in unix seconds, as the store's `created_at` keeps it.
+pub fn unix_now() -> i64 {
+    i64::try_from(crate::startup_result::now_secs()).unwrap_or(i64::MAX)
 }
 
 /// What a new coordinator needs: a valid name and a valid selection.
@@ -78,9 +94,24 @@ pub fn validate_projects(projects: Vec<String>) -> Result<Vec<String>, Coordinat
     Ok(set.into_iter().collect())
 }
 
+/// The selection `projects` that replaces coordinator `id`'s: [`validate_projects`], and the
+/// `implicit` coordinator is refused [`CoordinatorError::ReservedName`] since it keeps an empty
+/// selection (FR-008).
+pub fn validate_set(
+    id: &CoordinatorId,
+    projects: Vec<String>,
+) -> Result<Vec<String>, CoordinatorError> {
+    if id.as_str() == IMPLICIT_COORDINATOR {
+        return Err(CoordinatorError::ReservedName);
+    }
+    validate_projects(projects)
+}
+
 /// A selection replaced: the list before and after.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProjectChange {
+    /// The coordinator's name, read in the same write.
+    pub name: String,
     /// The selection before.
     pub before: Vec<String>,
     /// The selection after.
@@ -122,7 +153,7 @@ pub enum CoordinatorError {
     /// The input breaks a rule; the text is the refusal reason (`invalid_name`, `invalid_project`,
     /// `too_many_projects`).
     Invalid(&'static str),
-    /// The name is `implicit`.
+    /// The name is `implicit`, or a set names the `implicit` coordinator.
     ReservedName,
     /// The tenant has a coordinator of this name.
     DuplicateName,
@@ -241,6 +272,7 @@ mod tests {
     #[test]
     fn a_change_compares_as_sets() {
         let change = |before: &[&str], after: &[&str]| ProjectChange {
+            name: String::new(),
             before: before.iter().map(|s| (*s).to_owned()).collect(),
             after: after.iter().map(|s| (*s).to_owned()).collect(),
         };

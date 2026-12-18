@@ -4,11 +4,10 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use micold_core::orchestrator::{
-    CoordinatorId, NewUnit, StoredUnit, TenantId, UnitError, UnitId, UnitRecord, UnitState,
-    UnitStore, IMPLICIT_COORDINATOR,
+    unix_now, CoordinatorId, NewUnit, StoredUnit, TenantId, UnitError, UnitId, UnitRecord,
+    UnitState, UnitStore, IMPLICIT_COORDINATOR,
 };
 use sqlx::any::AnyRow;
 use sqlx::Row as _;
@@ -93,11 +92,7 @@ impl SqlUnitStore {
         .bind(self.tenant())
         .bind(IMPLICIT_COORDINATOR.to_owned())
         .bind(IMPLICIT_COORDINATOR.to_owned())
-        .bind(to_i64(
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .map_or(0, |d| d.as_secs()),
-        ))
+        .bind(unix_now())
         .execute(&mut **tx)
         .await?;
         Ok(())
@@ -116,9 +111,7 @@ impl UnitStore for SqlUnitStore {
 
     fn start_unit(&self, new: NewUnit) -> Result<StoredUnit, UnitError> {
         let id = uuid::Uuid::new_v4().to_string();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let now = micold_core::startup_result::now_secs();
         self.run(async {
             let mut tx = self.db.begin_write().await?;
             self.insert_coordinator(&mut tx).await?;

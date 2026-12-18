@@ -14,8 +14,8 @@ use micold_core::github_token_store::{
     self, parse_value, TokenId, TokenName, TokenOwner, TokenRefusal, ValueFiles,
 };
 use micold_core::orchestrator::{
-    validate_projects, AuditStore, CoordinatorError, CoordinatorId, CoordinatorStore,
-    NewAuditEntry, NewCoordinator, StoreError, TenantId, MAX_DETAIL_BYTES,
+    validate_set, AuditStore, CoordinatorError, CoordinatorId, CoordinatorStore, NewAuditEntry,
+    NewCoordinator, StoreError, TenantId, MAX_DETAIL_BYTES,
 };
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::{choose_project_token, ProjectTokenChoice, TokenCandidate};
@@ -502,11 +502,7 @@ impl TokenService {
             record.id.as_str(),
             &change_detail(&record.projects, &[]),
         );
-        Ok(CoordinatorRow {
-            id: record.id.to_string(),
-            name: record.name,
-            projects: record.projects,
-        })
+        Ok(record.into())
     }
 
     /// Replace coordinator `coordinator`'s selection with `projects` (#2451, FR-004, FR-005). A
@@ -517,9 +513,9 @@ impl TokenService {
         coordinator: &str,
         projects: Vec<String>,
     ) -> Result<CoordinatorRow, TokenFailure> {
-        let projects = validate_projects(projects)?;
-        self.require_registered(&projects)?;
         let id = CoordinatorId::new(coordinator);
+        let projects = validate_set(&id, projects)?;
+        self.require_registered(&projects)?;
         let change = self.coordinators.set_projects(&id, projects)?;
         if change.changed() {
             self.audit(
@@ -529,14 +525,10 @@ impl TokenService {
                 &change_detail(&change.added(), &change.removed()),
             );
         }
-        let record = self
-            .coordinators
-            .get(&id)?
-            .ok_or(TokenFailure::UnknownCoordinator)?;
         Ok(CoordinatorRow {
-            id: record.id.to_string(),
-            name: record.name,
-            projects: record.projects,
+            id: id.to_string(),
+            name: change.name,
+            projects: change.after,
         })
     }
 
