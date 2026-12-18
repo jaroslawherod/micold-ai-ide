@@ -98,6 +98,9 @@ implementation PR yet). Each entry: decision, rationale, alternatives rejected.
   whose deletion the listener is still finishing.
 - **Alternatives**: reuse one row and restart it (rejected: same instance name races the listener's finalizer;
   a returning old daemon would have the same identity as the new one).
+  Take-over is the exception: a row whose start was interrupted by an orchestrator restart, with its instance live
+  and not being finalised, is adopted by `ensure` (plan Design 6) instead of replaced; a row interrupted while its
+  instance was being deleted (cancel or enrol timeout) must not be taken over.
 
 ## R7. Retention and resources from the template (FR-003, FR-007)
 
