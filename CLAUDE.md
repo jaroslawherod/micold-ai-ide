@@ -94,7 +94,7 @@ If `cargo` is "not found" (the autopilot preflight says `missing tools: cargo`),
 mise but not on the session's `PATH`. Do not install anything: run
 `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` in the shell, or prefix the
 command with `mise exec --` (e.g. `mise exec -- cargo --version`). `mise install` is only needed when
-`mise exec -- cargo --version` itself fails.
+`mise exec -- cargo --version` itself fails. Never unset or replace `PATH`.
 
 ## Navigate Rust with the `LSP` tool before `grep`
 
@@ -135,3 +135,11 @@ worktree instead. Expect to wait behind another worktree's build (`Blocking wait
 and leave it that way — never point `CARGO_TARGET_DIR` somewhere private. `MICOLD_NO_BUILD_LOCK=1`
 skips the git-dir lock for a one-off run. When disk is short, use the `reclaim-disk` skill. Why:
 `docs/development/shared-build.md`.
+
+## Merging and shared shells
+
+- Run `scripts/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
+- `gh` unauthenticated: `gh auth status`, retry once. Confirm a merge in `git log origin/main`.
+- Red CI: triage it as code, flaky or infra first; infra goes to the parent as `blocked`.
+- A new `docs/` page needs its `docs/SUMMARY.md` entry; i18n keys are dotted (`signin.title`).
+- Kill by pid, never a broad `pkill`.

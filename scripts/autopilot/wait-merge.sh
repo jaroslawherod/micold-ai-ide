@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Wait for a PR's `ci complete` check on its current head, then squash-merge it on green.
+# Logs go to $AUTOPILOT_LOG_DIR, by default <worktree>/.autopilot/logs/ (${TMPDIR:-/tmp} outside a work tree).
 #
 # Usage: wait-merge.sh <pr> [--no-merge|--squash]
 #   --squash   the default, kept for callers that name it: branches take main by merge, so the PR
@@ -35,7 +36,10 @@ case "${2:-}" in --no-merge) merge=0 ;; esac
 poll="${AUTOPILOT_POLL:-20}"
 checkless_after="${AUTOPILOT_CHECKLESS_AFTER:-300}"
 max_wait="${AUTOPILOT_MAX_WAIT:-21600}"
-logdir="${AUTOPILOT_LOG_DIR:-${TMPDIR:-/tmp}}"
+# Logs under the worktree (#2673 FR-012; `/.autopilot/` is git-ignored), /tmp only outside a work tree.
+top="$(git rev-parse --show-toplevel 2>/dev/null)"
+logdir="${AUTOPILOT_LOG_DIR:-${top:+$top/.autopilot/logs}}"; logdir="${logdir:-${TMPDIR:-/tmp}}"
+mkdir -p "$logdir"
 waited=0
 
 view() { gh pr view "$pr" --json "$1" -q "$2"; }

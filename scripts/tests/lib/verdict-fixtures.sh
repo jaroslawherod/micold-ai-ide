@@ -5,7 +5,8 @@
 # and `pr_json`.
 #
 # `gh` answers from JSON fixtures, so no case touches GitHub:
-#   pr-<n>.json          what `gh pr view <n>` sees; a missing file makes `gh pr view` fail
+#   pr-<n>.json          what `gh pr view <n>` sees; a missing file makes `gh pr view` fail; `gh pr
+#                        list --head <b>` lists those OPEN on <b>, each with its `number`
 #   pr-<n>.merged.json   becomes pr-<n>.json when `gh pr merge <n>` succeeds
 #   merge.log            the arguments of every `gh pr merge`
 #   comments.log         the body of every `gh pr comment` (it also lands in pr-<n>.json)
@@ -31,6 +32,12 @@ case "$1 $2" in
     b="$(while [ $# -gt 0 ]; do [ "$1" = --body ] && { echo "$2"; break; }; shift; done)"
     echo "$b" >> "$F/comments.log"
     f="$F/pr-$3.json"; jq --arg b "$b" '.comments += [{body:$b}]' "$f" > "$f.new" && mv "$f.new" "$f" ;;
+  "pr list")  # every pr-<n>.json that is OPEN on --head, as objects with `number`
+    h="$(while [ $# -gt 0 ]; do [ "$1" = --head ] && { echo "$2"; break; }; shift; done)"
+    for f in "$F"/pr-*.json; do
+      n="${f##*/pr-}"; n="${n%.json}"; case "$n" in *[!0-9]*|"") continue ;; esac
+      jq -c --argjson n "$n" '. + {number: $n}' "$f"
+    done | jq -s --arg h "$h" '[.[] | select(.headRefName == $h and .state == "OPEN")]' | jq -r "$(q "$@")" ;;
   "run list") echo "" ;;
   *) echo "gh stub: unhandled: $*" >&2; exit 2 ;;
 esac
