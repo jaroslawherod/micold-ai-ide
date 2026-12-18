@@ -21,7 +21,7 @@ records nothing; there is no gate and no queue on this path (M4 refuses on the d
 **Storage**: orchestrator SQL store, migration `0017_units.sql` in `migrations/sqlite/` and `migrations/postgres/`.
 
 **Testing**: `cargo test -p micold-core` (model, memory store), `-p micold-daemon` (SQL store on SQLite, directory
-start path, migration chain `tests/orchestrator/store_migrations.rs`); PostgreSQL through the existing dialect tests.
+start path, migration chain (existing `store_migrations.rs` test picks up the new fixtures)); PostgreSQL through the existing dialect tests.
 
 **Target Platform**: Linux orchestrator; no client or UI change.
 
@@ -74,7 +74,7 @@ crates/micold-daemon/
 ├── src/orchestrator/mod.rs                       # pass with_units(tokens' units)
 ├── tests/orchestrator/ws_units.rs                # NEW: start-path integration tests
 ├── tests/orchestrator/main.rs                    # + mod ws_units
-└── tests/fixtures/orchestrator/{sqlite,postgres}/v0017.sql, tests/orchestrator/store_migrations.rs
+└── tests/fixtures/orchestrator/{sqlite,postgres}/v0017.sql
 ```
 
 **Structure Decision**: model and trait in core (render-free, testable without a database); SQL in the daemon
