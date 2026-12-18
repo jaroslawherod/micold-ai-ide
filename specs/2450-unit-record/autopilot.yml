@@ -1,0 +1,111 @@
+flow: feature
+issue: 2450
+slug: unit-record
+input: "#2450 supervised; no labels at entry; flow feature taken from the bot's orchestrator block and the issue text (new behaviour)"
+labels:
+  - "flow:feature"
+  - "effort:high"
+effort: high
+model: opus
+supervised: true
+worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
+started: 2026-12-18
+phase: milestones
+next_step: "milestone M1 after the design PR merges"
+prs:
+  - {pr: 2711, purpose: "design PR", state: open}
+  - pr: 2711
+    purpose: design
+    state: open
+milestones:
+  - id: M1
+    tasks: "T001-T011"
+    tier: full
+    state: queued
+    deliverable: "a structured session started through the orchestrator leaves a persistent running unit row (implicit coordinator, attempt 1, daemon as placement only) that survives restart; no daemon id in any result, event or record"
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: Rust scoped gate
+        status: excluded
+        reason: "spec only, no code change"
+decisions:
+  - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
+  - {id: D2, phase: spec, question: "Where a no_capacity refusal leaves the store", answer: "No unit row on a refused start", by: agent-resolved, evidence: "issue #2450 scope"}
+reviews:
+  - review: Review A spec
+    round: 1
+    scope: spec
+    snapshot: "8f59a90433a4e856abba43bd712faf92e51273e1:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR (fixed)"
+  - review: Review A spec
+    round: 2
+    scope: spec
+    snapshot: "8806e79b4fdb73628e651cdaff8916d662d3b0f5:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: "CHANGES: 2 MAJOR (fixed)"
+  - review: Review A spec
+    round: 3
+    scope: spec
+    snapshot: "c46f8838b5ac49133451e480cf924ee7ac8972d3:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: CLEAN
+  - review: Review plan
+    round: 1
+    scope: plan
+    snapshot: "75a8151748b8468b56256480e42e7305bdb2fc26:c84a5ec9acbccae3692f3a559941bb881e0bddf4"
+    head: 541f23c0da5a09aff56d2d6795fba27d23927814
+    verdict: "CHANGES: 1 BLOCKER, 3 MAJOR (fixed)"
+  - review: Review plan
+    round: 2
+    scope: plan
+    snapshot: "86f6123dc9dbb73d5266e43ccc941c276549dcf8:9dd56fbf0137b460a881993614438408054db05e"
+    head: 541f23c0da5a09aff56d2d6795fba27d23927814
+    verdict: "CLEAN (3 MINOR, prose, fixed)"
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "cb2713bbb2eeff7643960e2fe28d5129699b2fba:8e14872aa6475d0d1d978bfe4ad11172cf417f51"
+    head: 0a293725752e792f853d170aeb13b596a48ec5d0
+    verdict: "CHANGES: 2 MAJOR (fixed: Satisfies range, T009 test order), 2 MINOR (T003 order declined, renumbered)"
+  - review: speckit-analyze
+    round: 1
+    scope: design
+    snapshot: "cb2713bbb2eeff7643960e2fe28d5129699b2fba:8e14872aa6475d0d1d978bfe4ad11172cf417f51"
+    head: 0a293725752e792f853d170aeb13b596a48ec5d0
+    verdict: "CLEAN (0 CRITICAL/HIGH; F1-F4,F6,F9 fixed)"
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CHANGES: 1 MAJOR (fixed: SQL store tests before migration)"
+  - review: Review tasks
+    round: 3
+    scope: design
+    snapshot: "37b2045da55aa7c53635f514eb1b52fb9096f7f6:3c5571f3b4812a48f2ebab2e0fe77a3d04b27d60"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CHANGES: 2 MAJOR (fixed: T008 compile-red, injection reachability)"
+  - review: Review tasks
+    round: 4
+    scope: design
+    snapshot: "3beb1b57e350ccef18954bdc61129d0da8c4f027:f58525b6cbdadfd4530d0b5d12ce5d8176fcf4a3"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CLEAN (2 MINOR, prose, fixed)"
+  - review: speckit-analyze
+    round: 2
+    scope: design
+    snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "Daemon-to-orchestrator report of an agent-side start (agent create_session runs on its own daemon), owned by M7/M18"
