@@ -145,5 +145,15 @@ if [ "$rc" -ne 0 ] && grep -q "skipped check not allowed to skip: A1" <<<"$out";
 printf 'check: A1 ok\ncheck: A2 ok\ncheck: A3 ok\n' >"$work/stale.log"
 out="$(CHECKS_LOG="$work/stale.log" ROOT="$ROOT" bash -c '. "$ROOT/scripts/e2e-kind-common.sh"; wc -l <"$CHECKS_LOG"' 2>&1)"
 [ "$out" = 0 ] && ok "sourcing the harness truncates a CHECKS_LOG left by an earlier run" || fail "stale CHECKS_LOG kept: $out"
+# #2689 L07: killing a background k_bg job stops kubectl itself, so a port-forward frees its port.
+mkdir -p "$work/bin"
+printf '#!/bin/sh\nexec sleep 3%s\n' 07 >"$work/bin/kubectl"; chmod +x "$work/bin/kubectl"
+(
+  PATH="$work/bin:$PATH" CLUSTER=demo
+  k_bg -n x port-forward pod/p 18730:8730 >/dev/null 2>&1 &
+  pf=$!; sleep 0.3; kill "$pf"; wait "$pf" 2>/dev/null; sleep 0.2
+  if pgrep -f "sleep 307" >/dev/null; then pkill -f "sleep 307"; exit 1; fi
+) && ok "killing a k_bg port-forward stops kubectl" || fail "a killed k_bg left kubectl running"
+if grep -nE '(^|[^_])k -n [^|]*port-forward[^|]*&[[:space:]]*$' "$ROOT/scripts/e2e-kind-common.sh" "$ROOT/scripts/e2e-kind-local.sh" "$ROOT/scripts/e2e-kind-listener.sh"; then fail "a port-forward is backgrounded through k, not k_bg"; else ok "every backgrounded port-forward uses k_bg"; fi
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]

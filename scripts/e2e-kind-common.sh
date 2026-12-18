@@ -33,6 +33,11 @@ manifest() {
 # k <kubectl args>: kubectl against this run's cluster.
 k() { kubectl --context "kind-$CLUSTER" "$@"; }
 
+# k_bg <kubectl args> &: k for a background job. `exec` makes `$!` kubectl itself; `k ... &` would
+# make it a subshell, and killing that leaves kubectl running (a port-forward then keeps its port
+# on a deleted pod, #2689 L07).
+k_bg() { exec kubectl --context "kind-$CLUSTER" "$@"; }
+
 # apply_server_side <file>: the big operator manifests exceed the client-side annotation limit.
 apply_server_side() { k apply --server-side --force-conflicts -f "$1" >/dev/null; }
 
@@ -124,7 +129,7 @@ e2e_owner_signin() {
   link="$(k -n "$n" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
     --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
   [ -z "${E2E_PF_PID:-}" ] || kill "$E2E_PF_PID" 2>/dev/null || true
-  k -n "$n" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
+  k_bg -n "$n" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
   E2E_PF_PID=$!
   for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
   MICOLD_E2E_OWNER_TOKEN="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $E2E_ORIGIN" \

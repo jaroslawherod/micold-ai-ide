@@ -167,9 +167,9 @@ survive() {
   k -n "$NS" rollout status deployment/micold-orchestrator --timeout=5m || return 1
   marker_kept || { say "the marker row did not survive" >&2; return 1; }
   [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost" >&2; return 1; }
-  k -n "$NS" port-forward deployment/micold-orchestrator 18730:8730 >/dev/null 2>&1 &
+  k_bg -n "$NS" port-forward deployment/micold-orchestrator 18730:8730 >/dev/null 2>&1 &
   local fa=$!
-  k -n "$NS" port-forward service/micold-web 18731:8731 >/dev/null 2>&1 &
+  k_bg -n "$NS" port-forward service/micold-web 18731:8731 >/dev/null 2>&1 &
   local fw=$!
   MICOLD_LOCAL_API_PORT=18730 MICOLD_LOCAL_WEB_PORT=18731 probe "after restart" && online 18730 local-0 local-1
   local r=$?
