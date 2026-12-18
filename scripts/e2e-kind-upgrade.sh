@@ -166,6 +166,10 @@ m4() {
   old_ids="$(sudo ls "$DATA/orchestrator/github-tokens" 2>/dev/null | sort)"
   new_ids="$(sudo ls "$DATA/orchestrator-pvc/github-tokens" 2>/dev/null | sort)"
   [ -n "$old_ids" ] && [ "$old_ids" = "$new_ids" ] || { say "token value files: old [$old_ids], new [$new_ids]" >&2; m4_diag; return 1; }
+  # The probe ran once on the old stack (M2): its MCP worktree from issue #7 has a fixed branch, so that one
+  # is removed here, after the carried state was checked above, for the probe to create it again.
+  k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'r=/var/lib/micold-daemon/repos/octo/repo; w="$(git -C "$r" worktree list --porcelain | awk "/^worktree /{p=substr(\$0,10)} /^branch refs\/heads\/fix\/7_slow-start\$/{print p}")"
+    [ -z "$w" ] || git -C "$r" worktree remove --force "$w"; git -C "$r" branch -D fix/7_slow-start >/dev/null 2>&1 || true' || { say "cannot remove the old probe's fix/7_slow-start worktree" >&2; return 1; }
   env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the carried stack" >&2; m4_diag; return 1; }
 }
 # What M4 needs to name a token gap in the job log (the uploaded logs are not always reachable).
