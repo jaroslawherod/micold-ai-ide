@@ -9,12 +9,16 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M1 PR open, red-CI attempt 4 pushed (owner-granted exception after BLOCKED; run 50340597759). Kind upgrade: attempt 1 failed M8 (node has no micold-daemon:local after kind load; SAME failure on main run 50301350654 at b17948da, no pin there: a main flake, not ours; the line 'migration not verified; nothing removed' is M9 expected output); attempt 2 failed M2 on the OLD stack (no_capacity load 4.85): the byte-pinned old script ignores MICOLD_LOCAL_START_GATE, so ci/local-fakes.yaml now pins startGateMode warn (9310cf149). Orchestrator waits on CI and merges; then M2"
+next_step: "M2 unit running (T007-T010, start_capacity tool); M1 merged as 7909f664 (#2713). Owner constraint: the production default gate mode is undecided, so M2 does not change the start gate default."
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
     state: merged
     sha: 1dbc5f5453154df16b909805effd954f8b16035e
+  - pr: 2713
+    purpose: M1 (start gate and cap, reviewed and completed)
+    state: merged
+    sha: 7909f664eaa12e8dda275a133be40bd5634d3fdb
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
     state: merged
@@ -25,12 +29,12 @@ milestones:
     tasks: T001-T006
     tier: full
     deliverable: "A daemon refuses create_session and session-starting create_worktree with no_capacity and a reason at its cap or short of memory or load; default mode block. Reviews and completes the #2704 code (reviews A and B), not a rewrite."
-    state: open
+    state: merged
   - id: M2
     tasks: T007-T010
     tier: full
     deliverable: "Read-only tool start_capacity returns cap, live counts, free slots, admit and reason from the same decision as a refusal."
-    state: queued
+    state: running
   - id: M3
     tasks: T011-T016
     tier: full
@@ -73,6 +77,32 @@ tasks:
       - gate: "scoped-gate.sh, CI full gate"
         status: excluded
         reason: "scoped gate runs before the PR; CI runs the rest"
+  - id: T007-T009
+    unit: "M2 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: running
+    gates:
+      - gate: "scoped-gate.sh (fmt, clippy and tests of micold-core and micold-daemon); core start_gate and mcp tests; daemon --test mcp mcp_start_capacity"
+        status: run
+        result: pending
+      - gate: "full gate, workspace test run, kind e2e"
+        status: excluded
+        reason: "CI runs the rest; units never run the workspace test run"
+  - id: T010
+    unit: "M2 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: running
+    gates:
+      - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
+        status: run
+        result: pending
+      - gate: "wording review"
+        status: excluded
+        reason: "docs-only task inside a code milestone; the milestone reviews cover it"
 decisions:
   - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
   - {id: D2, phase: spec, question: "Default mode", answer: "SUPERSEDED by D4: block", by: agent-resolved, evidence: "as role rows (2416)"}
