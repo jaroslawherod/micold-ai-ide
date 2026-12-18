@@ -9,7 +9,7 @@ model: sonnet
 worktree_branch: claude/project-thread-pa9kou
 started: 2026-12-18
 phase: milestones
-next_step: orchestrator runs reviewer (sonnet) over the part-3 ACP redesign, patches PR #2743 from /tmp/scratch-2740/pr-body-full.md
+next_step: orchestrator runs round-4 reviewer (sonnet) over the round-3 fixes, patches PR #2743 from /tmp/scratch-2740/pr-body-full.md
 prs: []
 milestones:
   - id: M1
@@ -23,9 +23,9 @@ milestones:
     deliverable: controls, modes, web client
     state: queued
   - id: M3
-    tasks: T022-T027
+    tasks: T022-T031
     tier: full
-    deliverable: credentials, MCP wiring, pod e2e
+    deliverable: new sign-in component and endpoint, Secret-write path, picker enabled, MCP wiring, pod e2e
     state: queued
 decisions:
   - id: D1
@@ -42,7 +42,11 @@ reviews:
   - round: part3
     verdict: n/a (redesign, not yet reviewed)
     outcome: "part 3 (2026-12-18, jaro: Use Google subscription; Orca does it and we do same): stream-json replaced by ACP (agy acp), contracts/agy-acp.md replaces agy-stream-json.md; sign-in agy login --no-browser; GEMINI_HOME + login file in sign-in Secret; permission mapped onto PromptRegistry; modes Auto/Default/Bypass; SIGINT/relaunch/mid-turn questions removed; no ACP code in repo (grep crates apps)"
-    state: applied, awaiting review
+    state: applied, reviewed in round 3
+  - round: 3
+    verdict: FIX (1 high, 6 medium, 1 low)
+    outcome: all 8 applied after checking each against the repo; every code claim held. 1 sign-in surface is not existing (pod.rs mounts a pre-created Secret read-only 0o400; nothing writes Secrets): sign-in component, daemon endpoint, orchestrator Secret-write path with RBAC and the read-only-to-writable login copy are now marked NEW with test-first tasks in M3 (T022-T029 split). 2 resolve_new_kind (Some,Some(false)) returned Terminal unchecked; T005/T006 route it through check, update the NotSupported Display, drop the default-change claim. 3 session/load gated on loadSession, replay suppressed, set_mode/set_config_option stable and set_model a fallback. 4 ToolServerSupport is in provider.rs:174; mcpCapabilities http/sse recorded by T001. 5 structured_env is static so GEMINI_HOME is a fixed in-pod path, no signature change. 6 T011 red now precedes the ACP backend (T010 test, T011 implement); T020 reduced to the Claude regression. 7 Antigravity kept out of the picker listing until T027 (M3) rather than adding a sign-in-needed state in M1. 8 tests run as --test main, StructuredSessionState does not exist (StructuredSession), AllowedSecret path fixed. Milestones stay 3, each stating its e2e.
+    state: applied
 declined: []
 handover: "None."
 escalation: "None."

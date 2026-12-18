@@ -1,6 +1,6 @@
 # Quickstart
 
-**A. In-process (M1, M2)**: `scripts/build-lock.sh cargo test -p micold-daemon --test agy_structured` and `--test agy_controls` drive a daemon against `tests/fixtures/fake-agy`, a script that speaks ACP (replays `fixtures/agy/*.jsonl` recorded in T001, logs requests it received).
+**A. In-process (M1, M2)**: `scripts/build-lock.sh cargo test -p micold-daemon --test main agy_structured` and `--test main agy_controls` drive a daemon against `tests/fixtures/fake-agy`, a script that speaks ACP (replays `fixtures/agy/*.jsonl` recorded in T001, logs requests it received).
 
 **B. Manual with real agy**: install the pinned `agy`, start the daemon, choose Antigravity in the picker, complete the sign-in (link, paste code), send two messages, press Stop during the second, answer a permission prompt in Default mode.
 

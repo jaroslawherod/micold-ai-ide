@@ -9,11 +9,11 @@ Transport: `agy acp`, JSON-RPC 2.0, one JSON message per line on stdin/stdout, o
 | Method | Use | Maps from |
 |---|---|---|
 | `initialize` | protocol version, client capabilities (no `fs`/`terminal`: agy uses its own tools) | session start |
-| `session/new` `{cwd, mcpServers}` | new conversation; the returned `sessionId` is stored | start |
-| `session/load` `{sessionId, cwd, mcpServers}` | resume after a process or daemon restart; on `-32002 "Session not found: <id>"` (agy 1.5.25) start a new session and show a notice | restart |
+| `session/new` `{cwd, mcpServers}` | new conversation (`mcpServers`: stdio entries always; http/sse only if `mcpCapabilities.http`/`sse` is advertised, T001 records it); the returned `sessionId` is stored | start |
+| `session/load` `{sessionId, cwd, mcpServers}` | only if `initialize` advertises `agentCapabilities.loadSession`; otherwise a restart starts a new session with a notice. The agent replays the whole history as `session/update` before the load response: the daemon already holds the transcript, so replayed updates are suppressed (or reconciled against stored history) until the load response arrives, never appended twice. Resume after a process or daemon restart; on `-32002 "Session not found: <id>"` (agy 1.5.25) start a new session and show a notice | restart |
 | `session/prompt` `{sessionId, prompt:[{type:"text"}]}` | one turn; the response carries `stopReason` | user message |
 | `session/cancel` (notification) | interrupt: ends the turn with `stopReason: cancelled`; no SIGINT, no relaunch | Stop |
-| `session/set_model`, `session/set_config_option`, `session/set_mode` | only if `initialize` / `session/new` advertise them (T001); else model/effort apply to the next session | model, effort, mode |
+| `session/set_mode`, `session/set_config_option` (stable); `session/set_model` (unstable: dialect fallback only, prefer `set_config_option`) | only if `initialize` / `session/new` advertise them (T001); else model/effort apply to the next session | model, effort, mode |
 
 Dialect rules (Orca, unverified): agy needs the model catalog before it can prompt (`needsModelList`: fetch and cache it first); a second `session/prompt` while one runs steers the active turn (`promptSteers`), so a mid-turn user message is sent as a steer; text blocks are glued into one (`gluesTextBlocks`); a prompt starting `/` gets a leading zero-width space so agy does not run it as a slash command; usage after a compaction is stale (`compactionUsageIsStale`), so cumulative usage is not subtracted across one; `logout` is never offered (shared account).
 
@@ -42,8 +42,8 @@ Bypass is client-side: Micold answers each request with the `allow_once` option 
 
 ## Home and login file
 
-`GEMINI_HOME=<dir>` selects agy's home (legacy agy: `--gemini-dir <home> --app-data-dir <acp home>`). agy's login is a file in that home (Orca copies it, `copyAgyLoginIntoOrcaHome`); `settings.json` in the home picks the auth method (Google account). The pod points `GEMINI_HOME` at a per-daemon directory whose login file comes from, and is written back to, the sign-in Secret. Sessions share the daemon's home; each has its own ACP session id.
+`GEMINI_HOME=<dir>` selects agy's home (legacy agy: `--gemini-dir <home> --app-data-dir <acp home>`). agy's login is a file in that home (Orca copies it, `copyAgyLoginIntoOrcaHome`); `settings.json` in the home picks the auth method (Google account). The pod points `GEMINI_HOME` at a fixed in-pod path (`structured_env` is static). The login file is copied at daemon start from the read-only Secret mount (`/etc/micold/signin`, 0o400) into that writable home, and written back to the Secret by a NEW orchestrator Secret-write path after `agy login` exits 0. Sessions share the daemon's home; each has its own ACP session id.
 
 ## Exit
 
-A process exit while a turn is open fails the turn with the stderr tail; the session restarts with `session/load`.
+A process exit while a turn is open fails the turn with the stderr tail; the session restarts with `session/load` if `loadSession` is advertised (history replay suppressed), else a new session and a notice.
