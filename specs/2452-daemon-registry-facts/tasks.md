@@ -49,9 +49,9 @@ Every stub here compiles and stores or sends nothing, so each test below is red 
 
 ## Phase 5: Polish (the close unit does these when no code changes)
 
-- [ ] T019 Run quickstart steps 1 to 4 and record results in `specs/2452-daemon-registry-facts/quickstart.md`
-- [ ] T020 `grep -rn "migration/1" docs`; if a link protocol doc lists capabilities add `daemon-facts/1`
-- [ ] T021 Follow-up note in the ledger: after #2713 merges, `start_gate::decide` calls `memory_floor_mib`/`load_limit` and `check_start_gate` calls the `facts_readings` function (one `affinity_cores`)
+- [x] T019 Run quickstart steps 1 to 4 and record results in `specs/2452-daemon-registry-facts/quickstart.md`
+- [x] T020 `grep -rn "migration/1" docs`; if a link protocol doc lists capabilities add `daemon-facts/1`
+- [x] T021 Follow-up note in the ledger: after #2713 merges, `start_gate::decide` calls `memory_floor_mib`/`load_limit` and `check_start_gate` calls the `facts_readings` function (one `affinity_cores`)
 
 ## Dependencies
 
