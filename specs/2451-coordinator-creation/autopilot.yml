@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
 phase: spec
-next_step: "Review A round 3 (scoped re-review, prompt /tmp/scratch-2451/review-a-r3-prompt.txt, sonnet), then clarify unit"
+next_step: "clarify unit"
 prs: []
 milestones: []
 tasks:
@@ -20,7 +20,7 @@ tasks:
     model: opus
     effort: high
     executes: self
-    state: running
+    state: done
     gates:
       - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
 decisions:
@@ -44,3 +44,7 @@ reviews:
     snapshot: "bb301141ae925201a81ca20ef86c51be418868fb:98107703827779be82fabaabdf4ef6ce4b110fca"
     head: 7105522e9c06e75632370b069180fb2d0e91b368
     verdict: "CHANGES: 1 MAJOR, 2 MINOR (fixed)"
+  - review: Review A
+    round: 3
+    scope: spec
+    verdict: "CLEAN (2 MINOR fixed)"

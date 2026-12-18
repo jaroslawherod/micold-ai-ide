@@ -88,7 +88,7 @@
 
 ### Functional Requirements
 
-- **FR-001**: The store keeps a coordinator record per tenant: id, name (unique per tenant), creation time, and an optional creator (none for the `implicit` record); it has no owner project. It extends the existing `coordinators` table.
+- **FR-001**: The store keeps a coordinator record per tenant: id, name (unique per tenant; `implicit` is reserved, a creation naming it is refused), creation time, and an optional creator (none for the `implicit` record); it has no owner project. It extends the existing `coordinators` table.
 - **FR-002**: The store keeps `coordinator_projects`: the set of projects a coordinator may use. It is the only record of that permission.
 - **FR-003**: `create_coordinator {name, projects[]}` on the user path creates the record and its selection in one atomic step, and answers with the coordinator's id. An optional `template` field is accepted and not interpreted.
 - **FR-004**: `set_coordinator_projects {coordinator, projects[]}` replaces the selection in one atomic step; an unknown coordinator is refused.
@@ -98,8 +98,8 @@
 - **FR-008**: M5's implicit coordinator is one record named `implicit` with no creator and an empty selection, whichever path creates it (the migration backfill or `ensure_coordinator`); it is never duplicated across restarts; its unit rows are untouched.
 - **FR-009**: Coordinator rows and selections survive an orchestrator restart on SQLite and PostgreSQL (migration in both dialects, adding columns to the existing table).
 - **FR-010**: Input limits of the edge cases are enforced by the store, not only by the caller.
-- **FR-012**: Both requests classify as write access (`Access::Write` in `classify.rs`), so a viewer is refused as `forbidden` before any handler runs.
 - **FR-011**: M12a does not enforce the selection on worker creation (M12b).
+- **FR-012**: Both requests classify as write access (`Access::Write` in `classify.rs`), so a viewer is refused as `forbidden` before any handler runs.
 
 ### Out of scope
 
@@ -113,7 +113,7 @@ Enforcing the selection and `project_not_assigned` (M12b); templates (M16); the 
 ## Success Criteria *(mandatory)*
 
 - **SC-001**: A coordinator created through the user path, with its selection, reads back identically after the orchestrator restarts on its default store, and M5's implicit coordinator exists once, named `implicit`.
-- **SC-002**: Selecting a project not in the registry, an unknown coordinator, a duplicate name, and an over-limit input each refuse the request and leave the store unchanged, shown by tests.
+- **SC-002**: Selecting a project not in the registry, an unknown coordinator, a duplicate name, the reserved name `implicit`, and an over-limit input each refuse the request and leave the store unchanged, shown by tests.
 - **SC-003**: A changed selection is stored and has exactly one audit entry; an unchanged one has none.
 - **SC-004**: No daemon MCP tool and no link message kind carries either request, and a viewer gets `forbidden` on both with the store and audit trail unchanged.
 - **SC-005 (e2e)**: An in-process orchestrator end-to-end test drives the real user path (`/api/ws` request into the SQLite store) and the tool and message-kind enumeration plus the MCP unknown-tool answer of the agent path: it would fail without this feature because the requests would be unknown and the permission unstored. No kind-cluster scenario applies (no daemon or session is involved).
