@@ -446,11 +446,11 @@ impl TokenService {
 
     /// One audit row naming the token and project, never a value (FR-016). A failed append is
     /// logged and does not undo the change.
-    pub(super) fn audit(&self, actor: &str, action: &str, token: &str, detail: &str) {
-        let appended = NewAuditEntry::new(self.clock.wall_secs(), actor, action, token, detail)
+    pub(super) fn audit(&self, actor: &str, action: &str, target: &str, detail: &str) {
+        let appended = NewAuditEntry::new(self.clock.wall_secs(), actor, action, target, detail)
             .and_then(|entry| self.audit.append(&entry));
         if let Err(error) = appended {
-            tracing::warn!(action, token, error = %error, "token audit row not written");
+            tracing::warn!(action, target, error = %error, "audit row not written");
         }
     }
 }
