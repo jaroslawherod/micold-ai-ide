@@ -18,7 +18,7 @@
 - Q: Template parameter? → A: Optional and ignored/stored as an opaque absent value; templates are M16. The minimal surface takes `name` and `projects[]` only. _(agent-resolved: mvp.md D5)_
 - Q: What happens to the implicit coordinator (M5)? → A: The `coordinators` table already exists (migration `0017_units.sql`, key `(tenant_id, id)`) and `ensure_coordinator` in `db/units.rs` inserts a row named `implicit` lazily per tenant. This feature adds columns to that table; the migration backfills the `implicit` record for tenants that have units, and `ensure_coordinator` keeps creating it with the new columns. Either way the record is named `implicit`, has no creator and an empty selection. M5's unit rows keep naming it. _(agent-resolved: plan.md M12a)_
 - Q: Does the selection constrain worker creation now? → A: No. Enforcement and `project_not_assigned` are M12b. M12a stores and audits the permission only. _(agent-resolved: plan.md M12b)_
-- Q: What is audited? → A: Each creation and each selection change appends an audit entry (actor = the `client:<role>` value the `/api/ws` path already records through `actor()` in `ws.rs`; the user id is not needed, so a deployment without a user store still writes it. Action, target = coordinator, detail = the project list before and after) through the existing `AuditStore`. A refused request or a failed store write appends no change entry. _(agent-resolved)_
+- Q: What is audited? → A: Each creation and each selection change appends an audit entry (actor = the `client:<role>` value the `/api/ws` path already records through `actor()` in `ws.rs`; the user id is not needed, so a deployment without a user store still writes it. Action, target = coordinator, detail = the ids added and removed by the change) through the existing `AuditStore`. A refused request or a failed store write appends no change entry. _(agent-resolved)_
 - Q: Is a name compared exactly, or trimmed and case-folded? → A: Exact byte comparison of the name as sent, as the existing registry names; only an all-whitespace name counts as empty (edge cases). `Implicit` is therefore a different name from `implicit`. Any trimming rule is a plan detail and does not change a requirement. _(agent-resolved: edge cases above; plan-level)_
 - Q: Does the order of `projects[]` matter? → A: No. The selection is a set (FR-002): duplicates are stored once, order is not kept, and "unchanged" in FR-007 compares sets. _(agent-resolved: FR-002, FR-007)_
 - Q: Does clarify round 1 change a requirement? → A: No: both answers record existing rules, so no further round runs. _(agent-resolved: this spec)_
@@ -60,7 +60,7 @@
 
 **Acceptance Scenarios**:
 
-1. **Given** a coordinator selecting `a`, **When** the user sets `a`, `b`, **Then** the stored selection is `a`, `b` and an audit entry names the actor (`client:<role>`), the coordinator and the before and after lists.
+1. **Given** a coordinator selecting `a`, **When** the user sets `a`, `b`, **Then** the stored selection is `a`, `b` and an audit entry names the actor (`client:<role>`), the coordinator and the ids added (`b`) and removed (none).
 2. **Given** a set with the same list, **When** it is applied, **Then** it succeeds and appends no change entry (idempotent).
 3. **Given** a creation, **When** it succeeds, **Then** one audit entry records it.
 
