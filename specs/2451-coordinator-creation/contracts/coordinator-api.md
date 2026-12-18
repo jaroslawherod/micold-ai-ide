@@ -25,6 +25,7 @@ Answer: the same `coordinator` body.
 | name `implicit` | `refused`, reason `reserved_name` |
 | blank name or over 128 bytes | `refused`, reason `invalid_name` |
 | more than 256 projects | `refused`, reason `too_many_projects` |
+| an empty project id | `refused`, reason `invalid_project` |
 | store failure | `internal` |
 
 A refusal stores nothing and appends no audit entry. `daemon()` of both requests is `None`. The generated schema and TypeScript are regenerated with `scripts/api-types.sh`.

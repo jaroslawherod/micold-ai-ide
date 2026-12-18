@@ -10,10 +10,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
-phase: plan
-next_step: "Review plan round 3 (sonnet, scoped to the r2 fix diff), then tasks unit"
+phase: tasks
+next_step: "Review tasks round 1 (opus, prompt at /tmp/scratch-2451/review-tasks-r1-prompt.txt), fix findings, then open the design PR (title/body in /tmp/scratch-2451/). Next unit after merge: M1. TDD: log each new test failing run under red_runs."
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T018
+    tier: full
+    deliverable: "Owner or operator creates a coordinator and replaces its project selection over /api/ws; persisted on SQLite and PostgreSQL, registry-checked, audited, viewer refused, no agent route (e2e ws_coordinators.rs)"
+    state: queued
 tasks:
   - id: S
     unit: spec unit
@@ -23,6 +28,24 @@ tasks:
     state: done
     gates:
       - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "doc-set-complete", status: run, result: "complete"}
+      - {gate: "Rust scoped gate", status: excluded, reason: "plan only, no code change"}
+  - id: T
+    unit: tasks unit
+    model: sonnet
+    effort: medium
+    executes: self
+    state: running
+    gates:
+      - {gate: "doc-set-complete", status: run, result: "complete at tasks commit"}
+      - {gate: "Rust scoped gate", status: excluded, reason: "docs-only design PR"}
 decisions:
   - {id: D1, phase: clarify, question: "Who is refused", answer: "Agent callers (M23 refusal code) and viewers (forbidden); the user path is the owner/operator /api/ws path", by: agent-resolved, evidence: "authz.rs, user_ops.rs"}
   - {id: D2, phase: clarify, question: "Implicit coordinator backfill", answer: "Coordinator record named implicit, empty selection, idempotent", by: agent-resolved, evidence: "plan.md M12a"}
@@ -31,6 +54,8 @@ decisions:
   - {id: D5, phase: clarify, question: "Who may create or change (review A F3)", answer: "Owner and operator; viewer forbidden via may_change; user_ops.rs is not the path", by: agent-resolved, evidence: "authz.rs:27, ws.rs:2112"}
   - {id: D6, phase: clarify, question: "Agent refusal assertion (review A r2 F1)", answer: "Drop the link-send scenario (link messages are typed enums); keep the enumeration and assert the MCP invalid_input unknown tool answer", by: agent-resolved, evidence: "mcp/tools.rs unknown_tool, protocol/codec.rs"}
   - {id: D7, phase: clarify, question: "Classification and reserved name (review A r2 F2, F3)", answer: "Both requests classify Access::Write (FR-012); name implicit reserved at create", by: agent-resolved, evidence: "classify.rs:220, ws.rs:914"}
+  - {id: D9, phase: tasks, question: "Milestone cut", answer: "One milestone M1 (T001-T018, full): all four stories are P1 and the user path is unobservable until every layer is wired; ~800 lines est., one e2e (ws_coordinators.rs), no web code so no jest test", by: agent-resolved, evidence: "milestones.md rules 1, 3, 9"}
+  - {id: D10, phase: tasks, question: "Analyze findings I1 U1 U2 A1 I2 I3 I4 I5", answer: "Fixed in spec (orphan edge case, template discarded, touches line, audit truncation), plan/contract (shared validate_projects on set path, invalid_project reason), data-model (backfill note), tasks (T001 T003 T007 T013); C1 task splitting declined, one TDD pair each", by: agent-resolved, evidence: "speckit-analyze report"}
   - {id: D8, phase: clarify, question: "Name comparison and order of projects[]", answer: "Exact comparison, selection is a set; no requirement changed", by: agent-resolved, evidence: "spec edge cases, FR-002, FR-007"}
 reviews:
   - review: Review A
@@ -61,3 +86,9 @@ reviews:
     snapshot: "bb301141ae925201a81ca20ef86c51be418868fb:98107703827779be82fabaabdf4ef6ce4b110fca"
     head: 4ac8e4e4207f23b74e7b5f8da851449a62f68d01
     verdict: "CHANGES: 1 MAJOR, 1 MINOR (fixed)"
+  - review: Review plan
+    round: 3
+    scope: plan
+    snapshot: "3f4640ff85a85f11f463ff334be47a9a0234bea9:f25469fc9398cf71006941a9a5513e40f5ed9458"
+    head: f25469fc9398cf71006941a9a5513e40f5ed9458
+    verdict: "CLEAN (sonnet, scoped to 4ac8e4e42, no findings)"

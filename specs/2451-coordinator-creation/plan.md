@@ -92,7 +92,7 @@ Spec-named files that stay untouched: core `orchestrator/auth.rs` (no user store
 ## Design
 
 1. **Model (core `coordinator.rs`)**: `CoordinatorRecord {id: CoordinatorId, name, creator: Option<String>, projects: Vec<String>}`
-   (serde; `projects` sorted, a set). `NewCoordinator::new(name, projects)` validates (FR-010): `name` non-empty after trim,
+   (serde; `projects` sorted, a set). `validate_projects(Vec<String>)` (at most `MAX_PROJECTS`, deduplicated, each non-empty; a bad id is `Invalid("invalid_project")`) is shared by `NewCoordinator::new(name, projects)` and `set_projects`, so the store enforces the limits on both paths (FR-010); `NewCoordinator::new` validates: `name` non-empty after trim,
    at most `MAX_NAME_BYTES` = 128, not `implicit`; at most `MAX_PROJECTS` = 256; projects deduplicated and each non-empty.
    `CoordinatorError {Invalid(&'static str), ReservedName, DuplicateName, NotFound, Store(StoreError)}`. The caller's
    registry check is not in the model: the store takes the already checked ids.
@@ -126,7 +126,7 @@ Spec-named files that stay untouched: core `orchestrator/auth.rs` (no user store
    `daemon()` returns `None` for both. Regenerate the schema and TypeScript with `scripts/api-types.sh`.
 7. **Handler (`ws.rs`)**: two arms beside `UpdateProject`: take `self.actor()`, run the service call on a blocking thread
    through the existing `token_store` helper, map failures through `TokenFailure` (new variant `UnknownCoordinator`, `NotFound`, "no such coordinator"; `From<CoordinatorError> for TokenFailure` sends the refusal reasons through `ProjectRefused{reason, names: vec![]}`, a store failure to the existing internal case): unknown coordinator `ErrorCode::NotFound`; everything else
-   `Refused` with a `reason` (`unknown_project`, `duplicate_name`, `reserved_name`, `invalid_name`, `too_many_projects`);
+   `Refused` with a `reason` (`unknown_project`, `duplicate_name`, `reserved_name`, `invalid_name`, `invalid_project`, `too_many_projects`);
    a store failure `Internal`. The role check is `classify`'s, not the handler's.
 8. **Agent path (FR-006)**: nothing is added to `mcp/tools.rs` or the link messages; `parse_operation` already answers an
    unlisted name with `unknown_tool` (`invalid_input`). Tests assert it rather than build it.

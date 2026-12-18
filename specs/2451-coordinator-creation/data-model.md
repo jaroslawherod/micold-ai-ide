@@ -6,7 +6,7 @@
 |---|---|---|
 | tenant_id | TEXT | PK part (0017) |
 | id | TEXT | PK part (0017); UUID, or `implicit` for M5's record |
-| name | TEXT NOT NULL DEFAULT '' | unique per tenant; the backfill sets `name = id` for existing rows (`implicit`) |
+| name | TEXT NOT NULL DEFAULT '' | unique per tenant; the backfill sets `name = id` for existing rows; 0017 only ever wrote id `implicit` (`IMPLICIT_COORDINATOR`), so the name is `implicit` |
 | creator | TEXT | null for `implicit`; else the creating actor (`client:<role>`) |
 | created_at | BIGINT NOT NULL DEFAULT 0 | unix seconds |
 
