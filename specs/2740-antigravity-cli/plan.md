@@ -23,6 +23,8 @@ No violations.
 
 ## Structure
 
+- `crates/micold-core/src/session.rs`: `AiCli::Antigravity`, `KindRefusal::TerminalNotSupported`, and `resolve_new_kind` defaulting an omitted `structured` flag to Structured for Antigravity (T005/T006).
+
 - `crates/micold-core/src/provision/ai_cli.rs`: Antigravity row in `AiCliTable::pinned()`; new `Source` variant if agy is not on npm (T001 decides); `packaging/sandbox/Containerfile` bakes it next to the others. There is no separate image-build step (the basic Containerfile ships no AI CLI; CLIs install at provision time from this table).
 - `crates/micold-core/src/session.rs`: `AiCli::Antigravity`, `ALL`, `KindRefusal::TerminalNotSupported` (`SessionKind::check` today accepts Terminal for every CLI).
 - `crates/micold-core/src/provider.rs`: `AntigravityProvider`. `AiCliProvider` has no default methods, so each is implemented or stubbed (table below).
@@ -39,7 +41,7 @@ No violations.
 | `structured_args`, `structured_env`, `model_args`, `effort_args` | real (agy flags, contract) |
 | `tool_server_support` | `Unsupported` in M1, `WorktreeConfigFile` in M3 |
 | identity/availability (command `agy`, reason) | real |
-| `launch_args`, `config_dir`, `bind`, `new_conversations`, `read_title`, `mark_archived`, `activity_source`, `input_readiness`, `folder_trust`, `store_dirs` and the other terminal methods | stub: unreachable because `SessionKind::check` refuses Terminal; return neutral values, each covered by one test that the stubs are never reached via the daemon (T005/T006) |
+| `launch_args`, `config_dir`, `bind`, `new_conversations`, `read_title`, `mark_archived`, `activity_source`, `input_readiness`, `folder_trust`, `store_dirs` and the other terminal methods | stub: unreachable because `SessionKind::check` refuses Terminal; return neutral values, covered by T005 (core refusal) and T011 (daemon create path refuses Terminal), so the stubs are never reached |
 
 ## Milestones and e2e coverage
 

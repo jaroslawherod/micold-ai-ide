@@ -1,6 +1,6 @@
 # Contract: agy stream-json (as documented 2026-12-18)
 
-Modes: the official headless page lists only `auto` and `default` (Default soft-denies every permission request); `accept-edits` and `plan` appear only in a third-party cheat sheet and are not offered unless T001 proves them. `init.permission_mode` request-review maps to `default`, always-proceed to `auto`/bypass.
+Modes: the official headless page lists only `auto` and `default` (Default soft-denies every permission request); `accept-edits` and `plan` appear only in a third-party cheat sheet and are not offered unless T001 proves them. `init.permission_mode` request-review maps to `default`, always-proceed to Bypass (it appears only under `--dangerously-skip-permissions`); Auto is the default the daemon passes as `--mode auto`, and `init` then reports request-review.
 
 Run: `agy --input-format stream-json --output-format stream-json [--mode auto|default | --dangerously-skip-permissions] [--model M] [--effort low..max] [--agent A] [--conversation ID]`. One process, many turns. Closing stdin ends the process after the current turn.
 
