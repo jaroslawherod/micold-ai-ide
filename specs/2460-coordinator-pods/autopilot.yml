@@ -111,10 +111,10 @@ tasks:
 decisions:
   - id: D14
     phase: milestones
-    question: "What volume does a coordinator's daemon pod use?"
-    answer: "jaro 2026-12-18: 'Deamon can use volume that will be removed when pod is dropped'. A coordinator pod's daemon volume is pod-scoped (removed with the pod, e.g. emptyDir or a generic ephemeral volume), not a PVC kept across the listener's pod repair. Every pod loss is therefore an area loss and recovery always rebuilds from orchestrator state (simplifies D10/R9: no same-identity relink with an old area). Apply in M2 (template / listener volume for role coordinator, D5 retention check becomes moot) and M3 (loss path, C7 layout check); amend spec FR-007/FR-008 and plan R9 in the M2 unit."
+    question: "What volume does a daemon pod use?"
+    answer: "jaro 2026-12-18: 'Deamon can use volume that will be removed when pod is dropped' then 'I mean e.g. for workers'. Worker pods (later, out of this cut) may use pod-lifetime volumes. Coordinator pods are unchanged: plan as reviewed (D5 retention delete, D10/R9 relink path); a lost daemon pod is still rebuilt from orchestrator state."
     by: user
-    evidence: "relay from coordinator with jaro's message cmsg_01RyHdfvmnDGyHasLedRFLeQPvkNDrg3NMnUNEsLdgHSRS"
+    evidence: "jaro's messages cmsg_01RyHdfvmnDGyHasLedRFLeQPvkNDrg3NMnUNEsLdgHSRS and cmsg_01RyHdfvmnDGyHasLedRFLeQ85g3bz3RSyjWKLseJhiteB"
   - id: D13
     phase: milestones
     question: "M12a #2451 is not on origin/main (plan Merge order: no milestone starts before it). Start M1?"
