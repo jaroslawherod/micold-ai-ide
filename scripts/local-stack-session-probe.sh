@@ -537,19 +537,22 @@ await call({ type: "update_settings", daemon, notifications: before.notification
 say("API: get_settings, update_settings");
 
 // Changes and review on the cloned root: one edited file, one untracked.
-inDaemon(`cd ${clonePath} && echo "an added line" >>README.md && echo new >notes.txt`);
+// #2657: from a clean README.md and no notes.txt: on a stack carried from the old layout the old probe left both.
+inDaemon(`cd ${clonePath} && git checkout -q -- README.md && rm -f notes.txt && echo "an added line" >>README.md && echo new >notes.txt`);
 const changes = await call({ type: "list_changes", daemon, project, location });
 const byPath = Object.fromEntries(changes.files.map((f) => [f.path, f]));
 expect(byPath["README.md"] && byPath["README.md"].added === 1 && !byPath["README.md"].untracked, `list_changes README.md: ${JSON.stringify(changes.files)}`);
 expect(byPath["notes.txt"]?.untracked === true, `list_changes notes.txt: ${JSON.stringify(changes.files)}`);
 const diff = await call({ type: "file_diff", daemon, project, location, path: "README.md" });
 expect(diff.type === "file_diff" && JSON.stringify(diff.diff).includes("an added line"), `file_diff lacks the added line: ${JSON.stringify(diff)}`);
+// #2657: counted from what the location had: a stack carried from the old layout keeps the old probe's review.
+const reviewBefore = await call({ type: "get_review", daemon, project, location });
 const commented = await call({ type: "edit_review", daemon, project, location, edit: { kind: "add", path: "README.md", side: "new", start: 2, end: 2, quote: ["an added line"], text: "api probe comment" } });
 expect(commented.comments.some((c) => c.text === "api probe comment" && c.status === "draft"), `edit_review: ${JSON.stringify(commented)}`);
 const marked = await call({ type: "set_reviewed", daemon, project, location, path: "README.md", reviewed: true });
 expect(marked.marks.some((m) => m.path === "README.md" && m.current === true), `set_reviewed: ${JSON.stringify(marked)}`);
 const review = await call({ type: "get_review", daemon, project, location });
-expect(review.comments.length === 1 && review.marks.length === 1, `get_review: ${JSON.stringify(review)}`);
+expect(review.comments.length === reviewBefore.comments.length + 1 && review.marks.filter((m) => m.path === "README.md").length === 1, `get_review: ${JSON.stringify(review)}`);
 const refused = await conn.ask({ type: "list_changes", daemon, project, location: `${project}#no-such-dir` });
 expect(refused.type === "error", `list_changes of an unknown location answered ${JSON.stringify(refused)}`);
 say("API: list_changes, file_diff, edit_review, set_reviewed, get_review, a refused location");

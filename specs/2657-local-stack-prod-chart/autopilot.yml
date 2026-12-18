@@ -281,6 +281,7 @@ declined:
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
 handover: >-
+  2026-12-18 07:25Z: run 4: token checks and MCP push pass on the carried stack; failed at list_changes (old probe edits on the root). Probe now resets README/notes.txt and counts review from a baseline.
   2026-12-18 06:55Z: run 3 hit the MCP step's fixed fix/7_slow-start branch (carried); M4 removes it before the probe. local L09 failed on a DNS flake.
   2026-12-18 06:15Z: run 2 passed the token check; M4 then hit a fixed probe-work branch already carried; BRANCH made unique.
   2026-12-18 05:55Z (thread 3). M4 cause: NOT the origin (m4_diag read get-url in the pod env, whose
