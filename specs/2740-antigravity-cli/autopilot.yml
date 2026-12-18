@@ -1,0 +1,36 @@
+flow: feature
+issue: 2740
+slug: antigravity-cli
+input: "Spec+Plan+Tasks 2740 (design only): Google Antigravity CLI (agy) support"
+labels:
+  - "flow:feature"
+effort: low
+model: session
+worktree_branch: claude/project-thread-pa9kou
+started: 2026-12-18
+phase: design
+next_step: orchestrator runs one fresh reviewer over the design files (/tmp/scratch-2740/review-prompt.txt), then opens the design PR
+prs: []
+milestones:
+  - id: M1
+    tasks: T001-T009
+    tier: full
+    deliverable: agy structured session core
+    state: queued
+  - id: M2
+    tasks: T010-T017
+    tier: full
+    deliverable: controls, modes, web client
+    state: queued
+  - id: M3
+    tasks: T020-T027
+    tier: full
+    deliverable: pod image, credentials, MCP wiring
+    state: queued
+decisions:
+  - id: D1
+    phase: clarify
+    question: neutral adapter trait vs separate agy path
+    answer: neutral StreamAdapter trait
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/structured.rs"
