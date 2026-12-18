@@ -1,0 +1,62 @@
+{{- /*
+#2689 FR-011: the daemon listener's ServiceAccount and its Role in the sessions namespace only:
+the pods, PVCs and secrets of the instances it reconciles, the micold.dev objects, events and its
+Lease. No ClusterRole.
+*/}}
+{{- if include "micold.crdBackend" . }}
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: {{ include "micold.fullname" . }}-listener
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: listener
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "micold.fullname" . }}-listener
+  namespace: {{ include "micold.provisionerNamespace" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: listener
+rules:
+  - apiGroups: [""]
+    resources: ["pods", "persistentvolumeclaims"]
+    verbs: ["get", "list", "watch", "create", "delete"]
+  - apiGroups: [""]
+    resources: ["secrets"]
+    verbs: ["get", "list", "create", "update", "delete"]
+  - apiGroups: ["micold.dev"]
+    resources: ["daemoninstances", "daemontemplates"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["micold.dev"]
+    resources: ["daemoninstances"]
+    verbs: ["update", "patch"]
+  - apiGroups: ["micold.dev"]
+    resources: ["daemoninstances/status", "daemontemplates/status"]
+    verbs: ["get", "patch", "update"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["create", "patch"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get", "list", "watch", "create", "update"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "micold.fullname" . }}-listener
+  namespace: {{ include "micold.provisionerNamespace" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: listener
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "micold.fullname" . }}-listener
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "micold.fullname" . }}-listener
+    namespace: {{ .Release.Namespace }}
+{{- end }}

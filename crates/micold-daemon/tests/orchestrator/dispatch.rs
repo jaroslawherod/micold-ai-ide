@@ -14,6 +14,12 @@ fn the_orchestrator_argument_selects_orchestrator_mode() {
 }
 
 #[test]
+fn the_listener_argument_selects_listener_mode() {
+    assert_eq!(parse_mode(&args(&["listener"])), Mode::Listener);
+    assert_eq!(parse_mode(&args(&["Listener"])), Mode::Daemon);
+}
+
+#[test]
 fn no_argument_is_the_daemon() {
     assert_eq!(parse_mode(&[]), Mode::Daemon);
 }

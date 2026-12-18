@@ -350,6 +350,10 @@ DEMO_SET=""
 "${KC[@]}" apply --server-side --force-conflicts -f "$CNPG_MANIFEST" 9>&- >/dev/null
 "${KC[@]}" -n cnpg-system wait deployment/cnpg-controller-manager --for=condition=Available --timeout=300s 9>&-
 secrets_apply "$SECRETS" --context "$CONTEXT" -n "$NS" 9>&-
+# #2689 (FR-020): the provisioner (backend crd) is on in ci/overlays/local.yaml. helm installs crds/
+# only on a first install and never upgrades them, so they are applied before every release; the CA
+# and link Secrets it needs are secrets_apply's micold-ca and micold-link-tls.
+"${KC[@]}" apply --server-side --force-conflicts -f "$CHART/crds/" 9>&- >/dev/null
 
 diagnose() {
   # Say why before the trap tears anything down: pods, their events and the last logs.
@@ -451,6 +455,13 @@ fi
 if [ "$MIGRATE" = 1 ]; then
   migrate_enrolled
   migrate_verified
+fi
+
+# #2689 (FR-020): the daemon listener is up before the stack is reported ready.
+if ! "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-listener" --timeout 5m 9>&-; then
+  say "the daemon listener did not become ready" >&2
+  kubectl --context "$CONTEXT" -n "$NS" logs --all-containers --prefix --tail 40 "deployment/$RELEASE-listener" || true
+  exit 1
 fi
 
 # The API listens on the pod's loopback only (no TLS until #1733): a port-forward reaches it there.

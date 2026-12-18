@@ -335,7 +335,7 @@ impl PodProvisioner {
     }
 }
 
-enum PodProgress {
+pub(crate) enum PodProgress {
     Running,
     Waiting,
     /// A condition that may clear (scheduling, volume binding): fatal once it outlasts the grace.
@@ -348,7 +348,7 @@ fn text(value: &Value) -> &str {
 }
 
 /// What a pod's `status` says about its start.
-fn classify_pod(status: &Value) -> PodProgress {
+pub(crate) fn classify_pod(status: &Value) -> PodProgress {
     for init in status["initContainerStatuses"]
         .as_array()
         .into_iter()

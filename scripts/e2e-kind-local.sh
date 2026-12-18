@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shard `local` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack.sh) on the production chart, the daemons as pods micold-daemon-<i> and the database as CloudNativePG.
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L15 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L16 the live
 # run, B1..B3 seeded breakage that must make the state assertions fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry.
 #   1. up on a new cluster (L01, SC-004 within 300 s), probe, daemons, sign-in lines, resources, session probe (L02..L06)
@@ -128,6 +128,27 @@ resources() {
 }
 run_check L05 resources || note_rc 1
 run_check L06 phase session-probe env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-session-probe.sh" || note_rc 1
+# L16 (#2689, FR-020, SC-007): the listener is Ready, and a daemon added through the owner's client API
+# gets its DaemonInstance Ready; then it is removed.
+provisioned_ready() {
+  local added pid i phase=""
+  [ "$(k -n "$NS" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] || { say "the daemon listener is not Ready" >&2; return 1; }
+  e2e_owner_signin "$NS" || { say "owner sign-in for the provisioner check failed" >&2; return 1; }
+  added="$(e2e_client_call '{"id": 1, "type": "add_provisioned_daemon", "name": "local-prov", "settings": {"kind": "kubernetes", "image": "micold-daemon:local", "storage_size": "2Gi", "cpu_milli": 500, "memory_bytes": 1073741824}}')"
+  pid="$(jq -r '.row.id // empty' <<<"$added")"
+  [ -n "$pid" ] || { say "add_provisioned_daemon answered: $added" >&2; kill "$E2E_PF_PID" 2>/dev/null; return 1; }
+  e2e_client_call "{\"id\": 2, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$pid\"}" >/dev/null
+  for i in $(seq 1 60); do
+    phase="$(k -n "$NS" get daemoninstance "micold-$pid" -o jsonpath='{.status.phase}' 2>/dev/null)"
+    [ "$phase" = Ready ] && break
+    sleep 2
+  done
+  [ "$phase" = Ready ] || k -n "$NS" get daemoninstances -o yaml >&2 || true
+  e2e_client_call "{\"id\": 3, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$pid\", \"confirm\": true}" >/dev/null || true
+  kill "$E2E_PF_PID" 2>/dev/null || true
+  [ "$phase" = Ready ] || { say "the provisioned daemon's instance is $phase, not Ready in 120 s" >&2; return 1; }
+}
+run_check L16 provisioned_ready || note_rc 1
 
 # L13: on failure the pods, `describe` and every container log are collected (here: collected now and found non-empty).
 logs_collected() { collect_logs && [ -s "$LOG_DIR/pods.txt" ] && [ -s "$LOG_DIR/describe.txt" ] && [ -s "$LOG_DIR/logs.txt" ]; }
@@ -146,9 +167,9 @@ survive() {
   k -n "$NS" rollout status deployment/micold-orchestrator --timeout=5m || return 1
   marker_kept || { say "the marker row did not survive" >&2; return 1; }
   [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost" >&2; return 1; }
-  k -n "$NS" port-forward deployment/micold-orchestrator 18730:8730 >/dev/null 2>&1 &
+  k_bg -n "$NS" port-forward deployment/micold-orchestrator 18730:8730 >/dev/null 2>&1 &
   local fa=$!
-  k -n "$NS" port-forward service/micold-web 18731:8731 >/dev/null 2>&1 &
+  k_bg -n "$NS" port-forward service/micold-web 18731:8731 >/dev/null 2>&1 &
   local fw=$!
   MICOLD_LOCAL_API_PORT=18730 MICOLD_LOCAL_WEB_PORT=18731 probe "after restart" && online 18730 local-0 local-1
   local r=$?

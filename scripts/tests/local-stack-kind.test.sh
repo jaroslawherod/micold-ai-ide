@@ -170,6 +170,13 @@ for f in "$data"/secrets/*.key; do
   while read -r line; do case "$line" in -----*) ;; *) grep -qF -- "$line" "$l" "$l.out" && leak=1 ;; esac; done <"$f"
 done
 [ "$leak" = 0 ] && pass "no secret key line appears in a call or the output" || fail "a secret value leaked"
+# #2689 (FR-020): the CRDs are applied before the release (helm never upgrades crds/), the listener waited for after.
+crd_at="$(grep -n "kubectl --context kind-micold-local apply --server-side --force-conflicts -f $CHART/crds/" "$l" | head -1 | cut -d: -f1)"
+helm_at="$(grep -n "^helm upgrade --install" "$l" | head -1 | cut -d: -f1)"
+lis_at="$(grep -n "rollout status deployment/micold-listener" "$l" | tail -1 | cut -d: -f1)"
+lhelm_at="$(grep -n "^helm upgrade --install" "$l" | tail -1 | cut -d: -f1)"
+[ -n "$crd_at" ] && [ -n "$helm_at" ] && [ -n "$lis_at" ] && [ "$crd_at" -lt "$helm_at" ] && [ "$lhelm_at" -lt "$lis_at" ] &&
+  pass "CRDs applied before the release, the listener waited for after" || fail "crd order: crds $crd_at helm $helm_at..$lhelm_at listener $lis_at"
 has "$l" "rollout restart" && fail "a fresh cluster was restarted" || pass "a fresh cluster is not restarted"
 has "$l" "pg_restore" && fail "a restore ran with no dump" || pass "no dump, no restore"
 has "$l" "kubectl --context kind-micold-local -n micold exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link --data-dir /var/lib/micold --config /etc/micold/daemon.toml" \

@@ -336,6 +336,24 @@ impl SqlProvisionedStore {
         Ok(claimed.then(|| expected + 1))
     }
 
+    /// Give back attempt `claimed` of daemon `id` (#2689 FR-009: a start that failed because the
+    /// listener is not running uses up no attempt); `false` when another claim came in between.
+    pub fn release_attempt(&self, id: &str, claimed: u64, at: u64) -> Result<bool, StoreError> {
+        self.db.run(async {
+            let done = sqlx::query(
+                "UPDATE provisioned_daemons SET attempt = attempt - 1, updated_at = $1 \
+                 WHERE tenant_id = $2 AND id = $3 AND attempt = $4 AND attempt > 0",
+            )
+            .bind(to_i64(at))
+            .bind(self.tenant())
+            .bind(id.to_owned())
+            .bind(to_i64(claimed))
+            .execute(self.db.pool())
+            .await?;
+            Ok(done.rows_affected() > 0)
+        })
+    }
+
     /// Insert or update `attempt` of daemon `id`, then drop all but the latest [`ATTEMPTS_KEPT`].
     pub fn save_attempt(&self, id: &str, attempt: &AttemptRow) -> Result<(), StoreError> {
         self.db.run(async {

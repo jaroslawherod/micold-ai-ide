@@ -102,7 +102,7 @@ pub struct EdgeStatus {
     pub observed_generation: Option<i64>,
 }
 
-fn schema_of<T: JsonSchema>() -> Value {
+pub(crate) fn schema_of<T: JsonSchema>() -> Value {
     let settings = SchemaSettings::openapi3().with(|s| s.inline_subschemas = true);
     let mut schema = serde_json::to_value(settings.into_generator().into_root_schema_for::<T>())
         .expect("a schema is JSON");

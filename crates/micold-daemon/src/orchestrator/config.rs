@@ -68,7 +68,7 @@ pub struct OrchestratorConfig {
 }
 
 /// The `[provisioning]` table with its defaults filled in (#1957).
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ProvisioningSettings {
     /// Whether the orchestrator provisions daemons.
     pub enabled: bool,
@@ -78,7 +78,53 @@ pub struct ProvisioningSettings {
     pub pod_namespace: Option<String>,
     /// The daemon image a pod starts from when the settings name none.
     pub pod_image: Option<String>,
+    /// Which backend makes the daemons: one per deployment (#2689, FR-015).
+    pub backend: Backend,
+    /// The `DaemonTemplate` the `crd` backend's instances name.
+    pub crd_template: String,
+    /// The listener credential file; with it the enrollment listener serves `/listener/v1`.
+    pub listener_credential_file: Option<std::path::PathBuf>,
+    /// The listener's Lease, read for its liveness (FR-019).
+    pub listener_lease: String,
 }
+
+impl Default for ProvisioningSettings {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            advertise_url: None,
+            pod_namespace: None,
+            pod_image: None,
+            backend: Backend::default(),
+            crd_template: DEFAULT_CRD_TEMPLATE.to_owned(),
+            listener_credential_file: None,
+            listener_lease: DEFAULT_LISTENER_LEASE.to_owned(),
+        }
+    }
+}
+
+/// The provisioner backend (#2689): `crd` (default, jaro 2026-12-18) or `pod` (#1957).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum Backend {
+    /// A `DaemonInstance` per daemon; the listener makes the pod.
+    #[default]
+    Crd,
+    /// The orchestrator makes the pod itself.
+    Pod,
+}
+
+/// The template a `crd` instance names when none is configured.
+pub const DEFAULT_CRD_TEMPLATE: &str = "default";
+/// The listener's Lease name when none is configured.
+pub const DEFAULT_LISTENER_LEASE: &str = "micold-listener";
+/// `crd` or `pod`.
+pub const PROVISION_BACKEND_ENV: &str = "MICOLD_PROVISION_BACKEND";
+/// The `DaemonTemplate` name.
+pub const PROVISION_CRD_TEMPLATE_ENV: &str = "MICOLD_PROVISION_CRD_TEMPLATE";
+/// The listener credential file the orchestrator checks the bearer against.
+pub const PROVISION_LISTENER_CREDENTIAL_ENV: &str = "MICOLD_PROVISION_LISTENER_CREDENTIAL_FILE";
+/// The listener Lease name.
+pub const PROVISION_LISTENER_LEASE_ENV: &str = "MICOLD_PROVISION_LISTENER_LEASE";
 
 /// The chart's switch for the pod provisioner: the sessions namespace.
 pub const PROVISION_POD_NAMESPACE_ENV: &str = "MICOLD_PROVISION_POD_NAMESPACE";
@@ -98,6 +144,23 @@ impl ProvisioningSettings {
         if let Some(url) = set(PROVISION_ADVERTISE_URL_ENV) {
             self.advertise_url.get_or_insert(url);
         }
+        match set(PROVISION_BACKEND_ENV).as_deref() {
+            Some("pod") => self.backend = Backend::Pod,
+            Some("crd") => self.backend = Backend::Crd,
+            Some(other) => {
+                tracing::warn!(backend = other, "unknown provisioner backend, using crd")
+            }
+            None => {}
+        }
+        if let Some(template) = set(PROVISION_CRD_TEMPLATE_ENV) {
+            self.crd_template = template;
+        }
+        if let Some(file) = set(PROVISION_LISTENER_CREDENTIAL_ENV) {
+            self.listener_credential_file = Some(file.into());
+        }
+        if let Some(lease) = set(PROVISION_LISTENER_LEASE_ENV) {
+            self.listener_lease = lease;
+        }
         self
     }
 
@@ -113,6 +176,7 @@ impl ProvisioningSettings {
             advertise_url: file.advertise_url.clone(),
             pod_namespace: file.pod_namespace.clone(),
             pod_image: file.pod_image.clone(),
+            ..Self::default()
         })
     }
 }
@@ -1513,6 +1577,27 @@ mod tests {
         );
         let empty = |_: &str| Some(String::new());
         assert!(!ProvisioningSettings::default().with_env(empty).enabled);
+    }
+
+    #[test]
+    fn the_backend_defaults_to_crd_and_the_chart_can_pick_pod() {
+        let default = ProvisioningSettings::default();
+        assert_eq!(default.backend, Backend::Crd);
+        assert_eq!(default.crd_template, "default");
+        assert_eq!(default.listener_lease, "micold-listener");
+        let env = |name: &str| match name {
+            PROVISION_BACKEND_ENV => Some("pod".to_owned()),
+            PROVISION_CRD_TEMPLATE_ENV => Some("keep".to_owned()),
+            PROVISION_LISTENER_CREDENTIAL_ENV => Some("/run/listener/token".to_owned()),
+            _ => None,
+        };
+        let set = ProvisioningSettings::default().with_env(env);
+        assert_eq!(set.backend, Backend::Pod);
+        assert_eq!(set.crd_template, "keep");
+        assert_eq!(
+            set.listener_credential_file,
+            Some(std::path::PathBuf::from("/run/listener/token"))
+        );
     }
 
     #[test]

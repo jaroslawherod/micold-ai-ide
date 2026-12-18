@@ -53,3 +53,21 @@ hostData:
   bindClaims: true
   dump:
     enabled: true
+# (f) #2689 (FR-020, SC-007): the provisioner on, backend crd, one listener on the daemon image.
+# scripts/local-stack-kind.sh applies the CRDs before the release; micold-ca and micold-link-tls
+# are ci/prod.yaml's Secrets, made by scripts/lib/local-stack-secrets.sh.
+provisioner:
+  enabled: true
+  backend: crd
+listener:
+  enabled: true
+  replicas: 1
+daemonTemplates:
+  default:
+    image: micold-daemon:local
+    roles:
+      coordinator: {cpuMilli: 500, memoryBytes: 1073741824}
+      worker: {cpuMilli: 1000, memoryBytes: 2147483648}
+    storage: {size: 2Gi, className: "", retention: delete}
+    allowedSecrets: []
+    maxInstances: 2
