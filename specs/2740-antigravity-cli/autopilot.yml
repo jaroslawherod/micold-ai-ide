@@ -47,3 +47,7 @@ tasks:
     effort: low
     executes: unit
     state: done
+    gates:
+      - gate: none
+        status: skipped
+        result: design only
