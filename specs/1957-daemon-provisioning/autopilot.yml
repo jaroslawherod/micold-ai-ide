@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: feat/1957_triage-daemon-provisioning
 started: 2026-12-08
-phase: milestones
-next_step: "M6 PR open; orchestrator waits on CI and merges; then the close unit"
+phase: closed
+next_step: "closed; follow-ups below"
 prs:
   - pr: 2295
     purpose: "Design"
@@ -526,3 +526,14 @@ followups:
   - "Red CI 50014052873 (attempt 1): the provisioner release had no enrollment listener, so no provisioning service (kind_unavailable). Fixed: chart refuses provisioner.enabled without enroll+link, ci/provisioner.yaml enables both, harness makes the CA and link Secrets, orchestrator warns. Still unproven until the provisioner shard runs green."
   - "T040 harness: wired in M4 (review B round 2 judged deferral to M6 unacceptable). Unproven until the `provisioner` kube-e2e shard runs green; helper image (alpine/git) is pulled on the kind node."
   - "SC-005 isolation probe asserts a 10% median bound on wall time; if it flakes on CI use a paused clock."
+close:
+  date: 2026-12-18
+  quickstart:
+    A: "cargo test -p micold-daemon provisioning green in the close thread; provisioning_* e2e targets green in CI on #2693"
+    B: "web client e2e on the real stack green on chromium, firefox, webkit (CI on #2693); no manual visual pass in cloud"
+    C: "kind provisioner shard green on #2693 (add, start, online, stop keeps PVC, remove deletes all, 403 in kube-system). C2 is out of date: since M7 provisioner.enabled defaults to on when prerequisites hold"
+    D: "kind provisioner shard restarts the orchestrator: pod uid kept, daemon running and online again (added in #2693); SC-007 bound checked at 120 s, not 60 s"
+  follow_ups:
+    - "tdd-verify and converge not run for the epic (cloud close)"
+    - "quickstart C2 and SC-004 wording predate M7's enabled-by-default; update with the next touch"
+    - "kind restart step allows 120 s; SC-007 says 60 s"
