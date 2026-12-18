@@ -6,8 +6,7 @@ owns the merge. Only red, pending, conflicting or draft PRs and the `wait-merge.
 merge; never bypass or force. **CI is the gate**: a push needs no local gate record. Branches take
 `main` by `git merge origin/main` and fast-forward pushes, never a rebase or force push.
 
-**Before arming the wait**, run the check-act-check loop of [premerge.md](premerge.md); never arm
-`wait-merge.sh` on a failing check. Run `scripts/autopilot/wait-merge.sh <n>` detached (it runs as long as CI does), wait on its last line:
+**Before arming the wait**, run the loop of [premerge.md](premerge.md). Then run `scripts/autopilot/wait-merge.sh <n>` detached (it runs as long as CI does), wait on its last line:
 
 ```bash
 mkdir -p .autopilot/logs; log=.autopilot/logs/pr-<n>.log   # wait-merge.sh logs beside it
