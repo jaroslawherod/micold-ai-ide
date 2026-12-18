@@ -71,3 +71,10 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator -- ws_coordinators::`, plus quickstart.md steps 1–5
 - **Depends on**: —
 - **Tier**: full
+
+## Phase 4: TDD remediation
+
+From `tdd/verification.md` (verdict PASS_WITH_GAPS); test-only, no behaviour added. Shipped in the close PR.
+
+- [x] T019 Finding 1: remove the redundant `the_reserved_name_cannot_reach_the_store` (`crates/micold-core/src/orchestrator/store.rs:705`), which re-pins `coordinator.rs`'s reserved-name test and never reaches the store. Done when `cargo test -p micold-core --lib -- coordinator` passes.
+- [x] T020 Finding 4: `assert_eq!` the audit trail length in `invalid_input_is_refused_and_leaves_the_store_unchanged` (`crates/micold-daemon/tests/orchestrator/ws_coordinators.rs:175`), so a failure prints the count. Done when `cargo test -p micold-daemon --test orchestrator -- ws_coordinators` passes.

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Closed 2026-12-18 — shipped in PRs #2728 (design), #2735 (M1) and the close PR
 
 **Input**: Issue #2451, M12a of epic #2286 (`specs/2286-coordinator/plan.md`, `mvp.md` row 8, D5): the user-only orchestrator API `create_coordinator {name, projects[]}` and `set_coordinator_projects {coordinator, projects[]}`; a coordinator record with no owner project, `coordinator_projects` as the permission, and M5's implicit coordinator (#2450) carried into the same record. Touches core `orchestrator/store.rs`; orchestrator `db/projects.rs` (read only), new `db/coordinators.rs`, `tokens.rs`, `ws.rs`, `classify.rs` (request classification) and the `client_api` `RequestBody` variants. Dependency M5 (#2450) is merged (M23 refusal codes are not used: agents have no route). Templates (M16) and the web page (M21) are deferred (D5).
 
