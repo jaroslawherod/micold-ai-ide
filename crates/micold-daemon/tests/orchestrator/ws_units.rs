@@ -147,10 +147,17 @@ async fn nothing_the_start_returns_or_stores_names_the_daemon() {
     let mut ws = api.client().await;
     let (project, root) = project_and_root(&mut ws).await;
     let created = start(&mut ws, 2, &project, &root, claude()).await;
-    assert!(!created.to_string().contains("d1"), "{created}");
+    // The ids are random UUIDs, whose hex can hold "d1": search the other fields only.
+    let mut reply = created.clone();
+    reply.as_object_mut().unwrap().remove("session");
+    assert!(!reply.to_string().contains("d1"), "{created}");
     let read = rows(api.orchestrator.dir.path()).await;
     let unit = &read[0];
-    assert!(!unit.record.project.contains("d1"), "{:?}", unit.record);
-    let json = serde_json::to_string(&unit.record).unwrap();
+    // A local project's identity (`local:<daemon>:<path>`) predates this record and names its
+    // daemon by design; the record adds no daemon of its own.
+    let mut json = serde_json::to_value(&unit.record).unwrap();
+    json.as_object_mut().unwrap().remove("project");
+    json.as_object_mut().unwrap().remove("id");
+    let json = json.to_string();
     assert!(!json.contains("d1") && !json.contains("daemon"), "{json}");
 }

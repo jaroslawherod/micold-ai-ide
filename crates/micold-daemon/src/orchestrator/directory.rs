@@ -1044,7 +1044,32 @@ impl InProcess {
     /// Record the unit of a session the daemon accepted (#2450, FR-003). Nothing is recorded when
     /// the worktree already has a live unit (the session is that unit's). The session exists, so a
     /// store failure or a lost race on the live-unit index is logged, never returned.
-    async fn record_unit(&self, _daemon: &str, _project: &str, _dir: &str) {}
+    async fn record_unit(&self, daemon: &str, project: &str, dir: &str) {
+        let Some(units) = self.units.clone() else {
+            return;
+        };
+        let worktree = if dir.is_empty() { "." } else { dir }.to_owned();
+        let (project, daemon) = (project.to_owned(), daemon.to_owned());
+        let recorded = tokio::task::spawn_blocking(move || {
+            let new = micold_core::orchestrator::NewUnit::new(
+                project.as_str(),
+                worktree.as_str(),
+                daemon,
+            )?;
+            if units.live_unit(&project, &worktree)?.is_some() {
+                return Ok(());
+            }
+            units.start_unit(new).map(|_| ())
+        })
+        .await;
+        match recorded {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "the unit of a started session was not recorded")
+            }
+            Err(error) => tracing::warn!(%error, "recording a unit panicked"),
+        }
+    }
 
     /// This directory, serving the GitHub token store `tokens` (#2126).
     pub fn with_tokens(mut self, tokens: Option<Arc<super::tokens::TokenService>>) -> Self {

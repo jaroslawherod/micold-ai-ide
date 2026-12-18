@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
 started: 2026-12-18
 phase: milestones
-next_step: "milestone M1: implement T001-T011, verify, review, PR"
+next_step: "M1 PR open; orchestrator waits on CI and merges"
 prs:
   - pr: 2711
     purpose: design
@@ -113,28 +113,16 @@ reviews:
     snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
     head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
     verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
-declined: []
-handover: |
-  M1 in progress (unit 1 stopped at 150k). Done and green: T001-T003 (core unit.rs, UnitStore, MemoryUnitStore;
-  `cargo test -p micold-core --lib orchestrator::` passes), T004-T007 (SqlUnitStore in db/units.rs, migrations 0017
-  sqlite+postgres, fixtures v0017; 10 tests in db::units pass). Written, NOT yet run: T008/T009 tests in
-  crates/micold-daemon/tests/orchestrator/ws_units.rs (+ `mod ws_units` in main.rs; fix compile errors, e.g.
-  api.orchestrator.dir, the "terminal" kind JSON, daemon refusal case: no_capacity is not reachable over ws, the
-  tests use unknown project and unknown_provider instead, note this in the PR), and in directory.rs: InProcess.units,
-  with_units, a NO-OP `record_unit` stub (Red), the call in create() after the terminal block, and two unit tests
-  (a_failing_store_or_a_lost_race..., a_session_beside_a_live_unit_records_nothing; Red run was in flight).
-  Next: (1) confirm Red of the directory.rs tests (`cargo test -p micold-daemon --lib orchestrator::directory::tests::a_`,
-  slow first build: run in background); (2) T010 implement record_unit: no-op if units None; spawn_blocking over
-  the sync store: worktree = if dir.is_empty() {"."} else {dir}; NewUnit::new(project, worktree, daemon) (Err -> warn);
-  if live_unit is Some -> return; start_unit; LiveUnitExists and Store errors -> tracing::warn, ignore. The test
-  stub's start_unit always errs, and live_unit returns None unless `live`; (3) T011: TokenService gets
-  `pub(super) units: Arc<SqlUnitStore>` built in open() (tokens.rs ~line 214 beside task_book), and serve_all
-  (mod.rs ~1366) passes `.with_units(tokens.as_ref().map(|t| Arc::clone(&t.units) as Arc<dyn UnitStore>))` before
-  `tokens` is moved into with_tokens; (4) run ws_units, `--test orchestrator store_migrations`, core tests, fmt,
-  `mise run check`; tick T001-T011 in tasks.md and ledger rows; no tdd/test-list.md exists, the tdd.run hook had no
-  list: tasks.md order was followed Red then Green (red evidence: core compile error, 10 db::units failures);
-  (5) verify.md, review.md, review-rounds.md, gate.md, pr.md; PR title ends (#2450), body `Refs #2450`.
-  Style: run clippy-clean formatting with `cargo fmt` (directory.rs test stub lines are long, fmt them).
+  - review: Review A+B M1 (autopilot-reviewer opus and sonnet)
+    round: 1
+    scope: code
+    head: ece4af57296750dca53b13f20eca6a9d48d799ee
+    verdict: "A: CHANGES 1 MAJOR (flaky 'd1' substring over random UUIDs, fixed); B: CLEAN, 3 MINOR"
+declined:
+  - "Review B F2 (no_capacity fake-daemon test): not reachable over ws, M4 gate is in the MCP layer; unknown project and unknown_provider used, stated in the PR"
+  - "Review B F3 (events stream names no daemon): the start result and stored record are checked; events carry no daemon by existing design, minor"
+  - "Review B F1 drift (UNPLANNED/MISSING): path-form parse artifacts, T005/T006/T011 name the files"
+handover: None.
 escalation: None.
 followups:
   - "Daemon-to-orchestrator report of an agent-side start (agent create_session runs on its own daemon), owned by M7/M18"

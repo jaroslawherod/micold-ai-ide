@@ -1362,12 +1362,16 @@ async fn serve_all(
     // Served until this future ends.
     let mut _api = api.map(|api| {
         let has_tokens = tokens.is_some();
-        let directory = Arc::new(
-            directory::InProcess::new(Arc::clone(&shared))
-                .with_tokens(tokens)
-                .with_github_api(api.options.github_api.clone())
-                .with_jira(api.options.jira.clone()),
-        );
+        let directory =
+            Arc::new(
+                directory::InProcess::new(Arc::clone(&shared))
+                    .with_units(tokens.as_ref().map(|t| {
+                        Arc::clone(&t.units) as Arc<dyn micold_core::orchestrator::UnitStore>
+                    }))
+                    .with_tokens(tokens)
+                    .with_github_api(api.options.github_api.clone())
+                    .with_jira(api.options.jira.clone()),
+            );
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         let migrating =
             has_tokens.then(|| AbortOnDrop(tokio::spawn(Arc::clone(&directory).migrate_linked())));
