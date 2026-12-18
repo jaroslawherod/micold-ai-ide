@@ -34,3 +34,8 @@ decisions:
     answer: neutral StreamAdapter trait
     by: agent-resolved
     evidence: "crates/micold-daemon/src/structured.rs"
+reviews: []
+declined: []
+handover: "None."
+escalation: "None."
+followups: []
