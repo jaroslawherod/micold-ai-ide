@@ -21,6 +21,9 @@ prs:
     purpose: M1
     state: merged
     sha: 2d9ae824efae767ef41f51261073b1c459d66e0d
+  - pr: 2708
+    purpose: Close
+    state: open
 milestones:
   - id: M1
     deliverable: "/orchestrator-bot resume [<bot-name>] with bot-ledger.sh and the owner field"
@@ -198,6 +201,12 @@ reviews:
     snapshot: "8f19acca31a0a3c1307f079f372ae2e71e10bdd1:53160f101732d1b2fafee83f7b3386ce6e8a88b7"
     head: 12eaf147bbcb6a1f0c7343509c3c9c98fd5e1236
     verdict: "CLEAN (2 MINOR: temp prefix fixed; tick order declined; re-recorded with PR scope)"
+  - review: Close review
+    round: 1
+    scope: "2708"
+    snapshot: "84fe8cba3461e57dd588fc20561e728b185db6e9:c2128fc1bbcd516fbe006c3ddb39e14d59d39316"
+    head: d4d6e795c84d4aa4981b564e335834531a807db1
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (all fixed, prose only: followups entry, spec status, quickstart count, T017 reorder note)"
 declined:
   - milestone: M1
     review: B
@@ -537,4 +546,169 @@ tokens:
     wall_s: 51017
     tool_calls: 87
     rebuilds: 2
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: self
+    input: 28
+    cache_read: 836083
+    cache_write: 10585
+    output: 3742
+    cost_eq: 123517
+    wall_s: 5290
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: "general-purpose [a56640]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 38
+    cache_read: 1390027
+    cache_write: 95272
+    output: 22270
+    cost_eq: 369481
+    wall_s: 578
+    tool_calls: 22
+    rebuilds: 0
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: "TDD verify 2632 [a6ca06]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 4
+    cache_read: 6349
+    cache_write: 50004
+    output: 1926
+    cost_eq: 72774
+    wall_s: 590
+    tool_calls: 2
+    rebuilds: 1
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: "Milestone M1 2632 part 3 [a736f1]"
+    model_name: opus-5-5
+    effort_level: medium
+    executes: unit
+    input: 24
+    cache_read: 458979
+    cache_write: 48580
+    output: 4295
+    cost_eq: 128122
+    wall_s: 52
+    tool_calls: 15
+    rebuilds: 0
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: "Fix 2632 test-strength findings [a9c281]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 22
+    cache_read: 477683
+    cache_write: 61349
+    output: 13278
+    cost_eq: 190867
+    wall_s: 140
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: "Review close 2632 [aba873]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 10
+    cache_read: 144920
+    cache_write: 46290
+    output: 2469
+    cost_eq: 84710
+    wall_s: 28
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: "Milestone M1 2632 part 2 [ac0cd4]"
+    model_name: opus-5-5
+    effort_level: medium
+    executes: unit
+    input: 10
+    cache_read: 646607
+    cache_write: 3974
+    output: 3196
+    cost_eq: 85618
+    wall_s: 38
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: Close unit
+    kind: unit
+    unit: "Close 2632 [aca565]"
+    model_name: opus-5-5
+    effort_level: medium
+    executes: unit
+    input: 54
+    cache_read: 1463293
+    cache_write: 126504
+    output: 15696
+    cost_eq: 382993
+    wall_s: 1046
+    tool_calls: 34
+    rebuilds: 1
+    review_rounds: -
+  - phase: Close unit
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 786
+    cache_read: 23629140
+    cache_write: 1884654
+    output: 272430
+    cost_eq: 6180624
+    wall_s: 102526
+    tool_calls: 451
+    rebuilds: 5
+    review_rounds: "14"
+  - phase: Close unit
+    kind: model
+    unit: "model:opus-5-5"
+    model_name: opus-5-5
+    effort_level: -
+    executes: -
+    input: 480
+    cache_read: 16576941
+    cache_write: 1044356
+    output: 185969
+    cost_eq: 3893464
+    wall_s: 44883
+    tool_calls: 315
+    rebuilds: 2
+    review_rounds: -
+  - phase: Close unit
+    kind: model
+    unit: "model:sonnet-5-5"
+    model_name: sonnet-5-5
+    effort_level: -
+    executes: -
+    input: 306
+    cache_read: 7052199
+    cache_write: 840298
+    output: 86461
+    cost_eq: 2287160
+    wall_s: 57643
+    tool_calls: 136
+    rebuilds: 3
     review_rounds: -
