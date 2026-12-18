@@ -49,6 +49,9 @@ provisioner:
   advertiseUrl: ""
 
 orchestrator:
+  # 1, or 0 only while the local stack restores a database (#2657 M4): an orchestrator started on
+  # the new, empty database deletes every token value file whose row is not there yet.
+  replicas: 1
   # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
   # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the
   # orchestrator pod a ServiceAccount token (namespaced Role: edges, edges/status; no ClusterRole).

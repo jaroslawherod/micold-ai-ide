@@ -359,9 +359,13 @@ diagnose() {
 }
 # install <daemon count>: the production chart with the local overlay (FR-002).
 install() {
+  local stopped=()
+  # #2657 M4: no orchestrator on the new, empty database before its restore: at start it deletes
+  # every GitHub/Jira/upstream token value file (carried in orchestrator-pvc) whose row is missing.
+  [ "${2:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
   if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
     -f "$CHART/ci/prod.yaml" -f "$CHART/ci/overlays/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} \
-    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} --set capabilityChecks=true --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
+    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} --set capabilityChecks=true ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
     diagnose
     exit 1
   fi
@@ -425,11 +429,11 @@ if [ "$reuse" = 1 ]; then
 else
   # A new cluster: the database and the orchestrator first (no daemon pod needs a token yet), the
   # newest dump restored when there is one, then the tokens, then the daemons.
-  install 0
+  newest="$(ls -1 "$DATA"/dumps/app-*.dump 2>/dev/null | sort | tail -1 || true)"
+  if [ "$MIGRATE" = 1 ] || [ -n "$newest" ]; then install 0 stopped; else install 0; fi
   if [ "$MIGRATE" = 1 ]; then
     migrate_restore
   else
-    newest="$(ls -1 "$DATA"/dumps/app-*.dump 2>/dev/null | sort | tail -1 || true)"
     [ -z "$newest" ] || restore_dump "$newest"
   fi
   enroll

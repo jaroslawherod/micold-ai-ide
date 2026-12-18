@@ -281,6 +281,10 @@ declined:
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
 handover: >-
+  2026-12-18 02:10Z M4 cause found: the first install (daemons.count=0) started the orchestrator on the
+  new EMPTY database; TokenService::open deletes every github-tokens/<id> value file with no row, so the
+  carried files were gone before the restore. Fix: chart orchestrator.replicas, first install runs it at 0
+  whenever a restore follows (migration or a dump; also fixes token loss on down/up). Earlier:
   2026-12-18 01:45Z. PR #2662 head 89c3a954c. Upgrade e2e: S5,M1,M2,M6,M3,M5,M7,M8,M9 ok; only M4 red:
   local-stack-session-probe on the carried stack says "before the restart, the session's gh is not
   authenticated with the project's token (gh auth token: no oauth token)". The probe's token "probe"

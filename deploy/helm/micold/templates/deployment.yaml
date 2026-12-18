@@ -12,7 +12,7 @@ metadata:
     {{- include "micold.labels" . | nindent 4 }}
     app.kubernetes.io/component: orchestrator
 spec:
-  replicas: 1
+  replicas: {{ .Values.orchestrator.replicas }}
   strategy:
     type: Recreate
   selector:

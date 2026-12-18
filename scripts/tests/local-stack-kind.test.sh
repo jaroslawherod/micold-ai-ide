@@ -236,6 +236,10 @@ all "a new cluster restores the newest dump between the installs" \
   '[ "$(grep -n "pg_restore" "$l" | cut -d: -f1)" -lt "$(grep -n "replicas=1" "$l" | cut -d: -f1)" ]' \
   '[ "$(grep -n "replicas=1" "$l" | cut -d: -f1)" -lt "$(grep -n "enroll.mjs" "$l" | cut -d: -f1)" ]' \
   '[ "$(grep -n "daemons.count=0" "$l" | cut -d: -f1)" -lt "$(grep -n "scale deployment.*replicas=0" "$l" | cut -d: -f1)" ]'
+# #2657 M4: the first install starts no orchestrator on the empty database: it would delete the
+# carried token value files whose rows the restore brings back.
+has "$l" "--set daemons.count=0 --set daemons.enroll.caSha256=$sha --set capabilityChecks=true --set orchestrator.replicas=0 --wait" \
+  && pass "a restoring first install starts no orchestrator" || fail "restore helm: $(grep '^helm' "$l")"
 rm -f "$data"/dumps/app-*.dump
 
 # down: a dump first, then the cluster is deleted; the data stays (FR-006, L10).
