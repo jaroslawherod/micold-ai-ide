@@ -4,7 +4,7 @@ loop: outside-in
 profile: .specify/memory/tdd-profile.md
 spec_criteria: 9
 planned_at: ceb31570c
-updated_at: ceb31570c
+updated_at: 2026-12-18
 suite_baseline: scripts/tests/verdict-guard.test.sh green (71 cases) at ceb31570c
 ---
 
@@ -33,6 +33,9 @@ point of every acceptance behavior is the script itself (`scripts/premerge-check
 | R3 | Two candidates, another open PR (ledger or `gh`) and a detached head each print `not derivable`, exit 3, file unchanged | `scripts/tests/premerge-check.test.sh` | FR-008 | T009, T011 | DONE |
 | R4 | A write that leaves the ledger invalid restores the file, exit 4; no repair edits `reviews` | `scripts/tests/premerge-check.test.sh` | FR-008 | T009, T011 | DONE |
 | L1 | `wait-merge.sh` with `AUTOPILOT_LOG_DIR` unset logs under the clone's `.autopilot/logs/` | `scripts/tests/verdict-guard.test.sh` | US4 AS3, FR-012 | T012, T013 | DONE |
+| M1 | Static: every failure slug of `contracts/premerge-check.md` (parsed from it) appears in `tasks/premerge.md` | `scripts/tests/premerge-check.test.sh` | FR-007, FR-009 | T014, T019 | DONE |
+| M2 | Static: `README.md` of the autopilot skill names `premerge-check.sh` and `ledger-repair.sh` | none mechanical (doc edit, checked by `scripts/check-doc-set-complete.sh`) | FR-002 | T015 | DONE |
+| M3 | Static: `CLAUDE.md` section *Merging and shared shells* has at most 8 body lines | `scripts/tests/premerge-check.test.sh` | FR-011, SC-005 | T016, T020 | DONE |
 
 ## Out of scope (M1)
 

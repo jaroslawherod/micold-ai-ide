@@ -188,6 +188,10 @@ setup; sed -i '/^worktree_branch: /d' "$L"; commit_all gap; git switch -q --deta
 check "repair: a detached head is not derivable" 3 '^not derivable: ' rp "$L" 8
 check "repair: a detached head leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
 
+ms_gap; git switch -q --detach
+check "repair: a detached head with the PR link missing is not derivable" 3 '^not derivable: the PR link is missing' rp "$L" 8
+check "repair: a detached head with the PR link missing leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
 setup; sed -i -e '/^worktree_branch: /d' -e 's/^effort: high$/effort: bogus/' "$L"; commit_all gap
 check "repair: an invalid result restores the file, exit 4" 4 '^invalid effort: ' rp "$L" 8
 check "repair: the invalid result left the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
@@ -196,6 +200,10 @@ check "repair: the invalid result left the file unchanged" 0 '^after: file uncha
 cd "$ROOT"
 check "check keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' scripts/premerge-check.sh
 check "check reads the PR through vl_read_pr and decides through vl_evaluate" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && grep -qw vl_evaluate "$0" && ! grep -q "gh pr view" "$0" && echo ok' scripts/premerge-check.sh
+
+# Every failure slug of the contract is acted on in the merge task (finding 2); CLAUDE.md's section stays short (SC-005).
+check "premerge.md names every failure slug of the contract" 0 '^none missing$' bash -c 'slugs="$(sed -n "s/^| \`\([a-z-]*\)\` | [1-9][0-9]* |.*/\1/p" "$0")"; [ "$(wc -l <<<"$slugs")" -ge 13 ] || exit 1; m="$(for s in $slugs; do grep -qF "\`$s\`" "$1" || echo "$s"; done)"; [ -z "$m" ] && echo "none missing" || echo "missing: $m"' specs/2673-premerge-check/contracts/premerge-check.md .claude/skills/speckit-autopilot/tasks/premerge.md
+check "CLAUDE.md: Merging and shared shells has at most 8 body lines" 0 '^ok$' bash -c 'n="$(awk "/^## Merging and shared shells/{f=1;next} /^## /{f=0} f&&NF" CLAUDE.md | wc -l)"; [ "$n" -ge 1 ] && [ "$n" -le 8 ] && echo ok || echo "lines: $n"'
 
 echo "premerge-check.test.sh: $cases cases, $failures failed"
 [ "$failures" -eq 0 ]

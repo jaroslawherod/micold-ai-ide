@@ -17,4 +17,5 @@ Each is a read-only reference an M2 task names and does not change:
 | Path | Named by | Reason not in the diff |
 |---|---|---|
 | `premerge-check.sh`, `scripts/premerge-check.sh` | T015, T016 | `scripts/premerge-check.sh`, written in M1 (#2698); M2 calls it and documents its loop |
+| `drift-M2.md` | T014 | this record itself, under `specs/`, which `plan-drift.sh` does not compare; T014's line names it as the reason for the new `premerge.md` |
 | `scripts/check-doc-set-complete.sh` | T017 | run as M2's convergence check (it printed `complete`); unchanged |
