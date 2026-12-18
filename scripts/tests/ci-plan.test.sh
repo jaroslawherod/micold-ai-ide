@@ -98,6 +98,8 @@ plan "script alone builds no crate" '.rust.crates == [] and .rust.shards == 0 an
 for f in site/index.html evals/a.yaml .claude/settings.json; do
   plan "shell-only path: $f" '.rust.crates == [] and (.shell | length) == 3 and (.full | not)' "$f"
 done
+# #2716: ci/flakes.yaml is read by scripts/ci-triage.sh only: its suite, no crate, not the full plan.
+plan "ci/flakes.yaml runs the triage suite only" '.shell == ["ci-triage.test.sh"] and .rust.crates == [] and .rust.shards == 0 and (.full | not) and (.docs_only | not)' ci/flakes.yaml
 plan "mise.toml still builds the workspace" '.rust.crates == ["core","daemon","e2e","tool"]' mise.toml
 # seeded <name> <expr> <seed-path> <seed-text> <changed-path>: commit a seed file first, then change a path.
 seeded() {

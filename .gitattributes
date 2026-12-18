@@ -261,6 +261,8 @@ deploy/**                             micold-rust
 packaging/**                          micold-rust
 assets/**                             micold-rust
 scripts/**                            micold-rust
+# Data the CI triage reads (#2716); a change runs only scripts/tests/ci-triage.test.sh (scripts/ci-plan.sh).
+ci/**                                 micold-rust
 .github/workflows/**                  micold-rust
 .github/actions/**                    micold-rust
 .claude/settings.json                 micold-rust
