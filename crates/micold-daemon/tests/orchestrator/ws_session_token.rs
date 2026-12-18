@@ -495,7 +495,7 @@ pub(crate) fn fake_upstream(key: &'static str) -> (u16, Arc<Mutex<Vec<String>>>)
 /// afterwards gets a binding file with its relay entries.
 pub(crate) async fn serve_tools_and_relay(d: &crate::linked_daemon::Daemon) -> tempfile::TempDir {
     let bindings = tempfile::tempdir().unwrap();
-    crate::mcp::serve_tool_server(&d.state, bindings.path().to_path_buf()).await;
+    crate::mcp::serve_tool_server_as_is(&d.state, bindings.path().to_path_buf()).await;
     let holdings = Arc::clone(d.state.task_tokens().upstreams());
     let (relay, listener) = micold_daemon::mcp_relay::Relay::bind(holdings)
         .await

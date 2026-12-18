@@ -688,7 +688,7 @@ async fn a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names
     let api = Api::start_with_tokens(fast(), |_, _| {}).await;
     let d = crate::ws_clone_token::daemon(&api, &s, false).await;
     let bindings = tempfile::tempdir().unwrap();
-    crate::mcp::serve_tool_server(&d.state, bindings.path().to_path_buf()).await;
+    crate::mcp::serve_tool_server_as_is(&d.state, bindings.path().to_path_buf()).await;
     let mut ws = api.client().await;
     let one = crate::ws_session_token::project_of(&mut ws, "max-speed/max-speed").await;
     let (port, _seen) =

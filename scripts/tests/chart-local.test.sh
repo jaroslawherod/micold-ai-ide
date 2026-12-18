@@ -11,7 +11,11 @@
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CHART="$ROOT/deploy/helm/micold"
-command -v helm >/dev/null 2>&1 || { echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0; }
+if ! command -v helm >/dev/null 2>&1; then
+  # CI installs helm: a skip there would pass the check silently.
+  [ "${CI:-}" = true ] && { echo "chart-local.test: FAIL: helm is not on PATH and CI=true"; exit 1; }
+  echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0
+fi
 
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
@@ -129,7 +133,11 @@ if git -C "$ROOT" rev-parse -q --verify "$base^{commit}" >/dev/null && git -C "$
   helm template micold "$tmp/base/deploy/helm/micold" --namespace micold -f "$tmp/base/deploy/helm/micold/ci/prod.yaml" \
     --set daemons.count=2 --set daemons.image=ghcr.io/example/micold-daemon:test --set "daemons.enroll.caSha256=$SHA" --set daemons.enroll.tokenSecret=micold-daemon-tokens >"$tmp/base.yaml" 2>&1
   # The base has no tokenSecret in prod.yaml: pass it, and the same daemons.image as PROD, so only the chart's own rendering is compared.
-  cmp -s "$tmp/base.yaml" "$tmp/A.yaml" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.yaml" "$tmp/A.yaml" | head -10)"
+  # #2449 adds an unset-by-default SEED_START_GATE_MODE to the seed script the config map carries (and so to its
+  # checksum): neither changes what a production pod runs, so those lines are left out of the comparison.
+  strip_gate() { grep -v -e 'SEED_START_GATE_MODE' -e 'session.start_gate' -e 'checksum/config:' "$1"; }
+  strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/A.yaml" >"$tmp/A.cmp"
+  cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | head -10)"
 else
   echo "skip  production render against $base: not available"
 fi
