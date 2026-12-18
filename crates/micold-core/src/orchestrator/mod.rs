@@ -10,6 +10,7 @@ pub mod briefing;
 pub mod ca;
 pub mod cert_identity;
 pub mod coordinator;
+pub mod coordinator_pod;
 pub mod dial;
 pub mod enroll;
 pub mod facts;
