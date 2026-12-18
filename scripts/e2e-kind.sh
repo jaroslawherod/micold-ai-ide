@@ -481,6 +481,10 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
       fi
     fi
 
+    # #2460 M1 steps C1 to C3: a coordinator's state area on this daemon (quickstart.md).
+    # shellcheck source=e2e-kind-coordinator-area.sh
+    . "$ROOT/scripts/e2e-kind-coordinator-area.sh"
+
     say "provisioner: the daemon $did is online; stopping it"
     prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "stop request failed"
     prov_wait_gone pod "$sel" || prov_fail "the pod of $did is still there after stop"
