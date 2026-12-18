@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: M7 implementation (T001-T036), unit in progress
+next_step: M7 implementation continues from T012 (listener run loop), see handover
 prs:
   - pr: 2691
     kind: design
@@ -24,6 +24,32 @@ milestones:
     tier: full
     state: running
 tasks:
+  - id: T001-T011,T021
+    unit: milestone unit M7 (part 1)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-core (daemon_instance, failure, tests/main daemon_instance_crd)
+        status: run
+        result: green (36 tests)
+      - gate: cargo test -p micold-daemon --test listener_reconcile
+        status: run
+        result: green (10 tests)
+      - gate: clippy, scoped-gate.sh
+        status: excluded
+        reason: left to the next unit before the PR (context cap)
+      - gate: kind e2e
+        status: excluded
+        reason: cloud container has no kind; CI with run-e2e label
+  - id: T012-T020,T022-T036
+    unit: milestone unit M7 (next)
+    model: opus
+    effort: high
+    executes: unit
+    state: pending
+    gates: []
   - id: S
     unit: spec unit
     model: sonnet
@@ -81,6 +107,21 @@ reviews:
     head: ff31a4a95acaa043851aebbfdbfb44005ec85acb
     verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
 declined: []
-handover: None.
+handover: |
+  Done (commits on claude/project-thread-hiwvr5): T001 FailureCause::ListenerNotRunning (+ supervisor cause_name
+  listener_not_running); core micold_core::daemon_instance {spec,names,retry,reconcile,crd} with unit tests;
+  CRDs deploy/helm/micold/crds/{daemontemplates,daemoninstances}.yaml generated (MICOLD_UPDATE_CRD=1
+  cargo test -p micold-core --test main daemon_instance_crd); crates/micold-core/tests/daemon_instance_crd.rs
+  (registered as mod in tests/main.rs) + fixtures tests/fixtures/daemon_instance/*.yaml (JSON);
+  micold-daemon src/listener/{store (InstanceStore, MemoryStore, KubeStore), lease (try_lead, MemoryLease,
+  KubeLease), token_client (TokenSource trait only), executor (Executor::reconcile_all)};
+  tests/listener_reconcile.rs (Cargo [[test]] added) covers T011/T012/T021 cases. edge::crd::schema_of and
+  provisioning::settings::is_quantity made pub(crate); daemon provisioning::pod::{classify_pod,PodProgress} pub(crate).
+  Next: T012 rest = listener run loop (listener/mod.rs: lease every 5 s, reconcile_all, kube watcher wake-ups,
+  30 s RESYNC) and config from env; T013 orchestrator /listener/v1 endpoint + HTTP TokenSource (ureq, CA-pinned);
+  T014 Mode::Listener; T015-T017 InstanceApi/FakeInstances/CrdProvisioner/backend switch; T018-T020 chart;
+  T022-T024; T025-T031 kind listener shard; T032-T036 docs, ci values pinning, provisioner default on, local stack.
+  Not yet run: clippy and scoped-gate.sh on the new code. Effort note: remaining scope is large; consider
+  splitting into the plan's PR slices (b) and (c).
 escalation: None.
 followups: []

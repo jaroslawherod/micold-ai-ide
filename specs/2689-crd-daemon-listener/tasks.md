@@ -7,18 +7,18 @@
 
 ## Phase 1: Setup
 
-- [ ] T001 Check the generated client types and `failure.rs` for `FailureCause`; add `ListenerNotRunning` in `crates/micold-core/src/orchestrator/provisioning/failure.rs` with its test and regenerate any generated client types (plan, Risks)
-- [ ] T002 [P] Create module skeletons `crates/micold-core/src/daemon_instance/{mod,spec,crd,reconcile,retry,names}.rs` and `crates/micold-daemon/src/listener/{mod,store,lease,token_client,executor}.rs`, wired into the crates' `lib.rs`/`main.rs` so `mise run check` passes
+- [x] T001 Check the generated client types and `failure.rs` for `FailureCause`; add `ListenerNotRunning` in `crates/micold-core/src/orchestrator/provisioning/failure.rs` with its test and regenerate any generated client types (plan, Risks)
+- [x] T002 [P] Create module skeletons `crates/micold-core/src/daemon_instance/{mod,spec,crd,reconcile,retry,names}.rs` and `crates/micold-daemon/src/listener/{mod,store,lease,token_client,executor}.rs`, wired into the crates' `lib.rs`/`main.rs` so `mise run check` passes
 
 ## Phase 2: Foundational (core types, CRDs, pure reconcile)
 
-- [ ] T003 [P] Test then implement `DaemonTemplateSpec`, `DaemonInstanceSpec/Status`, phases and `Reason` set (closed set, no secret in any message) in `crates/micold-core/src/daemon_instance/spec.rs`, per data-model.md
-- [ ] T004 [P] Test then implement names and labels (`micold.dev/instance`, `micold.dev/daemon`) in `crates/micold-core/src/daemon_instance/names.rs`
-- [ ] T005 [P] Test then implement bounded retry backoff and the 5-attempt cap in `crates/micold-core/src/daemon_instance/retry.rs` (FR-017)
-- [ ] T006 [P] Test then implement `template::settings_for(role)` mapping role resources to `KubernetesSettings` (FR-007) in `crates/micold-core/src/daemon_instance/spec.rs`
-- [ ] T007 Generate and commit the CRDs `deploy/helm/micold/crds/{daemontemplates,daemoninstances}.yaml` from `crates/micold-core/src/daemon_instance/crd.rs`; structural schema, CEL immutability allowing only `suspended` to change, `daemontemplates/status`; contract fixtures and `crates/micold-core/tests/daemon_instance_crd.rs` (manifests equal the files; forbidden fields pruned or rejected; `suspended`-only patch allowed, any other patch refused) (FR-001, FR-002, FR-005)
-- [ ] T008 Test then implement pure `reconcile::plan` in `crates/micold-core/src/daemon_instance/reconcile.rs`; table cases: every phase transition, repair after pod gone, suspend and resume (same volume claim), worker `Unsupported`, `maxInstances`/`TemplateFull`, template missing/invalid/changed (running pod untouched), delete path with retention `delete` and `keep`, Terminating beats Suspended, Failed with a suspended flip stays Failed (attempts not reset), retry cap to `Failed` (FR-003, FR-008, FR-010, FR-017)
-- [ ] T009 [P] Test that every reason message and event string carries no token pattern (FR-012) in `crates/micold-core/tests/daemon_instance_crd.rs`
+- [x] T003 [P] Test then implement `DaemonTemplateSpec`, `DaemonInstanceSpec/Status`, phases and `Reason` set (closed set, no secret in any message) in `crates/micold-core/src/daemon_instance/spec.rs`, per data-model.md
+- [x] T004 [P] Test then implement names and labels (`micold.dev/instance`, `micold.dev/daemon`) in `crates/micold-core/src/daemon_instance/names.rs`
+- [x] T005 [P] Test then implement bounded retry backoff and the 5-attempt cap in `crates/micold-core/src/daemon_instance/retry.rs` (FR-017)
+- [x] T006 [P] Test then implement `template::settings_for(role)` mapping role resources to `KubernetesSettings` (FR-007) in `crates/micold-core/src/daemon_instance/spec.rs`
+- [x] T007 Generate and commit the CRDs `deploy/helm/micold/crds/{daemontemplates,daemoninstances}.yaml` from `crates/micold-core/src/daemon_instance/crd.rs`; structural schema, CEL immutability allowing only `suspended` to change, `daemontemplates/status`; contract fixtures and `crates/micold-core/tests/daemon_instance_crd.rs` (manifests equal the files; forbidden fields pruned or rejected; `suspended`-only patch allowed, any other patch refused) (FR-001, FR-002, FR-005)
+- [x] T008 Test then implement pure `reconcile::plan` in `crates/micold-core/src/daemon_instance/reconcile.rs`; table cases: every phase transition, repair after pod gone, suspend and resume (same volume claim), worker `Unsupported`, `maxInstances`/`TemplateFull`, template missing/invalid/changed (running pod untouched), delete path with retention `delete` and `keep`, Terminating beats Suspended, Failed with a suspended flip stays Failed (attempts not reset), retry cap to `Failed` (FR-003, FR-008, FR-010, FR-017)
+- [x] T009 [P] Test that every reason message and event string carries no token pattern (FR-012) in `crates/micold-core/tests/daemon_instance_crd.rs`
 
 **Checkpoint**: `mise run test-core` green; no I/O code yet.
 
@@ -26,8 +26,8 @@
 
 **Independent test**: kind A3, A4 (quickstart §B).
 
-- [ ] T010 [P] [US1] `InstanceStore` trait and in-memory impl, kube impl over `kube::Api` (list, patch status and finalizer, lease) in `crates/micold-daemon/src/listener/store.rs`
-- [ ] T011 [P] [US1] Lease (one reconciler, FR-016) in `crates/micold-daemon/src/listener/lease.rs` with a two-listeners-one-pod test in `crates/micold-daemon/tests/listener_reconcile.rs`
+- [x] T010 [P] [US1] `InstanceStore` trait and in-memory impl, kube impl over `kube::Api` (list, patch status and finalizer, lease) in `crates/micold-daemon/src/listener/store.rs`
+- [x] T011 [P] [US1] Lease (one reconciler, FR-016) in `crates/micold-daemon/src/listener/lease.rs` with a two-listeners-one-pod test in `crates/micold-daemon/tests/listener_reconcile.rs`
 - [ ] T012 [US1] Executor: apply `reconcile::plan` actions with `pod::build` (reused from `crates/micold-core/src/orchestrator/provisioning/pod.rs`, expose helpers `pub(crate)` only if needed), creating Secrets, PVC and Pod; 30 s resync plus watch wake-ups, in `crates/micold-daemon/src/listener/executor.rs`; tests in `listener_reconcile.rs` against `FakeCluster`: create, repair after pod delete, worker left alone (FR-003, FR-008)
 - [ ] T013 [US1] Orchestrator enrol endpoint `/listener/v1` mounted only with `listener.enabled`, bearer-guarded, in `crates/micold-daemon/src/orchestrator/listener_api.rs`; `listener/token_client.rs`; `crates/micold-daemon/tests/listener_enrollment.rs` (token unavailable then available; 409 already enrolled builds no enrol Secret; token never in status, events, logs) (FR-006, FR-012)
 - [ ] T014 [US1] `Mode::Listener` in `parse_mode`, `micold-daemon listener` dispatch in `crates/micold-daemon/src/main.rs` and `crates/micold-daemon/src/orchestrator/mod.rs`
@@ -40,7 +40,7 @@
 
 ## Phase 4: User Story 3 - Delete releases everything (P1)
 
-- [ ] T021 [US3] Finalizer and `Terminating` arm (list by label, delete, drop finalizer), `suspended` handling keeping the volume, retention `keep` in `crates/micold-daemon/src/listener/executor.rs`; `listener_reconcile.rs` cases: delete while listener down then resumed, retention `keep` leaves the PVC, suspend then resume reuses the PVC, token endpoint down (FR-010, US3.1 to US3.5)
+- [x] T021 [US3] Finalizer and `Terminating` arm (list by label, delete, drop finalizer), `suspended` handling keeping the volume, retention `keep` in `crates/micold-daemon/src/listener/executor.rs`; `listener_reconcile.rs` cases: delete while listener down then resumed, retention `keep` leaves the PVC, suspend then resume reuses the PVC, token endpoint down (FR-010, US3.1 to US3.5)
 
 ## Phase 5: User Stories 4 and 5 - Repair, bounds and legibility (P2)
 
