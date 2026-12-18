@@ -56,6 +56,12 @@ flakes_tsv="$(awk '
   END { flush(); exit bad }
 ' "$flakes_file")" || die "invalid $flakes_file"
 
+while IFS=$'\t' read -r fid _ fsig; do
+  [ -n "$fid" ] || continue
+  grep -E -e "$fsig" </dev/null >/dev/null 2>&1
+  [ "$?" -ne 2 ] || die "invalid $flakes_file: entry $fid has a signature that is not an extended regex"
+done <<<"$flakes_tsv"
+
 repo="${REPO:-$(gh repo view --json nameWithOwner -q .nameWithOwner 2>/dev/null)}"
 [ -n "$repo" ] || die "cannot tell the repository"
 sha="$(gh pr view "$pr" --json headRefOid -q .headRefOid 2>/dev/null)" || sha=""

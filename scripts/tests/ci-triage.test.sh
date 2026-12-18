@@ -102,6 +102,10 @@ jobs "30|t|failure|flake.log"
 run flakes-no-issue.yaml
 if [ "$code" = 2 ] && grep -q "issue" "$work/err" && [ -z "$out" ]; then pass "an entry without an issue link is rejected (exit 2)"; else fail "an entry without an issue link is rejected" "$code $out $(cat "$work/err")"; fi
 
+printf 'flakes:\n  - id: bad\n    issue: "#5"\n    signature: "a[b"\n' >"$work/bad-regex.yaml"
+jobs "32|t|failure|flake.log"
+out="$(REPO=o/r CI_FLAKES="$work/bad-regex.yaml" PATH="$work/bin:$PATH" GH_LOG="$work/log" GH_JOBS="$work/jobs.json" GH_LOGS="$work/logs" "$S" 9 2>"$work/err")"; code=$?
+exit_is "a signature that is not a regex is rejected" 2
 jobs "31|t|failure|unmatched.log"
 GH_NORUN=1 run flakes-empty.yaml; exit_is "no run for the PR" 2
 GH_NOPR=1 run flakes-empty.yaml; exit_is "unreadable PR" 2
