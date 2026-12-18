@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: spec
-next_step: "Spec review round 1 (opus) from /tmp/scratch-2460/spec-review-prompt.txt (no Agent tool in the spec unit); act on its findings per review-rounds.md; then clarify unit (FR-006 marker: session location before M14)"
+next_step: "Spec review round 2 (sonnet) from /tmp/scratch-2460/spec-review-r2-prompt.txt; act on it per review-rounds.md; then clarify unit (FR-006 marker: session location before M14, and the empty-projects case)"
 prs: []
 milestones: []
 tasks:
@@ -42,15 +42,39 @@ decisions:
   - id: D3
     phase: spec
     question: Attempt bound for never-enrolling coordinator pods
-    answer: 3 consecutive attempts per series, then failed
+    answer: "3 consecutive failed attempts per series, then failed; a series begins at create, user start, or a loss after >= 10 min running (round 1 F2)"
     by: agent-resolved
     evidence: "specs/2460-coordinator-pods/spec.md#Assumptions"
+  - id: D4
+    phase: spec
+    question: How does D1 fit Constitution Principle II (sessions restorable across daemon restarts)?
+    answer: "Durable state is orchestrator state, as II says; the pod-loss case starts a briefed new session instead of restoring the old one: a deviation the plan records in Complexity Tracking"
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/spec.md#Clarifications; jaro 2026-12-18"
+  - id: D5
+    phase: spec
+    question: Coordinator instance storage retention
+    answer: "delete required; template keep makes the coordinator failed with a shown cause (round 1 F1)"
+    by: agent-resolved
+    evidence: "spec.md FR-007; #2689 FR-010"
 reviews:
   - review: Spec review
     round: 1
     scope: spec.md
     head: 92a53226a1b8767bbc1a560a83097695d556e119
     snapshot: "0c05d0b6a4dcde8c1555c3109880312aafc649a0:92a53226a1b8767bbc1a560a83097695d556e119"
+    verdict: pending
+  - review: Spec review
+    round: 1
+    scope: spec.md
+    snapshot: "0c05d0b6a4dcde8c1555c3109880312aafc649a0:92a53226a1b8767bbc1a560a83097695d556e119"
+    head: 919cb642e49b89841bdb1c17afba21b4680c408a
+    verdict: "CHANGES: F1-F4 MAJOR fixed, F5-F7 MINOR fixed"
+  - review: Spec review
+    round: 2
+    scope: spec.md
+    snapshot: "f15b336ae932dcd8f9164e70c327f0d59036b84d:919cb642e49b89841bdb1c17afba21b4680c408a"
+    head: 919cb642e49b89841bdb1c17afba21b4680c408a
     verdict: pending
 declined: []
 handover: None.
