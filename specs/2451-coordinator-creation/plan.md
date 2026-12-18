@@ -133,7 +133,7 @@ Spec-named files that stay untouched: core `orchestrator/auth.rs` (no user store
 9. **Protocol version**: `PROTOCOL_VERSION` and `SCHEMA_HASH` cover only the daemon link (`protocol/{messages,grid,envelope,routing}.rs`,
    `build.rs`); `client_api/` is not in the hash and has no version constant (`grep -n client_api crates/micold-core/build.rs` is empty). No bump. The browser
    contract is guarded by the generated schema and the drift check instead. A task re-runs `scripts/api-types.sh --check`
-   and `cargo test -p micold-core --test client_api_schema`.
+   and `cargo test -p micold-core --test main client_api`.
 
 ## Test strategy
 

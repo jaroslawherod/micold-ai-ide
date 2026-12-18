@@ -28,6 +28,7 @@ pub mod enroll;
 pub mod env_allowlist_edit;
 pub mod env_notice;
 pub mod event_log;
+pub mod facts_readings;
 pub mod framer;
 pub mod gh_shim;
 pub mod git_credential;

@@ -380,9 +380,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 114 → 115 for #2630's binding notice (`SessionSummary.binding_notice`);
 /// 115 → 116 for #1727's peer calls
 /// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`);
-/// 116 → 117 for #2460's coordinator state area (`CoordinatorSessionStart`, `CoordinatorLedgerWrite`,
+/// 116 → 117 for #2452's daemon facts (`ClientMsg::DaemonFacts`);
+/// 117 → 118 for #2460's coordinator state area (`CoordinatorSessionStart`, `CoordinatorLedgerWrite`,
 /// `CoordinatorAreaRemove`, `CoordinatorSessionStarted`, `ProjectSnapshot.area`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 117;
+const FEATURE_026_PROTOCOL_VERSION: u32 = 118;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -613,7 +614,7 @@ fn the_notification_kinds_and_the_threshold_are_in_the_hashed_source() {
 
 #[test]
 fn the_coordinator_area_messages_are_in_the_hashed_source() {
-    // #2460 M1 (version 117, contracts/link-protocol.md): one bump for all three and their answer.
+    // #2460 M1 (version 118, contracts/link-protocol.md): one bump for all three and their answer.
     let (messages, _grid, _envelope, _routing) = read_protocol_source();
     let messages = canonicalize(&messages);
     for anchor in [
@@ -627,7 +628,7 @@ fn the_coordinator_area_messages_are_in_the_hashed_source() {
     ] {
         assert!(
             messages.contains(anchor),
-            "`{anchor}` is not in messages.rs, so version 117's hash does not cover the state area"
+            "`{anchor}` is not in messages.rs, so version 118's hash does not cover the state area"
         );
     }
 }

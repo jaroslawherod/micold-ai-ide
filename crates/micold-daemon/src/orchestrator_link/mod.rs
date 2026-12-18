@@ -25,6 +25,7 @@ use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
 pub mod dial;
+pub mod facts;
 pub mod renew;
 pub mod resend;
 pub mod tls;
@@ -61,6 +62,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_MCP_PEER,
     // It follows the project's tracker handed with a work order (#2341, FR-010).
     micold_core::work_order::CAP_ISSUE_TRACKER,
+    // It pushes its headroom to an orchestrator that lists the capability (#2452).
+    micold_core::work_order::CAP_DAEMON_FACTS,
     // It starts coordinator sessions in their state areas and keeps those areas (#2460 M1).
     micold_core::work_order::CAP_COORDINATOR_AREA,
 ];
@@ -241,6 +244,32 @@ pub fn spawn_with(
     spawn_certified(config, announcement, served, cert)
 }
 
+/// [`spawn_with`], reporting facts on `timing` instead of the contract's (#2452): a test shortens
+/// the interval to see a report in milliseconds.
+#[doc(hidden)]
+pub fn spawn_timed(
+    config: &Arc<DaemonConfig>,
+    announcement: LinkAnnouncement,
+    served: Option<Arc<crate::state::DaemonState>>,
+    timing: facts::FactsTiming,
+) -> Option<LinkHandle> {
+    let cert = match renew::LinkCert::from_config(config) {
+        Ok(cert) => cert.map(Arc::new),
+        Err(e) => {
+            tracing::warn!(error = %e, "the enrolled certificate cannot be read");
+            None
+        }
+    };
+    spawn_link(
+        config,
+        announcement,
+        served,
+        BacklogBound::default(),
+        cert,
+        timing,
+    )
+}
+
 /// [`spawn_with`], presenting `cert` at connect and renewing it over the link (#1729 M2); the
 /// announcement gains the `cert-renew` capability.
 #[doc(hidden)]
@@ -255,7 +284,14 @@ pub fn spawn_certified(
             .capabilities
             .insert(micold_core::orchestrator::announce::CERT_RENEW_CAPABILITY.to_owned());
     }
-    spawn_link(config, announcement, served, BacklogBound::default(), cert)
+    spawn_link(
+        config,
+        announcement,
+        served,
+        BacklogBound::default(),
+        cert,
+        facts::FactsTiming::default(),
+    )
 }
 
 /// [`spawn_with`], keeping at most `bound` of each conn's unacknowledged output (#1730): a test
@@ -267,7 +303,14 @@ pub fn spawn_bounded(
     served: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
 ) -> Option<LinkHandle> {
-    spawn_link(config, announcement, served, bound, None)
+    spawn_link(
+        config,
+        announcement,
+        served,
+        bound,
+        None,
+        facts::FactsTiming::default(),
+    )
 }
 
 fn spawn_link(
@@ -276,11 +319,20 @@ fn spawn_link(
     served: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
     cert: Option<Arc<renew::LinkCert>>,
+    timing: facts::FactsTiming,
 ) -> Option<LinkHandle> {
     let carrier = carrier_of(config)?;
     let reporter = Reporter::new(carrier.name());
     let state = reporter.tx.subscribe();
-    let task = tokio::spawn(run(carrier, announcement, reporter, served, bound, cert));
+    let task = tokio::spawn(run(
+        carrier,
+        announcement,
+        reporter,
+        served,
+        bound,
+        cert,
+        timing,
+    ));
     Some(LinkHandle { state, task })
 }
 
@@ -472,6 +524,7 @@ async fn run(
     state: Option<Arc<crate::state::DaemonState>>,
     bound: BacklogBound,
     cert: Option<Arc<renew::LinkCert>>,
+    timing: facts::FactsTiming,
 ) {
     let mut link = Link {
         announcement,
@@ -482,6 +535,7 @@ async fn run(
         state,
         bound,
         cert,
+        timing,
     };
     loop {
         if link
@@ -530,6 +584,8 @@ struct Link {
     bound: BacklogBound,
     /// The enrolled certificate, presented at connect and renewed over the link (#1729 M2).
     cert: Option<Arc<renew::LinkCert>>,
+    /// How often it reports its facts, when the orchestrator keeps them (#2452).
+    timing: facts::FactsTiming,
 }
 
 impl Link {
@@ -558,11 +614,13 @@ impl Link {
             }),
             ..self.announcement.clone()
         };
-        match dial::attempt_peer(stream, &announced, self.cert.as_deref(), tls)
-            .await
-            .map(|(handshake, peer)| (handshake, peer.then(|| announced.id.clone())))
-        {
-            Ok((Handshake::Linked(framed), peer)) => {
+        match dial::attempt_caps(stream, &announced, self.cert.as_deref(), tls).await {
+            Ok((Handshake::Linked(framed), listed)) => {
+                let peer = listed
+                    .contains(micold_core::work_order::CAP_MCP_PEER)
+                    .then(|| announced.id.clone());
+                let facts =
+                    micold_core::work_order::takes_daemon_facts(&listed).then_some(self.timing);
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
@@ -573,6 +631,7 @@ impl Link {
                     self.bound,
                     self.cert.clone(),
                     peer,
+                    facts,
                 )
                 .await;
                 if let Err(e) = &ended {

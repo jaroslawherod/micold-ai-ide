@@ -114,6 +114,9 @@ pub struct ApiOptions {
     /// The drain: on the first stop signal the listener stops accepting and each connection
     /// finishes the frame in hand, sends `going_away` and closes 1012 (#1742, FR-007, FR-008).
     pub shutdown: super::shutdown::Shutdown,
+    /// Attached to the orchestrator when it starts, so a test or M18 reads the daemons' facts
+    /// in process (#2452); none leaves them unread.
+    pub facts: Option<super::facts::FactsProbe>,
 }
 
 impl Default for ApiOptions {
@@ -134,6 +137,7 @@ impl Default for ApiOptions {
             limits: super::config::LimitSettings::default(),
             trusted_proxies: Vec::new(),
             shutdown: super::shutdown::Shutdown::default(),
+            facts: None,
         }
     }
 }
@@ -1680,6 +1684,27 @@ impl Connection {
                 self.token_store(id, move |s| {
                     s.set_project_jira_token(&actor, &project, token.as_ref())
                         .map(|saved| ServerBody::JiraToken { saved })
+                })
+                .await?
+            }
+            // User-only coordinator requests (#2451): the role check is `classify`'s above; the
+            // registry check and the audit entry are the service's.
+            RequestBody::CreateCoordinator { name, projects, .. } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.create_coordinator(&actor, &name, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetCoordinatorProjects {
+                coordinator,
+                projects,
+            } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_coordinator_projects(&actor, &coordinator, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
                 })
                 .await?
             }

@@ -110,6 +110,33 @@ impl Api {
         Self::start_with(fast()).await
     }
 
+    /// [`Self::start`], with a probe on the daemons' facts (#2452).
+    pub async fn start_with_facts() -> (Self, micold_daemon::orchestrator::facts::FactsProbe) {
+        let probe = micold_daemon::orchestrator::facts::FactsProbe::default();
+        let api = Self::start_with(ApiOptions {
+            facts: Some(probe.clone()),
+            ..fast()
+        })
+        .await;
+        (api, probe)
+    }
+
+    /// A real daemon `id` linked with `catalog`, reporting its facts on `timing` (#2452), with its
+    /// state handed back, once it is listed online.
+    pub async fn daemon_timed(
+        &self,
+        id: &str,
+        mut catalog: Catalog,
+        timing: micold_daemon::orchestrator_link::facts::FactsTiming,
+    ) -> (LinkedDaemon, Arc<DaemonState>) {
+        catalog.set_daemon_id(id.parse().unwrap());
+        let state = Arc::new(DaemonState::new(catalog));
+        let daemon =
+            LinkedDaemon::link_timed(&self.orchestrator, id, state.clone(), timing, |_| {});
+        daemon.listed_online(&self.orchestrator).await;
+        (daemon, state)
+    }
+
     /// An orchestrator on a SQLite store in a fresh data directory, with the GitHub token store
     /// (#2126), serving `/api/ws` as `options` say; `seed` prepares the data directory first.
     pub async fn start_with_tokens(
@@ -209,6 +236,9 @@ impl Api {
                 .remove(micold_core::migration::CAP_MIGRATION_1);
             a.capabilities
                 .remove(micold_core::migration::CAP_MIGRATION_2);
+            // A daemon of before #2452 does not send its facts.
+            a.capabilities
+                .remove(micold_core::work_order::CAP_DAEMON_FACTS);
             a.boot_id = None;
         });
         daemon.listed_online(&self.orchestrator).await;

@@ -11,7 +11,8 @@ use micold_core::daemon_config;
 use micold_core::orchestrator::announce::LinkAnnouncement;
 use micold_core::orchestrator::LinkStatus;
 use micold_daemon::catalog::Catalog;
-use micold_daemon::orchestrator_link::{announcement, spawn_with, LinkHandle};
+use micold_daemon::orchestrator_link::facts::FactsTiming;
+use micold_daemon::orchestrator_link::{announcement, spawn_timed, spawn_with, LinkHandle};
 use micold_daemon::state::DaemonState;
 
 use crate::support::{record_when, within, Orchestrator};
@@ -63,6 +64,27 @@ impl Daemon {
         edit(&mut announced);
         let link =
             spawn_with(&config, announced, Some(Arc::clone(&state))).expect("the link is enabled");
+        Self {
+            id: id.to_owned(),
+            state,
+            link,
+        }
+    }
+
+    /// [`Self::link_state`], reporting its facts on `timing` (#2452), announcing what `edit` makes of
+    /// this build's announcement.
+    pub fn link_timed(
+        orchestrator: &Orchestrator,
+        id: &str,
+        state: Arc<DaemonState>,
+        timing: FactsTiming,
+        edit: impl FnOnce(&mut LinkAnnouncement),
+    ) -> Self {
+        let config = config(id, &orchestrator.socket);
+        let mut announced = announcement(&config);
+        edit(&mut announced);
+        let link = spawn_timed(&config, announced, Some(Arc::clone(&state)), timing)
+            .expect("the link is enabled");
         Self {
             id: id.to_owned(),
             state,
