@@ -13,7 +13,7 @@ Add `AiCli::Antigravity` with a provisioning row, split the structured stream la
 | I Test-first | Every task pair is test then code; goldens in core |
 | II Multi-session | Concurrency edge cases in spec (shared `~/.gemini`) |
 | III Worktree | MCP config written in the worktree, excluded from git |
-| IV K8s runtime, user-owned data | Credentials only via `allowedSecrets` sign-in Secret; install through the pinned provisioning table, no image-baked secret; no OAuth token extraction |
+| IV K8s runtime, user-owned data | Google subscription sign-in via agy's own flow; agy's credential cache persisted only in the orchestrator-owned `allowedSecrets` sign-in Secret, never read by Micold; install through the pinned provisioning table, no image-baked secret; no OAuth token extraction |
 | V TS+React client, Rust core | Adapter halves in core; client reads capability flags |
 | VI Linux daemons, web reach | agy on provisioned Linux targets; browser differences noted in spec |
 | VII Docs | User guide in M2, credentials docs in M3 |
@@ -31,7 +31,7 @@ No violations.
 - `crates/micold-core/src/structured/`: `StructuredEvent` (event.rs), `parse_line` (parse.rs), `encode_user_message` (user_message.rs), `InterruptAsk`, control types live here. Add the adapter decode/encode half and `agy.rs` here; goldens in core.
 - `crates/micold-daemon/src/structured.rs` (calls those at ~29, 852; controls via `send_control` ~1173 and `ControlWaiters` ~263): process spawn, interrupt, relaunch, conversation id; agy half in a `structured/agy.rs` module.
 - `crates/micold-core/src/mcp/binding.rs` (`ToolServerSupport`, provider.rs:174; binding.rs:147-155, 284): new `WorktreeConfigFile` variant. `mcp_relay.rs` is the upstream credential relay (#2175) and is untouched.
-- `crates/micold-core/src/daemon_instance/spec.rs`: `allowedSecrets` entry `signIn: "agy"` (`AllowedSecret::SignIn`, line ~189); `TemplateEnv` holds literals only, so the key is never put there.
+- `crates/micold-core/src/daemon_instance/spec.rs`: `allowedSecrets` entry `signIn: "agy"` (`AllowedSecret::SignIn`, line ~189); holds agy's credential cache, mounted back at agy's store path; `TemplateEnv` holds literals only, so nothing secret goes there. The sign-in flow reuses the daemon's existing sign-in surface (Claude's `sign_in_needed` path) with agy's URL + code.
 - Web client: provider picker, capability flags, i18n keys. Tests: `crates/micold-daemon/tests/agy_structured.rs`, `agy_controls.rs`, fixtures; `crates/micold-e2e` `agy_pod`.
 
 ### `AiCliProvider` for Antigravity
@@ -55,4 +55,4 @@ M2 and M3 depend on M1; order M1, M2, M3. The spike is first in M1 because M2 de
 
 ## Risks
 
-Docs-only knowledge of agy until T001 (needs a real API key from jaro, open question 1). Billing and terms: open questions 1 and 2. Install artifact may not be on npm (new `Source` variant).
+Docs-only knowledge of agy until T001 (needs jaro to sign in once with the Google subscription on a test target). Sign-in uses the subscription (decided). Install artifact may not be on npm (new `Source` variant).

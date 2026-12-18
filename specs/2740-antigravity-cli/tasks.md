@@ -4,7 +4,7 @@ Format: `[ID] [P?] [USn] description (file) FR-xxx`. Tests precede the code they
 
 ## Phase 1: Spike, provisioning and foundation (M1)
 
-- [ ] T001 [US0] Spike (needs real auth, an API key from jaro, open question 1): run real `agy` locally and in a sandbox container; record stream-json and stderr samples (text turn, tool turn, soft-denied tool, auth failure) into fixtures; record SIGINT behaviour, `auto`/`default`/bypass semantics, `--conversation` replay, which modes exist beyond Default/Auto/Bypass, the install artifact (npm or download URL + checksum) and the `.agents/mcp_config.json` source; write findings to research.md and correct contracts/agy-stream-json.md (specs/2740-antigravity-cli/, crates/micold-daemon/tests/fixtures/agy/) FR-003, FR-004
+- [ ] T001 [US0] Spike (needs jaro's one-time Google subscription sign-in on a test target): run real `agy` locally and in a sandbox container; record stream-json and stderr samples (text turn, tool turn, soft-denied tool, auth failure, sign-in URL/code prompt) into fixtures; record where agy stores credentials without a keyring and whether a copied cache works on a second container; record SIGINT behaviour, `auto`/`default`/bypass semantics, `--conversation` replay, which modes exist beyond Default/Auto/Bypass, the install artifact (npm or download URL + checksum) and the `.agents/mcp_config.json` source; write findings to research.md and correct contracts/agy-stream-json.md (specs/2740-antigravity-cli/, crates/micold-daemon/tests/fixtures/agy/) FR-003, FR-004
 - [ ] T002 [P] [US0] Add `tests/fixtures/fake-agy` script (replays an NDJSON fixture, logs argv and signals) (crates/micold-daemon/tests/fixtures/) FR-010
 - [ ] T003 [US3] Test: pinned table has an Antigravity row; provisioned target's `offered.json` lists it with the pin; sandbox suite asserts `agy --version` equals the pin (crates/micold-core/src/provision/ai_cli.rs, packaging/sandbox tests) FR-008
 - [ ] T004 [US3] Add the Antigravity row to `AiCliTable::pinned()` (a new `Source` variant, e.g. `Download { url, sha256 }`, if the artifact is not on npm; extend install code and its tests) and bake it into `packaging/sandbox/Containerfile` next to the npm CLIs (crates/micold-core/src/provision/ai_cli.rs, packaging/sandbox/Containerfile) FR-008
@@ -31,12 +31,12 @@ Format: `[ID] [P?] [USn] description (file) FR-xxx`. Tests precede the code they
 
 ## Phase 3: US3 credentials and MCP (M3)
 
-- [ ] T022 [US3] Test: `DaemonTemplate` with `allowedSecrets: [{signIn: "agy"}]` maps the Secret to `GEMINI_API_KEY` in the session env, redacted in transcripts (crates/micold-core/src/daemon_instance/spec.rs, crates/micold-daemon) FR-008
-- [ ] T023 [US3] Implement the `agy` sign-in Secret wiring (`AllowedSecret::SignIn { cli: "agy" }`), settings `modelProvider`, redaction; docs (crates/micold-core/src/daemon_instance/spec.rs, orchestrator/provisioning, docs/) FR-008
+- [ ] T022 [US3] Test: `DaemonTemplate` with `allowedSecrets: [{signIn: "agy"}]` mounts agy's cached sign-in at agy's store path; with no cache the session surfaces agy's sign-in URL and code field and, after a code is sent, writes the new cache back to the Secret; tokens never appear in transcripts or logs (crates/micold-core/src/daemon_instance/spec.rs, crates/micold-daemon) FR-008
+- [ ] T023 [US3] Implement the `agy` subscription sign-in: sign-in flow on the existing sign-in surface, cache persisted to the `AllowedSecret::SignIn { cli: "agy" }` Secret, redaction; docs (crates/micold-core/src/daemon_instance/spec.rs, orchestrator/provisioning, docs/) FR-008
 - [ ] T024 [US3] Test: new `ToolServerSupport::WorktreeConfigFile` writes the agy MCP config and the exclude entry; relay used only for upstream-credential tools (crates/micold-core/src/mcp/binding.rs) FR-009
 - [ ] T025 [US3] Implement `WorktreeConfigFile` in `mcp/binding.rs` (file path from the spike) and switch `AntigravityProvider::tool_server_support` to it; `mcp_relay.rs` untouched (crates/micold-core/src/mcp/binding.rs, provider.rs) FR-009
-- [ ] T026 [US3] Kind e2e `agy_pod` with fake agy image variant, provisioned via the pinned table (crates/micold-e2e) FR-010
-- [ ] T027 [US3] Real-agy smoke test gated on a secret; visible skip without it (crates/micold-e2e, CI workflow) FR-010
+- [ ] T026 [US3] Kind e2e `agy_pod` with fake agy image variant, provisioned via the pinned table: first session shows the fake's sign-in URL and code field, the code is sent, the cache lands in the sign-in Secret; the pod is deleted and the recreated pod starts a session with no prompt (crates/micold-e2e) FR-010
+- [ ] T027 [US3] Real-agy smoke test gated on a secret holding jaro's cached subscription sign-in; visible skip without it (crates/micold-e2e, CI workflow) FR-010
 
 ## Dependencies
 
@@ -69,7 +69,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 ### M3 — Credentials, MCP wiring and pod e2e
 
 - **Tasks**: T022–T027
-- **Deliverable**: a provisioned daemon pod starts an Antigravity session with Secret credentials and Micold MCP tools; real-agy smoke runs when its secret is set.
+- **Deliverable**: a provisioned daemon pod signs in to Antigravity with the Google subscription (cache kept across pod loss) and Micold MCP tools; real-agy smoke runs when its secret is set.
 - **Satisfies**: US3 scenarios 2–4; FR-008, FR-009, FR-010; SC-001, SC-003
 - **e2e**: kind `agy_pod` with fake agy (provisioned through the pinned table) and the gated real-agy smoke on a provisioned target (visible skip without the secret)
 - **Verify**: quickstart §C; `mise run test-sandbox`

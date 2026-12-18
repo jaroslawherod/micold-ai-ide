@@ -43,14 +43,14 @@ A user picks Antigravity in the provider picker, starts a session in a worktree,
 
 ### User Story 3 - Antigravity in a daemon pod: sign-in, image, MCP (Priority: P2)
 
-Daemons run in k8s pods with no system keyring. `agy` installs at provision time from the pinned table; credentials come from an `allowedSecrets` sign-in Secret; agy can reach Micold's MCP tools through a worktree config file (path to be confirmed by the spike; third-party source only).
+Daemons run in k8s pods with no system keyring. `agy` installs at provision time from the pinned table; agy signs in with the user's Google subscription sign-in (jaro, 2026-12-18): the user signs in once through agy's own browser flow (open URL, paste code), and agy's own cached credential store is kept in an `allowedSecrets` sign-in Secret so a recreated pod reuses it; agy can reach Micold's MCP tools through a worktree config file (path to be confirmed by the spike; third-party source only).
 
 **Independent Test**: kind e2e: provisioned pod (fake `agy` image variant) starts an Antigravity session; a real-`agy` smoke test, gated on a secret, starts a real session against the pinned binary and gets a text reply.
 
 **Acceptance Scenarios**:
 
 1. **Given** a provisioned target, **Then** the provisioning table offers `agy` at its pin (`offered.json`) and `agy --version` prints the pinned version (checked in the sandbox suite and the kind e2e).
-2. **Given** the credentials Secret is mounted, **Then** a session starts without interactive sign-in; **given** it is missing, the session fails with a clear "authentication required" notice naming the Secret, not a hang.
+2. **Given** no agy sign-in yet, **When** the user starts an Antigravity session, **Then** the web client shows agy's sign-in URL and a code field (the same sign-in surface Claude uses), and after the user pastes the code the session starts; **given** the sign-in Secret holds a valid cached sign-in, **Then** a session on a new or recreated pod starts with no prompt; **given** the sign-in expired, the session shows "authentication required" with a Sign in action, not a hang.
 3. **Given** a session with Micold MCP tools enabled, **Then** the worktree has the agy MCP config pointing at Micold's tool server, and the file is not committed (ignored via the worktree's exclude file).
 4. **Given** the real-`agy` smoke secret is absent (forks, PRs from outside), **Then** the smoke test skips visibly, never passes silently.
 
@@ -73,7 +73,7 @@ Daemons run in k8s pods with no system keyring. `agy` installs at provision time
 - **FR-005**: Interrupt, model change and effort change work without `control_request`, as in US2; the conversation id is stored with the session.
 - **FR-006**: Capability flags per provider are sent to the client; the client hides or adjusts controls from them, never from the provider name. All new strings go through the web app i18n catalog.
 - **FR-007**: Permission modes for agy map to `--mode auto|default`/`--dangerously-skip-permissions` (the headless doc lists only auto and default; `init.permission_mode` request-review/always-proceed maps to them); new sessions start in Auto. No approval prompts are generated for agy.
-- **FR-008**: `agy` is a row in the pinned provisioning table (`AiCliTable::pinned()`, version/checksum recorded in research.md, latest checked at implementation time) and baked into the sandbox image; the pod accepts credentials through an `allowedSecrets` sign-in Secret mapped to `GEMINI_API_KEY` in the session env (see Open questions).
+- **FR-008**: `agy` is a row in the pinned provisioning table (`AiCliTable::pinned()`, version/checksum recorded in research.md, latest checked at implementation time) and baked into the sandbox image; the pod signs in with the user's Google subscription sign-in (jaro, 2026-12-18): agy's own browser sign-in flow surfaced in the web client, agy's own credential cache (file store, no keyring in pods) persisted in an `allowedSecrets` sign-in Secret owned by the orchestrator and mounted back for agy. Micold never reads, parses or reuses the tokens itself; only `agy` uses them. API key and ADC are not offered.
 - **FR-009**: Micold MCP tools reach agy through a new `ToolServerSupport` variant (worktree config file) in `mcp/binding.rs`; the upstream credential relay is used only for upstream tools.
 - **FR-010**: Every milestone ships an e2e test; agy e2e uses a fake `agy` replaying recorded stream-json, plus one real-`agy` smoke gated on a secret.
 - **FR-011**: Terminal (non-structured) Antigravity sessions are out of scope (structured only, jaro 2026-12-06) and refused: `SessionKind::check` returns a new `KindRefusal` for Terminal + Antigravity, with a test.
@@ -87,8 +87,8 @@ Terminal-mode agy; subagent visualisation beyond showing `subagent_info` as a pl
 
 Each has a recommended answer; the plan assumes the recommendation and does not block.
 
-1. **Pod sign-in method.** Options: (a) Gemini API key in a Secret (`modelProvider: gemini` + `GEMINI_API_KEY`); (b) ADC (`AGY_ADC_AUTH=true`) from a service-account Secret; (c) a cached Google sign-in copied into the pod keyring. **Recommended: (a)**, matching how Claude uses a long-lived token Secret, simplest and no keyring. The spike T001 (first task of M1) proves (a) on a real target; if it fails, fall back to (b). Note the API key is billed pay-as-you-go, not the Google account subscription.
-2. **Terms of use.** The only evidence that driving `agy` headless from an orchestrator on a user's account is allowed is a community forum answer (not official). **Recommended:** ship API-key auth only (no account sign-in automation) and have jaro confirm against Google's terms before enabling the sign-in path.
+1. **Pod sign-in method.** DECIDED (jaro, 2026-12-18): use the Google subscription. agy's own sign-in flow runs in the pod and the web client shows its URL and code field; agy's cached credentials persist in the orchestrator-owned sign-in Secret. The spike T001 confirms where agy stores credentials when no keyring exists (file fallback, or a secret-service shim in the pod) and that a copied cache works on another pod. If agy needs a keyring, the pod runs a minimal secret-service with its store on the Secret mount.
+2. **Terms of use.** Settled by jaro's choice of the subscription (2026-12-18). The design stays inside what the community answer says is allowed: Micold launches the official `agy` binary over stdin/stdout and never extracts OAuth tokens or calls Google endpoints itself.
 3. **Interrupt semantics.** SIGINT then fall back to kill + `--conversation` relaunch (assumed), versus always kill + relaunch. **Recommended:** SIGINT first; the spike (T001) confirms whether agy's SIGINT ends the turn cleanly.
 4. **Mid-turn model/effort change.** Apply at the next turn boundary (assumed) versus kill the turn. **Recommended:** next boundary.
 5. **Default mode.** Auto per project rule; agy's `auto` semantics differ from Claude's (to be confirmed in the spike). **Recommended:** Auto, with the label showing agy's own name for it.
