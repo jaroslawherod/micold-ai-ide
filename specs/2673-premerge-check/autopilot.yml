@@ -10,8 +10,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2673_feat-premerge-check-sh-self-healing-pre-merge-gate
 started: 2026-12-17
-phase: milestones
-next_step: "M2: PR open, CI and merge by the worker (wait-merge.sh)"
+phase: close
+next_step: "close: tdd-verify, review, open the close PR"
 prs:
   - pr: 2688
     purpose: design
@@ -23,7 +23,8 @@ prs:
     sha: 9ca6507122424c945e0ff533fdd2089a70f18642
   - pr: 2701
     purpose: M2
-    state: open
+    state: merged
+    sha: 14f44052cce9b00c29c657fedc5d1aab59d41aaa
 milestones:
   - id: M1
     tasks: T001-T008
@@ -36,7 +37,7 @@ milestones:
     tier: full
     deliverable: ledger-repair.sh, the bounded check-act-check loop in tasks/merge.md, wait logs under .autopilot/logs, CLAUDE.md rules
     pr: 2701
-    state: ci
+    state: merged
 tasks:
   - id: S
     unit: spec unit
@@ -318,6 +319,19 @@ tasks:
       - gate: scripts/check-doc-set-complete.sh origin/main HEAD
         status: run
         result: complete
+      - gate: scoped-gate.sh (Rust)
+        status: excluded
+        reason: no Rust code touched
+  - id: C
+    unit: close unit
+    model: opus
+    effort: medium
+    executes: unit
+    state: running
+    gates:
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: pending
       - gate: scoped-gate.sh (Rust)
         status: excluded
         reason: no Rust code touched
