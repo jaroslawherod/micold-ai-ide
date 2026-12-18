@@ -5,7 +5,7 @@
 # Exit: 0 answered, 1 gate FAIL, 2 usage error or malformed ledger.
 # Contract: specs/1813-supervisor-skill/contracts/supervisor-cli.md (bash 3.2: no associative arrays);
 # recover: specs/1814-supervisor-watch-recovery/contracts/recover-cli.md
-STATES="queued starting running done failed lost skipped"
+STATES="queued starting running awaiting_input done failed lost skipped"
 FIELDS="Issue State Touches Worktree Session Started Tries Note Parent"
 LEDGER=".autopilot/supervisor.md"
 
@@ -31,7 +31,16 @@ need_ledger() {
 }
 # rows: one `issue state` pair per ledger row.
 rows() { awk -F'|' '$2 ~ /^ *[0-9]+ *$/ { a=$2; b=$3; gsub(/ /,"",a); gsub(/ /,"",b); print a, b }' "$LEDGER"; }
+# awaiting_input (a unit parked on a question) frees its slot (#2602); it still holds its paths.
 occupied() { rows | awk '$2 == "starting" || $2 == "running"' | wc -l | tr -d ' '; }
+# eff_cap: `supervisor.sh cap` is the one source (#2602); the ledger Cap may only lower it. The
+# AUTOPILOT_SUP_CAP override stands in for the memory-derived number; unreadable memory keeps the ledger Cap.
+eff_cap() {
+  local l d; l="$(hdr Cap)"
+  d="${AUTOPILOT_SUP_CAP:-$(cap_cmd 2>/dev/null || true)}"
+  case "$d" in ''|*[!0-9]*) echo "$l"; return ;; esac
+  [ "$d" -lt "$l" ] && echo "$d" || echo "$l"
+}
 col() { # field name -> column number (1-based among the row's cells)
   local i=0 f; for f in $FIELDS; do i=$((i + 1)); [ "$f" = "$1" ] && { echo "$i"; return; }; done
   die "unknown field $1 (one of: $FIELDS)"
@@ -95,7 +104,7 @@ ledger_cmd() {
         k == ENVIRON["N"] && $2 ~ /^ *[0-9]+ *$/ { v = $(ENVIRON["C"] + 1); gsub(/^ +| +$/, "", v); print v }' "$LEDGER" ;;
     table)
       need_ledger
-      echo "cap $(hdr Cap) occupied $(occupied)"
+      echo "cap $(eff_cap) occupied $(occupied)"
       awk -F'|' '$2 ~ /^ *[0-9]+ *$/ { for (i = 2; i <= 9; i++) { gsub(/^ +| +$/, "", $i) }
         printf "#%s %s%s%s\n", $2, $3, ($6 != "" ? " " $6 : ""), ($9 != "" ? " " $9 : "") }' "$LEDGER" ;;
     *) die "usage: ledger init|owner|set|get|table" ;;
@@ -156,7 +165,7 @@ touches_cmd() {
 # row with a lower number, or an earlier pick (FR-004). Empty or `-` Touches is disjoint.
 next_cmd() {
   need_ledger
-  local slots=$(( $(hdr Cap) - $(occupied) ))
+  local slots=$(( $(eff_cap) - $(occupied) ))
   [ "$slots" -gt 0 ] || return 0
   local n st t held picks=0 m mst mt rowt
   # rowt: issue|state|touches per row, ascending by issue.
@@ -168,7 +177,7 @@ next_cmd() {
     while IFS='|' read -r m mst mt; do
       [ "$m" != "$n" ] || continue
       case "$mst" in
-        starting|running) ;;
+        starting|running|awaiting_input) ;;
         queued) [ "$m" -lt "$n" ] || continue ;;
         *) continue ;;
       esac
@@ -223,7 +232,7 @@ gate_cmd() {
   if [ -z "$cap" ] || [ -z "$running" ]; then
     if [ -f "$LEDGER" ]; then
       need_ledger
-      [ -n "$cap" ] || cap="$(hdr Cap)"; [ -n "$running" ] || running="$(occupied)"
+      [ -n "$cap" ] || cap="$(eff_cap)"; [ -n "$running" ] || running="$(occupied)"
     fi
   fi
   [ -n "$cap" ] || die "gate needs --cap or a ledger with a Cap"
