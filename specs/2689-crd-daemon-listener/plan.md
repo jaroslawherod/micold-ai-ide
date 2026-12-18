@@ -26,7 +26,7 @@ Verified in this run (research R1 to R3): M5 of #1957 is open (#2667), M6 pendin
 
 **Performance Goals**: coordinator pod online within 120 s from instance creation on a warm image (SC-001, SC-005); cleanup within 60 s (SC-002); "listener not running" within 30 s (FR-019).
 
-**Constraints**: namespaced Roles only, no ClusterRole; no secret value outside the Secret and memory (FR-012); `crd` is the default backend (jaro 2026-12-18) and `provisioner.enabled` stays off by default with zero new rendered objects (SC-004); existing pod installs pin `provisioner.backend: pod` on upgrade.
+**Constraints**: namespaced Roles only, no ClusterRole; no secret value outside the Secret and memory (FR-012); `crd` is the default backend (jaro 2026-12-18) and `provisioner.enabled` defaults to true (jaro 2026-12-18) so a default install renders the listener, CRDs and instance Role, while `provisioner.enabled=false` renders zero new objects (SC-004); existing pod installs pin `provisioner.backend: pod` on upgrade, installs without the provisioner set `provisioner.enabled=false` to opt out.
 
 **Scale/Scope**: a handful of instances per namespace (`maxInstances`, default 4); one reconciler at a time (lease).
 
@@ -61,7 +61,7 @@ Verified in this run (research R1 to R3): M5 of #1957 is open (#2667), M6 pendin
 | FR-010 cleanup incl. listener down | finalizer + `Terminating` arm (list by `micold.dev/instance` label, delete, then drop finalizer); e2e A8 |
 | FR-011 Roles | `templates/listener-rbac.yaml`, `provisioner-crd-rbac.yaml`; chart-check, e2e A2 |
 | FR-012 no secret in CR/status/events/logs | `Reason` messages built from a closed set; token only in `Secret`; core scan test; e2e grep for `mce_` |
-| FR-013 crd default, listener and CRDs shipped enabled | chart `provisioner.backend=crd`, `listener.enabled=true`, rendered only with `provisioner.enabled` (default false); chart-check default cases (SC-004) |
+| FR-013 crd default, listener and CRDs shipped enabled | chart `provisioner.backend=crd`, `listener.enabled=true`, rendered with `provisioner.enabled` (default true); chart-check default and `enabled=false` cases (SC-004) |
 | FR-014 owner sees cause; online != Ready | `CrdProvisioner` maps status reason to `FailureCause`; `start` returns only after `run.links.wait` |
 | FR-015 one backend | `provisioner.backend` chart value, `provisioner_for(settings)` in `orchestrator/mod.rs`, chart `fail` on mismatch |
 | FR-016 one reconciler | `listener/lease.rs` (D5); test: two listeners over one in-memory store make one pod; e2e rolling restart in A8 |
@@ -84,7 +84,7 @@ Verified in this run (research R1 to R3): M5 of #1957 is open (#2667), M6 pendin
 | Daemon integration (no cluster) | listener executor vs `FakeCluster` + in-memory `InstanceStore`: create, repair after pod delete, delete while listener "down" then resumed, retention `keep` (delete leaves the PVC), suspend then resume reuses the PVC, two listeners, token endpoint unavailable then available, 409 already enrolled builds no enrol Secret | `crates/micold-daemon/tests/listener_reconcile.rs` |
 | Daemon integration | `CrdProvisioner` vs `FakeInstances`: create/start/suspend/remove, `NotEnrolled` at 120 s (paused tokio clock), listener-not-running detection, no attempt consumed, settings refusal vs template | `tests/crd_provisioner.rs` |
 | Daemon integration | enrolment endpoint: bearer, 401/404/409/429, only Starting rows, minter revoke of the previous token | `tests/listener_enrollment.rs` |
-| Chart | `scripts/chart-check.sh` + `scripts/tests/chart-listener.test.sh` (as `chart-provisioner.test.sh`): `provisioner.enabled=false` renders nothing new, default backend is `crd`, `backend: pod` opt-in renders today's pod Role, `backend: crd` guards, Role verbs, no ClusterRole, credential Secret mounts | `scripts/` |
+| Chart | `scripts/chart-check.sh` + `scripts/tests/chart-listener.test.sh` (as `chart-provisioner.test.sh`): `provisioner.enabled=false` renders nothing new, a default install renders the `crd` objects (provisioner on by default), default backend is `crd`, a default render does not trip the provisioner guards (T035), `backend: pod` opt-in renders today's pod Role, `backend: crd` guards, Role verbs, no ClusterRole, credential Secret mounts | `scripts/` |
 | Kind e2e | A1..A10 (with A8b) below, real images | `scripts/e2e-kind.sh`, CI `kube-e2e` |
 | Geometry gates, quickstart visual pass | not applicable: no UI | |
 
@@ -96,7 +96,7 @@ A new shard, modelled on the `provisioner` shard (#1957 T040).
 1. `.github/workflows/ci.yml`, `kube-e2e` matrix (next to `shard: provisioner`, ~line 1259): add `- shard: listener` (default backend, no `backend` override), `suites: ops`, `matrix: "0"`, `listener: "1"`; env `MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}`. Runs with the `run-e2e` label like the others.
 2. `scripts/e2e-kind.sh`: a block `if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]` after the provisioner block; prints a skip line otherwise (the provisioner block's last lines).
 3. Share, not copy: the provisioner block's `prov_call` (websocat client call), owner sign-in (`prov_setup` lines minting the local link and token), `prov_wait_gone` and `provk` move into `scripts/e2e-kind-common.sh` as `e2e_owner_signin`, `e2e_client_call`, `e2e_wait_gone`, `e2e_ns_kubectl`; both blocks call them (the duplication budget, CLAUDE.md). `scripts/tests/e2e-kind-common.test.sh` gets cases for them.
-4. New `deploy/helm/micold/ci/listener.yaml`: `ci/provisioner.yaml` plus `listener.replicas: 2` (backend `crd` and `listener.enabled` are the chart defaults, so the file does not set them), `daemonTemplates.default` with `maxInstances: 2`, storage `1Gi`, retention `delete`, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`, coordinator `cpuMilli: 250`, `memoryBytes: 268435456`. The harness loads the listener image (= the daemon image) via the existing `load-e2e-images` action; no new image.
+4. New `deploy/helm/micold/ci/listener.yaml`: `ci/provisioner.yaml` plus `listener.replicas: 2` (`provisioner.enabled`, backend `crd` and `listener.enabled` are the chart defaults, so the file does not set them), `daemonTemplates.default` with `maxInstances: 2`, storage `1Gi`, retention `delete`, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`, coordinator `cpuMilli: 250`, `memoryBytes: 268435456`. The harness loads the listener image (= the daemon image) via the existing `load-e2e-images` action; no new image.
 5. Setup: namespace, CA and link Secrets (`make_ca_and_link_secrets`), **`kubectl apply -f $CHART/crds/`** (helm does not upgrade CRDs; the e2e proves the documented step), `install_chart wait 300s -f ci/auth.yaml -f ci/listener.yaml --set database.existingSecret=null --set postgres.enabled=true --set provisioner.namespace=$prov_ns --set provisioner.advertiseUrl=`.
 
 **Assertions** (each `listener_fail "<text>"` on a miss; `kubectl` in the sessions namespace unless stated):
