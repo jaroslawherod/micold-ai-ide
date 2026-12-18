@@ -88,6 +88,7 @@ pub mod settings;
 pub mod setup;
 pub mod spawn;
 pub mod ssh;
+pub mod start_gate;
 pub mod startup_result;
 pub mod store;
 pub mod structured;

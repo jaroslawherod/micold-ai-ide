@@ -1,0 +1,49 @@
+flow: feature
+issue: 2449
+slug: start-gate
+input: "Issue #2449, M4: start gate and cap in the runtime (#2286). One unit: spec, plan, tasks and M1 in one PR (low effort path, as the orchestrator asked)."
+labels: []
+effort: low
+model: opus
+supervised: true
+worktree_branch: claude/project-thread-19fh7a
+started: 2026-12-18
+previous_pr: {pr: 2703, merge_sha: 811b3bece}
+phase: milestones
+next_step: "PR open as draft. Fresh-subagent reviews were not run (no Agent tool in this unit); the orchestrator dispatches them, waits on CI and merges"
+prs:
+  - pr: 2704
+    purpose: Design and M1
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T004
+    tier: full
+    deliverable: "A daemon refuses create_session with no_capacity and a reason at its cap or short of memory or load (block mode); warns by default."
+    pr: 2704
+    state: open
+tasks:
+  - id: T001-T004
+    unit: "M4 unit (spec, plan, tasks and M1 in one unit)"
+    model: opus
+    effort: low
+    executes: self
+    state: done
+    gates:
+      - gate: fmt, clippy (core, daemon, all targets), core tests (all targets), daemon mcp_start_gate
+        status: run
+        result: pass
+      - gate: full gate, workspace test run, kind e2e
+        status: excluded
+        reason: "CI runs the rest; core run showed 2 failures in settings write tests that need a non-root user (unreadable file), unrelated"
+decisions:
+  - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
+  - {id: D2, phase: spec, question: "Default mode", answer: "warn", by: agent-resolved, evidence: "as role rows (2416)"}
+  - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "No: queue.sh pop, bot-live.sh, the coordinator skill and 2 test suites call them; M5/M20 retire them", by: agent-resolved, evidence: "grep of callers"}
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups:
+  - "Delete supervisor.sh cap and gate with their callers (M5 queue, M20 skill shrink); flip start_gate.mode default to block one release later"
+  - "Live-count refusal has a core table test only; a daemon test needs live child processes"

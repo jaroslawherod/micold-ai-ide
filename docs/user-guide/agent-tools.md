@@ -598,7 +598,7 @@ category and the only code for it). The more specific codes are the role rules a
 | Code | Category | Means |
 |---|---|---|
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
-| `no_capacity` | `service_error` | reserved, nothing emits it yet (M4 #2449): no capacity is left to start another session or worker |
+| `no_capacity` | `service_error` | the start gate found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names |
 
 

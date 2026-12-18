@@ -5444,6 +5444,37 @@ impl DaemonState {
             .collect()
     }
 
+    /// The live AI CLI sessions of every project of this daemon, as `(workers, coordinators)`:
+    /// the liveness of [`Self::running_sessions_in`] plus sessions still starting; a session stored without a role is a
+    /// worker (spec 2449, the start gate).
+    pub fn live_session_counts(&self) -> (u64, u64) {
+        let inner = self.lock();
+        let workspace = inner.catalog.workspace();
+        let (mut workers, mut coordinators) = (0, 0);
+        for (id, live) in &inner.sessions {
+            // A session still starting counts too, so concurrent starts cannot pass the cap.
+            if !inner.starting.contains_key(id)
+                && !live
+                    .procs
+                    .get(&SessionProcess::Primary)
+                    .is_some_and(|p| p.is_alive())
+            {
+                continue;
+            }
+            let Some((_, session)) = workspace.find_session(*id) else {
+                continue;
+            };
+            if session.mode != TerminalMode::AiCli || session.archived {
+                continue;
+            }
+            match session.standing.map(|s| s.role()) {
+                Some(micold_core::depth::Role::Coordinator) => coordinators += 1,
+                _ => workers += 1,
+            }
+        }
+        (workers, coordinators)
+    }
+
     /// Where `session` runs and which AI CLI it is, from its record (feature 482).
     pub fn session_cwd_and_cli(&self, session: SessionId) -> Option<(PathBuf, AiCli)> {
         let inner = self.lock();

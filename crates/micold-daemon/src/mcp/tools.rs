@@ -1044,6 +1044,43 @@ fn cross_session_policy(
     ))
 }
 
+/// The start gate and cap (spec 2449): refuse `no_capacity` when this daemon cannot hold one more
+/// worker, or its memory or load is short; in `warn` mode only log it. Reads the daemon's own
+/// cgroup through the sampler's last figures, the load and the live sessions, on every call.
+fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
+    use micold_core::start_gate as gate;
+    let settings = state
+        .config_current()
+        .map(|config| config.session.start_gate)
+        .unwrap_or_default();
+    let (live_workers, live_coordinators) = state.live_session_counts();
+    let readings = gate::Readings {
+        memory: state.memory().snapshot().map(|m| gate::MemoryFigures {
+            limit_mib: m.limit_mib,
+            available_mib: m.available_mib,
+        }),
+        load1: std::fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse().ok()),
+        cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u64),
+        live_workers,
+        live_coordinators,
+    };
+    // Sessions a tool creates are stored as workers (spec 2414).
+    let Err(refusal) = gate::decide(&readings, &settings, micold_core::depth::Role::Worker) else {
+        return Ok(());
+    };
+    if settings.mode == micold_core::mcp::policy::RuleMode::Warn {
+        tracing::warn!(
+            "start gate in warn mode, start allowed: session={} no_capacity: {}",
+            who.session.0,
+            refusal.reason
+        );
+        return Ok(());
+    }
+    Err(OpError::no_capacity(&refusal.reason))
+}
+
 /// Logs each role row (spec 2416) that only warns for this call: it goes through this release.
 fn warn_role_rows(who: &Caller, operation: &Operation) {
     for row in policy::role_warnings(who, operation) {
@@ -2103,6 +2140,7 @@ async fn create_with_optional_session(
             parameters: Default::default(),
         },
     )?;
+    check_start_gate(state, who)?;
     // Before the worktree exists, so a refused call leaves none (FR-007).
     check_structured_mode(cli, &start.parameters)?;
     let prompt = first_prompt_for(
@@ -2866,6 +2904,7 @@ async fn create_session(
             parameters: Default::default(),
         },
     )?;
+    check_start_gate(state, &who)?;
     // Before the occupancy check and anything created (FR-006, FR-007).
     check_structured_mode(cli, &parameters)?;
 

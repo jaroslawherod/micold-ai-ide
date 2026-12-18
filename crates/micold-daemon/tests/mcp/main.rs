@@ -17,6 +17,7 @@ mod mcp_endpoint;
 mod mcp_lifecycle_tools;
 mod mcp_read_tools;
 mod mcp_role_rules;
+mod mcp_start_gate;
 mod mcp_stored_role;
 mod mcp_worktree_parent;
 mod mcp_worktree_parent_neighbourhood;
