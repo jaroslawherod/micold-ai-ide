@@ -109,6 +109,12 @@ tasks:
         status: run
         result: "not merged: no create_coordinator or CoordinatorStore under crates/ on origin/main"
 decisions:
+  - id: D15
+    phase: milestones
+    question: "Back up the coordinator's state area to the orchestrator?"
+    answer: "jaro 2026-12-18 (card): 'Add as M4 after M1-M3'. After M1-M3 merge, add milestone M4 in this run: the daemon sends a git bundle of the area over the existing link after each commit (debounced, size-capped); the orchestrator stores the latest per coordinator; on recovery it sends it back and the daemon clones from it; the coordinator pod volume may then be pod-scoped. Needs a spec+plan amendment (FR-019 'no push'), a fresh review round, tasks, and a kind e2e step (pod killed, area content restored). Same merge-on-green approval."
+    by: user
+    evidence: "jaro's card answer cmsg_01RyHdfvmnDGyHasLedRFLeQRg1fQAxxwu4zz2sfSQPGGp; messages cmsg_01RyHdfvmnDGyHasLedRFLeQRnLGpK3PJDjpHWgGGwC3Qj, cmsg_01RyHdfvmnDGyHasLedRFLeQ65pzbcBrJ1UvaVqbhTp4g7"
   - id: D14
     phase: milestones
     question: "What volume does a daemon pod use?"
