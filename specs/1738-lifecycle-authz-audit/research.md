@@ -1,24 +1,19 @@
-# Research: role rules and audit of lifecycle commands (#1738)
+# Research: audit of lifecycle commands (#1738)
 
-No NEEDS CLARIFICATION remained after clarify (ledger D1-D7). Each item below records a design
+No NEEDS CLARIFICATION remained after clarify (ledger D1-D7; D10 dropped the role rule, which #1736 delivered). Each item below records a design
 choice the spec left to the plan.
 
-## R1. Where the role rule lives
+## R1. The role rule is #1736's
 
-- **Decision**: a new `authz::may_change_lifecycle(role: Role) -> bool` (operator or owner) in
-  `crates/micold-daemon/src/orchestrator/authz.rs`, asked in `ws.rs` `Connection::request` before
-  `refuse_drive`, for the four requests `LifecycleCommand::of` recognises. A refusal is the existing
-  `ServerMessage::refused(id, authz::NOT_PERMITTED, …)`.
-- **Rationale**: `authz.rs` is the one place access rules live (its module doc says so); the
-  settings, enrollment and user rules are one-line role predicates there with a unit test each.
-  `self.role()` is refreshed before every request (FR-003 already holds via #1733), so a role
-  change applies to the next command with no new code. Asking before `refuse_drive` gives FR-004.
-- **Alternatives**: a new `Access::Lifecycle` in `micold_core::client_api::classify` (rejected: the
-  classifier is shared with the client and says read vs write, not role; the four requests stay
-  `Access::Write` so the visibility rule still applies to operators); `ErrorCode::Forbidden` like
-  the settings rule (rejected: the spec and the web client use the `refused`/`not_permitted` shape).
-- The module doc's "D1: every signed-in user who can see a daemon may drive its sessions" is
-  revised to name the lifecycle exception.
+- **Decision**: no role code here. `main` (be316f946) has `authz::may_change(role)` and
+  `Access::Write if !authz::may_change(self.role())` in `ws.rs`, which refuses a viewer every
+  write request, the four lifecycle ones included, with `error {code:"forbidden"}` ("a viewer may
+  not change sessions") before `refuse_drive`. `lifecycle.rs` reuses nothing from it except that
+  arm as the place a role refusal is audited.
+- **Rationale**: the earlier plan (`may_change_lifecycle`, `refused`/`not_permitted`) duplicated
+  it; the owner chose to drop that work (D10).
+- **Alternatives**: keeping a lifecycle-only predicate (rejected: two rules for the same request).
+- A refusal row's detail is `outcome=refused by=role reason=forbidden`.
 
 ## R2. Where the audit entry is written
 
@@ -88,9 +83,9 @@ choice the spec left to the plan.
   The pure part (command, target, detail) is a new module
   `crates/micold-daemon/src/orchestrator/lifecycle.rs` with unit tests; it never reads `prompt`
   (FR-006): `LifecycleCommand::of` destructures `CreateSession` with `prompt: _`.
-- **Outcome classes**: `ok`; `refused` with reason `not_permitted` (role), `not_permitted`
-  (visibility, the same reason `refuse_drive` sends) told apart in the detail as `by=role` /
-  `by=visibility`, or `busy`; `failed` with the error code or refusal reason the directory returned
+- **Outcome classes**: `ok`; `refused` with reason `forbidden` (role, #1736's code),
+  `not_permitted` (visibility, the reason `refuse_drive` sends) told apart in the detail as
+  `by=role` / `by=visibility`, or `busy`; `failed` with the error code or refusal reason the directory returned
   (`ApiError.reason`, the daemon's snake_case refusal kind, else the `ApiError.code` name; never
   `ApiError.message`), or `outcome_unknown`.
 - **Alternatives**: a structured JSON detail (rejected: existing details are short plain text;
@@ -98,6 +93,5 @@ choice the spec left to the plan.
 
 ## R6. Docs (constitution VII)
 
-- **Decision**: `docs/user-guide/orchestrator-mode.md`: the roles paragraph lists the four commands
-  as operator-or-owner and says a viewer is refused "not permitted"; the audit paragraph lists the
-  four actions, their outcome and that no prompt is recorded.
+- **Decision**: `docs/user-guide/orchestrator-mode.md`: the audit paragraph lists the four actions,
+  their outcome and that no prompt is recorded. The roles text already names the refusal (#1736).

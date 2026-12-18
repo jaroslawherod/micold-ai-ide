@@ -8,6 +8,8 @@ database:
   existingSecret: db
 provisioner:
   enabled: true
+  # #2689: the default backend is crd; this shard keeps covering #1957's pod backend.
+  backend: pod
   namespace: sessions
   advertiseUrl: https://orch.example:8443
 orchestrator:

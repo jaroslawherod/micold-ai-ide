@@ -59,3 +59,15 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon --test mcp mcp_stored_role`, the same for `mcp_depth_limit` and `mcp_worktree_parent_neighbourhood`, and the `tokens` test target for `mcp_depth`; quickstart steps 1, 2 and 4
 - **Depends on**: PR #2605 (external, merged to `main`)
 - **Tier**: full
+
+## Phase 5: TDD remediation
+
+**Verdict FAIL (tdd/verification.md), remediated at close: T018 to T023 done; T024 left to CI.**
+
+- [x] T018 [U7] Finding 2, 3 (HIGH): in `crates/micold-core/src/store.rs` tests (near line 2036), add a test that saves a `StoredSession` whose standing is a coordinator (`Standing::stored`, crate-private, usable in this module) and loads it back with role and depth intact; red first against a mutant writing or reading `Role::Worker`. Proves: `scripts/build-lock.sh cargo test -p micold-core --lib store::` passes, and the mutants at `store.rs:508` and `store.rs:555` fail it.
+- [x] T019 [A8] Finding 5 (HIGH): in `crates/micold-daemon/tests/mcp/mcp_stored_role.rs`, add a test that a stored coordinator session appears in a `neighbourhood` session row (`sessions[].role`) as `coordinator`, with its stored depth. Proves: `scripts/build-lock.sh cargo test -p micold-daemon --test mcp mcp_stored_role` passes and a constant `"worker"` at `crates/micold-daemon/src/mcp/tools.rs:3357` fails it.
+- [x] T020 [A6] Finding 4 (HIGH): in `crates/micold-daemon/tests/mcp/mcp_depth_limit.rs:455`, replace `is_u64()` with the expected value (`assert_eq!(out["session"], json!({"depth": 1, "role": "worker"}), ...)`). Proves: `scripts/build-lock.sh cargo test -p micold-daemon --test mcp an_unknown_worktree_answer_carries_the_maximum`.
+- [x] T021 [A1][A2][A3][A4][A5][A6][A7][A9][A10] Finding 1 (HIGH): the daemon acceptance behaviors have no recorded red. For each, record in `tdd/cycle-log.md` a red obtained by reverting the production behavior (a mutant, as in `tdd/verification.md`) and the failing output, then restore. Proves: each of those tests fails under its mutant; the log carries the commands and outputs. Until then these stay TEST_AFTER.
+- [x] T022 [A10] Finding 6 (MED): in `mcp_stored_role.rs:177`, assert before the fill that the seeded session records carry no standing (or seed one through the old JSON shape), so the test proves the migration rather than creation. Proves: `scripts/build-lock.sh cargo test -p micold-daemon --test mcp mcp_stored_role`.
+- [x] T023 Finding 7, 8 (MED, LOW): add rule messages to the bare `assert_eq!`s at `mcp_stored_role.rs:48,52,100,104,108` and `mcp_depth_limit.rs:388-391`; split `role_and_depth_passed_by_an_agent_are_ignored` into result-equality and deeper-depth tests. Proves: same two commands as T019 and T020.
+- [ ] T024 (not run in the unit: the mutants-diff job is CI-only here; the mutants of findings 2-4 are logged in tdd/cycle-log.md) Findings 2-5 (HIGH): confirm `mise run mutants-diff` over the branch diff scores no survivor in the files named above after T018 to T021. Proves: the command exits 0.

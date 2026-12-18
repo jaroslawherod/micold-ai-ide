@@ -12,7 +12,8 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 
 PG=(--set state.mode=postgres --set database.existingSecret=db)
 # What the provisioner needs beside the SQL store: the enrollment and link listeners.
-LISTENERS=(--set orchestrator.enroll.enabled=true --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca)
+LISTENERS=(--set orchestrator.enroll.enabled=true --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca
+  --set daemonTemplates.default.image=micold-daemon:ci)
 
 render default
 d="$work/default.yaml"

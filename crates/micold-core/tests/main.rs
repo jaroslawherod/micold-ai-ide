@@ -32,6 +32,7 @@ mod client_api_vectors;
 mod client_routing_contract;
 mod codex_provider;
 mod daemon_gone;
+mod daemon_instance_crd;
 mod daemon_reconnect;
 mod daemon_state;
 mod daemon_tests_gate_with_reason;

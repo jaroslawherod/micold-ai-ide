@@ -5,10 +5,12 @@ set -uo pipefail
 # shellcheck source=lib/autopilot-fixtures.sh
 . "$(dirname "$0")/lib/autopilot-fixtures.sh"
 SUP="$S/supervisor.sh"
-SKILL="$ROOT/.claude/skills/orchestrator-bot/supervisor.md"
+SKILL="$ROOT/.claude/skills/coordinator/supervisor.md"
 AUTO="$ROOT/.claude/skills/speckit-autopilot/SKILL.md"
 SUPMD="$ROOT/.claude/skills/speckit-autopilot/rules/supervised.md"
 cd "$tmp" || exit 1
+# The memory-derived cap is host-dependent; cases below that test it set AUTOPILOT_SUP_CAP themselves.
+export AUTOPILOT_SUP_CAP=9
 
 # --- helpers -----------------------------------------------------------------------------------
 # mk <cap> <issues...>: a fresh ledger L in a per-case directory.
@@ -140,7 +142,7 @@ printf '#!/bin/sh\ncase "$2" in hw.memsize) echo 8589934592 ;; hw.pagesize) echo
 printf '#!/bin/sh\nprintf "Pages free: 100000.\\nPages inactive: 100000.\\nPages speculative: 24288.\\n"\n' > "$STUB/vm_stat"
 chmod +x "$STUB"/*
 check "macOS: limit is hw.memsize, available from vm_stat" 1 'limit 8192 MiB, used 7316, reclaimable 0, available 876, threshold 1536' env PATH="$STUB:$PATH" "$SUP" gate --ledger "$L"
-check "orchestrator-bot skill takes its cap from supervisor.sh cap" 0 '' grep -q "supervisor.sh cap" "$ROOT/.claude/skills/orchestrator-bot/SKILL.md"
+check "coordinator skill takes its cap from supervisor.sh cap" 0 '' grep -q "supervisor.sh cap" "$ROOT/.claude/skills/coordinator/SKILL.md"
 # T006: cap.
 check "cap: 6 GiB gives 3" 0 '^3$' "$SUP" cap --limit-mib 6144
 check "cap: 2 GiB gives 1" 0 '^1$' "$SUP" cap --limit-mib 2048
@@ -490,7 +492,7 @@ sk_has() { local r; r="$(RQ)"; for w in "$@"; do printf '%s' "$r" | grep -qF -- 
 check "skill3: OVER ends the turn after banners, notification and asked" 0 '^ok$' bash -c 'r="$(awk "/^## Route questions/,/^## Watcher/" "$0")"; a="$(printf "%s" "$r" | grep -n -m1 "OVER" | cut -d: -f1)"; b="$(printf "%s" "$r" | grep -n -m1 "route state <key> asked" | cut -d: -f1)"; [ -n "$a" ] && [ "$a" -gt "$b" ] && printf "%s" "$r" | grep "OVER" | grep -qF "end the turn" && echo ok' "$SKILL"
 check "skill3: names the context check" 0 '^ok$' sk_has "AUTOPILOT_CONTEXT_CAP=80000 scripts/autopilot/context.py" "OVER"
 check "skill3: OVER makes no AskUserQuestion call" 0 '^ok$' sk_has "no \`AskUserQuestion\`"
-check "skill3: the Cheaper line, verbatim" 0 'Cheaper' grep -nF 'Cheaper: /clear, then /orchestrator-bot supervise — it asks this again from the ledger.' "$SKILL"
+check "skill3: the Cheaper line, verbatim" 0 'Cheaper' grep -nF 'Cheaper: /clear, then /coordinator supervise — it asks this again from the ledger.' "$SKILL"
 check "skill3: Restart re-asks with route next --reask, no banner or notification" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "route next --reask" "without a banner or notification"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"
 check "skill3: Restart drops a session that left asking" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "route drop" "left \`asking\`"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"
 check "skill3: Restart checks the cap before asking, and loops in fours" 0 '^ok$' bash -c 'r="$(awk "/^## Restart/,/^## Report/" "$0")"; for w in "context.py" "Cheaper:" "at most 4" "until every printed row is answered"; do printf "%s" "$r" | grep -qF -- "$w" || exit 1; done; echo ok' "$SKILL"
@@ -528,6 +530,21 @@ check "skill4: step 6 names route target and the parent send" 0 '^ok$' sk_has "r
 check "skill4: not_found records the refusal and asks the user, never retried" 0 '^ok$' sk_has "ledger set <n> Note \"<refusal>\"" "Via \`user\`" "never retried"
 check "skill4: exit 2 and an unmatched row mean the user" 0 '^ok$' sk_has "exits 2" "is_caller"
 check "skill4: top tier asks the user" 0 '^ok$' sk_has "top-tier" "only from \`list_sessions\`"
+
+
+# --- #2602: one cap source, awaiting_input frees its slot ---------------------------------------
+mk 5 21 22 23 24
+check "cap: the derived cap lowers a higher ledger Cap (table)" 0 '^cap 2 occupied 0$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "cap: the ledger Cap may lower the derived cap" 0 '^cap 5 occupied 0$' bash -c 'AUTOPILOT_SUP_CAP=9 "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "cap: next honours the derived cap" 0 '^2$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" next --ledger "$1" | wc -l | tr -d " "' "$SUP" "$L"
+check "cap: gate uses the derived cap" 1 '^FAIL cap: 2 running, cap 2' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" ledger set --ledger "$1" 21 State running && AUTOPILOT_SUP_CAP=2 "$0" ledger set --ledger "$1" 22 State running && AUTOPILOT_SUP_CAP=2 "$0" gate --ledger "$1"' "$SUP" "$L"
+check "awaiting_input: is a ledger state" 0 '^awaiting_input$' bash -c '"$0" ledger set --ledger "$1" 21 State awaiting_input && "$0" ledger get --ledger "$1" 21 State' "$SUP" "$L"
+check "awaiting_input: does not count as occupied" 0 '^cap 2 occupied 1$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "awaiting_input: its slot is free, so next starts another" 0 '^23$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" next --ledger "$1"' "$SUP" "$L"
+mk 3 31 32
+"$SUP" ledger set --ledger "$L" 31 State awaiting_input; "$SUP" ledger set --ledger "$L" 31 Touches a/b
+"$SUP" ledger set --ledger "$L" 32 Touches a/b/c
+check "awaiting_input: still holds its paths" 0 '^$' "$SUP" next --ledger "$L"
 
 echo "supervisor: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

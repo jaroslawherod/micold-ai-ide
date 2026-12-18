@@ -1,8 +1,9 @@
 //! The enrollment token of a provisioned daemon (#1957, T018): minted for one daemon id, single
 //! use, revoked when unused.
 
+// `pub(crate)`: `provisioned_store.rs` builds its enrollment service from the same rig.
 #[path = "support/enroll_rig.rs"]
-mod enroll_rig;
+pub(crate) mod enroll_rig;
 
 use std::sync::Arc;
 

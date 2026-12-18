@@ -901,14 +901,11 @@ const TOOLS: &[Tool] = &[
             the prompt is typed as the session's first input once its CLI is ready, and the call \
             returns once it is (prompt_delivered: true) or 60 s after the request \
             (prompt_delivered: false). Without a prompt, the user's default prompt template from \
-            Settings, if set, is rendered for the worktree and typed instead. A worktree has at \
-            most one session by \
-            default: a second is refused, naming the existing one and the way to ask for another. \
-            Pass allow_additional_session: true to start another beside it on purpose (the limit \
-            is soft: policy, the CLI check and every other check still apply). A person is asked to \
-            confirm a second session; an agent is refused unless it sets \
-            allow_additional_session: true, because nobody is present to confirm and silently \
-            doubling the sessions in one worktree is the harm the limit guards against. The \
+            Settings, if set, is rendered for the worktree and typed instead. A worktree is bound to one \
+            session: a second is refused, naming the existing one (start_session brings it \
+            back). An agent cannot lift that: allow_additional_session: true is refused by \
+            policy (refused_by_policy) whether or not the worktree has a session; only a person \
+            asks for another, in the app. The \
             first session of a worktree is its main session; extra sessions are helpers. A Claude \
             Code session is structured, in permission mode auto, unless structured: false asks for \
             a terminal one. Optional model, effort and permission_mode choose how the session \
@@ -926,8 +923,8 @@ const TOOLS: &[Tool] = &[
                 "prompt": {"type": "string", "description": "The session's first input; without one, \
                     the user's default prompt template from Settings, if set."},
                 "allow_additional_session": {"type": "boolean", "default": false,
-                    "description": "Create the session even though the worktree already has \
-                        one, leaving the existing session untouched."},
+                    "description": "Refused by policy for an agent (the worktree is bound to one \
+                        session); only a person asks for another, in the app."},
             }))
         },
         required: &["worktree"],
@@ -939,17 +936,16 @@ const TOOLS: &[Tool] = &[
         name: "start_session",
         description: "Start an idle, failed or resumable session, as the sidebar's start does (a \
             resumable session resumes its conversation). A session that is already starting, \
-            running or restarting is left as it is. A worktree runs one session at a time by \
-            default: starting a session while another session of its worktree is starting or \
-            running is refused (Conflict), naming the running one; stop it first, or pass \
-            allow_additional_session: true to run both on purpose (policy and every other check \
-            still apply). A person is asked to confirm; an agent is refused unless it sets the \
-            flag, because nobody is present to confirm. Returns the session's lifecycle.",
+            running or restarting is left as it is. A worktree is bound to one session and runs one at a \
+            time: starting a session while another session of its worktree is starting or \
+            running is refused (Conflict), naming the running one; stop it first. An agent cannot \
+            lift that: allow_additional_session: true is refused by policy (refused_by_policy); \
+            only a person asks to run both, in the app. Returns the session's lifecycle.",
         properties: || {
             let mut properties = session_property();
             properties["allow_additional_session"] = json!({"type": "boolean", "default": false,
-                "description": "Start the session even though another session of its \
-                    worktree is running, leaving that one untouched."});
+                "description": "Refused by policy for an agent (the worktree is bound to one \
+                    session); only a person asks to run both, in the app."});
             properties
         },
         required: &["session"],

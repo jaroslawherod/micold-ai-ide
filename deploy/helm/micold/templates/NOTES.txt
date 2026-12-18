@@ -1,0 +1,5 @@
+{{- /* #2689 T035 (D4): the provisioner is on by default; say so when its defaulted enable was skipped. */}}
+{{- if and (kindIs "invalid" .Values.provisioner.enabled) (not (include "micold.provisionerOn" .)) }}
+WARNING: the daemon provisioner is on by default but was skipped: {{ include "micold.provisionerMissing" . | replace "provisioner.enabled needs" "it needs" }}.
+Meet that prerequisite to get provisioned daemons, or set provisioner.enabled=false to silence this.
+{{- end }}

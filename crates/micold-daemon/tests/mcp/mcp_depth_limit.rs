@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 use mcp_support::*;
 use micold_core::mcp::policy::CrossSessionAccess;
-use micold_core::session::{AiCli, TerminalMode};
+use micold_core::session::{AiCli, Session, TerminalMode};
 use micold_core::worktree_parent::ParentChoice;
 use micold_daemon::config_load::LoadedFile;
 use micold_daemon::config_watch::ConfigRuntime;
@@ -35,13 +35,11 @@ pub(crate) struct Fixture {
 }
 
 impl Fixture {
-    /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
-    pub(crate) async fn new(max: Option<u8>) -> Self {
-        let project = tempfile::tempdir().unwrap();
-        let store = tempfile::tempdir().unwrap();
-        init_repo(project.path());
+    /// The session records the fixture seeds: built as a record from before spec 2414 is, with
+    /// no stored standing.
+    pub(crate) fn seeded_sessions() -> Vec<Session> {
         let ai = |id, dir| session(sid(id), dir, TerminalMode::AiCli, AiCli::ClaudeCode);
-        let sessions = vec![
+        vec![
             ai(DEFAULT, None),
             ai(IN_A, Some("a")),
             ai(IN_B, Some("b")),
@@ -52,9 +50,16 @@ impl Fixture {
                 TerminalMode::Regular,
                 AiCli::ClaudeCode,
             ),
-        ];
+        ]
+    }
+
+    /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
+    pub(crate) async fn new(max: Option<u8>) -> Self {
+        let project = tempfile::tempdir().unwrap();
+        let store = tempfile::tempdir().unwrap();
+        init_repo(project.path());
         let state = state_over(
-            vec![(project.path().to_path_buf(), true, sessions)],
+            vec![(project.path().to_path_buf(), true, Self::seeded_sessions())],
             store.path(),
         );
         state
@@ -102,6 +107,12 @@ impl Fixture {
             .await
     }
 
+    /// Call `create_worktree` for `dir` and return the raw result, success or not.
+    pub(crate) async fn attempt(&self, caller: u128, dir: &str, extra: Value) -> Value {
+        let bearer = credential(&self.state, sid(caller));
+        call_tool(self.addr, &bearer, "create_worktree", literal(dir, extra)).await
+    }
+
     pub(crate) async fn refused(&self, caller: u128, dir: &str, extra: Value) -> Value {
         self.err(caller, "create_worktree", literal(dir, extra))
             .await
@@ -139,9 +150,12 @@ fn literal(dir: &str, extra: Value) -> Value {
 }
 
 pub(crate) fn set_max_depth(state: &DaemonState, max: u8) {
-    let text = format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[session]\nmax_depth = {max}\n"
-    );
+    set_session_config(state, &format!("[session]\nmax_depth = {max}\n"));
+}
+
+/// Puts in force a host configuration whose only tables are `session_tables`.
+pub(crate) fn set_session_config(state: &DaemonState, session_tables: &str) {
+    let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
     let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
@@ -159,6 +173,11 @@ fn message(error: &Value) -> &str {
 /// `depth` under maximum `max`, with the hand-up advice.
 fn assert_worktree_refusal(error: &Value, what: &str, depth: u8, max: u8) {
     assert_eq!(error["category"], "depth_limit", "{error}");
+    assert_eq!(error["code"], "depth_limit", "{error}");
+    assert!(
+        !error["next"].as_str().unwrap_or_default().is_empty(),
+        "{error}"
+    );
     assert_eq!(
         message(error),
         format!(
@@ -179,6 +198,8 @@ async fn a_chain_grows_to_the_maximum_and_the_next_create_is_refused() {
     f.create(IN_A, "b", json!({})).await;
     let c = f.create(IN_B, "c", json!({})).await;
     assert_eq!(c["parent"], "b", "{c}");
+    let near = f.near(IN_C).await;
+    assert_eq!(placed(&near["worktree"]), at("c", 3, "worker"), "{near}");
     let error = f.refused(IN_C, "d", json!({})).await;
     assert_worktree_refusal(&error, "worktree \"d\"", 4, 3);
     f.assert_nothing_of("d");
@@ -288,7 +309,7 @@ async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
     f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }
@@ -385,7 +406,10 @@ async fn lowering_the_maximum_moves_no_stored_role() {
     assert_eq!(after["max_depth"], 2, "{after}");
     assert_eq!(before["max_depth"], 3, "{before}");
     after["max_depth"] = json!(3);
-    assert_eq!(before, after);
+    assert_eq!(
+        before, after,
+        "lowering the maximum must change nothing but max_depth"
+    );
     assert_eq!(placed(&after["worktree"]), at("b", 2, "worker"), "{after}");
 }
 
@@ -451,8 +475,11 @@ async fn an_unknown_worktree_answer_carries_the_maximum() {
     assert_eq!(out["max_depth"], 3, "{out}");
     assert_eq!(out["worktree"], Value::Null, "{out}");
     // Spec 2414 FR-005: the caller's own stored standing is reported here too.
-    assert_eq!(out["session"]["role"], "worker", "{out}");
-    assert!(out["session"]["depth"].is_u64(), "{out}");
+    assert_eq!(
+        out["session"],
+        json!({"depth": 1, "role": "worker"}),
+        "the caller's stored standing is reported when the worktree is unknown: {out}"
+    );
 }
 
 /// U29 (FR-002): a live directory named `default` is a worktree at depth 1, not the root, and a
@@ -495,16 +522,23 @@ async fn depth_and_role_add_no_entry_beyond_the_callers_scope() {
     ] {
         let out = f.call(caller, "neighbourhood", json!({})).await;
         let visible = f.worktrees(caller).await;
+        assert_eq!(out["parent"].is_null(), caller == tree::DEFAULT, "{out}");
         let mut entries = vec![out["worktree"].clone()];
-        if !out["parent"].is_null() {
-            entries.push(out["parent"].clone());
-        }
+        entries.extend(Some(out["parent"].clone()).filter(|parent| !parent.is_null()));
         for list in ["siblings", "children"] {
             entries.extend(out[list].as_array().unwrap().iter().cloned());
         }
         for entry in &entries {
-            let (dir, _, role) = placed(entry);
+            let (dir, depth, role) = placed(entry);
             assert!(visible.contains(&dir), "{caller}: {dir} in {out}");
+            let want_depth = match dir.as_str() {
+                "default" => 0,
+                "P" | "X" => 1,
+                "A" | "B" | "Y" => 2,
+                "C" => 3,
+                other => panic!("{caller}: unexpected entry {other} in {out}"),
+            };
+            assert_eq!(depth, want_depth, "{caller}: {dir} in {out}");
             assert!(
                 ["coordinator", "worker"].contains(&role.as_str()),
                 "{caller}: {entry}"
@@ -598,7 +632,7 @@ async fn max_depth_edit_in_the_file_is_in_force_within_five_seconds() {
     l.f.call(
         DEFAULT,
         "start_session",
-        json!({"session": sid(SHELL_IN_C).0.to_string(), "allow_additional_session": true}),
+        json!({"session": sid(SHELL_IN_C).0.to_string()}),
     )
     .await;
 }

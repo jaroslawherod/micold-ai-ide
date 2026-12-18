@@ -48,3 +48,6 @@ networkPolicy:
     namespaceSelector:
       matchLabels:
         kubernetes.io/metadata.name: monitoring
+# #2689 T035: the provisioner is on by default; this file keeps its pre-#2689 render (no listener).
+provisioner:
+  enabled: false

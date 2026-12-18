@@ -32,6 +32,13 @@ fn main() {
             }
             return;
         }
+        micold_daemon::orchestrator::Mode::Listener => {
+            if let Err(e) = micold_daemon::listener::main() {
+                eprintln!("micold-daemon: listener: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
         micold_daemon::orchestrator::Mode::Daemon => {}
     }
     // `e2e-link idle | register | list`: the kind e2e suites' test daemon (#1981). Same reasons as

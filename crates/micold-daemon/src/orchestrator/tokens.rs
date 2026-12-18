@@ -183,6 +183,8 @@ pub struct TokenService {
     pub(super) task_book: Arc<SqlTaskBookStore>,
     /// The handover notes of running tasks (#2309, migration 0014), on the same store.
     pub(super) handover_notes: Arc<SqlHandoverStore>,
+    /// The units of started structured sessions (#2450, migration 0017), on the same store.
+    pub(super) units: Arc<super::db::units::SqlUnitStore>,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
@@ -213,6 +215,10 @@ impl TokenService {
             env_notices: SqlEnvNoticeStore::new(Arc::clone(&db), tenant.clone()),
             task_book: Arc::new(SqlTaskBookStore::new(Arc::clone(&db), tenant.clone())),
             handover_notes: Arc::new(SqlHandoverStore::new(Arc::clone(&db), tenant.clone())),
+            units: Arc::new(super::db::units::SqlUnitStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            )),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             upstreams: super::upstreams::UpstreamService::open(
                 Arc::clone(&db),

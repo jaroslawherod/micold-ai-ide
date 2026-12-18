@@ -1004,6 +1004,14 @@ fn resolve_caller(
             None => SessionLocation::Default,
         },
         provider: me.provider,
+        role: state
+            .session_standings(&project.path)
+            .get(&caller)
+            .map_or(micold_core::depth::Role::Worker, |standing| standing.role()),
+        rules: state
+            .config_current()
+            .map(|config| config.session.role_rules)
+            .unwrap_or_default(),
     };
     Ok((who, project))
 }
@@ -1011,6 +1019,7 @@ fn resolve_caller(
 /// What policy says about `operation` from `who`: `None` to go ahead, `Some` to ask the user
 /// first (FR-014), or the refusal that is the call's failure.
 fn policy_for(who: &Caller, operation: &Operation) -> Result<Option<ConfirmedOp>, OpError> {
+    warn_role_rows(who, operation);
     decided(policy::decide(
         who,
         operation,
@@ -1033,6 +1042,57 @@ fn cross_session_policy(
         &TargetFacts::default(),
         state.cross_session_access(),
     ))
+}
+
+/// The start gate and cap (spec 2449): refuse `no_capacity` when this daemon cannot hold one more
+/// worker, or its memory or load is short; in `warn` mode only log it. Reads the daemon's own
+/// cgroup through the sampler's last figures, the load and the live sessions, on every call.
+fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
+    use micold_core::start_gate as gate;
+    let settings = state
+        .config_current()
+        .map(|config| config.session.start_gate)
+        .unwrap_or_default();
+    let (live_workers, live_coordinators) = state.live_session_counts();
+    let readings = gate::Readings {
+        memory: state.memory().snapshot().map(|m| gate::MemoryFigures {
+            limit_mib: m.limit_mib,
+            available_mib: m.available_mib,
+        }),
+        load1: std::fs::read_to_string("/proc/loadavg")
+            .ok()
+            .and_then(|text| text.split_whitespace().next()?.parse().ok()),
+        cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u64),
+        live_workers,
+        live_coordinators,
+    };
+    // Sessions a tool creates are stored as workers (spec 2414).
+    let Err(refusal) = gate::decide(&readings, &settings, micold_core::depth::Role::Worker) else {
+        return Ok(());
+    };
+    if settings.mode == micold_core::mcp::policy::RuleMode::Warn {
+        tracing::warn!(
+            "start gate in warn mode, start allowed: session={} no_capacity: {}",
+            who.session.0,
+            refusal.reason
+        );
+        return Ok(());
+    }
+    Err(OpError::no_capacity(&refusal.reason))
+}
+
+/// Logs each role row (spec 2416) that only warns for this call: it goes through this release.
+fn warn_role_rows(who: &Caller, operation: &Operation) {
+    for row in policy::role_warnings(who, operation) {
+        let line = format!(
+            "role rule in warn mode, call allowed: session={} tool={} code={}: {}",
+            who.session.0,
+            operation.tool_name(),
+            row.code(),
+            row.reason()
+        );
+        tracing::warn!("{line}");
+    }
 }
 
 /// A policy decision as a call's result.
@@ -1941,6 +2001,8 @@ async fn create_literal_worktree(
         Ok((who, project, scope))
     })
     .await?;
+    // The parent as the agent passed it, for the role row on an explicit parent (spec 2416).
+    let named_parent = parent.clone();
     let parent = parent_choice(&who, &project, &scope, parent.as_ref())?;
     let dir_name = match &name {
         Some(name) => checked_dir_name(name)?,
@@ -1976,7 +2038,7 @@ async fn create_literal_worktree(
             name,
             mode: mode.clone(),
             start: start.clone(),
-            parent: None,
+            parent: named_parent,
         }),
     )?;
 
@@ -2078,6 +2140,7 @@ async fn create_with_optional_session(
             parameters: Default::default(),
         },
     )?;
+    check_start_gate(state, who)?;
     // Before the worktree exists, so a refused call leaves none (FR-007).
     check_structured_mode(cli, &start.parameters)?;
     let prompt = first_prompt_for(
@@ -2390,7 +2453,11 @@ async fn start_session(
     ) {
         // Another session of its worktree is live (feature 776, FR-013): refused, naming it,
         // before the session is shown `Starting` or anything is spawned.
-        if let Some(refusal) = state.start_refusal(session, additional) {
+        if let Some(refusal) = state.start_refusal_in(
+            session,
+            additional,
+            micold_core::occupancy::agent_start_block_text,
+        ) {
             return Err(OpError::new(ErrorCategory::Conflict, refusal));
         }
         // The sidebar's `SessionStart`: bringing an existing session back is a resume. Every
@@ -2837,6 +2904,7 @@ async fn create_session(
             parameters: Default::default(),
         },
     )?;
+    check_start_gate(state, &who)?;
     // Before the occupancy check and anything created (FR-006, FR-007).
     check_structured_mode(cli, &parameters)?;
 
@@ -2968,11 +3036,11 @@ async fn session_reply(
 }
 
 /// The refusal of a second session in a worktree (feature 776): category `Conflict`, naming the
-/// existing session, in `occupancy::refusal_text`'s words.
+/// existing session, in `occupancy::agent_refusal_text`'s words (no flag: an agent cannot pass it).
 fn occupied(existing: &micold_core::occupancy::ExistingSession, dir: &str) -> OpError {
     OpError::new(
         ErrorCategory::Conflict,
-        micold_core::occupancy::refusal_text(existing, &crate::catalog::location_of(dir)),
+        micold_core::occupancy::agent_refusal_text(existing, &crate::catalog::location_of(dir)),
     )
 }
 

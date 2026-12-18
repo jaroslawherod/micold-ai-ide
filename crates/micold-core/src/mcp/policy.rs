@@ -13,6 +13,7 @@ use serde::{Deserialize, Serialize};
 
 use super::errors::{ErrorCategory, OpError};
 use super::tools::{Operation, SessionRef, WorktreeRef};
+use crate::depth::Role;
 use crate::session::{AiCli, SessionId, SessionLocation};
 
 /// The session a call comes from, resolved per request from its credential and the catalog.
@@ -24,6 +25,10 @@ pub struct Caller {
     /// Where the caller runs: `Default` (the project root) or a worktree.
     pub location: SessionLocation,
     pub provider: AiCli,
+    /// The caller's stored role (spec 2414); a session stored without one is a worker.
+    pub role: Role,
+    /// The role rules in force for this request (spec 2416), read from the daemon configuration.
+    pub rules: RoleRules,
 }
 
 /// What the service knows about a call's target when policy is decided. Empty until a row needs a
@@ -99,6 +104,194 @@ pub enum ConfirmedOp {
 const CROSS_SESSION_OFF: &str = "reading and typing into other sessions is turned off in Settings \
     (\"Let agents read and type into other sessions\")";
 
+/// The refusal of an agent's `allow_additional_session: true` (spec 2415, FR-001).
+const BOUND_TO_ONE_SESSION: &str = "a worktree is bound to one session and an agent may not add \
+    another beside it (allow_additional_session is for a person to ask in the app); resume the \
+    existing session with start_session, or create a worktree of its own";
+
+/// How a role rule acts (spec 2416 FR-003): `Warn` lets the call through and logs what would be
+/// refused, for one release; `Block` refuses it.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum RuleMode {
+    #[default]
+    Warn,
+    Block,
+}
+
+/// One role policy row (spec 2416 FR-001, FR-002): a stable code and the reason an agent reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum RoleRow {
+    WorkerCreateSession,
+    WorkerCreateWorktree,
+    WorkerDelete,
+    WorkerStop,
+    WorkerInterrupt,
+    CoordinatorWriteRepo,
+    AgentParent,
+}
+
+impl RoleRow {
+    /// Every row, in table order.
+    pub const ALL: [RoleRow; 7] = [
+        RoleRow::WorkerCreateSession,
+        RoleRow::WorkerCreateWorktree,
+        RoleRow::WorkerDelete,
+        RoleRow::WorkerStop,
+        RoleRow::WorkerInterrupt,
+        RoleRow::CoordinatorWriteRepo,
+        RoleRow::AgentParent,
+    ];
+
+    /// The row's code: also its key under `[session.role_rules]`.
+    pub fn code(self) -> &'static str {
+        match self {
+            RoleRow::WorkerCreateSession => "worker_create_session",
+            RoleRow::WorkerCreateWorktree => "worker_create_worktree",
+            RoleRow::WorkerDelete => "worker_delete",
+            RoleRow::WorkerStop => "worker_stop",
+            RoleRow::WorkerInterrupt => "worker_interrupt",
+            RoleRow::CoordinatorWriteRepo => "coordinator_write_repo",
+            RoleRow::AgentParent => "agent_parent",
+        }
+    }
+
+    /// What the agent is told, with what to do instead.
+    pub fn reason(self) -> &'static str {
+        match self {
+            RoleRow::WorkerCreateSession => {
+                "a worker may not create sessions; ask your coordinator for another"
+            }
+            RoleRow::WorkerCreateWorktree => {
+                "a worker may not create worktrees; ask your coordinator for one"
+            }
+            RoleRow::WorkerDelete => {
+                "a worker may not delete another session or worktree; ask your coordinator"
+            }
+            RoleRow::WorkerStop => "a worker may not stop another session; ask your coordinator",
+            RoleRow::WorkerInterrupt => {
+                "a worker may not interrupt another session; ask your coordinator"
+            }
+            RoleRow::CoordinatorWriteRepo => {
+                "a coordinator may not write repository files or push; give the work to a worker"
+            }
+            RoleRow::AgentParent => {
+                "an agent may not choose a parent; omit parent and the caller's worktree is used"
+            }
+        }
+    }
+
+    /// The refusal this row gives in `Block` mode: `refused_by_policy`, its message `code: reason`.
+    pub fn refusal(self) -> OpError {
+        OpError::refused_by_role(self.code(), self.reason())
+    }
+}
+
+/// The mode of each role row (spec 2416 FR-003): `[session.role_rules]` in the daemon
+/// configuration. Every row warns unless set to `block`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct RoleRules {
+    pub worker_create_session: RuleMode,
+    pub worker_create_worktree: RuleMode,
+    pub worker_delete: RuleMode,
+    pub worker_stop: RuleMode,
+    pub worker_interrupt: RuleMode,
+    pub coordinator_write_repo: RuleMode,
+    pub agent_parent: RuleMode,
+}
+
+impl RoleRules {
+    /// Every row blocking.
+    pub const BLOCK_ALL: RoleRules = RoleRules {
+        worker_create_session: RuleMode::Block,
+        worker_create_worktree: RuleMode::Block,
+        worker_delete: RuleMode::Block,
+        worker_stop: RuleMode::Block,
+        worker_interrupt: RuleMode::Block,
+        coordinator_write_repo: RuleMode::Block,
+        agent_parent: RuleMode::Block,
+    };
+
+    pub fn mode(&self, row: RoleRow) -> RuleMode {
+        match row {
+            RoleRow::WorkerCreateSession => self.worker_create_session,
+            RoleRow::WorkerCreateWorktree => self.worker_create_worktree,
+            RoleRow::WorkerDelete => self.worker_delete,
+            RoleRow::WorkerStop => self.worker_stop,
+            RoleRow::WorkerInterrupt => self.worker_interrupt,
+            RoleRow::CoordinatorWriteRepo => self.coordinator_write_repo,
+            RoleRow::AgentParent => self.agent_parent,
+        }
+    }
+}
+
+/// Whether `operation` writes repository files or pushes. No tool does today; the match has no
+/// wildcard, so a new tool must answer before it compiles (spec 2416 FR-002).
+fn writes_repo(operation: &Operation) -> bool {
+    match operation {
+        Operation::Whoami
+        | Operation::Neighbourhood
+        | Operation::ListWorktrees { .. }
+        | Operation::ListBranches
+        | Operation::ListSessions { .. }
+        | Operation::GetSession { .. }
+        | Operation::ReadSessionOutput { .. }
+        | Operation::SendSessionInput { .. }
+        | Operation::SendParentInput { .. }
+        | Operation::ReportReviewComment { .. }
+        | Operation::CreateWorktree(_)
+        | Operation::CreateSession { .. }
+        | Operation::StartSession { .. }
+        | Operation::StopSession { .. }
+        | Operation::InterruptSession { .. }
+        | Operation::DeleteSession { .. }
+        | Operation::ListResumableSessions { .. }
+        | Operation::RenameWorktree { .. }
+        | Operation::DeleteWorktree { .. } => false,
+    }
+}
+
+/// The role rows `operation` falls under for `caller`, whatever their mode (spec 2416). A worker
+/// may still stop or delete itself: that ends its own task.
+pub fn role_rows(caller: &Caller, operation: &Operation) -> Vec<RoleRow> {
+    let worker = caller.role == Role::Worker;
+    let own = is_self_targeted(caller, operation);
+    let mut rows = Vec::new();
+    let mut add = |on: bool, row: RoleRow| {
+        if on {
+            rows.push(row);
+        }
+    };
+    match operation {
+        Operation::CreateSession { .. } => add(worker, RoleRow::WorkerCreateSession),
+        Operation::CreateWorktree(request) => {
+            add(worker, RoleRow::WorkerCreateWorktree);
+            add(request.parent().is_some(), RoleRow::AgentParent);
+        }
+        Operation::DeleteSession { .. } | Operation::DeleteWorktree { .. } => {
+            add(worker && !own, RoleRow::WorkerDelete)
+        }
+        Operation::StopSession { .. } => add(worker && !own, RoleRow::WorkerStop),
+        Operation::InterruptSession { .. } => add(worker, RoleRow::WorkerInterrupt),
+        _ => {}
+    }
+    add(
+        caller.role == Role::Coordinator && writes_repo(operation),
+        RoleRow::CoordinatorWriteRepo,
+    );
+    rows
+}
+
+/// The role rows of `operation` that only warn under the caller's rules: the daemon logs them and
+/// lets the call through (spec 2416 FR-003).
+pub fn role_warnings(caller: &Caller, operation: &Operation) -> Vec<RoleRow> {
+    role_rows(caller, operation)
+        .into_iter()
+        .filter(|row| caller.rules.mode(*row) == RuleMode::Warn)
+        .collect()
+}
+
 /// Whether `operation` ends the caller's own session: a delete of the worktree it runs in, or a
 /// stop or delete of itself, by an omitted id or its own (#1602). The prompt says so, and the
 /// daemon replies first and acts after.
@@ -129,7 +322,23 @@ pub fn decide(
         PolicyDecision::Refuse(OpError::new(ErrorCategory::RefusedByPolicy, message))
     };
     let is_me = |session: &SessionRef| session.0 == caller.session.0;
+    // Role rows (spec 2416) come first: a blocked row refuses before any other row is read.
+    if let Some(row) = role_rows(caller, operation)
+        .into_iter()
+        .find(|row| caller.rules.mode(*row) == RuleMode::Block)
+    {
+        return PolicyDecision::Refuse(row.refusal());
+    }
     match operation {
+        // The binding (spec 2415, FR-001): a worktree has one session, and no agent lifts that,
+        // whether or not the worktree has one yet. Decided here, on every call, before anything
+        // is read or created; only a person's own request (the wire) carries the soft limit.
+        Operation::CreateSession { additional, .. }
+        | Operation::StartSession { additional, .. }
+            if additional.is_yes() =>
+        {
+            refused(BOUND_TO_ONE_SESSION)
+        }
         Operation::InterruptSession { session } if is_me(session) => {
             PolicyDecision::Refuse(OpError::invalid_input(
                 "a session may not interrupt itself: the interrupt would abort the turn waiting \

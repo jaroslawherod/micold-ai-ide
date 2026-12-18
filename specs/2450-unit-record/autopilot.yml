@@ -1,0 +1,153 @@
+flow: feature
+issue: 2450
+slug: unit-record
+input: "#2450 supervised; no labels at entry; flow feature taken from the bot's orchestrator block and the issue text (new behaviour)"
+labels:
+  - "flow:feature"
+  - "effort:high"
+effort: high
+model: opus
+supervised: true
+worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
+started: 2026-12-18
+phase: done
+next_step: handoff
+prs:
+  - {pr: 2715, purpose: close, state: open}
+  - {pr: 2712, purpose: "milestone M1", state: merged, sha: 14d670d5f77ec9b9433c4952eb061767ddd50e83}
+  - pr: 2711
+    purpose: design
+    state: merged
+    sha: 223e91fa1df37ceb2ff202be3c29760ad6693597
+milestones:
+  - id: M1
+    tasks: "T001-T011"
+    tier: full
+    pr: 2712
+    state: done
+    deliverable: "a structured session started through the orchestrator leaves a persistent running unit row (implicit coordinator, attempt 1, daemon as placement only) that survives restart; no daemon id in any result, event or record"
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: Rust scoped gate
+        status: excluded
+        reason: "spec only, no code change"
+  - id: M1
+    unit: milestone M1 (T001-T011)
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "Rust scoped gate", status: run, result: "green: core and daemon orchestrator tests, ws_units, store_migrations, fmt, clippy; one unrelated environmental failure terminal_history_store dir mode"}
+      - {gate: "Postgres chain", status: excluded, reason: "no PostgreSQL URL in this unit; CI runs the dialect test"}
+  - {id: C, unit: "close unit", model: opus, effort: medium, executes: self, state: done, gates: [{gate: "Rust scoped gate", status: run, result: "fmt clean; ws_units 7, directory and db::units 21, store_migrations 30 green"}, {gate: "Postgres chain", status: excluded, reason: "no PostgreSQL URL; CI runs the dialect test"}]}
+decisions:
+  - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
+  - {id: D2, phase: spec, question: "Where a no_capacity refusal leaves the store", answer: "No unit row on a refused start", by: agent-resolved, evidence: "issue #2450 scope"}
+reviews:
+  - review: Review A spec
+    round: 1
+    scope: spec
+    snapshot: "8f59a90433a4e856abba43bd712faf92e51273e1:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR (fixed)"
+  - review: Review A spec
+    round: 2
+    scope: spec
+    snapshot: "8806e79b4fdb73628e651cdaff8916d662d3b0f5:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: "CHANGES: 2 MAJOR (fixed)"
+  - review: Review A spec
+    round: 3
+    scope: spec
+    snapshot: "c46f8838b5ac49133451e480cf924ee7ac8972d3:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: CLEAN
+  - review: Review plan
+    round: 1
+    scope: plan
+    snapshot: "75a8151748b8468b56256480e42e7305bdb2fc26:c84a5ec9acbccae3692f3a559941bb881e0bddf4"
+    head: 541f23c0da5a09aff56d2d6795fba27d23927814
+    verdict: "CHANGES: 1 BLOCKER, 3 MAJOR (fixed)"
+  - review: Review plan
+    round: 2
+    scope: plan
+    snapshot: "86f6123dc9dbb73d5266e43ccc941c276549dcf8:9dd56fbf0137b460a881993614438408054db05e"
+    head: 541f23c0da5a09aff56d2d6795fba27d23927814
+    verdict: "CLEAN (3 MINOR, prose, fixed)"
+  - review: Review tasks
+    round: 1
+    scope: design
+    snapshot: "cb2713bbb2eeff7643960e2fe28d5129699b2fba:8e14872aa6475d0d1d978bfe4ad11172cf417f51"
+    head: 0a293725752e792f853d170aeb13b596a48ec5d0
+    verdict: "CHANGES: 2 MAJOR (fixed: Satisfies range, T009 test order), 2 MINOR (T003 order declined, renumbered)"
+  - review: speckit-analyze
+    round: 1
+    scope: design
+    snapshot: "cb2713bbb2eeff7643960e2fe28d5129699b2fba:8e14872aa6475d0d1d978bfe4ad11172cf417f51"
+    head: 0a293725752e792f853d170aeb13b596a48ec5d0
+    verdict: "CLEAN (0 CRITICAL/HIGH; F1-F4,F6,F9 fixed)"
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CHANGES: 1 MAJOR (fixed: SQL store tests before migration)"
+  - review: Review tasks
+    round: 3
+    scope: design
+    snapshot: "37b2045da55aa7c53635f514eb1b52fb9096f7f6:3c5571f3b4812a48f2ebab2e0fe77a3d04b27d60"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CHANGES: 2 MAJOR (fixed: T008 compile-red, injection reachability)"
+  - review: Review tasks
+    round: 4
+    scope: design
+    snapshot: "3beb1b57e350ccef18954bdc61129d0da8c4f027:f58525b6cbdadfd4530d0b5d12ce5d8176fcf4a3"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CLEAN (2 MINOR, prose, fixed)"
+  - review: speckit-analyze
+    round: 2
+    scope: design
+    snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
+    head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
+    verdict: CLEAN
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
+    head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
+    verdict: "CHANGES: 1 MAJOR (test flake: random UUID hex searched for d1; fixed)"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "c8bb25d008596c4bf46a0bf9660d51437d7fb8a1:76b5e2e709fe1c0462787493ad37d138c3609a61"
+    head: 76b5e2e709fe1c0462787493ad37d138c3609a61
+    verdict: "CLEAN (fix confirmed, re-review sonnet)"
+  - review: Review close
+    round: 1
+    scope: "2715"
+    snapshot: "880b63c7a9b118ed06134c2c5b6715e19b9bd9f9:20bcfaedd3c313ecfd837427f236803fef04f0f3"
+    head: 20bcfaedd3c313ecfd837427f236803fef04f0f3
+    verdict: "CLEAN (2 MINOR prose, fixed)"
+declined:
+  - {milestone: M1, review: B, finding: "F2 no_capacity fake-daemon ws test", why: "not reachable over ws, the M4 gate is in the MCP layer; unknown project and unknown_provider used, stated in the PR"}
+  - {milestone: M1, review: B, finding: "F3 events stream names no daemon", why: "the start result and stored record are checked; events carry no daemon by existing design"}
+  - {milestone: M1, review: B, finding: "F1 plan-drift UNPLANNED/MISSING", why: "path-form parse artifacts; T005, T006 and T011 name the files"}
+handover: None.
+escalation: None.
+followups:
+  - "no_capacity is not reachable over ws: the start gate lives in the MCP layer"
+  - "No tdd/test-list.md; M1 followed tasks.md order (accepted, tasks.md T015). T020 optional LOW test findings deferred"
+  - "Daemon-to-orchestrator report of an agent-side start (agent create_session runs on its own daemon), owned by M7/M18"

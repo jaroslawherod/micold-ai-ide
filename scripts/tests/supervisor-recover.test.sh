@@ -255,7 +255,7 @@ check "escalation: rows oldest first, only that branch" 0 '^5 restart\|'"$((NOW 
 check "escalation: missing arguments exit 2" 2 'usage' "$SUP" recover escalation --ledger "$L" 12 e1
 
 # --- M3 T017: skill text (FR-001a, FR-003, FR-012, FR-013, FR-016, Edge Cases) -----------------
-K="$ROOT/.claude/skills/orchestrator-bot/supervisor.md"
+K="$ROOT/.claude/skills/coordinator/supervisor.md"
 # sec <from> <to>: the skill's text from heading `## <from>` up to heading `## <to>`.
 sec() { awk -v a="## $1" -v b="## $2" '$0 == a {on = 1} on && $0 == b && $0 != a {exit} on' "$K"; }
 # in_order <from> <to> <token>...: each token's first occurrence in the section lies after the

@@ -47,20 +47,30 @@ async fn role_and_depth_passed_by_an_agent_are_ignored() {
     assert_eq!(asked_out["parent"], plain_out["parent"], "{asked_out}");
     assert_eq!(
         asked.state.worktree_standings(asked.path()),
-        plain.state.worktree_standings(plain.path())
+        plain.state.worktree_standings(plain.path()),
+        "the stored records must not depend on a role or depth argument"
     );
     assert_eq!(
         asked.state.worktree_standings(asked.path()).get("a"),
-        Some(&worker_at(1))
+        Some(&worker_at(1)),
+        "a worktree created with role and depth arguments is still a worker at depth 1"
     );
-    // A deeper one by a session in `a`: the depth is the location's, not the argument's.
-    let b = asked
+}
+
+/// A2 (US1 s2, FR-003): a deeper create by a session in `a`: the depth is the location's, not
+/// the argument's.
+#[tokio::test]
+async fn a_depth_passed_by_an_agent_does_not_change_the_stored_depth() {
+    let f = Fixture::new(None).await;
+    f.create(DEFAULT, "a", json!({})).await;
+    let b = f
         .create(IN_A, "b", json!({"role": "coordinator", "depth": 0}))
         .await;
     assert_eq!(b["ref"], "b", "{b}");
     assert_eq!(
-        asked.state.worktree_standings(asked.path()).get("b"),
-        Some(&worker_at(2))
+        f.state.worktree_standings(f.path()).get("b"),
+        Some(&worker_at(2)),
+        "the depth is the location's (2), not the argument's (0)"
     );
 }
 
@@ -76,7 +86,10 @@ async fn a_refused_create_records_no_standing() {
     assert_eq!(error["category"], "depth_limit", "{error}");
     f.assert_nothing_of("d");
     let after = f.state.worktree_standings(f.path());
-    assert_eq!(after, before);
+    assert_eq!(
+        after, before,
+        "a refused create must change no stored standing"
+    );
     assert!(!after.contains_key("d"), "{after:?}");
 }
 
@@ -99,13 +112,19 @@ async fn a_worktree_made_by_the_app_is_stored_as_a_worker() {
     assert!(created.is_ok(), "{created:?}");
     assert_eq!(
         f.state.worktree_standings(f.path()).get("made-by-app"),
-        Some(&worker_at(1))
+        Some(&worker_at(1)),
+        "the app-made worktree is stored as a worker at depth 1"
     );
     assert_eq!(
         f.state.location_standing(f.path(), "made-by-app"),
-        worker_at(1)
+        worker_at(1),
+        "a session started in the app-made worktree is a worker at depth 1"
     );
-    assert_eq!(f.state.location_standing(f.path(), ""), worker_at(0));
+    assert_eq!(
+        f.state.location_standing(f.path(), ""),
+        worker_at(0),
+        "a session in default is a worker at depth 0"
+    );
 }
 
 /// A6 (US2 s1): the caller's own `session` entry and its worktree carry the stored depth and
@@ -178,6 +197,12 @@ async fn a_session_record_without_standing_is_loaded_as_a_worker_at_its_location
     let f = Fixture::new(None).await;
     f.chain_by_hand();
     let stored = f.state.session_standings(f.path());
+    assert!(
+        Fixture::seeded_sessions()
+            .iter()
+            .all(|s| s.standing.is_none()),
+        "the seeded session records carry no standing: the fill at load is what is proven"
+    );
     assert_eq!(stored.get(&sid(DEFAULT)), Some(&worker_at(0)), "{stored:?}");
     assert_eq!(stored.get(&sid(IN_A)), Some(&worker_at(1)), "{stored:?}");
     let out = f.near(IN_A).await;
@@ -220,5 +245,50 @@ async fn neighbourhood_reports_the_role_and_depth_as_stored() {
     assert_eq!(
         Role::Coordinator,
         state.session_standings(project.path())[&sid(7)].role()
+    );
+}
+
+/// A8 (US2 s3, FR-005): a stored coordinator seen from another session appears in its worktree's
+/// session row as `coordinator` at its stored depth, not as a constant `worker`.
+#[tokio::test]
+async fn a_stored_coordinator_appears_in_a_session_row_as_a_coordinator() {
+    let project = tempfile::tempdir().unwrap();
+    let store = tempfile::tempdir().unwrap();
+    init_repo(project.path());
+    let caller = session(sid(7), None, TerminalMode::AiCli, AiCli::ClaudeCode);
+    let mut lead = session(sid(8), None, TerminalMode::AiCli, AiCli::ClaudeCode);
+    lead.standing = Some(stored("coordinator", 2));
+    let state = state_over(
+        vec![(project.path().to_path_buf(), true, vec![caller, lead])],
+        store.path(),
+    );
+    state
+        .set_cross_session_access(CrossSessionAccess::Auto)
+        .unwrap();
+    let addr = serve_tool_server(&state, store.path().join("mcp")).await;
+    let out: Value = call_ok(
+        addr,
+        &credential(&state, sid(7)),
+        "neighbourhood",
+        json!({}),
+    )
+    .await;
+    let rows = out["worktree"]["sessions"].as_array().unwrap();
+    let row = rows
+        .iter()
+        .find(|r| r["ref"] == sid(8).0.to_string())
+        .unwrap_or_else(|| panic!("no row for the coordinator: {out}"));
+    assert_eq!(
+        row["role"], "coordinator",
+        "the row reports the stored role: {row}"
+    );
+    assert_eq!(row["depth"], 2, "the row reports the stored depth: {row}");
+    let own = rows
+        .iter()
+        .find(|r| r["ref"] == sid(7).0.to_string())
+        .unwrap_or_else(|| panic!("no row for the caller: {out}"));
+    assert_eq!(
+        own["role"], "worker",
+        "the caller's own row is a worker: {own}"
     );
 }

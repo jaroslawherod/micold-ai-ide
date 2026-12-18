@@ -11,7 +11,7 @@ words verbatim, is logged in [orchestrator-roles-decisions.md](orchestrator-role
 **Naming.** micold has two roles: **coordinator** and **worker**. The coordinator is what earlier
 drafts and the issue body call the "bot" (top level, the only role that talks to the user, and
 the only role created by the user, from a template). The
-`orchestrator-bot` skill keeps its name as the *current implementation name* of the coordinator
+`coordinator` skill keeps its name as the *current implementation name* of the coordinator
 skill; it is renamed when the skill is rewritten (M20). Orca has its own "coordinator"
 and its own "Orca bots"; in this document **Orca coordinator** and **Orca bot** always name
 Orca's, and an unqualified "coordinator" is micold's. **"Bot" stays the name the user sees**,
@@ -24,7 +24,7 @@ plan (PR #2411) were answered by the user (decisions 27 to 35, relayed by the pa
 list in *Open questions*. The stall threshold is 10 minutes, not the 15 proposed earlier.
 
 The spec and plan for #2404 follow once the user approves this analysis; the epic plan
-(`specs/2286-orchestrator-bots/plan.md`) is updated in a separate unit.
+(`specs/2286-coordinator/plan.md`) is updated in a separate unit.
 
 ## Which Orca
 
@@ -226,7 +226,7 @@ versus driving `worker-start` by hand was not determined.
 
 | Orca concept | micold today | Target |
 |---|---|---|
-| Orca bot (named agent, memory, triggers) | `orchestrator-bot` skill run by hand in the project root (`default`); ledger `.orchestrator/<bot>.md`; heartbeat via `/loop` | Role `coordinator`: a daemon-owned record (registry, epic M2); runtime-created state area bound to its one session (not a project checkout); the user's only counterpart |
+| Orca bot (named agent, memory, triggers) | `coordinator` skill run by hand in the project root (`default`); ledger `.orchestrator/<bot>.md`; heartbeat via `/loop` | Role `coordinator`: a daemon-owned record (registry, epic M2); runtime-created state area bound to its one session (not a project checkout); the user's only counterpart |
 | Orca coordinator (starts workers, owns inbox) | `autopilot-supervisor` skill plus `scripts/autopilot/supervisor*.sh`, ledger `.autopilot/supervisor.md` | Not a role. Its duties are an **epic runtime object** (queue, cap, memory gate, restarts, cleanup, ledger) plus the coordinator's judgment; the skill is retired when the runtime has them |
 | Worker (one task, `worker_done` once) | `speckit-autopilot` session started with `/speckit-autopilot #<n> supervised`; reports `DONE <unit>:` by message | Role `worker`: runtime-set permissions; a typed `done` event, not a prompt convention |
 | Run (inbox namespace) | none; worktree `parent` link (spec 1857) is the closest | An **epic** record owned by a coordinator; the parent chain coordinator, worker is the namespace |
@@ -264,7 +264,7 @@ versus driving `worker-start` by hand was not determined.
   sessions in one worktree, and the bot in `default` is not bound to a worktree at all.
 - **Everything else is prompt and shell**: the cap (`supervisor.sh cap`, memory-derived), the gate,
   the queue, the question route table, recovery classification, ownership checks
-  (`runs-of-parent.sh`), context reset, cleanup and the heartbeat. Two skills (`orchestrator-bot`
+  (`runs-of-parent.sh`), context reset, cleanup and the heartbeat. Two skills (`coordinator`
   and `autopilot-supervisor`) overlap on these; the revised design removes the second layer.
 - **Orchestrator** (`crates/micold-daemon/src/orchestrator/`) already has a store, authz with
   roles for users (owner, operator, viewer; spec 1734) and a feed; it has no coordinator, epic,
@@ -637,7 +637,7 @@ running tree.
 
 ## Prompt rules that move into the runtime
 
-Skill files: `OB` = `.claude/skills/orchestrator-bot/SKILL.md`, `AS` =
+Skill files: `OB` = `.claude/skills/coordinator/SKILL.md`, `AS` =
 `.claude/skills/autopilot-supervisor/SKILL.md`. Rules that fell to a supervisor now go to the
 **epic runtime object** (E) or to the **coordinator** (C) as noted. Runtime owner is the proposed
 component.
@@ -705,7 +705,7 @@ They are code and store rows, not an agent's context.
   alone. If one coordinator still grows too big, the scaling answer is a **second coordinator**
   with its own state repo, not a nested layer (design default, see *Open questions*). A second agent layer would add
   context cost, latency and one more place a question can stick, and would repeat today's overlap
-  of the `orchestrator-bot` and `autopilot-supervisor` skills.
+  of the `coordinator` and `autopilot-supervisor` skills.
 
 ### Coordinator (depth 0)
 
@@ -903,7 +903,7 @@ outside the agent's reach (message model rule 12).
 
 ## Gaps against epic #2286
 
-Epic plan: `specs/2286-orchestrator-bots/plan.md`.
+Epic plan: `specs/2286-coordinator/plan.md`.
 
 | Plan part | Verdict | Why |
 |---|---|---|
@@ -1151,7 +1151,7 @@ useful on one daemon.
 
 Each is sized for one autopilot unit (about 5 files and 200 lines at `effort:medium`, more at
 `high`), has a test named, and keeps `mise run gate` green. They amend the plan above; the spec
-and plan for #2404 will refine them. **The plan is the authority for milestone numbers:** `specs/2286-orchestrator-bots/plan.md`
+and plan for #2404 will refine them. **The plan is the authority for milestone numbers:** `specs/2286-coordinator/plan.md`
 (PR #2411) numbers M0 to M25 and this list uses its numbers and order of build (first wave: M1a,
 M1b, M2, M3, M23, M4 to M7). Differences from the first revision of this document: M1 is split into
 M1a and M1b; M12 into M12a (creation and project selection) and M12b (enforcement,
@@ -1159,7 +1159,7 @@ M1a and M1b; M12 into M12a (creation and project selection) and M12b (enforcemen
 (refusal-code table), M24 (cross-project tools) and M25 (budgets and audit) are added. If the plan
 renumbers, follow the plan.
 
-- **M1a depth limit.** Already specified and tasked in `specs/2286-orchestrator-bots-m1-depth`;
+- **M1a depth limit.** Already specified and tasked in `specs/2286-coordinator-m1-depth`;
   its derived `bot|lead|worker` label is superseded by M1b. Test: as in that plan.
 - **M1b stored role.** Store `role` (`coordinator`, `worker`) and `depth` on session and worktree
   creation; agents cannot set them; `neighbourhood` reports both. Test: daemon test for refusal and
@@ -1290,7 +1290,7 @@ renumbers, follow the plan.
 - **M20 role preambles and skill shrink.** Serve the preamble per role from the runtime; it names
   the ids and the three calls (`ask`, `done`, `read_inbox`) and the `Q`, `A`, `DONE`, `CLEAR`
   text disappears from the skills; cut the skills to the judgment parts (rules 1 to 26 above
-  removed from them); rename the `orchestrator-bot` skill to the coordinator name and delete
+  removed from them); rename the `coordinator` skill to the coordinator name and delete
   `autopilot-supervisor`. Test: skill length and a manual run on the kind stack.
 - **M21 coordinator registry and question inbox.** Web pages to see coordinators, their
   trees and epics and every pending question with its request id; answers route by request id;
@@ -1417,7 +1417,7 @@ and the user's words are logged in `orchestrator-roles-decisions.md`. Structure 
 - **Decision 1 (no supervisor, bot renamed coordinator).** Removed the supervisor role and every
   section built on it: the three-role table column, the supervisor runtime duties, the
   supervisor worktree, the sparse-checkout idea, supervisor templates, the supervisor rows of the
-  cost estimate. Renamed bot to coordinator throughout (the `orchestrator-bot` skill name stays as
+  cost estimate. Renamed bot to coordinator throughout (the `coordinator` skill name stays as
   the implementation name, mentioned once at the top). Added *The epic as a runtime object*
   (queue, cap, memory gate, restarts, cleanup, ledger, approvals). Reworked the mapping table, the
   role worktree table, the 26 prompt rules (supervisor duties moved to the epic or the
@@ -1513,7 +1513,7 @@ and the user's words are logged in `orchestrator-roles-decisions.md`. Structure 
   duties for the epic, coordinator and worker amended (dependencies and gates, attempt-bound
   reports, outcome, permission prompts, orphan notice, late answer, `stalled`); eight new open
   questions with Recommended answers (none decided).
-- **Milestone numbers follow the plan.** The plan in PR #2411 (`specs/2286-orchestrator-bots/plan.md`)
+- **Milestone numbers follow the plan.** The plan in PR #2411 (`specs/2286-coordinator/plan.md`)
   is the authority. Proposed milestones now use its M0 to M25 and its build order: M1 split into
   M1a and M1b; M12 split into M12a (coordinator creation and project selection) and M12b
   (enforcement, `project_not_assigned`); creation moved from M21 to M12a; added M22 (attempt and

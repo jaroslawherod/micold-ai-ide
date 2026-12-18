@@ -1,0 +1,113 @@
+flow: feature
+issue: 2449
+slug: start-gate
+input: "Issue #2449, M4: start gate and cap in the runtime (#2286). One unit: spec, plan, tasks and M1 in one PR (low effort path, as the orchestrator asked)."
+labels: []
+effort: high
+model: opus
+supervised: true
+worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
+started: 2026-12-18
+phase: milestones
+next_step: "design PR 2710 open and reviewed; next M1"
+prs:
+  - pr: 2710
+    purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
+    state: open
+  - pr: 2704
+    purpose: Design and M1 (other session; superseded by this run, not mine)
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T006
+    tier: full
+    deliverable: "A daemon refuses create_session and session-starting create_worktree with no_capacity and a reason at its cap or short of memory or load; default mode block. Reviews and completes the #2704 code (reviews A and B), not a rewrite."
+    state: queued
+  - id: M2
+    tasks: T007-T010
+    tier: full
+    deliverable: "Read-only tool start_capacity returns cap, live counts, free slots, admit and reason from the same decision as a refusal."
+    state: queued
+  - id: M3
+    tasks: T011-T016
+    tier: full
+    deliverable: "supervisor.sh cap and gate deleted; queue.sh pop --gate PASS|FAIL; bot-live without gate probe; skill and docs name start_capacity."
+    state: queued
+tasks:
+  - id: T001-T004
+    unit: "M4 unit (spec, plan, tasks and M1 in one unit)"
+    model: opus
+    effort: low
+    executes: self
+    state: done
+    gates:
+      - gate: fmt, clippy (core, daemon, all targets), core tests (all targets), daemon mcp_start_gate
+        status: run
+        result: pass
+      - gate: full gate, workspace test run, kind e2e
+        status: excluded
+        reason: "CI runs the rest; core run showed 2 failures in settings write tests that need a non-root user (unreadable file), unrelated"
+decisions:
+  - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
+  - {id: D2, phase: spec, question: "Default mode", answer: "warn", by: agent-resolved, evidence: "as role rows (2416)"}
+  - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "SUPERSEDED: delete them (issue criterion 2); callers move to start_capacity and queue.sh pop --gate", by: agent-resolved, evidence: "issue acceptance; scripts cannot reach the tool server, so the agent passes the verdict"}
+  - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
+  - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
+reviews:
+  - review: spec
+    round: 1
+    scope: spec.md full
+    snapshot: "53aaa9be433ee35665e76a9b032c14d5d06c90fe:79b74aaa02453f801bfff8cc0c4ae7c47be5c17a"
+    head: 524d1c8f506b721d1e07dfc231b30e234aeb3745
+    verdict: CHANGES
+  - review: spec
+    round: 2
+    scope: fix diff
+    snapshot: "2b4931db2b62fda0ef0734402e301b42ab1d99ef:a8baa6ec0155effa4a451f42775c06dca9ac508f"
+    head: 524d1c8f506b721d1e07dfc231b30e234aeb3745
+    verdict: CLEAN
+  - review: plan
+    round: 1
+    scope: plan full
+    snapshot: "4120d6f9a8dbacbdf25148bedf0870c9e342d0f2:b69ca0f375669d4a4ee4c15a4bd8c19ff45cd0bf"
+    head: 4959920419c59ca1447e5c4b3a78779df37fef75
+    verdict: CHANGES
+  - review: plan
+    round: 2
+    scope: fix diff
+    snapshot: "156dc1428c2129cdecb3c056ef8c15a0f8baee8b:4287307e4cee259227f545a175d150ca4eece9ce"
+    head: 4959920419c59ca1447e5c4b3a78779df37fef75
+    verdict: CLEAN
+  - review: tasks
+    round: 1
+    scope: tasks.md full
+    snapshot: "ddf9156045214f45bb106c6baee67aeda7ad03de:c4d0dae5dac74ec98154b9ea222ed0c462bc7436"
+    head: 30ba68176c9138408db4bba5bf8ce738c1a61c56
+    verdict: CHANGES
+  - review: tasks
+    round: 2
+    scope: "fix diff of round 1 (fresh sonnet reviewer; the earlier unit self-check did not count). F1 MINOR fixed: T006 names the test config sites"
+    snapshot: "aebcbcdf0dce6a1491ec795ddd2b06d21cac5d17:6464ec9fd70c1dd8ed5f65e2def17fcb88313333"
+    head: 6464ec9fd70c1dd8ed5f65e2def17fcb88313333
+    verdict: CLEAN
+  - review: tasks
+    round: 3
+    scope: "PR 2710 design: fix diff 6464ec9fd..9166c0f7a of tasks.md (T006); MINOR fixed, prose only"
+    snapshot: "65b64d776c4d4447703a831d7e1ca31361fb3d65:9166c0f7a89b27bd68cb53b15ccbdb356ebf5ae2"
+    head: 8dc9df60a67d8c81d28c28a106b26ee8964746dc
+    verdict: CLEAN
+  - review: tasks
+    round: 4
+    scope: "2710"
+    snapshot: "65b64d776c4d4447703a831d7e1ca31361fb3d65:9166c0f7a89b27bd68cb53b15ccbdb356ebf5ae2"
+    head: 892375b5a47967b6396dcd614847603e2987423c
+    verdict: CLEAN
+declined:
+  - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
+handover: None.
+escalation: None.
+followups:
+  - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
+  - "Delete supervisor.sh cap and gate with their callers (M5 queue, M20 skill shrink); flip start_gate.mode default to block one release later"
+  - "Live-count refusal has a core table test only; a daemon test needs live child processes"
+# tasks unit: analyze D1 (red proof for #2704 tests) became T005; I1, U1, C1 fixed in spec/tasks; review F1-F4 fixed in tasks.

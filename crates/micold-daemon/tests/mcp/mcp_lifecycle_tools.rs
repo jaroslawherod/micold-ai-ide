@@ -75,6 +75,9 @@ impl Fixture {
         add_worktree(project.path(), "b");
         add_worktree(project.path(), "c");
         add_worktree(project.path(), "d");
+        // The unresumable session's own worktree: a start in `b` beside the live caller is a
+        // conflict (spec 2415), and its start has to get as far as the missing conversation.
+        add_worktree(project.path(), "u");
         let shell = |n: u128, lifecycle: SessionLifecycle| {
             let mut s = session(sid(n), Some("b"), TerminalMode::Regular, AiCli::ClaudeCode);
             s.lifecycle = lifecycle;
@@ -102,7 +105,7 @@ impl Fixture {
             {
                 let mut s = session(
                     sid(UNRESUMABLE),
-                    Some("b"),
+                    Some("u"),
                     TerminalMode::AiCli,
                     AiCli::ClaudeCode,
                 );
@@ -135,6 +138,7 @@ impl Fixture {
             ("b", ParentChoice::Default),
             ("c", ParentChoice::Worktree("b".into())),
             ("d", ParentChoice::Worktree("b".into())),
+            ("u", ParentChoice::Worktree("b".into())),
         ] {
             let placed = state.place_worktree(project.path(), Some(parent)).unwrap();
             state.record_worktree_parent(project.path(), dir, placed.as_ref());
@@ -161,9 +165,21 @@ impl Fixture {
         self.ok(
             CALLER,
             "start_session",
-            json!({"session": sid(target).0.to_string(), "allow_additional_session": true}),
+            json!({"session": sid(target).0.to_string()}),
         )
         .await
+    }
+
+    /// `start` for a session of worktree `b`, where the caller and other sessions are live: the
+    /// fixture is a catalog written before 776, so the session is started by the daemon's own
+    /// start with the explicit request that no agent tool can make (spec 2415, FR-001, FR-008), and
+    /// the tool then reports it.
+    async fn start_live(&self, target: u128) -> Value {
+        let id = sid(target);
+        if self.state.live_session(id).is_none() {
+            start_beside(&self.state, id).await;
+        }
+        self.start(target).await
     }
 
     async fn lifecycle_of(&self, target: u128) -> String {
@@ -253,7 +269,7 @@ async fn start_session_moves_an_idle_failed_or_resumable_session_through_startin
     let f = Fixture::new().await;
     for target in [IDLE, FAILED, RESUMABLE] {
         let mut window = fake_window(&f.state);
-        let out = f.start(target).await;
+        let out = f.start_live(target).await;
         assert_eq!(out["lifecycle"], "running", "session {target}: {out}");
         assert!(
             f.state.live_session(sid(target)).is_some(),
@@ -281,9 +297,9 @@ async fn start_session_moves_an_idle_failed_or_resumable_session_through_startin
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_session_on_a_running_session_reports_running_and_spawns_nothing() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let before = f.state.live_session(sid(IDLE)).expect("started");
-    let out = f.start(IDLE).await;
+    let out = f.start_live(IDLE).await;
     assert_eq!(out["lifecycle"], "running");
     let after = f.state.live_session(sid(IDLE)).expect("still live");
     assert!(Arc::ptr_eq(&before, &after), "no second process");
@@ -342,7 +358,7 @@ async fn a_start_whose_conversation_is_gone_removes_the_session() {
         .err(
             CALLER,
             "start_session",
-            json!({"session": sid(UNRESUMABLE).0.to_string(), "allow_additional_session": true}),
+            json!({"session": sid(UNRESUMABLE).0.to_string()}),
         )
         .await;
     assert_eq!(error["category"], "not_found", "{error}");
@@ -531,7 +547,7 @@ async fn screen_shows(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_allowed_stop_session_ends_it_shows_idle_everywhere_and_it_stays_resumable() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let key = credential(&f.state, sid(IDLE));
     let asked = answering_window(&f.state, true);
     let mut window = fake_window(&f.state);
@@ -554,7 +570,7 @@ async fn an_allowed_stop_session_ends_it_shows_idle_everywhere_and_it_stays_resu
         "a stopped session keeps its credential"
     );
     assert_eq!(
-        f.start(IDLE).await["lifecycle"],
+        f.start_live(IDLE).await["lifecycle"],
         "running",
         "it starts again"
     );
@@ -577,7 +593,7 @@ async fn stop_session_on_an_idle_session_succeeds_unchanged_without_a_prompt() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_allowed_interrupt_session_types_ctrl_c_and_leaves_it_running() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let pty = f.state.primary_pty(sid(IDLE)).expect("running");
     // The user's shell may take a while to read its startup files; wait until it runs commands.
     pty.write_input(b"echo ready-$((40+2))\r").unwrap();
@@ -612,7 +628,7 @@ async fn an_allowed_interrupt_session_types_ctrl_c_and_leaves_it_running() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interrupt_allowed_after_the_process_was_replaced_is_a_conflict() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let asked_about = f.state.primary_pty(sid(IDLE)).expect("running");
     let mut window = fake_window(&f.state);
     let (addr, key) = (f.addr, credential(&f.state, sid(CALLER)));
@@ -621,7 +637,7 @@ async fn an_interrupt_allowed_after_the_process_was_replaced_is_a_conflict() {
     let (id, _) = next_prompt(&mut window).await;
 
     assert!(f.state.stop_session(sid(IDLE)));
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let replaced = f.state.primary_pty(sid(IDLE)).expect("running again");
     assert!(!Arc::ptr_eq(&asked_about, &replaced), "another process");
     f.state.answer_confirmation(id, true);
@@ -766,7 +782,7 @@ async fn an_allowed_delete_session_archives_it_and_revokes_its_credential() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_allowed_delete_session_on_a_running_session_ends_its_process() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let pty = f.state.primary_pty(sid(IDLE)).expect("running");
     assert!(pty.is_alive(), "the stand-in shell runs before the delete");
     let asked = answering_window(&f.state, true);
@@ -832,7 +848,7 @@ async fn of_two_agents_deleting_one_worktree_the_second_is_not_found() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_destructive_tool_waits_for_the_user_and_a_decline_changes_nothing() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let running = f.state.primary_pty(sid(IDLE)).expect("running");
     // The label each prompt must name: the session's own label, or the worktree's display name.
     let label_of = |n: u128| {
@@ -901,7 +917,7 @@ async fn each_destructive_tool_waits_for_the_user_and_a_decline_changes_nothing(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_no_window_a_destructive_request_needs_confirmation() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let error = f.err(CALLER, "stop_session", target(IDLE)).await;
     assert_eq!(error["category"], "needs_confirmation", "{error}");
     assert!(f.state.live_session(sid(IDLE)).is_some(), "still running");
@@ -953,7 +969,7 @@ async fn stopped(f: &Fixture, n: u128) -> bool {
 async fn an_accepted_self_stop_replies_scheduled_then_stops_the_session() {
     for args in [json!({}), target(IDLE)] {
         let f = Fixture::new().await;
-        f.start(IDLE).await;
+        f.start_live(IDLE).await;
         let mut window = fake_window(&f.state);
         let st = Arc::clone(&f.state);
         let prompt = tokio::spawn(async move {
@@ -981,7 +997,7 @@ async fn an_accepted_self_stop_replies_scheduled_then_stops_the_session() {
 async fn an_accepted_self_delete_session_replies_scheduled_then_removes_the_session() {
     for args in [json!({}), target(IDLE)] {
         let f = Fixture::new().await;
-        f.start(IDLE).await;
+        f.start_live(IDLE).await;
         answering_window(&f.state, true);
 
         let out = f.ok(IDLE, "delete_session", args).await;
@@ -998,7 +1014,7 @@ async fn an_accepted_self_delete_session_replies_scheduled_then_removes_the_sess
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_declined_or_unasked_self_stop_or_delete_keeps_the_session_running() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     for tool in ["stop_session", "delete_session"] {
         let none = f.err(IDLE, tool, json!({})).await;
         assert_eq!(none["category"], "needs_confirmation", "{none}");
@@ -1258,7 +1274,7 @@ async fn an_unknown_target_is_not_found_without_a_prompt() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_protocol_session_stop_ends_the_processes_and_broadcasts_idle() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let mut window = fake_window(&f.state);
     let mut client = connect(&f.state).await;
 
@@ -1404,7 +1420,7 @@ async fn a_declined_or_unasked_self_delete_changes_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_self_delete_without_stop_sessions_is_the_live_sessions_conflict() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let asked = answering_window(&f.state, true);
     let error = f
         .err(CALLER, "delete_worktree", json!({"worktree": "b"}))
@@ -1462,7 +1478,7 @@ fn self_delete_request(f: &Fixture) -> String {
 #[cfg(unix)]
 async fn raw_self_delete(f: &Fixture) -> (tokio::net::TcpStream, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     answering_window(&f.state, true);
     let request = self_delete_request(f);
     let mut stream = tokio::net::TcpStream::connect(f.addr).await.unwrap();
@@ -1533,7 +1549,7 @@ async fn a_hangup_after_the_accept_still_runs_the_removal() {
 async fn a_hangup_while_the_prompt_is_pending_removes_nothing() {
     use tokio::io::AsyncWriteExt;
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let mut window = fake_window(&f.state);
     let mut stream = tokio::net::TcpStream::connect(f.addr).await.unwrap();
     stream

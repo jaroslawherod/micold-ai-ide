@@ -234,12 +234,14 @@ fn max_depth_outside_one_to_four_stops_startup_and_the_rest_loads() {
             &defaults(dir.path()),
         )
     };
-    for rest in [
-        "",
-        "[session]\nmax_depth = 1\n",
-        "[session]\nmax_depth = 4\n",
+    for (rest, expected) in [
+        ("", 3),
+        ("[session]\nmax_depth = 1\n", 1),
+        ("[session]\nmax_depth = 4\n", 4),
     ] {
-        assert!(load("ok.toml", rest).is_ok(), "{rest:?} loads");
+        let startup = load("ok.toml", rest).unwrap_or_else(|e| panic!("{rest:?} loads: {e}"));
+        let file = startup.file.expect("a loaded file");
+        assert_eq!(file.config.session.max_depth().get(), expected, "{rest:?}");
     }
     for bad in ["0", "5"] {
         let error = load("bad.toml", &format!("[session]\nmax_depth = {bad}\n")).unwrap_err();

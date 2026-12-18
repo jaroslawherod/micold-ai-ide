@@ -13,7 +13,7 @@ passage the comment was attached to; it is cut off with "…" by the connector, 
 times are 2026-12-12, UTC. Where an answer needed a clarification first, both comments are listed and
 the outcome of the first points to the second.
 
-Gaps found in Orca's source (PR #2410) and how the design covers them: see the table "Orca gap, design rule, milestone" in [the analysis](orchestrator-roles-orca-analysis.md#orca-gaps-and-where-the-design-covers-them). Milestone numbers in this log follow the plan in `specs/2286-orchestrator-bots/plan.md` (the authority): M1 is now M1a and M1b, M12 is M12a and M12b, and creation moved from M21 to M12a.
+Gaps found in Orca's source (PR #2410) and how the design covers them: see the table "Orca gap, design rule, milestone" in [the analysis](orchestrator-roles-orca-analysis.md#orca-gaps-and-where-the-design-covers-them). Milestone numbers in this log follow the plan in `specs/2286-coordinator/plan.md` (the authority): M1 is now M1a and M1b, M12 is M12a and M12b, and creation moved from M21 to M12a.
 
 ## Decisions at a glance
 
@@ -340,7 +340,7 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 
 ### 29. 14:32:48 (relayed by the parent, not a doc comment)
 
-- **Source:** a comment on issue #2404, posted by the orchestrator bot on the user's behalf, and the
+- **Source:** a comment on issue #2404, posted by the coordinator on the user's behalf, and the
   parent session's relay of the user's message to this unit. It is not a comment on the Claude doc,
   so it has no anchored text (the same kind of entry as entry 3's template correction).
 - **Issue comment (verbatim):**
@@ -361,7 +361,7 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 ### 30. 2026-12-12 (relayed by the parent, not a doc comment)
 
 - **Source:** the parent session's relay of the user's answer to question Q1 on the plan in PR #2411
-  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  (`specs/2286-coordinator/plan.md`). It is not a comment on the Claude doc and has no
   anchored text, and no time of day was relayed.
 - **Parent's relay (verbatim):**
 
@@ -373,7 +373,7 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 ### 31. 2026-12-12 (relayed by the parent, not a doc comment)
 
 - **Source:** the parent session's relay of the user's answer to question Q2 on the plan in PR #2411
-  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  (`specs/2286-coordinator/plan.md`). It is not a comment on the Claude doc and has no
   anchored text, and no time of day was relayed.
 - **Parent's relay (verbatim):**
 
@@ -385,7 +385,7 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 ### 32. 2026-12-12 (relayed by the parent, not a doc comment)
 
 - **Source:** the parent session's relay of the user's answer to question Q3 on the plan in PR #2411
-  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  (`specs/2286-coordinator/plan.md`). It is not a comment on the Claude doc and has no
   anchored text, and no time of day was relayed.
 - **Parent's relay (verbatim):**
 
@@ -397,7 +397,7 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 ### 33. 2026-12-12 (relayed by the parent, not a doc comment)
 
 - **Source:** the parent session's relay of the user's answer to question Q4 on the plan in PR #2411
-  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  (`specs/2286-coordinator/plan.md`). It is not a comment on the Claude doc and has no
   anchored text, and no time of day was relayed.
 - **Parent's relay (verbatim):**
 
@@ -409,7 +409,7 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 ### 34. 2026-12-12 (relayed by the parent, not a doc comment)
 
 - **Source:** the parent session's relay of the user's answer to question Q5 on the plan in PR #2411
-  (`specs/2286-orchestrator-bots/plan.md`). It is not a comment on the Claude doc and has no
+  (`specs/2286-coordinator/plan.md`). It is not a comment on the Claude doc and has no
   anchored text, and no time of day was relayed.
 - **Parent's relay (verbatim):**
 
@@ -474,7 +474,7 @@ Gaps found in Orca's source (PR #2410) and how the design covers them: see the t
 
 The user's instructions that shaped the design, quoted verbatim from the comments on
 [issue #2404](https://github.com/jaroslawherod/micold-ai-ide/issues/2404), in order. Two comments
-(13:34 and 13:42) were posted to the issue on the user's behalf by the orchestrator bot, as their
+(13:34 and 13:42) were posted to the issue on the user's behalf by the coordinator, as their
 text says; they are quoted as posted. Later comments override earlier ones where they differ.
 
 ### 13:11:37 UTC: Hierarchy: project as top-level entity, placement by the orchestrator (superseded at 13:13:58)
@@ -553,7 +553,7 @@ text says; they are quoted as posted. Later comments override earlier ones where
 > - What stays is judgment: splitting an epic, ordering PRs, deciding what a child question needs from the user, when a review is enough, and routing to the user.
 > - A supervisor agent pays off when there are many epics at once (one bot ledger and context get too big), when an epic needs judgment, when the bot must stay responsive to the user during a long epic, or when an epic spans projects.
 > - Proposal: make the **epic a runtime object** (queue, cap, gate, restarts, cleanup, ledger). Start a **supervisor agent only for an epic that needs judgment**: same kind of agent as the bot, same state area, scoped to one epic. Roles become bot, worker, and an optional supervisor.
-> - Risk of a mandatory supervisor: a second agent layer with context cost, latency and one more place a question can get stuck; it repeats today's overlap between the `orchestrator-bot` and `autopilot-supervisor` skills.
+> - Risk of a mandatory supervisor: a second agent layer with context cost, latency and one more place a question can get stuck; it repeats today's overlap between the `coordinator` and `autopilot-supervisor` skills.
 >
 > The analysis should answer: what is the minimal set of roles; which supervisor duties are mechanical (runtime) and which need judgment (agent); when to spawn one (thresholds: units per epic, projects per epic, epic length); how Orca handles the equivalent; and the effect on the milestones and the open questions.
 

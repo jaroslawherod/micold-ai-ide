@@ -1,0 +1,256 @@
+//! The start gate and cap (spec 2449, M4 of #2286): may this daemon start one more session now?
+//!
+//! A pure port of `scripts/autopilot/supervisor.sh cap` and `gate`: the cap is
+//! [`crate::memory::cap`] of the daemon's own cgroup, the memory check is the script's
+//! `max(1536, 15% of the limit)` ([`crate::memory::threshold_mib`]), the load check is the one
+//! minute load against the core count. A coordinator weighs one third of a worker, and its weight
+//! is added on top of the workers' cap, so a 6 GiB daemon with the default reserve and per-unit
+//! memory holds 3 workers and the coordinator.
+//!
+//! Figures that could not be read (a host without cgroup files, no load average) skip their check:
+//! the daemon cannot judge what it cannot see.
+
+use serde::{Deserialize, Serialize};
+
+use crate::depth::Role;
+use crate::mcp::policy::RuleMode;
+use crate::memory::{cap, threshold_mib, DEFAULT_PER_UNIT_MIB, DEFAULT_RESERVE_MIB};
+
+/// A worker's weight, in thirds of a worker.
+pub const WORKER_THIRDS: u64 = 3;
+/// A coordinator's weight, in thirds of a worker.
+pub const COORDINATOR_THIRDS: u64 = 1;
+
+/// The weight of a session of `role`, in thirds of a worker.
+#[must_use]
+pub const fn weight(role: Role) -> u64 {
+    match role {
+        Role::Worker => WORKER_THIRDS,
+        Role::Coordinator => COORDINATOR_THIRDS,
+    }
+}
+
+/// `[session.start_gate]` (spec 2449 FR-003): the gate's mode and limits.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct StartGate {
+    /// `warn` (the default) logs what the gate would refuse and lets the start through.
+    pub mode: RuleMode,
+    /// Memory kept back for the daemon and the host, in MiB.
+    pub reserve_mib: u64,
+    /// Memory one worker needs, in MiB.
+    pub per_unit_mib: u64,
+    /// The available memory below which a start is refused; unset is `max(1536, 15% of the limit)`.
+    pub min_available_mib: Option<u64>,
+    /// The one minute load above which a start is refused; unset is the number of cores.
+    pub max_load: Option<f64>,
+}
+
+impl Default for StartGate {
+    fn default() -> Self {
+        Self {
+            mode: RuleMode::Warn,
+            reserve_mib: DEFAULT_RESERVE_MIB,
+            per_unit_mib: DEFAULT_PER_UNIT_MIB,
+            min_available_mib: None,
+            max_load: None,
+        }
+    }
+}
+
+/// What the daemon's cgroup says, in MiB.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct MemoryFigures {
+    pub limit_mib: u64,
+    pub available_mib: u64,
+}
+
+/// What the gate looks at: everything is read by the caller, nothing here does I/O.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Readings {
+    pub memory: Option<MemoryFigures>,
+    /// The one minute load average.
+    pub load1: Option<f64>,
+    pub cores: u64,
+    /// Live worker sessions in this daemon.
+    pub live_workers: u64,
+    /// Live coordinator sessions in this daemon.
+    pub live_coordinators: u64,
+}
+
+/// Which check refused.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Check {
+    Cap,
+    Memory,
+    Load,
+}
+
+/// A refusal: the check and a reason an agent can read (`no_capacity`, spec 2449 FR-004).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Refusal {
+    pub check: Check,
+    pub reason: String,
+}
+
+/// The workers this daemon holds, by memory: `max(1, floor((limit - reserve) / per_unit))`.
+#[must_use]
+pub fn worker_cap(limit_mib: u64, gate: &StartGate) -> u64 {
+    cap(limit_mib, gate.reserve_mib, gate.per_unit_mib)
+}
+
+/// May a session of `new` start? The cap first, then memory, then load, as the script did.
+///
+/// # Errors
+/// The first check that fails, with its reason.
+pub fn decide(readings: &Readings, gate: &StartGate, new: Role) -> Result<(), Refusal> {
+    if let Some(memory) = readings.memory {
+        let workers = worker_cap(memory.limit_mib, gate);
+        let capacity = workers * WORKER_THIRDS + COORDINATOR_THIRDS;
+        let used =
+            readings.live_workers * WORKER_THIRDS + readings.live_coordinators * COORDINATOR_THIRDS;
+        if used + weight(new) > capacity {
+            return Err(Refusal {
+                check: Check::Cap,
+                reason: format!(
+                    "{} workers and {} coordinators are running; this daemon holds {workers} workers and one coordinator ({} MiB limit, {} MiB reserve, {} MiB per worker)",
+                    readings.live_workers,
+                    readings.live_coordinators,
+                    memory.limit_mib,
+                    gate.reserve_mib,
+                    gate.per_unit_mib
+                ),
+            });
+        }
+        let floor = gate
+            .min_available_mib
+            .unwrap_or_else(|| threshold_mib(memory.limit_mib));
+        if memory.available_mib < floor {
+            return Err(Refusal {
+                check: Check::Memory,
+                reason: format!(
+                    "{} MiB of memory are available, at least {floor} MiB are needed ({} MiB limit)",
+                    memory.available_mib, memory.limit_mib
+                ),
+            });
+        }
+    }
+    if let Some(load) = readings.load1 {
+        #[allow(clippy::cast_precision_loss)]
+        let max = gate.max_load.unwrap_or(readings.cores as f64);
+        if load > max {
+            return Err(Refusal {
+                check: Check::Load,
+                reason: format!("the load is {load}, above {max}"),
+            });
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const GIB6: u64 = 6 * 1024;
+
+    fn readings(workers: u64, coordinators: u64) -> Readings {
+        Readings {
+            memory: Some(MemoryFigures {
+                limit_mib: GIB6,
+                available_mib: GIB6,
+            }),
+            load1: Some(0.5),
+            cores: 4,
+            live_workers: workers,
+            live_coordinators: coordinators,
+        }
+    }
+
+    /// Spec 2449 SC-001: the table.
+    #[test]
+    fn six_gib_holds_three_workers_and_the_coordinator() {
+        let gate = StartGate::default();
+        assert_eq!(worker_cap(GIB6, &gate), 3);
+        let rows = [
+            // (workers, coordinators, new role, admitted)
+            (0, 0, Role::Worker, true),
+            (2, 1, Role::Worker, true),
+            (3, 0, Role::Coordinator, true),
+            (3, 0, Role::Worker, false),
+            (3, 1, Role::Worker, false),
+            (3, 1, Role::Coordinator, false),
+            (0, 10, Role::Coordinator, false),
+            (1, 3, Role::Worker, true),
+        ];
+        for (workers, coordinators, new, admitted) in rows {
+            let got = decide(&readings(workers, coordinators), &gate, new);
+            assert_eq!(
+                got.is_ok(),
+                admitted,
+                "{workers}w {coordinators}c {new:?}: {got:?}"
+            );
+            if let Err(refusal) = got {
+                assert_eq!(refusal.check, Check::Cap);
+                assert!(
+                    refusal.reason.contains("3 workers and one coordinator"),
+                    "{refusal:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_tiny_limit_still_holds_one_worker() {
+        let mut r = readings(0, 0);
+        r.memory = Some(MemoryFigures {
+            limit_mib: 1024,
+            available_mib: 4096,
+        });
+        assert!(decide(&r, &StartGate::default(), Role::Worker).is_ok());
+        r.live_workers = 1;
+        assert!(decide(&r, &StartGate::default(), Role::Worker).is_err());
+    }
+
+    #[test]
+    fn low_memory_refuses_with_the_figures() {
+        let mut r = readings(0, 0);
+        r.memory = Some(MemoryFigures {
+            limit_mib: GIB6,
+            available_mib: 1000,
+        });
+        let refusal = decide(&r, &StartGate::default(), Role::Worker).unwrap_err();
+        assert_eq!(refusal.check, Check::Memory);
+        assert!(refusal.reason.contains("1000 MiB"), "{refusal:?}");
+        let gate = StartGate {
+            min_available_mib: Some(500),
+            ..StartGate::default()
+        };
+        assert!(decide(&r, &gate, Role::Worker).is_ok());
+    }
+
+    #[test]
+    fn load_above_the_cores_refuses_and_a_setting_moves_the_bar() {
+        let mut r = readings(0, 0);
+        r.load1 = Some(4.5);
+        let refusal = decide(&r, &StartGate::default(), Role::Worker).unwrap_err();
+        assert_eq!(refusal.check, Check::Load);
+        let gate = StartGate {
+            max_load: Some(8.0),
+            ..StartGate::default()
+        };
+        assert!(decide(&r, &gate, Role::Worker).is_ok());
+    }
+
+    #[test]
+    fn figures_that_cannot_be_read_skip_their_checks() {
+        let r = Readings {
+            memory: None,
+            load1: None,
+            cores: 4,
+            live_workers: 50,
+            live_coordinators: 9,
+        };
+        assert!(decide(&r, &StartGate::default(), Role::Worker).is_ok());
+    }
+}
