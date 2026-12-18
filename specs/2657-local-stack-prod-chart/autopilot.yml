@@ -281,6 +281,14 @@ declined:
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
 handover: >-
+  2026-12-18 05:35Z (thread 2, end). Run 9acc90c: old sidecar daemon env = GIT_CONFIG insteadOf
+  (fake-github:8080 for https://github.com/) + MICOLD_GITHUB_API_URL, same as the new pods; the M2 find
+  printed no clone (old clone root unknown, fix the find). Carried clone origin is http://fake-github:8080/
+  octo/repo.git and the new session's MICOLD_TASK_HOST=github.com, so gh_shim::resolve returns none.
+  NEXT: find where the origin became the fake URL (old clone, or the new stack's re-add of an existing
+  clone); if the old stack's clones carry the insteadOf-resolved origin it is fixture-only -> the probe on a
+  carried stack should compare against the forge host; if the new re-add rewrites origin it is a real bug.
+  Also seen twice: "node has no micold-daemon:local after kind load" (infra flake, M1/M3 case b/c).
   2026-12-18 05:10Z (thread 2). Fix 1 pushed (d8a4da4+c964ad1): first install runs the orchestrator at 0
   replicas when a restore follows (TokenService::open deleted carried value files with no row yet); CI now
   shows github-tokens/<id> carried and audit_log token.handed for the probe project. M4 STILL red: the
