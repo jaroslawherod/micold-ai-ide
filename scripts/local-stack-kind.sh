@@ -400,7 +400,13 @@ enroll() {
   local manifest="" ok=0 i
   "${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
   forwards=("$!")
-  for i in 1 2 3 4 5 6; do
+  for i in $(seq 30); do
+    # A forward to a pod that restarted is gone: start it again.
+    if ! kill -0 "${forwards[0]}" 2>/dev/null; then
+      "${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
+      forwards=("$!")
+      sleep 1
+    fi
     if manifest="$(node "$ROOT/scripts/local-stack-enroll.mjs" --api "$API_PORT" --count "$DAEMONS" --namespace "$NS" 9>&- 2>"$DATA/.enroll.err")" \
       && printf '%s' "$manifest" | "${KC[@]}" -n "$NS" apply -f - 9>&- >/dev/null; then ok=1; break; fi
     sleep 2
@@ -417,7 +423,9 @@ enroll() {
 
 if [ "$reuse" = 1 ]; then
   # The orchestrator is already running (after a node restart it may still be restarting while the
-  # cluster DNS comes back): wait for it, enroll, then one install.
+  # cluster DNS comes back): wait for the database and it, enroll, then one install. Its container may
+  # still be restarting after the rollout reads complete, so enroll retries for up to a minute.
+  "${KC[@]}" -n "$NS" wait "cluster.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout=10m 9>&- || { diagnose; exit 1; }
   "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
   enroll
   install "$DAEMONS"
