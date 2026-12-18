@@ -97,7 +97,7 @@
 - **FR-004**: `set_coordinator_projects {coordinator, projects[]}` replaces the selection in one atomic step; an unknown coordinator is refused.
 - **FR-005**: Every named project must be in the tenant's project registry; one that is not refuses the whole request as an unknown project with no change.
 - **FR-006**: The requests are user-only. Owner and operator may make them; a viewer is refused as `forbidden` and nothing is written. No daemon MCP tool and no daemon-link message kind carries either request, so an agent has no route; an MCP call by those names gets the `invalid_input` "unknown tool" answer and writes nothing.
-- **FR-007**: A creation and a selection change that alters the list append one audit entry (actor `client:<role>`, action, target coordinator, before and after lists); a refused request, a failed write and an unchanged set append none.
+- **FR-007**: A creation and a selection change that alters the list append one audit entry (actor `client:<role>`, action, target coordinator, the ids added and removed by the change, which give the before and after lists with the stored record); a refused request, a failed write and an unchanged set append none.
 - **FR-008**: M5's implicit coordinator is one record named `implicit` with no creator and an empty selection, whichever path creates it (the migration backfill or `ensure_coordinator`); it is never duplicated across restarts; its unit rows are untouched.
 - **FR-009**: Coordinator rows and selections survive an orchestrator restart on SQLite and PostgreSQL (migration in both dialects, adding columns to the existing table).
 - **FR-010**: Input limits of the edge cases are enforced by the store, not only by the caller.

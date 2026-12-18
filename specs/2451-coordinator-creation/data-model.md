@@ -31,7 +31,7 @@ Unique index `coordinators_name (tenant_id, name)`. No project column (no owner 
 
 | action | target | detail |
 |---|---|---|
-| `coordinator.created` | coordinator id | `before=[] after=[<projects>]` |
-| `coordinator.projects_set` | coordinator id | `before=[<projects>] after=[<projects>]` |
+| `coordinator.created` | coordinator id | `added=[<projects>] removed=[]` |
+| `coordinator.projects_set` | coordinator id | `added=[<projects>] removed=[<projects>]` |
 
-Actor `client:<role>`; detail cut at 2048 bytes on a char boundary.
+Actor `client:<role>`; detail budget 2048 bytes, half per list, each cut on a char boundary with `… +N` (N ids dropped), so neither list is lost.
