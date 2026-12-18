@@ -319,3 +319,35 @@ account), else the Edge controller's. Empty when neither is on.
 {{- define "micold.provisionerNamespace" -}}
 {{- default .Release.Namespace .Values.provisioner.namespace -}}
 {{- end }}
+
+{{/* #2689: "true" when the crd backend's objects render (provisioner on, backend crd); fails the
+render for an unknown backend or a crd backend with the listener off (FR-013). */}}
+{{- define "micold.crdBackend" -}}
+{{- if .Values.provisioner.enabled -}}
+{{- if not (has .Values.provisioner.backend (list "crd" "pod")) -}}{{ fail (printf "provisioner.backend must be crd or pod, not %q" .Values.provisioner.backend) }}{{- end -}}
+{{- if eq .Values.provisioner.backend "crd" -}}
+{{- if not .Values.listener.enabled -}}{{ fail "provisioner.backend=crd needs listener.enabled=true: without the listener no DaemonInstance is ever reconciled" }}{{- end -}}
+true
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/* #2689: the daemon image the listener and the DaemonTemplates default to. */}}
+{{- define "micold.daemonImage" -}}
+{{- default (include "micold.image" (list . .Values.image)) .Values.daemons.image -}}
+{{- end }}
+
+{{/* #2689: the listener credential Secret: the existing one, else the chart's. */}}
+{{- define "micold.listenerCredentialSecret" -}}
+{{- default (printf "%s-listener-credential" (include "micold.fullname" .)) .Values.listener.credential.existingSecret -}}
+{{- end }}
+
+{{/* #2689: the Secret with the orchestrator CA (key ca.crt) the listener trusts; "" for none. */}}
+{{- define "micold.listenerCaSecret" -}}
+{{- default .Values.orchestrator.ca.secret .Values.listener.caSecret -}}
+{{- end }}
+
+{{/* The in-cluster URL provisioned daemons dial: provisioner.advertiseUrl, else the link Service. */}}
+{{- define "micold.provisionAdvertiseUrl" -}}
+{{- default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl -}}
+{{- end }}

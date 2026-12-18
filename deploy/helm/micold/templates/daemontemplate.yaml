@@ -1,0 +1,36 @@
+{{- /* #2689: one DaemonTemplate per daemonTemplates entry, in the sessions namespace. */}}
+{{- if include "micold.crdBackend" . }}
+{{- range $name, $t := .Values.daemonTemplates }}
+---
+apiVersion: micold.dev/v1alpha1
+kind: DaemonTemplate
+metadata:
+  name: {{ $name }}
+  namespace: {{ include "micold.provisionerNamespace" $ }}
+  labels:
+    {{- include "micold.labels" $ | nindent 4 }}
+    app.kubernetes.io/component: listener
+spec:
+  image: {{ default (include "micold.daemonImage" $) $t.image | quote }}
+  roles:
+    {{- range $role := list "coordinator" "worker" }}
+    {{- $r := index $t.roles $role }}
+    {{ $role }}:
+      cpuMilli: {{ int64 $r.cpuMilli }}
+      memoryBytes: {{ int64 $r.memoryBytes }}
+    {{- end }}
+  storage:
+    size: {{ $t.storage.size | quote }}
+    {{- with $t.storage.className }}
+    className: {{ . | quote }}
+    {{- end }}
+    retention: {{ default "delete" $t.storage.retention | quote }}
+  {{- with $t.allowedSecrets }}
+  allowedSecrets:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- if $t.maxInstances }}
+  maxInstances: {{ int64 $t.maxInstances }}
+  {{- end }}
+{{- end }}
+{{- end }}

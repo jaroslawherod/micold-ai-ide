@@ -1,6 +1,7 @@
 {{- /*
 #1957 FR-017..FR-019: the pod provisioner's ServiceAccount, and a Role in the sessions namespace
-only (pods, persistentvolumeclaims, secrets). No ClusterRole; the standing daemons get nothing.
+only (pods, persistentvolumeclaims, secrets). #2689: the Role and
+RoleBinding only with backend pod; backend crd gets provisioner-crd-rbac.yaml instead. No ClusterRole; the standing daemons get nothing.
 */}}
 {{- if .Values.provisioner.enabled }}
 {{- if ne .Values.state.mode "postgres" }}{{ fail "provisioner.enabled needs state.mode=postgres (the provisioned daemons are kept in the SQL store)" }}{{ end }}
@@ -13,6 +14,7 @@ metadata:
   labels:
     {{- include "micold.labels" . | nindent 4 }}
     app.kubernetes.io/component: provisioner
+{{- if not (include "micold.crdBackend" .) }}
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
@@ -46,4 +48,5 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "micold.fullname" . }}-provisioner
     namespace: {{ .Release.Namespace }}
+{{- end }}
 {{- end }}

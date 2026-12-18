@@ -199,6 +199,22 @@
         },
         "advertiseUrl": {
           "type": "string"
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "crd",
+            "pod"
+          ]
+        },
+        "crd": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "template": {
+              "type": "string"
+            }
+          }
         }
       }
     },
@@ -906,6 +922,139 @@
       "required": [
         "enabled"
       ]
+    },
+    "listener": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "type": "object"
+        },
+        "caSecret": {
+          "type": "string"
+        },
+        "credential": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "daemonTemplates": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roles",
+          "storage"
+        ],
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "coordinator",
+              "worker"
+            ],
+            "properties": {
+              "coordinator": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cpuMilli",
+                  "memoryBytes"
+                ],
+                "properties": {
+                  "cpuMilli": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "memoryBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "worker": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cpuMilli",
+                  "memoryBytes"
+                ],
+                "properties": {
+                  "cpuMilli": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "memoryBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          },
+          "storage": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "size"
+            ],
+            "properties": {
+              "size": {
+                "type": "string"
+              },
+              "className": {
+                "type": "string"
+              },
+              "retention": {
+                "type": "string",
+                "enum": [
+                  "delete",
+                  "keep"
+                ]
+              }
+            }
+          },
+          "allowedSecrets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "signIn"
+              ],
+              "properties": {
+                "signIn": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "maxInstances": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
     }
   },
   "required": [

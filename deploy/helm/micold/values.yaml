@@ -47,6 +47,40 @@ provisioner:
   # The in-cluster URL the provisioned daemons dial. Empty sets no variable and the orchestrator
   # derives it from its link listener.
   advertiseUrl: ""
+  # #2689: `crd` (default) runs the daemon listener, which reconciles DaemonInstance objects the
+  # orchestrator creates; `pod` is #1957's backend (the orchestrator creates pods itself). Installs
+  # already on the pod backend must pin `pod` before upgrading. Never mixed (FR-015).
+  backend: crd
+  crd:
+    # The DaemonTemplate the orchestrator's daemons use.
+    template: default
+
+# The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
+# combination fails the render.
+listener:
+  enabled: true
+  # Empty: the release's daemon image (daemons.image).
+  image: ""
+  # The Lease picks one reconciler.
+  replicas: 2
+  resources: {}
+  credential:
+    # A Secret with key `credential`; empty: the chart generates one and keeps it.
+    existingSecret: ""
+  # A Secret with key `ca.crt`: the orchestrator CA the listener trusts on the enroll Service;
+  # empty trusts the system roots only.
+  caSecret: ""
+
+# DaemonTemplate objects, one per entry (backend crd). Empty image: the release's daemon image.
+daemonTemplates:
+  default:
+    image: ""
+    roles:
+      coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}
+      worker: {cpuMilli: 4000, memoryBytes: 6442450944}
+    storage: {size: 5Gi, className: "", retention: delete}
+    allowedSecrets: []
+    maxInstances: 4
 
 orchestrator:
   # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
