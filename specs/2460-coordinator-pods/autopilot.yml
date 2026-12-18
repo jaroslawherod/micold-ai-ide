@@ -11,10 +11,25 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
-phase: plan
-next_step: "Plan review round 2 (sonnet) pending: prompt /tmp/scratch-2460/plan-review-r2-prompt.txt; then tasks unit"
+phase: tasks
+next_step: "Tasks review round 1 (opus) pending: prompt /tmp/scratch-2460/tasks-review-prompt.txt; then close checklists, docs check, design PR files in /tmp/scratch-2460"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: "T001–T014"
+    tier: full
+    deliverable: "state area on a daemon: coordinator session in a git-backed worktree, committed, survives restart, removed with the coordinator (Refs #2453)"
+    state: queued
+  - id: M2
+    tasks: "T015–T023"
+    tier: full
+    deliverable: "dedicated coordinator pod from the template, running after enrol+link+session, 3 bounded attempts, owner refusal"
+    state: queued
+  - id: M3
+    tasks: "T024–T032"
+    tier: full
+    deliverable: "loss recovery from orchestrator state, restart take-over, removal releases the pod"
+    state: queued
 tasks:
   - id: spec
     unit: spec unit
@@ -145,6 +160,18 @@ reviews:
     scope: "plan.md research.md data-model.md contracts/ quickstart.md spec.md (D11)"
     snapshot: "d5ae30593be3048517207174aa016999b96d7742:0e106751a054bcaf72b4862540cfbfda9a047c42"
     head: 0e106751a054bcaf72b4862540cfbfda9a047c42
+    verdict: pending
+  - review: Plan review
+    round: 2
+    scope: "plan.md research.md data-model.md contracts/ quickstart.md spec.md (D11)"
+    snapshot: "d5ae30593be3048517207174aa016999b96d7742:0e106751a054bcaf72b4862540cfbfda9a047c42"
+    head: fb76fc6b3c49b4de46b2bac1b976409f9cb159e7
+    verdict: "CLEAN: F1 F2 MINOR fixed (prose only)"
+  - review: Tasks review
+    round: 1
+    scope: tasks.md plan.md checklists/
+    snapshot: "8e795680e0456fb40165c36eb9a3c24e1ddd545d:fb76fc6b3c49b4de46b2bac1b976409f9cb159e7"
+    head: fb76fc6b3c49b4de46b2bac1b976409f9cb159e7
     verdict: pending
 declined: []
 handover: None.

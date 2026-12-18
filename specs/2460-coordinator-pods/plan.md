@@ -41,7 +41,7 @@ e2e (`micold-e2e` harness scripts, label `run-e2e`).
 daemon id in any briefing, answer or event (SC-006); no new pod right for the orchestrator (FR-001); local-stack
 files untouched (FR-016).
 
-**Scale/Scope**: a handful of coordinators per tenant; four milestones.
+**Scale/Scope**: a handful of coordinators per tenant; three milestones.
 
 ## Constitution Check
 
@@ -91,7 +91,7 @@ crates/micold-daemon/src/
 ├── orchestrator_link/mod.rs, orchestrator/list.rs, orchestrator/watch.rs  # announce coordinator-area/1; tagged projects out of project_identities (M1)
 └── orchestrator/
     ├── coordinator_runtime.rs        # NEW (M1): service behind the requests; area records; removal of areas (online now, pending on link)
-    ├── coordinator_pods.rs           # NEW (M2-M4): reconcile tasks, effects through Supervisor, hooks
+    ├── coordinator_pods.rs           # NEW (M2-M3): reconcile tasks, effects through Supervisor, hooks
     ├── coordinator_hooks.rs          # NEW (M2): adapter onto M12a's create point (R1)
     ├── db/coordinator_runtime.rs     # NEW (M1): SqlCoordinatorRuntimeStore (both tables)
     ├── db/mod.rs                     # + module
@@ -99,15 +99,15 @@ crates/micold-daemon/src/
     ├── provisioning/service.rs       # coordinator_owned refusal; summary.coordinator (M2)
     ├── directory.rs                  # coordinator_session_start / ledger / area_remove conversations (M1); record_unit attribution (M2)
     ├── link.rs                       # wake coordinator pods on `linked` (M3), pending area removals (M1)
-    ├── ws.rs                         # request arms (M1, M2, M4)
+    ├── ws.rs                         # request arms (M1, M2, M3)
     ├── tokens.rs                     # one call to CoordinatorHooks after create_coordinator commits (M2)
     ├── config.rs                     # MICOLD_COORDINATOR_RELINK_SECS, MICOLD_PROVISION_CRD_ENROL_SECS (M2, M3)
     └── mod.rs                        # wiring, restore on start (M3)
 crates/micold-daemon/migrations/{sqlite,postgres}/0019_coordinator_runtime.sql   # NEW (M1)
 crates/micold-daemon/tests/
 ├── state_area.rs                     # NEW (M1) (+ every_test_file_is_wired)
-├── orchestrator/ws_coordinator_runtime.rs   # NEW (M1, extended M2-M4)
-├── orchestrator/coordinator_pods.rs  # NEW (M2-M4): fakes + fake clock
+├── orchestrator/ws_coordinator_runtime.rs   # NEW (M1, extended M2-M3)
+├── orchestrator/coordinator_pods.rs  # NEW (M2-M3): fakes + fake clock
 └── fixtures/orchestrator/{sqlite,postgres}/v0019.sql
 apps/client/src/features/settings/ProvisionedDaemons.tsx   # coordinator state, cause, owned refusal (M2)
 apps/client/src/i18n/{en,pl}.json                          # coordinator.* keys (M2)
@@ -182,7 +182,7 @@ them. The daemon-side work is one file (`state_area.rs`) behind three link arms.
    `Failed → Starting` is allowed (`check_transition`). The interruption is no failed attempt: FR-005's list is
    closed, so the series count is unchanged and the enrol clock restarts. The compare-and-set on `instance` and one task per
    coordinator keep FR-013.
-7. **Removal of a dedicated pod (M4; FR-007, US4).** `remove_coordinator` on a dedicated coordinator: state
+7. **Removal of a dedicated pod (M3; FR-007, US4).** `remove_coordinator` on a dedicated coordinator: state
    `removing`, `Supervisor::cancel` of a start in flight, end the session, `Supervisor::remove` the row (the listener
    deletes pod, Secret and claim, retention `delete`), delete the area rows, `removed`. Two removals, or a removal
    and a recovery: the per-coordinator task serialises them; `removing` wins over any recovery effect.
@@ -207,8 +207,10 @@ Each is one PR (`Refs #2460`; M1 also `Refs #2453`) with a kind e2e step that wo
 |---|---|---|
 | **M1 State area** (Refs #2453): link messages + bump, `state_area.rs`, tagged project, coordinator role, migration 0019, `coordinator_runtime.rs`, `start_coordinator_session`, area part of `remove_coordinator`, `get_coordinator_runtime`, first briefing, ledger mirror, docs | FR-017 to FR-021, FR-011 (first start, no projects) | C1 to C3 in the `provisioner` shard (`scripts/e2e-kind-coordinator-area.sh`) |
 | **M2 Dedicated pod start**: core rules, `coordinator_pods.rs` start path, hooks, template read, retention, attempts, `start_coordinator`, owner refusal, client state and cause, enrol knob, unit attribution, shard | FR-001 to FR-007 (not removal), FR-013 (start), FR-015, FR-016 (start parts) | C4 to C6 in the new `coordinator` shard (`scripts/e2e-kind-coordinator.sh`, CI row, `ci/coordinator.yaml`) |
-| **M3 Loss and recovery**: observations, retire, units stopped, recovery briefings, restart reconcile, relink knob | FR-008 to FR-014 | C7, C8 |
-| **M4 Removal**: pod release, cancel in flight, races | FR-007 (removal), US4 | C9 |
+| **M3 Loss, recovery and removal**: observations, retire, units stopped, recovery briefings, restart reconcile, relink knob, pod release, cancel in flight, races | FR-007 (removal), FR-008 to FR-014, US3, US4 | C7 to C9 |
+
+Three milestones, not four: recovery and removal share the per-coordinator task and its `removing` precedence, and each
+extra milestone costs a CI run (milestones.md rules 9 and 11).
 
 ## Test strategy
 

@@ -17,9 +17,9 @@ session in its state area on `daemon` (a daemon the user can reach), for a coord
 Request: `{id, type: "start_coordinator", coordinator: string}`. Accepted only for a `failed` coordinator with a
 dedicated pod; begins a new series (FR-005). Answer: `coordinator_runtime`.
 
-## `remove_coordinator` (milestone 1 for the state area, milestone 4 for the pod)
+## `remove_coordinator` (milestone 1 for the state area, milestone 3 for the pod)
 
-Request: `{id, type: "remove_coordinator", coordinator: string}`. Stops the session, releases the pod (milestone 4),
+Request: `{id, type: "remove_coordinator", coordinator: string}`. Stops the session, releases the pod (milestone 3),
 removes the state areas (FR-020). Answer: `coordinator_runtime` with state `removing` or `removed`.
 
 ## `get_coordinator_runtime`

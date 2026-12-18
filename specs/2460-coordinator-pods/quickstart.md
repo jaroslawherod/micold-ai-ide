@@ -29,6 +29,6 @@ e2e images (`scripts/e2e-images.sh`). Requests go over `/api/ws` ([contracts/coo
 | C6 | 2 | patch the template image to a tag that does not exist; `create_coordinator {c3,[]}`; once c3 is `failed`, patch the template image back to the e2e image (before the leak check and before C7, whose recovery uses the template) | exactly 3 instances created over time, then `failed` cause `coordinator.pod.not_enrolled`; nothing of c3 left within 60 s; `stop`/`remove` of c2's daemon refused `coordinator_owned` |
 | C7 | 3 | delete c2's pod and claim together | within the bound: `running`, a new instance, the old gone, one session, briefing names P and the C5 unit, no daemon id in it; the new area (kubectl exec) holds only the initial layout of FR-017, no `notes/old.md`, one commit (SC-007) |
 | C8 | 3 | restart the orchestrator while c2 runs; list instances every 2 s throughout | never more than one instance of c2; `running` again |
-| C9 | 4 | `remove_coordinator c2` | within 60 s no instance, pod, Secret or claim of c2; runtime `removed` |
+| C9 | 3 | `remove_coordinator c2` | within 60 s no instance, pod, Secret or claim of c2; runtime `removed` |
 
 `scripts/e2e-inventory.txt` lists C1 to C9; `scripts/tests/e2e-images.test.sh` checks the shard is in the matrix.
