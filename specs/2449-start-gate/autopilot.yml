@@ -3,17 +3,16 @@ issue: 2449
 slug: start-gate
 input: "Issue #2449, M4: start gate and cap in the runtime (#2286). One unit: spec, plan, tasks and M1 in one PR (low effort path, as the orchestrator asked)."
 labels: []
-effort: low
+effort: high
 model: opus
 supervised: true
-worktree_branch: claude/project-thread-19fh7a
+worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
-previous_pr: {pr: 2703, merge_sha: 811b3bece}
-phase: milestones
-next_step: "PR open as draft. Fresh-subagent reviews were not run (no Agent tool in this unit); the orchestrator dispatches them, waits on CI and merges"
+phase: spec
+next_step: "Spec reviews (round 1 then re-reviews), then the clarify unit. Old note: PR open as draft. Fresh-subagent reviews were not run (no Agent tool in this unit); the orchestrator dispatches them, waits on CI and merges"
 prs:
   - pr: 2704
-    purpose: Design and M1
+    purpose: Design and M1 (other session; superseded by this run, not mine)
     state: open
 milestones:
   - id: M1
@@ -39,7 +38,9 @@ tasks:
 decisions:
   - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
   - {id: D2, phase: spec, question: "Default mode", answer: "warn", by: agent-resolved, evidence: "as role rows (2416)"}
-  - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "No: queue.sh pop, bot-live.sh, the coordinator skill and 2 test suites call them; M5/M20 retire them", by: agent-resolved, evidence: "grep of callers"}
+  - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "SUPERSEDED: delete them (issue criterion 2); callers move to start_capacity and queue.sh pop --gate", by: agent-resolved, evidence: "issue acceptance; scripts cannot reach the tool server, so the agent passes the verdict"}
+  - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
+  - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
 reviews: []
 declined: []
 handover: None.
