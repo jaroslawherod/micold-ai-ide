@@ -207,6 +207,12 @@ reviews:
     snapshot: "84fe8cba3461e57dd588fc20561e728b185db6e9:c2128fc1bbcd516fbe006c3ddb39e14d59d39316"
     head: d4d6e795c84d4aa4981b564e335834531a807db1
     verdict: "CHANGES: 1 MAJOR, 2 MINOR (all fixed, prose only: followups entry, spec status, quickstart count, T017 reorder note)"
+  - review: Close review
+    round: 2
+    scope: "2708"
+    snapshot: "89bed59557f9cfd8583285d58bb8dcfb094f401a:40b1ddfcdddda199766c3c2abc86ec7efdd22db4"
+    head: 40b1ddfcdddda199766c3c2abc86ec7efdd22db4
+    verdict: "CLEAN (round 2, sonnet, fix diff since c2128fc1b: F1, F2, F3 fixes hold)"
 declined:
   - milestone: M1
     review: B
