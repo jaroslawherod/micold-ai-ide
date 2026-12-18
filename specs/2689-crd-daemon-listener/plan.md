@@ -2,7 +2,7 @@
 
 **Branch**: `claude/project-thread-27y3xf` | **Date**: 2026-12-17 | **Spec**: [spec.md](./spec.md)
 
-**Input**: Feature specification from `specs/2689-crd-daemon-listener/spec.md` (issue #2689; Clarifications 2026-12-17: new milestone M7 of #1957, second backend, bare Pod; 2026-12-18: `crd` is the default backend)
+**Input**: Feature specification from `specs/2689-crd-daemon-listener/spec.md` (issue #2689; Clarifications 2026-12-17: new milestone M7 of #1957, second backend, bare Pod; 2026-12-18: `crd` is the default backend; provisioner on the local stack; Q4 guard decided)
 
 ## Summary
 
@@ -117,6 +117,14 @@ A new shard, modelled on the `provisioner` shard (#1957 T040).
 | leak | `kubectl get daemoninstances,events -o yaml` and `kubectl logs` of the orchestrator and listener pods | no `mce_` (token prefix), no Secret `data` value (FR-012) |
 
 The listener restart and lease handover (FR-016) are exercised by A7/A8 on the 2-replica Deployment. Failure logs: the existing harness dumps pods, describe, events and logs; the shard additionally dumps `daemontemplates,daemoninstances -o yaml` and the Lease.
+
+## Local stack (FR-020, SC-007; jaro 2026-12-18)
+
+The local stack uses the production chart topology (#2657: CloudNativePG, enrollment), so the provisioner prerequisites hold and `crd` is the default; the work is in the wiring.
+- `deploy/helm/micold/ci/local.yaml` (read by `scripts/local-stack-kind.sh`, `-f "$CHART/ci/local.yaml"`): states `provisioner.enabled: true`, `provisioner.backend: crd`, `listener.enabled: true`, `listener.replicas: 1`, a `daemonTemplates.default` with `image: micold-daemon:local`, `pullPolicy: Never`, and enrollment reachable from the listener; `ci/local-fakes.yaml` inherits it.
+- `scripts/local-stack-kind.sh`: the listener runs the daemon image, which is already built and `kind_load_image`d (`micold-daemon:local`); the script checks it is on the node (its `crictl` loop already lists it) and adds `kubectl --context "$CONTEXT" apply -f "$CHART/crds/"` before `helm upgrade --install`, on first run and on rerun alike; after the release it waits for `deployment/<release>-listener` Available.
+- e2e: the `local-stack-kind` CI job (`.github/workflows/ci.yml`, folded into the production-chart kind e2e per #2657) and `scripts/tests/local-stack*.test.sh` assert the listener Deployment is Ready and that a daemon instance can be added through the orchestrator's owner path (`add_provisioned_daemon`, shared `e2e_client_call` helpers of `scripts/e2e-kind-common.sh`) and reaches `Ready`.
+- Docs: `docs/development` local-stack page notes the provisioner is on.
 
 ## Project Structure
 

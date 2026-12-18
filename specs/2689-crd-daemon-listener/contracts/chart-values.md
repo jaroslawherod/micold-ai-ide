@@ -27,7 +27,7 @@ daemonTemplates:          # rendered as DaemonTemplate objects; default one from
 | Condition | Objects |
 |---|---|
 | `provisioner.enabled=false` (opt-out) | none new (SC-004), whatever `backend` and `listener.enabled` say |
-| default values (provisioner on, backend `crd`) | same as the last row; prerequisites missing (no postgres state, enroll or link) do not fail the render of a defaulted `enabled` (T035, Q4) |
+| default values (provisioner on, backend `crd`) | same as the last row; prerequisites missing (no postgres state, enroll or link) do not fail the render of a defaulted `enabled`: the provisioner objects are skipped and `NOTES.txt` warns; an explicit `enabled: true` still fails (T035, Q4 decided) |
 | `provisioner.enabled` + `listener.enabled=false` + backend `crd` | the render fails |
 | `backend: pod` + `provisioner.enabled` (opt-in) | exactly today's `provisioner-rbac.yaml`; no listener, no instance Role, no `DaemonTemplate` |
 | `backend: crd` (default) + `provisioner.enabled` | **no** pod Role; ServiceAccount `-listener`, Role `-listener`, RoleBinding, Deployment `-listener`, credential Secret, NetworkPolicy egress (API server, orchestrator enroll Service), `DaemonTemplate` per `daemonTemplates` entry, Role `-orchestrator-instances` + RoleBinding on the existing provisioner ServiceAccount |
