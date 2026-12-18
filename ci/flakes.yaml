@@ -1,0 +1,9 @@
+# Known CI flakes (#2716). scripts/ci-triage.sh reads this file and calls a failed job KNOWN_FLAKE
+# when its log matches an entry's signature. Every entry needs all three keys, and `issue` links the
+# issue that tracks the flake; an entry without one is rejected.
+#
+#   flakes:
+#     - id: short-kebab-id
+#       issue: https://github.com/<owner>/<repo>/issues/<n>   # or #<n>
+#       signature: 'extended regex matched against one log line'
+flakes: []

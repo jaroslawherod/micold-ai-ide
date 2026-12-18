@@ -425,6 +425,7 @@ rust_case "ci.yml (workflow file only)"  true  .github/workflows/ci.yml
 rust_case "release.yml"                  true  .github/workflows/release.yml
 rust_case "workflow-local action"        true  .github/actions/x/action.yml
 rust_case "script"                       true  scripts/anything.sh
+rust_case "ci/flakes.yaml (triage data, #2716)" true ci/flakes.yaml
 rust_case "shell suite"                  true  scripts/tests/anything.test.sh
 rust_case "chart"                        true  deploy/helm/micold/values.yaml
 rust_case "Dockerfile"                   true  Dockerfile.web
