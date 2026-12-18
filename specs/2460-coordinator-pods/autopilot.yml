@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: spec
-next_step: "Clarify round 3 (round 2 changed FR-020); then plan unit"
+next_step: "Plan unit (clarify CLEAN after round 3; spec includes M14 cut #2453 as milestone 1)"
 prs: []
 milestones: []
 tasks:
@@ -69,6 +69,18 @@ decisions:
     answer: "Allowed at creation and when emptied while running; session runs in its state area, briefing says it has no projects"
     by: user
     evidence: "decision card, jaro 2026-12-18; spec.md FR-021"
+  - id: D8
+    phase: clarify
+    question: "Does a project-less state area conflict with Principle III?"
+    answer: "No; plan records it in Constitution Check as the III amendment the 2286 plan names for M2/M14"
+    by: agent-resolved
+    evidence: "specs/2286-coordinator/plan.md principle III row; constitution III"
+  - id: D9
+    phase: clarify
+    question: "Removal of a coordinator without a dedicated pod: what happens to its state area?"
+    answer: "Runtime deletes it on each daemon that has one (online now, offline on relink); FR-020"
+    by: agent-resolved
+    evidence: "constitution III (clean up worktrees); #2453 body (move is M15)"
 reviews:
   - review: Spec review
     round: 1
