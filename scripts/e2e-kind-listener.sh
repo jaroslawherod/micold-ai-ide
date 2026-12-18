@@ -2,8 +2,7 @@
 # backend's daemon listener on kind. Sourced by scripts/e2e-kind.sh with MICOLD_E2E_LISTENER=1, after
 # the other suites; uses its cluster, ns, CHART, install_chart, make_ca_and_link_secrets, note_rc
 # and the scripts/e2e-kind-common.sh helpers. Every miss is a `listener_fail`; the run goes on.
-# Steps A1..A10 and the leak check; A4 (a session on the pod) and A9 (NotEnrolled on a dead link)
-# are left to the next part of M7.
+# Steps A1..A10 (with A8b) and the leak check.
 
 lis_ns="${MICOLD_E2E_LISTENER_NAMESPACE:-$ns-sessions}"
 lisk() { e2e_ns_kubectl "$lis_ns" "$@"; }
@@ -126,6 +125,16 @@ else
     [ "$lim" = "250m 268435456" ] || listener_fail "A3 pod limits '$lim'"
     listener_ok A3
 
+    # A4: the client API reaches the daemon on that pod over its link; still one pod, one instance
+    # (SC-006, US2.1). A fresh daemon has no project to open a session in, so the daemon-routed
+    # list_providers request stands in for create_session: both go over the same link.
+    provs="$(e2e_client_call "{\"id\": 4, \"type\": \"list_providers\", \"daemon\": \"$did\"}")" ||
+      listener_fail "A4 list_providers on $did"
+    jq -e '.type == "providers"' >/dev/null 2>&1 <<<"$provs" || listener_fail "A4 list_providers answered: $provs"
+    [ "$(lisk get pods -l "$sel" -o name | wc -l)" = 1 ] || listener_fail "A4 pod count of $did is not 1"
+    [ "$(lisk get daemoninstances -o name | wc -l)" = 1 ] || listener_fail "A4 daemoninstance count is not 1"
+    listener_ok A4
+
     # A5: a worker instance gets no pod and reason Unsupported; forbidden fields are refused.
     cat <<EOF | lisk apply -f - >/dev/null || listener_fail "A5 worker apply"
 apiVersion: micold.dev/v1alpha1
@@ -143,9 +152,32 @@ EOF
     lisk delete daemoninstance e2e-worker --ignore-not-found --wait=false >/dev/null 2>&1 || true
     listener_ok A5
 
+    # A6: maxInstances 2: with the A3 instance, a second fits and a third is TemplateFull until the
+    # second goes (US5.1).
+    for n in 2 3; do
+      printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: e2e-max%s}\nspec: {templateRef: default, daemonId: e2e-max%s, role: coordinator}\n' "$n" "$n" |
+        lisk apply -f - >/dev/null || listener_fail "A6 apply e2e-max$n"
+      sleep 5
+    done
+    sleep 5
+    [ "$(listener_phase e2e-max3)" = "Pending/TemplateFull" ] || listener_fail "A6 third instance is $(listener_phase e2e-max3)"
+    [ -z "$(lisk get pods -l micold.dev/daemon=e2e-max3 -o name)" ] || listener_fail "A6 a pod for the third instance"
+    lisk delete daemoninstance e2e-max2 --wait=false >/dev/null 2>&1 || true
+    freed=0
+    for i in $(seq 1 30); do
+      case "$(listener_phase e2e-max3)" in Pending/TemplateFull | "") ;; *) freed=1; break ;; esac
+      sleep 2
+    done
+    [ "$freed" = 1 ] || listener_fail "A6 the third instance stayed TemplateFull after the second went"
+    lisk delete daemoninstance e2e-max3 --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    for n in 2 3; do e2e_wait_gone "$lis_ns" daemoninstance "micold.dev/daemon=e2e-max$n" 30 || true; done
+    listener_ok A6
+
     # A7: a deleted pod is repaired; never two pods at once (SC-005).
     old="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].metadata.uid}')"
     lisk delete pods -l "$sel" --wait=false >/dev/null
+    # The orchestrator restarts mid-flight: it must not create a second instance (US4.2).
+    k -n "$ns" rollout restart deployment/micold-orchestrator >/dev/null || listener_fail "A7 orchestrator restart"
     repaired=0
     for i in $(seq 1 60); do
       [ "$(lisk get pods -l "$sel" -o name | wc -l)" -le 1 ] || listener_fail "A7 two pods of $did"
@@ -154,6 +186,9 @@ EOF
       sleep 2
     done
     [ "$repaired" = 1 ] || listener_fail "A7 the pod of $did was not repaired"
+    k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null &&
+      e2e_owner_signin "$ns" || listener_fail "A7 orchestrator back after the restart"
+    [ "$(lisk get daemoninstances -o name | wc -l)" = 1 ] || listener_fail "A7 a second instance after the orchestrator restart"
     listener_wait_state "$did" running || listener_fail "A7 $did not running after the repair"
     listener_ok A7
 
@@ -168,6 +203,33 @@ EOF
     for kind in pod pvc secret daemoninstance; do
       e2e_wait_gone "$lis_ns" "$kind" "$sel" 30 || listener_fail "A8 a $kind of $did is left after remove"
     done
+    # A8, listener restarting: a daemon removed during a listener rollout leaves nothing (FR-016).
+    if rid="$(listener_add_start e2e-restart)" && listener_wait_state "$rid" running; then
+      k -n "$ns" rollout restart deployment/micold-listener >/dev/null
+      e2e_client_call "{\"id\": 14, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$rid\", \"confirm\": true}" >/dev/null ||
+        listener_fail "A8 remove during the listener restart"
+      for kind in pod pvc secret daemoninstance; do
+        e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$rid" 60 || listener_fail "A8 a $kind of $rid is left after the listener restart"
+      done
+      k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || listener_fail "A8 listener rollout"
+    else
+      listener_fail "A8 add and start for the listener-restart run"
+    fi
+    # A8, listener down: removed while scaled to 0, the leftovers go once it is back (US3.2).
+    if zid="$(listener_add_start e2e-down)" && listener_wait_state "$zid" running; then
+      k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null
+      e2e_client_call "{\"id\": 15, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$zid\", \"confirm\": true}" >/dev/null ||
+        listener_fail "A8 remove with the listener down"
+      sleep 5
+      k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null
+      for kind in pod pvc secret daemoninstance; do
+        e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$zid" 60 || listener_fail "A8 a $kind of $zid is left after the listener came back"
+      done
+    else
+      listener_fail "A8 add and start for the listener-down run"
+    fi
+    k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null 2>&1 || true
+    k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || true
     listener_ok A8
   fi
 
@@ -185,6 +247,23 @@ EOF
     listener_fail "A8b install with the keep template, add and start"
   fi
   listener_install && e2e_owner_signin "$ns" || listener_fail "A8b restoring the default template"
+
+  # A9: a link that never answers: the pod enrols but the start fails LinkTimeout (the spec's
+  # NotEnrolled) and the instance goes (FR-009, US3.3); then the default values come back.
+  if listener_install --set provisioner.advertiseUrl=https://127.0.0.1:1 && e2e_owner_signin "$ns" &&
+    bid="$(listener_add_start e2e-badlink)"; then
+    listener_wait_state "$bid" failed 90 || listener_fail "A9 $bid is $(listener_row "$bid" state), not failed"
+    cause="$(listener_row "$bid" failure)"
+    case "$cause" in *LinkTimeout* | *link_timeout*) ;; *) listener_fail "A9 cause '$cause'" ;; esac
+    for kind in pod pvc secret daemoninstance; do
+      e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$bid" 60 || listener_fail "A9 a $kind of $bid is left"
+    done
+    e2e_client_call "{\"id\": 16, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$bid\", \"confirm\": true}" >/dev/null || true
+    listener_ok A9
+  else
+    listener_fail "A9 install with a dead advertiseUrl, add and start"
+  fi
+  listener_install && e2e_owner_signin "$ns" || listener_fail "A9 restoring advertiseUrl"
 
   # A10: no listener: the start fails ListenerNotRunning (FR-019); back up, the daemon runs.
   k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null

@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: M7 implementation continues (T027-T030 gaps, T033, T036), see handover
+next_step: M7 review A (diff, opus high) and review B (conformance, sonnet) from /tmp/scratch-2689/*-prompt.txt, then PR from pr-title.txt/pr-body.md
 prs:
   - pr: 2691
     kind: design
@@ -43,12 +43,12 @@ tasks:
       - gate: kind e2e
         status: excluded
         reason: cloud container has no kind; CI with run-e2e label
-  - id: T012-T020,T022-T036
+  - id: T012-T020,T022-T026,T031,T032,T034,T035
     unit: milestone unit M7 (parts 2-5)
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: scripts/chart-check.sh (helm v4.3.2, kubeconform v0.7.0)
         status: run
@@ -62,6 +62,25 @@ tasks:
       - gate: kind e2e listener shard
         status: excluded
         reason: cloud container has no kind; CI kube-e2e shard listener with run-e2e
+  - id: T027-T030,T033,T036
+    unit: milestone unit M7 (part 6)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo fmt --check; clippy -p micold-core -p micold-daemon --all-targets -D warnings; core daemon_instance tests; daemon listener_reconcile, crd_provisioner, listener_enrollment
+        status: run
+        result: green
+      - gate: scripts/chart-check.sh, chart-local.test.sh (quickstart A)
+        status: run
+        result: green
+      - gate: scripts/tests/local-stack-kind.test.sh
+        status: run
+        result: same pre-existing env failures before and after (58, container runs as root); new CRD-order case not observable here
+      - gate: kind e2e listener shard and local-stack-kind live (quickstart B)
+        status: excluded
+        reason: no kind in cloud; CI with run-e2e
   - id: S
     unit: spec unit
     model: sonnet
@@ -124,21 +143,6 @@ reviews:
     head: ff31a4a95acaa043851aebbfdbfb44005ec85acb
     verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
 declined: []
-handover: |
-  Parts 1-4: T001-T019, T021, T022. Part 5 (pushed): T020 (chart-check validates micold.dev CRs from
-  crds/, runs chart-listener.test.sh), T023/T024 (already covered by part 1 tests: printer columns,
-  TemplateFull, Unsupported, pruned fields), T025 ci/listener.yaml, T026+T031 listener shard
-  (scripts/e2e-kind-listener.sh sourced by e2e-kind.sh with MICOLD_E2E_LISTENER=1; ci.yml kube-e2e
-  shard listener; client helpers e2e_client_call/e2e_owner_signin/e2e_wait_gone/e2e_ns_kubectl moved
-  into e2e-kind-common.sh), T032/T034 docs (docs/user-guide/daemon-templates.md, upgrade notes in
-  provisioned-daemons.md), T035 (D5: enabled null soft guard, micold.provisionerOn/Missing helpers,
-  NOTES.txt, ci/prod.yaml + ci/policy.yaml opt out). CA risk: crd needs a CA Secret (prerequisite).
-  Open, next unit: T027 A4 (session on the same pod), T028 A6 (maxInstances 3rd instance TemplateFull)
-  and the orchestrator rollout restart in A7, T029 A8 listener-restart and scaled-to-0 remove runs,
-  T030 A9 (bad advertiseUrl -> NotEnrolled/LinkTimeout); A1-A3, A5, A7, A8, A8b, A10 and leak exist.
-  T036 local stack (ci/local.yaml needs enroll, link, CA + link Secrets made by local-stack-kind.sh,
-  kubectl apply crds/ before helm, wait listener, local-stack e2e assertion, local-stack test case).
-  T033 quickstart record. Then verify.md (review A high + B conformance; scoped gate incl. clippy for
-  the part 1-4 Rust left unchecked) and PR files in /tmp/scratch-2689.
+handover: None.
 escalation: None.
 followups: []

@@ -1437,7 +1437,7 @@ jobs:
       - name: Install kind, kubectl and helm at pinned versions
         run: |
           set -euo pipefail
-          scripts/install-kube-tools.sh kind kubectl helm
+          scripts/install-kube-tools.sh kind kubectl helm websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:

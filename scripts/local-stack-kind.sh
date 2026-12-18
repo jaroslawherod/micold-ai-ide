@@ -240,6 +240,25 @@ if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
 fi
 DEMO_SET=""
 [ "${MICOLD_LOCAL_DEMO:-}" != 1 ] || DEMO_SET="daemons.demo=true"
+# #2689 (FR-020): the provisioner (backend crd) is on in ci/local.yaml. helm installs crds/ only on
+# a first install and never upgrades them, so apply them before every release; the CA and link
+# Secrets the provisioner needs are made once, at random, and kept across reruns.
+kubectl --context "$CONTEXT" apply --server-side --force-conflicts -f "$CHART/crds/" 9>&-
+kubectl --context "$CONTEXT" create namespace "$NS" --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - 9>&-
+if ! kubectl --context "$CONTEXT" -n "$NS" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
+  pki="$(mktemp -d)"
+  link_svc="$RELEASE-orchestrator-link"
+  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$pki/ca.key" -out "$pki/ca.crt" -days 3650 -subj "/CN=micold local CA" 2>/dev/null &&
+    openssl req -newkey rsa:2048 -nodes -keyout "$pki/link.key" -out "$pki/link.csr" -subj "/CN=$link_svc" 2>/dev/null &&
+    printf 'subjectAltName=DNS:%s,DNS:%s.%s.svc,DNS:%s.%s.svc.cluster.local\n' "$link_svc" "$link_svc" "$NS" "$link_svc" "$NS" >"$pki/link.ext" &&
+    openssl x509 -req -in "$pki/link.csr" -CA "$pki/ca.crt" -CAkey "$pki/ca.key" -CAcreateserial -out "$pki/link.crt" -days 3650 -extfile "$pki/link.ext" 2>/dev/null &&
+    kubectl --context "$CONTEXT" -n "$NS" delete secret micold-ca micold-link-tls --ignore-not-found 9>&- &&
+    kubectl --context "$CONTEXT" -n "$NS" create secret generic micold-ca --from-file=ca.key="$pki/ca.key" --from-file=ca.crt="$pki/ca.crt" 9>&- &&
+    kubectl --context "$CONTEXT" -n "$NS" create secret tls micold-link-tls --cert="$pki/link.crt" --key="$pki/link.key" 9>&-
+  rc=$?
+  rm -rf "$pki"
+  [ "$rc" = 0 ] || { say "could not make the CA and link Secrets" >&2; exit 1; }
+fi
 if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
   -f "$CHART/ci/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} --set "hostData.path=$NODE_DATA" --set "daemons.count=$DAEMONS" ${DEMO_SET:+--set "$DEMO_SET"} --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
   # Say why before the trap tears anything down: pods, their events and the last logs.
@@ -252,6 +271,13 @@ if [ "$reuse" = 1 ]; then
   # Same tags as before: only a restart makes the pods run the images just loaded.
   kubectl --context "$CONTEXT" -n "$NS" rollout restart deployment
   kubectl --context "$CONTEXT" -n "$NS" rollout status deployment --timeout 5m
+fi
+
+# #2689 (FR-020): the daemon listener is up before the stack is reported ready.
+if ! kubectl --context "$CONTEXT" -n "$NS" rollout status "deployment/$RELEASE-listener" --timeout 5m 9>&-; then
+  say "the daemon listener did not become ready" >&2
+  kubectl --context "$CONTEXT" -n "$NS" logs --all-containers --prefix --tail 40 "deployment/$RELEASE-listener" || true
+  exit 1
 fi
 
 # The API listens on the pod's loopback only (no TLS until #1733): a port-forward reaches it there.

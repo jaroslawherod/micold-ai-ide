@@ -123,6 +123,27 @@ t=$SECONDS
 env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-session-probe.sh"
 say "session probe in $((SECONDS - t)) s"
 
+# #2689 (FR-020, SC-007): the provisioner is on: the listener is Ready, and a daemon added through
+# the owner's client API gets its DaemonInstance Ready and runs (scripts/e2e-kind-common.sh helpers).
+CLUSTER=micold-local SCRIPT_NAME=local-stack-kind-live . "$ROOT/scripts/e2e-kind-common.sh"
+CLUSTER=micold-local
+[ "$(kubectl --context "$CTX" -n micold get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] ||
+  { say "the daemon listener is not Ready"; exit 1; }
+e2e_owner_signin micold || { say "owner sign-in for the provisioner check failed"; exit 1; }
+added="$(e2e_client_call '{"id": 1, "type": "add_provisioned_daemon", "name": "local-prov", "settings": {"kind": "kubernetes", "image": "micold-daemon:local", "storage_size": "2Gi", "cpu_milli": 500, "memory_bytes": 1073741824}}')"
+pid="$(jq -r '.row.id // empty' <<<"$added")"
+[ -n "$pid" ] || { say "add_provisioned_daemon answered: $added"; exit 1; }
+e2e_client_call "{\"id\": 2, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$pid\"}" >/dev/null
+for _ in $(seq 1 60); do
+  [ "$(kubectl --context "$CTX" -n micold get daemoninstance "micold-$pid" -o jsonpath='{.status.phase}' 2>/dev/null)" = Ready ] && break
+  sleep 2
+done
+[ "$(kubectl --context "$CTX" -n micold get daemoninstance "micold-$pid" -o jsonpath='{.status.phase}' 2>/dev/null)" = Ready ] ||
+  { kubectl --context "$CTX" -n micold get daemoninstances -o yaml || true; say "the provisioned daemon's instance is not Ready in 120 s"; exit 1; }
+e2e_client_call "{\"id\": 3, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$pid\", \"confirm\": true}" >/dev/null || true
+kill "$E2E_PF_PID" 2>/dev/null || true
+say "the daemon listener is Ready and a provisioned daemon's instance reached Ready"
+
 # State in Postgres (SC-008, US5.5). The client API is read-only (no rename), so the probe of state
 # is SQL: a marker row, and the daemons the orchestrator registered, both read again after the
 # orchestrator and Postgres pods are deleted (the seed re-runs, so the API listing alone proves

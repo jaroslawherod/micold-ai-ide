@@ -115,6 +115,12 @@ has "$l" "docker build -f $ROOT/Dockerfile.orchestrator --target daemon -t micol
 has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "web image built with the forwarded URL" || fail "web image not built"
 has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
 has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --set daemons.count=2 --set-file postgres.password=$data/postgres-password --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
+# #2689 (FR-020): the CRDs are applied before the release (helm never upgrades crds/), the listener waited for after.
+crd_at="$(grep -n "kubectl --context kind-micold-local apply --server-side --force-conflicts -f $ROOT/deploy/helm/micold/crds/" "$l" | head -1 | cut -d: -f1)"
+helm_at="$(grep -n "^helm upgrade --install" "$l" | head -1 | cut -d: -f1)"
+lis_at="$(grep -n "rollout status deployment/micold-listener" "$l" | head -1 | cut -d: -f1)"
+[ -n "$crd_at" ] && [ -n "$helm_at" ] && [ -n "$lis_at" ] && [ "$crd_at" -lt "$helm_at" ] && [ "$helm_at" -lt "$lis_at" ] &&
+  pass "CRDs applied before the release, the listener waited for after" || fail "crd order: crds $crd_at helm $helm_at listener $lis_at"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/micold-orchestrator $api:8730" && pass "API forwarded to its port" || fail "no API forward"
 has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web $web:8731" && pass "web forwarded to its port" || fail "no web forward"
 # #1733: the link is made in the orchestrator pod against its Postgres store, and the URL is printed.
