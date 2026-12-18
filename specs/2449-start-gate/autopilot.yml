@@ -201,6 +201,30 @@ reviews:
     snapshot: "b25dba03c4ea49cbc0e2fa3f920ffe9816071e0e:ec5d961f3606ab9b24c208a86b50e1d44c3a770d"
     head: 740be3482058a8c6ed14987914efce3ecc336843
     verdict: "CLEAN fix diff 2d0712275..740be3482 (drift-M1.md only), fresh reviewer"
+  - review: code A
+    round: 6
+    scope: M1
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer"
+  - review: code A
+    round: 7
+    scope: "2713"
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer"
+  - review: code A CI fix
+    round: 4
+    scope: "2713"
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer"
+  - review: conformance B
+    round: 3
+    scope: M1
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer; CI-fix scope covered by code A reviewer"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
