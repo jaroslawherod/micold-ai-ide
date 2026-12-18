@@ -89,6 +89,19 @@ coordinator session started again, from the orchestrator's state alone.
   `set_coordinator_projects` empties the selection while it runs? → A: It is allowed. The session
   runs in its state area as for any coordinator, and the briefing says it has no projects.
   _(decided by user: jaro, 2026-12-18)_ Effect: FR-011, FR-021, Edge Cases.
+- Q: A state area is a worktree of a repository that belongs to no project; Principle III allows a
+  session only in a worktree or a project's root. Is that a conflict? → A: No new decision: the
+  session is bound to a git worktree that the runtime creates and cleans up, as III requires; III's
+  wording assumes a project's repository. The plan MUST record it in its Constitution Check as the
+  amendment to III that the coordinator plan names for M2 and M14. _(agent-resolved:
+  specs/2286-coordinator/plan.md#Constitution Check, principle III row; .specify/memory/constitution.md#III)_
+- Q: When a coordinator with no dedicated pod (session started by hand on an owner's daemon) is
+  removed, what happens to its state area, since that daemon stays? → A: The runtime deletes the
+  coordinator's state area (worktree and local repository) on each daemon that has one: at once on
+  an online daemon, and when it relinks on an offline one. A session started by hand on another
+  daemon gets a new state area there (FR-017); moving it is M15. _(agent-resolved:
+  .specify/memory/constitution.md#III "create, switch between, and clean up worktrees on the
+  user's behalf"; #2453 body defers move to M15)_ Effect: FR-020.
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -374,7 +387,9 @@ daemon a coordinator's session is started on by hand (User Story 1, scenario 4).
   same daemon and a context reset, and MAY be lost with the daemon. On a new daemon (recovery,
   FR-009) it MUST be created empty with the initial layout, never copied from the old daemon or its
   volume; what the new session knows comes from the briefing (FR-011). Removing the coordinator
-  (FR-007) removes its state area with the daemon it was on.
+  (FR-007) removes its state area: with its pod for a dedicated pod; otherwise the runtime deletes
+  the state area (worktree and local repository) on each daemon that has one, at once when the
+  daemon is online and when it relinks when it is not.
 - **FR-021**: A coordinator with no selected project MUST be accepted at `create_coordinator`, and
   emptying the selection of a running coordinator through `set_coordinator_projects` MUST be
   accepted without stopping its session; its session runs in its state area as any coordinator's.

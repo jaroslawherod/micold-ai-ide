@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: spec
-next_step: "Clarify round 2 on spec.md (M14 cut folded in as milestone 1); then plan unit"
+next_step: "Clarify round 3 (round 2 changed FR-020); then plan unit"
 prs: []
 milestones: []
 tasks:
