@@ -56,11 +56,13 @@ async fn a_daemon_short_of_memory_refuses_to_start_a_session_and_creates_nothing
 #[tokio::test]
 async fn warn_mode_and_a_daemon_with_room_let_the_start_through() {
     let f = Fixture::new(None).await;
-    // Warn is the default: the same short daemon still creates the worktree (no session asked).
+    // Warn is the default: the same short daemon still starts the session.
     f.state.memory().replace(&Some(sample(6144, 500)));
-    f.create(DEFAULT, "g2", json!({})).await;
+    f.create(DEFAULT, "g2", json!({"prompt": "go"})).await;
+    assert!(f.state.worktree_ids(f.path()).contains_key("g2"));
     // Block mode with room: not refused for capacity.
     set_session_config(&f.state, BLOCK);
     f.state.memory().replace(&Some(sample(6144, 5000)));
-    f.create(DEFAULT, "g3", json!({})).await;
+    f.create(DEFAULT, "g3", json!({"prompt": "go"})).await;
+    assert!(f.state.worktree_ids(f.path()).contains_key("g3"));
 }

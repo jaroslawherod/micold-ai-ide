@@ -5445,15 +5445,16 @@ impl DaemonState {
     }
 
     /// The live AI CLI sessions of every project of this daemon, as `(workers, coordinators)`:
-    /// the same liveness as [`Self::running_sessions_in`]; a session stored without a role is a
+    /// the liveness of [`Self::running_sessions_in`] plus sessions still starting; a session stored without a role is a
     /// worker (spec 2449, the start gate).
     pub fn live_session_counts(&self) -> (u64, u64) {
         let inner = self.lock();
         let workspace = inner.catalog.workspace();
         let (mut workers, mut coordinators) = (0, 0);
         for (id, live) in &inner.sessions {
-            if inner.starting.contains_key(id)
-                || !live
+            // A session still starting counts too, so concurrent starts cannot pass the cap.
+            if !inner.starting.contains_key(id)
+                && !live
                     .procs
                     .get(&SessionProcess::Primary)
                     .is_some_and(|p| p.is_alive())
