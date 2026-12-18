@@ -5795,11 +5795,10 @@ mod tests {
         assert_eq!(left, [("d1".to_owned(), "p2".to_owned())]);
     }
 
-    /// A unit store that counts `start_unit` and can fail or answer a live unit.
+    /// A unit store that counts `start_unit` and can fail; it never has a live unit.
     #[derive(Default)]
     struct StubUnits {
         started: std::sync::atomic::AtomicUsize,
-        live: bool,
         fail: Option<micold_core::orchestrator::UnitError>,
         seen: Mutex<Vec<(String, String, String)>>,
     }
@@ -5830,24 +5829,13 @@ mod tests {
         }
         fn live_unit(
             &self,
-            project: &str,
-            worktree: &str,
+            _: &str,
+            _: &str,
         ) -> Result<
             Option<micold_core::orchestrator::StoredUnit>,
             micold_core::orchestrator::UnitError,
         > {
-            Ok(self.live.then(|| micold_core::orchestrator::StoredUnit {
-                record: micold_core::orchestrator::UnitRecord {
-                    id: micold_core::orchestrator::UnitId::new("u"),
-                    project: project.to_owned(),
-                    worktree: worktree.to_owned(),
-                    coordinator: micold_core::orchestrator::CoordinatorId::implicit(),
-                    attempt: 1,
-                    state: micold_core::orchestrator::UnitState::Running,
-                    pr: None,
-                },
-                daemon: "d".to_owned(),
-            }))
+            Ok(None)
         }
         fn units(
             &self,
@@ -5914,13 +5902,17 @@ mod tests {
     /// #2450 FR-004: a live unit on the worktree means the session is that unit's: no new row.
     #[tokio::test]
     async fn a_session_beside_a_live_unit_records_nothing() {
+        use micold_core::orchestrator::{MemoryUnitStore, NewUnit, UnitStore};
         let (directory, _saving) = bare();
-        let stub = Arc::new(StubUnits {
-            live: true,
-            ..StubUnits::default()
-        });
-        let directory = directory.with_units(Some(stub.clone()));
+        let store = Arc::new(MemoryUnitStore::default());
+        let live = store
+            .start_unit(NewUnit::new("p", "w1", "d").unwrap())
+            .unwrap();
+        let directory = directory.with_units(Some(store.clone()));
         directory.record_unit("d1", "p", "w1").await;
-        assert_eq!(stub.started.load(std::sync::atomic::Ordering::SeqCst), 0);
+        assert_eq!(store.units().unwrap(), [live]);
+        // Another worktree of the project has no live unit: it is recorded.
+        directory.record_unit("d1", "p", "w2").await;
+        assert_eq!(store.units().unwrap().len(), 2);
     }
 }

@@ -356,6 +356,28 @@ mod tests {
     }
 
     #[test]
+    fn setting_a_live_unit_to_running_again_succeeds() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let unit = store.start_unit(new("w1")).unwrap();
+        store
+            .set_state(&unit.record.id, UnitState::Running)
+            .unwrap();
+        assert_eq!(store.live_unit(PROJECT, "w1").unwrap(), Some(unit));
+    }
+
+    #[test]
+    fn an_ended_unit_is_not_the_live_unit() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = store(dir.path());
+        let unit = store.start_unit(new("w1")).unwrap();
+        for ended in [UnitState::Stopped, UnitState::Done, UnitState::Failed] {
+            store.set_state(&unit.record.id, ended).unwrap();
+            assert_eq!(store.live_unit(PROJECT, "w1").unwrap(), None, "{ended:?}");
+        }
+    }
+
+    #[test]
     fn an_ended_unit_makes_room_for_a_new_row_and_stays_unchanged() {
         let dir = tempfile::tempdir().unwrap();
         let store = store(dir.path());
