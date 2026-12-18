@@ -165,6 +165,18 @@ reviews:
     snapshot: "6890a7980b59f6a825311e9bab5c0debff09494d:2d07122759b83d48b51f81d0b5fc3c9eae98d5e2"
     head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
     verdict: "CLEAN fix diff 35ec2c84a..2d0712275; CI-fix diff ef5bf7db1..2d0712275 covered by rounds 3-4"
+  - review: code A
+    round: 3
+    scope: M1
+    snapshot: "a12785d5cd55721a9bd4288e8c307a8e740d8bea:a6cde5bdf464f126f24cac9d22707cb64ddaf440"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: "CLEAN CI-fix diff ef5bf7db1..2d0712275 (reviewed 35ec2c84a, F1 fixed, re-reviewed CLEAN)"
+  - review: code A CI fix
+    round: 2
+    scope: "2713"
+    snapshot: "a12785d5cd55721a9bd4288e8c307a8e740d8bea:a6cde5bdf464f126f24cac9d22707cb64ddaf440"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: CLEAN re-review of 35ec2c84a..2d0712275
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
