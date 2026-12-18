@@ -84,4 +84,12 @@ case "$off" in *"was skipped"*) fail "provisioner.enabled=false: no warning" ;; 
 rejects "explicit enable on file state is refused" filestate 'needs state\.mode=postgres' \
   "${ON[@]}" --set state.mode=file
 
+# T025: the listener shard's values: two templates, the keep one with retention keep.
+if render lisci -f "$CHART/ci/listener.yaml"; then
+  [ "$(grep -c '^kind: DaemonTemplate$' "$work/lisci.yaml")" = 2 ] && ok "ci/listener.yaml: two DaemonTemplates" || fail "ci/listener.yaml: two DaemonTemplates"
+  check "ci/listener.yaml: retention keep" "$work/lisci.yaml" 'retention: "keep"'
+else
+  fail "ci/listener.yaml renders ($(cat "$work/lisci.err"))"
+fi
+
 finish chart-listener

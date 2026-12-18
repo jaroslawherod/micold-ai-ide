@@ -2,7 +2,7 @@
 # Check the Helm chart deploy/helm/micold with no cluster (#1981, FR-005, SC-004).
 #
 #   chart-check.sh            helm lint and kubeconform with every ci/*.yaml (ci/default.yaml is
-#                             the defaults), then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults,daemon-pods,provisioner}.test.sh
+#                             the defaults), then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults,daemon-pods,provisioner,listener}.test.sh
 #   chart-check.sh --image    build Dockerfile.orchestrator and smoke-run it as UID 65532 on a
 #                             read-only root (FR-001); needs docker
 #
@@ -98,6 +98,17 @@ emptydir_volumes() {
 CRD_CATALOGUE_DEFAULT='https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 CRD_CATALOGUE="${CRD_CATALOGUE:-$CRD_CATALOGUE_DEFAULT}"
 crd_schemas=(-schema-location default -schema-location "$CRD_CATALOGUE")
+# #2689: the chart's own CRDs (crds/*.yaml in JSON, the micold.dev kinds) are in no catalogue: their
+# openAPIV3Schema, written where kubeconform looks first, validates the DaemonTemplates it renders.
+mkdir -p "$work/crd-schemas/micold.dev"
+for crd in "$CHART"/crds/*.yaml; do
+  jq -e . "$crd" >/dev/null 2>&1 || continue
+  jq -c '.spec.versions[] | {name, schema: .schema.openAPIV3Schema}' "$crd" | while read -r v; do
+    kind="$(jq -r .spec.names.kind "$crd" | tr '[:upper:]' '[:lower:]')"
+    jq '.schema | .properties += {apiVersion: {type: "string"}, kind: {type: "string"}, metadata: {type: "object"}}' <<<"$v" >"$work/crd-schemas/micold.dev/${kind}_$(jq -r .name <<<"$v").json"
+  done
+done
+crd_schemas=(-schema-location "$work/crd-schemas/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json" "${crd_schemas[@]}")
 
 # One run per values file under ci/; ci/default.yaml (`{}`) is the chart's defaults, and required.
 [ -f "$CHART/ci/default.yaml" ] || {
@@ -149,7 +160,7 @@ done
 if [ "${CHART_CHECK_CONFORMANCE:-1}" != 0 ]; then
   echo "== conformance"
   # The render tests (#1740): secrets as files, the Services, the default-values invariant.
-  for t in conformance secrets exposure defaults daemon-pods provisioner; do
+  for t in conformance secrets exposure defaults daemon-pods provisioner listener; do
     MICOLD_CHART_REQUIRED=1 CHART="$CHART" "$ROOT/scripts/tests/chart-$t.test.sh" || exit 1
   done
 fi
