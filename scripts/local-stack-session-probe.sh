@@ -258,7 +258,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 // that entry must carry `sign_in_needed`, which the client turns into the sign-in steps. A signed-in
 // stack gets an answer instead. Before #2205 nothing said why such a session showed only "Error".
 {
-  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "issue-probe", from: "new" }), "create_worktree");
+  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: `issue-probe-${Date.now().toString(36)}`, from: "new" }), "create_worktree");
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" }, structured: true, prompt: "Reply with the single word OK." }), "create_session structured");
   const opened = ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript");
   // BUG-2222: the baseline: the session the create started has the project's token in its gh and git.
@@ -309,7 +309,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 }
 // A start that fails says why: the image has no Codex, so its session is `error` with the reason.
 {
-  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "start-failure-probe", from: "new" }), "create_worktree");
+  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: `start-failure-probe-${Date.now().toString(36)}`, from: "new" }), "create_worktree");
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "codex" } }), "create_session codex");
   const row = await until("the codex session's failed start", async () => {
     const r = (await conn.ask({ type: "list_sessions" })).rows?.find((x) => x.id === s.session);
@@ -507,12 +507,14 @@ say("API: list_issues lists the fake GitHub's two open issues");
 // Branches and a worktree on a new branch, which the next snapshot lists as a location.
 const branches = await call({ type: "list_branches", daemon, project });
 expect(branches.type === "branches" && branches.rows.some((b) => b.name === "main" && b.blocked), `list_branches: ${JSON.stringify(branches)}`);
-const wt = await call({ type: "create_worktree", daemon, project, branch: "api-probe", from: "new" });
+// A unique branch: a carried stack (the upgrade e2e) keeps the worktrees of an earlier probe.
+const apiBranch = `api-probe-${Date.now().toString(36)}`;
+const wt = await call({ type: "create_worktree", daemon, project, branch: apiBranch, from: "new" });
 expect(wt.type === "worktree_created", `create_worktree answered ${JSON.stringify(wt)}`);
 const snap = await connect();
 const seen = ok(await snap.ask({ type: "subscribe" }), "subscribe");
 snap.close();
-expect(seen.snapshot.locations.some((l) => l.id === wt.location && l.branch === "api-probe"), `the snapshot lacks the worktree ${wt.location}`);
+expect(seen.snapshot.locations.some((l) => l.id === wt.location && l.branch === apiBranch), `the snapshot lacks the worktree ${wt.location}`);
 expect((await call({ type: "list_changes", daemon, project, location: wt.location })).files.length === 0, "a fresh worktree has changes");
 const inWt = await call({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" } });
 expect((await call({ type: "rename_session", daemon, session: inWt.session, name: "api probe" })).type === "ok", "rename_session of a worktree session was not ok");
