@@ -40,4 +40,10 @@ handover: "None."
 escalation: "None."
 followups: []
 supervised: false
-tasks: []
+tasks:
+  - id: S
+    unit: spec-plan-tasks unit
+    model: sonnet
+    effort: low
+    executes: unit
+    state: done
