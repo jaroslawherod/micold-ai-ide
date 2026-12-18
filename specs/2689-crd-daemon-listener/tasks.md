@@ -50,7 +50,7 @@
 
 ## Phase 6: Kind end-to-end, docs
 
-- [ ] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `listener.replicas: 2`; backend `crd` is the default, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`)
+- [ ] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `listener.replicas: 2`; `provisioner.enabled` and backend `crd` are the defaults, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`)
 - [ ] T026 `listener` shard in `scripts/e2e-kind.sh` and `scripts/e2e-kind-common.sh` (apply `crds/` explicitly, `install_chart` with the listener values, `listener_fail`, dump `daemontemplates,daemoninstances` and the Lease on failure); `scripts/tests/e2e-kind-common.test.sh` cases
 - [ ] T027 e2e steps A1 to A4 in `scripts/e2e-kind.sh` (listener up, RBAC `can-i`, add and start, session on the same pod) (SC-001, SC-003, SC-006)
 - [ ] T028 e2e steps A5 to A7 (worker `Unsupported` and forbidden fields, `maxInstances`, pod delete repair and orchestrator restart) (SC-005)
@@ -60,6 +60,7 @@
 - [ ] T032 [P] User guide `docs/user-guide/daemon-templates.md` and `docs/user-guide/provisioned-daemons.md` (CRD apply step, backend values, retention, `crd` default, `backend: pod` opt-in and the upgrade note for pod installs); Constitution VII
 - [ ] T033 Quickstart run: `quickstart.md` §A (unit and chart checks) and §B (kind) pass; record results in the PR
 - [ ] T034 Existing pod-backend users: set `provisioner.backend: pod` explicitly in `deploy/helm/micold/ci/provisioner.yaml` (and any other values file with `provisioner.enabled: true`) so the #1957 `provisioner` kind shard (`MICOLD_E2E_PROVISIONER=1`) keeps covering the pod backend now that the default is `crd`; add a `scripts/chart-check.sh` case that `ci/provisioner.yaml` renders the pod Role; release-notes and user-guide upgrade note (pin `backend: pod` before upgrading, apply `crds/` first)
+- [ ] T035 Provisioner on by default (jaro 2026-12-18): find every values file and kind shard that assumed it off (`grep -rn provisioner deploy/helm/micold/ci scripts/e2e-kind.sh .github/workflows/ci.yml`; every `kube-e2e` shard other than `provisioner` and `listener`, other `ci/*.yaml`) and set `provisioner.enabled=false` (values file or `--set`) where the shard must not have it, so they keep their old render and need no listener image; fix chart-check cases that compared against the old render; make the provisioner render guards in `provisioner-rbac.yaml` and the listener templates not hard-fail a defaulted `enabled` on sqlite or no-enroll installs (Q4); release-notes and user-guide note: existing installs get the provisioner on, opt out with `provisioner.enabled: false` (FR-013, SC-004)
 
 ## Dependencies and order
 
