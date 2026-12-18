@@ -125,6 +125,9 @@ instances deleted and recreated, then the coordinator `failed` with the cause sh
 4. **Given** the listener is not running (#2689 FR-019), **When** a coordinator is created, **Then**
    the coordinator shows "listener not running", no attempt is consumed, and the start resumes when
    the listener returns.
+5. **Given** the template's coordinator entry sets storage retention `keep` (FR-007), **When** a
+   coordinator is created, **Then** no instance is created, no attempt is counted, and the
+   coordinator is `failed` with the cause `coordinator.pod.retention_keep` shown in plain words.
 
 ---
 
