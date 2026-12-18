@@ -138,8 +138,8 @@ tasks:
         status: run
         result: "complete"
       - gate: e2e-kind
-        status: excluded
-        reason: "M6 adds only the in-process restart suite; the kind shard is unchanged"
+        status: run
+        result: "kube-e2e provisioner shard on PR #2693 green, with the orchestrator-restart re-link step added in the close thread"
 decisions: []
 declined:
   - milestone: M4
