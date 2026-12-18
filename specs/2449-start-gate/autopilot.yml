@@ -8,8 +8,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
-phase: clarify
-next_step: "Clarify unit next (spec reviews done: round 1 CHANGES fixed, round 2 CLEAN; round 2 MINORs fixed prose only; no PR, ships in the design PR)"
+phase: plan
+next_step: "Plan unit next (clarify round 1: no open doubt, spec unchanged; F6 stays declined, no checklist exists to re-validate)"
 prs:
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
