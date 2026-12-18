@@ -1,75 +1,77 @@
 # Tasks: Antigravity CLI sessions
 
-Format: `[ID] [P?] description (file)`. Tests precede the code they cover.
+Format: `[ID] [P?] [USn] description (file) FR-xxx`. Tests precede the code they cover. `[US0]` = setup/foundation shared by all stories.
 
-## Phase 1: Setup and foundation (M1)
+## Phase 1: Spike, provisioning and foundation (M1)
 
-- [ ] T001 Add `tests/fixtures/fake-agy` script (replays an NDJSON fixture, logs argv and received signals) (crates/micold-daemon/tests/fixtures/)
-- [ ] T002 Record real `agy` stream-json and stderr samples (text turn, tool turn, soft-denied tool, auth failure) into fixtures; correct contracts/agy-stream-json.md where reality differs (specs/2740-antigravity-cli/contracts, crates/micold-daemon/tests/fixtures/agy/)
-- [ ] T003 Test: AiCli serde round trip keeps old sessions Claude; `ALL` contains Antigravity (crates/micold-core/src/session.rs)
-- [ ] T004 Add `AiCli::Antigravity` and `AntigravityProvider`, availability reason (crates/micold-core/src/session.rs, provider.rs)
-- [ ] T005 Test: Claude adapter golden tests over existing stream fixtures (crates/micold-daemon/src/structured/)
-- [ ] T006 Extract `StreamAdapter` trait; move Claude code into `claude.rs` without behaviour change (crates/micold-daemon/src/structured/)
+- [ ] T001 [US0] Spike (needs real auth, an API key from jaro, open question 1): run real `agy` locally and in a sandbox container; record stream-json and stderr samples (text turn, tool turn, soft-denied tool, auth failure) into fixtures; record SIGINT behaviour, `auto`/`default`/bypass semantics, `--conversation` replay, which modes exist beyond Default/Auto/Bypass, the install artifact (npm or download URL + checksum) and the `.agents/mcp_config.json` source; write findings to research.md and correct contracts/agy-stream-json.md (specs/2740-antigravity-cli/, crates/micold-daemon/tests/fixtures/agy/) FR-003, FR-004
+- [ ] T002 [P] [US0] Add `tests/fixtures/fake-agy` script (replays an NDJSON fixture, logs argv and signals) (crates/micold-daemon/tests/fixtures/) FR-010
+- [ ] T003 [US3] Test: pinned table has an Antigravity row; provisioned target's `offered.json` lists it with the pin; sandbox suite asserts `agy --version` equals the pin (crates/micold-core/src/provision/ai_cli.rs, packaging/sandbox tests) FR-008
+- [ ] T004 [US3] Add the Antigravity row to `AiCliTable::pinned()` (a new `Source` variant, e.g. `Download { url, sha256 }`, if the artifact is not on npm; extend install code and its tests) and bake it into `packaging/sandbox/Containerfile` next to the npm CLIs (crates/micold-core/src/provision/ai_cli.rs, packaging/sandbox/Containerfile) FR-008
+- [ ] T005 [US0] Test: AiCli serde round trip keeps old sessions Claude; `ALL` contains Antigravity; `SessionKind::check(Terminal, Antigravity)` returns the new `KindRefusal::TerminalNotSupported`; structured start accepted (crates/micold-core/src/session.rs) FR-001, FR-011
+- [ ] T006 [US0] Add `AiCli::Antigravity`, `KindRefusal::TerminalNotSupported`, `AntigravityProvider`: implement `structured_args`/`structured_env`/`model_args`/`effort_args`/`tool_server_support` (initially `Unsupported`), and every other `AiCliProvider` method as an explicit terminal stub (documented in plan.md, table) (crates/micold-core/src/session.rs, provider.rs) FR-001, FR-011
+- [ ] T007 [US0] Test: Claude golden tests over existing stream fixtures through `parse_line`/`encode_user_message` (crates/micold-core/src/structured/) FR-002
+- [ ] T008 [US0] Extract a `StreamAdapter` decode/encode half in `micold-core/src/structured/` next to `parse.rs` (Claude implementation = today's functions, unchanged) and the process/control half in `micold-daemon/src/structured.rs`; decide Notice variant (data-model.md) here (crates/micold-core/src/structured/, crates/micold-daemon/src/structured.rs) FR-002
+- [ ] T009 [US1] Test: agy decode goldens (text, tool, result statuses, unknown values, cumulative usage, stderr notices, malformed line) (crates/micold-core/src/structured/agy.rs) FR-004
+- [ ] T010 [US1] Implement agy decode/encode in core and the daemon spawn half: conversation id capture, `init` timeout probe, relaunch rule (queued input waits for the relaunch) (crates/micold-core/src/structured/agy.rs, crates/micold-daemon/src/structured/agy.rs) FR-003, FR-004
+- [ ] T011 [US1] In-process e2e `agy_structured`: two turns on one process, unavailable provider, crash with stderr, Terminal refused; wire in every_test_file_is_wired (crates/micold-daemon/tests/agy_structured.rs) FR-010
 
-## Phase 2: US1 agy session (M1)
+## Phase 2: US2 controls (M2)
 
-- [ ] T007 Test: agy adapter decode (text, tool, result statuses, unknown values, cumulative usage) (crates/micold-daemon/src/structured/agy.rs)
-- [ ] T008 Implement agy adapter spawn/encode/decode, conversation id capture, `init` timeout probe (same file)
-- [ ] T009 In-process e2e `agy_structured`: two turns on one process, unavailable provider, crash with stderr (crates/micold-daemon/tests/agy_structured.rs; wire in every_test_file_is_wired)
+- [ ] T012 [US2] Test: `StructuredCapabilities` per provider serialise; Claude all true (crates/micold-core) FR-006
+- [ ] T013 [US2] Add capability flags to the provider listing/session snapshot (crates/micold-core, crates/micold-daemon) FR-006
+- [ ] T014 [US2] Test: interrupt (SIGINT, timeout then relaunch with `--conversation`), model/effort relaunch at boundary, relaunch racing an incoming message (crates/micold-daemon/tests/agy_controls.rs) FR-005
+- [ ] T015 [US2] Implement interrupt and relaunch controls; persist conversation id (crates/micold-daemon/src/structured/agy.rs) FR-005
+- [ ] T016 [US2] Test: mode mapping (Auto default, Bypass, Default soft-denies), soft-deny correlation by tool name + most recent open tool step, standalone-notice fallback (crates/micold-core/src/structured/agy.rs) FR-007
+- [ ] T017 [US2] Implement mode mapping (`init.permission_mode` request-review/always-proceed to agy `--mode`) and stderr soft-deny/auth notices (same) FR-007
+- [ ] T018 [US2] Test: web component tests for provider picker entry, control hiding from capability flags, notice rendering (web app) FR-006
+- [ ] T019 [US2] Web client: provider picker entry, hide controls from capability flags, notice rendering, i18n keys (web app) FR-006
+- [ ] T020 [US2] In-process e2e `agy_controls` covering US2 scenarios 1-5 and the Claude regression (crates/micold-daemon/tests/agy_controls.rs) FR-005, FR-007
+- [ ] T021 [US2] User guide: Antigravity page, capability differences; docs/SUMMARY.md entry (docs/) FR-012
 
-## Phase 3: US2 controls (M2)
+## Phase 3: US3 credentials and MCP (M3)
 
-- [ ] T010 Test: `StructuredCapabilities` per provider serialise; Claude all true (crates/micold-core)
-- [ ] T011 Add capability flags to the provider listing/session snapshot (crates/micold-core, micold-daemon)
-- [ ] T012 Test: interrupt (SIGINT, timeout then relaunch with `--conversation`) and model/effort relaunch at boundary (crates/micold-daemon/tests/agy_controls.rs)
-- [ ] T013 Implement interrupt and relaunch controls; persist conversation id (crates/micold-daemon/src/structured/agy.rs)
-- [ ] T014 Implement mode mapping (Auto default, accept-edits, plan, bypass) and stderr soft-deny/auth notices (same)
-- [ ] T015 Web client: provider picker entry, hide controls from capability flags, notice rendering, i18n keys (web app) with component tests
-- [ ] T016 In-process e2e `agy_controls` covering US2 scenarios 1-4 and the Claude regression (crates/micold-daemon/tests/agy_controls.rs)
-- [ ] T017 User guide: Antigravity page, capability differences; docs/SUMMARY.md entry (docs/)
-
-## Phase 4: US3 pod (M3)
-
-- [ ] T020 Spike: run real `agy` in a pod with API-key auth; record SIGINT behaviour, `auto` semantics, `--conversation` replay; write findings to research.md; fall back to ADC if needed
-- [ ] T021 Test: image sandbox check `agy --version` equals the pin (mise run test-sandbox)
-- [ ] T022 Install pinned `agy` in the daemon image (latest version looked up then; checksum verified) (ci/ image build)
-- [ ] T023 Secret wiring: `DaemonTemplate` env from Secret, settings `modelProvider`, redaction of the key; docs (ci/overlays, docs/)
-- [ ] T024 Test: MCP config writer produces `.agents/mcp_config.json` and the exclude entry (crates/micold-daemon)
-- [ ] T025 Implement MCP config writer for agy sessions (crates/micold-daemon/src/mcp_relay.rs)
-- [ ] T026 Kind e2e `agy_pod` with fake agy image variant (crates/micold-e2e)
-- [ ] T027 Real-agy smoke test gated on a secret; visible skip without it (crates/micold-e2e, CI workflow)
+- [ ] T022 [US3] Test: `DaemonTemplate` with `allowedSecrets: [{signIn: "agy"}]` maps the Secret to `GEMINI_API_KEY` in the session env, redacted in transcripts (crates/micold-core/src/daemon_instance/spec.rs, crates/micold-daemon) FR-008
+- [ ] T023 [US3] Implement the `agy` sign-in Secret wiring (`AllowedSecret::SignIn { cli: "agy" }`), settings `modelProvider`, redaction; docs (crates/micold-core/src/daemon_instance/spec.rs, orchestrator/provisioning, docs/) FR-008
+- [ ] T024 [US3] Test: new `ToolServerSupport::WorktreeConfigFile` writes the agy MCP config and the exclude entry; relay used only for upstream-credential tools (crates/micold-core/src/mcp/binding.rs) FR-009
+- [ ] T025 [US3] Implement `WorktreeConfigFile` in `mcp/binding.rs` (file path from the spike) and switch `AntigravityProvider::tool_server_support` to it; `mcp_relay.rs` untouched (crates/micold-core/src/mcp/binding.rs, provider.rs) FR-009
+- [ ] T026 [US3] Kind e2e `agy_pod` with fake agy image variant, provisioned via the pinned table (crates/micold-e2e) FR-010
+- [ ] T027 [US3] Real-agy smoke test gated on a secret; visible skip without it (crates/micold-e2e, CI workflow) FR-010
 
 ## Dependencies
 
-M1 (T001-T009) -> M2 (T010-T017) and M3 (T020-T027). T020 first in M3; T022-T023 depend on its result.
+T001 and T002 first in M1; T003/T004 and T009 depend on T001 results. M1 -> M2 and M1 -> M3. Order M1, M2, M3.
 
 ## Milestones
 
 Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
-### M1 — Antigravity structured session core 🎯 MVP
+### M1 — Spike, provisioning and structured session core 🎯 MVP
 
-- **Tasks**: T001–T009
-- **Deliverable**: a structured session can run `agy` (fake in CI) for multiple turns on one process, streaming text, tools and results; Claude sessions are unchanged.
-- **Satisfies**: US1 acceptance scenarios 1–5; FR-001–FR-004, FR-010
-- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test agy_structured` and `mise run test-core`
+- **Tasks**: T001–T011
+- **Deliverable**: `agy` is installed from the pinned table on a provisioned target (`offered.json` and `agy --version` show the pin) and a structured session runs it (fake in CI) for multiple turns on one process, streaming text, tools and results; Terminal is refused; Claude sessions unchanged. Antigravity is offered in the picker from M1 because the install row and a working session land together.
+- **Satisfies**: US1 scenarios 1–5; US3 scenario 1; FR-001–FR-004, FR-008 (install), FR-010, FR-011
+- **e2e**: in-process `agy_structured` plus the existing Claude suite; the real `agy` on a provisioned target is covered by the sandbox suite (`agy --version`) and the T001 spike recordings; no kind test here
+- **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test agy_structured`, `mise run test-core`, `mise run test-sandbox`
 - **Depends on**: —
 - **Tier**: full
 
 ### M2 — Controls, modes and web client
 
-- **Tasks**: T010–T017
-- **Deliverable**: Stop, model and effort changes, modes and soft-denied notices work for agy; the web client offers Antigravity and hides unsupported controls; user guide updated.
-- **Satisfies**: US2 acceptance scenarios 1–5; FR-005–FR-007, FR-012; SC-004
+- **Tasks**: T012–T021
+- **Deliverable**: Stop, model and effort changes, modes (Auto, Bypass, Default) and soft-denied notices work for agy; the web client hides unsupported controls; user guide updated.
+- **Satisfies**: US2 scenarios 1–5; FR-005–FR-007, FR-012; SC-004
+- **e2e**: in-process `agy_controls` and web component tests; no kind, no real agy (its behaviour was fixed by the M1 spike)
 - **Verify**: `scripts/build-lock.sh cargo test -p micold-daemon --test agy_controls`; web component tests; quickstart §A
 - **Depends on**: M1
 - **Tier**: full
 
-### M3 — Pod image, credentials and MCP wiring
+### M3 — Credentials, MCP wiring and pod e2e
 
-- **Tasks**: T020–T027
+- **Tasks**: T022–T027
 - **Deliverable**: a provisioned daemon pod starts an Antigravity session with Secret credentials and Micold MCP tools; real-agy smoke runs when its secret is set.
-- **Satisfies**: US3 acceptance scenarios 1–4; FR-008, FR-009, FR-010; SC-003
+- **Satisfies**: US3 scenarios 2–4; FR-008, FR-009, FR-010; SC-001, SC-003
+- **e2e**: kind `agy_pod` with fake agy (provisioned through the pinned table) and the gated real-agy smoke on a provisioned target (visible skip without the secret)
 - **Verify**: quickstart §C; `mise run test-sandbox`
 - **Depends on**: M1
 - **Tier**: full

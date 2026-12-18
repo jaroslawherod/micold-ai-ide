@@ -37,21 +37,21 @@ A user picks Antigravity in the provider picker, starts a session in a worktree,
 
 1. **Given** a turn in progress, **When** the user presses Stop, **Then** the daemon interrupts the turn (SIGINT to the process; if it does not end the turn in 5 s, kill and relaunch with `--conversation <id>`) and the turn shows as interrupted.
 2. **Given** an idle session, **When** the user changes model or effort, **Then** the daemon ends the process after the current turn, relaunches with `--conversation <id>` and the new flags, and the transcript is unbroken. Mid-turn changes apply at the next turn boundary and the UI says so.
-3. **Given** an Antigravity session, **Then** the permission-mode control offers Auto (default), Accept edits, Plan and Bypass (`--dangerously-skip-permissions`, behind the same confirmation as Claude's), not Default-with-prompts.
+3. **Given** an Antigravity session, **Then** the permission-mode control offers Auto (default) and Bypass (`--dangerously-skip-permissions`, behind the same confirmation as Claude's), plus Default, which soft-denies every permission request (no prompts); Accept edits and Plan are not offered (not in the official headless doc, only a third-party cheat sheet; see open question 6).
 4. **Given** agy soft-denies a permission in headless, **Then** the stderr notice appears in the transcript as a "permission denied by agy" notice, with the tool step marked denied; no approve button is shown.
 5. **Given** a Claude session, **Then** all its controls are unchanged (regression).
 
 ### User Story 3 - Antigravity in a daemon pod: sign-in, image, MCP (Priority: P2)
 
-Daemons run in k8s pods with no system keyring. The pod image contains a pinned `agy`; credentials come from a Secret; agy can reach Micold's MCP tools (relay, roles) through `.agents/mcp_config.json` in the worktree.
+Daemons run in k8s pods with no system keyring. `agy` installs at provision time from the pinned table; credentials come from an `allowedSecrets` sign-in Secret; agy can reach Micold's MCP tools through a worktree config file (path to be confirmed by the spike; third-party source only).
 
 **Independent Test**: kind e2e: provisioned pod (fake `agy` image variant) starts an Antigravity session; a real-`agy` smoke test, gated on a secret, starts a real session against the pinned binary and gets a text reply.
 
 **Acceptance Scenarios**:
 
-1. **Given** the daemon image, **Then** `agy --version` prints the pinned version (checked at image build and in the sandbox suite).
+1. **Given** a provisioned target, **Then** the provisioning table offers `agy` at its pin (`offered.json`) and `agy --version` prints the pinned version (checked in the sandbox suite and the kind e2e).
 2. **Given** the credentials Secret is mounted, **Then** a session starts without interactive sign-in; **given** it is missing, the session fails with a clear "authentication required" notice naming the Secret, not a hang.
-3. **Given** a session with Micold MCP tools enabled, **Then** the worktree has `.agents/mcp_config.json` pointing at the MCP relay, and the file is not committed (ignored via the worktree's exclude file).
+3. **Given** a session with Micold MCP tools enabled, **Then** the worktree has the agy MCP config pointing at Micold's tool server, and the file is not committed (ignored via the worktree's exclude file).
 4. **Given** the real-`agy` smoke secret is absent (forks, PRs from outside), **Then** the smoke test skips visibly, never passes silently.
 
 ### Edge Cases
@@ -59,21 +59,24 @@ Daemons run in k8s pods with no system keyring. The pod image contains a pinned 
 - `agy` older than the stdout-isatty fix (bug #76): the pinned version is at or above the fix; a startup probe fails the session with a clear notice if no `init` event arrives within 20 s.
 - Slash commands and `control_request` in the input exit agy with code 2: the adapter never forwards them; client slash commands are not offered for agy.
 - Daemon restart mid-session: the conversation id is persisted, and the session resumes with `--conversation <id>` (daemon state may be lost; the conversation lives in agy's own store).
+- Concurrent sessions share agy's `~/.gemini` settings and conversation store: each session passes its own `--conversation`, never writes shared settings, and a test starts two sessions at once (M1).
+- A relaunch (model/effort/interrupt fallback) racing an incoming user message: the message is queued and sent after the new process emits `init`; never dropped, never sent to the dying process.
+- Browser differences: the picker and notices use the existing components; no browser-specific behaviour is added, and the capability flags make desktop and mobile web identical.
 - `result.status` of `WAITING`/`INVALID`/`CANCELED`: mapped to turn outcomes by the contract; unknown values are shown as a notice, never dropped.
 
 ## Requirements *(mandatory)*
 
-- **FR-001**: `AiCli` gains an `Antigravity` variant (command `agy`) in `AiCli::ALL`, with an `AiCliProvider` implementation, availability detection and serialisation that leaves existing sessions unchanged.
-- **FR-002**: Structured sessions are provider-neutral: a stream adapter trait with a Claude adapter (existing behaviour, moved, not changed) and an agy adapter, both emitting `StructuredEvent`.
+- **FR-001**: `AiCli` gains an `Antigravity` variant (command `agy`) in `AiCli::ALL`, with an `AiCliProvider` implementation (terminal-only methods explicit stubs), availability detection and serialisation that leaves existing sessions unchanged.
+- **FR-002**: Structured sessions are provider-neutral: a stream adapter trait with a Claude adapter (existing behaviour, moved, not changed) and an agy adapter, both emitting `StructuredEvent`; the decode/encode half lives in `micold-core`, the process/control half in the daemon.
 - **FR-003**: The agy adapter spawns `agy` with stream-json in and out, the session's mode flag, `--model`/`--effort` when chosen and `--conversation <id>` on every relaunch, and keeps one process across turns.
 - **FR-004**: The adapter maps `init`, `step_update`, `result` and stderr notices per the contract, tolerating unknown fields and unknown `step_type`/`status` values.
 - **FR-005**: Interrupt, model change and effort change work without `control_request`, as in US2; the conversation id is stored with the session.
 - **FR-006**: Capability flags per provider are sent to the client; the client hides or adjusts controls from them, never from the provider name. All new strings go through the web app i18n catalog.
-- **FR-007**: Permission modes for agy map to `--mode`/`--dangerously-skip-permissions`; new sessions start in Auto. No approval prompts are generated for agy.
-- **FR-008**: The daemon image installs a pinned `agy` (version recorded in research.md, latest checked at implementation time) and the pod accepts credentials from a Secret (see Open questions).
-- **FR-009**: Micold MCP tools reach agy through a generated `.agents/mcp_config.json` in the worktree.
+- **FR-007**: Permission modes for agy map to `--mode auto|default`/`--dangerously-skip-permissions` (the headless doc lists only auto and default; `init.permission_mode` request-review/always-proceed maps to them); new sessions start in Auto. No approval prompts are generated for agy.
+- **FR-008**: `agy` is a row in the pinned provisioning table (`AiCliTable::pinned()`, version/checksum recorded in research.md, latest checked at implementation time) and baked into the sandbox image; the pod accepts credentials through an `allowedSecrets` sign-in Secret mapped to `GEMINI_API_KEY` in the session env (see Open questions).
+- **FR-009**: Micold MCP tools reach agy through a new `ToolServerSupport` variant (worktree config file) in `mcp/binding.rs`; the upstream credential relay is used only for upstream tools.
 - **FR-010**: Every milestone ships an e2e test; agy e2e uses a fake `agy` replaying recorded stream-json, plus one real-`agy` smoke gated on a secret.
-- **FR-011**: Terminal (non-structured) Antigravity sessions are out of scope (structured sessions only for now, jaro 2026-12-06).
+- **FR-011**: Terminal (non-structured) Antigravity sessions are out of scope (structured only, jaro 2026-12-06) and refused: `SessionKind::check` returns a new `KindRefusal` for Terminal + Antigravity, with a test.
 - **FR-012**: The user guide documents Antigravity setup, capability differences and sign-in.
 
 ## Out of Scope
@@ -84,11 +87,12 @@ Terminal-mode agy; subagent visualisation beyond showing `subagent_info` as a pl
 
 Each has a recommended answer; the plan assumes the recommendation and does not block.
 
-1. **Pod sign-in method.** Options: (a) Gemini API key in a Secret (`modelProvider: gemini` + `GEMINI_API_KEY`); (b) ADC (`AGY_ADC_AUTH=true`) from a service-account Secret; (c) a cached Google sign-in copied into the pod keyring. **Recommended: (a)**, matching how Claude uses a long-lived token Secret, simplest and no keyring. The first task of M3 is a spike (T020) proving (a) on a real pod; if it fails, fall back to (b). Note the API key is billed pay-as-you-go, not the Google account subscription.
+1. **Pod sign-in method.** Options: (a) Gemini API key in a Secret (`modelProvider: gemini` + `GEMINI_API_KEY`); (b) ADC (`AGY_ADC_AUTH=true`) from a service-account Secret; (c) a cached Google sign-in copied into the pod keyring. **Recommended: (a)**, matching how Claude uses a long-lived token Secret, simplest and no keyring. The spike T001 (first task of M1) proves (a) on a real target; if it fails, fall back to (b). Note the API key is billed pay-as-you-go, not the Google account subscription.
 2. **Terms of use.** The only evidence that driving `agy` headless from an orchestrator on a user's account is allowed is a community forum answer (not official). **Recommended:** ship API-key auth only (no account sign-in automation) and have jaro confirm against Google's terms before enabling the sign-in path.
-3. **Interrupt semantics.** SIGINT then fall back to kill + `--conversation` relaunch (assumed), versus always kill + relaunch. **Recommended:** SIGINT first; the spike confirms whether agy's SIGINT ends the turn cleanly.
+3. **Interrupt semantics.** SIGINT then fall back to kill + `--conversation` relaunch (assumed), versus always kill + relaunch. **Recommended:** SIGINT first; the spike (T001) confirms whether agy's SIGINT ends the turn cleanly.
 4. **Mid-turn model/effort change.** Apply at the next turn boundary (assumed) versus kill the turn. **Recommended:** next boundary.
 5. **Default mode.** Auto per project rule; agy's `auto` semantics differ from Claude's (to be confirmed in the spike). **Recommended:** Auto, with the label showing agy's own name for it.
+6. **Further modes (Accept edits, Plan).** Only a third-party cheat sheet (blog.austinss.com) lists `accept-edits` and `plan`; the official headless page does not. **Recommended:** do not offer them; the spike checks the real binary and adds them only if it accepts them in headless.
 
 ## Success Criteria
 

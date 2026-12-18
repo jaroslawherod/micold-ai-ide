@@ -1,6 +1,8 @@
 # Contract: agy stream-json (as documented 2026-12-18)
 
-Run: `agy --input-format stream-json --output-format stream-json [--mode default|accept-edits|auto|plan | --dangerously-skip-permissions] [--model M] [--effort low..max] [--agent A] [--conversation ID]`. One process, many turns. Closing stdin ends the process after the current turn.
+Modes: the official headless page lists only `auto` and `default` (Default soft-denies every permission request); `accept-edits` and `plan` appear only in a third-party cheat sheet and are not offered unless T001 proves them. `init.permission_mode` request-review maps to `default`, always-proceed to `auto`/bypass.
+
+Run: `agy --input-format stream-json --output-format stream-json [--mode auto|default | --dangerously-skip-permissions] [--model M] [--effort low..max] [--agent A] [--conversation ID]`. One process, many turns. Closing stdin ends the process after the current turn.
 
 ## Input (stdin, one JSON per line)
 
@@ -18,8 +20,8 @@ Unknown events, fields, step types and statuses are tolerated and surfaced as a 
 
 ## stderr
 
-Free text. Lines about denied permissions become a `PermissionDenied` notice; "authentication required" becomes `AuthRequired`; the rest is kept in the session log. Exact formats are pinned by recorded fixtures (T002).
+Free text. Lines about denied permissions become a `PermissionDenied` notice; "authentication required" becomes `AuthRequired`; the rest is kept in the session log. Soft-deny is correlated to a tool step by tool name and the most recent open tool step; if none matches, a standalone notice. Exact formats are pinned by recorded fixtures (T001). Unknown events on stdout are reported as a stderr warning in the daemon log, not dropped silently.
 
 ## Exit
 
-0 after stdin closed; 2 on unsupported input; non-zero on auth failure ("authentication required"). The adapter treats any exit while a turn is open as a failure with the stderr tail.
+0 after stdin closed; 1 on malformed input, a non-text content block or an unknown model; 2 on unsupported input; non-zero on auth failure ("authentication required"). The adapter treats any exit while a turn is open as a failure with the stderr tail.
