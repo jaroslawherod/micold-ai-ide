@@ -34,7 +34,7 @@ pub const fn weight(role: Role) -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartGate {
-    /// `warn` (the default) logs what the gate would refuse and lets the start through.
+    /// `block` (the default) refuses a start with `no_capacity`; `warn` logs what the gate would refuse and lets the start through.
     pub mode: RuleMode,
     /// Memory kept back for the daemon and the host, in MiB.
     pub reserve_mib: u64,
@@ -49,7 +49,7 @@ pub struct StartGate {
 impl Default for StartGate {
     fn default() -> Self {
         Self {
-            mode: RuleMode::Warn,
+            mode: RuleMode::Block,
             reserve_mib: DEFAULT_RESERVE_MIB,
             per_unit_mib: DEFAULT_PER_UNIT_MIB,
             min_available_mib: None,
@@ -240,6 +240,31 @@ mod tests {
             ..StartGate::default()
         };
         assert!(decide(&r, &gate, Role::Worker).is_ok());
+    }
+
+    /// Red proof (T005): the memory floor and the load bar are exclusive, as the script's were.
+    #[test]
+    fn memory_exactly_at_the_floor_and_load_exactly_at_the_bar_are_admitted() {
+        let gate = StartGate {
+            min_available_mib: Some(1000),
+            max_load: Some(4.0),
+            ..StartGate::default()
+        };
+        let mut r = readings(0, 0);
+        r.memory = Some(MemoryFigures {
+            limit_mib: GIB6,
+            available_mib: 1000,
+        });
+        r.load1 = Some(4.0);
+        assert!(decide(&r, &gate, Role::Worker).is_ok());
+        r.memory = Some(MemoryFigures {
+            limit_mib: GIB6,
+            available_mib: 999,
+        });
+        assert_eq!(
+            decide(&r, &gate, Role::Worker).unwrap_err().check,
+            Check::Memory
+        );
     }
 
     #[test]

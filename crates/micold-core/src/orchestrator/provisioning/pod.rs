@@ -19,6 +19,8 @@ pub const DATA_DIR: &str = "/var/lib/micold-daemon";
 /// The image of the `seed` and `clone` init containers: a shell and git, pinned like the chart's.
 pub const DEFAULT_HELPER_IMAGE: &str = "docker.io/alpine/git:v2.54.1@sha256:f662909590ca05cad0928f1ff3957043b3cfd9e880af05a6318206e5a0a00f14";
 const UID: u64 = 65532;
+/// The longest repository slug in a clone directory name.
+const CLONE_SLUG_MAX: usize = 40;
 const SIGN_IN_DIR: &str = "/etc/micold/signin";
 const GIT_CLI: &str = "git";
 
@@ -145,12 +147,44 @@ pub fn config_toml(inputs: &PodInputs<'_>) -> String {
     )
 }
 
-/// Where the clone of `repo` goes: the daemon's own layout (`kube::clone::CloneTarget`, the
-/// same directory for the same URL) under the pod's data volume, so the daemon finds it.
+/// Where the clone of `repo` goes: `<data>/repos/<slug(repo)>-<hash8(url)>`, the same directory
+/// for the same URL, on the pod's data volume. Provisioning owns this layout (FR-026: nothing here
+/// uses the kube module #2492 removes).
 pub fn clone_dest(repo: &str) -> String {
-    let target = crate::kube::clone::CloneTarget::for_url(repo);
-    let leaf = target.dest.rsplit('/').next().unwrap_or("repo");
-    format!("{DATA_DIR}/repos/{leaf}")
+    let url = repo.trim();
+    let tail = url
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or("");
+    let name = tail.strip_suffix(".git").unwrap_or(tail);
+    let slug = if name.is_empty() {
+        "repo".to_owned()
+    } else {
+        dns_slug(name)
+    };
+    let hash = crate::protocol::hashing::sha256_hex(url.as_bytes());
+    format!("{DATA_DIR}/repos/{slug}-{}", &hash[..8])
+}
+
+/// Lowercase letters and digits, any other run as one `-`, at most [`CLONE_SLUG_MAX`] characters, `daemon` when
+/// nothing is left.
+fn dns_slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.truncate(CLONE_SLUG_MAX);
+    let trimmed = out.trim_end_matches('-');
+    if trimmed.is_empty() {
+        "daemon".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 fn container_security() -> Value {
@@ -545,10 +579,11 @@ mod tests {
     #[test]
     fn the_clone_goes_where_the_daemon_looks_for_it() {
         let url = "git@github.com:acme/widgets.git";
-        let leaf = crate::kube::clone::CloneTarget::for_url(url).dest;
-        let leaf = leaf.rsplit('/').next().unwrap().to_owned();
-        assert_eq!(clone_dest(url), format!("{DATA_DIR}/repos/{leaf}"));
+        let dest = clone_dest(url);
+        let leaf = dest.rsplit('/').next().unwrap();
+        assert_eq!(dest, format!("{DATA_DIR}/repos/{leaf}"));
         assert!(leaf.starts_with("widgets-"));
+        assert_eq!(leaf.len(), "widgets-".len() + 8);
         assert_ne!(clone_dest(url), clone_dest("https://h/other/widgets.git"));
     }
 }

@@ -21,4 +21,13 @@ openssl x509 -req -in "$tmp/l.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" -CAcreates
 old="$(cat "$d/link.crt")"
 secrets_init "$d"
 [ "$(cat "$d/link.crt")" != "$old" ] && [ "$(cat "$d/ca.crt")" = "$ca" ] && openssl x509 -checkend 2592000 -noout -in "$d/link.crt" >/dev/null && pass "a link certificate under 30 days is renewed, the CA is not" || fail "renewal"
+# A regenerated CA reissues the link certificate under it (a kept link.crt would not verify).
+rm -f "$d/ca.key" "$d/ca.crt"
+secrets_init "$d"
+[ "$(cat "$d/ca.crt")" != "$ca" ] && openssl verify -CAfile "$d/ca.crt" "$d/link.crt" >/dev/null 2>&1 && pass "a new CA reissues the link certificate under it" || fail "the link certificate does not verify against the regenerated CA"
+# The link certificate lives 397 days (renewed under 30 days left): its end date is 397 days out, within a day.
+LINK_DAYS=397 TOLERANCE_S=86400
+end="$(date -d "$(openssl x509 -enddate -noout -in "$d/link.crt" | cut -d= -f2)" +%s)"
+want=$(( $(date +%s) + LINK_DAYS * 86400 ))
+[ "$end" -ge $((want - TOLERANCE_S)) ] && [ "$end" -le $((want + TOLERANCE_S)) ] && pass "the link certificate lives $LINK_DAYS days" || fail "link certificate end $end, want $want +- $TOLERANCE_S"
 exit "$failures"

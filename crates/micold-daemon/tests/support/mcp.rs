@@ -162,12 +162,50 @@ pub fn state_over_store(
 
 /// Bind a tool server writing its binding files under `binding_dir`, record it on `state`, and
 /// serve it; returns its address.
+///
+/// A state with no configuration gets the start gate pinned open ([`open_gate_config`]): the
+/// gate defaults to `block` (spec 2449), and no test but `mcp_start_gate` may meet a cap, memory
+/// or load refusal on a busy runner.
 pub async fn serve_tool_server(state: &Arc<DaemonState>, binding_dir: PathBuf) -> SocketAddr {
+    if state.config_current().is_none() {
+        state.set_config(open_gate_config(""));
+    }
+    serve_tool_server_as_is(state, binding_dir).await
+}
+
+/// [`serve_tool_server`] that leaves the configuration alone, for a test that sets its own later
+/// (a configuration is set once).
+pub async fn serve_tool_server_as_is(state: &Arc<DaemonState>, binding_dir: PathBuf) -> SocketAddr {
     let (tool_server, listener) = ToolServer::bind(binding_dir).await.expect("bind");
     let addr = tool_server.addr();
     state.set_tool_server(tool_server);
     tokio::spawn(server::serve(listener, Arc::clone(state)));
     addr
+}
+
+/// A host configuration whose start gate only warns (never refuses), followed by `session_tables`
+/// (which may add `[session]` keys, or set its own `[session.start_gate]`).
+pub fn open_gate_config(session_tables: &str) -> Arc<micold_daemon::config_watch::ConfigRuntime> {
+    let gate = if session_tables.contains("[session.start_gate]") {
+        ""
+    } else {
+        "[session.start_gate]\nmode = \"warn\"\n"
+    };
+    host_config(&format!("{session_tables}\n{gate}"))
+}
+
+/// A host configuration whose only tables are `session_tables`, with every default untouched.
+pub fn host_config(session_tables: &str) -> Arc<micold_daemon::config_watch::ConfigRuntime> {
+    let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
+    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    Arc::new(micold_daemon::config_watch::ConfigRuntime::new(
+        micold_daemon::config_load::LoadedFile {
+            path: PathBuf::from("test.toml"),
+            config,
+            hash: "x".to_string(),
+            warnings: Vec::new(),
+        },
+    ))
 }
 
 /// The credential the tool server holds for `session` (issuing one if needed).

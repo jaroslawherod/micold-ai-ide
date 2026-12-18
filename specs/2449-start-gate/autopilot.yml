@@ -9,20 +9,23 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "design PR 2710 open and reviewed; next M1"
+next_step: "M1 PR open, red-CI attempt 4 pushed (owner-granted exception after BLOCKED; run 50340597759). Kind upgrade: attempt 1 failed M8 (node has no micold-daemon:local after kind load; SAME failure on main run 50301350654 at b17948da, no pin there: a main flake, not ours; the line 'migration not verified; nothing removed' is M9 expected output); attempt 2 failed M2 on the OLD stack (no_capacity load 4.85): the byte-pinned old script ignores MICOLD_LOCAL_START_GATE, so ci/local-fakes.yaml now pins startGateMode warn (9310cf149). Orchestrator waits on CI and merges; then M2"
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
-    state: open
+    state: merged
+    sha: 1dbc5f5453154df16b909805effd954f8b16035e
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
-    state: open
+    state: merged
+    sha: b17948da6
 milestones:
   - id: M1
+    pr: 2713
     tasks: T001-T006
     tier: full
     deliverable: "A daemon refuses create_session and session-starting create_worktree with no_capacity and a reason at its cap or short of memory or load; default mode block. Reviews and completes the #2704 code (reviews A and B), not a rewrite."
-    state: queued
+    state: open
   - id: M2
     tasks: T007-T010
     tier: full
@@ -47,11 +50,35 @@ tasks:
       - gate: full gate, workspace test run, kind e2e
         status: excluded
         reason: "CI runs the rest; core run showed 2 failures in settings write tests that need a non-root user (unreadable file), unrelated"
+  - id: T005
+    unit: "M1 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: "mutation red proof of start_gate.rs decide (11 mutations), core start_gate tests and daemon mcp_start_gate"
+        status: run
+        result: "all caught by the core table; cap mutations (>=, +3, no coordinator slot, check removed) and load mutations are core-only (the daemon test has no live sessions, the known follow-up); mem < to > and memory check removed fail core and daemon; two survivors (memory < to <=, load > to >=) were boundary gaps: test memory_exactly_at_the_floor_and_load_exactly_at_the_bar_are_admitted added, both then fail it; start_gate.rs restored"
+  - id: T006
+    unit: "M1 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: "core daemon_config and start_gate tests, daemon --test mcp (335) and --test mcp_create_session (51)"
+        status: run
+        result: pass
+      - gate: "scoped-gate.sh, CI full gate"
+        status: excluded
+        reason: "scoped gate runs before the PR; CI runs the rest"
 decisions:
   - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
-  - {id: D2, phase: spec, question: "Default mode", answer: "warn", by: agent-resolved, evidence: "as role rows (2416)"}
+  - {id: D2, phase: spec, question: "Default mode", answer: "SUPERSEDED by D4: block", by: agent-resolved, evidence: "as role rows (2416)"}
   - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "SUPERSEDED: delete them (issue criterion 2); callers move to start_capacity and queue.sh pop --gate", by: agent-resolved, evidence: "issue acceptance; scripts cannot reach the tool server, so the agent passes the verdict"}
   - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
+  - {id: D6, phase: milestones, question: "How the daemon test fixtures pin the gate open", answer: "a configuration is set once (DaemonState::set_config is a no-op after the first), so serve_tool_server pins `mode = warn` when no config is set, set_session_config and the Live file add the pin, Fixture::unconfigured() is for tests that set their own config; mcp_start_gate runs the defaults", by: agent-resolved, evidence: "state.rs set_config OnceLock"}
   - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
 reviews:
   - review: spec
@@ -102,11 +129,157 @@ reviews:
     snapshot: "65b64d776c4d4447703a831d7e1ca31361fb3d65:9166c0f7a89b27bd68cb53b15ccbdb356ebf5ae2"
     head: 892375b5a47967b6396dcd614847603e2987423c
     verdict: CLEAN
+  - review: "code A (M1, #2704 code included)"
+    round: 1
+    scope: "git diff b17948da6^..HEAD -- crates docs; code-review high. F1 MAJOR starting sessions uncounted: fixed; F2 MAJOR block-with-room half ran in warn (config set once): fixed, split test; F3 MAJOR cores from available_parallelism: fixed, sched_getaffinity like nproc"
+    snapshot: "7f6f2b8d93e68e528a4c27538914b19afb08b631:de07747892f01ec4af2bfae8fd0661f269fa494f"
+    head: de07747892f01ec4af2bfae8fd0661f269fa494f
+    verdict: CHANGES
+  - review: code A
+    round: 2
+    scope: M1
+    snapshot: "0ab19c51d31e50cbb116cff7a0a70105469ba2db:ef5bf7db1134d6f55a7daa421fc44d9351f19d51"
+    head: ef5bf7db1134d6f55a7daa421fc44d9351f19d51
+    verdict: CLEAN fix diff de07747892..ef5bf7db1
+  - review: conformance B
+    round: 1
+    scope: M1
+    snapshot: "7f6f2b8d93e68e528a4c27538914b19afb08b631:de07747892f01ec4af2bfae8fd0661f269fa494f"
+    head: ef5bf7db1134d6f55a7daa421fc44d9351f19d51
+    verdict: "CLEAN (read de07747892; later fix diff covered by A round 2)"
+  - review: code A CI fix
+    round: 1
+    scope: "2713"
+    snapshot: "b1a8c935b36fb32cf97e48a497d8af30f82cd146:35ec2c84a44a0d851b08c97e0d50117495b20c3e"
+    head: 35ec2c84a44a0d851b08c97e0d50117495b20c3e
+    verdict: "CLEAN (c2e1b0716 reviewed; README row added after, F1 MINOR)"
+  - review: code A
+    round: 3
+    scope: "2713"
+    snapshot: "6890a7980b59f6a825311e9bab5c0debff09494d:2d07122759b83d48b51f81d0b5fc3c9eae98d5e2"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: "CHANGES F1 MAJOR chart test refute matched seed script text; fixed in 2d0712275 (diff ef5bf7db1..35ec2c84a)"
+  - review: code A
+    round: 4
+    scope: "2713"
+    snapshot: "6890a7980b59f6a825311e9bab5c0debff09494d:2d07122759b83d48b51f81d0b5fc3c9eae98d5e2"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: "CLEAN fix diff 35ec2c84a..2d0712275; CI-fix diff ef5bf7db1..2d0712275 covered by rounds 3-4"
+  - review: code A
+    round: 3
+    scope: M1
+    snapshot: "a12785d5cd55721a9bd4288e8c307a8e740d8bea:a6cde5bdf464f126f24cac9d22707cb64ddaf440"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: "CLEAN CI-fix diff ef5bf7db1..2d0712275 (reviewed 35ec2c84a, F1 fixed, re-reviewed CLEAN)"
+  - review: code A CI fix
+    round: 2
+    scope: "2713"
+    snapshot: "a12785d5cd55721a9bd4288e8c307a8e740d8bea:a6cde5bdf464f126f24cac9d22707cb64ddaf440"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: CLEAN re-review of 35ec2c84a..2d0712275
+  - review: conformance B
+    round: 2
+    scope: M1
+    snapshot: "5446ac93bbf2d84cf011192c1da8dcff71c4e854:740be3482058a8c6ed14987914efce3ecc336843"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN round 3 reviewer at 740be3482058a8c6ed14987914efce3ecc336843; first pass at 2d0712275 found MAJOR (drift paths unrecorded), fixed in drift-M1.md"
+  - review: code A
+    round: 4
+    scope: M1
+    snapshot: "b25dba03c4ea49cbc0e2fa3f920ffe9816071e0e:ec5d961f3606ab9b24c208a86b50e1d44c3a770d"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN fix diff 2d0712275..740be3482 (drift-M1.md only), fresh reviewer"
+  - review: code A
+    round: 5
+    scope: "2713"
+    snapshot: "b25dba03c4ea49cbc0e2fa3f920ffe9816071e0e:ec5d961f3606ab9b24c208a86b50e1d44c3a770d"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN fix diff 2d0712275..740be3482 (drift-M1.md only), fresh reviewer"
+  - review: code A CI fix
+    round: 3
+    scope: "2713"
+    snapshot: "b25dba03c4ea49cbc0e2fa3f920ffe9816071e0e:ec5d961f3606ab9b24c208a86b50e1d44c3a770d"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN fix diff 2d0712275..740be3482 (drift-M1.md only), fresh reviewer"
+  - review: code A
+    round: 6
+    scope: M1
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer"
+  - review: code A
+    round: 7
+    scope: "2713"
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer"
+  - review: code A CI fix
+    round: 4
+    scope: "2713"
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer"
+  - review: conformance B
+    round: 3
+    scope: M1
+    snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
+    head: 9308542a6277425fba1a557bbc9befb7de1e3478
+    verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer; CI-fix scope covered by code A reviewer"
+  - review: code A
+    round: 7
+    scope: M1
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer"
+  - review: code A
+    round: 7
+    scope: "2713"
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer"
+  - review: code A CI fix
+    round: 4
+    scope: "2713"
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer"
+  - review: conformance B
+    round: 4
+    scope: M1
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer; scripts-only fix covered by code A reviewer"
+  - review: code A
+    round: 8
+    scope: M1
+    snapshot: "6e2bfbeb64cefdd014b94d23b95998e91e34b34d:9310cf14904724b4579082c7eb8713d49ddc7c5a"
+    head: 9310cf14904724b4579082c7eb8713d49ddc7c5a
+    verdict: "CLEAN fix diff a49c04a53..9310cf149 (local-fakes.yaml pins startGateMode warn for the carried old stack), fresh reviewer"
+  - review: code A
+    round: 9
+    scope: "2713"
+    snapshot: "6e2bfbeb64cefdd014b94d23b95998e91e34b34d:9310cf14904724b4579082c7eb8713d49ddc7c5a"
+    head: 9310cf14904724b4579082c7eb8713d49ddc7c5a
+    verdict: "CLEAN fix diff a49c04a53..9310cf149 (local-fakes.yaml pins startGateMode warn for the carried old stack), fresh reviewer"
+  - review: code A CI fix
+    round: 4
+    scope: "2713"
+    snapshot: "6e2bfbeb64cefdd014b94d23b95998e91e34b34d:9310cf14904724b4579082c7eb8713d49ddc7c5a"
+    head: 9310cf14904724b4579082c7eb8713d49ddc7c5a
+    verdict: "CLEAN fix diff a49c04a53..9310cf149 (local-fakes.yaml pins startGateMode warn for the carried old stack), fresh reviewer"
+  - review: conformance B
+    round: 5
+    scope: M1
+    snapshot: "6e2bfbeb64cefdd014b94d23b95998e91e34b34d:9310cf14904724b4579082c7eb8713d49ddc7c5a"
+    head: 9310cf14904724b4579082c7eb8713d49ddc7c5a
+    verdict: "CLEAN fix diff a49c04a53..9310cf149 (local-fakes.yaml pins startGateMode warn for the carried old stack), fresh reviewer"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
+  - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
 handover: None.
 escalation: None.
 followups:
+  - "Review A M1 MINORs: validate session.start_gate.max_load (finite, positive; NaN disables the load check); count Restarting sessions in live_session_counts; concurrent starts still race between gate and registration (reserve a slot under the gate's lock)"
   - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
   - "Delete supervisor.sh cap and gate with their callers (M5 queue, M20 skill shrink); flip start_gate.mode default to block one release later"
   - "Live-count refusal has a core table test only; a daemon test needs live child processes"

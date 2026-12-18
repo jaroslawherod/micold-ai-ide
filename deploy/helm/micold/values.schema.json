@@ -454,6 +454,9 @@
         "demo": {
           "type": "boolean"
         },
+        "startGateMode": {
+          "enum": ["", "warn", "block"]
+        },
         "env": {
           "type": "array",
           "items": {

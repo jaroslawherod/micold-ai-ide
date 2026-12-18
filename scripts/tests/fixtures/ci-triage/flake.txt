@@ -1,0 +1,3 @@
+running 1 test
+        FAIL [   0.500s] micold-daemon::pty resize_is_applied
+error: test run failed

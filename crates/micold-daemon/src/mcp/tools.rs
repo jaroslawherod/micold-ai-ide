@@ -1044,6 +1044,25 @@ fn cross_session_policy(
     ))
 }
 
+/// The CPUs this process may run on, as the script's `nproc` counted them. `/proc/loadavg` is the
+/// host's load, so a cgroup CPU quota (which `available_parallelism` also honours) must not shrink
+/// the bar it is compared with.
+fn affinity_cores() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        // SAFETY: `set` is a zeroed `cpu_set_t` of the size passed; the call only writes into it.
+        let counted = unsafe {
+            let mut set: libc::cpu_set_t = std::mem::zeroed();
+            (libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut set) == 0)
+                .then(|| u64::from(libc::CPU_COUNT(&set).unsigned_abs()))
+        };
+        if let Some(n) = counted.filter(|n| *n > 0) {
+            return n;
+        }
+    }
+    std::thread::available_parallelism().map_or(1, |n| n.get() as u64)
+}
+
 /// The start gate and cap (spec 2449): refuse `no_capacity` when this daemon cannot hold one more
 /// worker, or its memory or load is short; in `warn` mode only log it. Reads the daemon's own
 /// cgroup through the sampler's last figures, the load and the live sessions, on every call.
@@ -1062,7 +1081,7 @@ fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
         load1: std::fs::read_to_string("/proc/loadavg")
             .ok()
             .and_then(|text| text.split_whitespace().next()?.parse().ok()),
-        cores: std::thread::available_parallelism().map_or(1, |n| n.get() as u64),
+        cores: affinity_cores(),
         live_workers,
         live_coordinators,
     };

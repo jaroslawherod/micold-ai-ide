@@ -10,19 +10,22 @@ model: sonnet
 supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
-phase: milestones
-next_step: "M7: L07 local fixed (L16 owner sign-in port-forward on 18730 orphaned by `k ... &`; now k_bg execs kubectl). Rerun kube-prod-e2e local; then M7 review A round 2 (sonnet) from /tmp/scratch-2689/review-a2-prompt.txt; then PR"
+phase: done
+next_step: handoff
 prs:
   - pr: 2691
-    kind: design
+    purpose: "Design (merged 72c42f9f8)"
     state: merged
-    merge_sha: 72c42f9f8
+  - pr: 2706
+    purpose: "M7 (merged squash 6ca01e40f); close PR opened by orchestrator from local branch close-2689"
+    state: merged
 milestones:
   - id: M7
-    name: crd backend, listener and kind e2e
+    deliverable: crd backend, listener and kind e2e
+    pr: 2706
     tasks: T001-T036
     tier: full
-    state: running
+    state: merged
 tasks:
   - id: T001-T011,T021
     unit: milestone unit M7 (part 1)
@@ -94,6 +97,31 @@ tasks:
       - gate: kind e2e listener shard (A4 create_session)
         status: excluded
         reason: no kind in cloud; CI with run-e2e
+  - id: close
+    unit: close unit
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: plan-drift.sh M7 223e91f 6ca01e4
+        status: run
+        result: "no plan drift (recorded in drift-M7.md: naming, wiring, review fixes; no unbuilt work)"
+      - gate: speckit-tdd-verify
+        status: run
+        result: "FAIL: F1-F5 HIGH, F6-F9 MED, F10-F13 LOW; suites green; remediation tasks.md Phase 7 T037-T045 (followups)"
+      - gate: speckit-converge
+        status: run
+        result: "converged: no unbuilt behaviour beyond Phase 7; FR-009 NotEnrolled vs LinkTimeout naming is T045"
+      - gate: scripts/check-doc-set-complete.sh origin/main HEAD
+        status: run
+        result: see commit
+      - gate: close-diff review (fresh subagent)
+        status: excluded
+        reason: "unit had no Agent tool; diff is specs/ only (verification.md, drift-M7.md, tasks.md Phase 7, spec Status); orchestrator may run it"
+      - gate: kind e2e listener shard
+        status: excluded
+        reason: "no kind in cloud; CI kube-e2e shard listener (scripts/e2e-kind-listener.sh A1-A10) and kube-prod-e2e L16 ran on #2706"
   - id: S
     unit: spec unit
     model: sonnet
@@ -168,6 +196,8 @@ reviews:
     head: 84a154e886b98c547c359b193cdb525504f40f17
     verdict: "MINOR-ONLY: A9 comment, SC-004 wording, CA Secret doc fixed in 84a154e88 (prose only)"
 declined: []
-handover: "M7: merged origin/main (#2657, 00e5c8b45) into PR #2706; T036 moved onto the production-chart local stack (ci/overlays/local.yaml group f, CRDs applied before helm, L16 live check in e2e-kind-local.sh, websocat in kube-prod-e2e). Next: CI on #2706."
+handover: None.
 escalation: None.
-followups: []
+followups:
+  - "tdd-verify FAIL test-strength remediation, tasks.md Phase 7: T037 pin 120 s/30 s bounds (F2), T038 vacuous pod-name assertion (F3), T039 CEL rules evaluated not self-compared (F4), T040 test provisioner_for (F5), T041 backfill test-list/cycle-log (F1), T042 real listener-down delete (F6), T043 fresh enrolment on repair (F7), T044 clock in ListenerApi (F8, F9), T045 regen hint, FR-009 NotEnrolled/LinkTimeout naming, drop(rig.lease) (F11, F12; F10 tasks header fixed in close)"
+  - "close.md step 3 sends test-strength fixes to sonnet autopilot-worker subagents; this unit had no Agent tool, so the orchestrator decides: worker pass now, or a follow-up issue"
