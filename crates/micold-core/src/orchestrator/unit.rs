@@ -216,6 +216,10 @@ mod tests {
             Err(UnitError::Invalid("the project is empty"))
         );
         assert_eq!(
+            NewUnit::new(" ", "w", "d1"),
+            Err(UnitError::Invalid("the project is empty"))
+        );
+        assert_eq!(
             NewUnit::new("p", " ", "d1"),
             Err(UnitError::Invalid("the worktree is empty"))
         );

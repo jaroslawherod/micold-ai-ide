@@ -640,6 +640,19 @@ mod unit_store_tests {
     }
 
     #[test]
+    fn setting_a_live_unit_to_running_again_succeeds() {
+        let store = MemoryUnitStore::default();
+        let unit = store.start_unit(new("w1")).unwrap();
+        store
+            .set_state(&unit.record.id, UnitState::Running)
+            .unwrap();
+        assert_eq!(
+            store.live_unit(&unit.record.project, "w1").unwrap(),
+            Some(unit)
+        );
+    }
+
+    #[test]
     fn an_ended_unit_makes_room_for_a_new_row_and_stays_unchanged() {
         let store = MemoryUnitStore::default();
         let old = store.start_unit(new("w1")).unwrap();

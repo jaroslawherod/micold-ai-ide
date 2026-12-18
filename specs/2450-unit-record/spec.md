@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Closed 2026-12-18 — shipped in PRs #2711, #2712 and the close PR
 
 **Input**: Issue #2450, the minimal cut of M5 of epic #2286 (`specs/2286-coordinator/plan.md`, `mvp.md` D3): orchestrator store rows for one implicit coordinator and for units (project, worktree, coordinator, attempt, state, PR, and the daemon the unit runs on). Core `orchestrator/store.rs` and a new `orchestrator/unit.rs`; orchestrator `db/mod.rs` and a new `db/units.rs`. With no queue, a start without capacity is refused with `no_capacity`.
 
