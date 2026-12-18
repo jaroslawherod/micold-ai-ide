@@ -13,6 +13,7 @@ started: 2026-12-18
 phase: milestones
 next_step: "M1 PR open; orchestrator waits on CI and merges"
 prs:
+  - {pr: 2712, purpose: "milestone M1", state: open}
   - pr: 2711
     purpose: design
     state: merged
