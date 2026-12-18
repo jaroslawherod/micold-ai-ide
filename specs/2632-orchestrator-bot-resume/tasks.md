@@ -7,28 +7,28 @@
 
 ## Phase 1: Setup and Foundational
 
-- [ ] T000 [P] Write failing cases first: in `scripts/tests/autopilot-schema.test.sh` a bot ledger with `owner` validates and a non-string `owner` is refused; in `scripts/tests/autopilot-bot-status.test.sh` a ledger with `owner` renders the same status block
-- [ ] T001 Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/orchestrator-bot/formats.md`
-- [ ] T002 Move `ledger_path`, the lock and the atomic write out of `scripts/autopilot/queue.py` into new `scripts/autopilot/bot_ledger.py` (`locked_update`, `write`); `queue.py` imports them; `scripts/tests/autopilot-queue.test.sh` stays green
+- [X] T000 [P] Write failing cases first: in `scripts/tests/autopilot-schema.test.sh` a bot ledger with `owner` validates and a non-string `owner` is refused; in `scripts/tests/autopilot-bot-status.test.sh` a ledger with `owner` renders the same status block
+- [X] T001 Add optional `owner` (string) to `.claude/skills/speckit-autopilot/schemas/bot-ledger.yml`, then run `scripts/autopilot/schema.sh drift --fix` to regenerate `.claude/skills/coordinator/formats.md` (decision D2: orchestrator-bot is now the coordinator alias)
+- [X] T002 Move `ledger_path`, the lock and the atomic write out of `scripts/autopilot/queue.py` into new `scripts/autopilot/bot_ledger.py` (`locked_update`, `write`); `queue.py` imports them; `scripts/tests/autopilot-queue.test.sh` stays green
 
 ## Phase 2: User Story 1 - Resume the last bot without naming it (P1) 🎯 MVP
 
 **Goal**: `/orchestrator-bot resume` picks the ledger with the latest `last_tick`, reconciles, ends with the status block.
 
-- [ ] T003 [US1] Write failing tests in new `scripts/tests/autopilot-bot-ledger.test.sh` for `select` and `select <bot>` (named ledger, unknown name lists ledgers and refuses, other ledgers untouched; latest `last_tick`, tie by mtime, empty/unparsable last, invalid top refuses, invalid lower listed, no ledger, refusals change no file) and `owner` (OWN, FREE, HELD exit 1 file identical)
-- [ ] T004 [US1] Implement `select` and `owner` in `scripts/autopilot/bot_ledger.py`, add wrapper `scripts/autopilot/bot-ledger.sh` (executable)
-- [ ] T005 [US1] Write failing tests for `restarts`, `row`, `event`, `note`, `tick` (including a `note` case that lowers the limit note to `max_depth`, FR-015; under the lock, refuse a write that would invalidate, never reorder `units`, two concurrent writers lose no update) in `scripts/tests/autopilot-bot-ledger.test.sh`
-- [ ] T006 [US1] Implement `restarts`, `row`, `event`, `note`, `tick` in `scripts/autopilot/bot_ledger.py`
-- [ ] T007 [US1] Write `.claude/skills/orchestrator-bot/resume.md` (steps 1 to 8 of plan.md, per `contracts/resume-command.md`), and edit `.claude/skills/orchestrator-bot/SKILL.md`: `argument-hint`, "Inputs and limits" Resume line, "Ledger" and "Wake and recover" pointers to resume.md, owner check on start and wake (`whoami`, then `bot-ledger.sh owner`, right after the ledger is created or read, FR-018; proved by scenario B7c)
-- [ ] T008 [US1] Run `scripts/tests/autopilot-bot-ledger.test.sh`, `autopilot-queue.test.sh`, `autopilot-schema.test.sh`, `autopilot-schema-drift.test.sh`, `autopilot-bot-status.test.sh`; run quickstart A and scenarios B1, B4 and B9 and record results in the PR
+- [X] T003 [US1] Write failing tests in new `scripts/tests/autopilot-bot-ledger.test.sh` for `select` and `select <bot>` (named ledger, unknown name lists ledgers and refuses, other ledgers untouched; latest `last_tick`, tie by mtime, empty/unparsable last, invalid top refuses, invalid lower listed, no ledger, refusals change no file) and `owner` (OWN, FREE, HELD exit 1 file identical)
+- [X] T004 [US1] Implement `select` and `owner` in `scripts/autopilot/bot_ledger.py`, add wrapper `scripts/autopilot/bot-ledger.sh` (executable)
+- [X] T005 [US1] Write failing tests for `restarts`, `row`, `event`, `note`, `tick` (including a `note` case that lowers the limit note to `max_depth`, FR-015; under the lock, refuse a write that would invalidate, never reorder `units`, two concurrent writers lose no update) in `scripts/tests/autopilot-bot-ledger.test.sh`
+- [X] T006 [US1] Implement `restarts`, `row`, `event`, `note`, `tick` in `scripts/autopilot/bot_ledger.py`
+- [X] T007 [US1] Write `.claude/skills/coordinator/resume.md` (decision D2: orchestrator-bot is now the coordinator alias) (steps 1 to 8 of plan.md, per `contracts/resume-command.md`), and edit `.claude/skills/coordinator/SKILL.md`: `argument-hint`, "Inputs and limits" Resume line, "Ledger" and "Wake and recover" pointers to resume.md, owner check on start and wake (`whoami`, then `bot-ledger.sh owner`, right after the ledger is created or read, FR-018; proved by scenario B7c)
+- [X] T008 [US1] Run `scripts/tests/autopilot-bot-ledger.test.sh`, `autopilot-queue.test.sh`, `autopilot-schema.test.sh`, `autopilot-schema-drift.test.sh`, `autopilot-bot-status.test.sh`; run quickstart A and scenarios B1, B4 and B9 and record results in the PR
 
 ## Phase 3: User Story 2 - Resume a named bot (P1)
 
-- [ ] T009 [US2] Check the named path in `resume.md` against `contracts/resume-command.md`; run scenarios B2 and B3 and record results in the PR
+- [X] T009 [US2] Check the named path in `resume.md` against `contracts/resume-command.md`; run scenarios B2 and B3 and record results in the PR
 
 ## Phase 4: User Story 3 - Recover what is not healthy (P2)
 
-- [ ] T010 [US3] Make sure `resume.md` row classes (dead, asking, reset half done, worktree gone, other project, CI-waiting), depth refusal (FR-017) and held-owner refusal (FR-018) match `contracts/resume-command.md`; run scenarios B5, B6, B7, B7b, B7c and B8 and record results in the PR
+- [X] T010 [US3] Make sure `resume.md` row classes (dead, asking, reset half done, worktree gone, other project, CI-waiting), depth refusal (FR-017) and held-owner refusal (FR-018) match `contracts/resume-command.md`; run scenarios B5, B6, B7, B7b, B7c and B8 and record results in the PR
 
 ## Dependencies
 

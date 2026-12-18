@@ -14,6 +14,7 @@ Generated from the schemas shared with the `speckit-autopilot` skill
 | `cap` | int | yes |  |
 | `priority` | text | yes |  |
 | `focus` | text | no | the owner's current focus |
+| `owner` | string | no | session id of the bot acting on this ledger; written by bot-ledger.sh owner |
 | `last_tick` | string | yes | events after it are this tick's |
 | `units` | list of bot-row | no |  |
 | `events` | list | no |  |

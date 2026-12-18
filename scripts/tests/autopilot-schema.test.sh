@@ -78,4 +78,7 @@ for k in status blocked esc; do
 done
 ok "receive status" "$("$S" new status | "$S" receive -)" "ok status u2484"
 ok "receive bad blocked" "$("$S" new blocked | sed 's/^blocker:.*//' | "$S" receive - 2>/dev/null)" "A u2484: invalid blocker"
+# bot-ledger owner (#2632): an optional string, the session id of the bot acting on the ledger
+ok "bot-ledger: owner validates" "$("$S" new bot-ledger owner=6b0f2c9e-sess | "$S" validate bot-ledger -)" "valid bot-ledger"
+ok "bot-ledger: a non-string owner is refused" "$("$S" new bot-ledger | sed 's/^bot: .*/&\nowner: [a, b]/' | "$S" validate bot-ledger - | head -1 | cut -d: -f1)" "invalid owner"
 exit $fail

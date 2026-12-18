@@ -6,6 +6,7 @@ fields:
   cap: {type: int, example: 3}
   priority: {type: text, example: "start order"}
   focus: {type: text, required: false, about: "the owner's current focus"}
+  owner: {type: string, required: false, about: "session id of the bot acting on this ledger; written by bot-ledger.sh owner"}
   last_tick: {type: string, example: "2026-12-14T10:00:00Z", about: "events after it are this tick's"}
   units: {type: list, ref: bot-row, min: 0, required: false}
   events:

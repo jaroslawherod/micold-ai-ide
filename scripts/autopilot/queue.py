@@ -1,25 +1,13 @@
 #!/usr/bin/env python3
 """The coordinator's task queue (#2591). See queue.sh for the commands."""
-import fcntl
 import os
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import schema  # noqa: E402
+from bot_ledger import Refused, ledger_path, locked_update  # noqa: E402
 
 LIVE = ("starting", "running", "asking")
-
-
-class Refused(Exception):
-    pass
-
-
-def ledger_path(bot):
-    if bot.endswith(".yml") or "/" in bot:
-        return bot
-    return os.path.join(os.environ.get("ORCHESTRATOR_DIR", ".orchestrator"), bot + ".yml")
 
 
 def gh_issue(issue, *fields):
@@ -189,43 +177,12 @@ CMDS = {"add": cmd_add, "push": cmd_push, "move": cmd_move, "drop": cmd_drop, "l
         "next": cmd_next, "pop": cmd_pop}
 
 
-def write(path, doc):
-    errs = schema.validate("bot-ledger", doc)
-    if errs:
-        raise Refused("would invalidate the ledger: " + "; ".join(errs))
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".queue-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write("\n".join(schema.dump(doc)) + "\n")
-        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
-
-
 def main(argv):
     if len(argv) < 2 or argv[0] not in CMDS:
         print(__doc__.strip() + "\nusage: queue.sh add|push|move|drop|list|next|pop <bot> ...", file=sys.stderr)
         return 2
-    path = ledger_path(argv[1])
     try:
-        if not os.path.isfile(path):
-            raise Refused("no ledger at %s" % path)
-        with open(path + ".lock", "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            try:
-                doc = schema.parse(open(path).read())
-            except schema.YamlError as e:
-                raise Refused("the ledger is not readable: %s" % e)
-            errs = schema.validate("bot-ledger", doc)
-            if errs:
-                raise Refused("the ledger is invalid: " + "; ".join(errs))
-            doc.setdefault("units", [])
-            out, changed = CMDS[argv[0]](doc, argv[2:])
-            if changed:
-                write(path, doc)
+        out = locked_update(ledger_path(argv[1]), lambda doc: CMDS[argv[0]](doc, argv[2:]))
         if out:
             print(out)
         return 0
