@@ -23,6 +23,10 @@
 
 ### User Story 1 - A full daemon refuses another session (Priority: P1)
 
+**Why**: a daemon in a 6 GiB cgroup that starts too many agents is OOM-killed.
+
+**Independent Test**: the daemon tool-server test `mcp_start_gate` and the core `start_gate` table.
+
 **Acceptance Scenarios**:
 
 1. **Given** `[session.start_gate] mode = "block"` and a daemon with little available memory, **When** an agent calls `create_session`, **Then** it is refused with code `no_capacity` and a reason naming the figures; nothing is created.
@@ -33,11 +37,25 @@
 
 A coordinator needs the cap and the gate before it starts a unit. They come from the runtime, so a pod of its own gets its own answer.
 
+**Independent Test**: `mcp_start_capacity` over the tool server, and the shell suites of the changed scripts.
+
 **Acceptance Scenarios**:
 
 1. **Given** the tool server, **When** an agent calls `start_capacity`, **Then** it gets the cap, the live counts, the free worker slots and `admit` with the reason of the refusal `create_session` would give; it creates nothing.
 2. **Given** the repository, **When** `scripts/autopilot/supervisor.sh cap` or `gate` is run, **Then** it is an unknown command (exit 2), and no script, skill or test calls either.
 3. **Given** `queue.sh pop <bot> --gate FAIL "<reason>"`, **When** a unit is ready, **Then** it is refused with that reason and the row stays `queued`; with `--gate PASS` it is marked `starting`.
+
+### Edge Cases
+
+- No cgroup files or no `/proc/loadavg` (macOS, a bare host): that check is skipped, the cap and the live count still apply.
+- Two `create_session` calls at once: each reads the live count under the state lock it already takes, so the second sees the first's session; a start racing the sampler may read memory one sample old (the sampler interval bounds it).
+- A limit under the reserve: the cap is 1, never 0.
+- `start_capacity` with a missing or bad config: it uses the defaults, like the gate.
+- A coordinator start: weighs one third, added on top of the worker cap; a second one is refused.
+
+## Out of scope
+
+Dedicated per-pod limits (the gate already reads the cgroup it runs in), queue ordering (M5), the web client, gating `start_session` of an existing session.
 
 ## Requirements *(mandatory)*
 
