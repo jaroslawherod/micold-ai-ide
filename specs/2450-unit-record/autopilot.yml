@@ -11,17 +11,19 @@ supervised: true
 worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
 started: 2026-12-18
 phase: milestones
-next_step: "milestone M1 after the design PR merges"
+next_step: "M1 PR open; orchestrator waits on CI and merges"
 prs:
-  - {pr: 2711, purpose: "design PR", state: open}
+  - {pr: 2712, purpose: "milestone M1", state: open}
   - pr: 2711
     purpose: design
-    state: open
+    state: merged
+    sha: 223e91fa1df37ceb2ff202be3c29760ad6693597
 milestones:
   - id: M1
     tasks: "T001-T011"
     tier: full
-    state: queued
+    pr: 2712
+    state: running
     deliverable: "a structured session started through the orchestrator leaves a persistent running unit row (implicit coordinator, attempt 1, daemon as placement only) that survives restart; no daemon id in any result, event or record"
 tasks:
   - id: S
@@ -34,6 +36,15 @@ tasks:
       - gate: Rust scoped gate
         status: excluded
         reason: "spec only, no code change"
+  - id: M1
+    unit: milestone M1 (T001-T011)
+    model: opus
+    effort: high
+    executes: self
+    state: running
+    gates:
+      - {gate: "Rust scoped gate", status: run, result: "green: core and daemon orchestrator tests, ws_units, store_migrations, fmt, clippy; one unrelated environmental failure terminal_history_store dir mode"}
+      - {gate: "Postgres chain", status: excluded, reason: "no PostgreSQL URL in this unit; CI runs the dialect test"}
 decisions:
   - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
   - {id: D2, phase: spec, question: "Where a no_capacity refusal leaves the store", answer: "No unit row on a refused start", by: agent-resolved, evidence: "issue #2450 scope"}
@@ -104,7 +115,28 @@ reviews:
     snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
     head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
     verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
-declined: []
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
+    head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
+    verdict: CLEAN
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
+    head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
+    verdict: "CHANGES: 1 MAJOR (test flake: random UUID hex searched for d1; fixed)"
+  - review: Review A M1
+    round: 2
+    scope: M1
+    snapshot: "c8bb25d008596c4bf46a0bf9660d51437d7fb8a1:76b5e2e709fe1c0462787493ad37d138c3609a61"
+    head: 76b5e2e709fe1c0462787493ad37d138c3609a61
+    verdict: "CLEAN (fix confirmed, re-review sonnet)"
+declined:
+  - {milestone: M1, review: B, finding: "F2 no_capacity fake-daemon ws test", why: "not reachable over ws, the M4 gate is in the MCP layer; unknown project and unknown_provider used, stated in the PR"}
+  - {milestone: M1, review: B, finding: "F3 events stream names no daemon", why: "the start result and stored record are checked; events carry no daemon by existing design"}
+  - {milestone: M1, review: B, finding: "F1 plan-drift UNPLANNED/MISSING", why: "path-form parse artifacts; T005, T006 and T011 name the files"}
 handover: None.
 escalation: None.
 followups:

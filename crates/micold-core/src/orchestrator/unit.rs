@@ -1,0 +1,255 @@
+//! The unit record (#2450): what the orchestrator keeps of each unit of work, one row per unit,
+//! with the daemon it runs on kept apart from the serializable record (FR-009).
+
+use std::fmt;
+
+use serde::{Deserialize, Serialize};
+
+use super::store::StoreError;
+
+/// A unit's id.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct UnitId(String);
+
+impl UnitId {
+    /// The id `text` names.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
+    /// The id as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for UnitId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// A coordinator's id; `implicit` until real coordinators exist.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct CoordinatorId(String);
+
+/// The id of the one implicit coordinator each tenant has.
+pub const IMPLICIT_COORDINATOR: &str = "implicit";
+
+impl CoordinatorId {
+    /// The id `text` names.
+    pub fn new(text: impl Into<String>) -> Self {
+        Self(text.into())
+    }
+
+    /// The tenant's implicit coordinator.
+    pub fn implicit() -> Self {
+        Self::new(IMPLICIT_COORDINATOR)
+    }
+
+    /// The id as text.
+    pub fn as_str(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for CoordinatorId {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+/// Where a unit stands. Only the set and a store update are fixed here; later work drives the
+/// transitions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum UnitState {
+    /// Created and live: at most one per worktree.
+    Running,
+    /// Ended on request.
+    Stopped,
+    /// Ended with its work finished.
+    Done,
+    /// Ended by a failure.
+    Failed,
+}
+
+impl UnitState {
+    /// The stored text.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Self::Running => "running",
+            Self::Stopped => "stopped",
+            Self::Done => "done",
+            Self::Failed => "failed",
+        }
+    }
+
+    /// The state `text` names, or `None`.
+    pub fn parse(text: &str) -> Option<Self> {
+        match text {
+            "running" => Some(Self::Running),
+            "stopped" => Some(Self::Stopped),
+            "done" => Some(Self::Done),
+            "failed" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
+
+/// A unit as every wire or tool output may show it: no daemon (FR-009).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitRecord {
+    /// The unit's id.
+    pub id: UnitId,
+    /// The project's daemon-independent identity.
+    pub project: String,
+    /// The worktree directory; `.` for the project root.
+    pub worktree: String,
+    /// The coordinator the unit belongs to.
+    pub coordinator: CoordinatorId,
+    /// Starts at 1, raised by one.
+    pub attempt: u32,
+    /// Where the unit stands.
+    pub state: UnitState,
+    /// The pull request, once known; at least 1.
+    pub pr: Option<u64>,
+}
+
+/// A stored unit: the record plus the daemon it runs on. Deliberately not serializable, so the
+/// placement cannot reach a wire form by a derive.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StoredUnit {
+    /// The record.
+    pub record: UnitRecord,
+    /// The daemon the unit runs on (placement only).
+    pub daemon: String,
+}
+
+/// What a new unit needs: a project, a worktree and the daemon it starts on.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewUnit {
+    project: String,
+    worktree: String,
+    daemon: String,
+}
+
+impl NewUnit {
+    /// A new unit; an empty project or worktree is refused (FR-010).
+    pub fn new(
+        project: impl Into<String>,
+        worktree: impl Into<String>,
+        daemon: impl Into<String>,
+    ) -> Result<Self, UnitError> {
+        let (project, worktree) = (project.into(), worktree.into());
+        if project.trim().is_empty() {
+            return Err(UnitError::Invalid("the project is empty"));
+        }
+        if worktree.trim().is_empty() {
+            return Err(UnitError::Invalid("the worktree is empty"));
+        }
+        Ok(Self {
+            project,
+            worktree,
+            daemon: daemon.into(),
+        })
+    }
+
+    /// The project.
+    pub fn project(&self) -> &str {
+        &self.project
+    }
+
+    /// The worktree.
+    pub fn worktree(&self) -> &str {
+        &self.worktree
+    }
+
+    /// The daemon it starts on.
+    pub fn daemon(&self) -> &str {
+        &self.daemon
+    }
+}
+
+/// Why a unit store call failed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum UnitError {
+    /// The input breaks a rule (empty name, PR below 1).
+    Invalid(&'static str),
+    /// The worktree already has a live unit.
+    LiveUnitExists,
+    /// No such unit.
+    NotFound,
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl fmt::Display for UnitError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Invalid(why) => write!(f, "invalid unit: {why}"),
+            Self::LiveUnitExists => f.write_str("the worktree already has a live unit"),
+            Self::NotFound => f.write_str("no such unit"),
+            Self::Store(error) => write!(f, "{error}"),
+        }
+    }
+}
+
+impl std::error::Error for UnitError {}
+
+impl From<StoreError> for UnitError {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_new_unit_refuses_an_empty_project_or_worktree() {
+        assert_eq!(
+            NewUnit::new("", "w", "d1"),
+            Err(UnitError::Invalid("the project is empty"))
+        );
+        assert_eq!(
+            NewUnit::new("p", " ", "d1"),
+            Err(UnitError::Invalid("the worktree is empty"))
+        );
+        assert!(NewUnit::new("p", "w", "d1").is_ok());
+    }
+
+    #[test]
+    fn a_state_reads_back_from_its_text_and_an_unknown_one_does_not() {
+        for state in [
+            UnitState::Running,
+            UnitState::Stopped,
+            UnitState::Done,
+            UnitState::Failed,
+        ] {
+            assert_eq!(UnitState::parse(state.as_str()), Some(state));
+        }
+        assert_eq!(UnitState::parse("wat"), None);
+    }
+
+    #[test]
+    fn the_serialized_record_names_no_daemon() {
+        let record = UnitRecord {
+            id: UnitId::new("u1"),
+            project: "remote:github.com/acme/tool".to_owned(),
+            worktree: "w1".to_owned(),
+            coordinator: CoordinatorId::new("implicit"),
+            attempt: 1,
+            state: UnitState::Running,
+            pr: None,
+        };
+        let json = serde_json::to_string(&record).unwrap();
+        assert!(!json.contains("daemon"), "{json}");
+        assert!(json.contains(r#""state":"running""#), "{json}");
+        let back: UnitRecord = serde_json::from_str(&json).unwrap();
+        assert_eq!(back, record);
+    }
+}
