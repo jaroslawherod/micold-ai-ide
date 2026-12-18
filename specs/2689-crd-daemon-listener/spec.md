@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Draft, design for owner review (this run stops here; nothing is built)
+**Status**: Closed 2026-12-18 — shipped in PRs #2691 (design), #2706 (M7). Open follow-ups: `tasks.md` Phase 7 (T037-T045, test strength from `tdd/verification.md`)
 
 **Input**: Issue #2689. jaro, 2026-12-17: "I would like to implmenet something similar to github runners. That there is an listener and daemon template then orchestrator can create an instance by creating the crd the listener should create pod deployment. Initially start with 1 coordinator = 1 pod and workers created by coordinator are running withing same pod but that will change in future"
 

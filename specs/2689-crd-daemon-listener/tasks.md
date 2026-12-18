@@ -1,7 +1,7 @@
 # Tasks: Daemon instances from a template, created by a listener from a custom resource
 
 **Input**: spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md in this directory
-**Epic**: #1957 milestone M7 (Q2); #2460 depends on it. Design only in the PR that carries this file: nothing below is built yet.
+**Epic**: #1957 milestone M7 (Q2); #2460 depends on it. Designed in #2691, built in #2706 (M7); Phase 7 is open test-strength remediation.
 **Tests**: every implementation task has its test in the same group (Constitution I); the kind shard is the milestone's end-to-end test (FR-018).
 **Format**: `[ID] [P?] [Story] description with file path`. `[P]` = different files, no dependency.
 
@@ -83,3 +83,17 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 - **Verify**: `mise run test-core`, `scripts/chart-check.sh`, `scripts/tests/chart-listener.test.sh`, kind `listener` shard (quickstart §B, steps A1 to A10 and A8b)
 - **Depends on**: #1957 M5 (#2667) merged; M6 not required (research R1 to R3)
 - **Tier**: full
+
+## Phase 7: TDD remediation
+
+**FAIL (see `tdd/verification.md`): the feature is not done until T037 to T041 (HIGH findings) are cleared.** Run commands from the repo root.
+
+- [ ] T037 [F2] Pin the 120 s enrol bound and the 30 s listener bound from both sides in `crates/micold-daemon/tests/crd_provisioner.rs:177` (and `:143`): pending at 100 s, failed `LinkTimeout` by 122 s; `ListenerNotRunning` between 30 s and 35 s. Proof: `cargo test -p micold-daemon --test crd_provisioner`, then mutate `crd.rs:206` 120 to 1200 and `:205` 30 to 300 and see failures; restore.
+- [ ] T038 [F3] Replace the vacuous disjunction at `crates/micold-daemon/tests/listener_reconcile.rs:331` with an assertion that the pod `micold-d1` exists after the leader's due pass. Proof: `cargo test -p micold-daemon --test listener_reconcile only_the_lease_holder`.
+- [ ] T039 [F4] In `crates/micold-core/tests/daemon_instance_crd.rs:176` stop comparing the rules to the generator's own constants: assert literal expected CEL text and evaluate the immutability and parent rules over old/new objects (or record in the test that only A5/A6 cover them and add a CEL evaluation to the e2e shard). Proof: `cargo test -p micold-core --test main daemon_instance_crd::`; mutate `IMMUTABLE_RULE` to allow `role` to change and see a failure.
+- [ ] T040 [F5] Test `provisioner_for` (`crates/micold-daemon/src/orchestrator/mod.rs:712`): `crd` yields the CRD backend, `pod` the pod backend, any other value an error, never both. Proof: new test in `crates/micold-daemon/tests/orchestrator/` passes; swap the match arms and see it fail.
+- [ ] T041 [F1] Backfill evidence: create `tdd/test-list.md` mapping behaviors B1..B19 to tests, and for each of the mutants in `tdd/verification.md` record the failing test; going forward record red output per cycle in `tdd/cycle-log.md`. Proof: `/speckit-tdd-verify 2689-crd-daemon-listener` shows no `TEST_AFTER` caused by a missing log (history stays `LIKELY`).
+- [ ] T042 [F6] Make the "listener down" delete test real in `listener_reconcile.rs:213`: delete with no pass in between, then a fresh `Executor` over the same store and cluster. Proof: `cargo test -p micold-daemon --test listener_reconcile delete_while`.
+- [ ] T043 [F7] Assert a new enrolment token is requested and the enrol Secret exists after pod repair in `listener_reconcile.rs:152`. Proof: same file; remove the token fetch in the executor repair path and see a failure.
+- [ ] T044 [F8, F9] Inject a clock into `ListenerApi` and drop the 1.1 s sleep in `crates/micold-daemon/tests/listener_enrollment.rs:157`; split `enrollment_by_standing_and_rate_limit` per standing. Proof: `cargo test -p micold-daemon --test listener_enrollment` with no wall-clock sleep.
+- [ ] T045 [F10, F11, F12] Fix `tasks.md:4` header, the regen command at `daemon_instance_crd.rs:21`, the `NotEnrolled` / `LinkTimeout` naming in spec FR-009 or the code, and remove `drop(rig.lease)` at `crd_provisioner.rs:166`. Proof: `grep -n "nothing below is built" specs/2689-crd-daemon-listener/tasks.md` empty.
