@@ -593,7 +593,8 @@ Every session is a `worker` for now, so blocking a worker rule binds the session
 Before it starts a session, a coordinator can ask the daemon whether there is room. `start_capacity`
 takes no arguments, is open to every session, changes nothing and is not itself held back by the
 start gate. It answers from the same figures and the same decision that `create_session` and a
-session-starting `create_worktree` refuse by, so the two never disagree:
+session-starting `create_worktree` refuse by, so for the same readings the two agree. The answer is
+advisory: memory, load and the live sessions can change before the start:
 
 ```json
 {"mode": "block", "cap": 3, "live_workers": 2, "live_coordinators": 1,
@@ -605,7 +606,7 @@ session-starting `create_worktree` refuse by, so the two never disagree:
 | `mode` | the start gate's setting, `block` or `warn`, from `[session.start_gate]` |
 | `cap` | how many workers the daemon's memory holds; `null` when the daemon cannot read its memory limit |
 | `live_workers`, `live_coordinators` | the AI CLI sessions running or starting in this daemon, by role (every session is a `worker` for now, so `live_coordinators` is `0`) |
-| `free_workers` | how many more workers fit; `null` with no `cap` |
+| `free_workers` | how many more workers fit under the cap (memory and load are judged by `admit` only); `null` with no `cap` |
 | `admit` | `true` when a worker start passes the cap, memory and load checks |
 | `reason` | `null`, or why `admit` is `false`: the text a refusal carries after `no_capacity: ` |
 

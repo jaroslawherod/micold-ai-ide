@@ -108,7 +108,8 @@ pub struct Capacity {
     pub cap: Option<u64>,
     pub live_workers: u64,
     pub live_coordinators: u64,
-    /// The workers that still fit, the coordinator's slot not counted; `None` with no `cap`.
+    /// The workers that still fit under the cap, the coordinator's reserved slot being part of the
+    /// total; `None` with no `cap`. Only the cap is counted: `verdict` also weighs memory and load.
     pub free_workers: Option<u64>,
     /// May a session of the asked role start? The first check that fails, with its reason.
     pub verdict: Result<(), Refusal>,

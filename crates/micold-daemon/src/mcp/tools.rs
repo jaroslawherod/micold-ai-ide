@@ -1122,10 +1122,7 @@ fn start_capacity(state: &DaemonState) -> Value {
     let (settings, readings) = start_gate_inputs(state);
     let view = gate::capacity(&readings, &settings, micold_core::depth::Role::Worker);
     json!({
-        "mode": match settings.mode {
-            micold_core::mcp::policy::RuleMode::Block => "block",
-            micold_core::mcp::policy::RuleMode::Warn => "warn",
-        },
+        "mode": settings.mode,
         "cap": view.cap,
         "live_workers": view.live_workers,
         "live_coordinators": view.live_coordinators,
