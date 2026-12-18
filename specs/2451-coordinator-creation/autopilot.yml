@@ -53,5 +53,5 @@ reviews:
     round: 1
     scope: plan
     snapshot: "53c37975b042c7bfba84f9c6662212f2bc5f9731:afd258a13085303c1edfff25854a921db971960a"
-    head: HEADPLACE
+    head: d7cce89f366785c0da08332e73f6027acb315c0d
     verdict: "CHANGES: 1 MAJOR, 3 MINOR (fixed)"
