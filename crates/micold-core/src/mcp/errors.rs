@@ -128,7 +128,7 @@ pub const REFUSALS: &[Refusal] = &[
     row(
         "no_capacity",
         ErrorCategory::ServiceError,
-        "reserved, nothing emits it yet (M4 #2449): no capacity is left to start another session or worker",
+        "the start gate found no capacity to start another session: workers at the daemon's cap, or memory or load short",
         "wait for a running session to finish, then call again",
     ),
     row(
@@ -339,6 +339,16 @@ impl OpError {
     /// (spec 2448) and still leading the message.
     pub fn refused_by_role(code: &'static str, reason: &str) -> Self {
         Self::new(ErrorCategory::RefusedByPolicy, format!("{code}: {reason}")).with_code(code)
+    }
+
+    /// The start gate's refusal (spec 2449): a service error under the `no_capacity` code, the
+    /// message leading with the code like a role row's.
+    pub fn no_capacity(reason: &str) -> Self {
+        Self::new(
+            ErrorCategory::ServiceError,
+            format!("no_capacity: {reason}"),
+        )
+        .with_code("no_capacity")
     }
 
     /// This failure under a more specific `code`; it must be a row of [`REFUSALS`].

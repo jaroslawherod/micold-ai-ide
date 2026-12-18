@@ -34,9 +34,17 @@ impl MemoryHub {
         held.clone().map(|snapshot| DaemonMsg::Memory { snapshot })
     }
 
+    /// The last sample held, `None` before the first one or when memory is unavailable (the start
+    /// gate, spec 2449, reads this: it judges the cgroup the daemon itself runs in).
+    #[must_use]
+    pub fn snapshot(&self) -> Option<MemorySnapshot> {
+        let held = self.last.lock().unwrap_or_else(PoisonError::into_inner);
+        held.clone().flatten()
+    }
+
     /// Hold `next`; true when it differs in `percent_used`, `events` or availability from the one
     /// held (or none was held yet).
-    fn replace(&self, next: &Option<MemorySnapshot>) -> bool {
+    pub fn replace(&self, next: &Option<MemorySnapshot>) -> bool {
         let mut held = self.last.lock().unwrap_or_else(PoisonError::into_inner);
         let changed = match (&*held, next) {
             (None, _) => true,

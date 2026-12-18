@@ -2102,3 +2102,23 @@ fn session_role_rules_default_to_warn_and_take_block_per_row() {
     assert_eq!(rules.mode(RoleRow::AgentParent), RuleMode::Warn);
     assert_eq!(rules.mode(RoleRow::WorkerDelete), RuleMode::Warn);
 }
+
+// --- spec 2449 M4: `[session.start_gate]` ---
+
+#[test]
+fn session_start_gate_defaults_to_warn_and_takes_its_limits() {
+    use crate::mcp::policy::RuleMode;
+    use crate::start_gate::StartGate;
+    assert_eq!(ok(&host("")).session.start_gate, StartGate::default());
+    let gate = ok(&host(
+        "[session.start_gate]\nmode = \"block\"\nreserve_mib = 1000\nper_unit_mib = 2000\nmin_available_mib = 300\nmax_load = 7.5\n",
+    ))
+    .session
+    .start_gate;
+    assert_eq!(gate.mode, RuleMode::Block);
+    assert_eq!((gate.reserve_mib, gate.per_unit_mib), (1000, 2000));
+    assert_eq!(
+        (gate.min_available_mib, gate.max_load),
+        (Some(300), Some(7.5))
+    );
+}
