@@ -748,6 +748,7 @@ fn sample_catalog() -> CatalogSnapshot {
         schema_version: 1,
         last_active: Some(PathBuf::from("/a")),
         projects: vec![ProjectSnapshot {
+            area: None,
             daemon: Default::default(),
             identity: Default::default(),
             pane_layout: Some("{\"layout_version\":1}".into()),
@@ -1673,7 +1674,7 @@ fn the_minimum_compatible_version_stays_97() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 116);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 117);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

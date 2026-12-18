@@ -44,6 +44,7 @@ fn bindings_including_the_default_key_round_trip_through_project_state() {
         display_name: "one".into(),
         is_git_repo: true,
         availability: Availability::Available,
+        area: None,
     });
     ws.bindings.insert(
         PathBuf::from(PROJECT),
@@ -72,6 +73,7 @@ fn a_legacy_state_file_without_bindings_loads_with_none() {
         display_name: "one".into(),
         is_git_repo: true,
         availability: Availability::Available,
+        area: None,
     });
     store.save(&ws).unwrap();
     let file = store.project_state_path(&PathBuf::from(PROJECT));
@@ -192,6 +194,7 @@ fn a_binding_written_by_the_client_survives_the_daemons_stale_save() {
         display_name: "one".into(),
         is_git_repo: true,
         availability: Availability::Available,
+        area: None,
     });
     store.save(&ws).unwrap();
     store

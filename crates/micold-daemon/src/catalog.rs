@@ -651,6 +651,7 @@ impl Catalog {
                     worktrees,
                     sessions,
                     clone: None,
+                    area: p.area.clone(),
                 }
             })
             .collect();

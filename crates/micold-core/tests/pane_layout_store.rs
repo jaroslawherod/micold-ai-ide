@@ -43,6 +43,7 @@ fn workspace_with(layout: Option<PaneLayout>) -> Workspace {
         display_name: "one".into(),
         is_git_repo: true,
         availability: Availability::Available,
+        area: None,
     });
     if let Some(l) = layout {
         ws.pane_layouts.insert(PathBuf::from(PROJECT), l);

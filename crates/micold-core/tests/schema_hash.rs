@@ -379,8 +379,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 113 → 114 for #1952's Claude state (`ClaudeState`, `ClaudeStateRefresh`);
 /// 114 → 115 for #2630's binding notice (`SessionSummary.binding_notice`);
 /// 115 → 116 for #1727's peer calls
-/// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 116;
+/// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`);
+/// 116 → 117 for #2460's coordinator state area (`CoordinatorSessionStart`, `CoordinatorLedgerWrite`,
+/// `CoordinatorAreaRemove`, `CoordinatorSessionStarted`, `ProjectSnapshot.area`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 117;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -420,9 +422,9 @@ fn every_field_this_feature_added_is_present_in_one_protocol_source() {
     }
     assert_eq!(
         canonicalize(&messages).matches("provider: AiCli,").count(),
-        2,
-        "exactly two `provider: AiCli` fields ride the wire: one inbound on `SessionCreate`, one \
-         outbound on `SessionSummary`"
+        3,
+        "exactly three `provider: AiCli` fields ride the wire: one inbound on `SessionCreate`, one \
+         outbound on `SessionSummary`, and #2460's inbound `CoordinatorSessionStart`"
     );
 }
 
@@ -607,6 +609,27 @@ fn the_notification_kinds_and_the_threshold_are_in_the_hashed_source() {
     }
     // The number itself is pinned once, by `FEATURE_026_PROTOCOL_VERSION` above: BUG-454 took 35
     // after this, so this test checks only what version 34 added.
+}
+
+#[test]
+fn the_coordinator_area_messages_are_in_the_hashed_source() {
+    // #2460 M1 (version 117, contracts/link-protocol.md): one bump for all three and their answer.
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "CoordinatorSessionStart {",
+        "require_existing_area: bool,",
+        "CoordinatorLedgerWrite {",
+        "CoordinatorAreaRemove {",
+        "CoordinatorSessionStarted {",
+        "area_created: bool,",
+        "area: Option<crate::project::CoordinatorAreaTag>,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 117's hash does not cover the state area"
+        );
+    }
 }
 
 #[test]

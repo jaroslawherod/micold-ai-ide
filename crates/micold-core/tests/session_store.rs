@@ -22,6 +22,7 @@ fn workspace_with_sessions() -> (Workspace, PathBuf, SessionId) {
         display_name: "proj".to_string(),
         is_git_repo: true,
         availability: Availability::Available,
+        area: None,
     };
     let id = SessionId::from_uuid(Uuid::from_u128(0x1234));
     let mut sessions = BTreeMap::new();
@@ -112,6 +113,7 @@ fn null_title_restores_as_pending() {
             display_name: "proj".to_string(),
             is_git_repo: true,
             availability: Availability::Available,
+            area: None,
         }],
         active: None,
         sessions,
@@ -148,6 +150,7 @@ fn default_session_persists_as_null_worktree_dir_and_roundtrips() {
             display_name: "proj".to_string(),
             is_git_repo: true,
             availability: Availability::Available,
+            area: None,
         }],
         active: None,
         sessions,
@@ -233,6 +236,7 @@ fn round_trip_mode(mode: PermissionMode) -> (Session, String) {
             display_name: "proj".to_string(),
             is_git_repo: true,
             availability: Availability::Available,
+            area: None,
         }],
         active: None,
         sessions: BTreeMap::from([(path.clone(), vec![session])]),
@@ -367,6 +371,7 @@ fn round_trip_structured(edit: impl FnOnce(&mut Session)) -> (Session, String) {
             display_name: "proj".to_string(),
             is_git_repo: true,
             availability: Availability::Available,
+            area: None,
         }],
         active: None,
         sessions: BTreeMap::from([(path.clone(), vec![session])]),

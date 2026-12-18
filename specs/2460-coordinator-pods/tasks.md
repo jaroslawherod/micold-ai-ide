@@ -9,10 +9,10 @@ first. **Documentation**: the user-guide tasks sit in the milestone that ships t
 
 ## Phase 1: Setup and foundation (M1)
 
-- [ ] T001 [US5] Test: round-trip serde of `CoordinatorSessionStart`, `CoordinatorLedgerWrite`, `CoordinatorAreaRemove` and their answers, and the one `PROTOCOL_VERSION` bump, in `crates/micold-core/tests/schema_hash.rs` and `crates/micold-core/src/protocol/messages.rs` tests (contracts/link-protocol.md)
-- [ ] T002 [US5] Add the three link messages and answers to `crates/micold-core/src/protocol/messages.rs`; bump `PROTOCOL_VERSION` once in `crates/micold-core/src/protocol/version.rs`; add `CAP_COORDINATOR_AREA = "coordinator-area/1"` to `crates/micold-core/src/work_order.rs`; `Project::area: Option<CoordinatorAreaTag>` in `crates/micold-core/src/project.rs`
-- [ ] T003 [P] [US5] Test: `crates/micold-core/src/orchestrator/briefing.rs` unit tests: first briefing names the coordinator and its projects, "no projects" sentence for an empty selection, never a daemon id (FR-011, FR-021, SC-006)
-- [ ] T004 [US5] `crates/micold-core/src/orchestrator/briefing.rs` (`Briefing::first`, `render`) and the `pub mod` and re-export in `crates/micold-core/src/orchestrator/mod.rs`
+- [x] T001 [US5] Test: round-trip serde of `CoordinatorSessionStart`, `CoordinatorLedgerWrite`, `CoordinatorAreaRemove` and their answers, and the one `PROTOCOL_VERSION` bump, in `crates/micold-core/tests/schema_hash.rs` and `crates/micold-core/src/protocol/messages.rs` tests (contracts/link-protocol.md)
+- [x] T002 [US5] Add the three link messages and answers to `crates/micold-core/src/protocol/messages.rs`; bump `PROTOCOL_VERSION` once in `crates/micold-core/src/protocol/version.rs`; add `CAP_COORDINATOR_AREA = "coordinator-area/1"` to `crates/micold-core/src/work_order.rs`; `Project::area: Option<CoordinatorAreaTag>` in `crates/micold-core/src/project.rs`
+- [x] T003 [P] [US5] Test: `crates/micold-core/src/orchestrator/briefing.rs` unit tests: first briefing names the coordinator and its projects, "no projects" sentence for an empty selection, never a daemon id (FR-011, FR-021, SC-006)
+- [x] T004 [US5] `crates/micold-core/src/orchestrator/briefing.rs` (`Briefing::first`, `render`) and the `pub mod` and re-export in `crates/micold-core/src/orchestrator/mod.rs`
 - [ ] T005 [US5] Test (red first): `SqlCoordinatorRuntimeStore` round-trips both tables (`coordinator_areas`, `coordinator_runtime`) on SQLite and PostgreSQL, record survives a reopen, in `crates/micold-daemon/tests/orchestrator/coordinator_runtime_store.rs`
 - [ ] T006 [US5] Migration `0019_coordinator_runtime.sql` (sqlite and postgres; next free number after M12a) in `crates/micold-daemon/migrations/{sqlite,postgres}/`, fixtures `crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0019.sql`, `crates/micold-daemon/src/orchestrator/db/mod.rs` and `crates/micold-daemon/src/orchestrator/db/coordinator_runtime.rs`
 

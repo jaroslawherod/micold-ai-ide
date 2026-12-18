@@ -11,15 +11,15 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
-phase: pr
-next_step: "Design PR: orchestrator opens it from /tmp/scratch-2460/pr-title.txt and pr-body.md, waits CI, merges"
+phase: milestones
+next_step: "M1 continue: T007-T010 (daemon state area, tagged project, link arms; M12a-independent), then T005/T006 and T011-T014 once M12a #2451 is on origin/main"
 prs: []
 milestones:
   - id: M1
     tasks: "T001–T014"
     tier: full
     deliverable: "state area on a daemon: coordinator session in a git-backed worktree, committed, survives restart, removed with the coordinator (Refs #2453)"
-    state: queued
+    state: running
   - id: M2
     tasks: "T015–T023"
     tier: full
@@ -51,7 +51,45 @@ tasks:
       - gate: M12a state check (origin/main 6d4da4ea1)
         status: run
         result: "not merged; design branch origin/claude/project-thread-794ikq read (plan/tasks CLEAN)"
+  - id: M1-T001-T004
+    unit: milestone unit M1 (local branch m1-2460, stacked on design head 9ebbd53e6)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo fmt --check
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: cargo test -p micold-core --lib (coordinator_area_tests, briefing) and --test main
+        status: run
+        result: "pass; 2 unrelated failures (settings_refuses_save_over_failed_read, settings_write_is_logged) because the cloud container runs as root, unreadable files stay readable"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind/kubectl unavailable in the cloud container; CI with run-e2e (T013 not written yet)"
+  - id: M1-T005-T014
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: M12a state check (origin/main 12cbc1664, 2026-12-18)
+        status: run
+        result: "not merged: PR #2728 is a draft with spec artifacts only, no create_coordinator, CoordinatorStore or migration 0018 in code"
 decisions:
+  - id: D13
+    phase: milestones
+    question: "M12a #2451 is not on origin/main (plan Merge order: no milestone starts before it). Start M1?"
+    answer: "Build the M12a-independent part now (T001-T004 core wire and briefing, T007-T010 daemon state area); T005/T006 (migration number and FK to coordinators), T011/T012 (CoordinatorStore::get, implicit/removed, remove_coordinator), T013 (C1 needs create_coordinator) and T014 wait for M12a. Commit locally only; no PR until M12a lands."
+    by: agent-resolved
+    evidence: "orchestrator dispatch prompt (build against what M1 needs, record what waits on M12a); gh api pulls/2728 (draft, specs only)"
   - id: D1
     phase: spec
     question: Is orchestrator or daemon state the recovery source for coordinator pods?
@@ -192,6 +230,16 @@ reviews:
     head: 503e18f986ebdfc47e0123f8553967e18b370127
     verdict: "CLEAN: 1 MINOR fixed (stale pending row dropped)"
 declined: []
-handover: None.
+handover: |
+  Done (local commits on m1-2460, not pushed): T001-T004. Wire: ClientMsg::{CoordinatorSessionStart, CoordinatorLedgerWrite,
+  CoordinatorAreaRemove}, OperationResult::CoordinatorSessionStarted, ProjectSnapshot.area (before pane_layout), PROTOCOL_VERSION 117,
+  CAP_COORDINATOR_AREA (defined; NOT yet announced in orchestrator_link/mod.rs DAEMON capabilities: announce it in T010 only, with the arms).
+  Project::area + CoordinatorAreaTag persisted in StoredProject (catalog.rs snapshot carries p.area). Briefing::first/render in
+  core orchestrator/briefing.rs (NO_PROJECTS const). Busy is the ErrorKind used for an occupied area (there is no Occupied kind;
+  catalog::CreateSessionError::Occupied maps to it in server.rs ~1913).
+  Next: T007 red test crates/micold-daemon/tests/state_area.rs (wire into tests/main.rs; one_session_per_worktree.rs and
+  cleared_session_restart.rs are separate [[test]] targets in Cargo.toml), then T008 src/state_area.rs, T009/T010.
+  Waits on M12a (#2451 PR #2728, draft): T005/T006, T011-T014 (see decision D13). Reviews A and B not run yet.
+  No local-only blockers; the two core settings test failures are root-only environment noise.
 escalation: None.
 followups: []
