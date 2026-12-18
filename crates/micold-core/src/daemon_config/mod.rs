@@ -64,6 +64,9 @@ pub struct DaemonConfig {
     pub ai: Ai,
     #[serde(default)]
     pub session: Session,
+    /// `[mcp]` (#1727): how this daemon takes part in the MCP tools across daemons.
+    #[serde(default)]
+    pub mcp: Mcp,
     #[serde(default)]
     pub network: Option<Network>,
     #[serde(default)]
@@ -635,6 +638,16 @@ pub struct Place {
     pub file: PathBuf,
     #[serde(rename = "as")]
     pub as_path: PathBuf,
+}
+
+/// `[mcp]` (#1727, FR-007, FR-008).
+#[derive(Debug, Clone, PartialEq, Eq, Default, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Mcp {
+    /// Hide this daemon's sessions and worktrees from the agents of other daemons; its own
+    /// agents are unaffected. Off by default.
+    #[serde(default)]
+    pub hide_from_other_daemons: bool,
 }
 
 /// `[session]`.

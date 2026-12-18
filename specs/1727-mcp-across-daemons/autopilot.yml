@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: feat/1727_triage-mcp-across-daemons
 started: 2026-12-08
 phase: milestones
-next_step: "PR #2490 pushed with reviews A and B CLEAN at the head; CI then merge by the orchestrator"
+next_step: "M2 PR open; CI then merge by the orchestrator"
 prs:
   - pr: 2290
     purpose: Design
@@ -271,6 +271,78 @@ reviews:
     snapshot: "03c3f9164c389bf46b8557982c0e88c314c2b45a:f505e11346ba7678cae30f8a6ba5ea5213c2d43d"
     head: f505e11346ba7678cae30f8a6ba5ea5213c2d43d
     verdict: "CLEAN (own fresh sonnet reviewer, delta fbf18d03c..f505e1134; no findings; plan-drift clean)"
+  - review: Review A
+    round: 1
+    scope: M2
+    snapshot: "unknown:bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d"
+    head: bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d
+    verdict: "CHANGES (opus, 2 MAJOR: F1 fixed a8743b254; F2 PeerHidden test added, needs-update/timeout and FR-010 tests declined, accepted by round 2)"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "unknown:bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d"
+    head: bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d
+    verdict: "CLEAN (sonnet, 3 MINOR)"
+  - review: Review A
+    round: 2
+    scope: M2
+    snapshot: "dae58efe517dc6eadf0ea35facc28de03c192c38:8d6f18cddcc6f681b79234a7896e6a0a53ea6100"
+    head: 8d6f18cddcc6f681b79234a7896e6a0a53ea6100
+    verdict: "CLEAN (fresh sonnet reviewer on fix diff bc16bfa0b..a8743b254; fixes hold, declines stand; original round-2 agent result was lost, this is a re-dispatch)"
+  - review: Review A
+    round: 1
+    scope: "2683"
+    snapshot: "unknown:bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d"
+    head: bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d
+    verdict: "CHANGES (opus, 2 MAJOR, see M2 row)"
+  - review: Review B
+    round: 1
+    scope: "2683"
+    snapshot: "unknown:bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d"
+    head: bc16bfa0b0bfc2a7c28ffa4c218587b705ad890d
+    verdict: "CLEAN (sonnet, 3 MINOR)"
+  - review: Review A
+    round: 2
+    scope: "2683"
+    snapshot: "dae58efe517dc6eadf0ea35facc28de03c192c38:8d6f18cddcc6f681b79234a7896e6a0a53ea6100"
+    head: 8d6f18cddcc6f681b79234a7896e6a0a53ea6100
+    verdict: "CLEAN (fresh sonnet reviewer on fix diff bc16bfa0b..a8743b254)"
+  - review: Review B
+    round: 2
+    scope: M2
+    snapshot: "unknown:c9ec7e7057c3bdfec053a6e8a37f99b135561f44"
+    head: c9ec7e7057c3bdfec053a6e8a37f99b135561f44
+    verdict: "CHANGES (sonnet, 1 MAJOR: dial.rs unrecorded in drift-M2.md; fixed by a drift line, plan-drift.sh clean; Verify green)"
+  - review: Review B
+    round: 2
+    scope: "2683"
+    snapshot: "unknown:c9ec7e7057c3bdfec053a6e8a37f99b135561f44"
+    head: c9ec7e7057c3bdfec053a6e8a37f99b135561f44
+    verdict: "CHANGES (sonnet, 1 MAJOR: dial.rs unrecorded in drift-M2.md; fixed by a drift line, plan-drift.sh clean; Verify green)"
+  - review: Review B
+    round: 3
+    scope: M2
+    snapshot: "unknown:4dcb020cbfc44d877c94b8318ba7ed1369c6eb01"
+    head: 4dcb020cbfc44d877c94b8318ba7ed1369c6eb01
+    verdict: "CLEAN (sonnet, scoped on the drift-M2 fix; plan-drift clean)"
+  - review: Review B
+    round: 3
+    scope: "2683"
+    snapshot: "unknown:4dcb020cbfc44d877c94b8318ba7ed1369c6eb01"
+    head: 4dcb020cbfc44d877c94b8318ba7ed1369c6eb01
+    verdict: "CLEAN (sonnet, scoped on the drift-M2 fix; plan-drift clean)"
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "unknown:37d0876c884543fb32cac2cf181f58074c883d7b"
+    head: 37d0876c884543fb32cac2cf181f58074c883d7b
+    verdict: "CLEAN (sonnet, scoped on a8743b254..HEAD: main merge and docs only, M2 intact)"
+  - review: Review A
+    round: 3
+    scope: "2683"
+    snapshot: "unknown:37d0876c884543fb32cac2cf181f58074c883d7b"
+    head: 37d0876c884543fb32cac2cf181f58074c883d7b
+    verdict: "CLEAN (sonnet, scoped on a8743b254..HEAD: main merge and docs only, M2 intact)"
 declined:
   - milestone: M1
     review: A

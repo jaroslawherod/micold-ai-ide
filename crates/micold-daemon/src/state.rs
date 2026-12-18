@@ -2336,6 +2336,13 @@ impl DaemonState {
             .unwrap_or_default()
     }
 
+    /// Whether `[mcp] hide_from_other_daemons` is on in the configuration in force (#1727,
+    /// FR-007), read on every call so a live edit applies to the next one.
+    pub fn hidden_from_peers(&self) -> bool {
+        self.config_current()
+            .is_some_and(|config| config.mcp.hide_from_other_daemons)
+    }
+
     /// This daemon's start script as its configuration file names it now (not as the watcher last
     /// applied it), and whether it may change it (#2061 M6a3b). **Blocking**: the file is read.
     pub fn startup_script(

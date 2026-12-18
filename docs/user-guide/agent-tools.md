@@ -641,6 +641,15 @@ orchestrator and other daemons of the same project are too, the AI sees the sess
   type into other sessions** in Settings → Environment): when it is off, it is refused before any
   other daemon is asked.
 
+### Hiding a daemon from other daemons
+
+Set `[mcp]` `hide_from_other_daemons = true` in a daemon's configuration (see
+[the daemon configuration](daemon-configuration.md#mcp)) to keep its sessions out of reach of agents
+of other daemons, for example a container with sensitive work. While it is on, those agents do not
+see its sessions in `list_sessions`, a ref naming one of them is `not_found` exactly as for a session
+that does not exist, and the daemon is not named in `unreachable`, not even while it is offline. Its
+own agents are unaffected, and still see the other daemons of the project.
+
 Without an orchestrator, the tools behave as before: refs carry no prefix and there is no
 `unreachable` list. Creating, stopping and deleting still act on the daemon the AI runs on. See
 [Running a host daemon and container daemons together](sandboxed-daemon.md#running-a-host-daemon-and-container-daemons-together).

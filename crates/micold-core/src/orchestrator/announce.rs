@@ -52,6 +52,10 @@ pub struct LinkAnnouncement {
     /// project, offline ones too. Absent from an older daemon.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub project_identities: Vec<crate::project_identity::ProjectIdentity>,
+    /// The daemon's `[mcp] hide_from_other_daemons` is on (#1727, FR-007): agents of other daemons
+    /// are not shown its sessions. Absent (false) from an older daemon.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden_from_peers: bool,
 }
 
 /// Why the orchestrator refused a link.
@@ -314,6 +318,22 @@ mod tests {
         assert!(!std::str::from_utf8(&bare)
             .unwrap()
             .contains("project_identities"));
+    }
+
+    #[test]
+    fn hidden_from_peers_rides_the_announcement_and_defaults_to_false() {
+        let hidden = LinkAnnouncement {
+            hidden_from_peers: true,
+            ..announcement(OLD).unwrap()
+        };
+        let text = encode_announcement(&hidden);
+        let text = std::str::from_utf8(&text).unwrap();
+        assert!(announcement(text).unwrap().hidden_from_peers);
+        assert!(!announcement(OLD).unwrap().hidden_from_peers);
+        let bare = encode_announcement(&announcement(OLD).unwrap());
+        assert!(!std::str::from_utf8(&bare)
+            .unwrap()
+            .contains("hidden_from_peers"));
     }
 
     #[test]

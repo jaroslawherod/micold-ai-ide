@@ -125,6 +125,8 @@ pub struct ResolvedView {
     pub session_files: Vec<SessionFileView>,
     /// `session.max_depth` in force, the default 3 included (spec 2286).
     pub session_max_depth: u8,
+    /// `mcp.hide_from_other_daemons` in force (#1727), false by default.
+    pub mcp_hide_from_other_daemons: bool,
     pub ca_file: Option<PathBuf>,
     pub startup: Option<StartupView>,
     /// `None` when the file has no `[orchestrator]` table.
@@ -294,6 +296,7 @@ pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
             .map(|(k, p)| (k.clone(), probe(p.path())))
             .collect(),
         session_max_depth: config.session.max_depth().get(),
+        mcp_hide_from_other_daemons: config.mcp.hide_from_other_daemons,
         session_files: config
             .session
             .files
@@ -524,6 +527,11 @@ impl std::fmt::Display for ResolvedView {
             )?;
         }
         writeln!(f, "session.max_depth: {}", self.session_max_depth)?;
+        writeln!(
+            f,
+            "mcp.hide_from_other_daemons: {}",
+            self.mcp_hide_from_other_daemons
+        )?;
         if let Some(p) = &self.ca_file {
             writeln!(f, "network.ca_file: {}", p.display())?;
         }

@@ -1420,14 +1420,15 @@ where
             } => {
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
-                    let result = crate::mcp::peer_serve::serve(
+                    let answer = crate::mcp::peer_serve::answer(
                         Arc::clone(&state),
+                        req,
                         caller_daemon,
                         identity,
                         call,
                     )
                     .await;
-                    state.send(id, DaemonMsg::PeerServed { req, result });
+                    state.send(id, answer);
                 });
             }
             ClientMsg::Goodbye => break,
