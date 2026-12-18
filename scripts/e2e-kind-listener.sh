@@ -23,6 +23,9 @@ listener_ok() {
 }
 listener_failed=0
 listener_fails=0
+# Under the caller's `set -e`, a command that fails outside a listener_fail guard would end the run
+# with no word of where: say the line and the command first.
+trap 'say "listener: ERR exit $? at line $LINENO: $BASH_COMMAND" >&2' ERR
 listener_step_mark=0
 lis_sa="system:serviceaccount:$lis_ns:micold-listener"
 prov_sa_name="system:serviceaccount:$ns:micold-provisioner"
@@ -228,15 +231,18 @@ EOF
     listener_ok A6
 
     # A7: a deleted pod is repaired; never two pods at once (SC-005).
-    old="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
-    lisk delete pods -l "$sel" --wait=false >/dev/null
+    # items[*], not items[0]: kubectl's jsonpath exits 1 on an empty list, which under set -e ended
+    # the run right after "A6 ok" with no output.
+    old="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].metadata.uid}' 2>/dev/null || true)"
+    [ -n "$old" ] || listener_fail "A7 no pod of $did before the delete"
+    lisk delete pods -l "$sel" --wait=false >/dev/null || listener_fail "A7 delete the pod of $did"
     # The orchestrator restarts mid-flight: it must not create a second instance (US4.2).
     k -n "$ns" rollout restart deployment/micold-orchestrator >/dev/null || listener_fail "A7 orchestrator restart"
     repaired=0
     for i in $(seq 1 60); do
       [ "$(lisk get pods -l "$sel" -o name | wc -l)" -le 1 ] || listener_fail "A7 two pods of $did"
-      now="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
-      if [ -n "$now" ] && [ "$now" != "$old" ] && [ "$(listener_phase "$inst")" = "Ready/" ]; then repaired=1; break; fi
+      now="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].metadata.uid}' 2>/dev/null || true)"
+      if [ -n "$now" ] && [ "$now" != "$old" ] && [ "${now// /}" = "$now" ] && [ "$(listener_phase "$inst")" = "Ready/" ]; then repaired=1; break; fi
       sleep 2
     done
     [ "$repaired" = 1 ] || listener_fail "A7 the pod of $did was not repaired"
@@ -259,7 +265,7 @@ EOF
     done
     # A8, listener restarting: a daemon removed during a listener rollout leaves nothing (FR-016).
     if rid="$(listener_add_start e2e-restart)" && listener_wait_state "$rid" running; then
-      k -n "$ns" rollout restart deployment/micold-listener >/dev/null
+      k -n "$ns" rollout restart deployment/micold-listener >/dev/null || listener_fail "A8 listener restart"
       e2e_client_call "{\"id\": 14, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$rid\", \"confirm\": true}" >/dev/null ||
         listener_fail "A8 remove during the listener restart"
       for kind in pod pvc secret daemoninstance; do
@@ -271,11 +277,11 @@ EOF
     fi
     # A8, listener down: removed while scaled to 0, the leftovers go once it is back (US3.2).
     if zid="$(listener_add_start e2e-down)" && listener_wait_state "$zid" running; then
-      k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null
+      k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null || listener_fail "A8 scale the listener to 0"
       e2e_client_call "{\"id\": 15, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$zid\", \"confirm\": true}" >/dev/null ||
         listener_fail "A8 remove with the listener down"
       sleep 5
-      k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null
+      k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null || listener_fail "A8 scale the listener back to 2"
       for kind in pod pvc secret daemoninstance; do
         e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$zid" 60 || listener_fail "A8 a $kind of $zid is left after the listener came back"
       done
@@ -290,7 +296,8 @@ EOF
   # A8b: the keep template leaves the claim on remove (US3.5), then the default comes back.
   if listener_install --set provisioner.crd.template=keep && e2e_owner_signin "$ns" && kid="$(listener_add_start e2e-keep)"; then
     listener_wait_state "$kid" running || listener_fail "A8b $kid not running"
-    e2e_client_call "{\"id\": 12, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$kid\", \"confirm\": true}" >/dev/null
+    e2e_client_call "{\"id\": 12, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$kid\", \"confirm\": true}" >/dev/null ||
+      listener_fail "A8b remove request"
     for kind in pod secret; do
       e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$kid" 30 || listener_fail "A8b a $kind of $kid is left"
     done
@@ -322,7 +329,7 @@ EOF
   listener_install && e2e_owner_signin "$ns" || listener_fail "A9 restoring advertiseUrl"
 
   # A10: no listener: the start fails ListenerNotRunning (FR-019); back up, the daemon runs.
-  k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null
+  k -n "$ns" scale deployment/micold-listener --replicas=0 >/dev/null || listener_fail "A10 scale the listener to 0"
   lisk delete lease micold-listener --ignore-not-found >/dev/null 2>&1 || true
   if nid="$(listener_add_start e2e-nolistener)"; then
     cause=""
@@ -332,8 +339,9 @@ EOF
       sleep 2
     done
     case "$cause" in *ListenerNotRunning* | *listener_not_running*) ;; *) listener_fail "A10 cause '$cause'" ;; esac
-    k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null
-    e2e_client_call "{\"id\": 13, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$nid\"}" >/dev/null
+    k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null || listener_fail "A10 scale the listener back to 2"
+    e2e_client_call "{\"id\": 13, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$nid\"}" >/dev/null ||
+      listener_fail "A10 start request"
     listener_wait_state "$nid" running || listener_fail "A10 $nid not running once the listener is back"
     listener_ok A10
   else
@@ -343,14 +351,15 @@ EOF
 
   # Leak check (FR-012): no token and no Secret value in the objects, events or logs.
   leak="$(
-    lisk get daemoninstances,events -o yaml 2>/dev/null
-    k -n "$ns" logs -l app.kubernetes.io/instance=micold --all-containers --tail=-1 2>/dev/null
+    lisk get daemoninstances,events -o yaml 2>/dev/null || true
+    k -n "$ns" logs -l app.kubernetes.io/instance=micold --all-containers --tail=-1 2>/dev/null || true
   )"
-  grep -q 'mce_' <<<"$leak" && listener_fail "leak: a token (mce_) in the objects, events or logs"
-  for v in $(lisk get secrets -l micold.dev/daemon -o jsonpath='{range .items[*]}{.data.*}{" "}{end}' 2>/dev/null); do
-    grep -qF "$v" <<<"$leak" && listener_fail "leak: a Secret value in the objects, events or logs"
+  ! grep -q 'mce_' <<<"$leak" || listener_fail "leak: a token (mce_) in the objects, events or logs"
+  for v in $(lisk get secrets -l micold.dev/daemon -o jsonpath='{range .items[*]}{.data.*}{" "}{end}' 2>/dev/null || true); do
+    ! grep -qF "$v" <<<"$leak" || listener_fail "leak: a Secret value in the objects, events or logs"
   done
   listener_ok leak
 fi
 [ -z "${E2E_PF_PID:-}" ] || kill "$E2E_PF_PID" 2>/dev/null || true
 [ "$listener_failed" = 0 ] || listener_dump
+trap - ERR
