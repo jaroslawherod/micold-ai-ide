@@ -70,14 +70,18 @@ fn assert_passed_the_gate(f: &Fixture, dir: &str, result: &serde_json::Value) {
 }
 
 #[tokio::test]
-async fn warn_mode_and_a_daemon_with_room_let_the_start_through() {
+async fn warn_mode_lets_a_short_daemon_start_the_session() {
     let f = Fixture::unconfigured().await;
-    // Warn mode: the same short daemon still starts the session.
     set_session_config(&f.state, "[session.start_gate]\nmode = \"warn\"\n");
     f.state.memory().replace(&Some(sample(6144, 500)));
     let result = f.attempt(DEFAULT, "g2", json!({"prompt": "go"})).await;
     assert_passed_the_gate(&f, "g2", &result);
-    // Block mode with room: not refused for capacity.
+}
+
+/// A configuration is set once, so block mode with room needs its own daemon.
+#[tokio::test]
+async fn block_mode_with_room_lets_the_start_through() {
+    let f = Fixture::unconfigured().await;
     set_session_config(&f.state, BLOCK);
     f.state.memory().replace(&Some(sample(6144, 5000)));
     let result = f.attempt(DEFAULT, "g3", json!({"prompt": "go"})).await;
