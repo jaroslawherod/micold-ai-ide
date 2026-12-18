@@ -170,7 +170,9 @@ m4() {
 m4_diag() {
   sudo ls -lnR "$DATA/orchestrator-pvc/github-tokens" "$DATA/orchestrator/github-tokens" >&2 || true
   newpsql "SELECT id, name, owner FROM github_tokens" >&2 || true
-  k -n "$NS" logs deployment/micold-orchestrator --tail 400 2>&1 | grep -iE "token|task|hold|order|warn|error" | tail -60 >&2 || true
+  newpsql "SELECT * FROM project_registry" >&2 || true
+  newpsql "SELECT at, actor, action, target, detail FROM audit_log ORDER BY at DESC LIMIT 15" >&2 || true
+  k -n "$NS" logs deployment/micold-orchestrator --all-containers --tail 600 2>&1 | grep -iE "token|task|hold|order|warn|error" | tail -60 >&2 || true
   k -n "$NS" logs micold-daemon-0 -c daemon --tail 400 2>&1 | grep -iE "token|task|order|warn|error" | tail -40 >&2 || true
 }
 run_check M4 m4 || note_rc 1
