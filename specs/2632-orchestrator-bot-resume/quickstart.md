@@ -33,3 +33,16 @@ plus `bot-ledger.sh row`. Copy each ledger before the run to compare after (SC-0
 | B9 | every row `done` and deleted | resume | status, "Finish", no heartbeat |
 
 Steps and outputs: [contracts/resume-command.md](contracts/resume-command.md).
+
+## Results (M1, PR #2707; close unit)
+
+- A: bot-ledger 65 at M1, 83 after the close unit's added cases; queue 33, schema 254, schema-drift 13, bot-status 11 ok, 0 failed.
+- B1, B2 (script part): `select` names the newer `bot-b` and lists `bot-a` with its tick;
+  `select bot-a` selects `bot-a`; no file changed.
+- B3: `select bot-c` prints `refused: no ledger bot-c`, lists both ledgers, exits 1, no file changed.
+- B7: `owner` held by a live session prints `HELD S9`, exits 1, ledger byte-identical.
+- B7b: `owner` not among live sessions prints `FREE`; `owner` becomes the new session.
+- B8: the units ran at depth 1, where `resume.md` step 1 refuses before any ledger read.
+- **Not run**: B4, B5, B6, B7c and B9, and the agent part of B1 and B2. They need a fresh root
+  session with live children, which an autopilot unit (depth 1) cannot be. They stay open as a
+  follow-up for the coordinator (ledger `followups`).
