@@ -96,6 +96,12 @@ reviews:
     snapshot: "65b64d776c4d4447703a831d7e1ca31361fb3d65:9166c0f7a89b27bd68cb53b15ccbdb356ebf5ae2"
     head: 8dc9df60a67d8c81d28c28a106b26ee8964746dc
     verdict: CLEAN
+  - review: tasks
+    round: 4
+    scope: "2710"
+    snapshot: "65b64d776c4d4447703a831d7e1ca31361fb3d65:9166c0f7a89b27bd68cb53b15ccbdb356ebf5ae2"
+    head: 892375b5a47967b6396dcd614847603e2987423c
+    verdict: CLEAN
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
 handover: None.
