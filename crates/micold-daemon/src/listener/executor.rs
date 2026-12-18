@@ -152,7 +152,7 @@ impl Executor {
             .iter()
             .filter(|o| o.name != instance.name && !o.deleting)
             .filter(|o| o.spec.template_ref.name == instance.spec.template_ref.name)
-            .filter(|o| o.status.as_ref().is_some_and(|s| s.phase.counts()))
+            .filter(|o| o.status.as_ref().is_some_and(DaemonInstanceStatus::counts))
             .count() as u32;
         let observed = Observed {
             generation: instance.generation,

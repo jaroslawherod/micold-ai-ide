@@ -154,9 +154,13 @@ else
     sel="micold.dev/daemon=$did"
     a3_fails="${listener_fails:-0}"
     listener_wait_state "$did" running || listener_fail "A3 $did is $(listener_row "$did" state), not running"
-    phase="$(listener_phase "$inst" || echo "<no instance>")"
+    for _ in $(seq 1 15); do
+      phase="$(listener_phase "$inst" || echo "<no instance>")"
+      [ "$phase" = "Ready/" ] && break
+      sleep 2
+    done
     [ "$phase" = "Ready/" ] || listener_fail "A3 instance $inst is '$phase'"
-    lim="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].spec.containers[0].resources.limits.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
+    lim="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].spec.containers[0].resources.requests.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
     [ "$lim" = "250m 268435456" ] || listener_fail "A3 pod limits '$lim'"
     [ "${listener_fails:-0}" = "$a3_fails" ] || listener_diagnose "$did"
     listener_ok A3

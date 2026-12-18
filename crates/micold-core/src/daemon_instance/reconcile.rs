@@ -11,6 +11,10 @@ use super::spec::{
 };
 use crate::orchestrator::provisioning::KubernetesSettings;
 
+/// How soon an instance whose pod is being made or starting is looked at again, so `Ready`
+/// follows the pod within seconds rather than at the next resync.
+pub const STARTING_POLL: Duration = Duration::from_secs(2);
+
 /// How the instance's pod is doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PodState {
@@ -128,7 +132,10 @@ pub fn plan(
     }
     match observed.pod {
         PodState::Running => set(&mut out, carry(&prev, Phase::Ready, None)),
-        PodState::Pending => set(&mut out, carry(&prev, Phase::Starting, None)),
+        PodState::Pending => {
+            set(&mut out, carry(&prev, Phase::Starting, None));
+            out.push(Action::RequeueAfter(STARTING_POLL));
+        }
         PodState::Failing(reason) => {
             let mut next = carry(&prev, Phase::Creating, Some(reason));
             next.attempts = prev.attempts + 1;
@@ -164,7 +171,7 @@ fn create(
     if template.refusal().is_some() {
         return set(out, pending(Reason::TemplateInvalid));
     }
-    if !prev.phase.counts() && observed.others_counted >= template.max_instances {
+    if !prev.counts() && observed.others_counted >= template.max_instances {
         return set(out, pending(Reason::TemplateFull));
     }
     out.push(Action::Create {
@@ -175,6 +182,7 @@ fn create(
     next.pod_name = Some(super::names::instance_name(&spec.daemon_id));
     next.template_generation = Some(generation);
     set(out, next);
+    out.push(Action::RequeueAfter(STARTING_POLL));
 }
 
 /// `prev` moved to `phase` with `reason`, keeping the pod, generation and attempts.
@@ -272,7 +280,8 @@ mod tests {
         assert_eq!(actions[0], Action::AddFinalizer);
         assert_eq!(creates(&actions), Some(true));
         assert_eq!(phase_set(&actions), Some((Phase::Creating, None)));
-        let Some(Action::SetStatus(s)) = actions.last() else {
+        let Some(Action::SetStatus(s)) = actions.iter().find(|a| matches!(a, Action::SetStatus(_)))
+        else {
             panic!("{actions:?}")
         };
         assert_eq!(s.pod_name.as_deref(), Some("micold-d1"));
@@ -286,6 +295,9 @@ mod tests {
         o.pod = PodState::Pending;
         let a = plan(&spec(), Some(&status(Phase::Creating)), &o);
         assert_eq!(phase_set(&a), Some((Phase::Starting, None)));
+        assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)));
+        let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
+        assert_eq!(a, vec![Action::RequeueAfter(STARTING_POLL)]);
         o.pod = PodState::Running;
         let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
         assert_eq!(phase_set(&a), Some((Phase::Ready, None)));
@@ -347,6 +359,10 @@ mod tests {
             phase_set(&a),
             Some((Phase::Pending, Some(Reason::TemplateFull)))
         );
+        // Admitted but waiting on its token: it keeps its slot and is not turned away.
+        let waiting = DaemonInstanceStatus::new(Phase::Pending)
+            .with_reason(Reason::EnrollmentTokenUnavailable);
+        assert_eq!(creates(&plan(&spec(), Some(&waiting), &o)), Some(true));
         assert!(creates(&a).is_none());
         let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
         assert!(creates(&a).is_some(), "a counted instance is repaired");

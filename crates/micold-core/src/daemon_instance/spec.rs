@@ -297,6 +297,26 @@ pub enum Reason {
     Internal,
 }
 
+impl DaemonInstanceStatus {
+    /// Whether the instance holds a slot of its template's `maxInstances`: a counting phase, or
+    /// `Pending` after it passed the capacity check and its objects could not be made yet (an
+    /// enrolment token, a quota, a name clash). Without this, instances admitted but waiting on the
+    /// orchestrator never fill the template and a later one is admitted beyond the limit.
+    pub fn counts(&self) -> bool {
+        self.phase.counts()
+            || (self.phase == Phase::Pending
+                && self.reason.is_some_and(|r| {
+                    !matches!(
+                        r,
+                        Reason::TemplateMissing
+                            | Reason::TemplateInvalid
+                            | Reason::TemplateFull
+                            | Reason::Unsupported
+                    )
+                }))
+    }
+}
+
 impl Reason {
     /// Every reason.
     pub const ALL: [Reason; 12] = [
@@ -477,5 +497,9 @@ mod tests {
                    "message": Reason::TemplateFull.message(), "attempts": 0})
         );
         assert!(Phase::Suspended.counts() && !Phase::Pending.counts() && !Phase::Failed.counts());
+        let pending = |r| DaemonInstanceStatus::new(Phase::Pending).with_reason(r);
+        assert!(pending(Reason::EnrollmentTokenUnavailable).counts());
+        assert!(!pending(Reason::TemplateFull).counts() && !pending(Reason::Unsupported).counts());
+        assert!(!DaemonInstanceStatus::new(Phase::Pending).counts());
     }
 }
