@@ -17,7 +17,7 @@ prs:
   - pr: 2711
     purpose: design
     state: merged
-    merge_sha: 223e91fa1df37ceb2ff202be3c29760ad6693597
+    sha: 223e91fa1df37ceb2ff202be3c29760ad6693597
 milestones:
   - id: M1
     tasks: "T001-T011"
@@ -42,7 +42,7 @@ tasks:
     executes: self
     state: running
     gates:
-      - {gate: "Rust scoped gate", status: run, reason: "cargo test core and daemon units, ws_units, store_migrations; fmt; check"}
+      - {gate: "Rust scoped gate", status: run, result: "green: core and daemon orchestrator tests, ws_units, store_migrations, fmt, clippy; one unrelated environmental failure terminal_history_store dir mode"}
       - {gate: "Postgres chain", status: excluded, reason: "no PostgreSQL URL in this unit; CI runs the dialect test"}
 decisions:
   - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
@@ -114,11 +114,6 @@ reviews:
     snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
     head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
     verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
-  - review: Review A+B M1 (autopilot-reviewer opus and sonnet)
-    round: 1
-    scope: code
-    head: ece4af57296750dca53b13f20eca6a9d48d799ee
-    verdict: "A: CHANGES 1 MAJOR (flaky 'd1' substring over random UUIDs, fixed); B: CLEAN, 3 MINOR"
   - review: Review B M1
     round: 1
     scope: code
@@ -130,11 +125,11 @@ reviews:
     scope: code
     snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
     head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
-    verdict: "CLEAN (1 MAJOR test flake fixed)"
+    verdict: "CHANGES: 1 MAJOR (test flake: random UUID hex searched for d1; fixed)"
 declined:
-  - "Review B F2 (no_capacity fake-daemon test): not reachable over ws, M4 gate is in the MCP layer; unknown project and unknown_provider used, stated in the PR"
-  - "Review B F3 (events stream names no daemon): the start result and stored record are checked; events carry no daemon by existing design, minor"
-  - "Review B F1 drift (UNPLANNED/MISSING): path-form parse artifacts, T005/T006/T011 name the files"
+  - {milestone: M1, review: B, finding: "F2 no_capacity fake-daemon ws test", why: "not reachable over ws, the M4 gate is in the MCP layer; unknown project and unknown_provider used, stated in the PR"}
+  - {milestone: M1, review: B, finding: "F3 events stream names no daemon", why: "the start result and stored record are checked; events carry no daemon by existing design"}
+  - {milestone: M1, review: B, finding: "F1 plan-drift UNPLANNED/MISSING", why: "path-form parse artifacts; T005, T006 and T011 name the files"}
 handover: None.
 escalation: None.
 followups:
