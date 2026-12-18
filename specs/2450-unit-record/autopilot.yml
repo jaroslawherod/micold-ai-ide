@@ -21,7 +21,10 @@ tasks:
     effort: high
     executes: self
     state: done
-    gates: []
+    gates:
+      - gate: Rust scoped gate
+        status: excluded
+        reason: "spec only, no code change"
 decisions:
   - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
   - {id: D2, phase: spec, question: "Where a no_capacity refusal leaves the store", answer: "No unit row on a refused start", by: agent-resolved, evidence: "issue #2450 scope"}
