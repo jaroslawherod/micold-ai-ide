@@ -1140,6 +1140,31 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * The daemon to start it on.
+       */
+      daemon: string;
+      type: "start_coordinator_session";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "remove_coordinator";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "get_coordinator_runtime";
+    }
+  | {
+      /**
        * The project's identity.
        */
       project: string;
@@ -2103,6 +2128,13 @@ export type ServerMessage1 =
        */
       coordinator: CoordinatorRow;
       type: "coordinator";
+    }
+  | {
+      /**
+       * The coordinator's runtime.
+       */
+      runtime: CoordinatorRuntimeView;
+      type: "coordinator_runtime";
     }
   | {
       /**
@@ -4230,6 +4262,48 @@ export interface CoordinatorRow {
    * The projects it may use, sorted.
    */
   projects: string[];
+}
+/**
+ * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
+ * and no instance, so no answer names where the coordinator runs (SC-006).
+ */
+export interface CoordinatorRuntimeView {
+  /**
+   * Failed attempts in the current series.
+   */
+  attempts: number;
+  /**
+   * The first prompt of its last started session.
+   */
+  briefing?: string | null;
+  /**
+   * The last failure's cause, an i18n key.
+   */
+  cause?: string | null;
+  /**
+   * The cause in plain words.
+   */
+  cause_detail?: string | null;
+  /**
+   * The coordinator's id.
+   */
+  coordinator: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * `dedicated` (a pod of its own) or `none`.
+   */
+  placement: string;
+  /**
+   * Its session, once started.
+   */
+  session?: string | null;
+  /**
+   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+   */
+  state: string;
 }
 /**
  * One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a

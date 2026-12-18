@@ -30,7 +30,9 @@ Request: `{id, type: "get_coordinator_runtime", coordinator: string}` (`Access::
 ## `CoordinatorRuntimeView`
 
 `{coordinator, name, placement: "dedicated" | "none", state, cause?: string (i18n key), cause_detail?: string,
-attempts: number, session?: string, briefing?: string}`. It has no daemon or instance field (SC-006).
+attempts: number, session?: string, briefing?: string}`. It has no daemon or instance field (SC-006). `state` is
+`not_started` for a created coordinator with no runtime row yet (a coordinator with no dedicated pod before its first
+`start_coordinator_session`), else the row's state (data-model.md).
 
 ## `ProvisionedSummary` (extended, milestone 2)
 

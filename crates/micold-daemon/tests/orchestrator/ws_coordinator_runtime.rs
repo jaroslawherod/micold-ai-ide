@@ -1,0 +1,299 @@
+//! #2460 M1 (T011, US5, FR-017, FR-020, FR-021, SC-006): over `/api/ws` an owner starts a created
+//! coordinator's session in its state area on a chosen daemon, reads its runtime and removes it.
+//! The orchestrator refuses the implicit coordinator, a removed one, one with a dedicated pod and a
+//! daemon that is offline or too old; a removal reaches an offline daemon when it links again.
+// unix-only: the fixtures run `git` and a fake CLI.
+#![cfg(unix)]
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use micold_core::orchestrator::briefing::NO_PROJECTS;
+use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
+use micold_core::orchestrator::TenantId;
+use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
+use micold_daemon::orchestrator::db::coordinator_runtime::{
+    AreaRow, AreaState, RuntimeRow, SqlCoordinatorRuntimeStore,
+};
+use micold_daemon::orchestrator::db::StoreHandle;
+use micold_daemon::state_area::StateArea;
+use serde_json::{json, Value};
+
+use crate::history::catalog;
+use crate::linked_daemon::Daemon as LinkedDaemon;
+use crate::support::record_when;
+use crate::ws_coordinators::register;
+use crate::ws_support::{fast, Api, Ws};
+
+const A: &str = "remote:github.com/acme/a";
+
+fn runtime_store(data: &Path) -> SqlCoordinatorRuntimeStore {
+    SqlCoordinatorRuntimeStore::new(StoreHandle::open_sqlite(data).unwrap(), TenantId::default())
+}
+
+/// The coordinator's area rows in the orchestrator's store, off the runtime's thread.
+async fn areas(data: &Path, coordinator: &str) -> Vec<AreaRow> {
+    let (data, coordinator) = (data.to_path_buf(), coordinator.to_owned());
+    tokio::task::spawn_blocking(move || runtime_store(&data).areas_of(&coordinator).unwrap())
+        .await
+        .unwrap()
+}
+
+/// An orchestrator with daemon `d1` linked, its data directory (where state areas go) returned.
+async fn stack() -> (Api, LinkedDaemon, PathBuf, tempfile::TempDir) {
+    crate::structured::fake_stream_cli();
+    let dir = tempfile::tempdir().unwrap();
+    let data = dir.path().join("daemon-data");
+    std::fs::create_dir_all(&data).unwrap();
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let at = data.clone();
+    let daemon = api
+        .daemon_with("d1", catalog(dir.path(), vec![]), move |s| {
+            s.set_pasted_data_dir(at)
+        })
+        .await;
+    (api, daemon, data, dir)
+}
+
+async fn create(ws: &mut Ws, id: u64, name: &str, projects: &[&str]) -> String {
+    let made = ws
+        .ask(json!({"id":id,"type":"create_coordinator","name":name,"projects":projects}))
+        .await;
+    assert_eq!(made["type"], "coordinator", "{made}");
+    made["coordinator"]["id"].as_str().unwrap().to_owned()
+}
+
+async fn start(ws: &mut Ws, id: u64, coordinator: &str, daemon: &str) -> Value {
+    ws.ask(
+        json!({"id":id,"type":"start_coordinator_session","coordinator":coordinator,
+        "daemon":daemon}),
+    )
+    .await
+}
+
+async fn remove(ws: &mut Ws, id: u64, coordinator: &str) -> Value {
+    ws.ask(json!({"id":id,"type":"remove_coordinator","coordinator":coordinator}))
+        .await
+}
+
+async fn runtime(ws: &mut Ws, id: u64, coordinator: &str) -> Value {
+    let got = ws
+        .ask(json!({"id":id,"type":"get_coordinator_runtime","coordinator":coordinator}))
+        .await;
+    assert_eq!(got["type"], "coordinator_runtime", "{got}");
+    got["runtime"].clone()
+}
+
+fn refused(reply: &Value, reason: &str) {
+    assert_eq!(reply["type"], "error", "{reply}");
+    assert_eq!(reply["reason"], reason, "{reply}");
+}
+
+fn area_of(data: &Path, coordinator: &str) -> StateArea {
+    StateArea::at(data, coordinator).unwrap()
+}
+
+/// US5.1, US5.5, FR-011 first start, FR-017, SC-006: the session runs in the area with the layout,
+/// briefed that it has no projects; the answer and the stored runtime name no daemon.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_started_session_runs_in_its_state_area_briefed_with_no_projects() {
+    let (api, _d1, data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+
+    let started = start(&mut ws, 2, &c1, "d1").await;
+    assert_eq!(started["type"], "coordinator_runtime", "{started}");
+    let view = &started["runtime"];
+    assert_eq!(
+        (
+            &view["coordinator"],
+            &view["name"],
+            &view["placement"],
+            &view["state"]
+        ),
+        (
+            &json!(c1),
+            &json!("release"),
+            &json!("none"),
+            &json!("running")
+        ),
+        "{view}"
+    );
+    assert!(view["session"].is_string(), "{view}");
+    let briefing = view["briefing"].as_str().unwrap();
+    assert!(briefing.contains("\"release\""), "{briefing}");
+    assert!(briefing.contains(NO_PROJECTS), "{briefing}");
+    let text = started.to_string();
+    assert!(
+        !text.contains("\"d1\"") && !text.contains("daemon"),
+        "no daemon in {started}"
+    );
+
+    let area = area_of(&data, &c1);
+    for file in [
+        "memory.md",
+        "decisions.md",
+        "notes",
+        "coordinator.toml",
+        "ledger.md",
+    ] {
+        assert!(area.worktree().join(file).exists(), "{file} in the area");
+    }
+    let ledger = std::fs::read_to_string(area.worktree().join("ledger.md")).unwrap();
+    assert!(ledger.contains("No units yet."), "{ledger}");
+
+    assert_eq!(runtime(&mut ws, 3, &c1).await, *view);
+    assert_eq!(
+        areas(api.orchestrator.dir.path(), &c1).await,
+        vec![AreaRow {
+            coordinator: c1.clone(),
+            daemon: "d1".into(),
+            state: AreaState::Present,
+            created_at: areas(api.orchestrator.dir.path(), &c1).await[0].created_at,
+        }]
+    );
+    // M2's binding: a second session in the area is refused.
+    refused(&start(&mut ws, 4, &c1, "d1").await, "occupied");
+}
+
+/// FR-018 and the refusals of contracts/coordinator-api.md: the implicit coordinator, an unknown
+/// one, a daemon too old to hold an area and one with a dedicated pod.
+#[tokio::test(flavor = "multi_thread")]
+async fn the_implicit_an_unknown_a_dedicated_coordinator_and_an_old_daemon_are_refused() {
+    let (api, _d1, _data, dir) = stack().await;
+    let _old = api
+        .daemon_with_lacking(
+            "d2",
+            catalog(dir.path(), vec![]),
+            micold_core::work_order::CAP_COORDINATOR_AREA,
+            |_| {},
+        )
+        .await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+
+    refused(
+        &start(&mut ws, 2, "implicit", "d1").await,
+        "implicit_coordinator",
+    );
+    refused(
+        &remove(&mut ws, 3, "implicit").await,
+        "implicit_coordinator",
+    );
+    let unknown = start(&mut ws, 4, "ghost", "d1").await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+    refused(&start(&mut ws, 5, &c1, "d2").await, "daemon_too_old");
+    assert_eq!(runtime(&mut ws, 6, &c1).await["state"], "not_started");
+
+    let (data, id) = (api.orchestrator.dir.path().to_path_buf(), c1.clone());
+    tokio::task::spawn_blocking(move || {
+        runtime_store(&data)
+            .put(&RuntimeRow {
+                coordinator: id,
+                placement: Placement::Dedicated,
+                state: PodState::Starting,
+                cause: None,
+                cause_detail: None,
+                instance: None,
+                attempts: 0,
+                series_started_at: 1,
+                running_since: None,
+                session: None,
+                last_briefing: None,
+                unlinked_since: None,
+                updated_at: 1,
+            })
+            .unwrap()
+    })
+    .await
+    .unwrap();
+    refused(&start(&mut ws, 7, &c1, "d1").await, "dedicated_pod");
+}
+
+/// FR-021: a coordinator created with a project and then emptied keeps running.
+#[tokio::test(flavor = "multi_thread")]
+async fn emptying_the_selection_of_a_running_coordinator_does_not_stop_it() {
+    let (api, _d1, _data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    register(&mut ws, &[A]).await;
+    let c1 = create(&mut ws, 1, "release", &[A]).await;
+    let started = start(&mut ws, 2, &c1, "d1").await;
+    assert!(
+        started["runtime"]["briefing"].as_str().unwrap().contains(A),
+        "{started}"
+    );
+    let set = ws
+        .ask(json!({"id":3,"type":"set_coordinator_projects","coordinator":c1,"projects":[]}))
+        .await;
+    assert_eq!(set["type"], "coordinator", "{set}");
+    let view = runtime(&mut ws, 4, &c1).await;
+    assert_eq!(view["state"], "running", "{view}");
+    assert_eq!(view["session"], started["runtime"]["session"], "{view}");
+}
+
+/// FR-020: a removal deletes the area on an online daemon at once; the coordinator is `removed`
+/// and every later request on it is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn removing_a_coordinator_deletes_its_area_on_an_online_daemon() {
+    let (api, _d1, data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    assert_eq!(
+        start(&mut ws, 2, &c1, "d1").await["type"],
+        "coordinator_runtime"
+    );
+    assert!(area_of(&data, &c1).exists());
+
+    let removed = remove(&mut ws, 3, &c1).await;
+    assert_eq!(removed["type"], "coordinator_runtime", "{removed}");
+    assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
+    assert!(!area_of(&data, &c1).repo().exists(), "the area is gone");
+    assert_eq!(areas(api.orchestrator.dir.path(), &c1).await, vec![]);
+
+    refused(&start(&mut ws, 4, &c1, "d1").await, "removed");
+    refused(&remove(&mut ws, 5, &c1).await, "removed");
+    assert_eq!(runtime(&mut ws, 6, &c1).await["state"], "removed");
+}
+
+/// FR-020 (orchestrator side), US5 offline daemon: a removal while the area's daemon is offline
+/// marks the area `remove_pending`, refuses a start there as offline, and sends the removal when
+/// the daemon links again, which deletes the row.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_reaches_an_offline_daemon_when_it_links_again() {
+    let (api, d1, data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let c2 = create(&mut ws, 2, "other", &[]).await;
+    assert_eq!(
+        start(&mut ws, 3, &c1, "d1").await["type"],
+        "coordinator_runtime"
+    );
+
+    d1.drop_link();
+    api.orchestrator.clock.advance(LIVENESS_DEADLINE);
+    record_when(&api.orchestrator, "d1", |r| r["health"] == "offline").await;
+    refused(&start(&mut ws, 4, &c2, "d1").await, "daemon_offline");
+
+    let removed = remove(&mut ws, 5, &c1).await;
+    assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
+    assert_eq!(
+        areas(api.orchestrator.dir.path(), &c1).await[0].state,
+        AreaState::RemovePending
+    );
+    assert!(area_of(&data, &c1).exists(), "the daemon was not reached");
+
+    let state = Arc::clone(&d1.state);
+    drop(d1);
+    let again = LinkedDaemon::link_state(&api.orchestrator, "d1", state);
+    again.listed_online(&api.orchestrator).await;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
+    while !areas(api.orchestrator.dir.path(), &c1).await.is_empty() {
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "the pending removal was not sent"
+        );
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    assert!(!area_of(&data, &c1).repo().exists(), "the area is gone");
+}

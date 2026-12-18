@@ -72,7 +72,7 @@ async fn trail(data: &Path) -> Vec<(String, String, String, String)> {
 
 /// Put `projects` in the tenant's registry as the owner's `update_project` does, with a setting so
 /// the start-up sweep of empty unplaced rows keeps them.
-async fn register(ws: &mut Ws, projects: &[&str]) {
+pub(crate) async fn register(ws: &mut Ws, projects: &[&str]) {
     for (id, project) in (900u64..).zip(projects) {
         let added = ws
             .ask(json!({"id":id,"type":"update_project","project":project,"patch":{"default_branch":"main"}}))

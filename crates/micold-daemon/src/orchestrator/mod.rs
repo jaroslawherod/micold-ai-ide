@@ -32,6 +32,7 @@ pub mod authz;
 pub mod ca_files;
 pub mod client;
 pub mod config;
+pub mod coordinator_runtime;
 pub mod db;
 pub mod directory;
 pub mod edge_controller;
@@ -1468,8 +1469,13 @@ async fn serve_all(
                     .with_jira(api.options.jira.clone()),
             );
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
-        let migrating =
-            has_tokens.then(|| AbortOnDrop(tokio::spawn(Arc::clone(&directory).migrate_linked())));
+        // #2460 (FR-020): a coordinator area removal waiting for a daemon is sent when it links.
+        let migrating = has_tokens.then(|| {
+            let (migrate, areas) = (Arc::clone(&directory), Arc::clone(&directory));
+            AbortOnDrop(tokio::spawn(async move {
+                tokio::join!(migrate.migrate_linked(), areas.remove_areas_linked());
+            }))
+        });
         let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,

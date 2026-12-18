@@ -215,6 +215,8 @@ pub struct TokenService {
     pub(super) units: Arc<super::db::units::SqlUnitStore>,
     /// The coordinators and their project selections (#2451, migration 0018), on the same store.
     pub(super) coordinators: Arc<super::db::coordinators::SqlCoordinatorStore>,
+    /// The coordinators' runtime and state areas (#2460, migration 0019), on the same store.
+    pub(super) coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
@@ -253,6 +255,10 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             upstreams: super::upstreams::UpstreamService::open(
                 Arc::clone(&db),
@@ -554,6 +560,11 @@ impl TokenService {
                 names: unknown,
             })
         }
+    }
+
+    /// The service clock's wall time, unix seconds.
+    pub(super) fn now(&self) -> i64 {
+        i64::try_from(self.clock.wall_secs()).unwrap_or(i64::MAX)
     }
 
     /// One audit row naming the token and project, never a value (FR-016). A failed append is

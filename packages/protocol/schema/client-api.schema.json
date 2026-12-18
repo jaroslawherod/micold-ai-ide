@@ -3185,6 +3185,65 @@
           "type": "object"
         },
         {
+          "description": "Start a coordinator's session in its state area on `daemon`, creating the area there when\nit is not (#2460 M1, FR-017, FR-021); answered `coordinator_runtime`. For a coordinator\nwith no dedicated pod. User-only; refused `implicit_coordinator`, `removed`,\n`dedicated_pod`, `daemon_offline`, `daemon_too_old` or `occupied`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "daemon": {
+              "description": "The daemon to start it on.",
+              "type": "string"
+            },
+            "type": {
+              "const": "start_coordinator_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator",
+            "daemon"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a coordinator: stop its session and remove its state areas, now on an online daemon\nand when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.\nEvery later request on it is refused `removed`. User-only.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's runtime: where its session stands (#2460); answered `coordinator_runtime`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_coordinator_runtime",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there\nis none (#2341). Owner only, as `update_project`.",
           "properties": {
             "project": {
@@ -3735,6 +3794,69 @@
         "id",
         "name",
         "projects"
+      ],
+      "type": "object"
+    },
+    "CoordinatorRuntimeView": {
+      "description": "A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon\nand no instance, so no answer names where the coordinator runs (SC-006).",
+      "properties": {
+        "attempts": {
+          "description": "Failed attempts in the current series.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "briefing": {
+          "description": "The first prompt of its last started session.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause": {
+          "description": "The last failure's cause, an i18n key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause_detail": {
+          "description": "The cause in plain words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coordinator": {
+          "description": "The coordinator's id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "placement": {
+          "description": "`dedicated` (a pod of its own) or `none`.",
+          "type": "string"
+        },
+        "session": {
+          "description": "Its session, once started.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "coordinator",
+        "name",
+        "placement",
+        "state",
+        "attempts"
       ],
       "type": "object"
     },
@@ -8289,6 +8411,28 @@
           "required": [
             "type",
             "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `start_coordinator_session`, `remove_coordinator` and\n`get_coordinator_runtime` (#2460).",
+          "properties": {
+            "runtime": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CoordinatorRuntimeView"
+                }
+              ],
+              "description": "The coordinator's runtime."
+            },
+            "type": {
+              "const": "coordinator_runtime",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "runtime"
           ],
           "type": "object"
         },
