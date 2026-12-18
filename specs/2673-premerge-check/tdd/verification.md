@@ -1,6 +1,6 @@
 ---
 feature: 2673-premerge-check
-verdict: FAIL
+verdict: PASS # remediated 2026-12-18 (T018-T021); FAIL at 14f44052c
 standard: .specify/extensions/tdd/templates/tdd-test-quality-rubric.md # rubric graded against
 verified_at: 14f44052c # short SHA audited
 behaviors: 16
@@ -13,13 +13,13 @@ high_smells: 0
 criteria_total: 9
 criteria_covered: 9
 mutation_score: unmeasured # no mutation tool for shell; 7 deliberate mutants, 6 caught, 1 survived
-mutants_survived: 1 # R3, not equivalent
-suite: premerge-check.test.sh 69 passed 0 failed 14.6s; verdict-guard.test.sh 79 passed 0 failed
+mutants_survived: 0 # R3 mutant killed by the T018 case (was 1)
+suite: premerge-check.test.sh 73 passed 0 failed; verdict-guard.test.sh 79 passed 0 failed (after remediation)
 ---
 
 # TDD Verification: premerge-check (#2673, M1 and M2)
 
-**Verdict: FAIL.** A deliberate mutant survives inside a DONE behavior (R3): dropping the detached-head
+**Verdict: PASS after remediation (2026-12-18, T018-T021); FAIL as audited at 14f44052c.** At audit a deliberate mutant survived inside a DONE behavior (R3): dropping the detached-head
 guard on the PR-link repair path of `ledger-repair.sh` leaves all 69 + 79 cases green.
 
 Not an independent audit of authorship: the unit that wrote the tests did not run this audit, but the

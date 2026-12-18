@@ -103,7 +103,7 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ## Phase 7: TDD remediation
 
-**The feature is not done until T018 is cleared** (verification.md verdict FAIL, finding 1).
+T018-T021 cleared 2026-12-18 (verification.md finding 1 was the FAIL; now PASS).
 
 - [X] T018 [R3] Add a case to `scripts/tests/premerge-check.test.sh` (near line 188): detached worktree plus a reviewed milestone in `ci` with no `pr` gives `not derivable`, exit 3, file unchanged; prove it by deleting the `[ -n "$branch" ]` guard at `scripts/autopilot/ledger-repair.sh:46` (case must fail), restore; `bash scripts/tests/premerge-check.test.sh` green (finding 1)
 - [X] T019 [US2] Add a case that every failure slug of `contracts/premerge-check.md` appears in `.claude/skills/speckit-autopilot/tasks/premerge.md`; `bash scripts/tests/premerge-check.test.sh` green (finding 2)
