@@ -337,6 +337,13 @@ provisioner.enabled needs link.enabled=true: the provisioned daemon pods dial th
 provisioner.backend=crd needs listener.enabled=true: without the listener no DaemonInstance is ever reconciled
 {{- else if not (include "micold.listenerCaSecret" .) -}}
 provisioner.backend=crd needs orchestrator.ca.secret or listener.caSecret: the listener must trust the orchestrator CA on the enroll Service, and a generated CA never leaves the orchestrator's data volume
+{{- else if not .Values.daemons.image -}}
+{{- range $name, $t := .Values.daemonTemplates -}}
+{{- if not $t.image -}}
+provisioner.backend=crd needs daemons.image or daemonTemplates.{{ $name }}.image: the daemon pod's enroll step and the daemon need a shell and git, which the orchestrator image does not have (Dockerfile.orchestrator --target daemon)
+{{- break -}}
+{{- end -}}
+{{- end -}}
 {{- end -}}
 {{- end -}}
 {{- end }}

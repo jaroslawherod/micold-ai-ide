@@ -166,7 +166,9 @@ want_prov=0
 if [ "$want_prov" = 1 ]; then
   command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_PROVISIONER=1: the CA and link certificate)" >&2; exit 1; }
 fi
+want_lis=0
 if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]; then
+  want_lis=1
   command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_LISTENER=1: the CA and link certificate)" >&2; exit 1; }
 fi
 want_auth=0
@@ -199,7 +201,7 @@ image_build() {
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
   image_build "$IMAGE" orchestrator-auth-test-control || return 1
-  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; then
+  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
     image_build "$DAEMON_IMAGE" daemon daemon || return 1
   fi
   if [ "$want_tokens" = 1 ]; then
@@ -213,7 +215,7 @@ build_images() {
 
 extra=""
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
-[ "$want_tokens" = 0 ] && { [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
+[ "$want_tokens" = 0 ] && { [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
 par_start cluster kind create cluster --name "$cluster" --wait 300s
@@ -231,7 +233,7 @@ done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
-if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
 fi
 if [ "$want_tokens" = 1 ]; then

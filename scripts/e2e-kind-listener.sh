@@ -12,12 +12,24 @@ listener_fail() {
   listener_failed=1
   listener_fails=$((${listener_fails:-0} + 1))
 }
-listener_ok() { say "listener: $* ok"; }
+# listener_ok <step>: the step's result: ok only when no listener_fail since the last step ended.
+listener_ok() {
+  if [ "${listener_fails:-0}" = "$listener_step_mark" ]; then
+    say "listener: $* ok"
+  else
+    say "listener: $* FAILED ($((listener_fails - listener_step_mark)) miss(es))" >&2
+  fi
+  listener_step_mark="${listener_fails:-0}"
+}
 listener_failed=0
+listener_fails=0
+listener_step_mark=0
 lis_sa="system:serviceaccount:$lis_ns:micold-listener"
 prov_sa_name="system:serviceaccount:$ns:micold-provisioner"
 # The release's values: the listener file plus postgres in the release (no database in kind).
+# The templates run the daemon image built for this run (ci/listener.yaml's is a placeholder).
 lis_values=(-f "$CHART/ci/auth.yaml" -f "$CHART/ci/listener.yaml" --set database.existingSecret=null
+  --set "daemonTemplates.default.image=$DAEMON_IMAGE" --set "daemonTemplates.keep.image=$DAEMON_IMAGE"
   --set postgres.enabled=true --set "provisioner.namespace=$lis_ns" --set provisioner.advertiseUrl=)
 
 # listener_dump: the listener's objects and the Lease, into the failure logs.
@@ -112,7 +124,7 @@ else
   holder="$(lisk get lease micold-listener -o jsonpath='{.spec.holderIdentity}' 2>/dev/null)"
   [ -n "$holder" ] || listener_fail "A1 the Lease has no holder"
   lisk get daemontemplate default >/dev/null 2>&1 || listener_fail "A1 no DaemonTemplate default"
-  [ "$listener_failed" = 1 ] || listener_ok A1
+  listener_ok A1
 
   # A2: RBAC. The orchestrator creates instances only; the listener stays in the sessions namespace.
   for what in pods secrets persistentvolumeclaims; do
@@ -153,9 +165,13 @@ else
     # (SC-006, US2.1). The project is a repository made on the daemon's volume; the session's
     # provider need not be installed: create_session answers with the session's id either way.
     repo=/var/lib/micold-daemon/e2e-repo
-    lisk exec "$(lisk get pods -l "$sel" -o name | head -n1)" -c daemon -- sh -c \
-      "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init" ||
-      listener_fail "A4 git init in the daemon pod"
+    pod="$(lisk get pods -l "$sel" -o name | head -n1)"
+    if [ -z "$pod" ]; then
+      listener_fail "A4 no pod of $did"
+    elif ! lisk exec "$pod" -c daemon -- sh -c \
+      "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init"; then
+      listener_fail "A4 git init in $pod"
+    fi
     e2e_client_call "{\"id\": 4, \"type\": \"add_project\", \"daemon\": \"$did\", \"path\": \"$repo\"}" >/dev/null ||
       listener_fail "A4 add_project on $did"
     snap="$(e2e_client_call '{"id": 5, "type": "subscribe"}')" || listener_fail "A4 subscribe"
@@ -174,12 +190,12 @@ else
 apiVersion: micold.dev/v1alpha1
 kind: DaemonInstance
 metadata: {name: e2e-worker}
-spec: {templateRef: default, daemonId: e2e-worker, role: worker, parent: $inst}
+spec: {templateRef: {name: default}, daemonId: e2e-worker, displayName: e2e-worker, role: worker, parent: {name: $inst}}
 EOF
     sleep 10
     [ "$(listener_phase e2e-worker)" = "Pending/Unsupported" ] || listener_fail "A5 worker is $(listener_phase e2e-worker)"
     [ -z "$(lisk get pods -l micold.dev/daemon=e2e-worker -o name)" ] || listener_fail "A5 a pod for the worker"
-    if printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: e2e-forbidden}\nspec: {templateRef: default, daemonId: e2e-forbidden, role: coordinator, image: evil, privileged: true}\n' |
+    if printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: e2e-forbidden}\nspec: {templateRef: {name: default}, daemonId: e2e-forbidden, displayName: e2e-forbidden, role: coordinator, image: evil, privileged: true}\n' |
       lisk apply --validate=strict -f - >/dev/null 2>&1; then
       listener_fail "A5 forbidden fields accepted under strict validation"
     fi
@@ -189,7 +205,7 @@ EOF
     # A6: maxInstances 2: with the A3 instance, a second fits and a third is TemplateFull until the
     # second goes (US5.1).
     for n in 2 3; do
-      printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: e2e-max%s}\nspec: {templateRef: default, daemonId: e2e-max%s, role: coordinator}\n' "$n" "$n" |
+      printf 'apiVersion: micold.dev/v1alpha1\nkind: DaemonInstance\nmetadata: {name: e2e-max%s}\nspec: {templateRef: {name: default}, daemonId: e2e-max%s, displayName: e2e-max%s, role: coordinator}\n' "$n" "$n" "$n" |
         lisk apply -f - >/dev/null || listener_fail "A6 apply e2e-max$n"
       sleep 5
     done
@@ -208,7 +224,7 @@ EOF
     listener_ok A6
 
     # A7: a deleted pod is repaired; never two pods at once (SC-005).
-    old="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].metadata.uid}')"
+    old="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
     lisk delete pods -l "$sel" --wait=false >/dev/null
     # The orchestrator restarts mid-flight: it must not create a second instance (US4.2).
     k -n "$ns" rollout restart deployment/micold-orchestrator >/dev/null || listener_fail "A7 orchestrator restart"

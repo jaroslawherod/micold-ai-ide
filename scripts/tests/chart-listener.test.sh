@@ -11,6 +11,8 @@ ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 . "$ROOT/scripts/tests/lib/chart-render.sh"
 
 ON=(-f "$CHART/ci/provisioner.yaml")
+# The crd backend's templates need the daemon image (the orchestrator image has no shell).
+DIMG=(--set daemonTemplates.default.image=micold-daemon:ci)
 
 render off
 refute "provisioner off: no DaemonTemplate" "$work/off.yaml" '^kind: DaemonTemplate$'
@@ -27,7 +29,7 @@ else
   fail "backend pod renders ($(cat "$work/pod.err"))"
 fi
 
-if render crd "${ON[@]}" --set provisioner.backend=crd; then
+if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   c="$work/crd.yaml"
   [ "$(grep -c '^kind: Role$' "$c")" = 2 ] && ok "two Roles: listener and orchestrator-instances" || fail "two Roles"
   refute "no ClusterRole" "$c" '^kind: ClusterRole'
@@ -42,6 +44,7 @@ if render crd "${ON[@]}" --set provisioner.backend=crd; then
   check "listener status verbs" "$c" 'verbs: \["get", "patch", "update"\]'
   check "listener lease verbs" "$c" 'verbs: \["get", "list", "watch", "create", "update"\]'
   check "a DaemonTemplate default" "$c" '^kind: DaemonTemplate$'
+  check "the template runs the daemon image" "$c" 'image: "micold-daemon:ci"'
   check "the credential Secret" "$c" '^  name: micold-listener-credential$'
   [ "$(grep -c 'secretName: micold-listener-credential$' "$c")" = 2 ] && ok "credential mounted in both Deployments" || fail "credential mounted in both Deployments"
   for v in BACKEND CRD_TEMPLATE LISTENER_CREDENTIAL_FILE LISTENER_LEASE; do
@@ -58,7 +61,9 @@ rejects "backend crd with listener.enabled=false is refused" nolistener 'needs l
 
 # T035 (D4): the defaulted (null) enable skips the provisioner when a prerequisite is missing, and
 # renders it when all hold; an explicit true fails instead.
-DEF=("${ON[@]}" --set provisioner.enabled=null --set provisioner.backend=crd)
+rejects "backend crd without a daemon image is refused" noimage 'needs daemons\.image or daemonTemplates\.default\.image' \
+  "${ON[@]}" --set provisioner.backend=crd
+DEF=("${ON[@]}" "${DIMG[@]}" --set provisioner.enabled=null --set provisioner.backend=crd)
 if render deflistener "${DEF[@]}"; then
   check "default enable with prerequisites: listener on" "$work/deflistener.yaml" '^  name: micold-listener$'
 else

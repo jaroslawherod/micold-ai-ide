@@ -19,14 +19,17 @@ link:
     secret: micold-link-tls
 listener:
   replicas: 2
+# The daemon image (it has the shell and git the pod needs); the shard sets the built tag.
 daemonTemplates:
   default:
+    image: micold-daemon:ci
     roles:
       coordinator: {cpuMilli: 250, memoryBytes: 268435456}
       worker: {cpuMilli: 250, memoryBytes: 268435456}
     storage: {size: 1Gi, className: "", retention: delete}
     maxInstances: 2
   keep:
+    image: micold-daemon:ci
     roles:
       coordinator: {cpuMilli: 250, memoryBytes: 268435456}
       worker: {cpuMilli: 250, memoryBytes: 268435456}
