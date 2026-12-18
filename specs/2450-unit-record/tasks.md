@@ -1,0 +1,59 @@
+---
+
+description: "Task list for the unit record in the orchestrator store (M5 cut)"
+---
+
+# Tasks: Unit record in the orchestrator store, minimal (#2450)
+
+**Input**: `specs/2450-unit-record/` (plan.md, spec.md, data-model.md, contracts/unit-store.md, research.md, quickstart.md)
+
+**Tests**: test tasks come before the code they cover (Constitution I).
+
+**Documentation**: no user-facing change; no user-guide task (use the `docs-not-needed` label). T013 checks whether a schema doc lists tables.
+
+**Format**: `[ID] [P?] [Story] Description`. `[P]` = different files, no dependency.
+
+## Phase 1: Foundational (model and trait, core)
+
+- [ ] T001 [US1] Write failing core tests for `NewUnit` validation (empty project or worktree), `UnitState` `as_str`/`parse`, `UnitRecord` serialization has no daemon, and `MemoryUnitStore` (implicit coordinator once, `start_unit` attempt 1 running, second live refused, `set_state` to running beside a live unit refused, ended then new row, `set_pr` below 1 refused, `raise_attempt`, NotFound) in `crates/micold-core/src/orchestrator/unit.rs` and `store.rs` test modules
+- [ ] T002 [US1] Add `unit.rs` (`UnitId`, `CoordinatorId`, `UnitState`, `UnitRecord`, `StoredUnit`, `NewUnit`, `UnitError`) and `pub mod unit` plus re-exports in `crates/micold-core/src/orchestrator/mod.rs`
+- [ ] T003 [US1] Add the `UnitStore` trait and `MemoryUnitStore` in `crates/micold-core/src/orchestrator/store.rs`, per `contracts/unit-store.md`
+
+## Phase 2: User Story 1 - a started worker has a unit row that outlives the orchestrator (P1) 🎯 MVP
+
+- [ ] T004 [US1] Add `crates/micold-daemon/migrations/sqlite/0017_units.sql` and `migrations/postgres/0017_units.sql` (tables and partial unique index of `data-model.md`; `COLLATE "C"` on PostgreSQL)
+- [ ] T005 [P] [US1] Add fixtures `crates/micold-daemon/tests/fixtures/orchestrator/{sqlite,postgres}/v0017.sql` and extend the migration chain in `crates/micold-daemon/tests/orchestrator/store_migrations.rs`
+- [ ] T006 [US1] Write failing `SqlUnitStore` tests on SQLite (create, restart persistence on a reopened file, second live refused, `set_state` running beside live refused, ended then new row, unknown state skipped, concurrent raises both count, daemon removal keeps the row; NotFound for `set_state`/`set_pr`/`raise_attempt`; empty names and PR below 1 refused) in `crates/micold-daemon/src/orchestrator/db/units.rs` test module
+- [ ] T007 [US1] Add `SqlUnitStore` (`start_unit` in one write transaction, unique violation to `LiveUnitExists`, atomic `raise_attempt`, skip-and-log load) in `crates/micold-daemon/src/orchestrator/db/units.rs`; `pub mod units` in `db/mod.rs`
+- [ ] T008 [US1] Write failing start-path integration tests (worker start records; root start keyed `.`; terminal, beside-live and refused start record nothing; restart reads the row back; a failing store or a `LiveUnitExists` race leaves the started session intact) in `crates/micold-daemon/tests/orchestrator/ws_units.rs`, `mod ws_units` in `tests/orchestrator/main.rs`
+- [ ] T009 [US2] Write failing tests that the start result and events name no daemon, and that the stored project column and serialized record hold no daemon id, in `crates/micold-daemon/tests/orchestrator/ws_units.rs`
+- [ ] T010 [US1] Add `InProcess.units`, `with_units` and the `record_unit` hook (via `spawn_blocking`, errors logged at `warn`) in `crates/micold-daemon/src/orchestrator/directory.rs`
+- [ ] T011 [US1] Build `SqlUnitStore` in `TokenService::open` (`crates/micold-daemon/src/orchestrator/tokens.rs`) and pass `with_units` in `serve_all` (`crates/micold-daemon/src/orchestrator/mod.rs`)
+
+## Phase 3: Polish
+
+- [ ] T012 Run quickstart steps 1 to 3 and record results in `specs/2450-unit-record/quickstart.md`
+- [ ] T013 `grep -rn provisioned_daemons docs`; if a schema doc lists tables, add `coordinators` and `units` there
+
+## Dependencies
+
+T001 -> T002 -> T003 -> T006/T007 -> T008 -> T009 -> T010 -> T011. T004 precedes T006; T005 is parallel with T006.
+
+## Implementation Strategy
+
+One milestone: US1 (MVP) and US2 share the same hook and test file, and US2 adds almost no code.
+
+## Milestones
+
+Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
+
+### M1 - Unit record in the orchestrator store 🎯 MVP
+
+- **Tasks**: T001–T011
+- **Deliverable**: a structured session started through the orchestrator leaves a persistent `running` unit row (one implicit coordinator, attempt 1, daemon kept as placement only) that survives an orchestrator restart, with no daemon id in any result, event or serialized record.
+- **Satisfies**: US1 acceptance scenarios 1–6, US2 acceptance scenarios 1–2; FR-001–FR-010; SC-001–SC-003
+- **Verify**: `mise run test-core`; `scripts/build-lock.sh cargo test -p micold-daemon units`; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator store_migrations` (quickstart steps 1 to 3)
+- **Depends on**: —
+- **Tier**: full
+
+(T012 and T013 are Polish tasks that change no code in the common case: left to the close unit, which does them in the close PR; a schema-doc edit there is a docs change.)

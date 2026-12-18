@@ -67,9 +67,9 @@ The orchestrator records every structured (AI CLI) session it starts as a unit's
 - **FR-001**: The store keeps one implicit coordinator row per tenant, created on first use and never duplicated.
 - **FR-002**: The store keeps a unit row per tenant with: project, worktree, coordinator, `attempt` (starts at 1), state, PR (none until known) and the daemon it runs on.
 - **FR-003**: A unit row is created when the orchestrator starts a structured (AI CLI) session through its own start path and the worktree has no live unit row, after the daemon accepted the start, in state `running` with `attempt` 1. A terminal (shell) session creates no row. A refused start leaves no row.
-- **FR-004**: A worktree has at most one live unit row (`running`). The store refuses to insert a second one. A further session started beside a live unit (the start path allows it) is a session of that unit, not a unit: it creates no row and is not refused. A start after the unit ended (state other than `running`, set through the store's update, which M7 and M9 drive) creates a new row.
+- **FR-004**: A worktree has at most one live unit row (`running`). The store refuses to insert a second one. A further session started beside a live unit (the start path allows it) is a session of that unit, not a unit: it creates no row and is not refused. A start after the unit ended (state other than `running`, set through the store's update, which M7 and M9 drive) creates a new row. Setting a unit back to `running` while its worktree has another live unit is refused the same way.
 - **FR-005**: The unit's state and PR can be updated, and its attempt raised by one, through the store; the raise is atomic against a concurrent raise; any of these on a unit that does not exist is an error.
-- **FR-006**: Rows survive an orchestrator restart on the SQLite store and on PostgreSQL (migration in both dialects).
+- **FR-006**: Rows survive an orchestrator restart on the SQLite store and on PostgreSQL (migration in both dialects; the PostgreSQL migration chain is tested, the store's SQL is the shared `Any` dialect).
 - **FR-007**: A unit row keeps its daemon when that daemon leaves the registry.
 - **FR-008**: A stored row with an unknown state is skipped and logged; the others load.
 - **FR-009**: The unit record has no serialized form carrying the daemon, and no start result or event names it.

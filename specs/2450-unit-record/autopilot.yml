@@ -10,10 +10,15 @@ model: opus
 supervised: true
 worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
 started: 2026-12-18
-phase: plan
-next_step: "tasks unit"
+phase: milestones
+next_step: "milestone M1 after the design PR merges"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: "T001-T011"
+    tier: full
+    state: queued
+    deliverable: "a structured session started through the orchestrator leaves a persistent running unit row (implicit coordinator, attempt 1, daemon as placement only) that survives restart; no daemon id in any result, event or record"
 tasks:
   - id: S
     unit: spec unit
