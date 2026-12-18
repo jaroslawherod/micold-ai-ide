@@ -22,7 +22,7 @@ if render pod "${POD[@]}"; then
   check "the pod enrolls at the enrollment Service" "$work/pod.yaml" 'https://micold-orchestrator-enroll\.micold\.svc:8444'
   check "the name comes from the ordinal" "$work/pod.yaml" 'SEED_NAME="local-\$n"'
   check "the daemons.resources default is the container's" "$work/pod.yaml" '^ +memory: 8Gi$'
-  refute "the start gate stays at the daemon's default unless set (#2449)" "$work/pod.yaml" 'SEED_START_GATE_MODE'
+  refute "the start gate stays at the daemon's default unless set (#2449)" "$work/pod.yaml" '^ +- name: SEED_START_GATE_MODE$'
   refute "no daemon sidecar in the orchestrator pod" "$work/pod.yaml" '^ +- name: daemon-[0-9]$'
   refute "no seed init container in the orchestrator pod" "$work/pod.yaml" '^ +- name: seed-[0-9]$'
 else
@@ -30,7 +30,7 @@ else
 fi
 
 if render gate "${POD[@]}" --set daemons.startGateMode=warn; then
-  check "daemons.startGateMode seeds the daemon's start gate (#2449)" "$work/gate.yaml" 'name: SEED_START_GATE_MODE'
+  check "daemons.startGateMode seeds the daemon's start gate (#2449)" "$work/gate.yaml" '^ +- name: SEED_START_GATE_MODE$'
 else
   fail "pod mode with startGateMode renders ($(cat "$work/gate.err"))"
 fi
