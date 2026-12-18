@@ -10,9 +10,11 @@ use micold_core::daemon_instance::{
     DaemonInstanceSpec, DaemonTemplateSpec, ParentRef, Phase, Reason, Retention, Role, TemplateRef,
 };
 use micold_daemon::listener::executor::Executor;
-use micold_daemon::listener::lease::{try_lead, MemoryLease};
+use micold_daemon::listener::lease::{try_lead, MemoryLease, DURATION_SECS};
+use micold_daemon::listener::run::Listener;
 use micold_daemon::listener::store::MemoryStore;
 use micold_daemon::listener::token_client::{TokenAnswer, TokenSource, Unavailable};
+use micold_daemon::listener::ListenerConfig;
 use micold_daemon::orchestrator::provisioning::cluster::{Cluster, ObjectKind};
 use micold_daemon::orchestrator::provisioning::fake_cluster::FakeCluster;
 use serde_json::json;
@@ -294,4 +296,64 @@ async fn max_instances_holds_the_third() {
         Some((Phase::Pending, Some(Reason::TemplateFull)))
     );
     assert_eq!(w.cluster.names(ObjectKind::Pod).len(), 2);
+}
+
+fn replica(w: &World, lease: &Arc<MemoryLease>, who: &str) -> Listener {
+    Listener {
+        exec: executor(&w.store, &w.cluster, &w.tokens),
+        lease: lease.clone(),
+        identity: who.into(),
+        wake: Arc::new(tokio::sync::Notify::new()),
+    }
+}
+
+#[tokio::test]
+async fn only_the_lease_holder_steps_a_pass_and_a_leader_not_due_only_renews() {
+    let w = world(Retention::Delete);
+    let lease = Arc::new(MemoryLease::default());
+    let (a, b) = (replica(&w, &lease, "a"), replica(&w, &lease, "b"));
+    w.store.create(coordinator("d1"));
+    assert_eq!(a.step(100, false).await, Some(None));
+    assert!(w.cluster.calls().is_empty(), "not due: no pass");
+    assert_eq!(b.step(101, true).await, None, "follower");
+    assert!(
+        w.cluster.calls().is_empty(),
+        "a follower reconciles nothing"
+    );
+    assert!(a.step(102, true).await.is_some_and(|next| next.is_some()));
+    assert!(w.has(ObjectKind::Pod, "micold-daemon-d1") || !w.cluster.calls().is_empty());
+    // a stops renewing: b takes over after the lease duration.
+    assert_eq!(
+        b.step(102 + DURATION_SECS, true).await.map(|_| ()),
+        Some(())
+    );
+    assert_eq!(lease.holder().as_deref(), Some("b"));
+}
+
+#[test]
+fn listener_config_names_every_missing_variable() {
+    let err =
+        ListenerConfig::from_env(&|k| (k == "POD_NAME").then(|| "l-0".to_owned())).unwrap_err();
+    for key in [
+        "MICOLD_LISTENER_NAMESPACE",
+        "MICOLD_LISTENER_ADVERTISE_URL",
+        "MICOLD_LISTENER_HELPER_IMAGE",
+        "MICOLD_LISTENER_ORCHESTRATOR_URL",
+        "MICOLD_LISTENER_CREDENTIAL_FILE",
+    ] {
+        assert!(err.contains(key), "{err}");
+    }
+    assert!(!err.contains("POD_NAME"), "{err}");
+}
+
+#[test]
+fn listener_config_defaults_the_lease_name() {
+    let config = ListenerConfig::from_env(&|k| Some(format!("v-{k}"))).unwrap();
+    assert_eq!(config.lease, "v-MICOLD_LISTENER_LEASE");
+    let config = ListenerConfig::from_env(&|k| {
+        (k != "MICOLD_LISTENER_LEASE" && k != "MICOLD_LISTENER_CA_FILE").then(|| "x".to_owned())
+    })
+    .unwrap();
+    assert_eq!(config.lease, "micold-listener");
+    assert_eq!(config.ca_file, None);
 }

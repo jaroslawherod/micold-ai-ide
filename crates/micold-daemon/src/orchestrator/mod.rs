@@ -79,14 +79,16 @@ pub enum Mode {
     Daemon,
     /// The orchestrator.
     Orchestrator,
+    /// The daemon listener (#2689).
+    Listener,
 }
 
-/// The mode the arguments select: orchestrator only when the first argument is `orchestrator`.
+/// The mode the arguments select from the first argument only: `orchestrator` or `listener`.
 pub fn parse_mode(args: &[OsString]) -> Mode {
-    if args.first().is_some_and(|arg| arg == "orchestrator") {
-        Mode::Orchestrator
-    } else {
-        Mode::Daemon
+    match args.first().and_then(|arg| arg.to_str()) {
+        Some("orchestrator") => Mode::Orchestrator,
+        Some("listener") => Mode::Listener,
+        _ => Mode::Daemon,
     }
 }
 

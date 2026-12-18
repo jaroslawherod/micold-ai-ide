@@ -168,17 +168,28 @@ pub struct KubeStore {
 /// The field manager of the listener's writes.
 pub const FIELD_MANAGER: &str = "micold-listener";
 
+fn dynamic_api(
+    client: kube::Client,
+    namespace: &str,
+    kind: &str,
+    plural: &str,
+) -> kube::Api<kube::api::DynamicObject> {
+    let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, kind);
+    let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, plural);
+    kube::Api::namespaced_with(client, namespace, &resource)
+}
+
+/// The `DaemonInstance` API in `namespace`, for the watch.
+pub fn instances_api(client: kube::Client, namespace: &str) -> kube::Api<kube::api::DynamicObject> {
+    dynamic_api(client, namespace, INSTANCE_KIND, INSTANCE_PLURAL)
+}
+
 impl KubeStore {
     /// The store over `client` in `namespace`.
     pub fn new(client: kube::Client, namespace: &str) -> Self {
-        let api = |kind, plural| {
-            let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, kind);
-            let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, plural);
-            kube::Api::namespaced_with(client.clone(), namespace, &resource)
-        };
         Self {
-            instances: api(INSTANCE_KIND, INSTANCE_PLURAL),
-            templates: api(TEMPLATE_KIND, TEMPLATE_PLURAL),
+            instances: instances_api(client.clone(), namespace),
+            templates: dynamic_api(client, namespace, TEMPLATE_KIND, TEMPLATE_PLURAL),
         }
     }
 }

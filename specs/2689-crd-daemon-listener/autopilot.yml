@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: M7 implementation continues from T012 (listener run loop), see handover
+next_step: M7 implementation continues from T013, see handover
 prs:
   - pr: 2691
     kind: design
@@ -108,20 +108,13 @@ reviews:
     verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
 declined: []
 handover: |
-  Done (commits on claude/project-thread-hiwvr5): T001 FailureCause::ListenerNotRunning (+ supervisor cause_name
-  listener_not_running); core micold_core::daemon_instance {spec,names,retry,reconcile,crd} with unit tests;
-  CRDs deploy/helm/micold/crds/{daemontemplates,daemoninstances}.yaml generated (MICOLD_UPDATE_CRD=1
-  cargo test -p micold-core --test main daemon_instance_crd); crates/micold-core/tests/daemon_instance_crd.rs
-  (registered as mod in tests/main.rs) + fixtures tests/fixtures/daemon_instance/*.yaml (JSON);
-  micold-daemon src/listener/{store (InstanceStore, MemoryStore, KubeStore), lease (try_lead, MemoryLease,
-  KubeLease), token_client (TokenSource trait only), executor (Executor::reconcile_all)};
-  tests/listener_reconcile.rs (Cargo [[test]] added) covers T011/T012/T021 cases. edge::crd::schema_of and
-  provisioning::settings::is_quantity made pub(crate); daemon provisioning::pod::{classify_pod,PodProgress} pub(crate).
-  Next: T012 rest = listener run loop (listener/mod.rs: lease every 5 s, reconcile_all, kube watcher wake-ups,
-  30 s RESYNC) and config from env; T013 orchestrator /listener/v1 endpoint + HTTP TokenSource (ureq, CA-pinned);
-  T014 Mode::Listener; T015-T017 InstanceApi/FakeInstances/CrdProvisioner/backend switch; T018-T020 chart;
-  T022-T024; T025-T031 kind listener shard; T032-T036 docs, ci values pinning, provisioner default on, local stack.
-  Not yet run: clippy and scoped-gate.sh on the new code. Effort note: remaining scope is large; consider
-  splitting into the plan's PR slices (b) and (c).
+  Done in part 1: T001-T011, T021 (see commit 6396dc6e9, e71d939aa). Part 2 (this commit): T012 listener run
+  loop (listener/run.rs Listener::step/run: lease renew every 5 s, reconcile on watch wake-up, requeue or 30 s
+  RESYNC; follower reconciles nothing), ListenerConfig::from_env (MICOLD_LISTENER_{NAMESPACE,ADVERTISE_URL,
+  HELPER_IMAGE,ORCHESTRATOR_URL,CREDENTIAL_FILE,CA_FILE,LEASE}, POD_NAME), listener::main with kube watcher on
+  DaemonInstances, HttpTokens (ureq, CA-pinned) in token_client.rs; T014 Mode::Listener + main dispatch +
+  dispatch test. Tests: listener_reconcile 13 green, dispatch green, clippy -p micold-daemon clean.
+  Next: T013 orchestrator /listener/v1 endpoint (listener_api.rs, listener_enrollment.rs test); T015-T017;
+  T018-T020 chart (env names above must match listener-deployment.yaml); T022-T036. Not yet run: scoped gate.
 escalation: None.
 followups: []
