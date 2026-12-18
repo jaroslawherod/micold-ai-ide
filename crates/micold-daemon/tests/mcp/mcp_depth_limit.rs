@@ -107,6 +107,12 @@ impl Fixture {
             .await
     }
 
+    /// Call `create_worktree` for `dir` and return the raw result, success or not.
+    pub(crate) async fn attempt(&self, caller: u128, dir: &str, extra: Value) -> Value {
+        let bearer = credential(&self.state, sid(caller));
+        call_tool(self.addr, &bearer, "create_worktree", literal(dir, extra)).await
+    }
+
     pub(crate) async fn refused(&self, caller: u128, dir: &str, extra: Value) -> Value {
         self.err(caller, "create_worktree", literal(dir, extra))
             .await

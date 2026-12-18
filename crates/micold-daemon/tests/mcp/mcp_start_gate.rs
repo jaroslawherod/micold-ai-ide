@@ -53,16 +53,29 @@ async fn a_daemon_short_of_memory_refuses_to_start_a_session_and_creates_nothing
     f.assert_nothing_of("g1");
 }
 
+/// The gate let the start through: the call may still fail later (a test host has no Claude
+/// Code), but never for capacity; a call that succeeds created the worktree.
+fn assert_passed_the_gate(f: &Fixture, dir: &str, result: &serde_json::Value) {
+    let code = &result["structuredContent"]["error"]["code"];
+    assert_ne!(code, "no_capacity", "{result}");
+    if result["isError"] == false {
+        assert!(
+            f.state.worktree_ids(f.path()).contains_key(dir),
+            "{dir} was created: {result}"
+        );
+    }
+}
+
 #[tokio::test]
 async fn warn_mode_and_a_daemon_with_room_let_the_start_through() {
     let f = Fixture::new(None).await;
     // Warn is the default: the same short daemon still starts the session.
     f.state.memory().replace(&Some(sample(6144, 500)));
-    f.create(DEFAULT, "g2", json!({"prompt": "go"})).await;
-    assert!(f.state.worktree_ids(f.path()).contains_key("g2"));
+    let result = f.attempt(DEFAULT, "g2", json!({"prompt": "go"})).await;
+    assert_passed_the_gate(&f, "g2", &result);
     // Block mode with room: not refused for capacity.
     set_session_config(&f.state, BLOCK);
     f.state.memory().replace(&Some(sample(6144, 5000)));
-    f.create(DEFAULT, "g3", json!({"prompt": "go"})).await;
-    assert!(f.state.worktree_ids(f.path()).contains_key("g3"));
+    let result = f.attempt(DEFAULT, "g3", json!({"prompt": "go"})).await;
+    assert_passed_the_gate(&f, "g3", &result);
 }
