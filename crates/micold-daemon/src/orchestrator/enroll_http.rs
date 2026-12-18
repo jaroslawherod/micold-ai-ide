@@ -26,6 +26,7 @@ use tokio_rustls::TlsAcceptor;
 use super::ca_files::{load_or_create, CaMaterial};
 use super::db::{SqlAuditStore, SqlAuthStore, StoreHandle};
 use super::http_min;
+use super::listener_api::ListenerApi;
 
 /// The longest request body accepted.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -100,8 +101,13 @@ pub struct EnrollContext {
     pub service: Arc<EnrollmentService>,
     /// Unix seconds now.
     pub clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// The listener's `/listener/v1` endpoint (#2689), set only when the listener is enabled.
+    pub listener: ListenerSlot,
     limiter: FailureLimiter,
 }
+
+/// Where the `/listener/v1` endpoint is attached once its minter exists (#2689).
+pub type ListenerSlot = Arc<std::sync::OnceLock<Arc<ListenerApi>>>;
 
 impl EnrollContext {
     /// A context over `service`, reading time from `clock`.
@@ -109,6 +115,7 @@ impl EnrollContext {
         Self {
             service,
             clock,
+            listener: ListenerSlot::default(),
             limiter: FailureLimiter::default(),
         }
     }
@@ -237,6 +244,23 @@ where
         Ok(head) => head,
         Err(_) => return Ok(error_reply(400, "malformed_request")),
     };
+    if ListenerApi::owns(head.path()) {
+        if let Some(api) = ctx.listener.get() {
+            let body = if head.method == "POST" {
+                match http_min::read_body(stream, &head, MAX_BODY).await? {
+                    Ok(body) => body,
+                    Err(http_min::Refused::TooLarge) => return Ok(error_reply(413, "too_large")),
+                    Err(http_min::Refused::Malformed) => {
+                        return Ok(error_reply(400, "malformed_request"))
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            let auth = head.header("authorization");
+            return Ok(api.handle(&head.method, head.path(), auth, &body).await);
+        }
+    }
     if (head.method.as_str(), head.path()) != ("POST", "/v1/enroll") {
         return Ok(error_reply(404, "not_found"));
     }
@@ -354,6 +378,7 @@ pub fn endpoints_of(settings: &EnrollSettings, bound: Option<SocketAddr>) -> End
 pub struct EnrollListener {
     listener: TcpListener,
     settings: EnrollSettings,
+    listener_api: ListenerSlot,
 }
 
 impl EnrollListener {
@@ -365,7 +390,16 @@ impl EnrollListener {
                 format!("cannot bind the enrollment listener on {addr}: {e}"),
             )
         })?;
-        Ok(Self { listener, settings })
+        Ok(Self {
+            listener,
+            settings,
+            listener_api: ListenerSlot::default(),
+        })
+    }
+
+    /// Where the `/listener/v1` endpoint is attached; unset, those paths are `404`.
+    pub fn listener_slot(&self) -> ListenerSlot {
+        Arc::clone(&self.listener_api)
     }
 
     /// The address bound.
@@ -404,7 +438,9 @@ impl EnrollListener {
             )
             .with_endpoints(endpoints_of(&settings, self.listener.local_addr().ok())),
         );
-        let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(unix_now)));
+        let mut ctx = EnrollContext::new(Arc::clone(&service), Arc::new(unix_now));
+        ctx.listener = Arc::clone(&self.listener_api);
+        let ctx = Arc::new(ctx);
         tracing::info!(addr = ?self.listener.local_addr().ok(), "enrollment listener serving");
         tokio::spawn(async move {
             let _ = serve(self.listener, acceptor, ctx, shutdown).await;

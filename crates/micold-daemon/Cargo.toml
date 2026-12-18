@@ -182,6 +182,10 @@ name = "enroll_cli"
 path = "tests/enroll_cli.rs"
 
 [[test]]
+name = "listener_enrollment"
+path = "tests/listener_enrollment.rs"
+
+[[test]]
 name = "listener_reconcile"
 path = "tests/listener_reconcile.rs"
 
