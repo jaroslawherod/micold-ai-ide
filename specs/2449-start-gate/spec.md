@@ -53,7 +53,7 @@ A coordinator needs the cap and the gate before it starts a unit. They come from
 - Two `create_session` calls at once: each reads the live count under the state lock it already takes, so the second sees the first's session; a start racing the sampler may read memory one sample old (the sampler interval bounds it).
 - A limit under the reserve: the cap is 1, never 0.
 - `start_capacity` with a missing or bad config: it uses the defaults, like the gate.
-- A coordinator start: weighs one third, added on top of the worker cap; a second one is refused.
+- A coordinator start: weighs one third, added on top of the worker cap; a second one is refused only when its third no longer fits (a full daemon).
 
 ## Out of scope
 
