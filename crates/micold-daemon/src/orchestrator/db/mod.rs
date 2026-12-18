@@ -35,6 +35,7 @@ mod registry;
 pub mod setup;
 pub mod task_book;
 pub mod tokens;
+pub mod units;
 pub mod upstreams;
 
 /// The reasons `AuthStore` refusals carry (`StoreError::Refused`), so a test pins one by name and a

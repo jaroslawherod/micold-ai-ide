@@ -16,6 +16,7 @@ use serde::{Deserialize, Serialize};
 use super::auth::UserId;
 use super::record::{DaemonRecord, OwnerId, TenantId};
 use super::registry::Snapshot;
+use super::unit::{CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState};
 use crate::protocol::routing::WireDaemonId;
 
 /// The stored file's format version.
@@ -446,6 +447,250 @@ impl RegistrySaver {
         // is still older than the registry in memory, so it is skipped too.
         *last = snapshot.seq;
         self.store.save(&snapshot.records).map(|()| true)
+    }
+}
+
+/// Where units are kept (#2450), one tenant per store. Synchronous like [`RegistryStore`].
+pub trait UnitStore: Send + Sync {
+    /// Create the tenant's implicit coordinator once and return its id.
+    fn ensure_coordinator(&self) -> Result<CoordinatorId, UnitError>;
+
+    /// Ensure the coordinator and insert a `running` unit at attempt 1 with no PR; a worktree
+    /// that already has a live unit refuses with [`UnitError::LiveUnitExists`].
+    fn start_unit(&self, new: NewUnit) -> Result<StoredUnit, UnitError>;
+
+    /// The `running` unit of a worktree.
+    fn live_unit(&self, project: &str, worktree: &str) -> Result<Option<StoredUnit>, UnitError>;
+
+    /// Every unit; a row with an unknown state is skipped and logged.
+    fn units(&self) -> Result<Vec<StoredUnit>, UnitError>;
+
+    /// Update a unit's state; `running` beside another live unit of the worktree is refused.
+    fn set_state(&self, id: &UnitId, state: UnitState) -> Result<(), UnitError>;
+
+    /// Record a unit's pull request (at least 1).
+    fn set_pr(&self, id: &UnitId, pr: u64) -> Result<(), UnitError>;
+
+    /// Raise the attempt by one, atomically, and return the new value.
+    fn raise_attempt(&self, id: &UnitId) -> Result<u32, UnitError>;
+}
+
+/// The test double: units in memory.
+#[derive(Debug, Default)]
+pub struct MemoryUnitStore {
+    state: Mutex<MemoryUnits>,
+}
+
+#[derive(Debug, Default)]
+struct MemoryUnits {
+    coordinator: bool,
+    next: u64,
+    units: Vec<StoredUnit>,
+}
+
+impl MemoryUnitStore {
+    fn lock(&self) -> MutexGuard<'_, MemoryUnits> {
+        self.state.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl MemoryUnits {
+    fn live(&self, project: &str, worktree: &str) -> Option<&StoredUnit> {
+        self.units.iter().find(|u| {
+            u.record.state == UnitState::Running
+                && u.record.project == project
+                && u.record.worktree == worktree
+        })
+    }
+
+    fn find(&mut self, id: &UnitId) -> Result<&mut StoredUnit, UnitError> {
+        self.units
+            .iter_mut()
+            .find(|u| &u.record.id == id)
+            .ok_or(UnitError::NotFound)
+    }
+}
+
+impl UnitStore for MemoryUnitStore {
+    fn ensure_coordinator(&self) -> Result<CoordinatorId, UnitError> {
+        self.lock().coordinator = true;
+        Ok(CoordinatorId::implicit())
+    }
+
+    fn start_unit(&self, new: NewUnit) -> Result<StoredUnit, UnitError> {
+        let mut state = self.lock();
+        if state.live(new.project(), new.worktree()).is_some() {
+            return Err(UnitError::LiveUnitExists);
+        }
+        state.coordinator = true;
+        state.next += 1;
+        let unit = StoredUnit {
+            record: UnitRecord {
+                id: UnitId::new(format!("unit-{}", state.next)),
+                project: new.project().to_owned(),
+                worktree: new.worktree().to_owned(),
+                coordinator: CoordinatorId::implicit(),
+                attempt: 1,
+                state: UnitState::Running,
+                pr: None,
+            },
+            daemon: new.daemon().to_owned(),
+        };
+        state.units.push(unit.clone());
+        Ok(unit)
+    }
+
+    fn live_unit(&self, project: &str, worktree: &str) -> Result<Option<StoredUnit>, UnitError> {
+        Ok(self.lock().live(project, worktree).cloned())
+    }
+
+    fn units(&self) -> Result<Vec<StoredUnit>, UnitError> {
+        Ok(self.lock().units.clone())
+    }
+
+    fn set_state(&self, id: &UnitId, next: UnitState) -> Result<(), UnitError> {
+        let mut state = self.lock();
+        let unit = state.find(id)?.clone();
+        if next == UnitState::Running
+            && state
+                .live(&unit.record.project, &unit.record.worktree)
+                .is_some_and(|live| &live.record.id != id)
+        {
+            return Err(UnitError::LiveUnitExists);
+        }
+        state.find(id)?.record.state = next;
+        Ok(())
+    }
+
+    fn set_pr(&self, id: &UnitId, pr: u64) -> Result<(), UnitError> {
+        if pr < 1 {
+            return Err(UnitError::Invalid("the PR number is below 1"));
+        }
+        self.lock().find(id)?.record.pr = Some(pr);
+        Ok(())
+    }
+
+    fn raise_attempt(&self, id: &UnitId) -> Result<u32, UnitError> {
+        let mut state = self.lock();
+        let unit = state.find(id)?;
+        unit.record.attempt += 1;
+        Ok(unit.record.attempt)
+    }
+}
+
+#[cfg(test)]
+mod unit_store_tests {
+    use super::*;
+    use crate::orchestrator::unit::{NewUnit, UnitError, UnitId, UnitState};
+
+    fn new(worktree: &str) -> NewUnit {
+        NewUnit::new("remote:github.com/acme/tool", worktree, "d1").unwrap()
+    }
+
+    #[test]
+    fn the_implicit_coordinator_is_created_once() {
+        let store = MemoryUnitStore::default();
+        let first = store.ensure_coordinator().unwrap();
+        assert_eq!(store.ensure_coordinator().unwrap(), first);
+        let a = store.start_unit(new("w1")).unwrap();
+        let b = store.start_unit(new("w2")).unwrap();
+        assert_eq!(a.record.coordinator, first);
+        assert_eq!(b.record.coordinator, first);
+    }
+
+    #[test]
+    fn a_started_unit_is_running_at_attempt_one_without_a_pr() {
+        let store = MemoryUnitStore::default();
+        let unit = store.start_unit(new("w1")).unwrap();
+        assert_eq!(
+            (unit.record.attempt, unit.record.state, unit.record.pr),
+            (1, UnitState::Running, None)
+        );
+        assert_eq!(unit.daemon, "d1");
+        assert_eq!(
+            store
+                .live_unit("remote:github.com/acme/tool", "w1")
+                .unwrap(),
+            Some(unit)
+        );
+    }
+
+    #[test]
+    fn a_second_live_unit_on_a_worktree_is_refused() {
+        let store = MemoryUnitStore::default();
+        store.start_unit(new("w1")).unwrap();
+        assert_eq!(
+            store.start_unit(new("w1")).unwrap_err(),
+            UnitError::LiveUnitExists
+        );
+        assert_eq!(store.units().unwrap().len(), 1);
+    }
+
+    #[test]
+    fn setting_running_beside_a_live_unit_is_refused() {
+        let store = MemoryUnitStore::default();
+        let old = store.start_unit(new("w1")).unwrap();
+        store.set_state(&old.record.id, UnitState::Done).unwrap();
+        store.start_unit(new("w1")).unwrap();
+        assert_eq!(
+            store.set_state(&old.record.id, UnitState::Running),
+            Err(UnitError::LiveUnitExists)
+        );
+        store.set_state(&old.record.id, UnitState::Failed).unwrap();
+    }
+
+    #[test]
+    fn an_ended_unit_makes_room_for_a_new_row_and_stays_unchanged() {
+        let store = MemoryUnitStore::default();
+        let old = store.start_unit(new("w1")).unwrap();
+        store.raise_attempt(&old.record.id).unwrap();
+        store.set_state(&old.record.id, UnitState::Done).unwrap();
+        let fresh = store.start_unit(new("w1")).unwrap();
+        assert_ne!(fresh.record.id, old.record.id);
+        assert_eq!(fresh.record.attempt, 1);
+        let all = store.units().unwrap();
+        let kept = all.iter().find(|u| u.record.id == old.record.id).unwrap();
+        assert_eq!(
+            (kept.record.attempt, kept.record.state),
+            (2, UnitState::Done)
+        );
+    }
+
+    #[test]
+    fn a_pr_below_one_is_refused_and_a_pr_is_kept() {
+        let store = MemoryUnitStore::default();
+        let unit = store.start_unit(new("w1")).unwrap();
+        assert!(matches!(
+            store.set_pr(&unit.record.id, 0),
+            Err(UnitError::Invalid(_))
+        ));
+        store.set_pr(&unit.record.id, 7).unwrap();
+        assert_eq!(store.units().unwrap()[0].record.pr, Some(7));
+    }
+
+    #[test]
+    fn raising_the_attempt_keeps_state_and_pr() {
+        let store = MemoryUnitStore::default();
+        let unit = store.start_unit(new("w1")).unwrap();
+        store.set_pr(&unit.record.id, 7).unwrap();
+        assert_eq!(store.raise_attempt(&unit.record.id).unwrap(), 2);
+        let read = &store.units().unwrap()[0];
+        assert_eq!(
+            (read.record.attempt, read.record.state, read.record.pr),
+            (2, UnitState::Running, Some(7))
+        );
+    }
+
+    #[test]
+    fn a_unit_that_does_not_exist_is_not_found() {
+        let store = MemoryUnitStore::default();
+        let ghost = UnitId::new("ghost");
+        assert_eq!(
+            store.set_state(&ghost, UnitState::Done),
+            Err(UnitError::NotFound)
+        );
+        assert_eq!(store.set_pr(&ghost, 1), Err(UnitError::NotFound));
+        assert_eq!(store.raise_attempt(&ghost), Err(UnitError::NotFound));
     }
 }
 

@@ -1010,6 +1010,9 @@ pub struct InProcess {
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
     /// One watch per online daemon, the feed's source of rows (BUG-2213).
     watches: super::watch::Watches,
+    /// Where a structured session the orchestrator started is recorded as a unit (#2450); `None`
+    /// without a store, which records nothing.
+    units: Option<Arc<dyn micold_core::orchestrator::UnitStore>>,
 }
 
 impl InProcess {
@@ -1025,8 +1028,23 @@ impl InProcess {
             jira: super::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
+            units: None,
         }
     }
+
+    /// This directory, recording a started structured session in `units` (#2450).
+    pub fn with_units(
+        mut self,
+        units: Option<Arc<dyn micold_core::orchestrator::UnitStore>>,
+    ) -> Self {
+        self.units = units;
+        self
+    }
+
+    /// Record the unit of a session the daemon accepted (#2450, FR-003). Nothing is recorded when
+    /// the worktree already has a live unit (the session is that unit's). The session exists, so a
+    /// store failure or a lost race on the live-unit index is logged, never returned.
+    async fn record_unit(&self, _daemon: &str, _project: &str, _dir: &str) {}
 
     /// This directory, serving the GitHub token store `tokens` (#2126).
     pub fn with_tokens(mut self, tokens: Option<Arc<super::tokens::TokenService>>) -> Self {
@@ -1477,6 +1495,9 @@ impl InProcess {
                 }),
             )
             .await??;
+        }
+        if structured && *kind != NewSessionKind::Terminal {
+            self.record_unit(daemon, found.identity.as_str(), dir).await;
         }
         Ok(created.to_string())
     }
@@ -5747,5 +5768,134 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(left, [("d1".to_owned(), "p2".to_owned())]);
+    }
+
+    /// A unit store that counts `start_unit` and can fail or answer a live unit.
+    #[derive(Default)]
+    struct StubUnits {
+        started: std::sync::atomic::AtomicUsize,
+        live: bool,
+        fail: Option<micold_core::orchestrator::UnitError>,
+        seen: Mutex<Vec<(String, String, String)>>,
+    }
+
+    impl micold_core::orchestrator::UnitStore for StubUnits {
+        fn ensure_coordinator(
+            &self,
+        ) -> Result<micold_core::orchestrator::CoordinatorId, micold_core::orchestrator::UnitError>
+        {
+            unreachable!("the hook starts through start_unit")
+        }
+        fn start_unit(
+            &self,
+            new: micold_core::orchestrator::NewUnit,
+        ) -> Result<micold_core::orchestrator::StoredUnit, micold_core::orchestrator::UnitError>
+        {
+            self.started
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.seen.lock().unwrap().push((
+                new.project().to_owned(),
+                new.worktree().to_owned(),
+                new.daemon().to_owned(),
+            ));
+            Err(self
+                .fail
+                .clone()
+                .unwrap_or(micold_core::orchestrator::UnitError::NotFound))
+        }
+        fn live_unit(
+            &self,
+            project: &str,
+            worktree: &str,
+        ) -> Result<
+            Option<micold_core::orchestrator::StoredUnit>,
+            micold_core::orchestrator::UnitError,
+        > {
+            Ok(self.live.then(|| micold_core::orchestrator::StoredUnit {
+                record: micold_core::orchestrator::UnitRecord {
+                    id: micold_core::orchestrator::UnitId::new("u"),
+                    project: project.to_owned(),
+                    worktree: worktree.to_owned(),
+                    coordinator: micold_core::orchestrator::CoordinatorId::implicit(),
+                    attempt: 1,
+                    state: micold_core::orchestrator::UnitState::Running,
+                    pr: None,
+                },
+                daemon: "d".to_owned(),
+            }))
+        }
+        fn units(
+            &self,
+        ) -> Result<Vec<micold_core::orchestrator::StoredUnit>, micold_core::orchestrator::UnitError>
+        {
+            Ok(Vec::new())
+        }
+        fn set_state(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+            _: micold_core::orchestrator::UnitState,
+        ) -> Result<(), micold_core::orchestrator::UnitError> {
+            Ok(())
+        }
+        fn set_pr(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+            _: u64,
+        ) -> Result<(), micold_core::orchestrator::UnitError> {
+            Ok(())
+        }
+        fn raise_attempt(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+        ) -> Result<u32, micold_core::orchestrator::UnitError> {
+            Ok(2)
+        }
+    }
+
+    /// #2450: a store that fails, or a lost race on the live-unit index, after the daemon accepted
+    /// the start is logged and ignored: `record_unit` returns, and it tried to start once.
+    #[tokio::test]
+    async fn a_failing_store_or_a_lost_race_does_not_fail_the_recording() {
+        for fail in [
+            micold_core::orchestrator::UnitError::LiveUnitExists,
+            micold_core::orchestrator::UnitError::Store(
+                micold_core::orchestrator::StoreError::Refused {
+                    reason: "down".to_owned(),
+                },
+            ),
+        ] {
+            let (directory, _saving) = bare();
+            let stub = Arc::new(StubUnits {
+                fail: Some(fail),
+                ..StubUnits::default()
+            });
+            let directory = directory.with_units(Some(stub.clone()));
+            directory
+                .record_unit("d1", "remote:github.com/acme/tool", "")
+                .await;
+            assert_eq!(stub.started.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(
+                stub.seen.lock().unwrap()[0],
+                (
+                    "remote:github.com/acme/tool".to_owned(),
+                    ".".to_owned(),
+                    "d1".to_owned()
+                ),
+                "the project root is keyed ."
+            );
+        }
+    }
+
+    /// #2450 FR-004: a live unit on the worktree means the session is that unit's: no new row.
+    #[tokio::test]
+    async fn a_session_beside_a_live_unit_records_nothing() {
+        let (directory, _saving) = bare();
+        let stub = Arc::new(StubUnits {
+            live: true,
+            ..StubUnits::default()
+        });
+        let directory = directory.with_units(Some(stub.clone()));
+        directory.record_unit("d1", "p", "w1").await;
+        assert_eq!(stub.started.load(std::sync::atomic::Ordering::SeqCst), 0);
     }
 }

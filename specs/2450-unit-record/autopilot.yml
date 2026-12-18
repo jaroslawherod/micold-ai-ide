@@ -11,17 +11,17 @@ supervised: true
 worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
 started: 2026-12-18
 phase: milestones
-next_step: "milestone M1 after the design PR merges"
+next_step: "milestone M1: implement T001-T011, verify, review, PR"
 prs:
-  - {pr: 2711, purpose: "design PR", state: open}
   - pr: 2711
     purpose: design
-    state: open
+    state: merged
+    merge_sha: 223e91fa1df37ceb2ff202be3c29760ad6693597
 milestones:
   - id: M1
     tasks: "T001-T011"
     tier: full
-    state: queued
+    state: running
     deliverable: "a structured session started through the orchestrator leaves a persistent running unit row (implicit coordinator, attempt 1, daemon as placement only) that survives restart; no daemon id in any result, event or record"
 tasks:
   - id: S
@@ -34,6 +34,15 @@ tasks:
       - gate: Rust scoped gate
         status: excluded
         reason: "spec only, no code change"
+  - id: M1
+    unit: milestone M1 (T001-T011)
+    model: opus
+    effort: high
+    executes: self
+    state: running
+    gates:
+      - {gate: "Rust scoped gate", status: run, reason: "cargo test core and daemon units, ws_units, store_migrations; fmt; check"}
+      - {gate: "Postgres chain", status: excluded, reason: "no PostgreSQL URL in this unit; CI runs the dialect test"}
 decisions:
   - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
   - {id: D2, phase: spec, question: "Where a no_capacity refusal leaves the store", answer: "No unit row on a refused start", by: agent-resolved, evidence: "issue #2450 scope"}
@@ -105,7 +114,27 @@ reviews:
     head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
     verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
 declined: []
-handover: None.
+handover: |
+  M1 in progress (unit 1 stopped at 150k). Done and green: T001-T003 (core unit.rs, UnitStore, MemoryUnitStore;
+  `cargo test -p micold-core --lib orchestrator::` passes), T004-T007 (SqlUnitStore in db/units.rs, migrations 0017
+  sqlite+postgres, fixtures v0017; 10 tests in db::units pass). Written, NOT yet run: T008/T009 tests in
+  crates/micold-daemon/tests/orchestrator/ws_units.rs (+ `mod ws_units` in main.rs; fix compile errors, e.g.
+  api.orchestrator.dir, the "terminal" kind JSON, daemon refusal case: no_capacity is not reachable over ws, the
+  tests use unknown project and unknown_provider instead, note this in the PR), and in directory.rs: InProcess.units,
+  with_units, a NO-OP `record_unit` stub (Red), the call in create() after the terminal block, and two unit tests
+  (a_failing_store_or_a_lost_race..., a_session_beside_a_live_unit_records_nothing; Red run was in flight).
+  Next: (1) confirm Red of the directory.rs tests (`cargo test -p micold-daemon --lib orchestrator::directory::tests::a_`,
+  slow first build: run in background); (2) T010 implement record_unit: no-op if units None; spawn_blocking over
+  the sync store: worktree = if dir.is_empty() {"."} else {dir}; NewUnit::new(project, worktree, daemon) (Err -> warn);
+  if live_unit is Some -> return; start_unit; LiveUnitExists and Store errors -> tracing::warn, ignore. The test
+  stub's start_unit always errs, and live_unit returns None unless `live`; (3) T011: TokenService gets
+  `pub(super) units: Arc<SqlUnitStore>` built in open() (tokens.rs ~line 214 beside task_book), and serve_all
+  (mod.rs ~1366) passes `.with_units(tokens.as_ref().map(|t| Arc::clone(&t.units) as Arc<dyn UnitStore>))` before
+  `tokens` is moved into with_tokens; (4) run ws_units, `--test orchestrator store_migrations`, core tests, fmt,
+  `mise run check`; tick T001-T011 in tasks.md and ledger rows; no tdd/test-list.md exists, the tdd.run hook had no
+  list: tasks.md order was followed Red then Green (red evidence: core compile error, 10 db::units failures);
+  (5) verify.md, review.md, review-rounds.md, gate.md, pr.md; PR title ends (#2450), body `Refs #2450`.
+  Style: run clippy-clean formatting with `cargo fmt` (directory.rs test stub lines are long, fmt them).
 escalation: None.
 followups:
   - "Daemon-to-orchestrator report of an agent-side start (agent create_session runs on its own daemon), owned by M7/M18"
