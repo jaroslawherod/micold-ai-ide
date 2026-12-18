@@ -379,8 +379,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 113 → 114 for #1952's Claude state (`ClaudeState`, `ClaudeStateRefresh`);
 /// 114 → 115 for #2630's binding notice (`SessionSummary.binding_notice`);
 /// 115 → 116 for #1727's peer calls
-/// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 116;
+/// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`);
+/// 116 → 117 for #2452's daemon facts (`ClientMsg::DaemonFacts`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 117;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

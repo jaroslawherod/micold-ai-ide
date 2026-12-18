@@ -1,0 +1,2 @@
+thread 'main' panicked at src/lib.rs:10:5:
+boom
