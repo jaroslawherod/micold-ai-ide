@@ -18,3 +18,13 @@ daemons to `warn`; the production default stays `block`.
 - `deploy/helm/micold/files/seed-catalog.sh`, `templates/daemon-statefulset.yaml`, `templates/deployment.yaml`: seed it into `daemon.toml` as `[session.start_gate] mode`.
 - `deploy/helm/micold/ci/e2e.yaml`: pins `warn` for the e2e suites only.
 - `scripts/tests/chart-daemon-pods.test.sh`: the env entry is absent by default and present when set.
+
+Full paths, with the reason above (the orchestrator fixtures now use `serve_tool_server_as_is`, so no host config is set on a daemon the orchestrator links):
+
+- crates/micold-daemon/tests/orchestrator/ws_session_token.rs
+- crates/micold-daemon/tests/orchestrator/ws_structured.rs
+- crates/micold-daemon/tests/orchestrator/ws_upstreams.rs
+- deploy/helm/micold/templates/daemon-statefulset.yaml
+- deploy/helm/micold/templates/deployment.yaml
+- deploy/helm/micold/values.schema.json
+- deploy/helm/micold/values.yaml
