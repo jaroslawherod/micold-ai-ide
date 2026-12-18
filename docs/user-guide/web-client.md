@@ -155,6 +155,14 @@ kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-1 -c da
 The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
 by name and names the ones that are not signed in.
 
+Coordinator pods, which the stack starts on demand (provisioned daemons), have no shell of yours to
+sign in from and their volume starts empty. They use a long-lived token instead: run `claude
+setup-token` once, save the token it prints in `~/.local/share/micold/local-stack/secrets/claude-token`
+(mode 600; under `MICOLD_LOCAL_DATA_DIR` when set) and run `mise run local-stack` again. The stack
+stores it as the Secret `micold-signin-claude`, and each coordinator pod hands it to Claude Code as
+`CLAUDE_CODE_OAUTH_TOKEN`. Without the file the stack says so at start, and those pods answer
+`Not logged in`.
+
 ## Without Kubernetes: local processes
 
 ```sh

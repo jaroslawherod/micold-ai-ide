@@ -37,3 +37,15 @@ secrets_apply() {
   kubectl "$@" create secret generic micold-ca --from-file=ca.key="$d/ca.key" --from-file=ca.crt="$d/ca.crt" --dry-run=client -o yaml | kubectl "$@" apply -f - || return 1
   kubectl "$@" create secret tls micold-link-tls --cert="$d/link.crt" --key="$d/link.key" --dry-run=client -o yaml | kubectl "$@" apply -f -
 }
+
+# secrets_claude_apply <dir> <kubectl args...> (#2722): when <dir>/claude-token holds Claude Code's
+# long-lived token (`claude setup-token`), apply it as micold-signin-claude (key `token`), the sign-in
+# a provisioned (coordinator) pod mounts and hands to Claude as CLAUDE_CODE_OAUTH_TOKEN. Prints `yes`
+# when applied; prints nothing, and applies nothing, without the file.
+secrets_claude_apply() {
+  local d="$1"; shift
+  [ -s "$d/claude-token" ] || return 0
+  chmod 600 "$d/claude-token"
+  kubectl "$@" create secret generic micold-signin-claude --from-file=token="$d/claude-token" --dry-run=client -o yaml | kubectl "$@" apply -f - >/dev/null || return 1
+  echo yes
+}

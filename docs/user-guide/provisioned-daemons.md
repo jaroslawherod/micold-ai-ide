@@ -115,7 +115,15 @@ their own cause on the row.
 
 An allowed secret is a sign-in secret `micold-signin-<cli>` that already exists in the sessions
 namespace; it is mounted at `/etc/micold/signin/<cli>`. The clone's credential is the allowed
-sign-in `git`: its Secret needs a `credentials` key in git-credential-store format.
+sign-in `git`: its Secret needs a `credentials` key in git-credential-store format. The allowed
+sign-in `claude` is Claude Code's long-lived token (`claude setup-token`): its Secret
+`micold-signin-claude` needs a `token` key, which the daemon hands to Claude Code as
+`CLAUDE_CODE_OAUTH_TOKEN` at each session start.
+
+With the listener (backend `crd`), every pod of a template also gets the template's `env`, a list of
+`{name, value}` (`daemonTemplates.<name>.env`; empty takes `daemons.env`, so a provisioned pod has
+the environment the other daemons have). `HOME` and `MICOLD_LOG_STDERR` are the pod's own and are
+refused. A DaemonInstance cannot set any variable.
 
 Secret values never appear in replies, logs or the audit trail.
 
