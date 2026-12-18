@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: M7 implementation continues from T013, see handover
+next_step: M7 implementation continues from T018, see handover
 prs:
   - pr: 2691
     kind: design
@@ -108,13 +108,18 @@ reviews:
     verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
 declined: []
 handover: |
-  Done in part 1: T001-T011, T021 (see commit 6396dc6e9, e71d939aa). Part 2 (this commit): T012 listener run
-  loop (listener/run.rs Listener::step/run: lease renew every 5 s, reconcile on watch wake-up, requeue or 30 s
-  RESYNC; follower reconciles nothing), ListenerConfig::from_env (MICOLD_LISTENER_{NAMESPACE,ADVERTISE_URL,
-  HELPER_IMAGE,ORCHESTRATOR_URL,CREDENTIAL_FILE,CA_FILE,LEASE}, POD_NAME), listener::main with kube watcher on
-  DaemonInstances, HttpTokens (ureq, CA-pinned) in token_client.rs; T014 Mode::Listener + main dispatch +
-  dispatch test. Tests: listener_reconcile 13 green, dispatch green, clippy -p micold-daemon clean.
-  Next: T013 orchestrator /listener/v1 endpoint (listener_api.rs, listener_enrollment.rs test); T015-T017;
-  T018-T020 chart (env names above must match listener-deployment.yaml); T022-T036. Not yet run: scoped gate.
+  Parts 1-2: T001-T012, T014, T021 (commits 6396dc6e9, e71d939aa, 8f5cc6383). Part 3 (pushed): T013
+  orchestrator/listener_api.rs (ListenerApi bearer+constant-time, 401/404/409/429/200, healthz; StoreLookup over
+  provisioned rows + enrolled store) served from enroll_http via EnrollListener::listener_slot();
+  tests/listener_enrollment.rs (4 green). T015/T016/T022 provisioning/crd.rs (InstanceApi, KubeInstances,
+  CrdProvisioner: no status 30 s or stale lease -> ListenerNotRunning, instance kept, not in rollback ledger;
+  120 s enrol clock from first status -> delete + LinkTimeout; cancel deletes) + fake_instances.rs;
+  tests/crd_provisioner.rs (8 green). T017 config::Backend (crd default) and env MICOLD_PROVISION_{BACKEND,
+  CRD_TEMPLATE,LISTENER_CREDENTIAL_FILE,LISTENER_LEASE}; orchestrator mod.rs provisioner_for + attach_listener_api.
+  clippy -p micold-daemon --all-targets clean.
+  Next: T018-T020 chart (orchestrator Deployment must set the four MICOLD_PROVISION_* env above and mount the
+  credential; listener Deployment the MICOLD_LISTENER_* env), T023, T024, T025-T036. Open gap: FR-009 "a
+  ListenerNotRunning failure consumes no #1957 attempt" is not enforced in the supervisor yet (crd.rs only keeps
+  the instance). Not yet run: scoped gate.
 escalation: None.
 followups: []

@@ -29,11 +29,11 @@
 - [x] T010 [P] [US1] `InstanceStore` trait and in-memory impl, kube impl over `kube::Api` (list, patch status and finalizer, lease) in `crates/micold-daemon/src/listener/store.rs`
 - [x] T011 [P] [US1] Lease (one reconciler, FR-016) in `crates/micold-daemon/src/listener/lease.rs` with a two-listeners-one-pod test in `crates/micold-daemon/tests/listener_reconcile.rs`
 - [x] T012 [US1] Executor: apply `reconcile::plan` actions with `pod::build` (reused from `crates/micold-core/src/orchestrator/provisioning/pod.rs`, expose helpers `pub(crate)` only if needed), creating Secrets, PVC and Pod; 30 s resync plus watch wake-ups, in `crates/micold-daemon/src/listener/executor.rs`; tests in `listener_reconcile.rs` against `FakeCluster`: create, repair after pod delete, worker left alone (FR-003, FR-008)
-- [ ] T013 [US1] Orchestrator enrol endpoint `/listener/v1` mounted only with `listener.enabled`, bearer-guarded, in `crates/micold-daemon/src/orchestrator/listener_api.rs`; `listener/token_client.rs`; `crates/micold-daemon/tests/listener_enrollment.rs` (token unavailable then available; 409 already enrolled builds no enrol Secret; token never in status, events, logs) (FR-006, FR-012)
+- [x] T013 [US1] Orchestrator enrol endpoint `/listener/v1` mounted only with `listener.enabled`, bearer-guarded, in `crates/micold-daemon/src/orchestrator/listener_api.rs`; `listener/token_client.rs`; `crates/micold-daemon/tests/listener_enrollment.rs` (token unavailable then available; 409 already enrolled builds no enrol Secret; token never in status, events, logs) (FR-006, FR-012)
 - [x] T014 [US1] `Mode::Listener` in `parse_mode`, `micold-daemon listener` dispatch in `crates/micold-daemon/src/main.rs` and `crates/micold-daemon/src/orchestrator/mod.rs`
-- [ ] T015 [P] [US1] `InstanceApi` trait, kube impl and `FakeInstances` in `crates/micold-daemon/src/orchestrator/provisioning/{crd,fake_instances}.rs`
-- [ ] T016 [US1] `CrdProvisioner` (add, start, stop through `suspended` patch, remove, list), status reason to `FailureCause`, `start` returns only after `run.links.wait`, 120 s `NotEnrolled` clock from first status, `ListenerNotRunning` after 30 s without status or stale lease, in `provisioning/crd.rs`; tests in `crates/micold-daemon/tests/crd_provisioner.rs` (FR-004, FR-009, FR-014, FR-019)
-- [ ] T017 [US1] `provisioner_for(settings)` backend switch `crd|pod` (default `crd`, jaro 2026-12-18), one backend per deployment (FR-015) in `crates/micold-daemon/src/orchestrator/mod.rs`
+- [x] T015 [P] [US1] `InstanceApi` trait, kube impl and `FakeInstances` in `crates/micold-daemon/src/orchestrator/provisioning/{crd,fake_instances}.rs`
+- [x] T016 [US1] `CrdProvisioner` (add, start, stop through `suspended` patch, remove, list), status reason to `FailureCause`, `start` returns only after `run.links.wait`, 120 s `NotEnrolled` clock from first status, `ListenerNotRunning` after 30 s without status or stale lease, in `provisioning/crd.rs`; tests in `crates/micold-daemon/tests/crd_provisioner.rs` (FR-004, FR-009, FR-014, FR-019)
+- [x] T017 [US1] `provisioner_for(settings)` backend switch `crd|pod` (default `crd`, jaro 2026-12-18), one backend per deployment (FR-015) in `crates/micold-daemon/src/orchestrator/mod.rs`
 - [ ] T018 [P] [US1] Chart: `values.yaml` (`provisioner.backend`, `listener.*`, `daemonTemplates.*`), `templates/{listener-deployment,listener-credential,daemontemplate}.yaml`; `provisioner.enabled: true`, `backend: crd` and `listener.enabled: true` by default, rendered with `provisioner.enabled` (FR-013, SC-004); CRDs ship in `crds/`
 - [ ] T019 [P] [US1] Chart RBAC: `templates/{listener-rbac,provisioner-crd-rbac}.yaml` per contracts/chart-values.md (orchestrator: create get list watch delete, patch for `suspended`; no pods, PVCs or secrets; no ClusterRole), edits to `templates/{provisioner-rbac,networkpolicy}.yaml` (FR-011)
 - [ ] T020 [US1] `scripts/chart-check.sh` cases and `scripts/tests/chart-listener.test.sh`: `provisioner.enabled=false` renders nothing new (SC-004), default values render the `crd` objects, the default backend is `crd`, `backend: pod` renders today's pod Role only, `backend: crd` with `listener.enabled=false` fails, Role verbs byte-for-byte, no ClusterRole, credential Secret mounted in both Deployments only
@@ -44,7 +44,7 @@
 
 ## Phase 5: User Stories 4 and 5 - Repair, bounds and legibility (P2)
 
-- [ ] T022 [US4] Orchestrator restart re-reads instances, no duplicate created, in `crd.rs`; test in `crd_provisioner.rs` (US4.2)
+- [x] T022 [US4] Orchestrator restart re-reads instances, no duplicate created, in `crd.rs`; test in `crd_provisioner.rs` (US4.2)
 - [ ] T023 [US5] `kubectl get daemoninstances` printer columns (name, role, phase, reason) in the CRD generator `crd.rs`, regenerate T007 files; fixture test
 - [ ] T024 [US5] `maxInstances` and forbidden-field cases confirmed in the fixture table and `reconcile::plan` table (US5.1, US5.2); add anything missing from T007/T008
 
