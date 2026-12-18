@@ -134,11 +134,23 @@ reviews:
     snapshot: "7f6f2b8d93e68e528a4c27538914b19afb08b631:de07747892f01ec4af2bfae8fd0661f269fa494f"
     head: de07747892f01ec4af2bfae8fd0661f269fa494f
     verdict: CHANGES
+  - review: code A
+    round: 2
+    scope: M1
+    snapshot: "0ab19c51d31e50cbb116cff7a0a70105469ba2db:ef5bf7db1134d6f55a7daa421fc44d9351f19d51"
+    head: ef5bf7db1134d6f55a7daa421fc44d9351f19d51
+    verdict: CLEAN fix diff de07747892..ef5bf7db1
+  - review: conformance B
+    round: 1
+    scope: M1
+    snapshot: "7f6f2b8d93e68e528a4c27538914b19afb08b631:de07747892f01ec4af2bfae8fd0661f269fa494f"
+    head: ef5bf7db1134d6f55a7daa421fc44d9351f19d51
+    verdict: "CLEAN (read de07747892; later fix diff covered by A round 2)"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
+  - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
 handover: None.
 escalation: None.
-  - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
 followups:
   - "Review A M1 MINORs: validate session.start_gate.max_load (finite, positive; NaN disables the load check); count Restarting sessions in live_session_counts; concurrent starts still race between gate and registration (reserve a slot under the gate's lock)"
   - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
