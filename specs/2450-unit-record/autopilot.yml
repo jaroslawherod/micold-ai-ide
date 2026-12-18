@@ -92,6 +92,30 @@ reviews:
     snapshot: "fdc3d3044a68258faec96b0cf5bc9c374587dcb2:2d4cc8c4c8e1ca2de184d537b1a2c261f0c67507"
     head: 2d4cc8c4c8e1ca2de184d537b1a2c261f0c67507
     verdict: "CLEAN (1 MINOR, compile-red note, not fixed)"
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CHANGES: 1 MAJOR (fixed: SQL store tests before migration)"
+  - review: Review tasks
+    round: 3
+    scope: design
+    snapshot: "37b2045da55aa7c53635f514eb1b52fb9096f7f6:3c5571f3b4812a48f2ebab2e0fe77a3d04b27d60"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CHANGES: 2 MAJOR (fixed: T008 compile-red, injection reachability)"
+  - review: Review tasks
+    round: 4
+    scope: design
+    snapshot: "3beb1b57e350ccef18954bdc61129d0da8c4f027:f58525b6cbdadfd4530d0b5d12ce5d8176fcf4a3"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CLEAN (2 MINOR, prose, fixed)"
+  - review: speckit-analyze
+    round: 2
+    scope: design
+    snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
+    head: 4e4e9cd86ff3b1478eb7c071854b1755976fb422
+    verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
 declined: []
 handover: None.
 escalation: None.
