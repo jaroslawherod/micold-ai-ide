@@ -80,6 +80,18 @@ reviews:
     snapshot: "cb2713bbb2eeff7643960e2fe28d5129699b2fba:8e14872aa6475d0d1d978bfe4ad11172cf417f51"
     head: 0a293725752e792f853d170aeb13b596a48ec5d0
     verdict: "CLEAN (0 CRITICAL/HIGH; F1-F4,F6,F9 fixed)"
+  - review: Review tasks
+    round: 2
+    scope: design
+    snapshot: "0998ce587fbe406f2ee14860e98b52bcb7d3e697:af841e325f762a4cd83dab07a0ab5422427b8a72"
+    head: 2d4cc8c4c8e1ca2de184d537b1a2c261f0c67507
+    verdict: "CHANGES: 1 MAJOR (fixed: SQL store tests before migration), 2 MINOR fixed"
+  - review: Review tasks
+    round: 3
+    scope: design
+    snapshot: "fdc3d3044a68258faec96b0cf5bc9c374587dcb2:2d4cc8c4c8e1ca2de184d537b1a2c261f0c67507"
+    head: 2d4cc8c4c8e1ca2de184d537b1a2c261f0c67507
+    verdict: "CLEAN (1 MINOR, compile-red note, not fixed)"
 declined: []
 handover: None.
 escalation: None.
