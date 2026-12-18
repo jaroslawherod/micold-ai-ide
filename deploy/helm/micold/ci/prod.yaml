@@ -62,3 +62,6 @@ gateway:
       sectionName: http
   backendTrafficPolicy:
     enabled: true
+# #2689 T035: the provisioner is on by default; this file keeps its pre-#2689 render (no listener).
+provisioner:
+  enabled: false

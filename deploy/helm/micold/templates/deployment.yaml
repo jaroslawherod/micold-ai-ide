@@ -234,11 +234,21 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             {{- end }}
-            {{- if .Values.provisioner.enabled }}
+            {{- if (include "micold.provisionerOn" .) }}
             - name: MICOLD_PROVISION_POD_NAMESPACE
               value: {{ include "micold.provisionerNamespace" . | quote }}
             - name: MICOLD_PROVISION_ADVERTISE_URL
-              value: {{ default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl | quote }}
+              value: {{ include "micold.provisionAdvertiseUrl" . | quote }}
+            - name: MICOLD_PROVISION_BACKEND
+              value: {{ .Values.provisioner.backend | quote }}
+            {{- if include "micold.crdBackend" . }}
+            - name: MICOLD_PROVISION_CRD_TEMPLATE
+              value: {{ .Values.provisioner.crd.template | quote }}
+            - name: MICOLD_PROVISION_LISTENER_CREDENTIAL_FILE
+              value: /etc/micold/listener/credential
+            - name: MICOLD_PROVISION_LISTENER_LEASE
+              value: {{ printf "%s-listener" (include "micold.fullname" .) | quote }}
+            {{- end }}
             {{- end }}
             {{- with .Values.orchestrator.env }}
             {{- toYaml . | nindent 12 }}
@@ -256,6 +266,11 @@ spec:
               mountPath: /run/micold
             - name: tmp
               mountPath: /tmp
+            {{- if include "micold.crdBackend" . }}
+            - name: listener-credential
+              mountPath: /etc/micold/listener
+              readOnly: true
+            {{- end }}
             {{- if include "micold.orchestratorConfig" . }}
             - name: config
               mountPath: /etc/micold/daemon.toml
@@ -351,6 +366,15 @@ spec:
         {{- range $i, $_ := until (int (include "micold.sidecarCount" .)) }}
         - name: tmp-daemon-{{ $i }}
           emptyDir: {}
+        {{- end }}
+        {{- if include "micold.crdBackend" . }}
+        - name: listener-credential
+          secret:
+            secretName: {{ include "micold.listenerCredentialSecret" . }}
+            defaultMode: 0400
+            items:
+              - key: credential
+                path: credential
         {{- end }}
         {{- if include "micold.orchestratorConfig" . }}
         - name: config

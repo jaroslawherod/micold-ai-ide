@@ -206,6 +206,7 @@ fn cause_name(cause: &FailureCause) -> &'static str {
         FailureCause::Cancelled => "cancelled",
         FailureCause::Unsupported => "unsupported",
         FailureCause::Internal => "internal",
+        FailureCause::ListenerNotRunning => "listener_not_running",
     }
 }
 
@@ -707,9 +708,15 @@ async fn run_start(
             let state = ProvisionState::Failed {
                 failure: record.clone(),
             };
+            // #2689 FR-009: the listener being down uses up no attempt; the next start reuses it.
+            let release =
+                (failure.cause == FailureCause::ListenerNotRunning).then_some(row.attempt);
             inner
                 .db_best_effort(move |s| {
                     s.save_attempt(&id, &saved)?;
+                    if let Some(claimed) = release {
+                        s.release_attempt(&id, claimed, now)?;
+                    }
                     s.set_desired(&id, Desired::Stopped, now)?;
                     s.set_state(&id, &state, Some(&record), now).map(|_| ())
                 })

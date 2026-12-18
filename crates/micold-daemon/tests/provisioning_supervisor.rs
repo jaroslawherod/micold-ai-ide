@@ -233,6 +233,25 @@ fn a_failed_start_rolls_back_from_the_ledger_and_can_be_started_again() {
 }
 
 #[test]
+fn a_listener_not_running_failure_uses_up_no_attempt() {
+    // #2689 FR-009: with the listener down the start fails, but the next start reuses the attempt.
+    let rig = rig();
+    rig.add("d1", ProvisionState::Stopped, 0);
+    rig.fake
+        .default_behavior(Behavior::Fail(ProvisionFailure::new(
+            Step::CreatePod,
+            FailureCause::ListenerNotRunning,
+        )));
+    rig.run("d1");
+    assert_eq!(rig.failure("d1").cause, "listener_not_running");
+    assert_eq!(rig.store.get("d1").unwrap().unwrap().attempt, 0);
+    rig.fake.default_behavior(Behavior::Succeed);
+    assert_eq!(rig.start("d1"), Ok(1));
+    rig.idle("d1");
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+}
+
+#[test]
 fn what_a_rollback_cannot_delete_stays_in_the_ledger_and_the_failure() {
     let rig = rig();
     rig.add("d1", ProvisionState::Stopped, 0);

@@ -195,7 +195,9 @@ a refusal prints `refused: <why>` and exits 1.
    above 1.5 GiB. `pop` runs the gate before every start; on `refused: FAIL ...` the row stays `queued`
    and the heartbeat report says why.
 4. A unit is live while its session runs and it is not `done`, `asking`-parked or paused. A unit
-   waiting on the user (`asking`) keeps its slot unless the user says otherwise.
+   parked on a question (`awaiting_input`, ledger state) frees its slot (#2602) but keeps its paths;
+   `ledger table` and `next` do not count it. The slot cap is `supervisor.sh cap` alone: the ledger's
+   `Cap` may only lower it (`next`, `gate` and `ledger table` use the smaller), never raise it.
    A unit that only waits for CI does not hold a slot (owner rule, 2026-12-15; see "Cap, priority and
    monitoring"): it is not counted in `--running`, and `pop` may start the next unit in its place.
 5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"): `add` on

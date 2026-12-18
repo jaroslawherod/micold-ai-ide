@@ -33,6 +33,11 @@ manifest() {
 # k <kubectl args>: kubectl against this run's cluster.
 k() { kubectl --context "kind-$CLUSTER" "$@"; }
 
+# k_bg <kubectl args> &: k for a background job. `exec` makes `$!` kubectl itself; `k ... &` would
+# make it a subshell, and killing that leaves kubectl running (a port-forward then keeps its port
+# on a deleted pod, #2689 L07).
+k_bg() { exec kubectl --context "kind-$CLUSTER" "$@"; }
+
 # apply_server_side <file>: the big operator manifests exceed the client-side annotation limit.
 apply_server_side() { k apply --server-side --force-conflicts -f "$1" >/dev/null; }
 
@@ -93,6 +98,57 @@ build_image() {
 }
 # build_orchestrator_image <image>: the release image (no test hook), loaded into the cluster.
 build_orchestrator_image() { build_image orchestrator "$1"; }
+
+# #2689: the client-API helpers of scripts/e2e-kind.sh's provisioner and listener shards.
+# E2E_ORIGIN is ci/auth.yaml's allowOrigins.
+E2E_ORIGIN="${E2E_ORIGIN:-http://127.0.0.1:8081}"
+
+# e2e_ns_kubectl <namespace> <kubectl args...>: kubectl on the cluster in that namespace.
+e2e_ns_kubectl() {
+  local n="$1"
+  shift
+  k -n "$n" "$@"
+}
+
+# e2e_client_call <json>: one client API request: the socket signs in with the first frame
+# (MICOLD_E2E_OWNER_TOKEN), then the request; the reply with the request's id is printed (jq). The
+# sleep keeps stdin open until the reply arrived: websocat closes the socket at the end of stdin.
+e2e_client_call() {
+  local id
+  id="$(jq -r .id <<<"$1")"
+  { printf '%s\n' "$(jq -nc --arg t "$MICOLD_E2E_OWNER_TOKEN" '{type: "auth", token: $t}')" "$1"; sleep "${PROV_CALL_WAIT:-3}"; } |
+    websocat --origin "$E2E_ORIGIN" "$MICOLD_E2E_CLIENT_URL" | jq -c --argjson id "$id" 'select(.id == $id)'
+}
+
+# e2e_owner_signin <namespace>: a local access link minted in the orchestrator pod, exchanged for
+# the owner's access token over a port-forward on 18730. Exports MICOLD_E2E_OWNER_TOKEN and
+# MICOLD_E2E_CLIENT_URL and sets E2E_PF_PID (the port-forward, the caller kills it).
+e2e_owner_signin() {
+  local n="$1" pod link i
+  pod="$(k -n "$n" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
+  link="$(k -n "$n" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
+    --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
+  [ -z "${E2E_PF_PID:-}" ] || kill "$E2E_PF_PID" 2>/dev/null || true
+  k_bg -n "$n" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
+  E2E_PF_PID=$!
+  for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
+  MICOLD_E2E_OWNER_TOKEN="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $E2E_ORIGIN" \
+    -H 'Content-Type: application/json' -d "$(jq -nc --arg t "$link" '{token: $t}')" | jq -r .access_token)" || return 1
+  [ -n "$MICOLD_E2E_OWNER_TOKEN" ] && [ "$MICOLD_E2E_OWNER_TOKEN" != null ] || return 1
+  MICOLD_E2E_CLIENT_URL="ws://127.0.0.1:18730/api/ws"
+  export MICOLD_E2E_OWNER_TOKEN MICOLD_E2E_CLIENT_URL
+}
+
+# e2e_wait_gone <namespace> <kind> <selector> [tries]: no object of the kind carries the label
+# within tries*2 seconds (default 60).
+e2e_wait_gone() {
+  local i
+  for i in $(seq 1 "${4:-60}"); do
+    [ -z "$(k -n "$1" get "$2" -l "$3" -o name 2>/dev/null)" ] && return 0
+    sleep "${E2E_POLL:-2}"
+  done
+  return 1
+}
 
 # Check reporting (#2657, contracts/e2e-inventory.md): one `check: <ID> ok|skip <why>|FAILED <why>` line per inventory row,
 # recorded in $CHECKS_LOG, compared at the end with the rows of scripts/e2e-inventory.txt for the shard.

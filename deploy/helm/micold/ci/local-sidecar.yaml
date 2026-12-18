@@ -34,3 +34,6 @@ web:
   containerPort: 8731
   service:
     port: 8731
+# #2689 T035: the provisioner is on by default; this file keeps its pre-#2689 render (no listener).
+provisioner:
+  enabled: false

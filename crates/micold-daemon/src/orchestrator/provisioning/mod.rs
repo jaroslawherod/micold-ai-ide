@@ -5,8 +5,10 @@
 pub mod audit;
 pub mod cluster;
 pub mod cluster_rest;
+pub mod crd;
 pub mod fake;
 pub mod fake_cluster;
+pub mod fake_instances;
 pub mod link_outcome;
 pub mod pod;
 pub mod service;
@@ -106,6 +108,12 @@ impl Ledger {
             created: Arc::default(),
             persist,
         }
+    }
+
+    /// A ledger whose records are kept in memory only (a backend's own tests).
+    pub fn detached() -> Self {
+        let (persist, _) = tokio::sync::mpsc::unbounded_channel();
+        Self::new(persist)
     }
 
     /// This attempt created `kind` `name`.
