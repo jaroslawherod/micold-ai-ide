@@ -179,6 +179,18 @@ reviews:
     snapshot: "8e795680e0456fb40165c36eb9a3c24e1ddd545d:fb76fc6b3c49b4de46b2bac1b976409f9cb159e7"
     head: fb76fc6b3c49b4de46b2bac1b976409f9cb159e7
     verdict: pending
+  - review: Tasks review
+    round: 1
+    scope: tasks.md plan.md checklists/
+    snapshot: "8e795680e0456fb40165c36eb9a3c24e1ddd545d:fb76fc6b3c49b4de46b2bac1b976409f9cb159e7"
+    head: 3116c9734626f27f3fda4acbb1dbbdfe06bfa671
+    verdict: "CHANGES: F1-F4 MAJOR fixed (F4 kept whole, D12), F5-F7 MINOR fixed"
+  - review: Tasks review
+    round: 2
+    scope: "tasks.md plan.md checklists/ (fix diff)"
+    snapshot: "121be784be5dc01db7990cda01bbbc5fcd0d52ad:3116c9734626f27f3fda4acbb1dbbdfe06bfa671"
+    head: 3116c9734626f27f3fda4acbb1dbbdfe06bfa671
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
