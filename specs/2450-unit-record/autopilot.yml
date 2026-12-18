@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
 started: 2026-12-18
 phase: spec
-next_step: "Spec review round 1 (opus); then clarify unit"
+next_step: "Clarify unit (spec reviewed clean in round 3)"
 prs: []
 milestones: []
 tasks:
@@ -20,13 +20,30 @@ tasks:
     model: opus
     effort: high
     executes: self
-    state: running
+    state: done
     gates: []
 decisions:
   - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
   - {id: D2, phase: spec, question: "Where a no_capacity refusal leaves the store", answer: "No unit row on a refused start", by: agent-resolved, evidence: "issue #2450 scope"}
 reviews:
-  - {review: "Review A spec", round: 1, scope: spec, head: "ee767f8bc8b310138e16c50f81def7e40a6c7467:b17948da648d76a7bbcc937757a8f188fb833e4c", snapshot: "8f59a90433a4e856abba43bd712faf92e51273e1:b17948da648d76a7bbcc937757a8f188fb833e4c", verdict: pending}
+  - review: Review A spec
+    round: 1
+    scope: spec
+    snapshot: "8f59a90433a4e856abba43bd712faf92e51273e1:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: "CHANGES: 1 BLOCKER, 2 MAJOR (fixed)"
+  - review: Review A spec
+    round: 2
+    scope: spec
+    snapshot: "8806e79b4fdb73628e651cdaff8916d662d3b0f5:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: "CHANGES: 2 MAJOR (fixed)"
+  - review: Review A spec
+    round: 3
+    scope: spec
+    snapshot: "c46f8838b5ac49133451e480cf924ee7ac8972d3:b17948da648d76a7bbcc937757a8f188fb833e4c"
+    head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
