@@ -74,8 +74,24 @@ pub const CAP_MIGRATION_2: &str = "migration/2";
 /// `PeerServe`; an orchestrator listing it in its verdict takes `PeerCall`.
 pub const CAP_MCP_PEER: &str = "mcp-peer/1";
 
+/// A daemon announcing it pushes its `DaemonFacts` (#2452); an orchestrator listing it in its
+/// verdict keeps them. A daemon sends the frame only to an orchestrator that listed it, since an
+/// older one cannot decode it.
+pub const CAP_DAEMON_FACTS: &str = "daemon-facts/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
-pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION, CAP_MIGRATION_2, CAP_MCP_PEER];
+pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
+    CAP_MIGRATION,
+    CAP_MIGRATION_2,
+    CAP_MCP_PEER,
+    CAP_DAEMON_FACTS,
+];
+
+/// Whether `capabilities` list [`CAP_DAEMON_FACTS`]: a verdict that does has an orchestrator that
+/// keeps facts, an announcement that does has a daemon that sends them (#2452).
+pub fn takes_daemon_facts<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities.into_iter().any(|c| c == CAP_DAEMON_FACTS)
+}
 
 /// Whether a daemon that announced `capabilities` takes work orders; a daemon that did not gets
 /// none and is driven the old way (FR-025).
@@ -797,6 +813,18 @@ mod tests {
         assert_eq!(back, order);
         // A worktree is not what a clone order asks for.
         assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
+    }
+
+    /// #2452: the orchestrator lists the facts capability and reads it from a set.
+    #[test]
+    fn the_facts_capability_is_listed_and_read() {
+        assert_eq!(CAP_DAEMON_FACTS, "daemon-facts/1");
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_DAEMON_FACTS));
+        let with = vec![CAP_WORK_ORDER.to_owned(), CAP_DAEMON_FACTS.to_owned()];
+        let without = vec![CAP_WORK_ORDER.to_owned()];
+        assert!(takes_daemon_facts(&with));
+        assert!(!takes_daemon_facts(&without));
+        assert!(!takes_daemon_facts(&Vec::<String>::new()));
     }
 
     #[test]

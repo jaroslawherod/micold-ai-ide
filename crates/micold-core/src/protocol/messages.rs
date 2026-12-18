@@ -1426,6 +1426,12 @@ pub enum ClientMsg {
         /// Echo of the [`DaemonMsg::LinkPing`] nonce.
         nonce: u64,
     },
+    /// A daemon's headroom, pushed to its orchestrator (#2452). Sent only on a link whose verdict
+    /// listed `daemon-facts/1`: an older orchestrator cannot decode it and would end the link.
+    DaemonFacts {
+        /// The figures the daemon's start gate compares.
+        facts: crate::orchestrator::facts::DaemonFacts,
+    },
     /// A daemon's acknowledgement on its orchestrator link (#1730 FR-007): it has every
     /// orchestrator-to-daemon frame of `conn` up to `seq`, so the orchestrator trims its backlog.
     LinkAck {
@@ -4442,5 +4448,38 @@ mod confirmation_retained_tests {
             serde_json::from_value::<DaemonMsg>(value).unwrap(),
             prompt(false)
         );
+    }
+}
+
+#[cfg(test)]
+mod daemon_facts_wire_tests {
+    //! #2452: the facts frame travels as a link-control message.
+
+    use super::*;
+    use crate::orchestrator::facts::{DaemonFacts, MemoryFigures};
+
+    #[test]
+    fn a_facts_frame_encodes_and_decodes() {
+        let msg = ClientMsg::DaemonFacts {
+            facts: DaemonFacts {
+                memory: Some(MemoryFigures {
+                    limit_mib: 6144,
+                    available_mib: 4000,
+                }),
+                live_workers: 2,
+                live_coordinators: 1,
+                worker_cap: Some(3),
+                memory_floor_mib: Some(1536),
+                load_limit: 4.0,
+                load1: Some(0.5),
+                cores: 4,
+            },
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        assert!(
+            json.contains("DaemonFacts") || json.contains("daemon_facts"),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<ClientMsg>(&json).unwrap(), msg);
     }
 }

@@ -10,6 +10,7 @@ pub mod ca;
 pub mod cert_identity;
 pub mod dial;
 pub mod enroll;
+pub mod facts;
 pub mod flow;
 pub mod limits;
 pub mod list_merge;
