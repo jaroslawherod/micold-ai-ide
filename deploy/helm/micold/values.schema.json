@@ -26,6 +26,20 @@
           "description": "Node directory holding postgres/, orchestrator/ and daemon-<i>/ as hostPath volumes (local kind stack); empty keeps PVC/emptyDir.",
           "type": "string",
           "pattern": "^(/.*)?$"
+        },
+        "bindClaims": {
+          "description": "Bind the orchestrator's and the daemons' own claims to subdirectories of path with static PersistentVolumes of class micold-hostdata.",
+          "type": "boolean"
+        },
+        "dump": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "description": "A CronJob writing a pg_dump of the CloudNativePG database into path/dumps every 10 minutes.",
+              "type": "boolean"
+            }
+          }
         }
       }
     },
@@ -206,6 +220,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "replicas": {
+          "description": "1, or 0 only while the local stack restores a database (#2657).",
+          "type": "integer",
+          "enum": [0, 1]
+        },
         "edgeController": {
           "type": "object",
           "additionalProperties": false,

@@ -1,0 +1,77 @@
+flow: feature
+issue: 2689
+slug: crd-daemon-listener
+input: "CRD listener creates daemon pods from a template (runner-controller style), issue #2689; design only, stop for jaro's review"
+labels:
+  - "enhancement"
+  - "flow:feature"
+effort: high
+model: sonnet
+supervised: true
+worktree_branch: claude/project-thread-27y3xf
+started: 2026-12-17
+phase: tasks
+next_step: Orchestrator runs plan review round 2 (sonnet fix diff), then opens the PR from /tmp/scratch-2689/pr-title.txt and pr-body.md; jaro reviews; design only, no implementation
+prs: []
+milestones:
+  - id: M7
+    name: crd backend, listener and kind e2e
+    tasks: T001-T033
+    tier: full
+    state: pending
+tasks:
+  - id: S
+    unit: spec unit
+    model: sonnet
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: none
+        status: excluded
+        reason: spec only, no code
+decisions:
+  - id: D1
+    phase: clarify
+    question: "Q2 owner epic"
+    answer: "Fold into #1957 as milestone M7; #2460 depends on it"
+    by: user (jaro, card tap 2026-12-17)
+  - id: D2
+    phase: clarify
+    question: "Q1 add or replace backend"
+    answer: "Add crd as second backend, provisioner.backend pod|crd default pod"
+    by: recommendation (jaro may change)
+  - id: D3
+    phase: clarify
+    question: "Q3 pod vs Deployment/StatefulSet"
+    answer: "Bare Pod restarted by the listener, reuse pod.rs"
+    by: recommendation (jaro may change)
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    head: a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f
+    snapshot: "50435f9e2c400aef7bd45e31096b6c8e28506ab4:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f"
+    verdict: "pending: orchestrator runs the reviewer"
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "50435f9e2c400aef7bd45e31096b6c8e28506ab4:a7effc4abfd4890c5bb9f2d9b4908a68527bdf7f"
+    head: 8888a17f767948efde6d1f3a6f0b494594d6d2f0
+    verdict: "CHANGES: F1-F5 MAJOR/MINOR fixed in 8888a17f767948efde6d1f3a6f0b494594d6d2f0, F6 fixed; needs round 2 sonnet fix-diff review"
+  - review: Spec review
+    round: 2
+    scope: spec
+    snapshot: "8888a17f767948efde6d1f3a6f0b494594d6d2f0:8888a17f767948efde6d1f3a6f0b494594d6d2f0"
+    head: 8888a17f767948efde6d1f3a6f0b494594d6d2f0
+    verdict: "CHANGES: 5 findings (FR-005, FR-019/FR-009, FR-011/012, chart-check bullet, FR numbering) fixed in 55476435d922d05bde2b85cac4b62423322a125f; spec behaviour claims changed, needs round 3 sonnet fix-diff review"
+  - review: Plan review
+    round: 1
+    scope: plan
+    snapshot: "4afd3c5c8c749fb69005de960daae1a061ef8f27:eeeea8c940507e0d5d6098131dd05d1052d2e06d"
+    head: ff31a4a95acaa043851aebbfdbfb44005ec85acb
+    verdict: "CHANGES: F1-F5 fixed in ff31a4a95acaa043851aebbfdbfb44005ec85acb (patch verb for suspended, A9/A10 via install_chart, retention keep cases, US3.4/3.5, Terminating/Failed rules); behaviour claims changed, needs round 2 sonnet fix-diff review"
+declined: []
+handover: None.
+escalation: None.
+followups: []

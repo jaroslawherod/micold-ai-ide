@@ -459,6 +459,10 @@ client_secret_file = "{secret}"
         let mut checked = 0;
         for entry in std::fs::read_dir(&dir).unwrap() {
             let path = entry.unwrap().path();
+            // `ci/overlays/` holds overlays installed over a values file, not values files.
+            if path.is_dir() {
+                continue;
+            }
             let Some(block) = auth_config_block(&std::fs::read_to_string(&path).unwrap()) else {
                 continue;
             };

@@ -2087,3 +2087,18 @@ fn the_resolved_view_prints_the_maximum_depth_in_force() {
         "set value printed: {set}"
     );
 }
+
+// --- spec 2416 M3: `[session.role_rules]` ---
+
+#[test]
+fn session_role_rules_default_to_warn_and_take_block_per_row() {
+    use crate::mcp::policy::{RoleRow, RoleRules, RuleMode};
+    assert_eq!(ok(&host("")).session.role_rules, RoleRules::default());
+    let config = ok(&host(
+        "[session.role_rules]\nworker_stop = \"block\"\nagent_parent = \"warn\"\n",
+    ));
+    let rules = config.session.role_rules;
+    assert_eq!(rules.mode(RoleRow::WorkerStop), RuleMode::Block);
+    assert_eq!(rules.mode(RoleRow::AgentParent), RuleMode::Warn);
+    assert_eq!(rules.mode(RoleRow::WorkerDelete), RuleMode::Warn);
+}

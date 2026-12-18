@@ -19,14 +19,14 @@ Tests only (M2): `MICOLD_LOCAL_MIGRATE_STOP_AFTER=<phase>` exits 75 right after 
 | cluster `micold-local` created from `deploy/kind/local.yaml` with the data mount, kept on exit unless `MICOLD_LOCAL_EPHEMERAL=1` | S2, L01, L12 |
 | reuse: `reusing cluster micold-local`; refuses a cluster without the data mount naming `local-stack-down` (exit 1, no change); starts a stopped node | S2, L08, L09, B3 |
 | images built or prebuilt, `kind load`ed as `:local`, checked on the node, `pullPolicy: Never` | S2 |
-| `down`: delete the cluster, keep the data directory, exit 0 with no cluster; `reset`: also remove the data directory without `sudo`, exit 0 with nothing there | S2, L11 |
+| `down`: write a database dump into `<data>/dumps/`, delete the cluster, keep the data directory, exit 0 with no cluster; `reset`: also remove the data directory without `sudo`, exit 0 with nothing there | S2, L11 |
 | a reuse restarts `deployment` and `statefulset` so new images run | S2, L08 |
 
 ## `up` order
 
 1. parse, flock, tools; `DAEMONS` validated (exit 2).
 2. data directory created `0700`; classify ([data-model.md](../data-model.md)): `empty` or `new`: continue; `old`: M1 refuses (below), M2 migrates (phases `preflight` to `dumped` create the cluster of step 4 themselves, in the new topology; `restored` to `verified` run inside steps 4 to 7; a failure deletes that cluster: [contract](data-layout-migration.md#failure-fr-026)); `both`: M2 resumes or finishes; `foreign`: refuse.
-3. new-layout directories created (`cnpg`, `orchestrator-pvc`, `daemon-pvc-<i>`, `secrets`), `layout` written; secrets generated if absent, link certificate renewed if needed.
+3. new-layout directories created (`dumps`, `orchestrator-pvc`, `daemon-pvc-<i>`, `secrets`), `layout` written; secrets generated if absent, link certificate renewed if needed.
 4. cluster create or reuse (mount check, stopped node), images, node image check.
 5. CloudNativePG operator: manifest through `scripts/install-kube-tools.sh cloudnative-pg` if missing, `kubectl apply --server-side`, wait for `cnpg-controller-manager`.
    A fetch or apply failure prints `local-stack: cannot get the CloudNativePG manifest (<url>): <reason>; check the network and run it again, or run scripts/install-kube-tools.sh cloudnative-pg` and exits 1 before any change to a kept cluster (FR-019).
@@ -39,8 +39,8 @@ Tests only (M2): `MICOLD_LOCAL_MIGRATE_STOP_AFTER=<phase>` exits 75 right after 
 ## Old layout in M1 (replaced in M2)
 
 `old` or `both`: exit 1 before step 3, no file written or removed, stderr:
-`local-stack: <data> holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit's script on it, or mise run local-stack-reset to start empty.`
-`foreign` (any other non-empty directory without `layout`): `local-stack: <data> is not a local-stack data directory (found: <first entries>); choose another MICOLD_LOCAL_DATA_DIR or empty it.` exit 1, no change.
+`local-stack: <data> holds a sidecar-layout local stack (postgres/, orchestrator/, daemon-<i>/). This release does not carry it over yet; run the previous commit's script on it.`
+`foreign` (any other non-empty directory without `layout`): `local-stack: <data> is not a local-stack data directory (found: <first entries>); choose another MICOLD_LOCAL_DATA_DIR.` exit 1, no change.
 
 ## Summary lines (kept shapes, new contents)
 

@@ -112,10 +112,18 @@ sets=()
 for f in "$CHART"/ci/*.yaml; do
   sets+=("ci/$(basename "$f")")
 done
+# Overlays (#2657) are installed over ci/prod.yaml, as scripts/local-stack-kind.sh does.
+for f in "$CHART"/ci/overlays/*.yaml; do
+  [ -e "$f" ] && sets+=("ci/overlays/$(basename "$f")")
+done
+overlay_digest=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 failed=0
 for set in "${sets[@]}"; do
   args=(-f "$CHART/$set")
+  case "$set" in
+    ci/overlays/*) args=(-f "$CHART/ci/prod.yaml" -f "$CHART/$set" --set daemons.count=2 --set "daemons.enroll.caSha256=$overlay_digest") ;;
+  esac
   echo "== $set"
   if ! helm lint --strict "$CHART" "${args[@]}"; then
     echo "chart-check: helm lint failed with $set" >&2

@@ -50,6 +50,12 @@ fn a_worktree_beyond_the_maximum_depth_is_refused_and_not_created() {
     assert_eq!(refused["isError"], json!(true), "{refused}");
     let error = &refused["structuredContent"]["error"];
     assert_eq!(error["category"], "depth_limit", "{refused}");
+    // Spec 2448: every refusal carries its code and what to do next.
+    assert_eq!(error["code"], "depth_limit", "{refused}");
+    assert!(
+        !error["next"].as_str().unwrap_or_default().is_empty(),
+        "{refused}"
+    );
     let message = error["message"].as_str().unwrap_or_default();
     for part in ["depth 4", "maximum depth 3", "session.max_depth"] {
         assert!(message.contains(part), "{part}: {message}");

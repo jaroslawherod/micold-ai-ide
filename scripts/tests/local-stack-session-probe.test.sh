@@ -256,7 +256,7 @@ flow "fails when an agent-made session's git commit fails (#2255)" "in a session
 flow "fails when an agent-made session's git push fails (#2255)" "in a session an agent started over MCP, git push failed" STUB_MCP_PUSH="failed: could not read Username"
 flow "fails when the fake GitHub received no push from the agent-made session (#2255)" "the fake GitHub received no push of probe-mcp-pushed" STUB_PUSHES="${GOOD_PUSH%,\{*}]"
 flow "fails when the agent-made session's push carried another token (#2255)" "the MCP-started session's push reached the fake GitHub as" STUB_PUSHES="${GOOD_PUSH%fake-good-probe-push-token\"\}]}fake-good-other\"}]"
-grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 and finds the session gone (#2126 M9)" || fail "restart: $(cat "$tmp/log")"
+grep -q "pod/micold-daemon-0 -c daemon -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 and finds the session gone (#2126 M9)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
 flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'

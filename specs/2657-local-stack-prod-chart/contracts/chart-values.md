@@ -23,17 +23,18 @@ A chart test renders `prod.yaml` before and after on a committed golden file (`s
 
 ## New chart keys (default off, see [data-model.md](../data-model.md))
 
-`hostData.bindClaims` (bool), `cloudnativepg.bootstrap.secret` (string). `values.schema.json` gains both. With the defaults every
+`hostData.bindClaims` (bool), `hostData.dump.enabled` (bool). `values.schema.json` gains both. With the defaults every
 existing `ci/*.yaml` renders as before.
 
 Template `templates/hostdata-volumes.yaml`, rendered only when `hostData.path` and `hostData.bindClaims`:
 
 - `PersistentVolume` `<fullname>-data`: `hostPath.path = <hostData.path>/orchestrator-pvc`, capacity `state.persistence.size`, `claimRef` `<ns>/<fullname>-data`.
 - for each `i` below `daemons.count` (pod mode): `<fullname>-daemon-<i>`: `<hostData.path>/daemon-pvc-<i>`, capacity `daemons.storage.size`, `claimRef` `<ns>/daemon-<fullname>-daemon-<i>`.
-- `<cnpgName>-1`: `<hostData.path>/cnpg`, capacity `cloudnativepg.storage.size`, `claimRef` `<ns>/<cnpgName>-1`, when `cloudnativepg.enabled`.
+- No database volume (plan D7): the CloudNativePG claim stays on the cluster's default class.
+- `hostData.dump.enabled` (default off) adds `templates/hostdata-dump-cronjob.yaml`: a CronJob `<fullname>-db-dump` every 10 minutes (`pg_dump -Fc` as `app` from `<cnpg>-rw`, password from Secret `<cnpg>-app` by `secretKeyRef`) into `<hostData.path>/dumps/app-<UTC time>.dump`, temp name then rename, newest 6 kept.
 - all: `storageClassName: micold-hostdata`, `accessModes: [ReadWriteOnce]`, `persistentVolumeReclaimPolicy: Retain`, `hostPath.type: Directory`.
 
-If the proof (plan, First proof) needs claim annotations for the operator to adopt the database claim, they are added here and listed in this contract by the M1 unit.
+The proof failed, so no database claim is bound or annotated (plan D7).
 
 ## The overlay `ci/overlays/local.yaml` (the five groups, FR-002)
 
@@ -42,7 +43,7 @@ If the proof (plan, First proof) needs claim annotations for the operator to ado
 | (a) images and pull policy | `image.repository`, `image.tag`, `image.pullPolicy`, `daemons.image`, `web.image.repository`, `web.image.tag`, `web.image.pullPolicy`; the fake GitHub image is applied from `deploy/e2e/fake-github.yaml`, not the chart |
 | (b) test fakes | `-f ci/local-fakes.yaml` keys (`orchestrator.env`, `daemons.env`), `daemons.demo` |
 | (c) access | `orchestrator.auth.secret`, `orchestrator.auth.config`, `orchestrator.api.bindAll` (false), `orchestrator.allowOrigins`, `gateway.enabled`, `gateway.backendTrafficPolicy.enabled`, `web.enabled`, `web.containerPort`, `web.service.port` |
-| (d) data binding | `hostData.path`, `hostData.bindClaims`, `state.persistence.storageClass`, `daemons.storage.storageClass`, `cloudnativepg.storage.storageClass`, and the sizes that go with them (`state.persistence.size`, `daemons.storage.size`, `cloudnativepg.storage.size`) |
+| (d) data binding | `hostData.path`, `hostData.bindClaims`, `state.persistence.storageClass`, `daemons.storage.storageClass`, `hostData.dump.enabled`, and the sizes that go with them (`state.persistence.size`, `daemons.storage.size`) |
 | (e) daemon count | `daemons.count` |
 | install-time, not a difference | `daemons.enroll.caSha256` (set in both renders of the test), `capabilityChecks` |
 

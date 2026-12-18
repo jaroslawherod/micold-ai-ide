@@ -568,6 +568,40 @@ depth and role, and the depth and role of every worktree and session it lists, s
 where it stands in the call it already makes, without walking up the chain. A removed parent keeps
 the depth it had, one above its child.
 
+### Role rules
+
+Each role has rules, set per rule under `[session.role_rules]` in the daemon configuration. A rule
+is `warn` by default: the call goes through and the daemon logs what would be refused. Set to
+`block`, the call fails `refused_by_policy` with the rule's code in `code` (the message starts with
+it too), and nothing is created or changed.
+
+| Code | Refuses |
+|---|---|
+| `worker_create_session` | a worker's `create_session` |
+| `worker_create_worktree` | a worker's `create_worktree` |
+| `worker_delete` | a worker's `delete_session` or `delete_worktree` of another session or worktree (its own stays allowed) |
+| `worker_stop` | a worker's `stop_session` of another session (its own stays allowed) |
+| `worker_interrupt` | a worker's `interrupt_session` |
+| `coordinator_write_repo` | a coordinator's tool that writes repository files or pushes; no tool does today |
+| `agent_parent` | an explicit `parent` on `create_worktree`, from any agent |
+
+Every session is a `worker` for now, so blocking a worker rule binds the session in `default` too.
+
+### Refusal codes
+
+Every failed call carries, beside `category` and `message` under `structuredContent.error`, a
+stable `code` and a `next` line saying what to do instead. A failure with no more specific code
+carries its category's name as its code (`not_found`, `invalid_input`, `conflict`,
+`refused_by_policy`, `needs_confirmation`, `service_error`, `depth_limit`; `depth_limit` is both a
+category and the only code for it). The more specific codes are the role rules above and:
+
+| Code | Category | Means |
+|---|---|---|
+| `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
+| `no_capacity` | `service_error` | reserved, nothing emits it yet (M4 #2449): no capacity is left to start another session or worker |
+| `project_not_assigned` | `refused_by_policy` | reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names |
+
+
 ## Which sessions are connected
 
 | AI CLI | Connected |

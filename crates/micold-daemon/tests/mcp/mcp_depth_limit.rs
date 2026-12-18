@@ -144,9 +144,12 @@ fn literal(dir: &str, extra: Value) -> Value {
 }
 
 pub(crate) fn set_max_depth(state: &DaemonState, max: u8) {
-    let text = format!(
-        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[session]\nmax_depth = {max}\n"
-    );
+    set_session_config(state, &format!("[session]\nmax_depth = {max}\n"));
+}
+
+/// Puts in force a host configuration whose only tables are `session_tables`.
+pub(crate) fn set_session_config(state: &DaemonState, session_tables: &str) {
+    let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
     let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
     state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
         path: PathBuf::from("test.toml"),
@@ -164,6 +167,11 @@ fn message(error: &Value) -> &str {
 /// `depth` under maximum `max`, with the hand-up advice.
 fn assert_worktree_refusal(error: &Value, what: &str, depth: u8, max: u8) {
     assert_eq!(error["category"], "depth_limit", "{error}");
+    assert_eq!(error["code"], "depth_limit", "{error}");
+    assert!(
+        !error["next"].as_str().unwrap_or_default().is_empty(),
+        "{error}"
+    );
     assert_eq!(
         message(error),
         format!(
