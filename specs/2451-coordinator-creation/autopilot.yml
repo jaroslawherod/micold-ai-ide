@@ -1,0 +1,29 @@
+flow: feature
+issue: 2451
+slug: coordinator-creation
+input: "Spec 2451: M12a coordinator creation and project selection (cloud thread, unsupervised)"
+labels:
+  - "flow:feature"
+  - "effort:high"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-794ikq
+started: 2026-12-18
+phase: spec
+next_step: "Run Review A on spec.md (prompt at /tmp/scratch-2451/review-a-prompt.txt; no Agent tool in the spec unit), fix findings, then clarify unit"
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: self
+    state: running
+    gates:
+      - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
+decisions:
+  - {id: D1, phase: spec, question: "Who is refused", answer: "Agent callers (M23 refusal code) and viewers (forbidden); the user path is the owner/operator /api/ws path", by: agent-resolved, evidence: "authz.rs, user_ops.rs"}
+  - {id: D2, phase: spec, question: "Implicit coordinator backfill", answer: "Coordinator record named implicit, empty selection, idempotent", by: agent-resolved, evidence: "plan.md M12a"}
+reviews: []
