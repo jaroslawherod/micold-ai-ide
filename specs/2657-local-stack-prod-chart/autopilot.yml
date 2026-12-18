@@ -11,27 +11,33 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-gmg0fp
 started: 2026-12-17
-phase: implement
-next_step: "Fix upgrade e2e M4 (last red check), then mark #2662 ready and squash-merge (approved)"
-prs: [2662]
+phase: done
+next_step: handoff
+prs:
+  - pr: 2662
+    purpose: "M1 + M2 (one squash); the close PR is opened by the orchestrator (close-2657 merged with #2689's close branch)"
+    state: merged
+    sha: 00e5c8b45bd32bd420d677f428db378040e9fbc8
 milestones:
   - id: M1
     tasks: T001-T019
     tier: full
     deliverable: "production topology, persistence and the one e2e (proof of CloudNativePG on a kept directory first)"
-    state: queued
+    pr: 2662
+    state: merged
   - id: M2
     tasks: T020-T027
     tier: full
     deliverable: "an existing sidecar-layout local stack carried over in place, with the upgrade shard"
-    state: running
+    pr: 2662
+    state: merged
 tasks:
   - id: SPEC
     unit: spec unit
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: review
         status: excluded
@@ -41,7 +47,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: review
         status: run
@@ -147,6 +153,40 @@ tasks:
       - gate: "doc-set"
         status: excluded
         reason: "docs-only; no Rust; checked by CI doc-set job"
+  - id: CLOSE
+    unit: close unit
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: "local-stack-secrets.test.sh"
+        status: run
+        result: "8 ok; both secrets mutants (no link reissue, -days 3650) fail it"
+      - gate: "chart-local.test.sh, chart-local-sidecar.test.sh"
+        status: run
+        result: "CI=true without helm exits 1; without CI still SKIP (no helm in the cloud thread)"
+      - gate: "cargo test -p micold-daemon --lib every_chart_ci_auth_config_passes_the_check"
+        status: run
+        result: "1 passed; rustfmt --check ok"
+      - gate: "doc-set"
+        status: run
+        result: "check-doc-set-complete.sh: complete"
+      - gate: "speckit-tdd-verify"
+        status: run
+        result: "FAIL (tdd/verification.md): T028, T030, T031, T033, T035 fixed; T029, T032, T034 deferred to followups"
+      - gate: "speckit-converge"
+        status: run
+        result: "2 contradicts (T036 FR-021 carried session resumed without task env; T037 SC-008 shard timeouts), recorded as followups, no new milestone"
+      - gate: "plan-drift M1, M2"
+        status: run
+        result: "drift-M1.md written; drift-M2.md stands"
+      - gate: "e2e"
+        status: excluded
+        reason: "kind/docker absent in the cloud thread; CI's kube-prod-e2e (run-e2e) runs shards prod, local, upgrade"
+      - gate: "close diff review"
+        status: excluded
+        reason: "no Agent tool in this unit to dispatch a fresh reviewer; the orchestrator reviews the merged close PR"
 decisions:
   - id: D1
     phase: plan
@@ -182,13 +222,13 @@ decisions:
     phase: tasks
     question: "M1 refuses the old layout (FR-013) but M2 migrates it; can M1 merge alone?"
     answer: "No: M2 is built stacked on M1; M1's PR merges only when M2's PR is green, then both merge back to back; recorded as plan D3; FR-013 is satisfied by M2"
-    by: orchestrator
+    by: agent-resolved
     evidence: "/tmp/scratch-2657/tasks-review-r1-findings.md I1, I2"
   - id: D7
-    phase: implement
+    phase: milestones
     question: "CloudNativePG proof failed (P-recreate renames the kept pgdata; P-adopt never gets a primary): what keeps the database across cluster recreation?"
     answer: "Fallback (b), owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option: logical dump into <data>/dumps at down and by a 10 minute CronJob, restored at up on a fresh cluster as app; spec FR-006/Q1, plan D7, tasks amended"
-    by: orchestrator
+    by: agent-resolved
     evidence: "/tmp/scratch-2657/proof2.log, proof3.log; research.md R1"
 reviews:
   - review: Spec review
@@ -280,53 +320,14 @@ declined:
     finding: F4
     milestone: M2
     why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
-handover: >-
-  2026-12-18 08:15Z: local L09 (stopped node) failed twice: enroll exec hit "container not found (orchestrator)" after node restart; reuse now waits for the CNPG Cluster, enroll retries 60s and restarts a dead forward.
-  2026-12-18 07:25Z: run 4: token checks and MCP push pass on the carried stack; failed at list_changes (old probe edits on the root). Probe now resets README/notes.txt and counts review from a baseline.
-  2026-12-18 06:55Z: run 3 hit the MCP step's fixed fix/7_slow-start branch (carried); M4 removes it before the probe. local L09 failed on a DNS flake.
-  2026-12-18 06:15Z: run 2 passed the token check; M4 then hit a fixed probe-work branch already carried; BRANCH made unique.
-  2026-12-18 05:55Z (thread 3). M4 cause: NOT the origin (m4_diag read get-url in the pod env, whose
-  GIT_CONFIG insteadOf rewrote github.com to the fake; diag now reads remote.origin.url). The probe's
-  sessionCredentials took the FIRST stream-json process: on a carried stack that is the old M2 probe session,
-  resumed by the new daemon (pid 166, worktree issue-probe-mxsj2epd) with NO MICOLD_TASK_* env; the new
-  session (pid 170) had the task. Fix: probe selects the process under its own worktree. Real gap left as a
-  followup: a carried session resumed after the upgrade has no task token. NEXT: CI green -> ready -> merge.
-  2026-12-18 05:35Z (thread 2, end). Run 9acc90c: old sidecar daemon env = GIT_CONFIG insteadOf
-  (fake-github:8080 for https://github.com/) + MICOLD_GITHUB_API_URL, same as the new pods; the M2 find
-  printed no clone (old clone root unknown, fix the find). Carried clone origin is http://fake-github:8080/
-  octo/repo.git and the new session's MICOLD_TASK_HOST=github.com, so gh_shim::resolve returns none.
-  NEXT: find where the origin became the fake URL (old clone, or the new stack's re-add of an existing
-  clone); if the old stack's clones carry the insteadOf-resolved origin it is fixture-only -> the probe on a
-  carried stack should compare against the forge host; if the new re-add rewrites origin it is a real bug.
-  Also seen twice: "node has no micold-daemon:local after kind load" (infra flake, M1/M3 case b/c).
-  2026-12-18 05:10Z (thread 2). Fix 1 pushed (d8a4da4+c964ad1): first install runs the orchestrator at 0
-  replicas when a restore follows (TokenService::open deleted carried value files with no row yet); CI now
-  shows github-tokens/<id> carried and audit_log token.handed for the probe project. M4 STILL red: the
-  carried clone /var/lib/micold-daemon/repos/octo/repo has origin http://fake-github:8080/octo/repo.git
-  while the new session's MICOLD_TASK_HOST=github.com, so the gh shim (gh_shim::resolve: origin host must
-  equal task host) gives no token. Old-stack M2 passes, so the old layout's clone/task host differ from the
-  new one; commit after 620ecaa prints the old daemon's GIT_/MICOLD_GITHUB env and clone origins in M2 to
-  find why (fixture env vs real gap). Diagnostics m4_diag in e2e-kind-upgrade.sh (remove or keep slim).
-  2026-12-18 02:10Z M4 cause found: the first install (daemons.count=0) started the orchestrator on the
-  new EMPTY database; TokenService::open deletes every github-tokens/<id> value file with no row, so the
-  carried files were gone before the restore. Fix: chart orchestrator.replicas, first install runs it at 0
-  whenever a restore follows (migration or a dump; also fixes token loss on down/up). Earlier:
-  2026-12-18 01:45Z. PR #2662 head 89c3a954c. Upgrade e2e: S5,M1,M2,M6,M3,M5,M7,M8,M9 ok; only M4 red:
-  local-stack-session-probe on the carried stack says "before the restart, the session's gh is not
-  authenticated with the project's token (gh auth token: no oauth token)". The probe's token "probe"
-  (owner octo) was added on the old stack in M2 and add_github_token now answers duplicate_name
-  (tolerated since b0f6cd795), so the token row carried over; suspect the value file
-  <orchestrator data_dir>/github-tokens/<id> did not (path or owner UID differs between the pinned
-  old chart, deploy/e2e/previous-local-stack, and the new orchestrator at /var/lib/micold), or the
-  project_tokens mapping of the old identity does not reach the new local-0: project. A real carry-over
-  gap if so: fix in migration + keep M4 as the e2e. Fixes this thread: \gexec via stdin, migration/
-  mode kept on rerun, verify accepts empty registry name, stale daemon enrollments removed before
-  restore, M9 stops the stack first, probe unique worktree branches. Flakes seen (unrelated, re-run):
-  real-stack chromium structured-default.spec:71, web chromium worktree-session.spec:51, shard 1
-  change_reads, codex_resume.
+handover: None.
 escalation: None.
 followups:
-  - "A session carried from the old sidecar stack and resumed by the new daemon pod gets no task env (no MICOLD_TASK_*), so its gh/git lack the project's token until restarted (seen in upgrade e2e M4, pid 166). Needs a rehold for old-catalog sessions + an e2e assertion on the resumed carried session."
+  - "T036 (FR-021, converge): a session carried from the old sidecar stack and resumed by the new daemon pod gets no task env (no MICOLD_TASK_*), so its gh/git lack the project's GitHub token until restarted (upgrade e2e M4, pid 166). FR-021 says such a session is not resumed. Needs a rehold (or no resume) for old-catalog sessions + an M4 assertion on the carried session; not covered by e2e today."
+  - "Infra flake: 'node has no micold-daemon:local after kind load' (seen twice, kube-prod-e2e M1/M3 case b/c)."
+  - "T037 (SC-008, converge; = tdd-verify T032): kube-prod-e2e shard timeouts are local 35 and upgrade 60 min against SC-008's 25 and 'never a longer timeout'; split the shards or amend SC-008 (owner decision)."
+  - "tdd-verify T029: red evidence for B1, B3-B8, B10 cannot be recovered (one squash commit); local-stack-kind and local-stack-migrate suites unverified in the cloud thread (rm guard), green in CI."
+  - "tdd-verify T034: local-stack-migrate.test.sh pins Job templates by text; add one parsed-manifest case for the restore and copy-pg Jobs."
 ci_fixes:
   - run: "bc6b0ea66 upgrade shard (M6, first real migration Job)"
     cause: "pod mig-digest-1 CreateContainerError for 30 min, no event detail (describe was of the Job). Not the subPath: migrate_begin creates migration/ on the host first, and kubelet subPath errors surface as CreateContainerConfigError. Inferred cause: the helper postgres image (multi-platform, pinned by index digest) was kind-loaded via docker save; with the containerd image store the archive lacks other platforms' blobs and the node's containerd fails container creation"

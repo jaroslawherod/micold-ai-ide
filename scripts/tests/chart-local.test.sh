@@ -11,7 +11,11 @@
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
 CHART="$ROOT/deploy/helm/micold"
-command -v helm >/dev/null 2>&1 || { echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0; }
+if ! command -v helm >/dev/null 2>&1; then
+  # CI installs helm: a skip there would pass the check silently.
+  [ "${CI:-}" = true ] && { echo "chart-local.test: FAIL: helm is not on PATH and CI=true"; exit 1; }
+  echo "chart-local.test: SKIP: helm is not on PATH (scripts/install-kube-tools.sh installs it)"; exit 0
+fi
 
 failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
