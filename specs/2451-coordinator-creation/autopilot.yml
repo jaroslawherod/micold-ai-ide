@@ -103,4 +103,4 @@ reviews:
     scope: tasks
     snapshot: "6afc8699f8a59351e07acea39b767b4046247626:85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be"
     head: 85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be
-    verdict: pending
+    verdict: "CLEAN (1 MINOR fixed)"
