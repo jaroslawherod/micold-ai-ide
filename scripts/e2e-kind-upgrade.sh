@@ -158,7 +158,20 @@ m4() {
   for i in 0 1; do k -n "$NS" exec "micold-daemon-$i" -c daemon -- sh -c 'test -s "$HOME/.e2e-signin"' || { say "no sign-in marker in local-$i" >&2; return 1; }; done
   k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'w="$(dirname "$HOME")/$(cat "$HOME/.e2e-worktree")"; test -s "$w/e2e-uncommitted.txt" || { echo "e2e-kind-upgrade: no e2e-uncommitted.txt in $w" >&2; exit 1; }' || { say "the uncommitted change is gone" >&2; return 1; }
   [ "$(newpsql "$REGISTRY")" = "$(cat "$WORK/registry")" ] || { say "the new project_registry is [$(newpsql "$REGISTRY")], not the old [$(cat "$WORK/registry")]" >&2; return 1; }
-  env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the carried stack" >&2; return 1; }
+  # The old orchestrator's token value files are all in the new one (a start on the empty database
+  # before the restore deleted them, #2657 M4).
+  local old_ids new_ids
+  old_ids="$(sudo ls "$DATA/orchestrator/github-tokens" 2>/dev/null | sort)"
+  new_ids="$(sudo ls "$DATA/orchestrator-pvc/github-tokens" 2>/dev/null | sort)"
+  [ -n "$old_ids" ] && [ "$old_ids" = "$new_ids" ] || { say "token value files: old [$old_ids], new [$new_ids]" >&2; m4_diag; return 1; }
+  env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the carried stack" >&2; m4_diag; return 1; }
+}
+# What M4 needs to name a token gap in the job log (the uploaded logs are not always reachable).
+m4_diag() {
+  sudo ls -lnR "$DATA/orchestrator-pvc/github-tokens" "$DATA/orchestrator/github-tokens" >&2 || true
+  newpsql "SELECT id, name, owner FROM github_tokens" >&2 || true
+  k -n "$NS" logs deployment/micold-orchestrator --tail 400 2>&1 | grep -iE "token|task|hold|order|warn|error" | tail -60 >&2 || true
+  k -n "$NS" logs micold-daemon-0 -c daemon --tail 400 2>&1 | grep -iE "token|task|order|warn|error" | tail -40 >&2 || true
 }
 run_check M4 m4 || note_rc 1
 m5() {
