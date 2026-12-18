@@ -4,7 +4,7 @@
 #   checkpoint.sh "<unit description>" [<ledger>]
 #
 # Prints the branch and how it stands against origin/main (no fetch), up to 10 changed files, the
-# commits not on origin/main by patch, the ledger's Phase, Next step and open Handover or
+# commits not on origin/main (by tree: a squash merge counts as merged), the ledger's Phase, Next step and open Handover or
 # escalation, and last the CONTEXT line of context.py.
 # Exit: context.py's (0 OK, 3 OVER: hand over, 2 context unknown).
 set -uo pipefail
@@ -20,7 +20,8 @@ if [ -n "$changed" ]; then
 else
   echo "CHANGED none"
 fi
-unmerged="$(git cherry origin/main HEAD 2>/dev/null | grep -c '^+')"
+. "$here/unmerged-of.sh"
+unmerged="$(unmerged_count 2>/dev/null)"
 echo "UNMERGED ${unmerged:-0} commit(s)"
 git log --oneline -3 | sed 's/^/  /'
 
