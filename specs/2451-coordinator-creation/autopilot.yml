@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
 phase: tasks
-next_step: "Review tasks round 1 (opus, prompt at /tmp/scratch-2451/review-tasks-r1-prompt.txt), fix findings, then open the design PR (title/body in /tmp/scratch-2451/). Next unit after merge: M1. TDD: log each new test failing run under red_runs."
+next_step: "Review tasks round 2 (sonnet, scoped, prompt at /tmp/scratch-2451/review-tasks-r2-prompt.txt), then open the design PR (title/body in /tmp/scratch-2451/). Next unit after merge: M1. TDD: log each new test failing run under red_runs."
 prs: []
 milestones:
   - id: M1
@@ -92,3 +92,15 @@ reviews:
     snapshot: "3f4640ff85a85f11f463ff334be47a9a0234bea9:f25469fc9398cf71006941a9a5513e40f5ed9458"
     head: f25469fc9398cf71006941a9a5513e40f5ed9458
     verdict: "CLEAN (sonnet, scoped to 4ac8e4e42, no findings)"
+  - review: Review tasks
+    round: 1
+    scope: tasks
+    snapshot: "626050c1ffc8de06be937ae390c6d3ce3a512991:3d2312c57524c26963731749d60022d2485ae298"
+    head: 85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR (fixed)"
+  - review: Review tasks
+    round: 2
+    scope: tasks
+    snapshot: "6afc8699f8a59351e07acea39b767b4046247626:85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be"
+    head: 85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be
+    verdict: pending
