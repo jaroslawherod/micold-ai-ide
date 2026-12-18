@@ -419,6 +419,18 @@ reviews:
     snapshot: "e248080629ab2f7f4c9cf6f726df8029877bef44:ac1d2d2907f0c78411dc3c15f302b71cc6dd34a6"
     head: 382e537dccdd49c5eae38ab478211a9fb1049d0e
     verdict: "CLEAN: 3 MINOR, F1 F2 F3 fixed prose only in 382e537dc"
+  - review: Review A
+    round: 3
+    scope: M2
+    snapshot: "e99a380f529ca499c38b4248ad094afd6273bd9e:653b3eb4320f87ad09527f534c429cc57df0622f"
+    head: 653b3eb4320f87ad09527f534c429cc57df0622f
+    verdict: "CLEAN: scoped re-review of the main merge 6c336a31f and the merge.md trim"
+  - review: Review B
+    round: 2
+    scope: M2
+    snapshot: "e99a380f529ca499c38b4248ad094afd6273bd9e:653b3eb4320f87ad09527f534c429cc57df0622f"
+    head: 653b3eb4320f87ad09527f534c429cc57df0622f
+    verdict: "CLEAN: same scoped round; no rule dropped, Verify suites 69/0 and 79/0"
 declined:
   - milestone: M1
     review: A
