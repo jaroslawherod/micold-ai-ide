@@ -32,11 +32,15 @@ test("the composer stays in the viewport while a long transcript scrolls", async
   await scroll.evaluate((el) => (el.scrollTop = el.scrollHeight));
   expect(await inViewport(page, composer)).toBe(true);
 
-  // The model chip shows below the bar without the menu (#2344 FR-001).
-  await expect(page.getByTestId("composer-actions").getByTestId("model-chip")).toBeVisible();
-  // The effort chip opens from the "+" menu below the bar; the hint shows while the field is focused.
-  await pickFromComposerMenu(page, "effort");
-  await expect(page.getByTestId("composer-actions").getByTestId("effort-chip")).toBeVisible();
+  // The model, effort and mode chips show below the bar in that order without the menu (#2344 FR-001, FR-002).
+  const actions = page.getByTestId("composer-actions");
+  const xs = [];
+  for (const id of ["model-chip", "effort-chip", "mode-chip"]) {
+    await expect(actions.getByTestId(id)).toBeVisible();
+    xs.push((await actions.getByTestId(id).boundingBox())!.x);
+  }
+  expect(xs).toEqual([...xs].sort((a, b) => a - b));
+  // The hint shows while the field is focused.
   await expect(page.getByTestId("composer-bar").getByTestId("composer-send")).toBeVisible();
   await page.getByLabel("Prompt", { exact: true }).focus();
   await expect(page.getByTestId("composer-hint")).toHaveText(/^Enter to send, (Alt|Option)\+Enter for a new line$/);
@@ -57,7 +61,6 @@ test("in a short window the session pane scrolls as a whole, so Send stays reach
 test("the effort chip opens its choices; Escape closes them", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").first().click();
-  await pickFromComposerMenu(page, "effort");
   const chip = page.getByTestId("effort-chip");
   await chip.click();
   await expect(page.getByRole("menuitem", { name: "Max" })).toBeVisible();
@@ -71,12 +74,13 @@ test("the effort chip opens its choices; Escape closes them", async ({ page }) =
   await expect(chip).toBeFocused();
 });
 
-// #2296 US4: the "+" menu holds attach, slash commands, mode, effort and expand; today Send has no chevron.
+// #2296 US4: the "+" menu holds attach, slash commands and expand (mode and effort moved to chips, #2344); today Send has no chevron.
 test("the + menu lists the composer's actions and Send has no options chevron", async ({ page }) => {
   await signIn(page);
   await page.getByTestId("session-row").first().click();
   await page.getByTestId("composer-menu").click();
-  for (const item of ["attach", "commands", "mode", "effort", "expand"]) await expect(page.getByTestId(`composer-menu-${item}`)).toBeVisible();
+  for (const item of ["attach", "commands", "expand"]) await expect(page.getByTestId(`composer-menu-${item}`)).toBeVisible();
+  for (const item of ["mode", "effort"]) await expect(page.getByTestId(`composer-menu-${item}`)).toHaveCount(0);
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("composer-menu-attach")).toHaveCount(0);
   await expect(page.getByTestId("composer-send-options")).toHaveCount(0);

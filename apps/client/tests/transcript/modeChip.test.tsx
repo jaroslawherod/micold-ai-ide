@@ -7,7 +7,6 @@ import { ApiError, daemonId, projectId, sessionId, type PermissionMode, type Tra
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
 import { localeStore } from "../../src/i18n/localeStore";
-import { revealChips } from "../support/composerMenu";
 import { renderWithApi } from "../support/renderWithApi";
 
 jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
@@ -27,7 +26,6 @@ async function show(props: { permissionMode?: PermissionMode; autoUnavailable?: 
   await view;
   await act(async () => {});
   await act(async () => emit({ type: "opened", entries: [{ seq: 1, role: "assistant", kind: "text", text: "hello" }] }));
-  await revealChips();
   return { modes };
 }
 
@@ -111,7 +109,6 @@ describe("mode chip", () => {
     const { view, rerender } = renderWithApi(el({ permissionMode: "default", autoUnavailable: true }), mock);
     await view;
     await act(async () => {});
-    await revealChips();
     await act(async () => fireEvent.press(screen.getByTestId("mode-chip")));
     await act(async () => fireEvent.press(screen.getByText("Auto")));
     expect(screen.getByText("The mode was not changed.")).toBeTruthy();

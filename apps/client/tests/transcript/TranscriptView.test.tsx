@@ -9,7 +9,6 @@ import { CLAUDE_SETUP_DOCS_URL } from "../../src/platform/docs";
 import { openExternalLink } from "../../src/platform/openLink";
 import { localeStore } from "../../src/i18n/localeStore";
 import { enterSends } from "../../src/platform/composerKeys";
-import { revealChips } from "../support/composerMenu";
 import { renderWithApi } from "../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
@@ -575,7 +574,6 @@ describe("TranscriptView", () => {
     await view;
     await act(async () => {});
     await send({ type: "opened", entries: [] });
-    await revealChips();
     // The effort chip opens the levels (2174 FR-028).
     const pick = async (level: string) => {
       await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
@@ -657,7 +655,6 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
-    await revealChips();
     expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
   });
 });
