@@ -12,7 +12,7 @@ previous_pr: {pr: 2703, merge_sha: 811b3bece}
 phase: milestones
 next_step: "PR open as draft. Fresh-subagent reviews were not run (no Agent tool in this unit); the orchestrator dispatches them, waits on CI and merges"
 prs:
-  - pr: 0
+  - pr: 2704
     purpose: Design and M1
     state: open
 milestones:
@@ -20,7 +20,7 @@ milestones:
     tasks: T001-T004
     tier: full
     deliverable: "A daemon refuses create_session with no_capacity and a reason at its cap or short of memory or load (block mode); warns by default."
-    pr: 0
+    pr: 2704
     state: open
 tasks:
   - id: T001-T004
