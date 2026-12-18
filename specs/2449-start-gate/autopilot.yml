@@ -11,6 +11,9 @@ started: 2026-12-18
 phase: design-pr
 next_step: "design PR opened; next M1"
 prs:
+  - pr: 2710
+    purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
+    state: open
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
     state: open
