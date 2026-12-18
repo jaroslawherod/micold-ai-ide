@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-794ikq
 started: 2026-12-18
 phase: milestones
-next_step: "M1 implemented and committed locally (not pushed); reviews A and B pending (prompts in /tmp/scratch-2451/m1-review-<a|b>-r1-prompt.txt), then pr-title-m1.md and pr-body-m1.md in /tmp/scratch-2451/"
+next_step: "M1 round-1 findings fixed and committed (not pushed); scoped round-2 re-reviews A and B (sonnet) pending, prompts /tmp/scratch-2451/m1-review-<a|b>-r2-prompt.txt; then push and open the M1 PR (title/body in /tmp/scratch-2451/)"
 prs: []
 milestones:
   - id: M1
@@ -53,10 +53,11 @@ tasks:
     executes: self
     state: running
     gates:
-      - {gate: "cargo fmt --all --check", status: run, result: "clean"}
-      - {gate: "clippy -p micold-core -p micold-daemon --all-targets -D warnings", status: run, result: "clean"}
-      - {gate: "micold-core lib, micold-daemon lib, orchestrator test target (incl. ws_coordinators, store_migrations)", status: run, result: "green after ws_viewer burst fix"}
-      - {gate: "scripts/api-types.sh --check and micold-core client_api tests", status: run, result: "current"}
+      - {gate: "cargo fmt --all --check", status: run, result: "clean at 451b7b910"}
+      - {gate: "cargo clippy -p micold-core -p micold-daemon --all-targets -- -D warnings", status: run, result: "clean at 451b7b910"}
+      - {gate: "cargo test -p micold-core --lib; cargo test -p micold-daemon --lib orchestrator::; cargo test -p micold-daemon --test orchestrator (whole target, incl. ws_coordinators, store_migrations)", status: run, result: "green at 451b7b910: core lib 2366, daemon orchestrator lib 217, orchestrator target 609 passed"}
+      - {gate: "scripts/api-types.sh --check; cargo test -p micold-core --test main client_api", status: run, result: "schema current (wire unchanged since); client_api 11 passed at 451b7b910"}
+      - {gate: "scripts/autopilot/scoped-gate.sh (T018)", status: excluded, reason: "its steps (fmt, clippy and the tests of the two changed crates' touched targets) run above one by one, scoped as the orchestrator directed; the full daemon test set is CI's"}
       - {gate: "PostgreSQL migration and concurrent-set tests", status: excluded, reason: "no MICOLD_TEST_POSTGRES_URL here; CI runs them"}
       - {gate: "kind-cluster e2e, sandbox, visual pass", status: excluded, reason: "no pod, daemon or UI touched (plan, Kind e2e)"}
 decisions:
@@ -118,3 +119,15 @@ reviews:
     snapshot: "6afc8699f8a59351e07acea39b767b4046247626:85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be"
     head: 85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be
     verdict: "CLEAN (1 MINOR fixed)"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "f370922f76c8b5a08fd837697416df0a262d46d6:84b3f6a31da61363c9545d7c7205ebb926a995c0"
+    head: 451b7b91079a6526e4956bf6a7e6f61cfc91e5e3
+    verdict: "CLEAN: 3 MINOR (fixed: A-F1 implicit set refused, A-F2 reply from write, A-F3 shared now/From)"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "f370922f76c8b5a08fd837697416df0a262d46d6:84b3f6a31da61363c9545d7c7205ebb926a995c0"
+    head: 451b7b91079a6526e4956bf6a7e6f61cfc91e5e3
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (B-F1 test command fixed, B-F2 scoped-gate entry added, B-F3 none)"
