@@ -22,6 +22,7 @@ milestones:
   - id: M1
     tasks: "T001-T011"
     tier: full
+    pr: 2712
     state: running
     deliverable: "a structured session started through the orchestrator leaves a persistent running unit row (implicit coordinator, attempt 1, daemon as placement only) that survives restart; no daemon id in any result, event or record"
 tasks:
@@ -116,19 +117,19 @@ reviews:
     verdict: "CLEAN (rerun 2: 0 CRITICAL/HIGH after HIGH F1 fix; MEDIUM C1,C2 fixed and checked by Review tasks round 4)"
   - review: Review B M1
     round: 1
-    scope: code
+    scope: M1
     snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
     head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
     verdict: CLEAN
   - review: Review A M1
     round: 1
-    scope: code
+    scope: M1
     snapshot: "a1a7f66d2826fa553c911239c5970f20edc07c5a:c821d2b6a22c0da4a771557dcc7b3b3952065d2f"
     head: c821d2b6a22c0da4a771557dcc7b3b3952065d2f
     verdict: "CHANGES: 1 MAJOR (test flake: random UUID hex searched for d1; fixed)"
   - review: Review A M1
     round: 2
-    scope: code
+    scope: M1
     snapshot: "c8bb25d008596c4bf46a0bf9660d51437d7fb8a1:76b5e2e709fe1c0462787493ad37d138c3609a61"
     head: 76b5e2e709fe1c0462787493ad37d138c3609a61
     verdict: "CLEAN (fix confirmed, re-review sonnet)"
