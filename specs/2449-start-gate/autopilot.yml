@@ -9,7 +9,7 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M1 PR open; orchestrator waits on CI and merges; then M2"
+next_step: "M1 PR open, red-CI fix 1 pushed (c2e1b0716: orchestrator tests configless, e2e daemons pin warn); orchestrator waits on CI and merges; then M2"
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
@@ -147,6 +147,12 @@ reviews:
     snapshot: "7f6f2b8d93e68e528a4c27538914b19afb08b631:de07747892f01ec4af2bfae8fd0661f269fa494f"
     head: ef5bf7db1134d6f55a7daa421fc44d9351f19d51
     verdict: "CLEAN (read de07747892; later fix diff covered by A round 2)"
+  - review: code A CI fix
+    round: 1
+    scope: "2713"
+    snapshot: "b1a8c935b36fb32cf97e48a497d8af30f82cd146:35ec2c84a44a0d851b08c97e0d50117495b20c3e"
+    head: 35ec2c84a44a0d851b08c97e0d50117495b20c3e
+    verdict: "CLEAN (c2e1b0716 reviewed; README row added after, F1 MINOR)"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
