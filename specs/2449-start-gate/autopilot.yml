@@ -9,20 +9,22 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "design PR 2710 open and reviewed; next M1"
+next_step: "M1: T001-T006 done, reviews A and B, then the M1 PR"
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
-    state: open
+    state: merged
+    merge_sha: 1dbc5f5453154df16b909805effd954f8b16035e
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
-    state: open
+    state: merged
+    merge_sha: b17948da6 (squash, unreviewed; M1 reviews it)
 milestones:
   - id: M1
     tasks: T001-T006
     tier: full
     deliverable: "A daemon refuses create_session and session-starting create_worktree with no_capacity and a reason at its cap or short of memory or load; default mode block. Reviews and completes the #2704 code (reviews A and B), not a rewrite."
-    state: queued
+    state: running
   - id: M2
     tasks: T007-T010
     tier: full
@@ -47,11 +49,35 @@ tasks:
       - gate: full gate, workspace test run, kind e2e
         status: excluded
         reason: "CI runs the rest; core run showed 2 failures in settings write tests that need a non-root user (unreadable file), unrelated"
+  - id: T005
+    unit: "M1 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: "mutation red proof of start_gate.rs decide (11 mutations), core start_gate tests and daemon mcp_start_gate"
+        status: run
+        result: "all caught by the core table; cap mutations (>=, +3, no coordinator slot, check removed) and load mutations are core-only (the daemon test has no live sessions, the known follow-up); mem < to > and memory check removed fail core and daemon; two survivors (memory < to <=, load > to >=) were boundary gaps: test memory_exactly_at_the_floor_and_load_exactly_at_the_bar_are_admitted added, both then fail it; start_gate.rs restored"
+  - id: T006
+    unit: "M1 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: "core daemon_config and start_gate tests, daemon --test mcp (335) and --test mcp_create_session (51)"
+        status: run
+        result: pass
+      - gate: "scoped-gate.sh, CI full gate"
+        status: excluded
+        reason: "scoped gate runs before the PR; CI runs the rest"
 decisions:
   - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
   - {id: D2, phase: spec, question: "Default mode", answer: "warn", by: agent-resolved, evidence: "as role rows (2416)"}
   - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "SUPERSEDED: delete them (issue criterion 2); callers move to start_capacity and queue.sh pop --gate", by: agent-resolved, evidence: "issue acceptance; scripts cannot reach the tool server, so the agent passes the verdict"}
   - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
+  - {id: D6, phase: milestone, question: "How the daemon test fixtures pin the gate open", answer: "a configuration is set once (DaemonState::set_config is a no-op after the first), so serve_tool_server pins `mode = warn` when no config is set, set_session_config and the Live file add the pin, Fixture::unconfigured() is for tests that set their own config; mcp_start_gate runs the defaults", by: agent-resolved, evidence: "state.rs set_config OnceLock"}
   - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
 reviews:
   - review: spec

@@ -242,6 +242,31 @@ mod tests {
         assert!(decide(&r, &gate, Role::Worker).is_ok());
     }
 
+    /// Red proof (T005): the memory floor and the load bar are exclusive, as the script's were.
+    #[test]
+    fn memory_exactly_at_the_floor_and_load_exactly_at_the_bar_are_admitted() {
+        let gate = StartGate {
+            min_available_mib: Some(1000),
+            max_load: Some(4.0),
+            ..StartGate::default()
+        };
+        let mut r = readings(0, 0);
+        r.memory = Some(MemoryFigures {
+            limit_mib: GIB6,
+            available_mib: 1000,
+        });
+        r.load1 = Some(4.0);
+        assert!(decide(&r, &gate, Role::Worker).is_ok());
+        r.memory = Some(MemoryFigures {
+            limit_mib: GIB6,
+            available_mib: 999,
+        });
+        assert_eq!(
+            decide(&r, &gate, Role::Worker).unwrap_err().check,
+            Check::Memory
+        );
+    }
+
     #[test]
     fn figures_that_cannot_be_read_skip_their_checks() {
         let r = Readings {
