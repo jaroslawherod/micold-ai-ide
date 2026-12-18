@@ -14,6 +14,10 @@ orchestrator:
     - name: MICOLD_JIRA_API_URL
       value: http://fake-github:8080
 daemons:
+  # #2449: the start gate refuses a start while the runner load is above its limit (default `block`). The
+  # stack the session probes run on is busy by design, and the previous script (carried byte for byte by
+  # scripts/e2e-kind-upgrade.sh) cannot pass --set, so the pin lives here, where both scripts read it.
+  startGateMode: warn
   env:
     # BUG-2222: an agent's `create_worktree` from an issue reads it with the project's token, as the
     # orchestrator reads GitHub.
