@@ -8,8 +8,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
-phase: tasks
-next_step: "tasks review, then design PR"
+phase: design-pr
+next_step: "design PR opened; next M1"
 prs:
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
@@ -75,6 +75,18 @@ reviews:
     snapshot: "156dc1428c2129cdecb3c056ef8c15a0f8baee8b:4287307e4cee259227f545a175d150ca4eece9ce"
     head: 4959920419c59ca1447e5c4b3a78779df37fef75
     verdict: CLEAN
+  - review: tasks
+    round: 1
+    scope: tasks.md full
+    snapshot: "ddf9156045214f45bb106c6baee67aeda7ad03de:c4d0dae5dac74ec98154b9ea222ed0c462bc7436"
+    head: 30ba68176c9138408db4bba5bf8ce738c1a61c56
+    verdict: CHANGES
+  - review: tasks
+    round: 2
+    scope: "fix: prose and task-list only, checked by unit"
+    snapshot: "ddf9156045214f45bb106c6baee67aeda7ad03de:c4d0dae5dac74ec98154b9ea222ed0c462bc7436"
+    head: 30ba68176c9138408db4bba5bf8ce738c1a61c56
+    verdict: CLEAN
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
 handover: None.
@@ -83,3 +95,4 @@ followups:
   - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
   - "Delete supervisor.sh cap and gate with their callers (M5 queue, M20 skill shrink); flip start_gate.mode default to block one release later"
   - "Live-count refusal has a core table test only; a daemon test needs live child processes"
+# tasks unit: analyze D1 (red proof for #2704 tests) became T005; I1, U1, C1 fixed in spec/tasks; review F1-F4 fixed in tasks.
