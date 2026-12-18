@@ -11,11 +11,12 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-7i7ocp
 started: 2026-12-18
-phase: spec
-next_step: clarify
+phase: plan
+next_step: plan review, then tasks unit
 prs: []
 milestones: []
 tasks:
+  - {id: CP, unit: "Clarify+Plan (merged with spec-fix by the orchestrator to save cost)", model: sonnet, effort: high, executes: self, state: done, note: "spec fixed per Review A round 1; clarify: no open doubt, none for jaro, nothing escalated; plan.md, research.md, data-model.md, contracts/daemon-facts.md, quickstart.md written; plan review pending"}
   - id: S
     unit: spec unit
     model: sonnet
@@ -28,9 +29,15 @@ decisions:
   - {id: D1, phase: spec, question: "Persist the facts?", answer: "No: held in orchestrator memory with reported_at; a daemon pushes at link; db/registry.rs untouched", by: agent-resolved, evidence: "stale facts across a restart would mislead placement; memory snapshot and Claude state are held the same way"}
   - {id: D2, phase: spec, question: "Who reports health?", answer: "The registry link health plus fact age; no wire field", by: agent-resolved, evidence: "a dead daemon cannot report; liveness.rs already flips Health"}
   - {id: D3, phase: spec, question: "Where is the e2e test?", answer: "crates/micold-daemon/tests/orchestrator/ws_facts.rs (in-process orchestrator, real link)", by: agent-resolved, evidence: "owner requires an e2e per milestone; ws_units.rs is the sibling"}
-reviews: []
+  - {id: D4, phase: spec, question: "M17 Touches in the epic plan", answer: "core daemons.rs and db/registry.rs dropped (D1); facts type is core orchestrator/facts.rs; DaemonFacts memory is what placement reads, note_memory stays for DaemonDetail", by: agent-resolved, evidence: "review A F8"}
+  - {id: D5, phase: clarify, question: "Push or request; where decoded", answer: "push, link-control ClientMsg::DaemonFacts, gated by daemon-facts/1 in the verdict", by: agent-resolved, evidence: "link.rs:958-975 decodes link control as ClientMsg; an unknown variant ends the link"}
+  - {id: D6, phase: plan, question: "start_gate.rs change vs open PR #2713", answer: "additive pub fns memory_floor_mib and load_limit only; decide untouched; follow-up to call them from decide after #2713 merges", by: agent-resolved, evidence: "orchestrator instruction"}
+reviews:
+  - {review: "A (spec)", round: 1, model: opus, verdict: CHANGES, findings: "F1-F5 MAJOR, F6-F8 MINOR", fixed: "all (F1 link-control ClientMsg + capability gate, F2 link_live, F3 real-daemon e2e + FactsProbe, F4 floor and load limit in facts, F5 projects dropped, F6 clear at confirm, F7 values 1/10/30 s, F8 touches)", note: "the fix changes behaviour claims; round 2 (sonnet, fix diff) is the orchestrator's"}
 declined: []
+
 handover: None.
 escalation: None.
 followups:
-  - "Review A spec not run: the Agent tool was unavailable in this unit; the clarify unit or orchestrator must dispatch autopilot-reviewer (opus, round 1) on spec.md"
+  - "Orchestrator: review A round 2 (sonnet, fix diff of spec.md) and plan review (opus, rubrics/plan.md) not yet run; the unit had no Agent tool"
+  - "After #2713 merges: make start_gate::decide call memory_floor_mib and load_limit"
