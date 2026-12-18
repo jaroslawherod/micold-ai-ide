@@ -308,7 +308,7 @@ Fail when a CRD is not installed (capabilityChecks): include "micold.requireCRD"
 account), else the Edge controller's. Empty when neither is on.
 */}}
 {{- define "micold.orchestratorServiceAccount" -}}
-{{- if .Values.provisioner.enabled -}}
+{{- if include "micold.provisionerOn" . -}}
 {{- printf "%s-provisioner" (include "micold.fullname" .) -}}
 {{- else if .Values.orchestrator.edgeController.enabled -}}
 {{- printf "%s-orchestrator" (include "micold.fullname" .) -}}
@@ -320,16 +320,45 @@ account), else the Edge controller's. Empty when neither is on.
 {{- default .Release.Namespace .Values.provisioner.namespace -}}
 {{- end }}
 
-{{/* #2689: "true" when the crd backend's objects render (provisioner on, backend crd); fails the
-render for an unknown backend or a crd backend with the listener off (FR-013). */}}
-{{- define "micold.crdBackend" -}}
-{{- if .Values.provisioner.enabled -}}
+{{/*
+#2689 T035 (D4): the first unmet prerequisite of the provisioner, "" when none. A crd backend
+also needs the listener and a CA the listener trusts on the enroll Service: the orchestrator's
+generated CA never leaves its data volume, so a Secret must hold it.
+*/}}
+{{- define "micold.provisionerMissing" -}}
+{{- if ne .Values.state.mode "postgres" -}}
+provisioner.enabled needs state.mode=postgres (the provisioned daemons are kept in the SQL store)
+{{- else if not .Values.orchestrator.enroll.enabled -}}
+provisioner.enabled needs orchestrator.enroll.enabled=true: without the enrollment listener the orchestrator has no CA service and offers no kind
+{{- else if not .Values.link.enabled -}}
+provisioner.enabled needs link.enabled=true: the provisioned daemon pods dial the orchestrator's link Service
+{{- else if eq .Values.provisioner.backend "crd" -}}
+{{- if not .Values.listener.enabled -}}
+provisioner.backend=crd needs listener.enabled=true: without the listener no DaemonInstance is ever reconciled
+{{- else if not (include "micold.listenerCaSecret" .) -}}
+provisioner.backend=crd needs orchestrator.ca.secret or listener.caSecret: the listener must trust the orchestrator CA on the enroll Service, and a generated CA never leaves the orchestrator's data volume
+{{- end -}}
+{{- end -}}
+{{- end }}
+
+{{/*
+#1957/#2689 T035 (D4): "true" when the provisioner's objects render. provisioner.enabled null (the
+default) is on when every prerequisite holds and else skipped (NOTES.txt warns); an explicit true
+fails the render on the first unmet one; false is off (SC-004). An unknown backend always fails.
+*/}}
+{{- define "micold.provisionerOn" -}}
+{{- $e := .Values.provisioner.enabled -}}
+{{- if or $e (kindIs "invalid" $e) -}}
 {{- if not (has .Values.provisioner.backend (list "crd" "pod")) -}}{{ fail (printf "provisioner.backend must be crd or pod, not %q" .Values.provisioner.backend) }}{{- end -}}
-{{- if eq .Values.provisioner.backend "crd" -}}
-{{- if not .Values.listener.enabled -}}{{ fail "provisioner.backend=crd needs listener.enabled=true: without the listener no DaemonInstance is ever reconciled" }}{{- end -}}
-true
+{{- $missing := include "micold.provisionerMissing" . -}}
+{{- if and $missing $e -}}{{ fail $missing }}{{- end -}}
+{{- if not $missing -}}true{{- end -}}
 {{- end -}}
-{{- end -}}
+{{- end }}
+
+{{/* #2689: "true" when the crd backend's objects render (provisioner on, backend crd) (FR-013). */}}
+{{- define "micold.crdBackend" -}}
+{{- if and (include "micold.provisionerOn" .) (eq .Values.provisioner.backend "crd") -}}true{{- end -}}
 {{- end }}
 
 {{/* #2689: the daemon image the listener and the DaemonTemplates default to. */}}

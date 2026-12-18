@@ -48,7 +48,7 @@ spec:
         - protocol: TCP
           port: {{ ternary 5432 (default 5432 $np.database.port) (or .Values.cloudnativepg.enabled .Values.postgres.enabled) }}
     {{- end }}
-    {{- if or .Values.provisioner.enabled .Values.orchestrator.edgeController.enabled }}
+    {{- if or (include "micold.provisionerOn" .) .Values.orchestrator.edgeController.enabled }}
     {{- /* The pod provisioner and the edge controller call the Kubernetes API server. */}}
     - {{- with $np.apiServer.cidr }}
       to:

@@ -234,7 +234,7 @@ spec:
                 fieldRef:
                   fieldPath: metadata.namespace
             {{- end }}
-            {{- if .Values.provisioner.enabled }}
+            {{- if (include "micold.provisionerOn" .) }}
             - name: MICOLD_PROVISION_POD_NAMESPACE
               value: {{ include "micold.provisionerNamespace" . | quote }}
             - name: MICOLD_PROVISION_ADVERTISE_URL

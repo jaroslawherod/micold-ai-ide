@@ -41,7 +41,10 @@ postgres:
 # namespace. Off by default: no ServiceAccount, Role or RoleBinding for it, and the orchestrator pod
 # mounts no token. Needs state.mode=postgres.
 provisioner:
-  enabled: false
+  # #2689 T035 (D4): null (unset) is on when its prerequisites hold (state.mode=postgres,
+  # orchestrator.enroll, link, and for backend crd the listener and a CA Secret), else skipped with
+  # a NOTES.txt warning. true fails the render on an unmet prerequisite; false turns it off.
+  enabled: null
   # The one sessions namespace the Role is limited to. Empty uses the release namespace.
   namespace: ""
   # The in-cluster URL the provisioned daemons dial. Empty sets no variable and the orchestrator

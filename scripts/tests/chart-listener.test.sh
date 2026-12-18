@@ -56,4 +56,32 @@ fi
 rejects "backend crd with listener.enabled=false is refused" nolistener 'needs listener\.enabled=true' \
   "${ON[@]}" --set provisioner.backend=crd --set listener.enabled=false
 
+# T035 (D4): the defaulted (null) enable skips the provisioner when a prerequisite is missing, and
+# renders it when all hold; an explicit true fails instead.
+DEF=("${ON[@]}" --set provisioner.enabled=null --set provisioner.backend=crd)
+if render deflistener "${DEF[@]}"; then
+  check "default enable with prerequisites: listener on" "$work/deflistener.yaml" '^  name: micold-listener$'
+else
+  fail "default enable renders ($(cat "$work/deflistener.err"))"
+fi
+if render defskip "${DEF[@]}" --set listener.enabled=false; then
+  refute "default enable without the listener: skipped" "$work/defskip.yaml" 'micold-provisioner|micold-listener|^kind: DaemonTemplate$'
+else
+  fail "default enable without the listener renders ($(cat "$work/defskip.err"))"
+fi
+if render sqlite; then
+  refute "default values (file state): provisioner skipped" "$work/sqlite.yaml" 'micold-provisioner|micold-listener'
+else
+  fail "default values render"
+fi
+notes="$(helm install micold "$CHART" --dry-run=client --namespace micold 2>&1)"
+case "$notes" in
+  *"provisioner is on by default but was skipped: it needs state.mode=postgres"*) ok "NOTES warns about a skipped default" ;;
+  *) fail "NOTES warns about a skipped default" ;;
+esac
+off="$(helm install micold "$CHART" --dry-run=client --namespace micold --set provisioner.enabled=false 2>&1)"
+case "$off" in *"was skipped"*) fail "provisioner.enabled=false: no warning" ;; *) ok "provisioner.enabled=false: no warning" ;; esac
+rejects "explicit enable on file state is refused" filestate 'needs state\.mode=postgres' \
+  "${ON[@]}" --set state.mode=file
+
 finish chart-listener
