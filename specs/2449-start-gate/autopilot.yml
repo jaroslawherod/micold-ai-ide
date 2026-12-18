@@ -153,6 +153,18 @@ reviews:
     snapshot: "b1a8c935b36fb32cf97e48a497d8af30f82cd146:35ec2c84a44a0d851b08c97e0d50117495b20c3e"
     head: 35ec2c84a44a0d851b08c97e0d50117495b20c3e
     verdict: "CLEAN (c2e1b0716 reviewed; README row added after, F1 MINOR)"
+  - review: code A
+    round: 3
+    scope: "2713"
+    snapshot: "6890a7980b59f6a825311e9bab5c0debff09494d:2d07122759b83d48b51f81d0b5fc3c9eae98d5e2"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: "CHANGES F1 MAJOR chart test refute matched seed script text; fixed in 2d0712275 (diff ef5bf7db1..35ec2c84a)"
+  - review: code A
+    round: 4
+    scope: "2713"
+    snapshot: "6890a7980b59f6a825311e9bab5c0debff09494d:2d07122759b83d48b51f81d0b5fc3c9eae98d5e2"
+    head: 2d07122759b83d48b51f81d0b5fc3c9eae98d5e2
+    verdict: "CLEAN fix diff 35ec2c84a..2d0712275; CI-fix diff ef5bf7db1..2d0712275 covered by rounds 3-4"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
