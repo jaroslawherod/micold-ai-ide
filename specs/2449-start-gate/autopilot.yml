@@ -9,7 +9,7 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M2 unit running (T007-T010, start_capacity tool); M1 merged as 7909f664 (#2713). Owner constraint: the production default gate mode is undecided, so M2 does not change the start gate default."
+next_step: "M2 PR open; the orchestrator waits on CI and merges, then M3 (T011-T016). The production default gate mode stays undecided: M2 did not touch it."
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
@@ -34,7 +34,7 @@ milestones:
     tasks: T007-T010
     tier: full
     deliverable: "Read-only tool start_capacity returns cap, live counts, free slots, admit and reason from the same decision as a refusal."
-    state: running
+    state: open
   - id: M3
     tasks: T011-T016
     tier: full
@@ -303,6 +303,18 @@ reviews:
     snapshot: "6e2bfbeb64cefdd014b94d23b95998e91e34b34d:9310cf14904724b4579082c7eb8713d49ddc7c5a"
     head: 9310cf14904724b4579082c7eb8713d49ddc7c5a
     verdict: "CLEAN fix diff a49c04a53..9310cf149 (local-fakes.yaml pins startGateMode warn for the carried old stack), fresh reviewer"
+  - review: code A
+    round: 1
+    scope: M2
+    snapshot: "76d1345f354d5f90770c188f8826a1aa51e36efe:4d2f8254de279f37110da712d998ee5e76ee9ff5"
+    head: 4d2f8254de279f37110da712d998ee5e76ee9ff5
+    verdict: "CLEAN 3 MINOR fixed (free_workers wording, advisory wording, doc comment, mode via serde)"
+  - review: conformance B
+    round: 1
+    scope: M2
+    snapshot: "76d1345f354d5f90770c188f8826a1aa51e36efe:4d2f8254de279f37110da712d998ee5e76ee9ff5"
+    head: 4d2f8254de279f37110da712d998ee5e76ee9ff5
+    verdict: "CLEAN after fixes: F1 MAJOR gate results pending filled in, F2 re-wrapped, F3 test-first via commit message accepted (no tdd list in this feature)"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
