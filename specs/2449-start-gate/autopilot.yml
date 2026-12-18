@@ -15,6 +15,9 @@ prs:
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
     state: merged
     sha: 1dbc5f5453154df16b909805effd954f8b16035e
+  - pr: 2736
+    purpose: M2 (start_capacity tool)
+    state: open
   - pr: 2713
     purpose: M1 (start gate and cap, reviewed and completed)
     state: merged
@@ -33,6 +36,7 @@ milestones:
   - id: M2
     tasks: T007-T010
     tier: full
+    pr: 2736
     deliverable: "Read-only tool start_capacity returns cap, live counts, free slots, admit and reason from the same decision as a refusal."
     state: open
   - id: M3
