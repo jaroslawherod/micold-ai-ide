@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Closed 2026-12-18 — shipped in PRs #2723, #2734 and the close PR
 
 **Input**: Issue #2452, M17 of epic #2286 (`specs/2286-coordinator/plan.md`, `mvp.md` row 10): each daemon pushes over its orchestrator link its memory limit and available memory (its own cgroup), its live sessions by role, its load and the gate limits it resolved from its settings (the projects it holds are already in the registry, #1727); the orchestrator keeps them per daemon with a freshness time. M18 (daemon selection) reads them; this milestone only collects and stores them. Depends on M4 (#2449, merged, `micold-core` `start_gate.rs`).
 

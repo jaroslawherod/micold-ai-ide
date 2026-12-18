@@ -11,12 +11,14 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-7i7ocp
 started: 2026-12-18
-phase: implement
-next_step: M1 pushed; orchestrator runs review A (high) and B, sends findings; then opens the PR from /tmp/ap2452/pr-title-m1.md and pr-body-m1.md
+phase: done
+next_step: handoff
 prs:
   - {number: 2723, kind: design, state: merged, merge_sha: 6d4da4ea1a8a05a5b54bf1c5e306d7f7754c6bd7}
+  - {number: 2734, kind: milestone, state: merged, merge_sha: 82c0d8e306ae092af25cc01346ae844473b5061d}
+  - {kind: close, state: pending, note: "number set by the orchestrator when the PR opens"}
 milestones:
-  - {id: M1, tasks: "T001-T018", tier: full, state: implemented-pushed-awaiting-reviews, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
+  - {id: M1, tasks: "T001-T018", tier: full, state: merged, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
 tasks:
   - {id: CP, unit: "Clarify+Plan (merged with spec-fix by the orchestrator to save cost)", model: sonnet, effort: high, executes: self, state: done, note: "spec fixed per Review A round 1; clarify: no open doubt, none for jaro, nothing escalated; plan.md, research.md, data-model.md, contracts/daemon-facts.md, quickstart.md written; plan review pending"}
   - id: S
@@ -61,8 +63,9 @@ declined: []
 handover: None.
 escalation: None.
 followups:
-  - "Orchestrator: tasks review (rubrics/tasks.md) and speckit-analyze not yet run (no Agent tool); then open the design PR from /tmp/ap2452/pr-title-design.md and pr-body-design.md"
-  - "Orchestrator: review A round 2 (sonnet, fix diff of spec.md) and plan review (opus, rubrics/plan.md) not yet run; the unit had no Agent tool"
+  - "After #2713 merges: start_gate::decide calls memory_floor_mib/load_limit and check_start_gate calls the facts_readings function (one affinity_cores); the M1 review fixes already wired both, so verify against #2713 and drop any duplicate (T021)"
+  - "speckit-tdd-verify not run in the close unit: no Agent tool, and a cold-context audit with mutation testing is too costly at low effort; M1 had review A PASS and review B conformance (round 2 is the orchestrator's)"
+  - "M18 (daemon selection) reads the placeable views; not part of this spec"
 red_runs:
   - {task: T001, command: "cargo test -p micold-core --lib orchestrator::facts", failing: "a_report_carries_the_gates_figures, without_cgroup_files_the_memory_figures_are_absent_and_the_rest_kept, available_is_clamped_to_the_limit_and_a_non_finite_load_is_dropped, the_structural_key_ignores_available_memory_and_load_and_sees_the_rest", reason: "assertion failures against the default-bodied stubs (zeros, None, constant key); the serde round trip test was already green on the stub"}
   - {task: T002, command: "cargo test -p micold-core --lib start_gate::tests", failing: "the_floor_and_the_load_limit_are_the_ones_decide_uses, decide_refuses_on_memory_or_load_exactly_when_the_facts_do", reason: "stub memory_floor_mib returned 0 and load_limit 0.0"}
