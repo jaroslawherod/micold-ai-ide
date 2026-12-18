@@ -15,12 +15,6 @@ postgres:
 orchestrator:
   api:
     enabled: true
-  # #2689 (FR-020): the provisioner's prerequisites. scripts/local-stack-kind.sh makes the Secrets
-  # micold-ca and micold-link-tls once, at random, and keeps them across reruns.
-  ca:
-    secret: micold-ca
-  enroll:
-    enabled: true
   allowOrigins:
     - http://127.0.0.1:8731
     - http://localhost:8731
@@ -36,27 +30,10 @@ web:
   image:
     repository: micold-web
     tag: local
+    pullPolicy: Never
   containerPort: 8731
   service:
     port: 8731
-link:
-  enabled: true
-  tls:
-    secret: micold-link-tls
-# #2689 (FR-020, SC-007): the provisioner on, backend crd, one listener on the daemon image; the
-# CRDs are applied by scripts/local-stack-kind.sh before the release.
+# #2689 T035: the provisioner is on by default; this file keeps its pre-#2689 render (no listener).
 provisioner:
-  enabled: true
-  backend: crd
-listener:
-  enabled: true
-  replicas: 1
-daemonTemplates:
-  default:
-    image: micold-daemon:local
-    roles:
-      coordinator: {cpuMilli: 500, memoryBytes: 1073741824}
-      worker: {cpuMilli: 1000, memoryBytes: 2147483648}
-    storage: {size: 2Gi, className: "", retention: delete}
-    allowedSecrets: []
-    maxInstances: 2
+  enabled: false

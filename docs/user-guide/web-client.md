@@ -66,6 +66,42 @@ a message to delete it first.
 - If the cluster is deleted (by hand, by a kind upgrade, or a container runtime reset), run the
   command again: it creates a new cluster that mounts the same data directory, so Postgres data,
   worktrees and sessions are back.
+  What comes back is the newest database dump in `dumps/` in the data directory. `local-stack-down`
+  (and an ephemeral stop) writes a dump first and notes it in `dumps/LAST_DOWN`; if that dump is
+  not the newest, the command warns that it is restoring a periodic snapshot and how old it is. A
+  snapshot is taken every 10 minutes, so after a cluster that was deleted without `local-stack-down`
+  you lose at most the last 10 minutes of changes. `local-stack-down` refuses, and deletes nothing,
+  when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
+  the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
+  the half-restored database) and then the command again.
+
+### Carrying an older local stack over
+
+A data directory from before the daemons ran as their own pods (it has `postgres/`, `orchestrator/`
+and `daemon-<i>/` side by side) is carried over in place by the same `mise run local-stack`, with
+no extra command or answer, whether its cluster still runs, its node is stopped, or the cluster is
+gone. The command stops the old stack, copies each daemon's directory and the orchestrator's into
+the new layout, moves the database into the new one through a dump of a copy, and checks that the
+projects, sessions and daemons are the same before it says `migration: verified`. Each step is
+recorded in `migration/state` in the data directory, so an interrupted run resumes where it stopped.
+A session that was running shows as after a daemon restart and can be started again.
+
+- The old directories are never changed or removed by the carry-over. If a check fails, the command
+  exits with the failed check and what to do, deletes the new cluster, and the previous release's
+  script still starts the old stack on the same data.
+- With `MICOLD_LOCAL_DAEMONS` below the old count, the extra `daemon-<i>` directories stay where they
+  are and the summary names them; raise the count and run again to bring them over.
+- It needs free space for one copy of the data, and says how much is missing if there is not enough.
+
+Once you are satisfied, free the old directories:
+
+```sh
+mise run local-stack-remove-old-layout          # lists what it would remove
+mise run local-stack-remove-old-layout -- --yes # removes only the old-layout paths
+```
+
+It refuses, and removes nothing, unless the carry-over was verified; after it the previous release's
+script can no longer start the old stack. `local-stack`, `local-stack-down` and a rerun never run it.
 
 Remove the cluster, or the cluster and its data, with:
 
@@ -112,8 +148,8 @@ Claude Code in each daemon must be signed in once: every daemon keeps its own si
 summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
 
 ```sh
-kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login
-kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-1 -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-1 -c daemon -- claude auth login
 ```
 
 The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon

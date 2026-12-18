@@ -1,15 +1,18 @@
 #!/usr/bin/env bash
-# The local stack in a kind cluster (#1732 M5, FR-019..FR-023): `mise run local-stack` runs this
-# (scripts/local-stack.sh, MICOLD_LOCAL_MODE=kind, the default). Creates or reuses the kind cluster
-# micold-local (deploy/kind/local.yaml), builds micold-orchestrator:local and micold-daemon:local (Dockerfile.orchestrator, the latter with
-# git for cloning) and micold-web:local (Dockerfile.web, for the forwarded API address), `kind load`s them, installs
-# the chart with ci/local.yaml (Postgres state, the daemon sidecars, the web client), and
-# port-forwards the API and the web client to loopback. All state (Postgres, the orchestrator, each
-# daemon) lives in a host data directory mounted into the node at /var/micold-local (#2071), and
-# Ctrl+C stops the forwards but keeps the cluster, so a rerun finds the same projects and sessions.
-# A rerun with the cluster present skips `kind create`, checks the node mounts this data directory,
-# still builds, loads and upgrades, then restarts the Deployments so the new images run. One run at
-# a time: a flock on ${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock, taken first.
+# The local stack in a kind cluster (#1732 M5, #2657): `mise run local-stack` runs this
+# (scripts/local-stack.sh, MICOLD_LOCAL_MODE=kind, the default). The production chart, installed over
+# ci/prod.yaml and ci/overlays/local.yaml: a CloudNativePG database, the orchestrator Deployment and one
+# daemon pod (micold-daemon-<i>) per daemon, each enrolled with a token minted here
+# (scripts/local-stack-enroll.mjs). Creates or reuses the kind cluster micold-local
+# (deploy/kind/local.yaml), builds micold-orchestrator:local, micold-daemon:local and micold-web:local,
+# `kind load`s them and port-forwards the API and the web client to loopback. The host data directory
+# (mounted into the node at /var/micold-local) holds: dumps/ (the database, dumped at `down` and
+# restored at `up` on a new cluster), orchestrator-pvc/, daemon-pvc-<i>/, secrets/ (CA and link
+# certificates, kept so a recreated cluster trusts the same CA) and the `layout` file (pods-v1).
+# Ctrl+C stops the forwards but keeps the cluster. A rerun with the cluster present skips `kind create`,
+# checks the node mounts this data directory, still builds, loads and upgrades, then restarts the
+# workloads so the new images run. A data directory of the old sidecar layout is refused (M2 migrates
+# it). One run at a time: a flock on ${XDG_RUNTIME_DIR:-/tmp}/micold-local.lock, taken first.
 #
 #   MICOLD_LOCAL_API_PORT     the API's loopback port (8730)
 #   MICOLD_LOCAL_WEB_PORT     the web client's loopback port (8731)
@@ -17,15 +20,15 @@
 #   MICOLD_LOCAL_DEMO=1       seed a demo project with two sessions (tests only; default: none)
 #   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub on the daemon (tests only, #2115)
 #   MICOLD_LOCAL_DAEMONS      how many daemons run, 1 to 8 (2); `up` only, any other value is refused (exit 2)
-#   MICOLD_LOCAL_EPHEMERAL=1  delete the cluster at exit (the data directory stays)
+#   MICOLD_LOCAL_EPHEMERAL=1  dump the database and delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
 # Subcommands (FR-006, FR-010, FR-015), under the same lock, idempotent (exit 0 with nothing there):
-#   down   delete the cluster; the data directory stays (`mise run local-stack-down`)
+#   down   dump the database into dumps/ (refused, nothing deleted, when it cannot be dumped), delete the cluster; the data directory stays (`mise run local-stack-down`)
 #   reset  delete the cluster and the data directory, without sudo (`mise run local-stack-reset`)
 #
 # Needs a container runtime (docker, else podman; MICOLD_CONTAINER_RUNTIME picks, scripts/container-runtime.sh),
-# kind, kubectl and helm (scripts/install-kube-tools.sh pins kind, kubectl and helm).
+# kind, kubectl, helm, openssl and node (scripts/install-kube-tools.sh pins kind, kubectl and helm).
 
 set -euo pipefail
 
@@ -35,17 +38,18 @@ CONTEXT="kind-$CLUSTER"
 NS=micold
 RELEASE=micold
 CHART="$ROOT/deploy/helm/micold"
+export MICOLD_LOCAL_CONTEXT="$CONTEXT" MICOLD_LOCAL_NAMESPACE="$NS" MICOLD_LOCAL_RELEASE="$RELEASE"
 API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"
 WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"
 say() { echo "local-stack: $*"; }
 
 CMD="${1:-up}"
 case "$CMD" in
-  up | down | reset) ;;
-  *) say "unknown subcommand $CMD (down or reset, or none to start the stack)" >&2; exit 2 ;;
+  up | down | reset | remove-old-layout) ;;
+  *) say "unknown subcommand $CMD (down, reset or remove-old-layout, or none to start the stack)" >&2; exit 2 ;;
 esac
 
-# The daemons the stack runs (#2317 FR-001, FR-002), each a sidecar daemon-<i> with its own data
+# The daemons the stack runs (#2317 FR-001, FR-002), each a pod micold-daemon-<i> with its own data
 # directory. A string match, so no arithmetic runs on a long value; refused before any change.
 DAEMONS="${MICOLD_LOCAL_DAEMONS:-2}"
 if [ "$CMD" = up ] && ! [[ "$DAEMONS" =~ ^[1-8]$ ]]; then
@@ -61,17 +65,21 @@ flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1;
 
 # shellcheck source=container-runtime.sh
 . "$ROOT/scripts/container-runtime.sh"
+# shellcheck source=lib/local-stack-secrets.sh
+. "$ROOT/scripts/lib/local-stack-secrets.sh"
 # shellcheck source=lib/e2e-prebuilt.sh
 . "$ROOT/scripts/lib/e2e-prebuilt.sh"
+# shellcheck source=lib/local-stack-migrate.sh
+. "$ROOT/scripts/lib/local-stack-migrate.sh"
 detect_container_runtime || {
-  say "kind mode needs docker or podman, kind, kubectl and helm. MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
+  say "kind mode needs docker or podman, kind, kubectl, helm, openssl and node. MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
   exit 1
 }
-tools="kind kubectl helm"
+tools="kind kubectl helm openssl node"
 [ "$CMD" = up ] || tools=kind
 for tool in $tools; do
   command -v "$tool" >/dev/null 2>&1 || {
-    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl and helm; mise run local-stack fetches the last three; scripts/install-kube-tools.sh installs them too). MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
+    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl, helm, openssl and node; mise run local-stack fetches kind, kubectl and helm; scripts/install-kube-tools.sh installs them too). MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
     exit 1
   }
 done
@@ -115,47 +123,135 @@ reset_data() {
   say "removed $data"
 }
 
+# dump_db <data dir> [down]: the database of the running cluster into <data>/dumps/app-<UTC>.dump (pg_dump -Fc
+# from the primary pod; written as .tmp, then renamed, so a failed dump leaves no file). With `down` the
+# file's name is also written to dumps/LAST_DOWN, so the next `up` can tell a dump taken at down from a
+# periodic snapshot. Returns 0 only with a dump or with truly nothing to dump (no data directory, or
+# the cluster has no database release yet); 1 when the cluster holds a database that could not be
+# dumped (no kubectl, a stopped node, no primary pod, a failed pg_dump): the caller then deletes nothing.
+dump_db() {
+  local d="$1" pod ts out why=""
+  [ -d "$d/dumps" ] || return 0
+  if ! command -v kubectl >/dev/null 2>&1; then why="kubectl is not installed"
+  elif ! kubectl --context "$CONTEXT" -n "$NS" get "cluster.postgresql.cnpg.io/$RELEASE-db" -o name 9>&- >/dev/null 2>&1; then
+    # No database object: either the API does not answer (a stopped node) or nothing was ever installed.
+    if [ "$("$CONTAINER_RT" inspect -f '{{.State.Running}}' "$CLUSTER-control-plane" 9>&- 2>/dev/null || true)" = true ] \
+      && kubectl --context "$CONTEXT" get --raw /readyz 9>&- >/dev/null 2>&1; then return 0; fi
+    why="the cluster does not answer (a stopped node? start it with mise run local-stack, then stop it again)"
+  fi
+  if [ -z "$why" ]; then
+    pod="$(kubectl --context "$CONTEXT" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1)"
+    [ -n "$pod" ] || why="the database has no primary pod"
+  fi
+  if [ -z "$why" ]; then
+    ts="$(date -u +%Y%m%dT%H%M%SZ)"
+    out="$d/dumps/app-$ts.dump"
+    if kubectl --context "$CONTEXT" -n "$NS" exec "$pod" -c postgres -- pg_dump -Fc -d app 9>&- >"$out.tmp" 2>/dev/null && [ -s "$out.tmp" ] && mv "$out.tmp" "$out"; then
+      say "dumped the database to $out"
+      [ "${2:-}" != down ] || echo "app-$ts.dump" >"$d/dumps/LAST_DOWN"
+      return 0
+    fi
+    rm -f "$out.tmp"
+    why="pg_dump from $pod failed"
+  fi
+  say "could not dump the database: $why; nothing was deleted (mise run local-stack-reset discards the cluster and the data)" >&2
+  return 1
+}
+
+# remove-old-layout [--yes] (FR-027): only the old-layout paths of a verified migration.
+if [ "$CMD" = remove-old-layout ]; then
+  [ -d "$DATA_REQ" ] || { say "nothing to remove: no data directory $DATA_REQ"; exit 0; }
+  DATA="$(cd "$DATA_REQ" && pwd -P)"
+  migrate_remove_old "$DATA" "${2:-}"
+  exit 0
+fi
+
 if [ "$CMD" != up ]; then
+  if [ "$CMD" = down ] && kind get clusters 9>&- 2>/dev/null | grep -qx "$CLUSTER"; then
+    if [ -e "$DATA_REQ/.restore-failed" ]; then
+      say "the last restore failed, so the database in cluster $CLUSTER is half restored: not dumping it (the dumps in $DATA_REQ/dumps are untouched)"
+      rm -f "$DATA_REQ/.restore-failed"
+    else
+      dump_db "$DATA_REQ" down || exit 1
+    fi
+  fi
   kind delete cluster --name "$CLUSTER" 9>&- || { say "kind could not delete cluster $CLUSTER" >&2; exit 1; }
   if [ "$CMD" = reset ]; then reset_data; else say "deleted cluster $CLUSTER; its data stays in $DATA_REQ"; fi
   exit 0
 fi
+
+# Classify the directory before anything is written (contracts/data-layout-migration.md): the old
+# sidecar layout is carried over (M2), after a preflight that changes nothing; a foreign directory, or
+# old-looking directories with neither an old database nor a daemon.toml, is refused with no change.
 unwritable() { say "data directory $DATA_REQ is not writable: $*" >&2; exit 1; }
+MIGRATE=0
+if [ -d "$DATA_REQ" ]; then
+  have="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
+  class="$(migrate_classify "$have")"
+  if [ "$class" = old ] || { [ "$class" = both ] && [ "$(cat "$have/migration/state" 2>/dev/null)" != verified ]; }; then
+    MIGRATE=1
+    migrate_preflight "$have"
+  elif [ "$class" = foreign ]; then
+    entries="$(ls -A "$have" | grep -v '^\.probe\.' || true)"
+    say "$have is not a local-stack data directory (found: $(printf '%s\n' "$entries" | head -5 | sed ':a;N;$!ba;s/\n/, /g')); choose another MICOLD_LOCAL_DATA_DIR." >&2
+    exit 1
+  fi
+fi
 err="$(mkdir -p "$DATA_REQ" 2>&1 && chmod 700 "$DATA_REQ" 2>&1)" || unwritable "$err"
 DATA="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
-# One subdirectory per writer; an existing one is only made writable again, never emptied (#2317 FR-004).
-for sub in postgres orchestrator $(seq -f 'daemon-%g' 0 $((DAEMONS - 1))); do
-  err="$(mkdir -p "$DATA/$sub" 2>&1 && chmod 777 "$DATA/$sub" 2>&1)" || unwritable "$err"
+echo pods-v1 >"$DATA/layout" 2>/dev/null || unwritable "cannot write the layout file"
+# One directory per writer; an existing one is only made writable again, never emptied. dumps is
+# sticky and world-writable (the CronJob's database user and the host both write there).
+for sub in dumps orchestrator-pvc $(seq -f 'daemon-pvc-%g' 0 $((DAEMONS - 1))); do
+  mode=777; [ "$sub" = dumps ] && mode=1777
+  err="$(mkdir -p "$DATA/$sub" 2>&1 && chmod "$mode" "$DATA/$sub" 2>&1)" || unwritable "$err"
 done
 probe="$(mktemp "$DATA/.probe.XXXXXX" 2>&1)" || unwritable "$probe"
 rm -f "$probe"
+[ "$MIGRATE" != 1 ] || migrate_begin
+# The CA and the link certificate: made once, kept (FR-004), so a recreated cluster trusts the same CA.
+SECRETS="$DATA/secrets"
+secrets_init "$SECRETS" || unwritable "cannot make the generated secrets (is openssl working?)"
+CA_SHA="$(secrets_ca_sha256 "$SECRETS")"
 NODE_DATA=/var/micold-local
-# The Postgres password is kept beside the data it protects: a new cluster has no Secret, but the
-# kept PGDATA still holds the old password. Generated once, 0600, passed to the chart (postgres.password).
-PGPASS="$DATA/postgres-password"
-if [ ! -s "$PGPASS" ]; then
-  err="$(umask 077 && od -An -N24 -tx1 /dev/urandom | tr -d ' \n' 2>&1 >"$PGPASS")" || unwritable "$err"
+
+# The CloudNativePG manifest: fetched through the pinned installer if missing, before any change to a
+# cluster (FR-019).
+CNPG_MANIFEST="${KUBE_MANIFESTS_DEST:-$HOME/.local/share/micold-kube}/cloudnative-pg.yaml"
+if [ ! -s "$CNPG_MANIFEST" ]; then
+  if ! reason="$("$ROOT/scripts/install-kube-tools.sh" cloudnative-pg 9>&- 2>&1)" || [ ! -s "$CNPG_MANIFEST" ]; then
+    url="$("$ROOT/scripts/install-kube-tools.sh" --print-pins 9>&- 2>/dev/null | awk '$1 == "cloudnative-pg" { print $4 }')"
+    say "cannot get the CloudNativePG manifest (${url:-unknown url}): $(printf '%s' "$reason" | tail -n 1); check the network and run it again, or run scripts/install-kube-tools.sh cloudnative-pg" >&2
+    exit 1
+  fi
 fi
-chmod 600 "$PGPASS"
 
 forwards=()
 stop() {
+  local rc=$? pid
   trap - INT TERM EXIT
-  local pid
   for pid in "${forwards[@]}"; do kill "$pid" 2>/dev/null || true; done
   for pid in "${forwards[@]}"; do wait "$pid" 2>/dev/null || true; done
-  if [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
-    kind delete cluster --name "$CLUSTER" || true
+  if migrate_on_exit "${1:-$rc}"; then
+    :
+  elif [ "${MICOLD_LOCAL_EPHEMERAL:-0}" = 1 ]; then
+    if dump_db "$DATA" down; then kind delete cluster --name "$CLUSTER" || true; fi
   else
     say "kept cluster $CLUSTER (mise run local-stack-down removes it; mise run local-stack-reset also removes $DATA)"
   fi
   say "stopped"
 }
-trap 'stop; exit 130' INT TERM
+trap 'stop 130; exit 130' INT TERM
 trap stop EXIT
 
+# The carry-over stops and deletes the old cluster first; from `quiesced` on the cluster is ours.
+[ "$MIGRATE" != 1 ] || migrate_quiesce
 reuse=0
 if kind get clusters | grep -qx "$CLUSTER"; then
+  if [ -e "$DATA/.restore-failed" ]; then
+    say "the restore into cluster $CLUSTER failed earlier and its database is half restored; run mise run local-stack-down (it deletes the cluster without dumping it), then rerun" >&2
+    exit 1
+  fi
   reuse=1
   say "reusing cluster $CLUSTER"
   # A cluster from before #2071, or one made for another MICOLD_LOCAL_DATA_DIR, would run without
@@ -184,6 +280,7 @@ if kind get clusters | grep -qx "$CLUSTER"; then
     fi
   fi
 else
+  rm -f "$DATA/.restore-failed"
   kind_config="$(mktemp)"
   sed "s|__MICOLD_LOCAL_DATA_DIR__|$DATA|" "$ROOT/deploy/kind/local.yaml" >"$kind_config"
   # --retain keeps a node that failed to start, so its log can say why; it is deleted after.
@@ -203,7 +300,14 @@ else
   rm -f "$kind_config"
 fi
 
-# #2473: with MICOLD_E2E_PREBUILT=1 (CI's `local-stack-kind` job) the orchestrator, daemon and fake GitHub images
+# The carry-over's phases that need only the new cluster (quiesced, copied, dumped); a daemon whose
+# count was raised after a verified migration is carried now (FR-024).
+[ "$MIGRATE" != 1 ] || migrate_cluster_phases
+migrate_late_daemons
+# A migration before `restored` installs as on a new cluster, whatever the cluster's age.
+if [ "$MIGRATE" = 1 ] && ! mig_done restored; then reuse=0; fi
+
+# #2473: with MICOLD_E2E_PREBUILT=1 (CI's `kube-prod-e2e` shard `local`) the orchestrator, daemon and fake GitHub images
 # are the ones its `e2e-images` job built, tagged here; the web image is built here either way.
 e2e_image orchestrator micold-orchestrator:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" -t micold-orchestrator:local "$ROOT" 9>&-
 e2e_image daemon micold-daemon:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target daemon -t micold-daemon:local "$ROOT" 9>&-
@@ -226,76 +330,157 @@ done
 
 # MICOLD_LOCAL_DEMO=1: the chart seeds the demo project (tests only, BUG-2093).
 # MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub for scripts/local-stack-session-probe.sh (tests only, #2115).
+KC=(kubectl --context "$CONTEXT")
 FAKES_VALUES=""
+kubectl "${KC[@]:1}" create namespace "$NS" --dry-run=client -o yaml 9>&- | "${KC[@]}" apply -f - 9>&-
 if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
   FAKES_VALUES="$CHART/ci/local-fakes.yaml"
   # The fake GitHub (#2126): REST, GraphQL and git over HTTP as Service fake-github:8080, which
-  # ci/local-fakes.yaml points the orchestrator and the daemon at. Up before the release, so the
+  # ci/local-fakes.yaml points the orchestrator and the daemons at. Up before the release, so the
   # first clone finds it.
   e2e_image fake-github micold-fake-github:local "$CONTAINER_RT" build -f "$ROOT/Dockerfile.orchestrator" --target fake-github -t micold-fake-github:local "$ROOT" 9>&-
   kind_load_image "$CLUSTER" micold-fake-github:local 9>&-
-  kubectl --context "$CONTEXT" create namespace "$NS" --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - 9>&-
-  kubectl --context "$CONTEXT" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-
-  kubectl --context "$CONTEXT" -n "$NS" wait pod/fake-github --for=condition=Ready --timeout=120s 9>&-
+  "${KC[@]}" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-
+  "${KC[@]}" -n "$NS" wait pod/fake-github --for=condition=Ready --timeout=120s 9>&-
 fi
 DEMO_SET=""
 [ "${MICOLD_LOCAL_DEMO:-}" != 1 ] || DEMO_SET="daemons.demo=true"
-# #2689 (FR-020): the provisioner (backend crd) is on in ci/local.yaml. helm installs crds/ only on
-# a first install and never upgrades them, so apply them before every release; the CA and link
-# Secrets the provisioner needs are made once, at random, and kept across reruns.
-kubectl --context "$CONTEXT" apply --server-side --force-conflicts -f "$CHART/crds/" 9>&-
-kubectl --context "$CONTEXT" create namespace "$NS" --dry-run=client -o yaml | kubectl --context "$CONTEXT" apply -f - 9>&-
-if ! kubectl --context "$CONTEXT" -n "$NS" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
-  pki="$(mktemp -d)"
-  link_svc="$RELEASE-orchestrator-link"
-  openssl req -x509 -newkey rsa:2048 -nodes -keyout "$pki/ca.key" -out "$pki/ca.crt" -days 3650 -subj "/CN=micold local CA" 2>/dev/null &&
-    openssl req -newkey rsa:2048 -nodes -keyout "$pki/link.key" -out "$pki/link.csr" -subj "/CN=$link_svc" 2>/dev/null &&
-    printf 'subjectAltName=DNS:%s,DNS:%s.%s.svc,DNS:%s.%s.svc.cluster.local\n' "$link_svc" "$link_svc" "$NS" "$link_svc" "$NS" >"$pki/link.ext" &&
-    openssl x509 -req -in "$pki/link.csr" -CA "$pki/ca.crt" -CAkey "$pki/ca.key" -CAcreateserial -out "$pki/link.crt" -days 3650 -extfile "$pki/link.ext" 2>/dev/null &&
-    kubectl --context "$CONTEXT" -n "$NS" delete secret micold-ca micold-link-tls --ignore-not-found 9>&- &&
-    kubectl --context "$CONTEXT" -n "$NS" create secret generic micold-ca --from-file=ca.key="$pki/ca.key" --from-file=ca.crt="$pki/ca.crt" 9>&- &&
-    kubectl --context "$CONTEXT" -n "$NS" create secret tls micold-link-tls --cert="$pki/link.crt" --key="$pki/link.key" 9>&-
-  rc=$?
-  rm -rf "$pki"
-  [ "$rc" = 0 ] || { say "could not make the CA and link Secrets" >&2; exit 1; }
-fi
-if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
-  -f "$CHART/ci/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} --set "hostData.path=$NODE_DATA" --set "daemons.count=$DAEMONS" ${DEMO_SET:+--set "$DEMO_SET"} --set-file "postgres.password=$PGPASS" --wait --timeout 10m; then
+
+# The CloudNativePG operator and the generated Secrets (from files, through pipes; no value is an argument).
+"${KC[@]}" apply --server-side --force-conflicts -f "$CNPG_MANIFEST" 9>&- >/dev/null
+"${KC[@]}" -n cnpg-system wait deployment/cnpg-controller-manager --for=condition=Available --timeout=300s 9>&-
+secrets_apply "$SECRETS" --context "$CONTEXT" -n "$NS" 9>&-
+# #2689 (FR-020): the provisioner (backend crd) is on in ci/overlays/local.yaml. helm installs crds/
+# only on a first install and never upgrades them, so they are applied before every release; the CA
+# and link Secrets it needs are secrets_apply's micold-ca and micold-link-tls.
+"${KC[@]}" apply --server-side --force-conflicts -f "$CHART/crds/" 9>&- >/dev/null
+
+diagnose() {
   # Say why before the trap tears anything down: pods, their events and the last logs.
-  kubectl --context "$CONTEXT" -n "$NS" get pods -o wide || true
-  kubectl --context "$CONTEXT" -n "$NS" describe pods | tail -n 80 || true
-  kubectl --context "$CONTEXT" -n "$NS" logs --all-containers --prefix --tail 40 -l app.kubernetes.io/instance="$RELEASE" || true
-  exit 1
-fi
+  "${KC[@]}" -n "$NS" get pods -o wide || true
+  "${KC[@]}" -n "$NS" describe pods | tail -n 80 || true
+  "${KC[@]}" -n "$NS" logs --all-containers --prefix --tail 40 -l app.kubernetes.io/instance="$RELEASE" || true
+}
+# install <daemon count>: the production chart with the local overlay (FR-002).
+install() {
+  local stopped=()
+  # #2657 M4: no orchestrator on the new, empty database before its restore: at start it deletes
+  # every GitHub/Jira/upstream token value file (carried in orchestrator-pvc) whose row is missing.
+  [ "${2:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
+  if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
+    -f "$CHART/ci/prod.yaml" -f "$CHART/ci/overlays/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} \
+    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} --set capabilityChecks=true ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
+    diagnose
+    exit 1
+  fi
+}
+primary_pod() { "${KC[@]}" -n "$NS" get pod -l "cnpg.io/cluster=$RELEASE-db,cnpg.io/instanceRole=primary" -o name 9>&- 2>/dev/null | head -1; }
+# restore_dump <file>: into the new, empty database, with the orchestrator stopped.
+restore_dump() {
+  local dump="$1" pod
+  "${KC[@]}" -n "$NS" wait "cluster.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout=10m 9>&- || { diagnose; exit 1; }
+  pod="$(primary_pod)"
+  [ -n "$pod" ] || { say "no primary database pod to restore $dump into" >&2; diagnose; exit 1; }
+  say "restoring the database from $dump"
+  # A dump the last `down` took is what the user stopped with; any other is a periodic snapshot (the
+  # CronJob, every 10 minutes) and what happened since it is lost.
+  if [ "$(basename "$dump")" != "$(cat "$DATA/dumps/LAST_DOWN" 2>/dev/null)" ]; then
+    local age=$(( ($(date +%s) - $(stat -c %Y "$dump" 2>/dev/null || date +%s)) / 60 ))
+    say "WARNING: $dump is a periodic snapshot, not a dump taken at down: $age minutes old; changes since then are lost" >&2
+  fi
+  "${KC[@]}" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=0 9>&-
+  if ! "${KC[@]}" -n "$NS" exec -i "$pod" -c postgres -- pg_restore --clean --if-exists --no-owner --no-acl --role=app -d app 9>&- <"$dump"; then
+    # The orchestrator stays at 0 replicas: nothing may run on a half-restored database.
+    echo "$dump" >"$DATA/.restore-failed"
+    say "pg_restore of $dump failed; the dump is untouched and the orchestrator is left stopped on a half-restored database. Run mise run local-stack-down (it deletes this new cluster without dumping it), then rerun." >&2
+    exit 1
+  fi
+  "${KC[@]}" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=1 9>&-
+  "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
+}
+# enroll: tokens for the daemons not yet enrolled, as the Secret micold-daemon-tokens, through a
+# temporary forward of the API (the real forwards start after the last restart).
+enroll() {
+  local manifest="" ok=0 i
+  "${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
+  forwards=("$!")
+  for i in $(seq 30); do
+    # A forward to a pod that restarted is gone: start it again.
+    if ! kill -0 "${forwards[0]}" 2>/dev/null; then
+      "${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
+      forwards=("$!")
+      sleep 1
+    fi
+    if manifest="$(node "$ROOT/scripts/local-stack-enroll.mjs" --api "$API_PORT" --count "$DAEMONS" --namespace "$NS" 9>&- 2>"$DATA/.enroll.err")" \
+      && printf '%s' "$manifest" | "${KC[@]}" -n "$NS" apply -f - 9>&- >/dev/null; then ok=1; break; fi
+    sleep 2
+  done
+  kill "${forwards[@]}" 2>/dev/null || true; wait "${forwards[@]}" 2>/dev/null || true; forwards=()
+  if [ "$ok" != 1 ]; then
+    say "could not enroll the daemons: $(tail -n 1 "$DATA/.enroll.err" 2>/dev/null)" >&2
+    rm -f "$DATA/.enroll.err"
+    diagnose
+    exit 1
+  fi
+  rm -f "$DATA/.enroll.err"
+}
+
 if [ "$reuse" = 1 ]; then
+  # The orchestrator is already running (after a node restart it may still be restarting while the
+  # cluster DNS comes back): wait for the database and it, enroll, then one install. Its container may
+  # still be restarting after the rollout reads complete, so enroll retries for up to a minute.
+  "${KC[@]}" -n "$NS" wait "cluster.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout=10m 9>&- || { diagnose; exit 1; }
+  "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
+  enroll
+  install "$DAEMONS"
   # Same tags as before: only a restart makes the pods run the images just loaded.
-  kubectl --context "$CONTEXT" -n "$NS" rollout restart deployment
-  kubectl --context "$CONTEXT" -n "$NS" rollout status deployment --timeout 5m
+  "${KC[@]}" -n "$NS" rollout restart deployment
+  "${KC[@]}" -n "$NS" rollout restart statefulset
+  "${KC[@]}" -n "$NS" rollout status deployment --timeout 5m
+  "${KC[@]}" -n "$NS" rollout status statefulset --timeout 5m
+else
+  # A new cluster: the database and the orchestrator first (no daemon pod needs a token yet), the
+  # newest dump restored when there is one, then the tokens, then the daemons.
+  newest="$(ls -1 "$DATA"/dumps/app-*.dump 2>/dev/null | sort | tail -1 || true)"
+  if [ "$MIGRATE" = 1 ] || [ -n "$newest" ]; then install 0 stopped; else install 0; fi
+  if [ "$MIGRATE" = 1 ]; then
+    migrate_restore
+  else
+    [ -z "$newest" ] || restore_dump "$newest"
+  fi
+  enroll
+  install "$DAEMONS"
+fi
+# The carry-over's last phases: every carried daemon online, then the lists against the old database.
+if [ "$MIGRATE" = 1 ]; then
+  migrate_enrolled
+  migrate_verified
 fi
 
 # #2689 (FR-020): the daemon listener is up before the stack is reported ready.
-if ! kubectl --context "$CONTEXT" -n "$NS" rollout status "deployment/$RELEASE-listener" --timeout 5m 9>&-; then
+if ! "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-listener" --timeout 5m 9>&-; then
   say "the daemon listener did not become ready" >&2
   kubectl --context "$CONTEXT" -n "$NS" logs --all-containers --prefix --tail 40 "deployment/$RELEASE-listener" || true
   exit 1
 fi
 
 # The API listens on the pod's loopback only (no TLS until #1733): a port-forward reaches it there.
-kubectl --context "$CONTEXT" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
+"${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
 forwards+=("$!")
-kubectl --context "$CONTEXT" -n "$NS" port-forward "service/$RELEASE-web" "$WEB_PORT:8731" 9>&- &
+"${KC[@]}" -n "$NS" port-forward "service/$RELEASE-web" "$WEB_PORT:8731" 9>&- &
 forwards+=("$!")
 
 # #1733: every request needs a token. A one-time local access link (valid ten minutes, single use) made
 # in the orchestrator pod's own store signs a browser in, so the `web client` URL carries one (#2270):
 # open it once; `mise run local-stack-link` prints another. The probes make their own.
 # #2190: Claude Code in the daemon image is not signed in until the user does it once; the sign-in
-# is kept in the daemon's HOME on the data volume.
+# is kept in the daemon's HOME on its volume.
 link=""
 for _ in 1 2 3 4 5; do
-  link="$(MICOLD_LOCAL_CONTEXT="$CONTEXT" MICOLD_LOCAL_NAMESPACE="$NS" MICOLD_LOCAL_RELEASE="$RELEASE" "$ROOT/scripts/local-stack-link.sh" 9>&- 2>/dev/null)" && [ -n "$link" ] && break
+  link="$("$ROOT/scripts/local-stack-link.sh" 9>&- 2>/dev/null)" && [ -n "$link" ] && break
   link=""; sleep 2
 done
+migrate_summary
 say "orchestrator ws://127.0.0.1:$API_PORT/api/ws"
 say "data          $DATA"
 if [ -n "$link" ]; then
@@ -304,7 +489,7 @@ else
   say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
 fi
 for i in $(seq 0 $((DAEMONS - 1))); do
-  say "sign in      kubectl --context $CONTEXT -n $NS exec -it deployment/$RELEASE-orchestrator -c daemon-$i -- claude auth login   (local-$i, once; kept in $DATA/daemon-$i)"
+  say "sign in      kubectl --context $CONTEXT -n $NS exec -it pod/$RELEASE-daemon-$i -c daemon -- claude auth login   (local-$i, once; kept in $DATA/daemon-pvc-$i)"
 done
 wait -n || true
 say "a port-forward exited; stopping"

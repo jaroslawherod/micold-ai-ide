@@ -86,9 +86,9 @@ hostPath:
 {{- end -}}
 {{- end -}}
 
-{{/* Whether the data volume is a PVC: persistence on, not the seeded `volume` breakage, and no hostData.path. */}}
+{{/* Whether the data volume is a PVC: persistence on, not the seeded `volume` breakage, and no hostData.path (or hostData.bindClaims, whose PersistentVolumes bind the claim to the host directory: #2657). */}}
 {{- define "micold.persistent" -}}
-{{- if and .Values.state.persistence.enabled (ne .Values.testing.breakage "volume") (not .Values.hostData.path) -}}true{{- end -}}
+{{- if and .Values.state.persistence.enabled (ne .Values.testing.breakage "volume") (or (not .Values.hostData.path) .Values.hostData.bindClaims) -}}true{{- end -}}
 {{- end -}}
 
 {{/*

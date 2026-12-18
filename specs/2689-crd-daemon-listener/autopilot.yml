@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: (listener e2e setup fix pushed: rustls process provider installed in orchestrator/listener mains, root cause kube::Client panic with ring+aws-lc-rs both linked; recheck CI incl. the listener kind shard) M7 review A round 2 (sonnet, fix diff) from /tmp/scratch-2689/review-a2-prompt.txt; then PR from pr-title.txt/pr-body.md
+next_step: "M7: main merged into #2706 (T036 on the production-chart local stack); recheck CI incl. the listener kind shard and kube-prod-e2e local (L16), then M7 review A round 2 (sonnet, fix diff) from /tmp/scratch-2689/review-a2-prompt.txt; then PR from pr-title.txt/pr-body.md"
 prs:
   - pr: 2691
     kind: design
@@ -168,6 +168,6 @@ reviews:
     head: 84a154e886b98c547c359b193cdb525504f40f17
     verdict: "MINOR-ONLY: A9 comment, SC-004 wording, CA Secret doc fixed in 84a154e88 (prose only)"
 declined: []
-handover: None.
+handover: "M7: merged origin/main (#2657, 00e5c8b45) into PR #2706; T036 moved onto the production-chart local stack (ci/overlays/local.yaml group f, CRDs applied before helm, L16 live check in e2e-kind-local.sh, websocat in kube-prod-e2e). Next: CI on #2706."
 escalation: None.
 followups: []

@@ -461,9 +461,13 @@ projects and sessions, run the new `up`, and compare.
   the same projects, worktrees, sessions and enrolled daemons MUST be back, and no daemon MUST need a
   new token. The PVCs MUST be the chart's own claims (production's `volumeClaimTemplates` and CNPG
   storage), bound to the host directories by the overlay. The database MUST
-  come back from the host directory when CloudNativePG creates a new cluster on it (the claim bound to
-  the same directory); the plan proves this first, as the check of L10, before building on it. If it
-  cannot be made to hold, the work stops and the owner decides the fallback (Clarifications, Q1).
+  come back when CloudNativePG creates a new cluster: by a logical dump written into the host data
+  directory at `down` (and on a stop when cheap) and by a CronJob of the local overlay every 10
+  minutes, restored into the new cluster at `up` before the orchestrator serves (a rerun with the
+  cluster present restores nothing: its claim persists; an unplanned cluster loss loses at most 10
+  minutes). _(amended, owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option: the proof
+  failed, CloudNativePG renames a kept `pgdata` aside and initialises a new one, and does not
+  re-adopt a claim; Clarifications, Q1; plan D7)_
 - **FR-007**: The script's current behaviour MUST stay: the cluster is kept by default;
   `MICOLD_LOCAL_EPHEMERAL=1` deletes it at exit; `down` keeps the data directory; `reset` removes it
   without `sudo` and never at another time; a rerun reuses the cluster, refuses one without the data
@@ -658,6 +662,12 @@ projects and sessions, run the new `up`, and compare.
   release that could (a task of M5b).
 
 ## Clarifications
+
+- Q1 amended (owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option (b)): the first proof of
+  Q1 failed (P-recreate: a new Cluster's initdb renames the kept `pgdata` to `pgdata_<time>` and
+  initialises a fresh one; P-adopt: an owned, labelled, annotated claim re-attaches but the Cluster
+  never gets a primary). Fallback (b): CloudNativePG stays, the database is kept as a logical dump in
+  the host data directory (`down`, a 10 minute CronJob), restored at `up` on a fresh cluster as role `app`.
 
 ### Session 2026-12-17
 

@@ -99,6 +99,14 @@ filed "kube and real-stack failures the plan skips are misses" create "orchestra
 grep -qF 'web client e2e on the real stack' "$work/filed" && pass "timed_out counts as a failure" || fail "timed_out counts as a failure" "$(cat "$work/filed")"
 grep -qF -- '- `web client` ' "$work/filed" && fail "cancelled is not a failure" "$(cat "$work/filed")" || pass "cancelled is not a failure"
 
+# #2657: the production-path job is a per-shard matrix: its legs are named "production path end to end on kind (linux) (<shard>)".
+for shard in prod local; do
+  reset
+  jobs "production path end to end on kind (linux) ($shard)=failure"
+  run "$plan_core"
+  filed "a production path leg ($shard) the plan skipped is a miss, not unknown" create "production path end to end on kind (linux) ($shard)"
+done
+
 # #2618: the web client e2e job is a per-browser matrix; its legs are named "web client e2e (<browser>)".
 reset
 jobs "web client e2e (webkit)=failure"

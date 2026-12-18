@@ -86,6 +86,9 @@ daemonTemplates:
     maxInstances: 4
 
 orchestrator:
+  # 1, or 0 only while the local stack restores a database (#2657 M4): an orchestrator started on
+  # the new, empty database deletes every token value file whose row is not there yet.
+  replicas: 1
   # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
   # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the
   # orchestrator pod a ServiceAccount token (namespaced Role: edges, edges/status; no ClusterRole).
@@ -289,6 +292,15 @@ hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
   # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
+  # #2657: true binds the chart's own claims (the orchestrator's `<release>-data` and each daemon's
+  # `daemon-<release>-daemon-<i>`) to `orchestrator-pvc/` and `daemon-pvc-<i>/` of `path` with static
+  # PersistentVolumes of class `micold-hostdata` (set the claims' storageClass to it). Needs `path`.
+  bindClaims: false
+  # #2657: with `path` and cloudnativepg.enabled, a CronJob dumps the database every 10 minutes
+  # into `<path>/dumps/app-<UTC time>.dump` (newest 6 kept), which the local stack restores into a
+  # recreated cluster. Local kind stack only.
+  dump:
+    enabled: false
 daemons:
   # How the daemons run (#2492: `pod` is the default; `sidecar` goes in a later release). `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
   # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
