@@ -10,6 +10,7 @@ listener_fail() {
   say "listener: FAIL $*" >&2
   note_rc 1
   listener_failed=1
+  listener_fails=$((${listener_fails:-0} + 1))
 }
 listener_ok() { say "listener: $* ok"; }
 listener_failed=0
@@ -25,6 +26,26 @@ listener_dump() {
   lisk get daemontemplates,daemoninstances -o yaml >"$log_dir/listener-objects.yaml" 2>&1 || true
   lisk get lease micold-listener -o yaml >"$log_dir/listener-lease.yaml" 2>&1 || true
   lisk get pods,pvc,secrets -o wide >"$log_dir/listener-sessions.txt" 2>&1 || true
+}
+
+# listener_diagnose <id>: into the job log itself (the e2e-logs artifact may be unreachable): the
+# daemon's row with its failure, its DaemonInstance, the sessions namespace's objects and events,
+# the listener's and the orchestrator's logs.
+listener_diagnose() {
+  {
+    say "listener: diagnose $1: row"
+    e2e_client_call '{"id": 4, "type": "list_provisioned_daemons"}' |
+      jq -c --arg d "$1" '.rows[]? | select(.id == $d)' || true
+    say "listener: diagnose $1: DaemonInstance"
+    lisk get daemoninstance "micold-$1" -o yaml || true
+    lisk get daemoninstances,daemontemplates,pods,pvc -o wide || true
+    lisk get events --sort-by=.lastTimestamp | tail -n 30 || true
+    say "listener: diagnose $1: listener logs"
+    k -n "$ns" logs -l app.kubernetes.io/component=listener --all-containers --prefix --tail=80 || true
+    say "listener: diagnose $1: orchestrator logs"
+    k -n "$ns" logs deployment/micold-orchestrator --all-containers --tail=200 |
+      grep -Ei "provision|listener|instance|crd|lease|warn|error" | tail -n 80 || true
+  } >&2 2>&1
 }
 
 # listener_install [helm args...]: the listener release with extra arguments, then both rollouts.
@@ -119,10 +140,13 @@ else
   else
     inst="micold-$did"
     sel="micold.dev/daemon=$did"
+    a3_fails="${listener_fails:-0}"
     listener_wait_state "$did" running || listener_fail "A3 $did is $(listener_row "$did" state), not running"
-    [ "$(listener_phase "$inst")" = "Ready/" ] || listener_fail "A3 instance $inst is $(listener_phase "$inst")"
-    lim="$(lisk get pods -l "$sel" -o jsonpath='{.items[0].spec.containers[0].resources.limits.cpu} {.items[0].spec.containers[0].resources.limits.memory}')"
+    phase="$(listener_phase "$inst" || echo "<no instance>")"
+    [ "$phase" = "Ready/" ] || listener_fail "A3 instance $inst is '$phase'"
+    lim="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].spec.containers[0].resources.limits.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
     [ "$lim" = "250m 268435456" ] || listener_fail "A3 pod limits '$lim'"
+    [ "${listener_fails:-0}" = "$a3_fails" ] || listener_diagnose "$did"
     listener_ok A3
 
     # A4: a session opens on the daemon in that pod over its link; still one pod, one instance

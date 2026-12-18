@@ -11,7 +11,7 @@ supervised: true
 worktree_branch: claude/project-thread-hiwvr5
 started: 2026-12-17
 phase: milestones
-next_step: "M7: main merged into #2706 (T036 on the production-chart local stack); recheck CI incl. the listener kind shard and kube-prod-e2e local (L16), then M7 review A round 2 (sonnet, fix diff) from /tmp/scratch-2689/review-a2-prompt.txt; then PR from pr-title.txt/pr-body.md"
+next_step: "M7: listener kind shard red at A3 (run 50275220342: instance absent, row failed, cause not in the job log); e2e now prints row/instance/listener+orchestrator logs on A3 failure; rerun the shard and fix from that output. Before: main merged into #2706 (T036 on the production-chart local stack); recheck CI incl. the listener kind shard and kube-prod-e2e local (L16), then M7 review A round 2 (sonnet, fix diff) from /tmp/scratch-2689/review-a2-prompt.txt; then PR from pr-title.txt/pr-body.md"
 prs:
   - pr: 2691
     kind: design
