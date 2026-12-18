@@ -9,7 +9,7 @@ model: sonnet
 worktree_branch: claude/project-thread-pa9kou
 started: 2026-12-18
 phase: milestones
-next_step: orchestrator runs round-2 reviewer (sonnet) over the design files (/tmp/scratch-2740/review-prompt.txt), then opens the design PR
+next_step: orchestrator runs reviewer (sonnet) over the part-3 ACP redesign, patches PR #2743 from /tmp/scratch-2740/pr-body-full.md
 prs: []
 milestones:
   - id: M1
@@ -38,7 +38,11 @@ reviews:
   - round: 1
     verdict: FIX (4 blockers, 4 majors, 2 minors)
     outcome: all 10 findings applied after checking each against the repo; all claims held (ai_cli.rs pinned table is npm Source::Registry; SessionKind::check accepts Terminal; StructuredEvent/parse_line/encode_user_message are in micold-core; TemplateEnv is in micold-core daemon_instance/spec.rs, not the daemon, path corrected from the finding; ToolServerSupport has no agy variant; mcp_relay.rs is the #2175 credential relay). Spike moved to M1 (T001), provisioning row + sandbox bake in M1, modes reduced to Auto/Default/Bypass (Accept edits/Plan = open question 6), Terminal refusal added, milestones stay 3.
-    state: applied, awaiting round 2
+    state: applied
+  - round: part3
+    verdict: n/a (redesign, not yet reviewed)
+    outcome: "part 3 (2026-12-18, jaro: Use Google subscription; Orca does it and we do same): stream-json replaced by ACP (agy acp), contracts/agy-acp.md replaces agy-stream-json.md; sign-in agy login --no-browser; GEMINI_HOME + login file in sign-in Secret; permission mapped onto PromptRegistry; modes Auto/Default/Bypass; SIGINT/relaunch/mid-turn questions removed; no ACP code in repo (grep crates apps)"
+    state: applied, awaiting review
 declined: []
 handover: "None."
 escalation: "None."
