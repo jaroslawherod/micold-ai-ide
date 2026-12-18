@@ -33,10 +33,10 @@
 - [ ] T014 [US1] `Mode::Listener` in `parse_mode`, `micold-daemon listener` dispatch in `crates/micold-daemon/src/main.rs` and `crates/micold-daemon/src/orchestrator/mod.rs`
 - [ ] T015 [P] [US1] `InstanceApi` trait, kube impl and `FakeInstances` in `crates/micold-daemon/src/orchestrator/provisioning/{crd,fake_instances}.rs`
 - [ ] T016 [US1] `CrdProvisioner` (add, start, stop through `suspended` patch, remove, list), status reason to `FailureCause`, `start` returns only after `run.links.wait`, 120 s `NotEnrolled` clock from first status, `ListenerNotRunning` after 30 s without status or stale lease, in `provisioning/crd.rs`; tests in `crates/micold-daemon/tests/crd_provisioner.rs` (FR-004, FR-009, FR-014, FR-019)
-- [ ] T017 [US1] `provisioner_for(settings)` backend switch `pod|crd` (default `pod`), one backend per deployment (FR-015) in `crates/micold-daemon/src/orchestrator/mod.rs`
-- [ ] T018 [P] [US1] Chart: `values.yaml` (`provisioner.backend`, `listener.*`, `daemonTemplates.*`), `templates/{listener-deployment,listener-credential,daemontemplate}.yaml`, off by default (FR-013)
+- [ ] T017 [US1] `provisioner_for(settings)` backend switch `crd|pod` (default `crd`, jaro 2026-12-18), one backend per deployment (FR-015) in `crates/micold-daemon/src/orchestrator/mod.rs`
+- [ ] T018 [P] [US1] Chart: `values.yaml` (`provisioner.backend`, `listener.*`, `daemonTemplates.*`), `templates/{listener-deployment,listener-credential,daemontemplate}.yaml`; `backend: crd` and `listener.enabled: true` by default, rendered only with `provisioner.enabled` (FR-013, SC-004); CRDs ship in `crds/`
 - [ ] T019 [P] [US1] Chart RBAC: `templates/{listener-rbac,provisioner-crd-rbac}.yaml` per contracts/chart-values.md (orchestrator: create get list watch delete, patch for `suspended`; no pods, PVCs or secrets; no ClusterRole), edits to `templates/{provisioner-rbac,networkpolicy}.yaml` (FR-011)
-- [ ] T020 [US1] `scripts/chart-check.sh` cases and `scripts/tests/chart-listener.test.sh`: defaults render nothing new (SC-004), `backend: crd` without listener fails, Role verbs byte-for-byte, no ClusterRole, credential Secret mounted in both Deployments only
+- [ ] T020 [US1] `scripts/chart-check.sh` cases and `scripts/tests/chart-listener.test.sh`: `provisioner.enabled=false` renders nothing new (SC-004), the default backend is `crd`, `backend: pod` renders today's pod Role only, `backend: crd` with `listener.enabled=false` fails, Role verbs byte-for-byte, no ClusterRole, credential Secret mounted in both Deployments only
 
 ## Phase 4: User Story 3 - Delete releases everything (P1)
 
@@ -50,15 +50,16 @@
 
 ## Phase 6: Kind end-to-end, docs
 
-- [ ] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `provisioner.backend: crd`, `listener.replicas: 2`, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`)
+- [ ] T025 `deploy/helm/micold/ci/listener.yaml` (provisioner values plus `listener.replicas: 2`; backend `crd` is the default, `daemonTemplates.default` `maxInstances: 2`, 1Gi, retention `delete`, coordinator 250m/268435456, and `daemonTemplates.keep` with retention `keep` and `maxInstances: 1`)
 - [ ] T026 `listener` shard in `scripts/e2e-kind.sh` and `scripts/e2e-kind-common.sh` (apply `crds/` explicitly, `install_chart` with the listener values, `listener_fail`, dump `daemontemplates,daemoninstances` and the Lease on failure); `scripts/tests/e2e-kind-common.test.sh` cases
 - [ ] T027 e2e steps A1 to A4 in `scripts/e2e-kind.sh` (listener up, RBAC `can-i`, add and start, session on the same pod) (SC-001, SC-003, SC-006)
 - [ ] T028 e2e steps A5 to A7 (worker `Unsupported` and forbidden fields, `maxInstances`, pod delete repair and orchestrator restart) (SC-005)
 - [ ] T029 e2e steps A8 and A8b (stop keeps PVC, remove with listener restart and listener down, `install_chart` with `provisioner.crd.template=keep` and rollout wait, retention `keep` leaves PVC, then restore `default` the same way) and the leak check (SC-002, FR-012)
 - [ ] T030 e2e steps A9 and A10: A9 via `install_chart` with the same `-f`/`--set` plus bad `advertiseUrl` and rollout wait, restored the same way before A10 (or A10 first); A10 listener scaled to 0 (FR-009, FR-019)
 - [ ] T031 `.github/workflows/ci.yml` `kube-e2e` listener shard
-- [ ] T032 [P] User guide `docs/user-guide/daemon-templates.md` and `docs/user-guide/provisioned-daemons.md` (CRD apply step, backend values, retention, listener off by default); Constitution VII
+- [ ] T032 [P] User guide `docs/user-guide/daemon-templates.md` and `docs/user-guide/provisioned-daemons.md` (CRD apply step, backend values, retention, `crd` default, `backend: pod` opt-in and the upgrade note for pod installs); Constitution VII
 - [ ] T033 Quickstart run: `quickstart.md` §A (unit and chart checks) and §B (kind) pass; record results in the PR
+- [ ] T034 Existing pod-backend users: set `provisioner.backend: pod` explicitly in `deploy/helm/micold/ci/provisioner.yaml` (and any other values file with `provisioner.enabled: true`) so the #1957 `provisioner` kind shard (`MICOLD_E2E_PROVISIONER=1`) keeps covering the pod backend now that the default is `crd`; add a `scripts/chart-check.sh` case that `ci/provisioner.yaml` renders the pod Role; release-notes and user-guide upgrade note (pin `backend: pod` before upgrading, apply `crds/` first)
 
 ## Dependencies and order
 
@@ -74,8 +75,8 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot).
 
 ### M7 — crd backend, listener and kind e2e 🎯 MVP
 
-- **Tasks**: T001–T033
-- **Deliverable**: with `provisioner.backend: crd` and `listener.enabled`, the orchestrator obtains a coordinator daemon by creating a `DaemonInstance`; the listener makes its pod, volume and secrets from a `DaemonTemplate`, repairs drift, and releases everything on delete, proved by the kind `listener` shard
+- **Tasks**: T001–T034
+- **Deliverable**: with the default `provisioner.backend: crd` (listener enabled by default), the orchestrator obtains a coordinator daemon by creating a `DaemonInstance`; the listener makes its pod, volume and secrets from a `DaemonTemplate`, repairs drift, and releases everything on delete, proved by the kind `listener` shard
 - **Satisfies**: US1 to US5 acceptance scenarios; FR-001 to FR-019; SC-001 to SC-006
 - **Verify**: `mise run test-core`, `scripts/chart-check.sh`, `scripts/tests/chart-listener.test.sh`, kind `listener` shard (quickstart §B, steps A1 to A10 and A8b)
 - **Depends on**: #1957 M5 (#2667) merged; M6 not required (research R1 to R3)
