@@ -13,7 +13,7 @@ started: 2026-12-18
 phase: milestones
 next_step: "milestone M1 after the design PR merges"
 prs:
-  - 2711
+  - {pr: 2711, purpose: "design PR", state: open}
 milestones:
   - id: M1
     tasks: "T001-T011"
