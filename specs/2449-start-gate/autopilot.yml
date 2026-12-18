@@ -8,8 +8,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
-phase: design-pr
-next_step: "design PR opened; next M1"
+phase: milestones
+next_step: "design PR 2710 open and reviewed; next M1"
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
@@ -89,6 +89,12 @@ reviews:
     scope: "fix diff of round 1 (fresh sonnet reviewer; the earlier unit self-check did not count). F1 MINOR fixed: T006 names the test config sites"
     snapshot: "aebcbcdf0dce6a1491ec795ddd2b06d21cac5d17:6464ec9fd70c1dd8ed5f65e2def17fcb88313333"
     head: 6464ec9fd70c1dd8ed5f65e2def17fcb88313333
+    verdict: CLEAN
+  - review: tasks
+    round: 3
+    scope: "PR 2710 design: fix diff 6464ec9fd..9166c0f7a of tasks.md (T006); MINOR fixed, prose only"
+    snapshot: "65b64d776c4d4447703a831d7e1ca31361fb3d65:9166c0f7a89b27bd68cb53b15ccbdb356ebf5ae2"
+    head: 8dc9df60a67d8c81d28c28a106b26ee8964746dc
     verdict: CLEAN
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
