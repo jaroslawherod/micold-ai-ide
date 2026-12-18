@@ -84,7 +84,10 @@ impl ListenerApi {
     /// `true` when `daemon_id` was asked for less than a second ago (and records this call).
     fn too_soon(&self, daemon_id: &str) -> bool {
         let now = Instant::now();
-        let mut calls = self.last_call.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut calls = self
+            .last_call
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         calls.retain(|_, at| now.duration_since(*at) < PER_INSTANCE);
         if calls.contains_key(daemon_id) {
             return true;

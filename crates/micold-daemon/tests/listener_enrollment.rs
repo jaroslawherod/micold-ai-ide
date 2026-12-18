@@ -58,7 +58,9 @@ impl<'a> MakeWriter<'a> for Buf {
 async fn a_missing_or_wrong_credential_is_401() {
     let (api, _) = api(DaemonStanding::Starting);
     let body = br#"{"daemonId":"d1"}"#;
-    let (none, _) = api.handle("POST", "/listener/v1/enrollment", None, body).await;
+    let (none, _) = api
+        .handle("POST", "/listener/v1/enrollment", None, body)
+        .await;
     let wrong = bearer("nope");
     let (bad, text) = api
         .handle("POST", "/listener/v1/enrollment", Some(&wrong), body)
