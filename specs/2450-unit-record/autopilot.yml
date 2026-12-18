@@ -47,6 +47,18 @@ reviews:
     snapshot: "c46f8838b5ac49133451e480cf924ee7ac8972d3:b17948da648d76a7bbcc937757a8f188fb833e4c"
     head: 8286c3a5e2cdf53e9291043b999122eee9ecbb42
     verdict: CLEAN
+  - review: Review plan
+    round: 1
+    scope: plan
+    snapshot: "75a8151748b8468b56256480e42e7305bdb2fc26:c84a5ec9acbccae3692f3a559941bb881e0bddf4"
+    head: 541f23c0da5a09aff56d2d6795fba27d23927814
+    verdict: "CHANGES: 1 BLOCKER, 3 MAJOR (fixed)"
+  - review: Review plan
+    round: 2
+    scope: plan
+    snapshot: "86f6123dc9dbb73d5266e43ccc941c276549dcf8:9dd56fbf0137b460a881993614438408054db05e"
+    head: 541f23c0da5a09aff56d2d6795fba27d23927814
+    verdict: "CLEAN (3 MINOR, prose, fixed)"
 declined: []
 handover: None.
 escalation: None.
