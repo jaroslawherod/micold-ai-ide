@@ -797,6 +797,7 @@ fn read_call(
             requester.require_local()?;
             with_context(state, requester, |c| Ok(c.neighbourhood(state.max_depth())))
         }
+        Operation::StartCapacity => Ok(start_capacity(state)),
         Operation::ListWorktrees { parent } => read_worktrees(state, requester, parent.as_ref()),
         Operation::ListBranches => {
             requester.require_local()?;
@@ -1063,10 +1064,15 @@ fn affinity_cores() -> u64 {
     std::thread::available_parallelism().map_or(1, |n| n.get() as u64)
 }
 
-/// The start gate and cap (spec 2449): refuse `no_capacity` when this daemon cannot hold one more
-/// worker, or its memory or load is short; in `warn` mode only log it. Reads the daemon's own
-/// cgroup through the sampler's last figures, the load and the live sessions, on every call.
-fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
+/// The gate's settings and what it reads (spec 2449): the daemon's own cgroup through the
+/// sampler's last figures, the load and the live sessions, on every call. [`check_start_gate`] and
+/// `start_capacity` both read through this, so the refusal and the view cannot disagree.
+fn start_gate_inputs(
+    state: &DaemonState,
+) -> (
+    micold_core::start_gate::StartGate,
+    micold_core::start_gate::Readings,
+) {
     use micold_core::start_gate as gate;
     let settings = state
         .config_current()
@@ -1085,6 +1091,14 @@ fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
         live_workers,
         live_coordinators,
     };
+    (settings, readings)
+}
+
+/// The start gate and cap (spec 2449): refuse `no_capacity` when this daemon cannot hold one more
+/// worker, or its memory or load is short; in `warn` mode only log it.
+fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
+    use micold_core::start_gate as gate;
+    let (settings, readings) = start_gate_inputs(state);
     // Sessions a tool creates are stored as workers (spec 2414).
     let Err(refusal) = gate::decide(&readings, &settings, micold_core::depth::Role::Worker) else {
         return Ok(());
@@ -1098,6 +1112,27 @@ fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
         return Ok(());
     }
     Err(OpError::no_capacity(&refusal.reason))
+}
+
+/// `start_capacity` (spec 2449 FR-007, FR-008): the cap, the live counts, the free worker slots
+/// and the verdict a worker start gets, from the readings a start is judged by. Read-only; the
+/// mode is reported, and in `warn` mode `admit` is still the verdict, not what a start does.
+fn start_capacity(state: &DaemonState) -> Value {
+    use micold_core::start_gate as gate;
+    let (settings, readings) = start_gate_inputs(state);
+    let view = gate::capacity(&readings, &settings, micold_core::depth::Role::Worker);
+    json!({
+        "mode": match settings.mode {
+            micold_core::mcp::policy::RuleMode::Block => "block",
+            micold_core::mcp::policy::RuleMode::Warn => "warn",
+        },
+        "cap": view.cap,
+        "live_workers": view.live_workers,
+        "live_coordinators": view.live_coordinators,
+        "free_workers": view.free_workers,
+        "admit": view.verdict.is_ok(),
+        "reason": view.verdict.as_ref().err().map(|refusal| refusal.reason.as_str()),
+    })
 }
 
 /// Logs each role row (spec 2416) that only warns for this call: it goes through this release.

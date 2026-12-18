@@ -82,7 +82,7 @@ tasks:
     model: opus
     effort: high
     executes: self
-    state: running
+    state: done
     gates:
       - gate: "scoped-gate.sh (fmt, clippy and tests of micold-core and micold-daemon); core start_gate and mcp tests; daemon --test mcp mcp_start_capacity"
         status: run
@@ -95,7 +95,7 @@ tasks:
     model: opus
     effort: high
     executes: self
-    state: running
+    state: done
     gates:
       - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
         status: run
