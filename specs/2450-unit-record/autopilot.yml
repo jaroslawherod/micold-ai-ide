@@ -14,6 +14,9 @@ phase: milestones
 next_step: "milestone M1 after the design PR merges"
 prs:
   - {pr: 2711, purpose: "design PR", state: open}
+  - pr: 2711
+    purpose: design
+    state: open
 milestones:
   - id: M1
     tasks: "T001-T011"
