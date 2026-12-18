@@ -86,7 +86,7 @@ tasks:
     gates:
       - gate: "scoped-gate.sh (fmt, clippy and tests of micold-core and micold-daemon); core start_gate and mcp tests; daemon --test mcp mcp_start_capacity"
         status: run
-        result: pending
+        result: "fmt --check, clippy -D warnings (core, daemon, all targets), core --test main 2141 passed, daemon --test mcp 340, mcp_binding_spawn 21, mcp_read_latency 1 passed. scoped-gate.sh chose workspace scope and stopped at core terminal_history_store unix::the_directory_is_0700_and_the_file_0600 (directory mode 02700 in this checkout, unrelated to M2); CI runs the rest"
       - gate: "full gate, workspace test run, kind e2e"
         status: excluded
         reason: "CI runs the rest; units never run the workspace test run"
@@ -99,7 +99,7 @@ tasks:
     gates:
       - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
         status: run
-        result: pending
+        result: "complete (no plan drift beyond drift-M2.md)"
       - gate: "wording review"
         status: excluded
         reason: "docs-only task inside a code milestone; the milestone reviews cover it"

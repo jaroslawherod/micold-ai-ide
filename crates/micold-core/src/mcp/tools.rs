@@ -791,12 +791,12 @@ const TOOLS: &[Tool] = &[
         description: "Show whether this daemon can start one more session now, without starting \
             anything: mode (the start gate's setting, block or warn), cap (the workers the \
             daemon's memory holds, null when its limit is unknown), live_workers and \
-            live_coordinators, free_workers (the workers that still fit under the cap, null with no cap; memory and load are judged by admit only), admit \
-            (true when a worker start would be admitted) and reason (null, or the reason \
-            create_session would refuse with as no_capacity). admit is the verdict of the same \
-            decision create_session takes, for the readings of this call, so it can change before a \
-            start; in warn mode a start that is not admitted still goes \
-            through. Any session may call it.",
+            live_coordinators, free_workers (the workers that still fit under the cap, null with \
+            no cap; memory and load are judged by admit only), admit (true when a worker start \
+            would be admitted) and reason (null, or the reason create_session would refuse with \
+            as no_capacity). admit is the verdict of the same decision create_session takes, for \
+            the readings of this call, so it can change before a start; in warn mode a start \
+            that is not admitted still goes through. Any session may call it.",
         properties: no_properties,
         required: &[],
         read_only: true,
