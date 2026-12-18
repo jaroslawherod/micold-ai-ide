@@ -4,13 +4,13 @@
 # Usage: branch-start.sh [<previous-pr>]
 # With <previous-pr>, refuses unless GitHub reports it MERGED, so new work never stacks on an open PR.
 #
-# Work already merged (all local commits have a patch-equal twin on origin/main): reset the branch to
+# Work already merged (every path the branch changed matches origin/main, so a squash merge counts): reset the branch to
 # origin/main. Unmerged work from an earlier unit (clarify rounds, a BUG record, close-phase
 # milestones): merge origin/main into it. Never rebases: commits already pushed keep their SHAs, so
 # review verdicts and the PR's history stay valid and the next push is a fast-forward.
 #
 # Prints one line: RESET, MERGED, or a refusal (DIRTY, DETACHED, PREVIOUS-PR-OPEN, FETCH-FAILED,
-# CHERRY-FAILED, RESET-FAILED, CONFLICT). Exit 0 on RESET/MERGED, 1 otherwise.
+# UNMERGED-FAILED, RESET-FAILED, CONFLICT). Exit 0 on RESET/MERGED, 1 otherwise.
 set -uo pipefail
 
 branch="$(git branch --show-current)"
@@ -25,8 +25,8 @@ if [ -n "${1:-}" ]; then
   [ "$st" = MERGED ] || { echo "PREVIOUS-PR-OPEN: #$1 is $st"; exit 1; }
 fi
 git fetch -q origin || { echo "FETCH-FAILED"; exit 1; }
-cherry="$(git cherry origin/main HEAD)" || { echo "CHERRY-FAILED: no origin/main?"; exit 1; }
-unmerged="$(grep -c '^+' <<<"$cherry" || true)"
+. "$(dirname "$0")/unmerged-of.sh"
+unmerged="$(unmerged_count)" || { echo "UNMERGED-FAILED: no origin/main?"; exit 1; }
 if [ "$unmerged" -eq 0 ]; then
   git switch -q -C "$branch" origin/main || { echo "RESET-FAILED"; exit 1; }
   echo "RESET $branch to origin/main"
