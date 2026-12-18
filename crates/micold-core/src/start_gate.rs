@@ -34,7 +34,7 @@ pub const fn weight(role: Role) -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartGate {
-    /// `warn` (the default) logs what the gate would refuse and lets the start through.
+    /// `block` (the default) refuses a start with `no_capacity`; `warn` logs what the gate would refuse and lets the start through.
     pub mode: RuleMode,
     /// Memory kept back for the daemon and the host, in MiB.
     pub reserve_mib: u64,
@@ -49,7 +49,7 @@ pub struct StartGate {
 impl Default for StartGate {
     fn default() -> Self {
         Self {
-            mode: RuleMode::Warn,
+            mode: RuleMode::Block,
             reserve_mib: DEFAULT_RESERVE_MIB,
             per_unit_mib: DEFAULT_PER_UNIT_MIB,
             min_available_mib: None,

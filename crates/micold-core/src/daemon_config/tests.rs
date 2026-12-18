@@ -2106,10 +2106,15 @@ fn session_role_rules_default_to_warn_and_take_block_per_row() {
 // --- spec 2449 M4: `[session.start_gate]` ---
 
 #[test]
-fn session_start_gate_defaults_to_warn_and_takes_its_limits() {
+fn session_start_gate_defaults_to_block_and_takes_its_limits() {
     use crate::mcp::policy::RuleMode;
     use crate::start_gate::StartGate;
     assert_eq!(ok(&host("")).session.start_gate, StartGate::default());
+    assert_eq!(StartGate::default().mode, RuleMode::Block);
+    let warn = ok(&host("[session.start_gate]\nmode = \"warn\"\n"))
+        .session
+        .start_gate;
+    assert_eq!(warn.mode, RuleMode::Warn);
     let gate = ok(&host(
         "[session.start_gate]\nmode = \"block\"\nreserve_mib = 1000\nper_unit_mib = 2000\nmin_available_mib = 300\nmax_load = 7.5\n",
     ))

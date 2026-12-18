@@ -28,7 +28,7 @@ fn assert_refused(error: &serde_json::Value, code: &str) {
 
 #[tokio::test]
 async fn a_blocked_worker_row_refuses_create_worktree_and_create_session() {
-    let f = Fixture::new(None).await;
+    let f = Fixture::unconfigured().await;
     set_session_config(
         &f.state,
         &block(&["worker_create_worktree", "worker_create_session"]),
@@ -44,7 +44,7 @@ async fn a_blocked_worker_row_refuses_create_worktree_and_create_session() {
 
 #[tokio::test]
 async fn a_parent_passed_by_an_agent_is_refused_when_its_row_blocks() {
-    let f = Fixture::new(None).await;
+    let f = Fixture::unconfigured().await;
     set_session_config(&f.state, &block(&["agent_parent"]));
     let error = f.refused(DEFAULT, "w2", json!({"parent": "default"})).await;
     assert_refused(&error, "agent_parent");

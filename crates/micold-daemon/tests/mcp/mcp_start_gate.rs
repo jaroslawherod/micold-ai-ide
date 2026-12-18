@@ -1,13 +1,15 @@
 //! Spec 2449 (M4 of #2286): the start gate over the real tool server. With `[session.start_gate]`
-//! at `block`, a daemon short of memory refuses `create_session` and `create_worktree` with a
-//! session as `no_capacity` and a reason, and creates nothing; in `warn` mode (the default) the
-//! start goes through. The figures are the daemon's own cgroup sample, held as the sampler holds it.
+//! at `block` (the default), a daemon short of memory refuses `create_session` and
+//! `create_worktree` with a session as `no_capacity` and a reason, and creates nothing; in `warn`
+//! mode the start goes through. This is the one daemon test that runs the gate with its defaults
+//! (every other test pins it open, see `open_gate_config`). The figures are the daemon's own cgroup sample, held as the sampler holds it.
 
 use serde_json::json;
 
 use micold_core::memory::{MemoryEvents, MemorySnapshot};
 
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT};
+use super::mcp_support::host_config;
 
 fn sample(limit_mib: u64, available_mib: u64) -> MemorySnapshot {
     MemorySnapshot {
@@ -21,7 +23,7 @@ fn sample(limit_mib: u64, available_mib: u64) -> MemorySnapshot {
     }
 }
 
-/// Block mode, and a load bar no test host reaches.
+/// An explicit block mode, and a load bar no test host reaches.
 const BLOCK: &str = "[session.start_gate]\nmode = \"block\"\nmax_load = 1000000.0\n";
 
 fn assert_no_capacity(error: &serde_json::Value) {
@@ -41,8 +43,9 @@ fn assert_no_capacity(error: &serde_json::Value) {
 
 #[tokio::test]
 async fn a_daemon_short_of_memory_refuses_to_start_a_session_and_creates_nothing() {
-    let f = Fixture::new(None).await;
-    set_session_config(&f.state, BLOCK);
+    let f = Fixture::unconfigured().await;
+    // No `[session.start_gate]` setting at all: the default mode is `block` (spec 2449 FR-003).
+    f.state.set_config(host_config(""));
     f.state.memory().replace(&Some(sample(6144, 500)));
     let error = f
         .err(DEFAULT, "create_session", json!({"worktree": "default"}))
@@ -68,8 +71,9 @@ fn assert_passed_the_gate(f: &Fixture, dir: &str, result: &serde_json::Value) {
 
 #[tokio::test]
 async fn warn_mode_and_a_daemon_with_room_let_the_start_through() {
-    let f = Fixture::new(None).await;
-    // Warn is the default: the same short daemon still starts the session.
+    let f = Fixture::unconfigured().await;
+    // Warn mode: the same short daemon still starts the session.
+    set_session_config(&f.state, "[session.start_gate]\nmode = \"warn\"\n");
     f.state.memory().replace(&Some(sample(6144, 500)));
     let result = f.attempt(DEFAULT, "g2", json!({"prompt": "go"})).await;
     assert_passed_the_gate(&f, "g2", &result);
