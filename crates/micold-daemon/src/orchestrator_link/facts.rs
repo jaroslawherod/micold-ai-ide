@@ -46,19 +46,31 @@ impl SendRule {
         Self { timing, last: None }
     }
 
-    /// Whether `facts` go now, as of `now`; true records them as sent.
-    pub fn due(&mut self, now: Instant, facts: &DaemonFacts) -> bool {
+    /// Whether `facts` go now, as of `now`; records nothing, so a report that could not be queued
+    /// stays due.
+    #[must_use]
+    pub fn peek(&self, now: Instant, facts: &DaemonFacts) -> bool {
         let key = facts.structural_key();
-        let go = match self.last {
+        match self.last {
             None => true,
             Some((sent, last_key)) => {
                 let since = now.saturating_duration_since(sent);
                 since >= self.timing.interval
                     || (key != last_key && since >= self.timing.min_interval)
             }
-        };
+        }
+    }
+
+    /// Records `facts` as sent at `now`.
+    pub fn sent(&mut self, now: Instant, facts: &DaemonFacts) {
+        self.last = Some((now, facts.structural_key()));
+    }
+
+    /// `peek`, then `sent` when it is due.
+    pub fn due(&mut self, now: Instant, facts: &DaemonFacts) -> bool {
+        let go = self.peek(now, facts);
         if go {
-            self.last = Some((now, key));
+            self.sent(now, facts);
         }
         go
     }
@@ -90,10 +102,15 @@ impl Reporter {
         self.ticker.tick().await;
     }
 
-    /// The report to send now, if the rule says one is due.
-    pub fn due(&mut self) -> Option<DaemonFacts> {
+    /// The report to send now, if the rule says one is due. Call [`Self::sent`] once it is queued.
+    pub fn due(&self) -> Option<DaemonFacts> {
         let facts = crate::facts_readings::facts(&self.state);
-        self.rule.due(Instant::now(), &facts).then_some(facts)
+        self.rule.peek(Instant::now(), &facts).then_some(facts)
+    }
+
+    /// `facts` went out: the rule counts them from now.
+    pub fn sent(&mut self, facts: &DaemonFacts) {
+        self.rule.sent(Instant::now(), facts);
     }
 }
 

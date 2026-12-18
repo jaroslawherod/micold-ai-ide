@@ -753,9 +753,11 @@ where
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
                     Inbound::Facts(facts) => {
-                        shared
-                            .facts()
-                            .store(daemon.as_str(), link, facts, shared.now(), shared.wall_secs());
+                        // Only this daemon's confirmed link reports: a replaced or unconfirmed
+                        // link's frame is not its facts.
+                        if shared.registry().confirmed_link(daemon) == Some(link) {
+                            shared.facts().store(daemon.as_str(), link, facts, shared.now(), shared.wall_secs());
+                        }
                     }
                     Inbound::Peer {
                         req,

@@ -22,9 +22,10 @@ use crate::history::{ai_session, catalog};
 use crate::support::{announcement, record_when, within, FakeDaemon, LinkedDaemon};
 use crate::ws_support::Api;
 
-/// A report every 200 ms and a change at most every 50 ms: a test sees one in real milliseconds.
+/// A periodic report only every minute, a change at most every 50 ms: within a test the first
+/// report can only come from the link's confirm, and a later one only from a structural change.
 const TIMING: FactsTiming = FactsTiming {
-    interval: Duration::from_millis(200),
+    interval: Duration::from_secs(60),
     min_interval: Duration::from_millis(50),
 };
 
@@ -104,7 +105,11 @@ async fn a_real_daemons_facts_arrive_at_link_and_follow_a_session_start() {
     let facts = first.facts.unwrap();
     assert_eq!((facts.live_workers, facts.live_coordinators), (0, 0));
     assert!(first.placeable, "a fresh report on a live link: {first:?}");
-    assert!(facts.cores >= 1 && facts.load_limit > 0.0, "{facts:?}");
+    #[cfg(target_os = "linux")]
+    assert!(
+        facts.load1.is_some(),
+        "/proc/loadavg is read on Linux: {facts:?}"
+    );
 
     // A live session of the daemon, as a start leaves it: a `cat` in a pty registered as the
     // session's primary process. No AI CLI stand-in goes on `PATH`, which would disturb the other

@@ -9,6 +9,8 @@ use std::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
+use crate::depth::Role;
+pub use crate::start_gate::MemoryFigures;
 use crate::start_gate::{self, Readings, StartGate, COORDINATOR_THIRDS, WORKER_THIRDS};
 
 /// The least time between two reports sent for a structural change.
@@ -17,13 +19,6 @@ pub const FACTS_MIN_INTERVAL: Duration = Duration::from_secs(1);
 pub const FACTS_INTERVAL: Duration = Duration::from_secs(10);
 /// Facts older than this read as stale: the daemon is not placeable on them.
 pub const FACTS_STALE: Duration = Duration::from_secs(30);
-
-/// What the daemon's cgroup says, in MiB; `available_mib <= limit_mib`.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct MemoryFigures {
-    pub limit_mib: u64,
-    pub available_mib: u64,
-}
 
 /// One daemon's headroom, as it reported it.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
@@ -82,7 +77,8 @@ impl DaemonFacts {
     /// The thirds of a worker the live sessions weigh.
     #[must_use]
     pub fn weighted_thirds(&self) -> u64 {
-        self.live_workers * WORKER_THIRDS + self.live_coordinators * COORDINATOR_THIRDS
+        self.live_workers * start_gate::weight(Role::Worker)
+            + self.live_coordinators * start_gate::weight(Role::Coordinator)
     }
 
     /// The thirds the daemon holds, from its worker cap and one coordinator; absent without a cap.
@@ -109,13 +105,12 @@ impl DaemonFacts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::start_gate::MemoryFigures as GateMemory;
 
     const GIB6: u64 = 6 * 1024;
 
     fn readings(memory: Option<(u64, u64)>, load1: Option<f64>) -> Readings {
         Readings {
-            memory: memory.map(|(limit_mib, available_mib)| GateMemory {
+            memory: memory.map(|(limit_mib, available_mib)| MemoryFigures {
                 limit_mib,
                 available_mib,
             }),

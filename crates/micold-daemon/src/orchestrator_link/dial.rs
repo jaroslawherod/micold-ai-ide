@@ -372,9 +372,16 @@ where
                     None => std::future::pending().await,
                 }
             } => {
-                if let Some(facts) = reporter.as_mut().and_then(super::facts::Reporter::due) {
-                    // A full queue drops this one: the next report follows within the interval.
-                    let _ = out_tx.try_send(control_frame(&ClientMsg::DaemonFacts { facts }));
+                if let Some(reporter) = reporter.as_mut() {
+                    if let Some(facts) = reporter.due() {
+                        // A full queue drops this one and leaves it due: the next tick retries.
+                        if out_tx
+                            .try_send(control_frame(&ClientMsg::DaemonFacts { facts }))
+                            .is_ok()
+                        {
+                            reporter.sent(&facts);
+                        }
+                    }
                 }
             }
             _ = acks.tick() => {

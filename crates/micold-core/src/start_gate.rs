@@ -58,8 +58,8 @@ impl Default for StartGate {
     }
 }
 
-/// What the daemon's cgroup says, in MiB.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+/// What the daemon's cgroup says, in MiB; also the memory part of a `DaemonFacts` report.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MemoryFigures {
     pub limit_mib: u64,
     pub available_mib: u64,
@@ -122,9 +122,7 @@ pub fn decide(readings: &Readings, gate: &StartGate, new: Role) -> Result<(), Re
                 ),
             });
         }
-        let floor = gate
-            .min_available_mib
-            .unwrap_or_else(|| threshold_mib(memory.limit_mib));
+        let floor = memory_floor_mib(memory.limit_mib, gate);
         if memory.available_mib < floor {
             return Err(Refusal {
                 check: Check::Memory,
@@ -136,8 +134,7 @@ pub fn decide(readings: &Readings, gate: &StartGate, new: Role) -> Result<(), Re
         }
     }
     if let Some(load) = readings.load1 {
-        #[allow(clippy::cast_precision_loss)]
-        let max = gate.max_load.unwrap_or(readings.cores as f64);
+        let max = load_limit(readings.cores, gate);
         if load > max {
             return Err(Refusal {
                 check: Check::Load,
