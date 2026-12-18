@@ -50,4 +50,4 @@ tasks:
     gates:
       - gate: none
         status: excluded
-        result: design only
+        reason: design only, no code
