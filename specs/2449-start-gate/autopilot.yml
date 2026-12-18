@@ -9,7 +9,7 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M1 PR open, red-CI fix 1 pushed (c2e1b0716: orchestrator tests configless, e2e daemons pin warn); orchestrator waits on CI and merges; then M2"
+next_step: "M1 PR open, red-CI attempt 3 pushed (0ea46359e). Shard 1 codex_resume two_sessions timeout: NOT OURS (test uses ops::start_session, no gate; 20s deadline flake under coverage load; passes locally 9/9). Kind upgrade M4 probe: OURS (gate refused no_capacity load 4.71 above 4 in the carried stack; fixed with MICOLD_LOCAL_START_GATE=warn). Orchestrator waits on CI and merges; then M2"
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
@@ -225,6 +225,30 @@ reviews:
     snapshot: "f9721989cb1cc6fd2719b0ad89e917c0bc7edfbd:9308542a6277425fba1a557bbc9befb7de1e3478"
     head: 9308542a6277425fba1a557bbc9befb7de1e3478
     verdict: "CLEAN fix diff 08282bfd9..9308542a6 (chart-local.test.sh only), fresh reviewer; CI-fix scope covered by code A reviewer"
+  - review: code A
+    round: 7
+    scope: M1
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer"
+  - review: code A
+    round: 7
+    scope: "2713"
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer"
+  - review: code A CI fix
+    round: 4
+    scope: "2713"
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer"
+  - review: conformance B
+    round: 4
+    scope: M1
+    snapshot: "6b117936be9a8aadacefffff15254aad34b0abb0:0ea46359e29bd895a86a25ef2efe861855d92824"
+    head: 0ea46359e29bd895a86a25ef2efe861855d92824
+    verdict: "CLEAN fix diff ef75c6096..0ea46359e (kind upgrade e2e pins start gate warn), fresh reviewer; scripts-only fix covered by code A reviewer"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
