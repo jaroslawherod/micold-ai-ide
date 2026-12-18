@@ -183,6 +183,24 @@ reviews:
     snapshot: "5446ac93bbf2d84cf011192c1da8dcff71c4e854:740be3482058a8c6ed14987914efce3ecc336843"
     head: 740be3482058a8c6ed14987914efce3ecc336843
     verdict: "CLEAN round 3 reviewer at 740be3482058a8c6ed14987914efce3ecc336843; first pass at 2d0712275 found MAJOR (drift paths unrecorded), fixed in drift-M1.md"
+  - review: code A
+    round: 4
+    scope: M1
+    snapshot: "b25dba03c4ea49cbc0e2fa3f920ffe9816071e0e:ec5d961f3606ab9b24c208a86b50e1d44c3a770d"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN fix diff 2d0712275..740be3482 (drift-M1.md only), fresh reviewer"
+  - review: code A
+    round: 5
+    scope: "2713"
+    snapshot: "b25dba03c4ea49cbc0e2fa3f920ffe9816071e0e:ec5d961f3606ab9b24c208a86b50e1d44c3a770d"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN fix diff 2d0712275..740be3482 (drift-M1.md only), fresh reviewer"
+  - review: code A CI fix
+    round: 3
+    scope: "2713"
+    snapshot: "b25dba03c4ea49cbc0e2fa3f920ffe9816071e0e:ec5d961f3606ab9b24c208a86b50e1d44c3a770d"
+    head: 740be3482058a8c6ed14987914efce3ecc336843
+    verdict: "CLEAN fix diff 2d0712275..740be3482 (drift-M1.md only), fresh reviewer"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
