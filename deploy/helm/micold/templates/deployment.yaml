@@ -83,6 +83,10 @@ spec:
               value: kubernetes
             - name: SEED_LISTEN
               value: none
+            {{- with $.Values.daemons.startGateMode }}
+            - name: SEED_START_GATE_MODE
+              value: {{ . | quote }}
+            {{- end }}
             - name: SEED_ORCHESTRATOR_SOCKET
               value: /run/micold/orchestrator.sock
           securityContext:
