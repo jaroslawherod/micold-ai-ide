@@ -8,8 +8,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
-phase: plan
-next_step: "Plan unit next (clarify round 1: no open doubt, spec unchanged; F6 stays declined, no checklist exists to re-validate)"
+phase: tasks
+next_step: "tasks unit"
 prs:
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
@@ -53,6 +53,18 @@ reviews:
     scope: fix diff
     snapshot: "2b4931db2b62fda0ef0734402e301b42ab1d99ef:a8baa6ec0155effa4a451f42775c06dca9ac508f"
     head: 524d1c8f506b721d1e07dfc231b30e234aeb3745
+    verdict: CLEAN
+  - review: plan
+    round: 1
+    scope: plan full
+    snapshot: "4120d6f9a8dbacbdf25148bedf0870c9e342d0f2:b69ca0f375669d4a4ee4c15a4bd8c19ff45cd0bf"
+    head: 4959920419c59ca1447e5c4b3a78779df37fef75
+    verdict: CHANGES
+  - review: plan
+    round: 2
+    scope: fix diff
+    snapshot: "156dc1428c2129cdecb3c056ef8c15a0f8baee8b:4287307e4cee259227f545a175d150ca4eece9ce"
+    head: 4959920419c59ca1447e5c4b3a78779df37fef75
     verdict: CLEAN
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
