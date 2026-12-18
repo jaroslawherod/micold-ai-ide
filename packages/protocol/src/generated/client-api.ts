@@ -1114,6 +1114,32 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The coordinator's name, unique per tenant; `implicit` is reserved.
+       */
+      name: string;
+      /**
+       * The projects it may use: registry identities, each once.
+       */
+      projects: string[];
+      /**
+       * A template (M16): accepted and not interpreted.
+       */
+      template?: string | null;
+      type: "create_coordinator";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * The projects it may use: registry identities, each once.
+       */
+      projects: string[];
+      type: "set_coordinator_projects";
+    }
+  | {
+      /**
        * The project's identity.
        */
       project: string;
@@ -2070,6 +2096,13 @@ export type ServerMessage1 =
        */
       names: string[];
       type: "daemon_env_allowlist";
+    }
+  | {
+      /**
+       * The coordinator as stored.
+       */
+      coordinator: CoordinatorRow;
+      type: "coordinator";
     }
   | {
       /**
@@ -4180,6 +4213,23 @@ export interface StartupRunReason {
    * What kind of failure.
    */
   kind: StartupRunReasonKind;
+}
+/**
+ * A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
+ */
+export interface CoordinatorRow {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name, unique per tenant.
+   */
+  name: string;
+  /**
+   * The projects it may use, sorted.
+   */
+  projects: string[];
 }
 /**
  * One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a

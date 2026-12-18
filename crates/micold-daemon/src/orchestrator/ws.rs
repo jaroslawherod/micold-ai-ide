@@ -1687,6 +1687,27 @@ impl Connection {
                 })
                 .await?
             }
+            // User-only coordinator requests (#2451): the role check is `classify`'s above; the
+            // registry check and the audit entry are the service's.
+            RequestBody::CreateCoordinator { name, projects, .. } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.create_coordinator(&actor, &name, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetCoordinatorProjects {
+                coordinator,
+                projects,
+            } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_coordinator_projects(&actor, &coordinator, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
             RequestBody::DismissTrackerNotice { project } => {
                 self.token_store(id, move |s| {
                     s.dismiss_tracker_notice(&project).map(|()| ServerBody::Ok)

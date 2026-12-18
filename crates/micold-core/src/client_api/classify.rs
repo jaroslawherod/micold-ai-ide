@@ -105,6 +105,8 @@ pub const KINDS: &[&str] = &[
     "delete_project",
     "set_project_jira_token",
     "dismiss_tracker_notice",
+    "create_coordinator",
+    "set_coordinator_projects",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
@@ -217,7 +219,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RunSetup { .. }
         | RequestBody::StopSetup { .. }
         | RequestBody::OpenSetup { .. }
-        | RequestBody::CreateWorktree { .. } => Access::Write,
+        | RequestBody::CreateWorktree { .. }
+        // User-only coordinator requests (#2451, FR-012): owner and operator, never a viewer.
+        | RequestBody::CreateCoordinator { .. }
+        | RequestBody::SetCoordinatorProjects { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
@@ -321,6 +326,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         "delete_project" => r#","project":"remote:x/y""#,
         "set_project_jira_token" => r#","project":"remote:x/y","token":null"#,
         "dismiss_tracker_notice" => r#","project":"remote:x/y""#,
+        "create_coordinator" => r#","name":"api","projects":["a"]"#,
+        "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "revoke_enrollment_token" => r#","token_id":"i""#,
         "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
         "invite_create" => r#","role":"viewer""#,
@@ -512,6 +519,17 @@ mod tests {
                 Access::Write
             };
             assert_eq!(classify(&sample(kind)), expected, "{kind}");
+        }
+    }
+
+    /// #2451 (FR-006, FR-012): both coordinator requests are writes, so a viewer is refused as
+    /// `forbidden` before any handler runs and owner and operator pass; neither is a daemon's.
+    #[test]
+    fn the_coordinator_requests_are_writes_for_no_daemon() {
+        for kind in ["create_coordinator", "set_coordinator_projects"] {
+            let request = sample(kind);
+            assert_eq!(classify(&request), Access::Write, "{kind}");
+            assert_eq!(request.body.daemon(), None, "{kind}");
         }
     }
 
