@@ -67,3 +67,40 @@ Append only. Newest last.
   through `locked_update`, so it validates before writing). Suite 58 ok, 0 failed;
   `autopilot-queue` 33 ok.
 - refactor: none needed.
+
+## Cycle 5: review-fix round `12eaf147b` (T015, recorded after the fact)
+
+The round changed tests and source in one commit (TEST_AFTER). The red below is the post-fix suite
+(`git show 12eaf147b:scripts/tests/autopilot-bot-ledger.test.sh`) run against the pre-fix source
+(`git show 12eaf147b^:scripts/autopilot/bot_ledger.py` copied over `bot_ledger.py`, restored with
+`git checkout --`, no stash).
+
+- red: 59 ok, 6 FAIL, plus a `Traceback ... IsADirectoryError` on a directory ledger.
+  - `FAIL a non-UTF-8 file and a directory are listed, select still works: want [3|selected	bot-good] got [0|]`
+  - `FAIL --live-sessions missing is a usage error, owner kept: want [2:s3] got [0:s4]`
+  - `FAIL an event of an unknown unit is refused` and `... changes no file`
+  - `FAIL an unknown event is refused` (no unit check, event index differs)
+  - `FAIL text and string fields stay as given`
+  - "a bad number is refused" passed pre-fix; it guards the typed-row change but did not go red.
+- green: same test file against the fixed source: 65 ok, 0 failed.
+
+## Cycle 6: remediation of `tdd/verification.md` (T011, T012, T014, T016, T017)
+
+Each proof applies one mutant to `scripts/autopilot/bot_ledger.py`, runs the suite, then `git checkout --` the file.
+
+- T011 (finding 1): `autopilot-queue.test.sh` now counts `^\.ledger-`. Mutant: `write()` leaves
+  `.ledger-leak.tmp` after `os.replace`. red: `FAIL no temp file is left: want [0] got [1]`. Green unmutated: 33 ok.
+- T012 M14 (drop `os.chmod`): red `FAIL a write keeps the ledger's file mode: want [640] got [600]`.
+- T012 M15 (drop temp cleanup): red `FAIL a failed write leaves no temp file: want [0] got [1]`. The failure is a
+  write over the size limit (`ulimit -f 1` in a subshell, ledger over 1 KiB).
+- T016 M16 (`--pr` not stripped of `#`): red `FAIL event --pr '#78' stores 78: want [78] got [77]`.
+- T016 M17 (drop `setdefault("units", [])`): red `FAIL row on a ledger with no units key refuses the unit` and the
+  same for `event`. The contract states no result for a ledger without `units`; the cases assert the current
+  behavior (`refused: no unit u1`, exit 1).
+- T016 M20 (`--me` not stripped): red `FAIL --me is stripped: a padded id is recorded bare`.
+- T014: `autopilot-coordinator-resume-doc.test.sh` run with `SKILL_DIR` on a copy with the hint removed and
+  `bot-ledger.sh restarts` renamed `rewind`: red on the argument hint and `want [] got [rewind]`.
+- T017: joined `ok` lines split, `events[3]` replaced by the computed index, note date checked against the UTC
+  date before and after the call.
+- final: `autopilot-bot-ledger` 83 ok, 0 failed; `autopilot-queue` 33 ok.
+
