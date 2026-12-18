@@ -81,3 +81,23 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Verify**: `scripts/tests/local-stack-migrate.test.sh`, `scripts/tests/e2e-inventory.test.sh`; CI `kube-prod-e2e` shard `upgrade` green (S5, M1–M9)
 - **Depends on**: M1 (stacked; both merge together, plan D3)
 - **Tier**: full
+
+## Phase 6: TDD remediation
+
+Audit `tdd/verification.md` (verdict FAIL at 92a5322). T028, T030, T031, T033 and T035 were fixed at close; T029, T032 and T034 are deferred follow-ups (see the ledger).
+
+- [x] T028 [US2] (finding 2, `scripts/tests/local-stack-secrets.test.sh:15-23`) Add a case: delete `ca.key` and `ca.crt` from a made directory, rerun `secrets_init`, assert the new `link.crt` verifies against the new `ca.crt` (`openssl verify -CAfile`); proof: `bash scripts/tests/local-stack-secrets.test.sh`, and the mutant that drops `rm -f link.key link.crt` in `scripts/lib/local-stack-secrets.sh:14` must fail it
+- [ ] T029 [US1] (finding 1) Run the kind, migrate, doctor, enroll and verify suites in an environment with a real `rm` and the full history, record in `tdd/cycle-log.md` a red command and its failure output for B1 and B3 to B8, B10 (revert or stash the production file, run the test, paste the failing summary) and the green; proof: each log row names a command and an `N failed` line — deferred (close unit): the history is one squash (00e5c8b), so red evidence for B1, B3-B8, B10 cannot be recovered; follow-up
+- [x] T030 [US2] (finding 3, `scripts/tests/local-stack-secrets.test.sh:20-23`) Assert the issued link certificate lifetime is 397 days (`openssl x509 -enddate` against `date`, with a tolerance named in a constant); proof: the `-days 3650` mutant fails the suite
+- [x] T031 [US5] (finding 1, B2 `scripts/chart-check.sh`) Add a case in `scripts/tests/` that `chart-check.sh` lints each overlay over `prod.yaml` and fails on a broken overlay, or record in the cycle log why CI's run of it is the test; proof: `bash scripts/tests/<new>.test.sh` — closed by the alternative: recorded in `tdd/cycle-log.md` (`chart-check.sh` lints every `ci/overlays/*.yaml` over `prod.yaml`, CI runs it in `kube-chart`, `chart-check.test.sh` covers its failure path)
+- [ ] T032 [US3] (finding 5, `.github/workflows/ci.yml:1324`) Pin the `kube-prod-e2e` shard timeouts in `scripts/tests/e2e-inventory.test.sh` and either bring them within SC-008 (25) or amend SC-008 in spec.md with the owner's decision; proof: `bash scripts/tests/e2e-inventory.test.sh` — deferred to T037 (owner decision on SC-008); follow-up
+- [x] T033 [US1] (finding 7, `scripts/tests/chart-local.test.sh:14`) Make the missing-helm skip a failure when `CI=true`; proof: `CI=true PATH=/usr/bin:/bin bash scripts/tests/chart-local.test.sh` exits non-zero without helm
+- [ ] T034 [US5] (finding 4, `scripts/tests/local-stack-migrate.test.sh:27-62`) Where the offline suite pins a Job template by text, add one case that renders the template with the stub values and asserts the resulting manifest fields (parsed, not grepped) for the restore and copy-pg Jobs; proof: `bash scripts/tests/local-stack-migrate.test.sh` — deferred (close unit): follow-up
+- [x] T035 [US2] (finding 6, `crates/micold-daemon/src/orchestrator/auth_check.rs:462`) Make the guard also scan `ci/overlays/*.yaml`; proof: `scripts/build-lock.sh cargo test -p micold-daemon auth_check`
+
+## Phase 7: Convergence
+
+Found by the close unit's converge (2026-12-18). Not built in this feature: recorded as follow-ups in `autopilot.yml`, the orchestrator decides whether they become a new issue or milestone.
+
+- [ ] T036 Make a session carried over from the sidecar stack follow FR-021 after the upgrade (not resumed by the new daemon pod, or resumed with its task env `MICOLD_TASK_*` so gh/git get the project token), and assert it in upgrade row M4 per FR-021 (contradicts)
+- [ ] T037 Bring the `kube-prod-e2e` shard timeouts (`local` 35, `upgrade` 60 min) within 25 minutes by moving work to another shard, or amend SC-008 with the owner's decision per SC-008 (contradicts)
