@@ -254,14 +254,25 @@ impl Sandbox {
 
     /// A started session in `worktree`, created by S1 as a child; `additional` beside another one.
     async fn start_in(&self, worktree: &str, additional: bool) -> SessionId {
-        let out = self
-            .child_ok(
-                "create_session",
-                json!({"worktree": worktree, "ai_cli": "claude_code",
-                       "allow_additional_session": additional}),
+        // An agent cannot ask for a session beside another (spec 2415, FR-001): the second one is
+        // added the way a catalog written before 776 holds it.
+        let session = if additional {
+            add_session_beside(
+                &self.state,
+                self._project.path(),
+                worktree,
+                micold_core::session::AiCli::ClaudeCode,
             )
-            .await;
-        let session = SessionId::from_uuid(out["session"].as_str().unwrap().parse().unwrap());
+            .await
+        } else {
+            let out = self
+                .child_ok(
+                    "create_session",
+                    json!({"worktree": worktree, "ai_cli": "claude_code"}),
+                )
+                .await;
+            SessionId::from_uuid(out["session"].as_str().unwrap().parse().unwrap())
+        };
         self.ready(session).await;
         session
     }

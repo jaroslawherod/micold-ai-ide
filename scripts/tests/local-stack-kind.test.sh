@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# scripts/local-stack.sh in kind mode (#1732 M5, FR-019, FR-023, FR-025) with stub docker, kind,
-# kubectl and helm on PATH recording their argv: mode selection, the missing-tool refusal, cluster
-# create or reuse, both images built and loaded, the chart installed with ci/local.yaml, both
-# port-forwards, and teardown on TERM (cluster kept unless MICOLD_LOCAL_EPHEMERAL=1); the host data
-# directory, its node mount and reuse check, and the single-run lock (#2071). No cluster is
-# needed; the live run is CI's `local-stack-kind` job.
+# scripts/local-stack.sh in kind mode, pod topology (#2657 S2) with stub docker, kind, kubectl, helm
+# and node on PATH recording their argv: mode selection, the missing-tool refusal, the host layout
+# (dumps, orchestrator-pvc, daemon-pvc-<i>, secrets, layout) and its modes, secrets kept across runs and
+# never in argv or logs, the helm values sources, one-step (reuse) versus two-step (new cluster)
+# install, enrollment, the dump at `down` and the restore at `up`, refusal of foreign directories, cluster reuse, the data mount check, a stopped node, down and reset,
+# ephemeral, the daemon count, the CloudNativePG fetch failure and the single-run lock. No cluster is
+# needed; the live run is CI's `kube-prod-e2e` shard `local`.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -19,12 +20,21 @@ tmp="$(mktemp -d)"
 chmod g-s "$tmp"
 trap 'pkill -f "$tmp/bin" 2>/dev/null || true; rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
-for tool in docker kind kubectl helm; do
+for tool in docker kind kubectl helm node; do
   cat >"$tmp/bin/$tool" <<STUB
 #!/usr/bin/env bash
 echo "$tool \$*" >>"\$STUB_LOG"
 case "$tool \$*" in
   "kind get clusters") printf '%s\n' \${STUB_CLUSTERS:-} ;;
+  # A reader that exits before the writer's echo would hand the writer SIGPIPE and fail the script's pipelines: read it all.
+  "kubectl"*"apply -f -") cat >/dev/null ;;
+  kubectl*pg_dump*) [ -z "\${STUB_DUMP_FAIL:-}" ] || exit 1; echo DUMPDATA ;;
+  kubectl*pg_restore*) [ -z "\${STUB_RESTORE_FAIL:-}" ] || exit 1 ;;
+  kubectl*"get cluster.postgresql.cnpg.io"*) [ -z "\${STUB_NO_DB:-}" ] || exit 1 ;;
+  kubectl*"get --raw"*) [ -z "\${STUB_NO_API:-}" ] || exit 1 ;;
+  "kubectl"*"get pod -l cnpg.io/cluster=micold-db"*) [ -n "\${STUB_NO_PRIMARY:-}" ] || echo pod/micold-db-1 ;;
+  "kubectl"*"create secret"*) echo "kind: Secret" ;;
+  "node "*) echo '{"kind":"Secret"}' ;;
   kubectl*port-forward*) [ -n "\${STUB_FWD_EXIT:-}" ] && exit 1; exec sleep 300 ;;
   kubectl*"exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link"*) echo stub-link-token ;;
   "helm upgrade"*) [ -z "\${STUB_HELM_FAIL:-}" ] || exit 1 ;;
@@ -44,7 +54,7 @@ done
 # PATH with the stubs and the base tools only, so a real kind on the host is never reached.
 base="$tmp/base"
 mkdir "$base"
-for t in bash env awk seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp od tr stat head ls unlink ln; do
+for t in bash env awk seq sleep cat grep mkdir mktemp rm kill dirname git setsid printf pkill timeout flock sed chmod cp od tr stat head ls unlink ln openssl date mv find sort touch wc basename tail id uname cmp; do
   p="$(command -v "$t")" && ln -s "$p" "$base/$t"
 done
 
@@ -73,7 +83,7 @@ start_stack() {
   env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
   stack=$!
   local i
-  for i in $(seq 1 100); do
+  for i in $(seq 1 "${START_WAIT:-100}"); do
     # The sign-in link is minted after the forwards start: wait for the line that prints it too.
     [ "$(grep -c 'port-forward' "$log")" -ge 2 ] && grep -q 'local-stack: sign in' "$log.out" && break
     kill -0 "$stack" 2>/dev/null || break
@@ -93,9 +103,9 @@ run_stack() {
 has() { grep -qF -- "$2" "$1"; }
 # all <description> <condition>...: pass once if every condition holds, else one FAIL per failing one.
 all() {
-  local d="$1" c ok=1; shift
-  for c in "$@"; do eval "$c" || { fail "$d: $c"; ok=0; }; done
-  [ "$ok" = 1 ] && pass "$d"
+  local all_desc="$1" c ok=1; shift
+  for c in "$@"; do eval "$c" || { fail "$all_desc: $c"; ok=0; }; done
+  [ "$ok" = 1 ] && pass "$all_desc"
   true
 }
 # only_probe <log>: the log holds no call but the runtime probe (docker --version).
@@ -106,225 +116,303 @@ only_probe "$tmp/probe-check" && fail "only_probe accepts a kubectl call" || pas
 grep -qF 'API_PORT="${MICOLD_LOCAL_API_PORT:-8730}"' "$SCRIPT" && grep -qF 'WEB_PORT="${MICOLD_LOCAL_WEB_PORT:-8731}"' "$SCRIPT" \
   && pass "the default ports are 8730 and 8731" || fail "the default ports changed"
 
+mkdir "$tmp/manifests"; echo "kind: Namespace" >"$tmp/manifests/cloudnative-pg.yaml"
+ports+=(KUBE_MANIFESTS_DEST="$tmp/manifests")
+CHART="$ROOT/deploy/helm/micold"
+# run_fg <log> <env...>: one foreground run (no TERM), output in <log>.out.
+run_fg() {
+  local log="$1"; shift
+  : >"$log"
+  env -i "${ports[@]}" PATH="${SUB_PATH:-$tmp/bin:$base}" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" "$@" timeout 60 "$SCRIPT" >"$log.out" 2>&1
+}
+
 # Fresh cluster, default mode is kind.
 run_stack "$tmp/fresh"
 l="$tmp/fresh"
 has "$l" "kind create cluster --retain --name micold-local --config " && pass "default mode is kind and creates micold-local" || fail "no kind create: $(cat "$l" "$l.out")"
-has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && pass "orchestrator image built" || fail "orchestrator image not built"
-has "$l" "docker build -f $ROOT/Dockerfile.orchestrator --target daemon -t micold-daemon:local $ROOT" && pass "daemon image (with git) built" || fail "daemon image not built"
-has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "web image built with the forwarded URL" || fail "web image not built"
-has "$l" "docker save -o " && [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
-has "$l" "helm upgrade --install micold $ROOT/deploy/helm/micold --kube-context kind-micold-local --namespace micold --create-namespace -f $ROOT/deploy/helm/micold/ci/local.yaml --set hostData.path=/var/micold-local --set daemons.count=2 --set-file postgres.password=$data/postgres-password --wait --timeout 10m" && pass "chart installed with ci/local.yaml" || fail "helm: $(grep helm "$l")"
-has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/micold-orchestrator $api:8730" && pass "API forwarded to its port" || fail "no API forward"
-has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web $web:8731" && pass "web forwarded to its port" || fail "no web forward"
-# #1733: the link is made in the orchestrator pod against its Postgres store, and the URL is printed.
-has "$l" "kubectl --context kind-micold-local -n micold exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link --data-dir /var/lib/micold --config /etc/micold/daemon.toml" \
-  && grep -qF "http://127.0.0.1:$web/?link=stub-link-token" "$l.out" && pass "a one-time local access link is minted in the pod and printed as a web URL" || fail "no sign-in link: $(cat "$l" "$l.out")"
+has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && has "$l" "docker build -f $ROOT/Dockerfile.orchestrator --target daemon -t micold-daemon:local $ROOT" \
+  && has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "the three images are built" || fail "images not built"
+[ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
+# The layout (FR-004, FR-006): modes, files, no sidecar paths.
+all "the layout has dumps (1777), orchestrator-pvc, daemon-pvc-0 and -1 (0777), secrets (0700), data 0700" \
+  '[ "$(stat -c %a "$data")" = 700 ]' '[ "$(stat -c %a "$data/dumps")" = 1777 ]' '[ "$(stat -c %a "$data/orchestrator-pvc")" = 777 ]' \
+  '[ "$(stat -c %a "$data/daemon-pvc-0")" = 777 ]' '[ "$(stat -c %a "$data/daemon-pvc-1")" = 777 ]' '[ "$(stat -c %a "$data/secrets")" = 700 ]' \
+  '[ "$(cat "$data/layout")" = pods-v1 ]' '[ ! -e "$data/postgres" ]' '[ ! -e "$data/postgres-password" ]' '[ ! -e "$data/daemon-pvc-2" ]'
+all "the secrets files are 0600" '[ "$(stat -c %a "$data/secrets/ca.key")" = 600 ]' '[ "$(stat -c %a "$data/secrets/ca.crt")" = 600 ]' \
+  '[ "$(stat -c %a "$data/secrets/link.key")" = 600 ]' '[ "$(stat -c %a "$data/secrets/link.crt")" = 600 ]'
+c="$l.kind-config"
+grep -qF "hostPath: $data" "$c" && grep -qF "containerPath: /var/micold-local" "$c" && grep -qF "selinuxRelabel: true" "$c" && ! grep -q __MICOLD "$c" && pass "the kind config mounts the data directory at /var/micold-local" || fail "kind config: $(cat "$c" 2>&1)"
+all "the pod directories exist with mode 0777 when kind is called" 'has "$l.daemon-dirs" "$data/daemon-pvc-0 777"' 'has "$l.daemon-dirs" "$data/daemon-pvc-1 777"'
+# CloudNativePG (FR-019): the manifest applied server-side, awaited, before the release.
+all "CloudNativePG is applied from the pinned manifest and awaited before helm" \
+  'has "$l" "kubectl --context kind-micold-local apply --server-side --force-conflicts -f $tmp/manifests/cloudnative-pg.yaml"' \
+  'has "$l" "wait deployment/cnpg-controller-manager"' \
+  '[ "$(grep -n "cnpg-controller-manager" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "$l" | head -1 | cut -d: -f1)" ]'
+# Install, two steps on a new cluster (count 0, enrollment, count N), the values sources of FR-002.
+sha="$(openssl x509 -in "$data/secrets/ca.crt" -outform DER | openssl dgst -sha256 | sed 's/^.*= *//')"
+[ "$(grep -c '^helm upgrade --install' "$l")" = 2 ] && pass "a new cluster installs in two steps" || fail "helm calls: $(grep helm "$l")"
+vals="-f $CHART/ci/prod.yaml -f $CHART/ci/overlays/local.yaml"
+all "both installs layer prod.yaml and the local overlay over the chart, pin the CA, run the capability checks" \
+  'has "$l" "helm upgrade --install micold $CHART --kube-context kind-micold-local --namespace micold --create-namespace $vals --set daemons.count=0 --set daemons.enroll.caSha256=$sha --set capabilityChecks=true --wait --timeout 10m"' \
+  'has "$l" "helm upgrade --install micold $CHART --kube-context kind-micold-local --namespace micold --create-namespace $vals --set daemons.count=2 --set daemons.enroll.caSha256=$sha --set capabilityChecks=true --wait --timeout 10m"' \
+  '! has "$l" "ci/local.yaml"' '! has "$l" "postgres.password"'
+all "the enrollment runs between the installs and its manifest is applied" \
+  'has "$l" "node $ROOT/scripts/local-stack-enroll.mjs --api $api --count 2"' \
+  '[ "$(grep -n "enroll.mjs" "$l" | cut -d: -f1)" -gt "$(grep -n "daemons.count=0" "$l" | cut -d: -f1)" ]' \
+  '[ "$(grep -n "enroll.mjs" "$l" | cut -d: -f1)" -lt "$(grep -n "daemons.count=2" "$l" | cut -d: -f1)" ]' \
+  'has "$l" "kubectl --context kind-micold-local -n micold apply -f -"'
+all "the Secrets are made from files by dry-run and apply, never from a value" \
+  'has "$l" "create secret generic micold-ca --from-file=ca.key=$data/secrets/ca.key --from-file=ca.crt=$data/secrets/ca.crt"' \
+  'has "$l" "create secret tls micold-link-tls --cert=$data/secrets/link.crt --key=$data/secrets/link.key"'
+# No generated value reaches argv, the environment or a log (SC-007).
+leak=0
+for f in "$data"/secrets/*.key; do
+  while read -r line; do case "$line" in -----*) ;; *) grep -qF -- "$line" "$l" "$l.out" && leak=1 ;; esac; done <"$f"
+done
+[ "$leak" = 0 ] && pass "no secret key line appears in a call or the output" || fail "a secret value leaked"
 has "$l" "rollout restart" && fail "a fresh cluster was restarted" || pass "a fresh cluster is not restarted"
+has "$l" "pg_restore" && fail "a restore ran with no dump" || pass "no dump, no restore"
+has "$l" "kubectl --context kind-micold-local -n micold exec deployment/micold-orchestrator -c orchestrator -- /micold-daemon orchestrator auth local-link --data-dir /var/lib/micold --config /etc/micold/daemon.toml" \
+  && grep -qF "http://127.0.0.1:$web/?link=stub-link-token" "$l.out" && pass "a one-time local access link is minted and printed as a web URL" || fail "no sign-in link: $(cat "$l" "$l.out")"
+has "$l" "kubectl --context kind-micold-local -n micold port-forward deployment/micold-orchestrator $api:8730" && has "$l" "kubectl --context kind-micold-local -n micold port-forward service/micold-web $web:8731" && pass "API and web forwarded" || fail "no forwards"
 has "$l" "kind delete cluster" && fail "TERM deleted the cluster" || pass "TERM keeps the cluster"
 grep -qF "local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes $data)" "$l.out" && pass "the kept cluster is named with how to remove it" || fail "no kept message: $(cat "$l.out")"
-# The data directory (FR-005): default XDG path, one subdirectory per writer.
-[ -d "$data/postgres" ] && [ -d "$data/orchestrator" ] && [ -d "$data/daemon-0" ] && pass "the default data directory has postgres, orchestrator and daemon-0" || fail "data dir: $(ls -la "$data" 2>&1)"
-# Modes (#2071 F6): 0700 keeps other host users out; 0777 lets the pods' UIDs write.
-all "the data directory is 0700, its subdirectories 0777" '[ "$(stat -c %a "$data")" = 700 ]' \
-  '[ "$(stat -c %a "$data/postgres")" = 777 ]' '[ "$(stat -c %a "$data/orchestrator")" = 777 ]' '[ "$(stat -c %a "$data/daemon-0")" = 777 ]'
-# #2317 FR-001, FR-004: one directory per daemon, daemon-0 and daemon-1, made 0777 before kind is called.
-all "daemon-0 and daemon-1 exist with mode 0777 when kind is called" \
-  'has "$l.daemon-dirs" "$data/daemon-0 777"' 'has "$l.daemon-dirs" "$data/daemon-1 777"'
-# Spec edge case 1: a data directory from a one-daemon stack keeps daemon-0's data and gains daemon-1.
-mkdir -p "$tmp/one/daemon-0"; echo keep >"$tmp/one/daemon-0/marker"
-run_stack "$tmp/onedaemon" MICOLD_LOCAL_DATA_DIR="$tmp/one"
-all "a one-daemon data directory keeps daemon-0's files and gains daemon-1" \
-  '[ "$(cat "$tmp/one/daemon-0/marker")" = keep ]' '[ "$(stat -c %a "$tmp/one/daemon-1" 2>&1)" = 777 ]'
-# The Postgres password lives in the data directory (a new cluster has no Secret, but PGDATA keeps the
-# old password): generated once, 0600, and the same on every later run.
-pw="$data/postgres-password"
-pw1="$(cat "$pw" 2>/dev/null)"
-[ "${#pw1}" -ge 32 ] && [ "$(stat -c %a "$pw")" = 600 ] && pass "a Postgres password is generated once in the data directory, mode 0600" || fail "password file: $(ls -l "$pw" 2>&1)"
-# The kind config mounts it (FR-003, FR-004).
-c="$l.kind-config"
-grep -qF "hostPath: $data" "$c" && grep -qF "containerPath: /var/micold-local" "$c" && grep -qF "selinuxRelabel: true" "$c" && ! grep -q __MICOLD "$c" && pass "the kind config mounts the data directory at /var/micold-local with selinuxRelabel" || fail "kind config: $(cat "$c" 2>&1)"
+# FR-010: one sign-in line per daemon, addressing the daemon pod.
+for i in 0 1; do
+  grep -qxF "local-stack: sign in      kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-$i -c daemon -- claude auth login   (local-$i, once; kept in $data/daemon-pvc-$i)" "$l.out" && pass "sign-in line for daemon $i" || fail "sign-in line $i: $(cat "$l.out")"
+done
+[ "$(grep -c '^local-stack: sign in' "$l.out")" = 2 ] && pass "two daemons, two sign-in lines" || fail "sign-in count"
+ca1="$(cat "$data/secrets/ca.crt")"; link1="$(cat "$data/secrets/link.crt")"
 
-# MICOLD_LOCAL_DATA_DIR, through a symlink: created and resolved; EPHEMERAL deletes the cluster.
-mkdir "$tmp/real"; ln -s "$tmp/real" "$tmp/link"
-run_stack "$tmp/custom" MICOLD_LOCAL_DATA_DIR="$tmp/link/d" MICOLD_LOCAL_EPHEMERAL=1
-l="$tmp/custom"
-grep -qF "hostPath: $tmp/real/d" "$l.kind-config" && [ -d "$tmp/real/d/daemon-0" ] && pass "MICOLD_LOCAL_DATA_DIR is created and canonicalised" || fail "custom data dir: $(cat "$l.kind-config" "$l.out")"
-has "$l" "kind delete cluster --name micold-local" && pass "MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster" || fail "EPHEMERAL kept the cluster"
-
-# An unwritable data directory (a path under a file, refused even for root) stops before any kind call (FR-013).
-: >"$tmp/afile"
-: >"$tmp/unw"
-env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/unw" MICOLD_LOCAL_DATA_DIR="$tmp/afile/d" timeout 60 "$SCRIPT" >"$tmp/unw.out" 2>&1
-rc=$?
-[ "$rc" = 1 ] && grep -qF "local-stack: data directory $tmp/afile/d is not writable: " "$tmp/unw.out" && ! grep -q '^kind' "$tmp/unw" && pass "an unwritable data directory exits 1 by name before any kind call" || fail "unwritable ($rc): $(cat "$tmp/unw.out" "$tmp/unw")"
-
-# #2473: MICOLD_E2E_PREBUILT=1 (CI loads the images the `e2e-images` job built): the orchestrator, daemon and
-# fake GitHub images are tagged, not built; the web image is still built here.
-run_stack "$tmp/prebuilt" MICOLD_E2E_PREBUILT=1 MICOLD_LOCAL_FAKES=1
-l="$tmp/prebuilt"
-all "MICOLD_E2E_PREBUILT=1 builds only the web image and tags the other three" \
-  '[ "$(grep -c "^docker build" "$l")" = 1 ]' 'has "$l" "docker build -f $ROOT/Dockerfile.web"' \
-  'has "$l" "docker tag micold-prebuilt/orchestrator:ci micold-orchestrator:local"' \
-  'has "$l" "docker tag micold-prebuilt/daemon:ci micold-daemon:local"' \
-  'has "$l" "docker tag micold-prebuilt/fake-github:ci micold-fake-github:local"' \
-  '[ "$(grep -c "^kind load image-archive" "$l")" = 4 ]'
-
-# Reuse with the mount: no create, still build, load, upgrade, restart; kept. MICOLD_LOCAL_KEEP is ignored.
+# A rerun on the same data keeps the CA and the link certificate (FR-004); a kept cluster is reused.
 run_stack "$tmp/reuse" STUB_CLUSTERS=micold-local MICOLD_LOCAL_KEEP=0 STUB_MOUNTS="/var/micold-local=$data"
 l="$tmp/reuse"
+all "a rerun keeps the CA and the link certificate" '[ "$(cat "$data/secrets/ca.crt")" = "$ca1" ]' '[ "$(cat "$data/secrets/link.crt")" = "$link1" ]'
 has "$l" "kind create cluster" && fail "reuse created a cluster" || pass "reuse skips kind create"
+grep -qF "local-stack: reusing cluster micold-local" "$l.out" && pass "reuse says so" || fail "no reuse line"
 [ "$(grep -c '^docker build' "$l")" = 3 ] && [ "$(grep -c '^kind load image-archive' "$l")" = 3 ] && pass "reuse rebuilds and reloads all three images" || fail "reuse build/load: $(cat "$l")"
-has "$l" "helm upgrade --install micold" && pass "reuse upgrades the release" || fail "reuse no helm upgrade"
-has "$l" "kubectl --context kind-micold-local -n micold rollout restart deployment" && pass "reuse restarts the deployments" || fail "reuse no restart"
+[ "$(grep -c '^helm upgrade --install' "$l")" = 1 ] && has "$l" "--set daemons.count=2 " && ! has "$l" "daemons.count=0" && pass "a reuse installs in one step" || fail "reuse helm: $(grep helm "$l")"
+all "a reuse restarts the Deployments and the StatefulSet" 'has "$l" "-n micold rollout restart deployment"' 'has "$l" "-n micold rollout restart statefulset"'
 has "$l" "kind delete cluster" && fail "MICOLD_LOCAL_KEEP=0 deleted the cluster" || pass "MICOLD_LOCAL_KEEP is ignored, the cluster is kept"
+has "$l" "pg_restore" && fail "a reuse restored a dump" || pass "a reuse never restores"
 
-# A stopped node (host reboot, FR-008): started, waited on until Ready, then the normal reuse path;
-# the mount check comes first, so a refused cluster is not started.
+# A stopped node: started, awaited, then the reuse path; the mount check comes first.
 run_stack "$tmp/stopped" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_MOUNTS="/var/micold-local=$data"
 l="$tmp/stopped"
-has "$l" "docker start micold-local-control-plane" && has "$l" "kubectl --context kind-micold-local wait node --all --for=condition=Ready --timeout=120s" && pass "a stopped node is started and awaited until Ready" || fail "stopped node: $(cat "$l" "$l.out")"
-has "$l" "kind export kubeconfig --name micold-local" && has "$l" "get --raw /readyz" && pass "the kubeconfig is refreshed and the API awaited after the restart" || fail "no kubeconfig refresh: $(cat "$l")"
-has "$l" "kind create cluster" && fail "a stopped node was recreated" || pass "a stopped node is not recreated"
-has "$l" "helm upgrade --install micold" && has "$l" "rollout restart" && pass "after the restart the stack continues as a reuse" || fail "stopped node: no reuse path"
+all "a stopped node is started, its kubeconfig refreshed and awaited until Ready, not recreated" \
+  'has "$l" "docker start micold-local-control-plane"' 'has "$l" "kind export kubeconfig --name micold-local"' \
+  'has "$l" "kubectl --context kind-micold-local wait node --all --for=condition=Ready --timeout=120s"' '! has "$l" "kind create cluster"' 'has "$l" "rollout restart"'
 has "$tmp/reuse" "docker start" && fail "a running node was started" || pass "a running node is not started"
-# The node does not become Ready: exit 1 naming the down command, data kept, nothing built.
-: >"$tmp/notready"
-echo keep >"$data/postgres/marker"
-env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/notready" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_WAIT_FAIL=1 STUB_MOUNTS="/var/micold-local=$data" timeout 60 "$SCRIPT" >"$tmp/notready.out" 2>&1
+run_fg "$tmp/notready" STUB_CLUSTERS=micold-local STUB_RUNNING=false STUB_WAIT_FAIL=1 STUB_MOUNTS="/var/micold-local=$data"
 rc=$?
-all "a node that never gets Ready exits 1 naming local-stack-down, data kept" '[ "$rc" = 1 ]' \
-  'grep -qF "mise run local-stack-down" "$tmp/notready.out"' '! grep -q "^docker build" "$tmp/notready"' \
-  '! grep -q "kind delete" "$tmp/notready"' '[ "$(cat "$data/postgres/marker")" = keep ]'
-# helm fails (#2071 F5): exit 1 with the pods' diagnostics, the cluster and the data kept.
-: >"$tmp/helmfail"
-env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/helmfail" STUB_HELM_FAIL=1 timeout 60 "$SCRIPT" >"$tmp/helmfail.out" 2>&1
-rc=$?
-all "a failed helm install exits 1 with the pod diagnostics, cluster and data kept" '[ "$rc" = 1 ]' \
-  'has "$tmp/helmfail" "kubectl --context kind-micold-local -n micold get pods -o wide"' \
-  'has "$tmp/helmfail" "kubectl --context kind-micold-local -n micold describe pods"' \
-  '! has "$tmp/helmfail" "kind delete"' '[ "$(cat "$data/postgres/marker")" = keep ]' '! has "$tmp/helmfail" "port-forward"'
-# A port-forward exits: the stack stops by itself, the cluster kept.
-: >"$tmp/fwdexit"
-env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/fwdexit" STUB_FWD_EXIT=1 timeout 60 "$SCRIPT" >"$tmp/fwdexit.out" 2>&1
-rc=$?
-all "an exited port-forward stops the stack, the cluster kept" '[ "$rc" = 0 ]' \
-  'grep -qF "a port-forward exited; stopping" "$tmp/fwdexit.out"' '! has "$tmp/fwdexit" "kind delete"' '[ "$(cat "$data/postgres/marker")" = keep ]'
-# The cluster is gone but the data directory is not: created with the same mount, data untouched (FR-008).
-echo keep >"$data/orchestrator/marker"
-run_stack "$tmp/recreate"
-l="$tmp/recreate"
-all "a missing cluster is recreated with the existing data directory untouched" 'has "$l" "kind create cluster --retain --name micold-local --config "' \
-  'grep -qF "hostPath: $data" "$l.kind-config"' '[ "$(cat "$data/orchestrator/marker")" = keep ]' '[ "$(cat "$data/postgres/marker")" = keep ]'
-
-[ "$(cat "$pw")" = "$pw1" ] && has "$tmp/recreate" "--set-file postgres.password=$pw" && pass "a rerun and a recreated cluster get the same Postgres password" || fail "password changed: $(cat "$pw")"
-
+all "a node that never gets Ready exits 1 naming local-stack-down, nothing built" '[ "$rc" = 1 ]' 'grep -qF "mise run local-stack-down" "$tmp/notready.out"' '! grep -q "^docker build" "$tmp/notready"' '! grep -q "kind delete" "$tmp/notready"'
 # Reuse without the mount, or with another source: refused, nothing built (FR-009).
 for m in "" "/var/micold-local=$tmp/elsewhere"; do
-  : >"$tmp/nomount"
-  env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/nomount" STUB_CLUSTERS=micold-local STUB_MOUNTS="$m" timeout 60 "$SCRIPT" >"$tmp/nomount.out" 2>&1
+  run_fg "$tmp/nomount" STUB_CLUSTERS=micold-local STUB_MOUNTS="$m"
   rc=$?
   all "reuse without the data mount is refused (mounts: ${m:-none})" '[ "$rc" = 1 ]' \
-    'grep -qF "local-stack: cluster micold-local has no data mount for $data; run mise run local-stack-down, then rerun" "$tmp/nomount.out"' \
-    '! grep -q "^docker build" "$tmp/nomount"'
+    'grep -qF "local-stack: cluster micold-local has no data mount for $data; run mise run local-stack-down, then rerun" "$tmp/nomount.out"' '! grep -q "^docker build" "$tmp/nomount"' '! grep -q "^helm" "$tmp/nomount"'
 done
-
-# The lock (FR-014): a second run while one runs, even for another data directory, is refused
-# before any tool call and writes nothing.
-start_stack "$tmp/holder"
-holder=$stack
-for sub in down reset; do
-  : >"$tmp/held-$sub"
-  env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/held-$sub" timeout 60 "$SCRIPT" "$sub" >"$tmp/held-$sub.out" 2>&1
-  rc=$?
-  [ "$rc" = 1 ] && grep -qF "another local-stack is running" "$tmp/held-$sub.out" && [ ! -s "$tmp/held-$sub" ] && [ -d "$data/postgres" ] && pass "$sub is refused while a stack holds the lock" || fail "held $sub ($rc): $(cat "$tmp/held-$sub.out" "$tmp/held-$sub")"
-done
-: >"$tmp/second"
-env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/second" MICOLD_LOCAL_DATA_DIR="$tmp/second-data" timeout 60 "$SCRIPT" >"$tmp/second.out" 2>&1
+# helm fails: exit 1 with the pods' diagnostics, cluster and data kept.
+run_fg "$tmp/helmfail" STUB_HELM_FAIL=1
 rc=$?
-[ "$rc" = 1 ] && grep -qF "local-stack: another local-stack is running; stop it first" "$tmp/second.out" && [ ! -s "$tmp/second" ] && [ ! -e "$tmp/second-data" ] && pass "a second run is refused, runs nothing and writes nothing" || fail "second run ($rc): $(cat "$tmp/second.out" "$tmp/second")"
-# A killed holder whose port-forward children live on does not hold the lock (children get 9>&-).
-kill -KILL "$holder"; wait "$holder" 2>/dev/null
-run_stack "$tmp/after"
-has "$tmp/after" "helm upgrade" && pass "a run after a killed holder, its forwards still alive, proceeds" || fail "after killed holder: $(cat "$tmp/after.out")"
+all "a failed helm install exits 1 with the pod diagnostics, cluster and data kept" '[ "$rc" = 1 ]' \
+  'has "$tmp/helmfail" "kubectl --context kind-micold-local -n micold get pods -o wide"' 'has "$tmp/helmfail" "kubectl --context kind-micold-local -n micold describe pods"' \
+  '! has "$tmp/helmfail" "kind delete"' '! has "$tmp/helmfail" "port-forward"' '[ -d "$data/dumps" ]'
+run_fg "$tmp/fwdexit" STUB_FWD_EXIT=1
+rc=$?
+all "an exited port-forward stops the stack, the cluster kept" '[ "$rc" = 0 ]' 'grep -qF "a port-forward exited; stopping" "$tmp/fwdexit.out"' '! has "$tmp/fwdexit" "kind delete"'
 
-# down and reset (FR-006, FR-010, FR-015). sub <log> <subcommand> <env...> runs one with the stubs.
+# A new cluster with a dump in dumps/: installed with no daemons and no orchestrator, the newest
+# dump restored, the orchestrator back, then enrollment and the daemons (plan D7 fallback b).
+printf OLD >"$data/dumps/app-20260101T000000Z.dump"; printf NEW >"$data/dumps/app-20260301T000000Z.dump"
+run_stack "$tmp/restore"
+l="$tmp/restore"
+all "a new cluster restores the newest dump between the installs" \
+  'has "$l" "-n micold scale deployment/micold-orchestrator --replicas=0"' \
+  'has "$l" "-n micold exec -i pod/micold-db-1 -c postgres -- pg_restore --clean --if-exists --no-owner --no-acl --role=app -d app"' \
+  'has "$l" "-n micold scale deployment/micold-orchestrator --replicas=1"' \
+  '[ "$(grep -n "scale deployment.*replicas=0" "$l" | cut -d: -f1)" -lt "$(grep -n "pg_restore" "$l" | cut -d: -f1)" ]' \
+  '[ "$(grep -n "pg_restore" "$l" | cut -d: -f1)" -lt "$(grep -n "replicas=1" "$l" | cut -d: -f1)" ]' \
+  '[ "$(grep -n "replicas=1" "$l" | cut -d: -f1)" -lt "$(grep -n "enroll.mjs" "$l" | cut -d: -f1)" ]' \
+  '[ "$(grep -n "daemons.count=0" "$l" | cut -d: -f1)" -lt "$(grep -n "scale deployment.*replicas=0" "$l" | cut -d: -f1)" ]'
+# #2657 M4: the first install starts no orchestrator on the empty database: it would delete the
+# carried token value files whose rows the restore brings back.
+has "$l" "--set daemons.count=0 --set daemons.enroll.caSha256=$sha --set capabilityChecks=true --set orchestrator.replicas=0 --wait" \
+  && pass "a restoring first install starts no orchestrator" || fail "restore helm: $(grep '^helm' "$l")"
+rm -f "$data"/dumps/app-*.dump
+
+# down: a dump first, then the cluster is deleted; the data stays (FR-006, L10).
+echo keep >"$data/daemon-pvc-0/marker"
 sub() {
   local name="$1" cmd="$2"; shift 2
   : >"$tmp/$name"
   env -i "${ports[@]}" PATH="${SUB_PATH:-$tmp/bin:$base}" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/$name" "$@" timeout 60 "$SCRIPT" "$cmd" >"$tmp/$name.out" 2>&1
 }
-echo keep >"$data/postgres/marker"
-sub down down
+sub down down STUB_CLUSTERS=micold-local
 rc=$?
-all "down deletes the cluster and keeps the data" '[ "$rc" = 0 ]' 'has "$tmp/down" "kind delete cluster --name micold-local"' '[ "$(cat "$data/postgres/marker")" = keep ]'
+dump="$(ls "$data"/dumps/app-*.dump 2>/dev/null | head -1)"
+all "down dumps the database from the primary pod, then deletes the cluster, keeping the data" '[ "$rc" = 0 ]' \
+  'has "$tmp/down" "-n micold exec pod/micold-db-1 -c postgres -- pg_dump -Fc -d app"' 'has "$tmp/down" "kind delete cluster --name micold-local"' \
+  '[ "$(cat "$dump")" = DUMPDATA ]' '[ -z "$(ls "$data"/dumps/*.tmp 2>/dev/null)" ]' '[ "$(cat "$data/daemon-pvc-0/marker")" = keep ]' \
+  '[ "$(grep -n "pg_dump" "$tmp/down" | cut -d: -f1)" -lt "$(grep -n "kind delete" "$tmp/down" | cut -d: -f1)" ]'
+all "down writes the dump's name to dumps/LAST_DOWN" '[ "$(cat "$data/dumps/LAST_DOWN")" = "$(basename "$dump")" ]'
+# A restore of the dump the last down took says nothing; any other dump is a periodic snapshot and says so with its age.
+run_stack "$tmp/restore-down"
+all "restoring the dump taken at down prints no warning" 'has "$tmp/restore-down" "pg_restore"' '! grep -q "periodic snapshot" "$tmp/restore-down.out"'
+rm -f "$data/dumps/LAST_DOWN"; touch -d '2 hours ago' "$dump"
+run_stack "$tmp/restore-periodic"
+all "restoring a periodic snapshot warns with its age" 'grep -qE "WARNING: .*app-.*\.dump is a periodic snapshot, not a dump taken at down: 1[12][0-9] minutes old" "$tmp/restore-periodic.out"'
+rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"
+# F1: a cluster that holds a database nobody could dump is never deleted (the node stopped, no primary pod, no kubectl).
+for case in "STUB_RUNNING=false STUB_NO_DB=1 STUB_NO_API=1" "STUB_NO_PRIMARY=1"; do
+  sub down-nodump down STUB_CLUSTERS=micold-local $case
+  rc=$?
+  all "down with nothing it can dump ($case) exits 1 and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-nodump" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/down-nodump.out"' '[ -z "$(ls "$data"/dumps/app-*.dump 2>/dev/null)" ]'
+done
+sub down-nodump down STUB_CLUSTERS=micold-local STUB_NO_DB=1
+all "down on a running cluster that has no database release yet deletes it" '[ $? = 0 ]' 'has "$tmp/down-nodump" "kind delete cluster --name micold-local"'
+run_stack "$tmp/eph-nodump" MICOLD_LOCAL_EPHEMERAL=1 STUB_NO_PRIMARY=1
+all "an ephemeral stop that cannot dump keeps the cluster" '! has "$tmp/eph-nodump" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/eph-nodump.out"'
+# F3: a failed pg_restore leaves the orchestrator stopped, marks the cluster, refuses a rerun and a dump; down deletes it.
+printf OLD >"$data/dumps/app-20260101T000000Z.dump"
+run_fg "$tmp/restore-fail" STUB_RESTORE_FAIL=1
+rc=$?
+all "a failed pg_restore exits 1, leaves the orchestrator at 0 replicas and marks the cluster" '[ "$rc" = 1 ]' '! has "$tmp/restore-fail" "replicas=1"' \
+  '[ -e "$data/.restore-failed" ]' 'grep -qF "mise run local-stack-down" "$tmp/restore-fail.out"' '! has "$tmp/restore-fail" "port-forward"'
+run_fg "$tmp/restore-rerun" STUB_CLUSTERS=micold-local STUB_MOUNTS="/var/micold-local=$data"
+rc=$?
+all "a rerun on the half-restored cluster is refused before anything is built" '[ "$rc" = 1 ]' 'grep -qF "half restored" "$tmp/restore-rerun.out"' '! grep -q "^docker build" "$tmp/restore-rerun"' '! grep -q "^helm" "$tmp/restore-rerun"'
+sub down-half down STUB_CLUSTERS=micold-local
+rc=$?
+all "down after a failed restore deletes the cluster without dumping it, and clears the mark" '[ "$rc" = 0 ]' 'has "$tmp/down-half" "kind delete cluster --name micold-local"' '! has "$tmp/down-half" "pg_dump"' '[ ! -e "$data/.restore-failed" ]'
+rm -f "$data"/dumps/app-*.dump
+sub down-fail down STUB_CLUSTERS=micold-local STUB_DUMP_FAIL=1
+rc=$?
+all "a failed dump keeps the cluster and exits 1, no dump file left" '[ "$rc" = 1 ]' '! has "$tmp/down-fail" "kind delete"' '[ -z "$(ls -A "$data/dumps")" ]' 'grep -q "dump" "$tmp/down-fail.out"'
 sub down-none down MICOLD_LOCAL_DATA_DIR="$tmp/absent"
-[ $? = 0 ] && [ ! -e "$tmp/absent" ] && pass "down exits 0 with no cluster and no data directory, and creates none" || fail "down none: $(cat "$tmp/down-none.out")"
+[ $? = 0 ] && [ ! -e "$tmp/absent" ] && ! has "$tmp/down-none" "pg_dump" && pass "down with no cluster and no data directory exits 0, dumps nothing, creates nothing" || fail "down none: $(cat "$tmp/down-none.out")"
 sub reset-none reset MICOLD_LOCAL_DATA_DIR="$tmp/absent"
-[ $? = 0 ] && grep -qF "local-stack: nothing to remove at $tmp/absent" "$tmp/reset-none.out" && has "$tmp/reset-none" "kind delete cluster --name micold-local" && [ ! -e "$tmp/absent" ] && pass "reset with nothing there exits 0: nothing to remove" || fail "reset none: $(cat "$tmp/reset-none.out")"
+[ $? = 0 ] && grep -qF "local-stack: nothing to remove at $tmp/absent" "$tmp/reset-none.out" && has "$tmp/reset-none" "kind delete cluster --name micold-local" && pass "reset with nothing there exits 0" || fail "reset none: $(cat "$tmp/reset-none.out")"
 mkdir -p "$tmp/rd/postgres"; echo x >"$tmp/rd/postgres/f"
 sub reset reset MICOLD_LOCAL_DATA_DIR="$tmp/rd"
 rc=$?
-all "reset deletes the cluster and the data directory" '[ "$rc" = 0 ]' '[ ! -e "$tmp/rd" ]' 'grep -qF "local-stack: removed $tmp/rd" "$tmp/reset.out"' \
-  'has "$tmp/reset" "kind delete cluster --name micold-local"' '! has "$tmp/reset" "docker run"'
-# Files the host rm cannot remove (the pods' UIDs): an rm that fails until the container rm ran.
-mkdir -p "$tmp/rmbin" "$tmp/rf/postgres" "$tmp/rf/daemon-0"; : >"$tmp/rmflag"
+all "reset deletes the cluster and the data directory without a dump" '[ "$rc" = 0 ]' '[ ! -e "$tmp/rd" ]' 'grep -qF "local-stack: removed $tmp/rd" "$tmp/reset.out"' 'has "$tmp/reset" "kind delete cluster --name micold-local"' '! has "$tmp/reset" "docker run"' '! has "$tmp/reset" "pg_dump"'
+mkdir -p "$tmp/rmbin" "$tmp/rf/postgres"; : >"$tmp/rmflag"
 printf '#!/usr/bin/env bash\n[ -e "$STUB_RM_FAIL" ] && exit 1\nexec %s "$@"\n' "$(command -v rm)" >"$tmp/rmbin/rm"; chmod +x "$tmp/rmbin/rm"
 SUB_PATH="$tmp/rmbin:$tmp/bin:$base" sub reset-rf reset MICOLD_LOCAL_DATA_DIR="$tmp/rf" STUB_RM_FAIL="$tmp/rmflag"
 [ $? = 0 ] && [ ! -e "$tmp/rf" ] && grep -qE "^docker run --rm -v $tmp/rf:/d:z --entrypoint sh kindest/node:[^ ]+ -c find /d -mindepth 1 -delete" "$tmp/reset-rf" && pass "reset removes container-written files through the runtime when the host rm fails" || fail "reset rm fail: $(cat "$tmp/reset-rf.out" "$tmp/reset-rf")"
-# A container rm that cannot help either: exit 1, naming what is left.
 mkdir -p "$tmp/rk/postgres"; : >"$tmp/rmflag2"
 SUB_PATH="$tmp/rmbin:$tmp/bin:$base" sub reset-left reset MICOLD_LOCAL_DATA_DIR="$tmp/rk" STUB_RM_FAIL="$tmp/rmflag2" STUB_KEEP=1
-[ $? = 1 ] && grep -qF "local-stack: could not remove all of $tmp/rk" "$tmp/reset-left.out" && pass "reset that cannot remove everything exits 1 naming the leftover path" || fail "reset left: $(cat "$tmp/reset-left.out")"
-# Safety: /, $HOME, an ancestor of $HOME and a path with an empty last component are refused, nothing deleted.
+[ $? = 1 ] && grep -qF "local-stack: could not remove all of $tmp/rk" "$tmp/reset-left.out" && pass "reset that cannot remove everything exits 1 naming the leftover" || fail "reset left: $(cat "$tmp/reset-left.out")"
+mkdir "$tmp/real"
 for bad in / "$tmp" "$(dirname "$tmp")" "$tmp/real/" "$tmp/real/."; do
   sub reset-bad reset MICOLD_LOCAL_DATA_DIR="$bad"
   [ $? = 1 ] && grep -q "refusing to remove" "$tmp/reset-bad.out" && [ -d "$tmp/real" ] && [ -d "$tmp/bin" ] && pass "reset refuses $bad" || fail "reset $bad: $(cat "$tmp/reset-bad.out")"
 done
 
-# #2317 FR-002: MICOLD_LOCAL_DAEMONS sets daemons.count (1 to 8, default 2); empty is the default.
-run_stack "$tmp/d-empty" MICOLD_LOCAL_DAEMONS=
-has "$tmp/d-empty" "--set daemons.count=2 " && pass "an empty MICOLD_LOCAL_DAEMONS is the default of 2" || fail "empty daemons: $(grep helm "$tmp/d-empty")"
+# Old-looking directories with neither an old database nor a daemon.toml, and foreign directories: refused
+# with no file written or removed (contracts/data-layout-migration.md); a real old layout is carried over
+# (scripts/tests/local-stack-migrate.test.sh).
+snapshot() { (cd "$1" && find . -printf '%p %m %s\n' | sort); }
+mk_old() {
+  rm -rf "$1"; mkdir -p "$1"
+  case "$2" in
+    od) mkdir -p "$1/orchestrator" ;;
+    dd) mkdir -p "$1/daemon-0" ;;
+  esac
+  chmod 755 "$1"
+}
+for kind in od dd; do
+  d="$tmp/old-$kind"; mk_old "$d" "$kind"
+  before="$(snapshot "$d")"
+  run_fg "$tmp/old-$kind.log" MICOLD_LOCAL_DATA_DIR="$d"
+  rc=$?
+  all "a partial old layout ($kind) is refused as foreign, no file changed, no tool called beyond the probe" '[ "$rc" = 1 ]' \
+    'grep -q "is not a local-stack data directory" "$tmp/old-$kind.log.out"' '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/old-$kind.log"'
+done
+d="$tmp/foreign"; rm -rf "$d"; mkdir -p "$d"; echo hi >"$d/notes.txt"; chmod 755 "$d"
+before="$(snapshot "$d")"
+run_fg "$tmp/foreign.log" MICOLD_LOCAL_DATA_DIR="$d"
+rc=$?
+all "a foreign directory is refused naming what it found, no file changed" '[ "$rc" = 1 ]' \
+  'grep -qxF "local-stack: $d is not a local-stack data directory (found: notes.txt); choose another MICOLD_LOCAL_DATA_DIR." "$tmp/foreign.log.out"' \
+  '[ "$(snapshot "$d")" = "$before" ]' 'only_probe "$tmp/foreign.log"'
+
+# MICOLD_LOCAL_DATA_DIR through a symlink: created and resolved; EPHEMERAL dumps then deletes the cluster.
+ln -s "$tmp/real" "$tmp/link"
+run_stack "$tmp/custom" MICOLD_LOCAL_DATA_DIR="$tmp/link/d" MICOLD_LOCAL_EPHEMERAL=1
+l="$tmp/custom"
+grep -qF "hostPath: $tmp/real/d" "$l.kind-config" && [ -d "$tmp/real/d/daemon-pvc-0" ] && pass "MICOLD_LOCAL_DATA_DIR is created and canonicalised" || fail "custom data dir: $(cat "$l.kind-config" "$l.out")"
+all "MICOLD_LOCAL_EPHEMERAL=1 dumps the database and deletes the cluster" 'has "$l" "kind delete cluster --name micold-local"' 'has "$l" "pg_dump -Fc -d app"' \
+  '[ "$(grep -n "pg_dump" "$l" | cut -d: -f1)" -lt "$(grep -n "kind delete" "$l" | cut -d: -f1)" ]'
+# An unwritable data directory (a path under a file) stops before any kind call.
+: >"$tmp/afile"
+run_fg "$tmp/unw" MICOLD_LOCAL_DATA_DIR="$tmp/afile/d"
+rc=$?
+[ "$rc" = 1 ] && grep -qF "local-stack: data directory $tmp/afile/d is not writable: " "$tmp/unw.out" && ! grep -q '^kind' "$tmp/unw" && pass "an unwritable data directory exits 1 by name before any kind call" || fail "unwritable ($rc): $(cat "$tmp/unw.out" "$tmp/unw")"
+
+# MICOLD_E2E_PREBUILT=1 and the fakes: three images tagged not built (plus the fake GitHub), web built.
+run_stack "$tmp/prebuilt" MICOLD_E2E_PREBUILT=1 MICOLD_LOCAL_FAKES=1 MICOLD_LOCAL_DEMO=1 MICOLD_LOCAL_DATA_DIR="$tmp/pb"
+l="$tmp/prebuilt"
+all "prebuilt images are tagged, only the web image is built, fakes and demo reach helm" \
+  '[ "$(grep -c "^docker build" "$l")" = 1 ]' 'has "$l" "docker tag micold-prebuilt/orchestrator:ci micold-orchestrator:local"' 'has "$l" "docker tag micold-prebuilt/daemon:ci micold-daemon:local"' \
+  'has "$l" "docker tag micold-prebuilt/fake-github:ci micold-fake-github:local"' '[ "$(grep -c "^kind load image-archive" "$l")" = 4 ]' \
+  'has "$l" "-f $CHART/ci/overlays/local.yaml -f $CHART/ci/local-fakes.yaml"' 'has "$l" "--set daemons.demo=true"'
+
+# The lock: a second run while one runs, even for another data directory, is refused first.
+start_stack "$tmp/holder" MICOLD_LOCAL_DATA_DIR="$tmp/lk"
+holder=$stack
+for s in down reset; do
+  sub "held-$s" "$s"
+  rc=$?
+  [ "$rc" = 1 ] && grep -qF "another local-stack is running" "$tmp/held-$s.out" && [ ! -s "$tmp/held-$s" ] && pass "$s is refused while a stack holds the lock" || fail "held $s ($rc): $(cat "$tmp/held-$s.out")"
+done
+run_fg "$tmp/second" MICOLD_LOCAL_DATA_DIR="$tmp/second-data"
+rc=$?
+[ "$rc" = 1 ] && grep -qF "local-stack: another local-stack is running; stop it first" "$tmp/second.out" && [ ! -s "$tmp/second" ] && [ ! -e "$tmp/second-data" ] && pass "a second run is refused and writes nothing" || fail "second run ($rc)"
+kill -KILL "$holder"; wait "$holder" 2>/dev/null
+run_stack "$tmp/after" MICOLD_LOCAL_DATA_DIR="$tmp/lk"
+has "$tmp/after" "helm upgrade" && pass "a run after a killed holder proceeds" || fail "after killed holder: $(cat "$tmp/after.out")"
+
+# MICOLD_LOCAL_DAEMONS sets daemons.count and the pod directories (1 to 8, default 2).
 run_stack "$tmp/d-one" MICOLD_LOCAL_DAEMONS=1 MICOLD_LOCAL_DATA_DIR="$tmp/d-one-data"
-all "MICOLD_LOCAL_DAEMONS=1 gives daemons.count=1 and only daemon-0" \
-  'has "$tmp/d-one" "--set daemons.count=1 "' '[ -d "$tmp/d-one-data/daemon-0" ]' '[ ! -e "$tmp/d-one-data/daemon-1" ]'
+all "MICOLD_LOCAL_DAEMONS=1 gives daemons.count=1 and only daemon-pvc-0" 'has "$tmp/d-one" "--set daemons.count=1 "' '[ -d "$tmp/d-one-data/daemon-pvc-0" ]' '[ ! -e "$tmp/d-one-data/daemon-pvc-1" ]' 'has "$tmp/d-one" "enroll.mjs --api $api --count 1"'
 run_stack "$tmp/d-three" MICOLD_LOCAL_DAEMONS=3 MICOLD_LOCAL_DATA_DIR="$tmp/d-three-data"
-all "MICOLD_LOCAL_DAEMONS=3 gives daemons.count=3 and creates daemon-2" \
-  'has "$tmp/d-three" "--set daemons.count=3 "' '[ -d "$tmp/d-three-data/daemon-2" ]'
+all "MICOLD_LOCAL_DAEMONS=3 gives three sign-in lines in index order" 'has "$tmp/d-three" "--set daemons.count=3 "' '[ -d "$tmp/d-three-data/daemon-pvc-2" ]' \
+  '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "pod/micold-daemon-[0-9]" | tr "\n" " ")" = "pod/micold-daemon-0 pod/micold-daemon-1 pod/micold-daemon-2 " ]'
+run_stack "$tmp/d-empty" MICOLD_LOCAL_DAEMONS= MICOLD_LOCAL_DATA_DIR="$tmp/d-empty-data"
+has "$tmp/d-empty" "--set daemons.count=2 " && pass "an empty MICOLD_LOCAL_DAEMONS is the default of 2" || fail "empty daemons"
 for v in 0 9 02 -1 two 1.5; do
-  : >"$tmp/d-bad"
   rm -rf "$tmp/d-bad-home"; mkdir "$tmp/d-bad-home"
+  : >"$tmp/d-bad"
   rc=0
   env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp/d-bad-home" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/d-bad" MICOLD_LOCAL_DAEMONS="$v" timeout 60 "$SCRIPT" >"$tmp/d-bad.out" 2>&1 || rc=$?
   [ "$rc" = 2 ] && grep -qxF "local-stack: MICOLD_LOCAL_DAEMONS=$v is not a whole number from 1 to 8" "$tmp/d-bad.out" && only_probe "$tmp/d-bad" && [ -z "$(ls -A "$tmp/d-bad-home")" ] \
-    && pass "MICOLD_LOCAL_DAEMONS=$v is refused before any change" || fail "MICOLD_LOCAL_DAEMONS=$v: rc=$rc $(cat "$tmp/d-bad.out" "$tmp/d-bad"; ls -A "$tmp/d-bad-home")"
+    && pass "MICOLD_LOCAL_DAEMONS=$v is refused with exit 2 before any change" || fail "MICOLD_LOCAL_DAEMONS=$v: rc=$rc $(cat "$tmp/d-bad.out" "$tmp/d-bad")"
 done
 
-# #2317 FR-011: one sign-in line per daemon after the web client line, in index order.
-exp2="local-stack: sign in      kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login   (local-0, once; kept in $data/daemon-0)"
-exp2b="${exp2//daemon-0/daemon-1}"; exp2b="${exp2b//local-0/local-1}"
-grep -A2 '^local-stack: web client' "$tmp/d-empty.out" >"$tmp/si2"
-[ "$(sed -n 2p "$tmp/si2")" = "$exp2" ] && [ "$(sed -n 3p "$tmp/si2")" = "$exp2b" ] && [ "$(grep -c '^local-stack: sign in' "$tmp/d-empty.out")" = 2 ] \
-  && pass "the default run prints one sign-in line per daemon, daemon-0 then daemon-1" || fail "sign-in lines: $(cat "$tmp/d-empty.out")"
-all "MICOLD_LOCAL_DAEMONS=3 prints three sign-in lines in index order" \
-  '[ "$(grep -c "^local-stack: sign in" "$tmp/d-three.out")" = 3 ]' \
-  '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "-c daemon-[0-9]" | tr "\n" " ")" = "-c daemon-0 -c daemon-1 -c daemon-2 " ]'
+# The CloudNativePG manifest cannot be fetched: named with its URL, exit 1, a kept cluster untouched (FR-019).
+for reuse in "" micold-local; do
+  mkdir -p "$tmp/nomanifests"
+  run_fg "$tmp/nocnpg" KUBE_MANIFESTS_DEST="$tmp/nomanifests" STUB_CLUSTERS="$reuse" STUB_MOUNTS="/var/micold-local=$data" MICOLD_LOCAL_DATA_DIR="$data"
+  rc=$?
+  all "a CloudNativePG fetch failure exits 1 with its message before any cluster change (cluster: ${reuse:-none})" '[ "$rc" = 1 ]' \
+    'grep -q "^local-stack: cannot get the CloudNativePG manifest (https://github.com/cloudnative-pg/cloudnative-pg/releases/download/.*): .*; check the network and run it again, or run scripts/install-kube-tools.sh cloudnative-pg$" "$tmp/nocnpg.out"' \
+    '! grep -qE "^(kind create|kind delete|helm|kubectl)" "$tmp/nocnpg"'
+done
 
 # Ports overridable.
-run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731
+run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 MICOLD_LOCAL_DATA_DIR="$tmp/p-data"
 has "$tmp/ports" "port-forward deployment/micold-orchestrator 9730:8730" && has "$tmp/ports" "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:9730/api/ws" && has "$tmp/ports" "port-forward service/micold-web 9731:8731" && pass "port overrides reach the build and the forwards" || fail "port overrides"
 
-# A missing tool: named, with the process hint, non-zero, nothing created (the runtime probe, docker --version, aside).
-rm "$tmp/bin/kind"
-: >"$tmp/missing"
-if env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/missing" timeout 60 "$SCRIPT" >"$tmp/missing.out" 2>&1; then
-  fail "a missing kind exited 0"
-elif grep -q "kind is not installed" "$tmp/missing.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing.out" && only_probe "$tmp/missing"; then
-  pass "a missing tool is named with the process hint and nothing runs"
-else fail "missing tool: $(cat "$tmp/missing.out" "$tmp/missing")"; fi
-
-# An unknown mode is refused.
-if env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" MICOLD_LOCAL_MODE=bogus timeout 60 "$SCRIPT" >"$tmp/bogus.out" 2>&1; then fail "an unknown mode ran"
-elif grep -q "MICOLD_LOCAL_MODE=bogus" "$tmp/bogus.out"; then pass "an unknown mode is refused by name"; else fail "bogus: $(cat "$tmp/bogus.out")"; fi
+# A missing tool: named, with the process hint, nothing created.
+for t in openssl kind; do
+  if [ -e "$tmp/bin/$t" ]; then mv "$tmp/bin/$t" "$tmp/bin/$t.off"; else rm -f "$base/$t"; fi
+  run_fg "$tmp/missing-$t" MICOLD_LOCAL_DATA_DIR="$tmp/m-$t"
+  rc=$?
+  [ "$rc" != 0 ] && grep -q "$t is not installed" "$tmp/missing-$t.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing-$t.out" && only_probe "$tmp/missing-$t" && [ ! -e "$tmp/m-$t" ] && pass "a missing $t is named with the process hint and nothing runs" || fail "missing $t: $(cat "$tmp/missing-$t.out" "$tmp/missing-$t")"
+done
+env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" MICOLD_LOCAL_MODE=bogus timeout 60 "$SCRIPT" >"$tmp/bogus.out" 2>&1 && fail "an unknown mode ran" || { grep -q "MICOLD_LOCAL_MODE=bogus" "$tmp/bogus.out" && pass "an unknown mode is refused by name" || fail "bogus: $(cat "$tmp/bogus.out")"; }
 
 exit "$failures"

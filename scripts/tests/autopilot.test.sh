@@ -53,6 +53,13 @@ check "resume prints no handover while it reads None" 0 '^ok$' \
 HANDOVER="M2: T010 done, next T011." ledger specs/042-x/autopilot.yml wt 3-design 10 11
 check "resume prints an open handover" 0 '^HANDOVER M2: T010 done, next T011\.$' "$S/resume.sh"
 
+# #2601: a wait-merge.sh killed by a daemon restart leaves the unit idle; resume says the PR merged.
+pr_json "$d/fx" 11 MERGED > "$d/fx/pr-11.json"
+check "resume says the latest PR merged while the unit was away" 0 '^MERGED-WHILE-AWAY #11 abc123 ' "$S/resume.sh"
+pr_json "$d/fx" 11 OPEN > "$d/fx/pr-11.json"
+check "resume says nothing of a merge while the latest PR is open" 0 '^ok$' \
+  bash -c "out=\$('$S/resume.sh') && ! grep -q '^MERGED-WHILE-AWAY' <<<\"\$out\" && echo ok"
+
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
 ledger specs/042-x/autopilot-77.yml wt 3-design
 check "resume finds a per-issue autopilot-<issue>.yml ledger" 0 '^LEDGER specs/042-x/autopilot-77.yml' "$S/resume.sh"
@@ -186,6 +193,28 @@ ledger "$d/ledger.yml" wt done 10
 pr_json "$d/fx" 10 MERGED > "$d/fx/pr-10.json"
 git rm -q seed.txt; git commit -qm "delete"
 check "handoff catches an unmerged deletion" 1 'commit\(s\) not on origin/main' "$S/handoff-check.sh" "$d/ledger.yml"
+
+# #2519: branch-start.sh, checkpoint.sh and resume.sh read a squash-merged multi-commit branch as merged too.
+# squash_wt_onto_main: main gets one commit holding the branch's tree, as a squash merge does.
+squash_wt_onto_main() {
+  (cd "$d" && git clone -q origin.git other && cd other && git config user.email t@e && git config user.name t \
+    && git -C "$d/wt" archive HEAD | tar -x && git add -A && git commit -qm "squash of the branch" && git push -q origin main)
+}
+d="$(new_repo)"; cd "$d/wt"
+echo one > f1.txt; git add -A; git commit -qm "step one"; echo two > f2.txt; git add -A; git commit -qm "step two"
+squash_wt_onto_main
+check "branch-start resets a squash-merged branch" 0 '^RESET wt' "$S/branch-start.sh"
+
+d="$(new_repo)"; cd "$d/wt"
+echo one > f1.txt; git add -A; git commit -qm "step one"; echo two > f2.txt; git add -A; git commit -qm "step two"
+squash_wt_onto_main; git fetch -q origin   # checkpoint.sh does not fetch
+check "checkpoint reports a squash-merged branch as merged" 2 '^UNMERGED 0 commit' env HOME="$d/home" "$S/checkpoint.sh" "none"
+
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+ledger specs/042-x/autopilot.yml wt done; git add -A; git commit -qm "record the run"
+echo two > f2.txt; git add -A; git commit -qm "step two"
+squash_wt_onto_main
+check "resume expects no final PR once the branch was squash-merged" 2 '^NONE' "$S/resume.sh"
 
 # --- wait-merge.sh -----------------------------------------------------------------------------
 export AUTOPILOT_POLL=0 AUTOPILOT_CHECKLESS_AFTER=0
