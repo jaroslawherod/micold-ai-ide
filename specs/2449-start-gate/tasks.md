@@ -13,8 +13,8 @@
 
 - [ ] T005 [US2] Tests then code: `start_gate::capacity` table test in `crates/micold-core/src/start_gate.rs`; default mode `block` (`daemon_config` test).
 - [ ] T006 [US2] Test: `crates/micold-daemon/tests/mcp/mcp_start_capacity.rs` (view agrees with a refusal, creates nothing); tool `start_capacity` in core and daemon `mcp/tools.rs`, policy table.
-- [ ] T007 [US2] Tests first: `queue.sh pop --gate` cases in the queue suite, `bot-live.sh` without a gate probe; then `queue.py` (keeps `running < cap`), `queue.sh`, `bot-live.sh`, `supervisor.md`, `schemas/queue.yml`, `preflight.sh`, `image-binaries.list`; delete `cap`, `gate` and helpers from `supervisor.sh` and their cases from `supervisor.test.sh`.
-- [ ] T008 [US2] `.claude/skills/coordinator/SKILL.md` (and the orchestrator-bot alias if it names them), `docs/user-guide/daemon-configuration.md`, `agent-tools.md`, `shared-build.md`.
+- [ ] T007 [US2] Tests first: `queue.sh pop --gate` cases in the queue suite, `bot-live.sh` without a gate probe; then `queue.py` (keeps `running < cap`), `queue.sh`, `bot-live.sh`, `.claude/skills/coordinator/supervisor.md`, `.claude/skills/speckit-autopilot/schemas/queue.yml`, `preflight.sh`, `image-binaries.list`; delete `cap`, `gate` and helpers from `supervisor.sh` and their cases from `supervisor.test.sh`.
+- [ ] T008 [US2] `.claude/skills/coordinator/SKILL.md` (and the orchestrator-bot alias if it names them), `docs/user-guide/daemon-configuration.md`, `agent-tools.md`.
 
 ## Milestones
 
