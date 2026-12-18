@@ -29,6 +29,14 @@ spec:
   allowedSecrets:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- /* #2722: the template's own env, else every daemon's (daemons.env): a provisioned pod gets what the others get. */}}
+  {{- with (default $.Values.daemons.env $t.env) }}
+  env:
+    {{- range . }}
+    - name: {{ .name | quote }}
+      value: {{ .value | toString | quote }}
+    {{- end }}
+  {{- end }}
   {{- if $t.maxInstances }}
   maxInstances: {{ int64 $t.maxInstances }}
   {{- end }}

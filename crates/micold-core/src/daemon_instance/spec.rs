@@ -83,6 +83,21 @@ pub struct TemplateSecret {
     pub sign_in: String,
 }
 
+/// One environment variable every pod of a template gets (#2722). Set by whoever installs the
+/// template, never by an instance (FR-005).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TemplateEnv {
+    /// The variable's name.
+    #[schemars(length(min = 1))]
+    pub name: String,
+    /// Its value.
+    #[serde(default)]
+    pub value: String,
+}
+
+/// Variables the pod builder sets itself; a template may not change them.
+pub const RESERVED_ENV: [&str; 2] = ["HOME", "MICOLD_LOG_STDERR"];
+
 fn default_max_instances() -> u32 {
     DEFAULT_MAX_INSTANCES
 }
@@ -101,6 +116,9 @@ pub struct DaemonTemplateSpec {
     /// Credentials an instance's pod may mount.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub allowed_secrets: Vec<TemplateSecret>,
+    /// Extra environment of the daemon container of every pod (#2722).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub env: Vec<TemplateEnv>,
     /// The most instances that may use the template at once.
     #[serde(default = "default_max_instances")]
     #[schemars(range(min = 1))]
@@ -138,6 +156,15 @@ impl DaemonTemplateSpec {
         for secret in &self.allowed_secrets {
             if !seen.insert(secret.sign_in.as_str()) {
                 return Some(format!("allowedSecrets lists {} twice", secret.sign_in));
+            }
+        }
+        let mut names = std::collections::BTreeSet::new();
+        for var in &self.env {
+            if RESERVED_ENV.contains(&var.name.as_str()) {
+                return Some(format!("env must not set {}: the pod sets it", var.name));
+            }
+            if !names.insert(var.name.as_str()) {
+                return Some(format!("env lists {} twice", var.name));
             }
         }
         None
@@ -431,6 +458,21 @@ mod tests {
         assert_eq!(t.storage.retention, Retention::Delete);
         assert_eq!(t.max_instances, 4);
         assert_eq!(t.refusal(), None);
+    }
+
+    #[test]
+    fn a_template_refuses_reserved_and_repeated_env() {
+        let var = |name: &str| TemplateEnv {
+            name: name.into(),
+            value: "x".into(),
+        };
+        let mut t = template();
+        t.env = vec![var("MICOLD_GITHUB_API_URL"), var("PATH")];
+        assert_eq!(t.refusal(), None);
+        t.env.push(var("HOME"));
+        assert!(t.refusal().unwrap().contains("must not set HOME"));
+        t.env = vec![var("PATH"), var("PATH")];
+        assert!(t.refusal().unwrap().contains("env lists PATH twice"));
     }
 
     #[test]

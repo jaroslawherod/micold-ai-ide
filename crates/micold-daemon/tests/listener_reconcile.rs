@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use futures_util::future::BoxFuture;
 use micold_core::daemon_instance::{
     DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, ParentRef, Phase, Reason,
-    Retention, Role, TemplateRef,
+    Retention, Role, TemplateEnv, TemplateRef,
 };
 use micold_daemon::listener::executor::Executor;
 use micold_daemon::listener::lease::{try_lead, LeaseApi, LeaseRecord, MemoryLease, DURATION_SECS};
@@ -146,6 +146,46 @@ async fn an_instance_gets_secrets_volume_and_a_pod_and_becomes_ready() {
     );
     let status = serde_json::to_string(&w.store.get(&name).unwrap().status).unwrap();
     assert!(!status.contains("secret-token-value"), "FR-012: {status}");
+}
+
+/// #2722: the template's env reaches the daemon container, after the pod builder's own variables.
+#[tokio::test]
+async fn the_template_env_reaches_the_daemon_container() {
+    let w = world(Retention::Delete);
+    let mut t = template(Retention::Delete);
+    t.env = vec![TemplateEnv {
+        name: "MICOLD_GITHUB_API_URL".into(),
+        value: "http://fake-github:8080".into(),
+    }];
+    w.store.put_template("default", 2, t);
+    w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    let pod = w.cluster.body(ObjectKind::Pod, "micold-d1").unwrap();
+    let daemon = pod["spec"]["containers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|c| c["name"] == "daemon")
+        .unwrap();
+    let env: Vec<(String, String)> = daemon["env"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|v| {
+            (
+                v["name"].as_str().unwrap().into(),
+                v["value"].as_str().unwrap_or_default().into(),
+            )
+        })
+        .collect();
+    assert!(env.iter().any(|(n, _)| n == "HOME"), "{env:?}");
+    assert_eq!(
+        env.last(),
+        Some(&(
+            "MICOLD_GITHUB_API_URL".into(),
+            "http://fake-github:8080".into()
+        ))
+    );
 }
 
 #[tokio::test]

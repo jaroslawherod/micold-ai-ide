@@ -128,8 +128,8 @@ resources() {
 }
 run_check L05 resources || note_rc 1
 run_check L06 phase session-probe env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-session-probe.sh" || note_rc 1
-# L16 (#2689, FR-020, SC-007): the listener is Ready, and a daemon added through the owner's client API
-# gets its DaemonInstance Ready; then it is removed.
+# L16 (#2689, FR-020, SC-007; #2722): the listener is Ready, and a daemon added through the owner's client
+# API gets its DaemonInstance Ready, enrols and runs a structured session in its pod; then it is removed.
 provisioned_ready() {
   local added pid i phase=""
   [ "$(k -n "$NS" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] || { say "the daemon listener is not Ready" >&2; return 1; }
@@ -144,9 +144,18 @@ provisioned_ready() {
     sleep 2
   done
   [ "$phase" = Ready ] || k -n "$NS" get daemoninstances -o yaml >&2 || true
+  # #2722: Ready is only a Running pod. The daemon in it must enrol and run a session: a project from
+  # the fake GitHub cloned in the pod (the template's env carries local-fakes' git rewrite) and a
+  # structured Claude session there that answers.
+  local session=1
+  if [ "$phase" = Ready ]; then
+    node "$ROOT/scripts/e2e-provisioned-session.mjs" "$ROOT/scripts/local-stack-signin.mjs" 8730 180 local-prov || session=0
+    [ "$session" = 1 ] || k -n "$NS" logs "pod/micold-$pid" -c daemon --tail 60 >&2 || true
+  fi
   e2e_client_call "{\"id\": 3, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$pid\", \"confirm\": true}" >/dev/null || true
   kill "$E2E_PF_PID" 2>/dev/null || true
   [ "$phase" = Ready ] || { say "the provisioned daemon's instance is $phase, not Ready in 120 s" >&2; return 1; }
+  [ "$session" = 1 ] || { say "the provisioned daemon did not enrol and run a session" >&2; return 1; }
 }
 run_check L16 provisioned_ready || note_rc 1
 

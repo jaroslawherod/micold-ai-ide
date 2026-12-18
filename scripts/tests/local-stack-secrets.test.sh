@@ -21,4 +21,20 @@ openssl x509 -req -in "$tmp/l.csr" -CA "$d/ca.crt" -CAkey "$d/ca.key" -CAcreates
 old="$(cat "$d/link.crt")"
 secrets_init "$d"
 [ "$(cat "$d/link.crt")" != "$old" ] && [ "$(cat "$d/ca.crt")" = "$ca" ] && openssl x509 -checkend 2592000 -noout -in "$d/link.crt" >/dev/null && pass "a link certificate under 30 days is renewed, the CA is not" || fail "renewal"
+# #2722: the Claude token becomes micold-signin-claude only when saved; its value is never an argument.
+mkdir -p "$tmp/bin"
+cat >"$tmp/bin/kubectl" <<'K'
+#!/usr/bin/env bash
+echo "$*" >>"$KLOG"
+case " $* " in *" apply "*) cat >>"$KLOG.stdin" ;; *) echo "kind: Secret" ;; esac
+K
+chmod +x "$tmp/bin/kubectl"
+export KLOG="$tmp/klog"
+out="$(PATH="$tmp/bin:$PATH" secrets_claude_apply "$d" --context c -n micold)"
+[ -z "$out" ] && [ ! -e "$KLOG" ] && pass "no saved Claude token: nothing applied" || fail "applied without a token: '$out'"
+printf 'sk-ant-oat-secret\n' >"$d/claude-token"
+out="$(PATH="$tmp/bin:$PATH" secrets_claude_apply "$d" --context c -n micold)"
+[ "$out" = yes ] && grep -q 'create secret generic micold-signin-claude --from-file=token=' "$KLOG" && pass "a saved Claude token is applied as micold-signin-claude" || fail "claude secret: '$out' $(cat "$KLOG" 2>/dev/null)"
+grep -q sk-ant-oat-secret "$KLOG" && fail "the token value was an argument" || pass "the token value is never an argument"
+[ "$(stat -c %a "$d/claude-token")" = 600 ] && pass "the token file is 0600" || fail "token file mode $(stat -c %a "$d/claude-token")"
 exit "$failures"

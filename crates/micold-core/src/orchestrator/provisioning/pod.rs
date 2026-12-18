@@ -20,6 +20,8 @@ pub const DATA_DIR: &str = "/var/lib/micold-daemon";
 pub const DEFAULT_HELPER_IMAGE: &str = "docker.io/alpine/git:v2.54.1@sha256:f662909590ca05cad0928f1ff3957043b3cfd9e880af05a6318206e5a0a00f14";
 const UID: u64 = 65532;
 const SIGN_IN_DIR: &str = "/etc/micold/signin";
+/// The allowed sign-in (`micold-signin-claude`) that carries Claude Code's token (#2722).
+pub const CLAUDE_SIGN_IN: &str = "claude";
 const GIT_CLI: &str = "git";
 
 /// The names of one daemon's objects.
@@ -134,7 +136,7 @@ fn toml_string(text: &str) -> String {
 
 /// The daemon's `daemon.toml`: the same keys `seed-catalog.sh` writes for a kubernetes daemon.
 pub fn config_toml(inputs: &PodInputs<'_>) -> String {
-    format!(
+    let mut text = format!(
         "schema = 1\n\n[daemon]\nname = {name}\nid = {id}\nkind = \"kubernetes\"\ndata_dir = \"{DATA_DIR}/daemon\"\n\n\
          [storage]\nclone_root = \"{DATA_DIR}/repos\"\n\n[orchestrator]\nurl = {url}\n\
          ca_file = \"{DATA_DIR}/enrollment/ca.crt\"\ncert_file = \"{DATA_DIR}/enrollment/daemon.crt\"\n\
@@ -142,7 +144,20 @@ pub fn config_toml(inputs: &PodInputs<'_>) -> String {
         name = toml_string(inputs.daemon_name),
         id = toml_string(inputs.daemon_id),
         url = toml_string(inputs.advertise_url),
-    )
+    );
+    // #2722: the Claude sign-in Secret holds a long-lived token (`claude setup-token`, key
+    // `token`), which the daemon reads into CLAUDE_CODE_OAUTH_TOKEN at each session start.
+    let claude = inputs
+        .settings
+        .allowed_secrets
+        .iter()
+        .any(|s| matches!(s, AllowedSecret::SignIn { cli } if cli == CLAUDE_SIGN_IN));
+    if claude {
+        text.push_str(&format!(
+            "\n[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"{SIGN_IN_DIR}/{CLAUDE_SIGN_IN}/token\"\n"
+        ));
+    }
+    text
 }
 
 /// Where the clone of `repo` goes: the daemon's own layout (`kube::clone::CloneTarget`, the
@@ -377,6 +392,32 @@ mod tests {
             .iter()
             .map(|c| c["name"].as_str().unwrap())
             .collect()
+    }
+
+    /// #2722: an allowed Claude sign-in Secret is Claude Code's long-lived token (`claude
+    /// setup-token`), read from the mount into `CLAUDE_CODE_OAUTH_TOKEN`; none without it.
+    #[test]
+    fn an_allowed_claude_sign_in_is_claude_codes_token_file() {
+        let plain = config_toml_of(&settings());
+        assert!(!plain.contains("[[ai.cli]]"), "{plain}");
+        let mut s = settings();
+        s.allowed_secrets = vec![AllowedSecret::SignIn {
+            cli: "claude".into(),
+        }];
+        let text = config_toml_of(&s);
+        assert!(
+            text.contains("[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"/etc/micold/signin/claude/token\"\n"),
+            "{text}"
+        );
+        crate::daemon_config::parse(&text, "daemon.toml").expect("a valid config");
+    }
+
+    fn config_toml_of(settings: &KubernetesSettings) -> String {
+        let m = manifest(settings, true);
+        m.config_secret["stringData"]["daemon.toml"]
+            .as_str()
+            .unwrap()
+            .to_string()
     }
 
     #[test]

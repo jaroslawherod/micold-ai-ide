@@ -11,7 +11,7 @@ use futures_util::future::BoxFuture;
 use micold_core::daemon_instance::crd::{GROUP, INSTANCE_KIND, VERSION};
 use micold_core::daemon_instance::names;
 use micold_core::daemon_instance::reconcile::{plan, Action, Observed, PodState};
-use micold_core::daemon_instance::{DaemonInstanceStatus, Phase, Reason};
+use micold_core::daemon_instance::{DaemonInstanceStatus, Phase, Reason, TemplateEnv};
 use micold_core::orchestrator::provisioning::pod::{self, EnrollInputs, PodInputs};
 use micold_core::orchestrator::provisioning::{FailureCause, KubernetesSettings};
 use serde_json::{json, Value};
@@ -43,6 +43,28 @@ pub struct Executor {
     pub helper_image: String,
     /// Unix seconds now, for `lastTransitionTime`.
     pub wall_secs: fn() -> u64,
+}
+
+/// Appends the template's environment (#2722) to the pod's `daemon` container, after the variables
+/// the pod builder sets (`DaemonTemplateSpec::refusal` keeps those out of a template).
+fn add_template_env(pod: &mut Value, env: &[TemplateEnv]) {
+    if env.is_empty() {
+        return;
+    }
+    let Some(containers) = pod["spec"]["containers"].as_array_mut() else {
+        return;
+    };
+    for container in containers.iter_mut().filter(|c| c["name"] == "daemon") {
+        if !container["env"].is_array() {
+            container["env"] = json!([]);
+        }
+        if let Some(list) = container["env"].as_array_mut() {
+            list.extend(
+                env.iter()
+                    .map(|v| json!({"name": v.name, "value": v.value})),
+            );
+        }
+    }
 }
 
 fn pod_state(status: &Value) -> PodState {
@@ -180,7 +202,8 @@ impl Executor {
                     wait = wait.min(Duration::from_secs(2));
                 }
                 Action::Create { settings, pvc } => {
-                    if let Err(reason) = self.create(instance, &settings, pvc).await {
+                    let env = template.map_or(&[][..], |t| t.spec.env.as_slice());
+                    if let Err(reason) = self.create(instance, &settings, env, pvc).await {
                         let status = instance
                             .status
                             .clone()
@@ -232,6 +255,7 @@ impl Executor {
         &self,
         instance: &InstanceObject,
         settings: &KubernetesSettings,
+        env: &[TemplateEnv],
         pvc: bool,
     ) -> Result<(), Reason> {
         let answer = self
@@ -251,7 +275,7 @@ impl Executor {
             }),
             TokenAnswer::AlreadyEnrolled => None,
         };
-        let manifest = pod::build(&PodInputs {
+        let mut manifest = pod::build(&PodInputs {
             daemon_id: &instance.spec.daemon_id,
             daemon_name: &instance.spec.display_name,
             namespace: &self.namespace,
@@ -260,6 +284,7 @@ impl Executor {
             helper_image: &self.helper_image,
             enrollment,
         });
+        add_template_env(&mut manifest.pod, env);
         let labelled = |mut body: Value| {
             body["metadata"]["labels"][names::INSTANCE_LABEL] = json!(instance.name);
             body

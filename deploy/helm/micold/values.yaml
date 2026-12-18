@@ -82,7 +82,11 @@ daemonTemplates:
       coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}
       worker: {cpuMilli: 4000, memoryBytes: 6442450944}
     storage: {size: 5Gi, className: "", retention: delete}
+    # Sign-in Secrets micold-signin-<cli> a pod mounts, e.g. [{signIn: claude}]: its `token` key is
+    # Claude Code's long-lived token (`claude setup-token`), handed over as CLAUDE_CODE_OAUTH_TOKEN (#2722).
     allowedSecrets: []
+    # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
+    env: []
     maxInstances: 4
 
 orchestrator:

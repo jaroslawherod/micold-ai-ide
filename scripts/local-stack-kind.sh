@@ -350,6 +350,13 @@ DEMO_SET=""
 "${KC[@]}" apply --server-side --force-conflicts -f "$CNPG_MANIFEST" 9>&- >/dev/null
 "${KC[@]}" -n cnpg-system wait deployment/cnpg-controller-manager --for=condition=Available --timeout=300s 9>&-
 secrets_apply "$SECRETS" --context "$CONTEXT" -n "$NS" 9>&-
+# #2722: coordinator pods are signed in to Claude Code with the owner's long-lived token, when saved.
+CLAUDE_SET=()
+if [ "$(secrets_claude_apply "$SECRETS" --context "$CONTEXT" -n "$NS" 9>&-)" = yes ]; then
+  CLAUDE_SET=(--set-json 'daemonTemplates.default.allowedSecrets=[{"signIn":"claude"}]')
+else
+  say "coordinator pods are not signed in to Claude Code: run \`claude setup-token\` and save the token in $SECRETS/claude-token (mode 600), then run this again"
+fi
 # #2689 (FR-020): the provisioner (backend crd) is on in ci/overlays/local.yaml. helm installs crds/
 # only on a first install and never upgrades them, so they are applied before every release; the CA
 # and link Secrets it needs are secrets_apply's micold-ca and micold-link-tls.
@@ -369,7 +376,7 @@ install() {
   [ "${2:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
   if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
     -f "$CHART/ci/prod.yaml" -f "$CHART/ci/overlays/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} \
-    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} --set capabilityChecks=true ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
+    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
     diagnose
     exit 1
   fi

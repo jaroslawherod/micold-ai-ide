@@ -56,6 +56,20 @@ else
   fail "backend crd renders ($(cat "$work/crd.err"))"
 fi
 
+# #2722: a provisioned pod gets every daemon's env (daemons.env) unless the template sets its own.
+if render tenv "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'daemons.env[0].name=MICOLD_GITHUB_API_URL' \
+  --set 'daemons.env[0].value=http://fake-github:8080'; then
+  check "the template inherits daemons.env" "$work/tenv.yaml" 'value: "http://fake-github:8080"'
+else
+  fail "template env renders ($(cat "$work/tenv.err"))"
+fi
+if render townenv "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'daemons.env[0].name=A' --set 'daemons.env[0].value=daemons' \
+  --set 'daemonTemplates.default.env[0].name=A' --set 'daemonTemplates.default.env[0].value=template'; then
+  check "the template's own env wins" "$work/townenv.yaml" 'value: "template"'
+else
+  fail "template own env renders ($(cat "$work/townenv.err"))"
+fi
+
 rejects "backend crd with listener.enabled=false is refused" nolistener 'needs listener\.enabled=true' \
   "${ON[@]}" --set provisioner.backend=crd --set listener.enabled=false
 
