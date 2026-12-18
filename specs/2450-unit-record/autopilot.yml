@@ -10,10 +10,11 @@ model: opus
 supervised: true
 worktree_branch: feat/2450_m5-unit-record-in-the-orchestrator-store-minimal
 started: 2026-12-18
-phase: milestones
-next_step: "M1 PR open; orchestrator waits on CI and merges"
+phase: done
+next_step: handoff
 prs:
-  - {pr: 2712, purpose: "milestone M1", state: open}
+  - {pr: 2715, purpose: close, state: open}
+  - {pr: 2712, purpose: "milestone M1", state: merged, sha: 14d670d5f77ec9b9433c4952eb061767ddd50e83}
   - pr: 2711
     purpose: design
     state: merged
@@ -23,7 +24,7 @@ milestones:
     tasks: "T001-T011"
     tier: full
     pr: 2712
-    state: running
+    state: done
     deliverable: "a structured session started through the orchestrator leaves a persistent running unit row (implicit coordinator, attempt 1, daemon as placement only) that survives restart; no daemon id in any result, event or record"
 tasks:
   - id: S
@@ -41,10 +42,11 @@ tasks:
     model: opus
     effort: high
     executes: self
-    state: running
+    state: done
     gates:
       - {gate: "Rust scoped gate", status: run, result: "green: core and daemon orchestrator tests, ws_units, store_migrations, fmt, clippy; one unrelated environmental failure terminal_history_store dir mode"}
       - {gate: "Postgres chain", status: excluded, reason: "no PostgreSQL URL in this unit; CI runs the dialect test"}
+  - {id: C, unit: "close unit", model: opus, effort: medium, executes: self, state: done, gates: [{gate: "Rust scoped gate", status: run, result: "fmt clean; ws_units 7, directory and db::units 21, store_migrations 30 green"}, {gate: "Postgres chain", status: excluded, reason: "no PostgreSQL URL; CI runs the dialect test"}]}
 decisions:
   - {id: D1, phase: spec, question: "Implicit coordinator before M12a", answer: "One row per tenant created on first use", by: agent-resolved, evidence: "specs/2286-coordinator/plan.md M5"}
   - {id: D2, phase: spec, question: "Where a no_capacity refusal leaves the store", answer: "No unit row on a refused start", by: agent-resolved, evidence: "issue #2450 scope"}
@@ -133,6 +135,12 @@ reviews:
     snapshot: "c8bb25d008596c4bf46a0bf9660d51437d7fb8a1:76b5e2e709fe1c0462787493ad37d138c3609a61"
     head: 76b5e2e709fe1c0462787493ad37d138c3609a61
     verdict: "CLEAN (fix confirmed, re-review sonnet)"
+  - review: Review close
+    round: 1
+    scope: "2715"
+    snapshot: "880b63c7a9b118ed06134c2c5b6715e19b9bd9f9:20bcfaedd3c313ecfd837427f236803fef04f0f3"
+    head: 20bcfaedd3c313ecfd837427f236803fef04f0f3
+    verdict: "CLEAN (2 MINOR prose, fixed)"
 declined:
   - {milestone: M1, review: B, finding: "F2 no_capacity fake-daemon ws test", why: "not reachable over ws, the M4 gate is in the MCP layer; unknown project and unknown_provider used, stated in the PR"}
   - {milestone: M1, review: B, finding: "F3 events stream names no daemon", why: "the start result and stored record are checked; events carry no daemon by existing design"}
@@ -140,4 +148,6 @@ declined:
 handover: None.
 escalation: None.
 followups:
+  - "no_capacity is not reachable over ws: the start gate lives in the MCP layer"
+  - "No tdd/test-list.md; M1 followed tasks.md order (accepted, tasks.md T015). T020 optional LOW test findings deferred"
   - "Daemon-to-orchestrator report of an agent-side start (agent create_session runs on its own daemon), owned by M7/M18"
