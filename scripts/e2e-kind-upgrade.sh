@@ -173,6 +173,8 @@ m4_diag() {
   newpsql "SELECT * FROM project_registry" >&2 || true
   newpsql "SELECT at, actor, action, target, detail FROM audit_log ORDER BY at DESC LIMIT 15" >&2 || true
   k -n "$NS" logs deployment/micold-orchestrator --all-containers --tail 600 2>&1 | grep -iE "token|task|hold|order|warn|error" | tail -60 >&2 || true
+  # Each session process: its cwd, task host and socket, PATH head and its worktree's origin.
+  k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'for p in /proc/[0-9]*; do e="$(tr "\0" "\n" <$p/environ 2>/dev/null)"; printf "%s" "$e" | grep -q "^MICOLD_" || continue; c="$(readlink $p/cwd)"; echo "pid ${p#/proc/} cwd $c $(printf "%s\n" "$e" | grep -E "^(MICOLD_TASK_HOST|MICOLD_TASK_SOCK|GH_TOKEN|GH_HOST)=" | sed "s/^\(GH_TOKEN\)=.*/\1=<set>/" | tr "\n" " ") PATH=$(printf "%s\n" "$e" | sed -n "s/^PATH=//p" | cut -d: -f1-2) origin=$(git -C "$c" remote get-url origin 2>&1)"; done' >&2 || true
   k -n "$NS" logs micold-daemon-0 -c daemon --tail 400 2>&1 | grep -iE "token|task|order|warn|error" | tail -40 >&2 || true
 }
 run_check M4 m4 || note_rc 1
