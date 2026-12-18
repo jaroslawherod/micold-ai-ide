@@ -291,13 +291,15 @@ pub enum Reason {
     StorageFailed,
     /// The orchestrator gave no enrolment token.
     EnrollmentTokenUnavailable,
+    /// An object of the daemon's name exists and belongs to something else.
+    NameClash,
     /// Something unexpected.
     Internal,
 }
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 11] = [
+    pub const ALL: [Reason; 12] = [
         Reason::TemplateMissing,
         Reason::TemplateInvalid,
         Reason::TemplateFull,
@@ -308,6 +310,7 @@ impl Reason {
         Reason::CrashLoop,
         Reason::StorageFailed,
         Reason::EnrollmentTokenUnavailable,
+        Reason::NameClash,
         Reason::Internal,
     ];
 
@@ -326,6 +329,7 @@ impl Reason {
             Reason::EnrollmentTokenUnavailable => {
                 "the orchestrator did not give an enrolment token yet"
             }
+            Reason::NameClash => "an object of the daemon's name belongs to something else",
             Reason::Internal => "the listener failed unexpectedly",
         }
     }

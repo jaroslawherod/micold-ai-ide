@@ -35,6 +35,8 @@ pub struct InstanceView {
     pub spec: DaemonInstanceSpec,
     /// What the listener last wrote.
     pub status: Option<DaemonInstanceStatus>,
+    /// `metadata.generation`: bumped by every spec change.
+    pub generation: i64,
 }
 
 /// Why an instance call failed.
@@ -104,6 +106,7 @@ fn view_of(object: &kube::api::DynamicObject) -> Option<InstanceView> {
             .data
             .get("status")
             .and_then(|s| serde_json::from_value(s.clone()).ok()),
+        generation: object.metadata.generation.unwrap_or(0),
     })
 }
 
@@ -221,7 +224,17 @@ pub fn cause_of(reason: Option<Reason>) -> FailureCause {
         Some(Reason::QuotaExceeded) => FailureCause::QuotaExceeded,
         Some(Reason::Unschedulable) => FailureCause::PodUnschedulable,
         Some(Reason::Unsupported) => FailureCause::Unsupported,
+        Some(Reason::NameClash) => FailureCause::NameClash,
         _ => FailureCause::Internal,
+    }
+}
+
+/// The status, unless it answers an earlier generation (a `Failed` left from before a resume).
+fn current_status(view: InstanceView) -> Option<DaemonInstanceStatus> {
+    let status = view.status?;
+    match status.observed_generation {
+        Some(observed) if observed < view.generation => None,
+        _ => Some(status),
     }
 }
 
@@ -311,6 +324,7 @@ impl CrdProvisioner {
         (run.events)(ProvisionEvent::Entered(Step::AwaitPod));
         let started = tokio::time::Instant::now();
         let mut first_status: Option<tokio::time::Instant> = None;
+        let mut api_down_since: Option<tokio::time::Instant> = None;
         // The enrol clock is ours; the link wait only needs to outlive it.
         let waiting = link.wait(Duration::from_secs(24 * 3600), &run.cancel);
         tokio::pin!(waiting);
@@ -325,13 +339,23 @@ impl CrdProvisioner {
                 () = tokio::time::sleep(self.bounds.poll) => {}
             }
             let now = tokio::time::Instant::now();
-            let status = self
-                .instances
-                .get(&name)
-                .await
-                .ok()
-                .flatten()
-                .and_then(|v| v.status);
+            let status = match self.instances.get(&name).await {
+                Ok(view) => {
+                    api_down_since = None;
+                    view.and_then(current_status)
+                }
+                // An API that stays unreachable is ours to report, not the listener's.
+                Err(e) => {
+                    let since = *api_down_since.get_or_insert(now);
+                    if now.duration_since(since) >= self.bounds.listener {
+                        return Err(
+                            ProvisionFailure::new(Step::AwaitPod, FailureCause::Internal)
+                                .with_output(e),
+                        );
+                    }
+                    continue;
+                }
+            };
             let listener_late = now.duration_since(started) >= self.bounds.listener;
             match &status {
                 None if listener_late => {

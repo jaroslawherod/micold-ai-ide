@@ -6,6 +6,8 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use futures_util::future::BoxFuture;
+
 use micold_core::daemon_instance::crd::{GROUP, INSTANCE_KIND, VERSION};
 use micold_core::daemon_instance::names;
 use micold_core::daemon_instance::reconcile::{plan, Action, Observed, PodState};
@@ -21,6 +23,9 @@ use crate::orchestrator::provisioning::pod::{classify_pod, PodProgress};
 
 /// The longest wait between two full passes (research D4).
 pub const RESYNC: Duration = Duration::from_secs(30);
+
+/// How soon an instance whose reconcile failed is tried again.
+pub const RETRY: Duration = Duration::from_secs(5);
 
 /// What the executor needs besides the cluster.
 pub struct Executor {
@@ -76,14 +81,34 @@ fn reason_of(error: &ClusterError) -> Reason {
 impl Executor {
     /// One pass over every instance; the shortest requeue any asked for, capped at [`RESYNC`].
     pub async fn reconcile_all(&self) -> Result<Duration, String> {
+        let pass = self.reconcile_while(|| Box::pin(async { true })).await?;
+        Ok(pass.unwrap_or(RESYNC))
+    }
+
+    /// One pass that asks `still_leading` before every instance after the first, and stops
+    /// (`Ok(None)`) when it says no. A failed instance is logged and retried soon; it does not end
+    /// the pass. `Err` only when the instances or templates cannot be listed.
+    pub async fn reconcile_while(
+        &self,
+        mut still_leading: impl FnMut() -> BoxFuture<'static, bool>,
+    ) -> Result<Option<Duration>, String> {
         let templates = self.store.templates().await?;
         let instances = self.store.instances().await?;
         let mut next = RESYNC;
-        for instance in &instances {
-            let wait = self.reconcile(instance, &instances, &templates).await?;
+        for (i, instance) in instances.iter().enumerate() {
+            if i > 0 && !still_leading().await {
+                return Ok(None);
+            }
+            let wait = match self.reconcile(instance, &instances, &templates).await {
+                Ok(wait) => wait,
+                Err(e) => {
+                    tracing::warn!(instance = %instance.name, "listener: reconcile failed: {e}");
+                    RETRY
+                }
+            };
             next = next.min(wait);
         }
-        Ok(next)
+        Ok(Some(next))
     }
 
     async fn exists(&self, kind: ObjectKind, name: &str, instance: &str) -> Result<bool, String> {
@@ -166,7 +191,7 @@ impl Executor {
                             ..DaemonInstanceStatus::new(Phase::Pending).with_reason(reason)
                         };
                         self.write_status(instance, failed).await?;
-                        return Ok(Duration::from_secs(5));
+                        return Ok(RETRY);
                     }
                 }
                 Action::SetStatus(status) => self.write_status(instance, status).await?,
@@ -256,15 +281,25 @@ impl Executor {
         for (kind, body) in bodies {
             match self.cluster.create(kind, &body).await {
                 Ok(_) => {}
-                Err(ClusterError::AlreadyExists) if kind == ObjectKind::Secret => {
+                // Ours from an earlier pass, or someone else's: someone else's is never adopted,
+                // overwritten or deleted. Our Secrets are made again (a new token); the rest kept.
+                Err(ClusterError::AlreadyExists) => {
                     let name = body["metadata"]["name"].as_str().unwrap_or_default();
-                    self.delete(kind, name).await;
-                    self.cluster
-                        .create(kind, &body)
+                    if !self
+                        .exists(kind, name, &instance.name)
                         .await
-                        .map_err(|e| reason_of(&e))?;
+                        .map_err(|_| Reason::Internal)?
+                    {
+                        return Err(Reason::NameClash);
+                    }
+                    if kind == ObjectKind::Secret {
+                        self.delete(kind, name).await;
+                        self.cluster
+                            .create(kind, &body)
+                            .await
+                            .map_err(|e| reason_of(&e))?;
+                    }
                 }
-                Err(ClusterError::AlreadyExists) => {}
                 Err(e) => return Err(reason_of(&e)),
             }
         }

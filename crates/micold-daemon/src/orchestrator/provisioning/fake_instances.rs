@@ -71,6 +71,7 @@ impl InstanceApi for FakeInstances {
                 InstanceView {
                     spec: spec.clone(),
                     status: None,
+                    generation: 1,
                 },
             );
             *self.creates.lock().unwrap() += 1;
@@ -94,6 +95,9 @@ impl InstanceApi for FakeInstances {
             self.check().map_err(InstanceError::Other)?;
             match self.objects.lock().unwrap().get_mut(name) {
                 Some(view) => {
+                    if view.spec.suspended != suspended {
+                        view.generation += 1;
+                    }
                     view.spec.suspended = suspended;
                     Ok(())
                 }

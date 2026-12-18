@@ -181,6 +181,7 @@
                       "CrashLoop",
                       "StorageFailed",
                       "EnrollmentTokenUnavailable",
+                      "NameClash",
                       "Internal"
                     ],
                     "nullable": true,

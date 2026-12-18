@@ -37,8 +37,19 @@ impl Listener {
         if !due {
             return Some(None);
         }
-        match self.exec.reconcile_all().await {
-            Ok(next) => Some(Some(next)),
+        // Renew between instances: a pass longer than the lease must not outlive leadership.
+        let pass = self
+            .exec
+            .reconcile_while(|| {
+                let lease = self.lease.clone();
+                let identity = self.identity.clone();
+                let now = (self.exec.wall_secs)();
+                Box::pin(async move { try_lead(lease.as_ref(), &identity, now).await })
+            })
+            .await;
+        match pass {
+            Ok(None) => None,
+            Ok(Some(next)) => Some(Some(next)),
             Err(e) => {
                 tracing::warn!("listener: reconcile failed: {e}");
                 Some(Some(RENEW))

@@ -125,12 +125,22 @@ else
     [ "$lim" = "250m 268435456" ] || listener_fail "A3 pod limits '$lim'"
     listener_ok A3
 
-    # A4: the client API reaches the daemon on that pod over its link; still one pod, one instance
-    # (SC-006, US2.1). A fresh daemon has no project to open a session in, so the daemon-routed
-    # list_providers request stands in for create_session: both go over the same link.
-    provs="$(e2e_client_call "{\"id\": 4, \"type\": \"list_providers\", \"daemon\": \"$did\"}")" ||
-      listener_fail "A4 list_providers on $did"
-    jq -e '.type == "providers"' >/dev/null 2>&1 <<<"$provs" || listener_fail "A4 list_providers answered: $provs"
+    # A4: a session opens on the daemon in that pod over its link; still one pod, one instance
+    # (SC-006, US2.1). The project is a repository made on the daemon's volume; the session's
+    # provider need not be installed: create_session answers with the session's id either way.
+    repo=/var/lib/micold-daemon/e2e-repo
+    lisk exec "$(lisk get pods -l "$sel" -o name | head -n1)" -c daemon -- sh -c \
+      "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init" ||
+      listener_fail "A4 git init in the daemon pod"
+    e2e_client_call "{\"id\": 4, \"type\": \"add_project\", \"daemon\": \"$did\", \"path\": \"$repo\"}" >/dev/null ||
+      listener_fail "A4 add_project on $did"
+    snap="$(e2e_client_call '{"id": 5, "type": "subscribe"}')" || listener_fail "A4 subscribe"
+    project="$(jq -r '[.snapshot.projects[] | select(tostring | contains("e2e-repo"))][0].id // empty' <<<"$snap")"
+    location="$(jq -r --arg p "$project" '[.snapshot.locations[] | select(.project_id == $p and .is_default)][0].id // empty' <<<"$snap")"
+    [ -n "$project" ] && [ -n "$location" ] || listener_fail "A4 no project or location for $repo: $snap"
+    created="$(e2e_client_call "{\"id\": 6, \"type\": \"create_session\", \"daemon\": \"$did\", \"project\": \"$project\", \"location\": \"$location\", \"kind\": {\"provider\": \"codex\"}}")" ||
+      listener_fail "A4 create_session on $did"
+    jq -e '.session // empty' >/dev/null 2>&1 <<<"$created" || listener_fail "A4 create_session answered: $created"
     [ "$(lisk get pods -l "$sel" -o name | wc -l)" = 1 ] || listener_fail "A4 pod count of $did is not 1"
     [ "$(lisk get daemoninstances -o name | wc -l)" = 1 ] || listener_fail "A4 daemoninstance count is not 1"
     listener_ok A4
@@ -248,8 +258,10 @@ EOF
   fi
   listener_install && e2e_owner_signin "$ns" || listener_fail "A8b restoring the default template"
 
-  # A9: a link that never answers: the pod enrols but the start fails LinkTimeout (the spec's
-  # NotEnrolled) and the instance goes (FR-009, US3.3); then the default values come back.
+  # A9: an advertised link URL nothing answers on: the daemon never links, so the enrol clock runs
+  # out and the start fails LinkTimeout, the provisioner's cause for the spec's NotEnrolled (the
+  # same clock: no link within the bound); the instance goes (FR-009, US3.3). Then the default
+  # values come back.
   if listener_install --set provisioner.advertiseUrl=https://127.0.0.1:1 && e2e_owner_signin "$ns" &&
     bid="$(listener_add_start e2e-badlink)"; then
     listener_wait_state "$bid" failed 90 || listener_fail "A9 $bid is $(listener_row "$bid" state), not failed"

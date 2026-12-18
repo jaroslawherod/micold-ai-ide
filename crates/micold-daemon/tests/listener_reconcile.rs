@@ -7,12 +7,13 @@ use std::sync::{Arc, Mutex};
 
 use futures_util::future::BoxFuture;
 use micold_core::daemon_instance::{
-    DaemonInstanceSpec, DaemonTemplateSpec, ParentRef, Phase, Reason, Retention, Role, TemplateRef,
+    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, ParentRef, Phase, Reason,
+    Retention, Role, TemplateRef,
 };
 use micold_daemon::listener::executor::Executor;
-use micold_daemon::listener::lease::{try_lead, MemoryLease, DURATION_SECS};
+use micold_daemon::listener::lease::{try_lead, LeaseApi, LeaseRecord, MemoryLease, DURATION_SECS};
 use micold_daemon::listener::run::Listener;
-use micold_daemon::listener::store::MemoryStore;
+use micold_daemon::listener::store::{InstanceObject, InstanceStore, MemoryStore, TemplateObject};
 use micold_daemon::listener::token_client::{TokenAnswer, TokenSource, Unavailable};
 use micold_daemon::listener::ListenerConfig;
 use micold_daemon::orchestrator::provisioning::cluster::{Cluster, ObjectKind};
@@ -356,4 +357,132 @@ fn listener_config_defaults_the_lease_name() {
     .unwrap();
     assert_eq!(config.lease, "micold-listener");
     assert_eq!(config.ca_file, None);
+}
+
+/// A store whose finalizer write fails for one instance.
+struct FailingFor {
+    inner: Arc<MemoryStore>,
+    name: String,
+}
+
+impl InstanceStore for FailingFor {
+    fn instances(&self) -> BoxFuture<'_, Result<Vec<InstanceObject>, String>> {
+        self.inner.instances()
+    }
+    fn templates(&self) -> BoxFuture<'_, Result<Vec<TemplateObject>, String>> {
+        self.inner.templates()
+    }
+    fn set_status<'a>(
+        &'a self,
+        name: &'a str,
+        status: &'a DaemonInstanceStatus,
+    ) -> BoxFuture<'a, Result<(), String>> {
+        self.inner.set_status(name, status)
+    }
+    fn set_finalizer<'a>(&'a self, name: &'a str, on: bool) -> BoxFuture<'a, Result<(), String>> {
+        if name == self.name {
+            return Box::pin(async { Err("refused".to_owned()) });
+        }
+        self.inner.set_finalizer(name, on)
+    }
+}
+
+#[tokio::test]
+async fn one_failing_instance_does_not_stop_the_pass_for_the_others() {
+    let w = world(Retention::Delete);
+    let bad = w.store.create(coordinator("d1"));
+    w.store.create(coordinator("d2"));
+    let exec = Executor {
+        store: Arc::new(FailingFor {
+            inner: w.store.clone(),
+            name: bad,
+        }),
+        ..executor(&w.store, &w.cluster, &w.tokens)
+    };
+    for _ in 0..2 {
+        let next = exec.reconcile_all().await.unwrap();
+        assert!(next <= std::time::Duration::from_secs(5), "{next:?}");
+    }
+    assert!(w.has(ObjectKind::Pod, "micold-d2"));
+    assert!(!w.has(ObjectKind::Pod, "micold-d1"));
+}
+
+/// A lease that lets `puts` writes through, then refuses every write (another replica took it).
+struct LosingLease {
+    inner: MemoryLease,
+    puts: Mutex<u32>,
+}
+
+impl LeaseApi for LosingLease {
+    fn get(&self) -> BoxFuture<'_, Result<Option<LeaseRecord>, String>> {
+        self.inner.get()
+    }
+    fn put<'a>(&'a self, record: &'a LeaseRecord) -> BoxFuture<'a, Result<(), String>> {
+        let mut left = self.puts.lock().unwrap();
+        if *left == 0 {
+            return Box::pin(async { Err("conflict".to_owned()) });
+        }
+        *left -= 1;
+        self.inner.put(record)
+    }
+}
+
+#[tokio::test]
+async fn a_leader_that_loses_the_lease_mid_pass_stops_reconciling() {
+    let w = world(Retention::Delete);
+    w.store.create(coordinator("d1"));
+    w.store.create(coordinator("d2"));
+    let lease: Arc<dyn LeaseApi> = Arc::new(LosingLease {
+        inner: MemoryLease::default(),
+        puts: Mutex::new(1),
+    });
+    let listener = Listener {
+        exec: executor(&w.store, &w.cluster, &w.tokens),
+        lease,
+        identity: "a".into(),
+        wake: Arc::new(tokio::sync::Notify::new()),
+    };
+    assert_eq!(listener.step(100, true).await, None, "lost mid-pass");
+    assert!(w.store.get("micold-d1").unwrap().has_finalizer);
+    assert!(
+        !w.store.get("micold-d2").unwrap().has_finalizer,
+        "nothing after the lease is lost"
+    );
+}
+
+#[tokio::test]
+async fn a_pod_of_the_same_name_owned_by_something_else_is_a_name_clash() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.cluster
+        .seed(ObjectKind::Pod, "micold-d1", &[("app", "someone-else")]);
+    w.passes(2).await;
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Pending, Some(Reason::NameClash)))
+    );
+    let pod = w.cluster.body(ObjectKind::Pod, "micold-d1").unwrap();
+    assert!(pod["metadata"]["labels"]["micold.dev/instance"].is_null());
+}
+
+#[tokio::test]
+async fn a_secret_of_the_same_name_owned_by_something_else_is_kept_and_a_name_clash() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.cluster.seed(
+        ObjectKind::Secret,
+        "micold-d1-config",
+        &[("app", "someone-else")],
+    );
+    w.passes(2).await;
+    assert_eq!(
+        w.phase(&name),
+        Some((Phase::Pending, Some(Reason::NameClash)))
+    );
+    let secret = w
+        .cluster
+        .body(ObjectKind::Secret, "micold-d1-config")
+        .unwrap();
+    assert!(secret["metadata"]["labels"]["micold.dev/instance"].is_null());
+    assert!(!w.has(ObjectKind::Pod, "micold-d1"));
 }

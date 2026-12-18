@@ -247,3 +247,42 @@ async fn the_api_down_is_unknown_state() {
     rig.instances.set_down(true);
     assert_eq!(rig.provisioner.state(&row()).await, TargetState::Unknown);
 }
+
+#[tokio::test(start_paused = true)]
+async fn a_failed_status_from_an_earlier_generation_is_ignored_on_takeover() {
+    let rig = rig(true).await;
+    let start = rig.start();
+    advance(3).await;
+    rig.status(Phase::Ready, None);
+    rig.links.report(ID, LinkOutcome::Accepted);
+    start.await.unwrap().unwrap();
+    rig.provisioner.stop(&row()).await.unwrap();
+    let generation = rig.instances.instance(&name()).unwrap().generation;
+    let stale = DaemonInstanceStatus {
+        observed_generation: Some(generation),
+        ..DaemonInstanceStatus::new(Phase::Failed).with_reason(Reason::CrashLoop)
+    };
+    rig.instances.set_status(&name(), stale);
+
+    let links = Arc::new(LinkOutcomeSink::new());
+    let restarted = Rig {
+        instances: rig.instances.clone(),
+        lease: rig.lease.clone(),
+        links: links.clone(),
+        provisioner: rig.provisioner.clone(),
+    };
+    let again = restarted.start();
+    advance(3).await;
+    assert!(rig.instances.instance(&name()).unwrap().generation > generation);
+    links.report(ID, LinkOutcome::Accepted);
+    again.await.unwrap().unwrap();
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_api_that_stays_down_while_waiting_is_internal_not_listener_not_running() {
+    let rig = rig(true).await;
+    let start = rig.start();
+    advance(3).await;
+    rig.instances.set_down(true);
+    assert_eq!(cause(start.await.unwrap()), FailureCause::Internal);
+}
