@@ -9,7 +9,7 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M1: T001-T006 done, reviews A and B, then the M1 PR"
+next_step: "M1 PR open; orchestrator waits on CI and merges; then M2"
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
@@ -24,7 +24,7 @@ milestones:
     tasks: T001-T006
     tier: full
     deliverable: "A daemon refuses create_session and session-starting create_worktree with no_capacity and a reason at its cap or short of memory or load; default mode block. Reviews and completes the #2704 code (reviews A and B), not a rewrite."
-    state: running
+    state: pr-open
   - id: M2
     tasks: T007-T010
     tier: full
@@ -74,7 +74,7 @@ tasks:
         reason: "scoped gate runs before the PR; CI runs the rest"
 decisions:
   - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
-  - {id: D2, phase: spec, question: "Default mode", answer: "warn", by: agent-resolved, evidence: "as role rows (2416)"}
+  - {id: D2, phase: spec, question: "Default mode", answer: "SUPERSEDED by D4: block", by: agent-resolved, evidence: "as role rows (2416)"}
   - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "SUPERSEDED: delete them (issue criterion 2); callers move to start_capacity and queue.sh pop --gate", by: agent-resolved, evidence: "issue acceptance; scripts cannot reach the tool server, so the agent passes the verdict"}
   - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
   - {id: D6, phase: milestone, question: "How the daemon test fixtures pin the gate open", answer: "a configuration is set once (DaemonState::set_config is a no-op after the first), so serve_tool_server pins `mode = warn` when no config is set, set_session_config and the Live file add the pin, Fixture::unconfigured() is for tests that set their own config; mcp_start_gate runs the defaults", by: agent-resolved, evidence: "state.rs set_config OnceLock"}
@@ -128,11 +128,19 @@ reviews:
     snapshot: "65b64d776c4d4447703a831d7e1ca31361fb3d65:9166c0f7a89b27bd68cb53b15ccbdb356ebf5ae2"
     head: 892375b5a47967b6396dcd614847603e2987423c
     verdict: CLEAN
+  - review: "code A (M1, #2704 code included)"
+    round: 1
+    scope: "git diff b17948da6^..HEAD -- crates docs; code-review high. F1 MAJOR starting sessions uncounted: fixed; F2 MAJOR block-with-room half ran in warn (config set once): fixed, split test; F3 MAJOR cores from available_parallelism: fixed, sched_getaffinity like nproc"
+    snapshot: "7f6f2b8d93e68e528a4c27538914b19afb08b631:de07747892f01ec4af2bfae8fd0661f269fa494f"
+    head: de07747892f01ec4af2bfae8fd0661f269fa494f
+    verdict: CHANGES
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
 handover: None.
 escalation: None.
+  - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
 followups:
+  - "Review A M1 MINORs: validate session.start_gate.max_load (finite, positive; NaN disables the load check); count Restarting sessions in live_session_counts; concurrent starts still race between gate and registration (reserve a slot under the gate's lock)"
   - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
   - "Delete supervisor.sh cap and gate with their callers (M5 queue, M20 skill shrink); flip start_gate.mode default to block one release later"
   - "Live-count refusal has a core table test only; a daemon test needs live child processes"
