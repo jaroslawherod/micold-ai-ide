@@ -11,7 +11,7 @@ use micold_core::memory::{MemoryEvents, MemorySnapshot};
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT};
 use super::mcp_support::host_config;
 
-fn sample(limit_mib: u64, available_mib: u64) -> MemorySnapshot {
+pub(crate) fn sample(limit_mib: u64, available_mib: u64) -> MemorySnapshot {
     MemorySnapshot {
         limit_mib,
         current_mib: limit_mib.saturating_sub(available_mib),
@@ -24,7 +24,7 @@ fn sample(limit_mib: u64, available_mib: u64) -> MemorySnapshot {
 }
 
 /// An explicit block mode, and a load bar no test host reaches.
-const BLOCK: &str = "[session.start_gate]\nmode = \"block\"\nmax_load = 1000000.0\n";
+pub(crate) const BLOCK: &str = "[session.start_gate]\nmode = \"block\"\nmax_load = 1000000.0\n";
 
 fn assert_no_capacity(error: &serde_json::Value) {
     assert_eq!(error["code"], "no_capacity", "{error}");

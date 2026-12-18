@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 /// The read-only tools, shipped in milestone M1.
-const READ_TOOLS: [&str; 8] = [
+const READ_TOOLS: [&str; 9] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -27,10 +27,11 @@ const READ_TOOLS: [&str; 8] = [
     "list_resumable_sessions",
     "read_session_output",
     "neighbourhood",
+    "start_capacity",
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 19] = [
+const SHIPPED: [&str; 20] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -39,6 +40,7 @@ const SHIPPED: [&str; 19] = [
     "list_resumable_sessions",
     "read_session_output",
     "neighbourhood",
+    "start_capacity",
     "create_worktree",
     "rename_worktree",
     "delete_worktree",
@@ -175,6 +177,23 @@ fn the_read_tools_parse_their_arguments() {
             session: SessionRef(id)
         }
     );
+}
+
+/// Spec 2449 FR-008 (T008): `start_capacity` takes no argument, is read-only and never mutating.
+#[test]
+fn start_capacity_parses_without_arguments_and_rejects_extra_ones() {
+    assert_eq!(
+        parse_call("start_capacity", &json!({})).unwrap(),
+        Operation::StartCapacity
+    );
+    assert_eq!(
+        parse_call("start_capacity", &Value::Null).unwrap(),
+        Operation::StartCapacity
+    );
+    invalid("start_capacity", json!({"role": "worker", "extra": 1}));
+    assert!(!is_mutating_tool("start_capacity"));
+    assert_eq!(Operation::StartCapacity.tool_name(), "start_capacity");
+    assert!(Operation::StartCapacity.audit_target().is_empty());
 }
 
 /// Spec 1945 (contracts/mcp-neighbourhood.md): `neighbourhood` takes no argument, and

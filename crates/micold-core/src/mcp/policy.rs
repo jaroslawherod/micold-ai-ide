@@ -232,6 +232,7 @@ fn writes_repo(operation: &Operation) -> bool {
     match operation {
         Operation::Whoami
         | Operation::Neighbourhood
+        | Operation::StartCapacity
         | Operation::ListWorktrees { .. }
         | Operation::ListBranches
         | Operation::ListSessions { .. }
