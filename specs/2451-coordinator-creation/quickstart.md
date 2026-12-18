@@ -11,7 +11,7 @@
 
 Run on the M1 head (`abdf19958`) and again in the close unit:
 
-- Steps 1-3: core coordinator, classify and memory-store tests 53 passed; daemon `orchestrator::tokens` and `orchestrator::db::coordinators` 23 passed, 1 ignored (the PostgreSQL concurrent-set test, CI's); `store_migrations` green on SQLite (PostgreSQL in CI).
+- Steps 1-3: core coordinator, classify and memory-store tests 53 passed at the M1 head (52 after the close removed one duplicate test, T019); daemon `orchestrator::tokens` and `orchestrator::db::coordinators` 23 passed, 1 ignored (the PostgreSQL concurrent-set test, CI's); `store_migrations` green on SQLite (PostgreSQL in CI).
 - Step 4: `ws_coordinators` (with `ws_viewer` and `store_migrations`) 46 passed, 1 ignored.
 - Step 5: `scripts/api-types.sh --check` current; `cargo test -p micold-core --test main client_api` 11 passed (M1 unit, at `451b7b910`; wire unchanged since).
 - Step 6: every acceptance scenario maps to a passing test: [tdd/verification.md](tdd/verification.md), *Traceability*.

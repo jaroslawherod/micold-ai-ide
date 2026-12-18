@@ -14,7 +14,7 @@ criteria_total: 17 # FR-001..FR-012, SC-001..SC-005
 criteria_covered: 16 # FR-011 is a non-requirement (M12b), no test by design
 mutation_score: unmeasured # no mutation tool in this environment; 7 deliberate mutants, 7 caught
 mutants_survived: 0
-suite: "targeted: core lib 53 passed; daemon lib (tokens, db::coordinators) 23 passed, 1 ignored; orchestrator target (ws_coordinators, ws_viewer, store_migrations) 46 passed, 1 ignored"
+suite: "targeted: core lib 53 passed at abdf19958 (52 after T019); daemon lib (tokens, db::coordinators) 23 passed, 1 ignored; orchestrator target (ws_coordinators, ws_viewer, store_migrations) 46 passed, 1 ignored"
 ---
 
 # TDD Verification: Coordinator creation and project selection
@@ -57,7 +57,7 @@ The cycle log does not record the exact command of each red, and the history can
 | 4 | LOW | `assert!(len() == 1)` hid the actual count on failure | `crates/micold-daemon/tests/orchestrator/ws_coordinators.rs:175` | fixed in the close PR (T020): `assert_eq!` |
 | 5 | LOW | `rows[0]` assumes the store holds only the test's coordinator (no `implicit` row, since no unit starts) | `ws_coordinators.rs:183,257` | recorded; the assertion fails loudly if that changes |
 
-Properties: the suite is fast (the coordinator tests run in under 6 s together), isolated (temp dirs, a fresh tenant for the PostgreSQL test), and deterministic except the two concurrency tests, whose assertions hold for any interleaving (`coordinators.rs:355,378`).
+Properties: the suite is fast (the coordinator tests run in under 6 s together), isolated (temp dirs, a fresh tenant for the PostgreSQL test), and deterministic except the two concurrency tests, whose assertions hold for any interleaving (`concurrent_creates_of_one_name_yield_one_row`, `concurrent_sets_leave_one_whole_list` in `db/coordinators.rs`).
 
 ## Mutation results
 
