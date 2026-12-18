@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: milestones
-next_step: "M1 continue: T007-T010 (daemon state area, tagged project, link arms; M12a-independent), then T005/T006 and T011-T014 once M12a #2451 is on origin/main"
+next_step: "M1 continue once M12a #2451 is on origin/main: T005/T006, T011-T014, then verify (reviews A and B) and the M1 PR"
 prs: []
 milestones:
   - id: M1
@@ -73,7 +73,29 @@ tasks:
       - gate: kind e2e C1-C3
         status: excluded
         reason: "kind/kubectl unavailable in the cloud container; CI with run-e2e (T013 not written yet)"
-  - id: M1-T005-T014
+  - id: M1-T007-T010
+    unit: milestone unit M1 part 2 (local branch m1-2460)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo fmt --check
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-daemon --lib, --test main, --test one_session_per_worktree, --test cleared_session_restart"
+        status: run
+        result: "pass (746, 154, 36, 2); T007 red against a todo!() stub (8 failed), T009 red shown by mutation (refusal and identity filter removed: 2 failed)"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind/kubectl unavailable in the cloud container; T013 waits on M12a"
+  - id: M1-T005-T006-T011-T014
     unit: milestone unit M1
     model: opus
     effort: high
@@ -83,6 +105,9 @@ tasks:
       - gate: M12a state check (origin/main 12cbc1664, 2026-12-18)
         status: run
         result: "not merged: PR #2728 is a draft with spec artifacts only, no create_coordinator, CoordinatorStore or migration 0018 in code"
+      - gate: M12a state check (origin/main fddec1b3f, 2026-12-18 19:21)
+        status: run
+        result: "not merged: no create_coordinator or CoordinatorStore under crates/ on origin/main"
 decisions:
   - id: D13
     phase: milestones
@@ -231,15 +256,18 @@ reviews:
     verdict: "CLEAN: 1 MINOR fixed (stale pending row dropped)"
 declined: []
 handover: |
-  Done (local commits on m1-2460, not pushed): T001-T004. Wire: ClientMsg::{CoordinatorSessionStart, CoordinatorLedgerWrite,
-  CoordinatorAreaRemove}, OperationResult::CoordinatorSessionStarted, ProjectSnapshot.area (before pane_layout), PROTOCOL_VERSION 117,
-  CAP_COORDINATOR_AREA (defined; NOT yet announced in orchestrator_link/mod.rs DAEMON capabilities: announce it in T010 only, with the arms).
-  Project::area + CoordinatorAreaTag persisted in StoredProject (catalog.rs snapshot carries p.area). Briefing::first/render in
-  core orchestrator/briefing.rs (NO_PROJECTS const). Busy is the ErrorKind used for an occupied area (there is no Occupied kind;
-  catalog::CreateSessionError::Occupied maps to it in server.rs ~1913).
-  Next: T007 red test crates/micold-daemon/tests/state_area.rs (wire into tests/main.rs; one_session_per_worktree.rs and
-  cleared_session_restart.rs are separate [[test]] targets in Cargo.toml), then T008 src/state_area.rs, T009/T010.
-  Waits on M12a (#2451 PR #2728, draft): T005/T006, T011-T014 (see decision D13). Reviews A and B not run yet.
-  No local-only blockers; the two core settings test failures are root-only environment noise.
+  Done (local commits on m1-2460, not pushed): T001-T004 (part 1) and T007-T010 (part 2).
+  T008 crates/micold-daemon/src/state_area.rs: StateArea::{at, ensure, exists, write_ledger, commit_changes, remove, watch},
+  existing(), StartRefusal, Started; repo <data_dir>/coordinator-areas/<id> (main, empty root commit), worktree
+  .claude/worktrees/state (branch state), layout committed; runtime git author (-c user.*), no hooks, no signing; one global
+  commit mutex; AreaWatch = notify watcher + thread, 2 s settle. T010: DaemonState::{data_dir, start_coordinator_session,
+  write_coordinator_ledger, remove_coordinator_area, watch_existing_areas (called at boot in server.rs), area_of}; field
+  area_watches; Catalog::{register_area_project (not made active), area_of}; Standing::coordinator_area() in core depth.rs;
+  server.rs arms for the three ClientMsg (spawn_blocking; Busy names the occupant; NotFound "area_missing" = server::AREA_MISSING);
+  spawn_session_start reply now carries its OperationResult; refuse_area_project on ProjectAdd/Remove/Rename;
+  CAP_COORDINATOR_AREA announced; orchestrator_link::announced_identities, list.rs and watch.rs skip tagged projects.
+  Tests: tests/state_area.rs (wired in tests/main.rs), 3 area tests in one_session_per_worktree.rs, 1 in cleared_session_restart.rs.
+  Next: when M12a #2451 is on origin/main: T005/T006, T011-T014, then verify.md (review A high, review B once) and the M1 PR.
+  Reviews A and B not run yet (milestone incomplete). Root-only core settings test failures remain environment noise.
 escalation: None.
 followups: []

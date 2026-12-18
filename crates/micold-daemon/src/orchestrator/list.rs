@@ -296,7 +296,12 @@ impl Conversation {
     /// Store the project identities of a catalogue just read, so the daemon can be named for its
     /// projects while it is offline (#1727).
     fn refresh_identities(&self, catalog: &CatalogSnapshot) {
-        let identities = catalog.projects.iter().map(|p| p.identity.clone());
+        // A coordinator's state area is no project of the registry (#2460 FR-018).
+        let identities = catalog
+            .projects
+            .iter()
+            .filter(|p| p.area.is_none())
+            .map(|p| p.identity.clone());
         self.shared.update(|registry| {
             (
                 (),
@@ -392,7 +397,12 @@ impl Drop for Conversation {
 
 /// The `kind` rows of a daemon's catalogue.
 fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
-    let projects = catalog.projects;
+    // A coordinator's state area is no project the user lists (#2460 FR-018).
+    let projects: Vec<_> = catalog
+        .projects
+        .into_iter()
+        .filter(|p| p.area.is_none())
+        .collect();
     match kind {
         ListKind::Projects => ListRows::Projects(projects),
         ListKind::Worktrees => {

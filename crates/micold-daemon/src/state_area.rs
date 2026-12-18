@@ -1,0 +1,352 @@
+//! A coordinator's state area on this daemon (#2460 M1, FR-017 to FR-020; Refs #2453).
+//!
+//! One local git repository per coordinator at `<data_dir>/coordinator-areas/<coordinator id>/`
+//! (branch `main`, one empty root commit), and the area is its worktree `.claude/worktrees/state`
+//! on branch `state` (research R2). The runtime writes the layout once; then each settled change
+//! is one commit ([`AreaWatch`], R4) and `ledger.md` is replaced only by
+//! [`StateArea::write_ledger`]. Nothing is pushed: the repository has no remote. The area is
+//! daemon state: it lives on the data directory's volume and may be lost with it (FR-020).
+//!
+//! Every function here runs `git` or touches the disk: call it off the async runtime.
+
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::mpsc;
+use std::time::Duration;
+
+/// The directory under the data directory that holds every coordinator's repository.
+pub const AREAS_DIR: &str = "coordinator-areas";
+
+/// The area's worktree directory name (`SessionLocation::Worktree`) and its branch.
+pub const WORKTREE: &str = "state";
+
+/// How long the area must be quiet before its changes are committed (R4).
+pub const SETTLE: Duration = Duration::from_secs(2);
+
+/// The mirror of the coordinator's unit rows, written by the runtime only (FR-017).
+const LEDGER: &str = "ledger.md";
+
+/// The author of the area's commits: the runtime, never the user's identity, so a daemon with no
+/// git identity configured still commits.
+const AUTHOR: [&str; 2] = [
+    "user.name=micold coordinator runtime",
+    "user.email=coordinator-runtime@micold.invalid",
+];
+
+/// One commit at a time on this daemon: the watcher and a ledger write may race for the index.
+static COMMITTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+/// The ids of the coordinators that have an area under `data_dir`, sorted. Read at boot so each
+/// gets its watcher again.
+pub fn existing(data_dir: &Path) -> Vec<String> {
+    let mut ids: Vec<String> = std::fs::read_dir(data_dir.join(AREAS_DIR))
+        .map(|dir| {
+            dir.flatten()
+                .filter(|e| e.path().is_dir())
+                .filter_map(|e| e.file_name().into_string().ok())
+                .filter(|id| valid_id(id))
+                .collect()
+        })
+        .unwrap_or_default();
+    ids.sort();
+    ids
+}
+
+/// Whether `id` can name a directory: no separator, no leading dot, not empty.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && !id.starts_with('.') && !id.contains(['/', '\\', '\0']) && id.len() <= 128
+}
+
+/// The state area of one coordinator under one data directory.
+#[derive(Debug, Clone)]
+pub struct StateArea {
+    coordinator: String,
+    repo: PathBuf,
+}
+
+impl StateArea {
+    /// The area of `coordinator` under `data_dir`, whether or not it exists. An id that cannot
+    /// name a directory (a separator, a leading dot, empty) is `InvalidInput`.
+    pub fn at(data_dir: &Path, coordinator: &str) -> io::Result<Self> {
+        if !valid_id(coordinator) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!("{coordinator:?} cannot name a state area"),
+            ));
+        }
+        Ok(Self {
+            coordinator: coordinator.to_string(),
+            repo: data_dir.join(AREAS_DIR).join(coordinator),
+        })
+    }
+
+    /// The coordinator's id.
+    pub fn coordinator(&self) -> &str {
+        &self.coordinator
+    }
+
+    /// The repository: the catalog project the area's session belongs to.
+    pub fn repo(&self) -> &Path {
+        &self.repo
+    }
+
+    /// The area itself: the repository's worktree `state`.
+    pub fn worktree(&self) -> PathBuf {
+        self.repo.join(".claude/worktrees").join(WORKTREE)
+    }
+
+    /// Whether the area is there: its repository and its worktree.
+    pub fn exists(&self) -> bool {
+        self.repo.join(".git").is_dir() && self.worktree().join(".git").exists()
+    }
+
+    /// Create the area if it is not there (FR-017) and answer whether it was created. One that
+    /// is there is reused as it is, `name` included. A creation that fails part way removes what
+    /// it made, so the next try starts clean.
+    pub fn ensure(&self, name: &str) -> io::Result<bool> {
+        if self.exists() {
+            return Ok(false);
+        }
+        // A half-made area from an earlier failure is not reused.
+        self.remove()?;
+        self.create(name).inspect_err(|_| {
+            let _ = self.remove();
+        })?;
+        Ok(true)
+    }
+
+    fn create(&self, name: &str) -> io::Result<()> {
+        std::fs::create_dir_all(&self.repo)?;
+        git(&self.repo, &["init", "-q", "-b", "main"])?;
+        // The worktrees live inside the repository; git must not see them as its own files.
+        let info = self.repo.join(".git/info");
+        std::fs::create_dir_all(&info)?;
+        std::fs::write(info.join("exclude"), ".claude/\n")?;
+        git(
+            &self.repo,
+            &[
+                "commit",
+                "-q",
+                "--allow-empty",
+                "-m",
+                "Create the repository",
+            ],
+        )?;
+        let worktree = self.worktree();
+        let path = worktree.to_str().ok_or_else(|| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the data directory is not UTF-8",
+            )
+        })?;
+        git(&self.repo, &["worktree", "add", "-q", "-b", WORKTREE, path])?;
+        std::fs::write(worktree.join("memory.md"), "")?;
+        std::fs::write(worktree.join("decisions.md"), "")?;
+        std::fs::create_dir_all(worktree.join("notes"))?;
+        std::fs::write(worktree.join("notes/.keep"), "")?;
+        std::fs::write(worktree.join(LEDGER), "")?;
+        std::fs::write(
+            worktree.join("coordinator.toml"),
+            coordinator_toml(&self.coordinator, name),
+        )?;
+        self.commit_with("Create the state area")?;
+        Ok(())
+    }
+
+    /// Replace `ledger.md` with `content` and commit it as its own change (FR-017). `NotFound`
+    /// when the area is not there; nothing is created then.
+    pub fn write_ledger(&self, content: &str) -> io::Result<()> {
+        if !self.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                format!("no state area for {}", self.coordinator),
+            ));
+        }
+        std::fs::write(self.worktree().join(LEDGER), content)?;
+        self.commit_with("Update ledger.md")?;
+        Ok(())
+    }
+
+    /// Commit every change in the area as one commit whose subject names the changed paths
+    /// (FR-019). `Ok(false)` when there was nothing to commit.
+    pub fn commit_changes(&self) -> io::Result<bool> {
+        self.commit(subject_naming)
+    }
+
+    fn commit_with(&self, subject: &str) -> io::Result<bool> {
+        self.commit(|_| subject.to_string())
+    }
+
+    /// Stage everything and, when anything is staged, commit it with the subject `subject` makes
+    /// of the staged paths.
+    fn commit(&self, subject: impl FnOnce(&[&str]) -> String) -> io::Result<bool> {
+        let _one = COMMITTING.lock().unwrap_or_else(|e| e.into_inner());
+        let worktree = self.worktree();
+        git(&worktree, &["add", "-A"])?;
+        let staged = git(&worktree, &["diff", "--cached", "--name-only"])?;
+        let paths: Vec<&str> = staged.lines().filter(|l| !l.is_empty()).collect();
+        if paths.is_empty() {
+            return Ok(false);
+        }
+        git(&worktree, &["commit", "-q", "-m", &subject(&paths)])?;
+        Ok(true)
+    }
+
+    /// Delete the area: its worktree and its repository (FR-020). An absent area is a success.
+    pub fn remove(&self) -> io::Result<()> {
+        match std::fs::remove_dir_all(&self.repo) {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
+    }
+
+    /// Commit each settled change of the area until the returned watch is dropped (FR-019, R4).
+    pub fn watch(&self) -> io::Result<AreaWatch> {
+        use notify::{RecursiveMode, Watcher};
+        let (tx, rx) = mpsc::channel::<()>();
+        let worktree = self.worktree();
+        let mut watcher =
+            notify::recommended_watcher(move |event: notify::Result<notify::Event>| {
+                // Reads are events too; git's own reads while committing must not wake it again.
+                if matches!(&event, Ok(e) if !e.kind.is_access() && !only_git(&e.paths)) {
+                    let _ = tx.send(());
+                }
+            })
+            .map_err(io::Error::other)?;
+        watcher
+            .watch(&worktree, RecursiveMode::Recursive)
+            .map_err(io::Error::other)?;
+        let area = self.clone();
+        std::thread::Builder::new()
+            .name(format!("state-area-{}", self.coordinator))
+            .spawn(move || settle_and_commit(&area, &rx))?;
+        Ok(AreaWatch { _watcher: watcher })
+    }
+}
+
+/// Why a coordinator session was not started in its area (`CoordinatorSessionStart`).
+#[derive(Debug)]
+pub enum StartRefusal {
+    /// `require_existing_area` and the area is not there: nothing was created (R9).
+    AreaMissing,
+    /// The coordinator id cannot name a directory.
+    InvalidId(io::Error),
+    /// This daemon has no data directory to keep areas in.
+    NoDataDir,
+    /// Creating the area or registering its project failed.
+    Io(io::Error),
+    /// The catalog refused the session: [`crate::catalog::CreateSessionError::Occupied`] when a
+    /// session is in the area already (FR-018).
+    Create(crate::catalog::CreateSessionError),
+}
+
+/// A coordinator session started in its area.
+#[derive(Debug, Clone, Copy)]
+pub struct Started {
+    /// The new session.
+    pub session: micold_core::session::SessionId,
+    /// The area was created by this start (FR-017).
+    pub area_created: bool,
+}
+
+/// Watches one area while held; dropping it stops the watcher and ends its commit thread.
+pub struct AreaWatch {
+    _watcher: notify::RecommendedWatcher,
+}
+
+impl std::fmt::Debug for AreaWatch {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("AreaWatch")
+    }
+}
+
+/// Wait for a change, then for [`SETTLE`] of quiet, then commit; until the watcher is dropped.
+fn settle_and_commit(area: &StateArea, changes: &mpsc::Receiver<()>) {
+    while changes.recv().is_ok() {
+        loop {
+            match changes.recv_timeout(SETTLE) {
+                Ok(()) => continue,
+                Err(mpsc::RecvTimeoutError::Timeout) => break,
+                Err(mpsc::RecvTimeoutError::Disconnected) => return,
+            }
+        }
+        if !area.exists() {
+            return;
+        }
+        if let Err(e) = area.commit_changes() {
+            tracing::warn!(coordinator = %area.coordinator, error = %e, "the state area change was not committed");
+        }
+    }
+}
+
+/// Whether every path of an event is the worktree's `.git` link file.
+fn only_git(paths: &[PathBuf]) -> bool {
+    !paths.is_empty()
+        && paths
+            .iter()
+            .all(|p| p.components().any(|c| c.as_os_str() == ".git"))
+}
+
+/// `Update a, b and 3 more`: the changed paths, at most three named.
+fn subject_naming(paths: &[&str]) -> String {
+    const NAMED: usize = 3;
+    let named = paths[..paths.len().min(NAMED)].join(", ");
+    match paths.len().saturating_sub(NAMED) {
+        0 => format!("Update {named}"),
+        more => format!("Update {named} and {more} more"),
+    }
+}
+
+fn coordinator_toml(id: &str, name: &str) -> String {
+    let mut doc = toml_edit::DocumentMut::new();
+    doc["id"] = toml_edit::value(id);
+    doc["name"] = toml_edit::value(name);
+    doc.to_string()
+}
+
+/// Run `git` in `dir` as the runtime, with no hook and no signing; its stdout on success.
+fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
+    let mut command = Command::new("git");
+    command.arg("-C").arg(dir);
+    for setting in AUTHOR
+        .iter()
+        .chain(&["commit.gpgsign=false", "core.hooksPath=/dev/null"])
+    {
+        command.args(["-c", setting]);
+    }
+    let out = command
+        .args(args)
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .stdin(std::process::Stdio::null())
+        .output()?;
+    if !out.status.success() {
+        return Err(io::Error::other(format!(
+            "git {}: {}",
+            args.first().copied().unwrap_or_default(),
+            String::from_utf8_lossy(&out.stderr).trim()
+        )));
+    }
+    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_subject_names_at_most_three_paths() {
+        assert_eq!(subject_naming(&["a"]), "Update a");
+        assert_eq!(
+            subject_naming(&["a", "b", "c", "d", "e"]),
+            "Update a, b, c and 2 more"
+        );
+    }
+
+    #[test]
+    fn the_toml_quotes_the_name() {
+        let toml = coordinator_toml("c-1", "say \"hi\"");
+        let parsed: toml_edit::DocumentMut = toml.parse().unwrap();
+        assert_eq!(parsed["name"].as_str(), Some("say \"hi\""));
+    }
+}

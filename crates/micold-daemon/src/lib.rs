@@ -72,6 +72,7 @@ pub mod singleton;
 pub mod startup_edit;
 pub mod startup_script;
 pub mod state;
+pub mod state_area;
 pub mod stateless;
 pub mod status_relay;
 pub mod structured;
