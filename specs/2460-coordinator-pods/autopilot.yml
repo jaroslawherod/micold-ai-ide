@@ -632,8 +632,20 @@ reviews:
     snapshot: "93213241a278fa2c972d8fe2d90a29d784c9db7d:424ccd1f8a95666182b00dbf3c34402a8bfa9895"
     head: a67d7f02b0a51d976dd21bdf15eebd11472a1c59
     verdict: "CLEAN: 3 MINOR (F1 restore capability wording, F2 clarifications heading, F3 wrap) fixed, prose only, in a67d7f02b"
+  - review: "Review A M4 (code-review high)"
+    round: 1
+    scope: M4
+    snapshot: "e3f6d93519d32d3245a788158eea8e6030db0e26:d89dc5d25c12dae0ece8c48877cb92b424398cd2"
+    head: d89dc5d25c12dae0ece8c48877cb92b424398cd2
+    verdict: pending
+  - review: "Review B M4 (conformance)"
+    round: 1
+    scope: M4
+    snapshot: "e3f6d93519d32d3245a788158eea8e6030db0e26:d89dc5d25c12dae0ece8c48877cb92b424398cd2"
+    head: d89dc5d25c12dae0ece8c48877cb92b424398cd2
+    verdict: pending
 declined: []
 handover: |
-  M3 merged 2026-12-19 (PR #2752 -> e1386c5f7). Built in 6 opus unit parts; 4 review rounds (r1 1 BLOCKER + 8 MAJOR, r2 5 MAJOR + 2 MINOR, r3 CLEAN + 1 MINOR fixed, r4 CLEAN). First CI run was red on three tests out of date with M3 behaviour (area session restart replaces an ended session; stop of a daemon hosting an area session needs confirm; a new area has root+layout+ledger commits). Open MINORs from r4 (kind scripts only): C2 confirmed-stop reply unchecked; co_fresh_area lets a carried 'Update ledger.md' commit pass. revoke_daemon on loss has no in-process test (no CA in harness; drift-M3.md). Next unit: M4 per D15 — amend spec FR-019/plan for the state-area bundle backup and review them before the milestone. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs.
+  M4 unit part 1 (2026-12-19): amendment round 2 CLEAN recorded (MINORs fixed a67d7f02b); M4 T033-T040 implemented and ticked; draft PR #2756 (label run-e2e) at d89dc5d25. Reviews A (code-review high, opus) and B (conformance, sonnet) are pending: prompts /tmp/scratch-2460/m4-review-prompt-A.txt and -B.txt, snapshot e3f6d935:d89dc5d2. Next: act on their findings (review-rounds.md), record verdicts with record-verdict.sh, update the PR body's Agent review lines, mark the PR ready. Open: Postgres store/migration tests ran only on CI (no local Postgres); kind C4 runs only on CI.
 escalation: None.
 followups: []
