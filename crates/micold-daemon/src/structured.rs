@@ -930,7 +930,6 @@ impl StructuredSession {
         }
     }
 
-    /// Write one whole line to the CLI's stdin, under its mutex.
     /// Write the backend's startup request, when its protocol has one.
     fn write_initialize(&self, request_id: &str) -> io::Result<()> {
         match self.backend.encode_initialize(request_id) {
@@ -939,6 +938,7 @@ impl StructuredSession {
         }
     }
 
+    /// Write one whole line to the CLI's stdin, under its mutex.
     fn write_line(&self, line: &str) -> io::Result<()> {
         write_whole(&mut lock(&self.stdin), line)
     }
