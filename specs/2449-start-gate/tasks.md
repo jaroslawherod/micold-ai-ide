@@ -15,10 +15,10 @@
 
 ## Phase 2: US2a, the runtime answers cap and gate (P1)
 
-- [ ] T007 [US2] Test first: `start_gate::capacity` table in `crates/micold-core/src/start_gate.rs` (worker and coordinator roles; free slots and verdict equal `decide`; no cgroup limit gives `None`); then `Capacity` and `capacity(readings, gate, role)`, with `decide(..)` = `capacity(..).verdict`.
-- [ ] T008 [US2] Tests first: `crates/micold-core/src/mcp/policy.rs` and `mcp/tools.rs` tests that `start_capacity` is listed and open to any role; then `Operation::StartCapacity`, its schema (no arguments) and name in core `mcp/tools.rs`, and the read-only row in `mcp/policy.rs`.
-- [ ] T009 [US2] Test first: `crates/micold-daemon/tests/mcp/mcp_start_capacity.rs` (the view agrees with a refusal, creates nothing); then declare `mod mcp_start_capacity;` in `crates/micold-daemon/tests/mcp/main.rs` and add daemon `mcp/tools.rs`: a shared `Readings` builder used by `check_start_gate` and the `start_capacity` handler returning `contracts/start_capacity.md`.
-- [ ] T010 [US2] Docs: `docs/user-guide/agent-tools.md` (the `start_capacity` tool, its result and `admit`/`reason`).
+- [X] T007 [US2] Test first: `start_gate::capacity` table in `crates/micold-core/src/start_gate.rs` (worker and coordinator roles; free slots and verdict equal `decide`; no cgroup limit gives `None`); then `Capacity` and `capacity(readings, gate, role)`, with `decide(..)` = `capacity(..).verdict`.
+- [X] T008 [US2] Tests first: `crates/micold-core/src/mcp/policy.rs` and `mcp/tools.rs` tests that `start_capacity` is listed and open to any role; then `Operation::StartCapacity`, its schema (no arguments) and name in core `mcp/tools.rs`, and the read-only row in `mcp/policy.rs`.
+- [X] T009 [US2] Test first: `crates/micold-daemon/tests/mcp/mcp_start_capacity.rs` (the view agrees with a refusal, creates nothing); then declare `mod mcp_start_capacity;` in `crates/micold-daemon/tests/mcp/main.rs` and add daemon `mcp/tools.rs`: a shared `Readings` builder used by `check_start_gate` and the `start_capacity` handler returning `contracts/start_capacity.md`.
+- [X] T010 [US2] Docs: `docs/user-guide/agent-tools.md` (the `start_capacity` tool, its result and `admit`/`reason`).
 
 ## Phase 3: US2b, the scripts retire cap and gate (P1)
 

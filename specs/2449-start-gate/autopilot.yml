@@ -9,12 +9,19 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M1 PR open, red-CI attempt 4 pushed (owner-granted exception after BLOCKED; run 50340597759). Kind upgrade: attempt 1 failed M8 (node has no micold-daemon:local after kind load; SAME failure on main run 50301350654 at b17948da, no pin there: a main flake, not ours; the line 'migration not verified; nothing removed' is M9 expected output); attempt 2 failed M2 on the OLD stack (no_capacity load 4.85): the byte-pinned old script ignores MICOLD_LOCAL_START_GATE, so ci/local-fakes.yaml now pins startGateMode warn (9310cf149). Orchestrator waits on CI and merges; then M2"
+next_step: "M2 PR 2736 open, main merged in (97ea97fdc) and re-reviewed CLEAN; the orchestrator waits on CI and merges, then M3 (T011-T016). M3 applies D7: default gate mode warn until M5, block in M5."
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
     state: merged
     sha: 1dbc5f5453154df16b909805effd954f8b16035e
+  - pr: 2736
+    purpose: M2 (start_capacity tool)
+    state: open
+  - pr: 2713
+    purpose: M1 (start gate and cap, reviewed and completed)
+    state: merged
+    sha: 7909f664eaa12e8dda275a133be40bd5634d3fdb
   - pr: 2704
     purpose: Design and M1 (other session; superseded by this run, not mine)
     state: merged
@@ -25,12 +32,13 @@ milestones:
     tasks: T001-T006
     tier: full
     deliverable: "A daemon refuses create_session and session-starting create_worktree with no_capacity and a reason at its cap or short of memory or load; default mode block. Reviews and completes the #2704 code (reviews A and B), not a rewrite."
-    state: open
+    state: merged
   - id: M2
     tasks: T007-T010
     tier: full
+    pr: 2736
     deliverable: "Read-only tool start_capacity returns cap, live counts, free slots, admit and reason from the same decision as a refusal."
-    state: queued
+    state: open
   - id: M3
     tasks: T011-T016
     tier: full
@@ -73,12 +81,39 @@ tasks:
       - gate: "scoped-gate.sh, CI full gate"
         status: excluded
         reason: "scoped gate runs before the PR; CI runs the rest"
+  - id: T007-T009
+    unit: "M2 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: "scoped-gate.sh (fmt, clippy and tests of micold-core and micold-daemon); core start_gate and mcp tests; daemon --test mcp mcp_start_capacity"
+        status: run
+        result: "fmt --check, clippy -D warnings (core, daemon, all targets), core --test main 2141 passed, daemon --test mcp 340, mcp_binding_spawn 21, mcp_read_latency 1 passed. scoped-gate.sh chose workspace scope and stopped at core terminal_history_store unix::the_directory_is_0700_and_the_file_0600 (directory mode 02700 in this checkout, unrelated to M2); CI runs the rest"
+      - gate: "full gate, workspace test run, kind e2e"
+        status: excluded
+        reason: "CI runs the rest; units never run the workspace test run"
+  - id: T010
+    unit: "M2 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
+        status: run
+        result: "complete (no plan drift beyond drift-M2.md)"
+      - gate: "wording review"
+        status: excluded
+        reason: "docs-only task inside a code milestone; the milestone reviews cover it"
 decisions:
   - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
   - {id: D2, phase: spec, question: "Default mode", answer: "SUPERSEDED by D4: block", by: agent-resolved, evidence: "as role rows (2416)"}
   - {id: D3, phase: spec, question: "Delete the script's cap and gate", answer: "SUPERSEDED: delete them (issue criterion 2); callers move to start_capacity and queue.sh pop --gate", by: agent-resolved, evidence: "issue acceptance; scripts cannot reach the tool server, so the agent passes the verdict"}
   - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
   - {id: D6, phase: milestones, question: "How the daemon test fixtures pin the gate open", answer: "a configuration is set once (DaemonState::set_config is a no-op after the first), so serve_tool_server pins `mode = warn` when no config is set, set_session_config and the Live file add the pin, Fixture::unconfigured() is for tests that set their own config; mcp_start_gate runs the defaults", by: agent-resolved, evidence: "state.rs set_config OnceLock"}
+  - {id: D7, phase: milestones, question: "Default start gate mode until M5", answer: "Default start gate is warn until M5; switch to block in M5. M2 does not change the default; M3 applies it", by: user, evidence: "owner decision, 2026-12-18, relayed to the M2 unit; supersedes D4 for the interim"}
   - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
 reviews:
   - review: spec
@@ -273,6 +308,30 @@ reviews:
     snapshot: "6e2bfbeb64cefdd014b94d23b95998e91e34b34d:9310cf14904724b4579082c7eb8713d49ddc7c5a"
     head: 9310cf14904724b4579082c7eb8713d49ddc7c5a
     verdict: "CLEAN fix diff a49c04a53..9310cf149 (local-fakes.yaml pins startGateMode warn for the carried old stack), fresh reviewer"
+  - review: code A
+    round: 1
+    scope: M2
+    snapshot: "76d1345f354d5f90770c188f8826a1aa51e36efe:4d2f8254de279f37110da712d998ee5e76ee9ff5"
+    head: 4d2f8254de279f37110da712d998ee5e76ee9ff5
+    verdict: "CLEAN 3 MINOR fixed (free_workers wording, advisory wording, doc comment, mode via serde)"
+  - review: conformance B
+    round: 1
+    scope: M2
+    snapshot: "76d1345f354d5f90770c188f8826a1aa51e36efe:4d2f8254de279f37110da712d998ee5e76ee9ff5"
+    head: 4d2f8254de279f37110da712d998ee5e76ee9ff5
+    verdict: "CLEAN after fixes: F1 MAJOR gate results pending filled in, F2 re-wrapped, F3 test-first via commit message accepted (no tdd list in this feature)"
+  - review: code A
+    round: 2
+    scope: M2
+    snapshot: "ad199b5f6bf658776e83cb3f4b248cefd757ea9b:97ea97fdc9066eb0effd5c0d039021bddb9abe04"
+    head: 97ea97fdc9066eb0effd5c0d039021bddb9abe04
+    verdict: "CLEAN merge of origin/main (97ea97fdc), conflict resolution checked against both parents, fresh reviewer"
+  - review: conformance B
+    round: 2
+    scope: M2
+    snapshot: "ad199b5f6bf658776e83cb3f4b248cefd757ea9b:97ea97fdc9066eb0effd5c0d039021bddb9abe04"
+    head: 97ea97fdc9066eb0effd5c0d039021bddb9abe04
+    verdict: "CLEAN merge of origin/main (97ea97fdc), conflict resolution checked against both parents, Verify and plan-drift rerun, fresh reviewer"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
