@@ -44,15 +44,21 @@ pub fn gate(state: &DaemonState) -> StartGate {
 /// The readings `state` gives the start gate right now.
 #[must_use]
 pub fn readings(state: &DaemonState) -> Readings {
+    readings_with_load(
+        state,
+        std::fs::read_to_string("/proc/loadavg").ok().as_deref(),
+    )
+}
+
+/// [`readings`] with the text of `/proc/loadavg` given (`None`: it could not be read).
+fn readings_with_load(state: &DaemonState, loadavg: Option<&str>) -> Readings {
     let (live_workers, live_coordinators) = state.live_session_counts();
     Readings {
         memory: state.memory().snapshot().map(|m| MemoryFigures {
             limit_mib: m.limit_mib,
             available_mib: m.available_mib,
         }),
-        load1: std::fs::read_to_string("/proc/loadavg")
-            .ok()
-            .and_then(|text| parse_loadavg(&text)),
+        load1: loadavg.and_then(parse_loadavg),
         cores: affinity_cores(),
         live_workers,
         live_coordinators,
@@ -109,20 +115,20 @@ mod tests {
                 available_mib: 4244
             })
         );
-        assert_eq!(
-            (got.live_workers, got.live_coordinators),
-            state.live_session_counts()
-        );
+        assert_eq!((got.live_workers, got.live_coordinators), (0, 0));
         assert_eq!(got.cores, affinity_cores());
-        assert_eq!(
-            got.load1.is_some(),
-            std::fs::read_to_string("/proc/loadavg")
-                .ok()
-                .and_then(|t| parse_loadavg(&t))
-                .is_some()
-        );
         let report = facts(&state);
         assert_eq!(report.worker_cap, Some(3));
         assert_eq!(report.memory.map(|m| m.available_mib), Some(4244));
+    }
+
+    /// The load of the readings is the first field of the text given, nothing else.
+    #[test]
+    fn the_readings_load_is_the_one_minute_field_of_the_text_given() {
+        let state = DaemonState::new(Catalog::ephemeral());
+        let load = |text| readings_with_load(&state, text).load1;
+        assert_eq!(load(Some("2.50 1.00 0.75 3/400 99\n")), Some(2.5));
+        assert_eq!(load(Some("not a load")), None);
+        assert_eq!(load(None), None);
     }
 }

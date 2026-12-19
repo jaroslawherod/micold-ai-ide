@@ -9,8 +9,8 @@ use serde_json::json;
 
 use micold_core::memory::{MemoryEvents, MemorySnapshot};
 
-use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT};
-use super::mcp_support::host_config;
+use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT, IN_A, IN_B};
+use super::mcp_support::{host_config, sid};
 
 pub(crate) fn sample(limit_mib: u64, available_mib: u64) -> MemorySnapshot {
     MemorySnapshot {
@@ -65,20 +65,15 @@ async fn with_no_setting_the_default_mode_is_warn_and_a_short_daemon_starts_the_
     f.state.set_config(host_config(""));
     f.state.memory().replace(&Some(sample(6144, 500)));
     let result = f.attempt(DEFAULT, "g0", json!({"prompt": "go"})).await;
-    assert_passed_the_gate(&f, "g0", &result);
+    assert_passed_the_gate(&result);
 }
 
 /// The gate let the start through: the call may still fail later (a test host has no Claude
-/// Code), but never for capacity; a call that succeeds created the worktree.
-fn assert_passed_the_gate(f: &Fixture, dir: &str, result: &serde_json::Value) {
+/// Code), but never for capacity. No test host can run the session, so no case asserts the
+/// worktree exists.
+fn assert_passed_the_gate(result: &serde_json::Value) {
     let code = &result["structuredContent"]["error"]["code"];
     assert_ne!(code, "no_capacity", "{result}");
-    if result["isError"] == false {
-        assert!(
-            f.state.worktree_ids(f.path()).contains_key(dir),
-            "{dir} was created: {result}"
-        );
-    }
 }
 
 #[tokio::test]
@@ -87,7 +82,7 @@ async fn an_explicit_warn_lets_a_short_daemon_start_the_session() {
     set_session_config(&f.state, "[session.start_gate]\nmode = \"warn\"\n");
     f.state.memory().replace(&Some(sample(6144, 500)));
     let result = f.attempt(DEFAULT, "g2", json!({"prompt": "go"})).await;
-    assert_passed_the_gate(&f, "g2", &result);
+    assert_passed_the_gate(&result);
 }
 
 /// A configuration is set once, so block mode with room needs its own daemon.
@@ -97,5 +92,42 @@ async fn block_mode_with_room_lets_the_start_through() {
     set_session_config(&f.state, BLOCK);
     f.state.memory().replace(&Some(sample(6144, 5000)));
     let result = f.attempt(DEFAULT, "g3", json!({"prompt": "go"})).await;
-    assert_passed_the_gate(&f, "g3", &result);
+    assert_passed_the_gate(&result);
+}
+
+/// FR-005, FR-007: three live workers fill a 6144 MiB daemon's cap of 3 though memory is free:
+/// `create_session` is refused naming the cap, and `start_capacity` shows the same count, no free
+/// slot and the same reason. The sessions are seeded as starting, which counts as live.
+#[tokio::test]
+async fn three_live_workers_fill_the_cap_and_the_view_and_the_refusal_agree() {
+    let f = Fixture::unconfigured().await;
+    set_session_config(&f.state, BLOCK);
+    f.state.memory().replace(&Some(sample(6144, 5000)));
+    for id in [DEFAULT, IN_A, IN_B] {
+        f.state.begin_start(sid(id));
+    }
+    let view = f.call(DEFAULT, "start_capacity", json!({})).await;
+    assert_eq!(view["cap"], 3, "{view}");
+    assert_eq!(view["live_workers"], 3, "{view}");
+    assert_eq!(view["live_coordinators"], 0, "{view}");
+    assert_eq!(view["free_workers"], 0, "{view}");
+    assert_eq!(view["admit"], false, "{view}");
+    let reason = view["reason"].as_str().unwrap_or_default().to_string();
+    assert!(
+        reason.contains("3 workers and one coordinator"),
+        "the reason names the cap: {view}"
+    );
+    let refusal = f.refused(DEFAULT, "g4", json!({"prompt": "go"})).await;
+    assert_eq!(refusal["code"], "no_capacity", "{refusal}");
+    assert_eq!(
+        refusal["message"],
+        format!("no_capacity: {reason}"),
+        "{refusal}"
+    );
+    let error = f
+        .err(DEFAULT, "create_session", json!({"worktree": "default"}))
+        .await;
+    assert_eq!(error["code"], "no_capacity", "{error}");
+    assert_eq!(error["message"], refusal["message"], "{error}");
+    f.assert_nothing_of("g4");
 }

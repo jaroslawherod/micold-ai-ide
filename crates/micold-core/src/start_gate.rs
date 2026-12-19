@@ -325,33 +325,43 @@ mod tests {
         assert!(decide(&r, &StartGate::default(), Role::Worker).is_ok());
     }
 
-    /// Spec 2449 FR-007 (T007): the capacity view and the decision never disagree, and the free
-    /// worker slots follow the table of the cap.
+    /// Spec 2449 FR-007 (T007): the capacity view reports the cap, the live counts and the free
+    /// worker slots of the table, and its verdict admits or refuses each row as the table says.
     #[test]
     fn capacity_reports_the_cap_free_slots_and_the_same_verdict_as_decide() {
         let gate = StartGate::default();
         let rows = [
-            // (workers, coordinators, free worker slots)
-            (0, 0, 3),
-            (2, 1, 1),
-            (3, 0, 0),
-            (3, 1, 0),
-            (0, 10, 0),
-            (1, 3, 1),
+            // (workers, coordinators, free worker slots, worker admitted, coordinator admitted)
+            (0, 0, 3, true, true),
+            (2, 1, 1, true, true),
+            (3, 0, 0, false, true),
+            (3, 1, 0, false, false),
+            (0, 10, 0, false, false),
+            (1, 3, 1, true, true),
         ];
-        for (workers, coordinators, free) in rows {
+        for (workers, coordinators, free, worker_ok, coordinator_ok) in rows {
             let r = readings(workers, coordinators);
-            for role in [Role::Worker, Role::Coordinator] {
+            for (role, admitted) in [
+                (Role::Worker, worker_ok),
+                (Role::Coordinator, coordinator_ok),
+            ] {
                 let view = capacity(&r, &gate, role);
-                assert_eq!(view.cap, Some(3), "{workers}w {coordinators}c");
-                assert_eq!(view.free_workers, Some(free), "{workers}w {coordinators}c");
-                assert_eq!(view.live_workers, workers);
-                assert_eq!(view.live_coordinators, coordinators);
-                assert_eq!(
-                    view.verdict,
-                    decide(&r, &gate, role),
-                    "{workers}w {coordinators}c {role:?}"
-                );
+                let at = format!("{workers}w {coordinators}c {role:?}");
+                assert_eq!(view.cap, Some(3), "{at}");
+                assert_eq!(view.free_workers, Some(free), "{at}");
+                assert_eq!(view.live_workers, workers, "{at}");
+                assert_eq!(view.live_coordinators, coordinators, "{at}");
+                assert_eq!(view.verdict.is_ok(), admitted, "{at}: {:?}", view.verdict);
+                if let Err(refusal) = view.verdict {
+                    assert_eq!(refusal.check, Check::Cap, "{at}");
+                    let counts =
+                        format!("{workers} workers and {coordinators} coordinators are running");
+                    assert!(refusal.reason.contains(&counts), "{at}: {refusal:?}");
+                    assert!(
+                        refusal.reason.contains("3 workers and one coordinator"),
+                        "{at}: {refusal:?}"
+                    );
+                }
             }
         }
     }
