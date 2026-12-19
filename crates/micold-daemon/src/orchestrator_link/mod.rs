@@ -64,7 +64,22 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_ISSUE_TRACKER,
     // It pushes its headroom to an orchestrator that lists the capability (#2452).
     micold_core::work_order::CAP_DAEMON_FACTS,
+    // It starts coordinator sessions in their state areas and keeps those areas (#2460 M1).
+    micold_core::work_order::CAP_COORDINATOR_AREA,
 ];
+
+/// The project identities a link announces: every catalog project's but a coordinator state
+/// area's, which belongs to no project (#2460 FR-018).
+pub fn announced_identities(
+    catalog: micold_core::protocol::messages::CatalogSnapshot,
+) -> Vec<micold_core::project_identity::ProjectIdentity> {
+    catalog
+        .projects
+        .into_iter()
+        .filter(|p| p.area.is_none())
+        .map(|p| p.identity)
+        .collect()
+}
 
 /// Kind e2e only (#2126 M7, SC-012): a comma list that replaces the capabilities this daemon
 /// announces, so the orchestrator meets a daemon of an older release on a lagging host. Unset
@@ -595,12 +610,7 @@ impl Link {
         let announced = LinkAnnouncement {
             streams: self.conns.iter().map(|(id, c)| c.position(*id)).collect(),
             project_identities: self.state.as_ref().map_or_else(Vec::new, |state| {
-                state
-                    .catalog_snapshot()
-                    .projects
-                    .into_iter()
-                    .map(|p| p.identity)
-                    .collect()
+                announced_identities(state.catalog_snapshot())
             }),
             ..self.announcement.clone()
         };

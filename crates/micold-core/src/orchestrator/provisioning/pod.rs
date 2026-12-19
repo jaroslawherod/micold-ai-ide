@@ -218,7 +218,9 @@ fn seed_container(inputs: &PodInputs<'_>) -> Value {
     json!({
         "name": "seed", "image": inputs.helper_image, "imagePullPolicy": "IfNotPresent",
         "command": ["sh", "-ec",
-            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
+            // The copy a first start left is read-only (the Secret's 0400): replace it, as a start
+            // after a stop runs the seed again on the kept volume.
+            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && rm -f \"$1/daemon.toml\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
             "seed", DATA_DIR],
         "env": [{"name": "HOME", "value": "/tmp"}],
         "securityContext": container_security(),
@@ -518,6 +520,46 @@ mod tests {
             "the volume the seed writes is writable"
         );
         assert_eq!(writable["mountPath"], DATA_DIR);
+    }
+
+    /// A start after a stop runs the seed again on the kept volume (#2460 C2): the copy the first
+    /// run left is read-only (the Secret's 0400), so the seed must replace it, not write into it.
+    #[cfg(unix)]
+    #[test]
+    fn the_seed_runs_again_over_the_read_only_config_a_first_start_left() {
+        use std::os::unix::fs::PermissionsExt;
+        let m = manifest(&settings(), true);
+        let script = m.pod["spec"]["initContainers"][0]["command"][2]
+            .as_str()
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("config");
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let source = config.join("daemon.toml");
+        let script = script.replace("/etc/micold/config/daemon.toml", source.to_str().unwrap());
+        let seed = |content: &str| {
+            let _ = std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600));
+            std::fs::write(&source, content).unwrap();
+            std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o400)).unwrap();
+            std::process::Command::new("sh")
+                .args(["-ec", &script, "seed"])
+                .arg(&data)
+                .output()
+                .unwrap()
+        };
+        assert!(seed("first").status.success());
+        let again = seed("second");
+        assert!(
+            again.status.success(),
+            "the second seed failed: {}",
+            String::from_utf8_lossy(&again.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.join("daemon.toml")).unwrap(),
+            "second"
+        );
     }
 
     #[test]

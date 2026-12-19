@@ -14,6 +14,7 @@ fn project(path: &str, name: &str, git: bool) -> Project {
         display_name: name.to_string(),
         is_git_repo: git,
         availability: Availability::Available,
+        area: None,
     }
 }
 

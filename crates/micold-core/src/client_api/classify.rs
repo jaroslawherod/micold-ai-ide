@@ -107,6 +107,9 @@ pub const KINDS: &[&str] = &[
     "dismiss_tracker_notice",
     "create_coordinator",
     "set_coordinator_projects",
+    "start_coordinator_session",
+    "remove_coordinator",
+    "get_coordinator_runtime",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
@@ -164,7 +167,8 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListUpstreamCredentials
         | RequestBody::ListProjectRegistry
         | RequestBody::GetLabelMapping { .. }
-        | RequestBody::GetProjectSetup { .. } => Access::Read,
+        | RequestBody::GetProjectSetup { .. }
+        | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
         // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
         // streams, report its own view. None of them changes a session's content; a reported view
         // does mark the session read, as any focused window does (a follow-up of #1736).
@@ -222,7 +226,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::CreateWorktree { .. }
         // User-only coordinator requests (#2451, FR-012): owner and operator, never a viewer.
         | RequestBody::CreateCoordinator { .. }
-        | RequestBody::SetCoordinatorProjects { .. } => Access::Write,
+        | RequestBody::SetCoordinatorProjects { .. }
+        // The coordinator runtime (#2460): starting a session and removing are user-only writes.
+        | RequestBody::StartCoordinatorSession { .. }
+        | RequestBody::RemoveCoordinator { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
@@ -328,6 +335,8 @@ pub fn sample(kind: &str) -> ClientRequest {
         "dismiss_tracker_notice" => r#","project":"remote:x/y""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
+        "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
+        "remove_coordinator" | "get_coordinator_runtime" => r#","coordinator":"c""#,
         "revoke_enrollment_token" => r#","token_id":"i""#,
         "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
         "invite_create" => r#","role":"viewer""#,
@@ -483,6 +492,7 @@ mod tests {
             "list_interrupted_tasks",
             "list_provisioners",
             "list_provisioned_daemons",
+            "get_coordinator_runtime",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
@@ -531,6 +541,22 @@ mod tests {
             assert_eq!(classify(&request), Access::Write, "{kind}");
             assert_eq!(request.body.daemon(), None, "{kind}");
         }
+    }
+
+    /// #2460 (contracts/coordinator-api.md): starting a coordinator session and removing a
+    /// coordinator are writes, reading its runtime a read; only the start names a daemon, so the
+    /// socket must be allowed to drive it.
+    #[test]
+    fn the_coordinator_runtime_requests_are_classified() {
+        let start = sample("start_coordinator_session");
+        assert_eq!(classify(&start), Access::Write);
+        assert_eq!(start.body.daemon(), Some("d"));
+        let remove = sample("remove_coordinator");
+        assert_eq!(classify(&remove), Access::Write);
+        assert_eq!(remove.body.daemon(), None);
+        let get = sample("get_coordinator_runtime");
+        assert_eq!(classify(&get), Access::Read);
+        assert_eq!(get.body.daemon(), None);
     }
 
     /// #2630 T005 (contracts/client-api.md): restarting a session takes what ending it takes.

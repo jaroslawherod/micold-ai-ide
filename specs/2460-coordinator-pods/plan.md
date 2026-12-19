@@ -98,7 +98,7 @@ crates/micold-daemon/src/
     ├── provisioning/crd.rs           # TemplateApi + KubeTemplates (M2); enrol bound from env (M2)
     ├── provisioning/service.rs       # coordinator_owned refusal; summary.coordinator (M2)
     ├── directory.rs                  # coordinator_session_start / ledger / area_remove conversations (M1); record_unit attribution (M2)
-    ├── link.rs                       # wake coordinator pods on `linked` (M3), pending area removals (M1)
+    ├── link.rs                       # wake coordinator pods on `linked` (M3), pending area removals are per link in directory.rs (M1)
     ├── ws.rs                         # request arms (M1, M2, M3)
     ├── tokens.rs                     # one call to CoordinatorHooks after create_coordinator commits (M2)
     ├── config.rs                     # MICOLD_COORDINATOR_RELINK_SECS, MICOLD_PROVISION_CRD_ENROL_SECS (M2, M3)
@@ -142,8 +142,8 @@ them. The daemon-side work is one file (`state_area.rs`) behind three link arms.
    the first briefing (`Briefing::first`, projects from M12a's `CoordinatorStore::get`; none: "no projects"), sends
    `CoordinatorSessionStart` through a new `directory.rs` conversation, writes the `coordinator_areas` row and the
    `coordinator_runtime` row (`placement: none`), and sends the ledger mirror. `remove_coordinator` (M1 part) removes
-   every area: online daemons now, offline ones marked `remove_pending` and sent from the `linked` notification in
-   `link.rs`. `set_coordinator_projects` needs nothing: the next briefing reads the selection (FR-021).
+   every area: online daemons now, offline ones marked `remove_pending` and sent once per link of the daemon (the per-link loop `migrate_linked` uses, shared as
+   `InProcess::on_each_link` in `directory.rs`, which sees every daemon's link, not only a provisioned one's). `set_coordinator_projects` needs nothing: the next briefing reads the selection (FR-021).
 3. **Pure pod rules (M2; FR-004, FR-005, FR-008, FR-009, FR-013).** `coordinator_pod::step` as in data-model.md, with
    `Bounds::default()` = 3 attempts, 600 s stable window, 180 s relink. Inputs are observations, outputs effects; no
    I/O, fake clock in tests.

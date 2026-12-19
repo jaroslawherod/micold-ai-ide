@@ -35,6 +35,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
+use super::coordinator_runtime;
 use super::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
@@ -1708,6 +1709,38 @@ impl Connection {
                 })
                 .await?
             }
+            // The coordinator runtime (#2460 M1): user-only as `classify` says; the start's daemon
+            // passed `refuse_drive`.
+            RequestBody::StartCoordinatorSession {
+                coordinator,
+                daemon,
+            } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let started = coordinator_runtime::start_session(
+                    &*self.directory,
+                    tokens,
+                    self.actor(),
+                    coordinator,
+                    daemon,
+                )
+                .await;
+                runtime_answer(id, started)?
+            }
+            RequestBody::RemoveCoordinator { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let removed = coordinator_runtime::remove(
+                    &*self.directory,
+                    tokens,
+                    self.actor(),
+                    coordinator,
+                )
+                .await;
+                runtime_answer(id, removed)?
+            }
+            RequestBody::GetCoordinatorRuntime { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                runtime_answer(id, coordinator_runtime::get(tokens, coordinator).await)?
+            }
             RequestBody::DismissTrackerNotice { project } => {
                 self.token_store(id, move |s| {
                     s.dismiss_tracker_notice(&project).map(|()| ServerBody::Ok)
@@ -2216,6 +2249,17 @@ impl Connection {
         Ok(body)
     }
 
+    /// The store the coordinator runtime lives on (#2460), or the refusal where there is none.
+    fn coordinator_tokens(&self, id: u64) -> Result<Arc<TokenService>, Box<ServerMessage>> {
+        self.directory.github_token_store().ok_or_else(|| {
+            Box::new(ServerMessage::refused(
+                id,
+                "unsupported",
+                "this orchestrator keeps no coordinators",
+            ))
+        })
+    }
+
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.
     async fn token_store(
         &self,
@@ -2304,6 +2348,16 @@ impl Connection {
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.
+/// A coordinator runtime answer to request `id`, or its typed error (#2460).
+fn runtime_answer(
+    id: u64,
+    result: Result<micold_core::client_api::messages::CoordinatorRuntimeView, ApiError>,
+) -> Result<ServerBody, Box<ServerMessage>> {
+    result
+        .map(|runtime| ServerBody::CoordinatorRuntime { runtime })
+        .map_err(|error| Box::new(error.to_message(id)))
+}
+
 fn session_key(session: &str) -> Option<SessionId> {
     session.parse().ok().map(SessionId)
 }

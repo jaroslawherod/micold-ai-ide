@@ -1770,12 +1770,18 @@ mod tests {
         }
     }
 
-    /// #2451 (FR-006, SC-004): the coordinator requests are user-only. No tool carries them, so
-    /// the catalog lists neither and a call by either name is the unknown-tool answer.
+    /// #2451 (FR-006, SC-004) and #2460: the coordinator requests are user-only. No tool carries
+    /// them, so the catalog lists none and a call by any of their names is the unknown-tool answer.
     #[test]
     fn no_tool_carries_the_user_only_coordinator_requests() {
         let listed = catalog().to_string();
-        for name in ["create_coordinator", "set_coordinator_projects"] {
+        for name in [
+            "create_coordinator",
+            "set_coordinator_projects",
+            "start_coordinator_session",
+            "remove_coordinator",
+            "get_coordinator_runtime",
+        ] {
             assert!(!listed.contains(name), "{name} is in the catalog");
             for parsed in [
                 parse_operation(name, &json!({})),

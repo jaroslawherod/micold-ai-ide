@@ -421,6 +421,22 @@ pub trait LinkDirectory: Send + Sync {
     fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
         None
     }
+    /// Ask `daemon` about a coordinator's state area (#2460, contracts/link-protocol.md); refused
+    /// `daemon_too_old` for a daemon that did not announce `coordinator-area/1`. A test double
+    /// holds no areas.
+    fn coordinator_area<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _ask: super::coordinator_runtime::AreaAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        async {
+            Err(ApiError::refused(
+                "unsupported",
+                "no daemon holds a state area here",
+            ))
+        }
+        .boxed()
+    }
     /// The time the enrollment rules read, Unix seconds.
     fn enrollment_now(&self) -> u64 {
         std::time::SystemTime::now()
@@ -832,6 +848,8 @@ pub struct PrFileRequest {
 
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a state-area request may take: a first start creates a repository and a session.
+const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long a daemon has to create and start a session.
 const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -3038,8 +3056,34 @@ impl InProcess {
     /// daemon that goes offline is run again when it links next, so a cut migration resumes.
     /// Runs until dropped.
     pub async fn migrate_linked(self: Arc<Self>) {
-        // The link each online daemon was last migrated on: a daemon that relinks, as an upgrade
-        // restart does, gets another run even when no poll saw it offline.
+        self.on_each_link(|this, daemon| async move {
+            if let Err(error) = this.migrate(&daemon).await {
+                tracing::warn!(daemon, error = %error.message, "migration not finished");
+            }
+        })
+        .await;
+    }
+
+    /// Send each linked daemon the coordinator area removals waiting for it, once per link
+    /// (#2460, FR-020). Runs until dropped.
+    pub async fn remove_areas_linked(self: Arc<Self>) {
+        self.on_each_link(|this, daemon| async move {
+            if let Some(tokens) = this.tokens.clone() {
+                super::coordinator_runtime::remove_pending_on(&*this, tokens, &daemon).await;
+            }
+        })
+        .await;
+    }
+
+    /// Run `run` once per link of each online daemon: a daemon that goes offline, or relinks as an
+    /// upgrade restart does, is run again on its next link. Runs until dropped.
+    async fn on_each_link<F, Fut>(self: Arc<Self>, run: F)
+    where
+        F: Fn(Arc<Self>, String) -> Fut,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        // The link each online daemon was last run on: a daemon that relinks gets another run
+        // even when no poll saw it offline.
         let mut tried = std::collections::BTreeMap::new();
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
@@ -3056,12 +3100,7 @@ impl InProcess {
             tried.retain(|daemon: &String, _| online.iter().any(|(id, _)| id == daemon));
             for (daemon, link) in online {
                 if tried.insert(daemon.clone(), link) != Some(link) {
-                    let this = Arc::clone(&self);
-                    tokio::spawn(async move {
-                        if let Err(error) = this.migrate(&daemon).await {
-                            tracing::warn!(daemon, error = %error.message, "migration not finished");
-                        }
-                    });
+                    tokio::spawn(run(Arc::clone(&self), daemon));
                 }
             }
         }
@@ -3202,6 +3241,35 @@ impl InProcess {
             OperationResult::StartupScript { editable, script } => Ok((editable, script)),
             _ => Err(ApiError::new(ErrorCode::Internal, "no start script")),
         }
+    }
+
+    /// One state-area request to online `daemon` (#2460): refused before any conversation when
+    /// the daemon would not decode it. The daemon's `Busy` is `occupied` (M2's binding), its
+    /// `NotFound` is `area_missing`.
+    async fn coordinator_area_of(
+        &self,
+        daemon: &str,
+        ask: super::coordinator_runtime::AreaAsk,
+    ) -> Result<OperationResult, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_COORDINATOR_AREA) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to hold a coordinator's state area",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        Self::operation_with(
+            &mut conversation,
+            &ask.into_message(REQ),
+            COORDINATOR_AREA_DEADLINE,
+            |kind, _| match kind {
+                ErrorKind::Busy => "occupied".into(),
+                ErrorKind::NotFound => "area_missing".into(),
+                other => refusal_reason(other),
+            },
+        )
+        .await
     }
 
     /// Run `daemon`'s Claude sign-in check now and return its report (#1952, FR-011). A daemon
@@ -4350,6 +4418,14 @@ impl LinkDirectory for InProcess {
 
     fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
         self.shared.provisioning().cloned()
+    }
+
+    fn coordinator_area<'a>(
+        &'a self,
+        daemon: &'a str,
+        ask: super::coordinator_runtime::AreaAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        self.coordinator_area_of(daemon, ask).boxed()
     }
 
     fn enrollment_now(&self) -> u64 {
@@ -5516,6 +5592,7 @@ mod tests {
             sessions: vec![],
             github_repo: None,
             clone: None,
+            area: None,
             pane_layout: None,
         }
     }

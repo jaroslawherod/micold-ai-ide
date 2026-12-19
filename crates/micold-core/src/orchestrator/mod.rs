@@ -6,9 +6,11 @@ pub mod announce;
 pub mod audit;
 pub mod auth;
 pub mod backend;
+pub mod briefing;
 pub mod ca;
 pub mod cert_identity;
 pub mod coordinator;
+pub mod coordinator_pod;
 pub mod dial;
 pub mod enroll;
 pub mod facts;
@@ -43,6 +45,7 @@ pub use auth::{
     RevokedCert, Role, TokenHash, UnlinkError, User, UserId,
 };
 pub use backend::{choose_store, BindScope, MissingDatabase, StoreChoice};
+pub use briefing::{ledger_mirror, Briefing};
 pub use cert_identity::{
     check_link_certificate, identity_of, CertIdentity, CertificateRefusal, IdentityError,
 };

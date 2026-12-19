@@ -30,7 +30,9 @@ Request: `{id, type: "get_coordinator_runtime", coordinator: string}` (`Access::
 ## `CoordinatorRuntimeView`
 
 `{coordinator, name, placement: "dedicated" | "none", state, cause?: string (i18n key), cause_detail?: string,
-attempts: number, session?: string, briefing?: string}`. It has no daemon or instance field (SC-006).
+attempts: number, session?: string, briefing?: string}`. It has no daemon or instance field (SC-006). `state` is
+`not_started` for a created coordinator with no runtime row yet (a coordinator with no dedicated pod before its first
+`start_coordinator_session`), else the row's state (data-model.md).
 
 ## `ProvisionedSummary` (extended, milestone 2)
 
@@ -51,5 +53,7 @@ daemons list shows the coordinator's state and cause (FR-015).
 | `start_coordinator_session`: daemon unknown or offline | `not_found` / `refused`, reason `daemon_offline` |
 | `start_coordinator_session`: daemon lacks `coordinator-area/1` | `refused`, reason `daemon_too_old` |
 | a live coordinator session already in the area | `refused`, reason `occupied` (M2 binding) |
+| `start_coordinator_session` on one being removed (`removing`) | `refused`, reason `removed` (R10) |
+| `start_coordinator_session` on one `running` on another daemon | `refused`, reason `running_elsewhere` (FR-013: one live session) |
 | provisioned-daemon `stop`, `remove`, `replace`, `edit` or `start` of a coordinator's daemon | `refused`, reason `coordinator_owned`, message names the coordinator and says removing it releases the daemon (FR-015) |
 | store failure | `internal` |

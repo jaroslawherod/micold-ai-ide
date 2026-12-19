@@ -1644,6 +1644,42 @@ pub enum ClientMsg {
         /// What to do.
         call: crate::mcp::peer::PeerOp,
     },
+    /// The orchestrator starts a coordinator's session in its state area on this daemon (#2460 M1,
+    /// contracts/link-protocol.md). Sent only to a daemon announcing `coordinator-area/1`.
+    /// Answered [`OperationResult::CoordinatorSessionStarted`], or `OperationError` `NotFound`
+    /// (`area_missing`, nothing created) or `Busy` (a live session is in the area).
+    CoordinatorSessionStart {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id: the state area's directory name.
+        coordinator: String,
+        /// The coordinator's name, written to `coordinator.toml` and labelling the area's project.
+        name: String,
+        /// The AI CLI of the session.
+        provider: AiCli,
+        /// The session's first prompt: the briefing.
+        first_prompt: String,
+        /// Refuse with `area_missing` instead of creating an area that is not there.
+        require_existing_area: bool,
+    },
+    /// The orchestrator replaces the state area's `ledger.md` and commits it (#2460 M1). Answered
+    /// `OperationOk { Ack }`, or `NotFound` when the area is absent.
+    CoordinatorLedgerWrite {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id.
+        coordinator: String,
+        /// The whole new `ledger.md`.
+        content: String,
+    },
+    /// The orchestrator removes the coordinator's state area (#2460 M1): its sessions, its
+    /// project and its directory. An absent area is a success. Answered `OperationOk { Ack }`.
+    CoordinatorAreaRemove {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id.
+        coordinator: String,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -2965,6 +3001,10 @@ pub struct ProjectSnapshot {
     /// can only omit as the last field; `None` once ready or for any other project.
     #[serde(default)]
     pub clone: Option<CloneStateWire>,
+    /// The coordinator whose state area this project is (#2460 M1); `None` for any other
+    /// project. Before `pane_layout`, which postcard can only omit as the last field.
+    #[serde(default)]
+    pub area: Option<crate::project::CoordinatorAreaTag>,
     /// Its stored terminal-pane layout, as JSON (feature 484).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_layout: Option<String>,
@@ -3455,6 +3495,13 @@ pub enum OperationResult {
         editable: bool,
         /// The names, sorted.
         names: Vec<String>,
+    },
+    /// A coordinator's session started in its state area (#2460 M1).
+    CoordinatorSessionStarted {
+        /// The new session.
+        session: SessionId,
+        /// The area was created by this start; `false` when it was there and reused (FR-017).
+        area_created: bool,
     },
 }
 
@@ -4448,6 +4495,67 @@ mod confirmation_retained_tests {
             serde_json::from_value::<DaemonMsg>(value).unwrap(),
             prompt(false)
         );
+    }
+}
+
+#[cfg(test)]
+mod coordinator_area_tests {
+    //! The state-area link messages (#2460 M1, contracts/link-protocol.md) survive both wires.
+    use super::*;
+
+    fn both_wires<T>(value: &T)
+    where
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let bytes = postcard::to_stdvec(value).unwrap();
+        assert_eq!(&postcard::from_bytes::<T>(&bytes).unwrap(), value);
+        let json = serde_json::to_string(value).unwrap();
+        assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value);
+    }
+
+    #[test]
+    fn the_three_requests_survive_both_wires() {
+        for msg in [
+            ClientMsg::CoordinatorSessionStart {
+                req: 7,
+                coordinator: "c1".into(),
+                name: "Release".into(),
+                provider: crate::session::AiCli::ClaudeCode,
+                first_prompt: "You are the coordinator Release.".into(),
+                require_existing_area: true,
+            },
+            ClientMsg::CoordinatorLedgerWrite {
+                req: 8,
+                coordinator: "c1".into(),
+                content: "# Ledger\n".into(),
+            },
+            ClientMsg::CoordinatorAreaRemove {
+                req: 9,
+                coordinator: "c1".into(),
+            },
+        ] {
+            both_wires(&msg);
+        }
+    }
+
+    #[test]
+    fn the_session_started_answer_survives_both_wires() {
+        both_wires(&OperationResult::CoordinatorSessionStarted {
+            session: crate::session::SessionId::new(),
+            area_created: true,
+        });
+    }
+
+    #[test]
+    fn a_project_snapshot_carries_its_area_tag() {
+        let tag = crate::project::CoordinatorAreaTag {
+            coordinator: "c1".into(),
+            name: "Release".into(),
+        };
+        both_wires(&tag);
+        let json = serde_json::to_value(&tag).unwrap();
+        assert_eq!(json["coordinator"], "c1");
+        assert_eq!(json["name"], "Release");
     }
 }
 

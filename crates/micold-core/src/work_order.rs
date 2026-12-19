@@ -79,6 +79,11 @@ pub const CAP_MCP_PEER: &str = "mcp-peer/1";
 /// older one cannot decode it.
 pub const CAP_DAEMON_FACTS: &str = "daemon-facts/1";
 
+/// A coordinator's state area on the daemon (#2460 M1, contracts/link-protocol.md): a daemon
+/// announcing it takes `CoordinatorSessionStart`, `CoordinatorLedgerWrite` and
+/// `CoordinatorAreaRemove`; the orchestrator sends none of them to any other.
+pub const CAP_COORDINATOR_AREA: &str = "coordinator-area/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_MIGRATION,
@@ -831,6 +836,7 @@ mod tests {
     fn the_orchestrator_announces_the_peer_capability() {
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&"mcp-peer/1"));
         assert_eq!(CAP_MCP_PEER, "mcp-peer/1");
+        assert_eq!(CAP_COORDINATOR_AREA, "coordinator-area/1");
     }
 
     #[test]

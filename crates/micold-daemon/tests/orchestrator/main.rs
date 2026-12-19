@@ -19,6 +19,7 @@ mod support;
 mod ws_support;
 
 mod claude_state_relay;
+mod coordinator_runtime_store;
 mod dispatch;
 mod github_reads_local;
 mod github_tokens;
@@ -51,6 +52,7 @@ mod ws_auth;
 mod ws_changes;
 mod ws_clone_token;
 mod ws_confirmations;
+mod ws_coordinator_runtime;
 mod ws_coordinators;
 mod ws_daemons;
 mod ws_drive;

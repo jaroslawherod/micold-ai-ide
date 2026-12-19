@@ -1,0 +1,55 @@
+# Cycle Log: #2460 M1 — a coordinator's state area on a daemon
+
+Append only. Newest last. Each entry's `red` is the evidence that the test failed before the code that makes it
+pass. Where the red was shown by mutation (the code was written with the test), the entry says so.
+
+## Cycle 1 — T001 to T004 (core: area tag, briefing, protocol)
+
+- tests: `micold-core` `coordinator_area_tests`, `briefing` unit tests, `--test main` (protocol round trip).
+- red: not recorded; the part-1 unit logged only its gates. These are data and rendering tests of new types.
+- green: `cargo test -p micold-core --lib` and `--test main` pass (two root-only settings failures, unrelated).
+
+## Cycle 2 — T007 (state area: create, commit, remove)
+
+- red: against a `todo!()` stub of `StateArea`: 8 failed.
+- green: `state_area.rs`; `--lib`, `--test main` pass.
+
+## Cycle 3 — T009 (one coordinator session per area; the area is not the user's project)
+
+- red **by mutation**: the test was written with the code. With the `Occupied` refusal and the area-identity
+  filter removed, 2 failed; restored.
+- green: `--test one_session_per_worktree` 36 passed.
+
+## Cycle 4 — T005 (runtime store, migration 0019)
+
+- red: against `todo!()` stubs of the store: 2 failed.
+- green: `--test orchestrator coordinator_runtime_store` passes.
+
+## Cycle 5 — T011 (start, read, remove over `/api/ws`)
+
+- red **by mutation**: the test was written with the code. With the implicit-coordinator refusal and the pending
+  removal's send removed, 2 failed; restored.
+- green: `--test orchestrator ws_coordinator_runtime` passes.
+
+## Cycle 6 — review A and B round 1 fixes
+
+- tests: `micold-core` `routing::tests::the_state_area_requests_are_orchestrator_only_and_nothing_else_is`;
+  `micold-daemon` `state_area::tests::{a_lost_worktree_is_added_again_and_the_history_kept,
+  concurrent_ensures_make_the_area_once}`; `one_session_per_worktree`
+  `the_state_area_requests_are_refused_off_the_orchestrator_link` and the area-project test extended with the
+  worktree requests; `orchestrator` `ws_coordinator_runtime::{an_area_made_by_a_failed_start_is_recorded_and_removed,
+  a_running_coordinator_is_not_started_on_another_daemon, a_coordinator_being_removed_is_not_started}`;
+  `orchestrator_route` `refusals::a_clients_state_area_request_is_not_relayed`.
+- red: core predicate against a stub returning `false`: 1 failed. Daemon, before the fixes: `state_area` 2 failed,
+  `one_session_per_worktree` 2 failed, `ws_coordinator_runtime` 3 failed (the three new ones). The relay test with
+  the relay's check disabled: 1 failed (no end within the timeout).
+- green: all of them pass with the fixes (`state_area` 4, `one_session_per_worktree` 37, `ws_coordinator` 15,
+  `orchestrator_route` 24 passed).
+
+## Cycle 7 — review A round 2 F1 and review B round 2 F1
+
+- test: `orchestrator` `ws_coordinator_runtime::a_failed_start_elsewhere_does_not_block_a_restart_where_it_runs`
+  (start on d2 fails `occupied`, start on d1 succeeds, a second start on d1 is not `running_elsewhere`).
+- red: before the fix, the second start on d1 was refused `running_elsewhere` (1 failed).
+- green: the runtime row's `instance` holds the daemon the session runs on and `startable()` compares it, not the
+  recorded areas; `ws_coordinator` 16 passed. Review B F1: `plan-drift.sh specs/2460-coordinator-pods M1` exits 0.

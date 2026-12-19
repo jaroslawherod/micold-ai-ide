@@ -651,6 +651,7 @@ impl Catalog {
                     worktrees,
                     sessions,
                     clone: None,
+                    area: p.area.clone(),
                 }
             })
             .collect();
@@ -2045,6 +2046,48 @@ impl Catalog {
     pub fn add_project(&mut self, path: &Path, scanner: &dyn FolderScanner) -> io::Result<()> {
         self.workspace.open_or_activate(path.to_path_buf(), scanner);
         self.persist()
+    }
+
+    /// Register a coordinator's state area repository as a project tagged `area` (#2460 FR-017,
+    /// FR-018), persisting. Unlike [`Self::add_project`] it does not make the project the active
+    /// one: no user opened it. An already-known path keeps its record and gets the tag.
+    pub fn register_area_project(
+        &mut self,
+        path: &Path,
+        area: micold_core::project::CoordinatorAreaTag,
+        scanner: &dyn FolderScanner,
+    ) -> io::Result<()> {
+        let path = micold_core::project::canonicalize_best_effort(path);
+        let projects = &mut self.workspace.projects;
+        match projects.iter_mut().find(|p| p.path == path) {
+            Some(known) => known.area = Some(area),
+            None => {
+                let available = if scanner.is_available(&path) {
+                    micold_core::project::Availability::Available
+                } else {
+                    micold_core::project::Availability::Unavailable
+                };
+                let mut project = micold_core::project::Project::new(
+                    path.clone(),
+                    scanner.is_git_repo(&path),
+                    available,
+                );
+                project.display_name = area.name.clone();
+                project.area = Some(area);
+                projects.push(project);
+            }
+        }
+        self.persist()
+    }
+
+    /// The coordinator whose state area `path` is, when it is one (#2460 FR-018).
+    pub fn area_of(&self, path: &Path) -> Option<micold_core::project::CoordinatorAreaTag> {
+        let path = micold_core::project::canonicalize_best_effort(path);
+        self.workspace
+            .projects
+            .iter()
+            .find(|p| p.path == path)
+            .and_then(|p| p.area.clone())
     }
 
     /// Re-read project `path`'s folder facts once its clone has landed (#2081), forget its cached

@@ -371,6 +371,9 @@ pub async fn run() -> io::Result<()> {
         state.set_in_sandbox(in_app_owned_container(&dir));
         state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
+        // #2460 FR-019: each coordinator state area commits its changes again after a restart.
+        let watching = Arc::clone(&state);
+        let _ = tokio::task::spawn_blocking(move || watching.watch_existing_areas()).await;
         // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install
         // tools, refreshed at every start. A failure is logged inside, never fatal.
         let guiding = Arc::clone(&state);
@@ -1020,11 +1023,33 @@ pub async fn unwind(state: &Arc<DaemonState>, reason: StopReason) {
     );
 }
 
+/// Where a connection comes from: the orchestrator-only requests are served only on the link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// A local socket, the loopback TCP listener or a test.
+    Local,
+    /// One conn of the orchestrator link. The orchestrator refuses a client's orchestrator-only
+    /// request before relaying it, so what arrives here is its own (#2460 M1).
+    Link,
+}
+
 /// Serve one connection: handshake, register, then route messages until the client hangs up.
 ///
 /// Generic over the stream so the interprocess path, the loopback TCP path and tests share one
 /// implementation.
 pub async fn serve_connection<S>(state: Arc<DaemonState>, stream: S) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    serve_connection_from(state, stream, Origin::Local).await
+}
+
+/// [`serve_connection`] for a connection from `origin`.
+pub async fn serve_connection_from<S>(
+    state: Arc<DaemonState>,
+    stream: S,
+    origin: Origin,
+) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -1144,7 +1169,7 @@ where
         }
     });
 
-    let result = route(&state, id, &mut incoming).await;
+    let result = route(&state, id, origin, &mut incoming).await;
 
     // Cleanup: releasing the client drops its sender, which ends the writer task.
     //
@@ -1164,6 +1189,7 @@ where
 async fn route<St>(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,
+    origin: Origin,
     incoming: &mut St,
 ) -> io::Result<()>
 where
@@ -1904,7 +1930,7 @@ where
                             LaunchMode::Fresh,
                             // The creation's own check has passed or was waived (FR-002).
                             micold_core::occupancy::Additional::Yes,
-                            Some((id, req)),
+                            Some((id, req, OperationResult::SessionCreated { session })),
                             first_prompt.filter(|p| !p.trim().is_empty()),
                         );
                     }
@@ -2499,6 +2525,13 @@ where
                     }
                 });
             }
+            // #2460 FR-018: the state area's worktree is the runtime's, not the user's.
+            ClientMsg::WorktreeCreate { req, project, .. }
+            | ClientMsg::WorktreeDelete { req, project, .. }
+            | ClientMsg::WorktreeRename { req, project, .. }
+            | ClientMsg::WorktreeInclude { req, project, .. }
+            | ClientMsg::WorktreeExclude { req, project, .. }
+                if refuse_area_project(state, id, req, &project) => {}
             // --- US3: worktree management through the daemon (T053) ---
             ClientMsg::WorktreeCreate {
                 req,
@@ -3496,14 +3529,132 @@ where
                 refresh_worktrees_and_broadcast(state, project).await;
                 send_ack(state, id, req);
             }
-            // --- US3: project management + session delete through the daemon (T053) ---
-            ClientMsg::ProjectAdd { req, path } => match state.add_project(&path) {
-                Ok(()) => {
-                    refresh_worktrees_and_broadcast(state, path).await;
-                    send_ack(state, id, req);
+            // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
+            // The orchestrator's requests: refused on any connection but its link.
+            ClientMsg::CoordinatorSessionStart { req, .. }
+            | ClientMsg::CoordinatorLedgerWrite { req, .. }
+            | ClientMsg::CoordinatorAreaRemove { req, .. }
+                if origin != Origin::Link =>
+            {
+                state.send(
+                    id,
+                    DaemonMsg::OperationError {
+                        req,
+                        kind: ErrorKind::Refused,
+                        message: "only the orchestrator manages a coordinator's state area".into(),
+                        detail: None,
+                    },
+                );
+            }
+            ClientMsg::CoordinatorSessionStart {
+                req,
+                coordinator,
+                name,
+                provider,
+                first_prompt,
+                require_existing_area,
+            } => {
+                let preparing = Arc::clone(state);
+                let started = tokio::task::spawn_blocking(move || {
+                    preparing.start_coordinator_session(
+                        &coordinator,
+                        &name,
+                        provider,
+                        require_existing_area,
+                    )
+                })
+                .await;
+                match started {
+                    Ok(Ok(crate::state_area::Started {
+                        session,
+                        area_created,
+                    })) => {
+                        state.broadcast_catalog();
+                        state.begin_start(session);
+                        spawn_session_start(
+                            state,
+                            session,
+                            LaunchMode::Fresh,
+                            micold_core::occupancy::Additional::Yes,
+                            Some((
+                                id,
+                                req,
+                                OperationResult::CoordinatorSessionStarted {
+                                    session,
+                                    area_created,
+                                },
+                            )),
+                            Some(first_prompt).filter(|p| !p.trim().is_empty()),
+                        );
+                    }
+                    Ok(Err(refusal)) => {
+                        state.send(id, coordinator_start_refusal(req, refusal));
+                    }
+                    Err(e) => send_io_error(
+                        state,
+                        id,
+                        req,
+                        "failed to start the coordinator session",
+                        &io::Error::other(e),
+                    ),
                 }
-                Err(e) => send_io_error(state, id, req, "failed to add the project", &e),
-            },
+            }
+            ClientMsg::CoordinatorLedgerWrite {
+                req,
+                coordinator,
+                content,
+            } => {
+                let writing = Arc::clone(state);
+                let written = tokio::task::spawn_blocking(move || {
+                    writing.write_coordinator_ledger(&coordinator, &content)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match written {
+                    Ok(()) => send_ack(state, id, req),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::NotFound,
+                            message: AREA_MISSING.into(),
+                            detail: None,
+                        },
+                    ),
+                    Err(e) => send_io_error(state, id, req, "failed to write the ledger", &e),
+                }
+            }
+            ClientMsg::CoordinatorAreaRemove { req, coordinator } => {
+                let removing = Arc::clone(state);
+                let removed = tokio::task::spawn_blocking(move || {
+                    removing.remove_coordinator_area(&coordinator)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match removed {
+                    Ok(ptys) => {
+                        for pty in ptys {
+                            let _ = pty.kill();
+                        }
+                        state.broadcast_catalog();
+                        send_ack(state, id, req);
+                    }
+                    Err(e) => send_io_error(state, id, req, "failed to remove the state area", &e),
+                }
+            }
+            // --- US3: project management + session delete through the daemon (T053) ---
+            ClientMsg::ProjectAdd { req, path } => {
+                if refuse_area_project(state, id, req, &path) {
+                    continue;
+                }
+                match state.add_project(&path) {
+                    Ok(()) => {
+                        refresh_worktrees_and_broadcast(state, path).await;
+                        send_ack(state, id, req);
+                    }
+                    Err(e) => send_io_error(state, id, req, "failed to add the project", &e),
+                }
+            }
             ClientMsg::ProjectAddUrl { req, url } => {
                 add_project_url(state, id, req, url, None).await
             }
@@ -3524,6 +3675,9 @@ where
                 Err(e) => send_io_error(state, id, req, "failed to record the active project", &e),
             },
             ClientMsg::ProjectRemove { req, path } => {
+                if refuse_area_project(state, id, req, &path) {
+                    continue;
+                }
                 crate::project_clone::forget(state, &path);
                 match state.forget_project(&path) {
                     Ok(ptys) => {
@@ -3536,6 +3690,8 @@ where
                     Err(e) => send_io_error(state, id, req, "failed to remove the project", &e),
                 }
             }
+            ClientMsg::ProjectRename { req, path, .. }
+                if refuse_area_project(state, id, req, &path) => {}
             ClientMsg::ProjectRename {
                 req,
                 path,
@@ -4196,6 +4352,75 @@ fn send_setup_error(
 }
 
 /// Reply to a correlated RPC with a bare success (`OperationOk { Ack }`).
+/// The reason a `CoordinatorSessionStart` or `CoordinatorLedgerWrite` names when the coordinator's
+/// state area is not on this daemon (contracts/link-protocol.md, research R9).
+pub const AREA_MISSING: &str = "area_missing";
+
+/// The answer to a refused `CoordinatorSessionStart` (contracts/link-protocol.md).
+fn coordinator_start_refusal(req: u64, refusal: crate::state_area::StartRefusal) -> DaemonMsg {
+    use crate::catalog::CreateSessionError;
+    use crate::state_area::StartRefusal;
+    let (kind, message, detail) = match refusal {
+        StartRefusal::AreaMissing => (ErrorKind::NotFound, AREA_MISSING.to_string(), None),
+        StartRefusal::InvalidId(e) => (ErrorKind::InvalidInput, e.to_string(), None),
+        StartRefusal::NoDataDir => (
+            ErrorKind::IoFailed,
+            "this daemon has no data directory for a state area".to_string(),
+            None,
+        ),
+        StartRefusal::Io(e) => (
+            ErrorKind::IoFailed,
+            "failed to prepare the state area".to_string(),
+            Some(e.to_string()),
+        ),
+        // M2's binding (FR-018): the area holds one session; the answer names it.
+        StartRefusal::Create(CreateSessionError::Occupied(existing, location)) => (
+            ErrorKind::Busy,
+            micold_core::occupancy::refusal_text(&existing, &location),
+            Some(existing.id.0.to_string()),
+        ),
+        StartRefusal::Create(CreateSessionError::Io(e)) => (
+            ErrorKind::IoFailed,
+            "failed to create the session".to_string(),
+            Some(e.to_string()),
+        ),
+        StartRefusal::Create(other) => (ErrorKind::Refused, other.to_string(), None),
+    };
+    DaemonMsg::OperationError {
+        req,
+        kind,
+        message,
+        detail,
+    }
+}
+
+/// #2460 FR-018: a coordinator's state area belongs to no project, so the user's project add,
+/// remove and rename refuse it. Answers the refusal and returns `true` when `path` is one.
+fn refuse_area_project(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    path: &std::path::Path,
+) -> bool {
+    use micold_core::project::canonicalize_best_effort as normal;
+    let under_areas = state.data_dir().is_some_and(|data| {
+        normal(path).starts_with(normal(&data.join(crate::state_area::AREAS_DIR)))
+    });
+    if !under_areas && state.area_of(path).is_none() {
+        return false;
+    }
+    state.send(
+        id,
+        DaemonMsg::OperationError {
+            req,
+            kind: ErrorKind::Refused,
+            message: "that folder is a coordinator's state area, not a project".into(),
+            detail: Some(path.display().to_string()),
+        },
+    );
+    true
+}
+
 fn send_ack(state: &Arc<DaemonState>, id: crate::state::ClientId, req: u64) {
     state.send(
         id,
@@ -4366,7 +4591,7 @@ fn spawn_session_start(
     session: micold_core::session::SessionId,
     launch: LaunchMode,
     additional: micold_core::occupancy::Additional,
-    reply: Option<(crate::state::ClientId, u64)>,
+    reply: Option<(crate::state::ClientId, u64, OperationResult)>,
     first_prompt: Option<String>,
 ) {
     let asked = tokio::time::Instant::now();
@@ -4381,14 +4606,8 @@ fn spawn_session_start(
             let state = Arc::clone(&task_state);
             tokio::spawn(async move { ops::type_after_start(&state, session, &text, asked).await });
         }
-        if let Some((client, req)) = reply {
-            task_state.send(
-                client,
-                DaemonMsg::OperationOk {
-                    req,
-                    result: OperationResult::SessionCreated { session },
-                },
-            );
+        if let Some((client, req, result)) = reply {
+            task_state.send(client, DaemonMsg::OperationOk { req, result });
             task_state.broadcast_catalog();
         }
     });

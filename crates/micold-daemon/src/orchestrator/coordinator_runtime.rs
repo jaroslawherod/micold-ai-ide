@@ -1,0 +1,449 @@
+//! The coordinator runtime service (#2460 M1, plan *Design* 2; FR-017, FR-018, FR-020, FR-021):
+//! `start_coordinator_session` starts a created coordinator's session in its state area on a
+//! daemon the user chose, `get_coordinator_runtime` reads where it stands, and
+//! `remove_coordinator` removes its areas, now on an online daemon and when it next links on an
+//! offline one. The orchestrator's records are the truth; a daemon's area may be lost.
+
+use std::sync::Arc;
+
+use micold_core::client_api::messages::{CoordinatorRuntimeView, ErrorCode};
+use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
+use micold_core::orchestrator::{
+    ledger_mirror, Briefing, CoordinatorId, CoordinatorRecord, CoordinatorStore as _,
+    UnitStore as _,
+};
+use micold_core::protocol::messages::{ClientMsg, OperationResult};
+use micold_core::session::AiCli;
+
+use super::db::coordinator_runtime::{AreaRow, AreaState, RuntimeRow};
+use super::directory::{ApiError, LinkDirectory};
+use super::tokens::TokenService;
+
+/// Audit action of a started coordinator session (contracts/coordinator-api.md).
+pub const COORDINATOR_SESSION_STARTED: &str = "coordinator.session_started";
+/// Audit action of a removed coordinator.
+pub const COORDINATOR_REMOVED: &str = "coordinator.removed";
+
+/// What a coordinator's runtime state reads as before its first start.
+const NOT_STARTED: &str = "not_started";
+
+/// One state-area request to a daemon (contracts/link-protocol.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AreaAsk {
+    /// Start the coordinator's session in its area, creating the area unless it must exist.
+    Start {
+        /// The coordinator's id.
+        coordinator: String,
+        /// Its name, written to `coordinator.toml`.
+        name: String,
+        /// The briefing.
+        first_prompt: String,
+        /// Refuse `area_missing` instead of creating the area.
+        require_existing_area: bool,
+    },
+    /// Replace the area's `ledger.md`.
+    Ledger {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The mirror's text.
+        content: String,
+    },
+    /// Remove the area and its sessions.
+    Remove {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+}
+
+impl AreaAsk {
+    /// The link message carrying this request as `req`.
+    pub fn into_message(self, req: u64) -> ClientMsg {
+        match self {
+            Self::Start {
+                coordinator,
+                name,
+                first_prompt,
+                require_existing_area,
+            } => ClientMsg::CoordinatorSessionStart {
+                req,
+                coordinator,
+                name,
+                provider: AiCli::ClaudeCode,
+                first_prompt,
+                require_existing_area,
+            },
+            Self::Ledger {
+                coordinator,
+                content,
+            } => ClientMsg::CoordinatorLedgerWrite {
+                req,
+                coordinator,
+                content,
+            },
+            Self::Remove { coordinator } => ClientMsg::CoordinatorAreaRemove { req, coordinator },
+        }
+    }
+}
+
+/// Start `coordinator`'s session in its state area on `daemon` (US5, FR-017, FR-021): briefed
+/// from the orchestrator's records, the area and runtime recorded, the ledger mirror written.
+pub async fn start_session(
+    directory: &dyn LinkDirectory,
+    tokens: Arc<TokenService>,
+    actor: String,
+    coordinator: String,
+    daemon: String,
+) -> Result<CoordinatorRuntimeView, ApiError> {
+    let (record, previous) = blocking({
+        let (tokens, coordinator, daemon) =
+            (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
+        move || {
+            let (record, previous) = startable(&tokens, &coordinator, &daemon)?;
+            // The area is recorded before the daemon is asked: a start that fails or loses its
+            // answer after the daemon made the area still leaves it removable (FR-020).
+            let store = &tokens.coordinator_runtime;
+            let recorded = store.areas_of(&coordinator).map_err(internal)?;
+            if !recorded.iter().any(|area| area.daemon == daemon) {
+                store
+                    .put_area(&AreaRow {
+                        coordinator: coordinator.clone(),
+                        daemon,
+                        state: AreaState::Present,
+                        created_at: tokens.now(),
+                    })
+                    .map_err(internal)?;
+            }
+            Ok((record, previous))
+        }
+    })
+    .await?;
+    let briefing = Briefing::first(record.name.clone(), record.projects.clone()).render();
+    let started = directory
+        .coordinator_area(
+            &daemon,
+            AreaAsk::Start {
+                coordinator: coordinator.clone(),
+                name: record.name.clone(),
+                first_prompt: briefing.clone(),
+                require_existing_area: false,
+            },
+        )
+        .await
+        .map_err(offline_refused)?;
+    let OperationResult::CoordinatorSessionStarted { session, .. } = started else {
+        return Err(ApiError::new(
+            ErrorCode::Internal,
+            "the daemon gave no coordinator session",
+        ));
+    };
+    let (row, ledger) = blocking({
+        let (tokens, coordinator, daemon) =
+            (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
+        let name = record.name.clone();
+        move || {
+            let now = tokens.now();
+            let store = &tokens.coordinator_runtime;
+            let row = RuntimeRow {
+                state: PodState::Running,
+                running_since: Some(now),
+                instance: Some(daemon),
+                session: Some(session.to_string()),
+                last_briefing: Some(briefing),
+                series_started_at: previous.map_or(now, |row| row.series_started_at),
+                ..fresh(&coordinator, now)
+            };
+            store.put(&row).map_err(internal)?;
+            tokens.audit(&actor, COORDINATOR_SESSION_STARTED, &coordinator, "");
+            Ok((row, mirror(&tokens, &coordinator, &name)))
+        }
+    })
+    .await?;
+    // The mirror follows the records; a daemon that misses it gets the next one (FR-017).
+    if let Err(error) = directory
+        .coordinator_area(
+            &daemon,
+            AreaAsk::Ledger {
+                coordinator,
+                content: ledger,
+            },
+        )
+        .await
+    {
+        tracing::warn!(daemon, error = %error.message, "the coordinator ledger was not written");
+    }
+    Ok(view(&record, Some(&row)))
+}
+
+/// `coordinator`'s runtime as a client sees it; a removed one still reads.
+pub async fn get(
+    tokens: Arc<TokenService>,
+    coordinator: String,
+) -> Result<CoordinatorRuntimeView, ApiError> {
+    blocking(move || {
+        let (record, row) = known(&tokens, &coordinator)?;
+        Ok(view(&record, row.as_ref()))
+    })
+    .await
+}
+
+/// Remove `coordinator` (FR-020, research R10): its runtime goes `removing`, each daemon holding
+/// its area is asked to remove it, an unreachable one is marked `remove_pending`, then it is
+/// `removed`. M12a's row stays: units keep their foreign key to it.
+pub async fn remove(
+    directory: &dyn LinkDirectory,
+    tokens: Arc<TokenService>,
+    actor: String,
+    coordinator: String,
+) -> Result<CoordinatorRuntimeView, ApiError> {
+    let (record, areas, removing) = blocking({
+        let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
+        move || {
+            let (record, row) = live(&tokens, &coordinator)?;
+            let now = tokens.now();
+            let removing = RuntimeRow {
+                state: PodState::Removing,
+                updated_at: now,
+                ..row.unwrap_or_else(|| fresh(&coordinator, now))
+            };
+            let store = &tokens.coordinator_runtime;
+            store.put(&removing).map_err(internal)?;
+            let areas = store.areas_of(&coordinator).map_err(internal)?;
+            Ok((record, areas, removing))
+        }
+    })
+    .await?;
+    for area in areas {
+        let reached = directory
+            .coordinator_area(
+                &area.daemon,
+                AreaAsk::Remove {
+                    coordinator: coordinator.clone(),
+                },
+            )
+            .await;
+        if let Err(error) = &reached {
+            tracing::info!(daemon = %area.daemon, error = %error.message, "coordinator area removal pending");
+        }
+        let tokens = Arc::clone(&tokens);
+        blocking(move || {
+            let store = &tokens.coordinator_runtime;
+            match reached {
+                Ok(_) => store.delete_area(&area.coordinator, &area.daemon),
+                Err(_) => store.put_area(&AreaRow {
+                    state: AreaState::RemovePending,
+                    ..area
+                }),
+            }
+            .map_err(internal)
+        })
+        .await?;
+    }
+    let removed = blocking(move || {
+        let removed = RuntimeRow {
+            state: PodState::Removed,
+            session: None,
+            running_since: None,
+            updated_at: tokens.now(),
+            ..removing
+        };
+        tokens.coordinator_runtime.put(&removed).map_err(internal)?;
+        tokens.audit(&actor, COORDINATOR_REMOVED, &coordinator, "");
+        Ok(removed)
+    })
+    .await?;
+    Ok(view(&record, Some(&removed)))
+}
+
+/// Send the removals waiting for `daemon`, which has just linked (FR-020); each confirmed one is
+/// forgotten, a failed one waits for the next link.
+pub async fn remove_pending_on(
+    directory: &dyn LinkDirectory,
+    tokens: Arc<TokenService>,
+    daemon: &str,
+) {
+    let pending = blocking({
+        let (tokens, daemon) = (Arc::clone(&tokens), daemon.to_owned());
+        move || {
+            tokens
+                .coordinator_runtime
+                .pending_on(&daemon)
+                .map_err(internal)
+        }
+    })
+    .await;
+    let pending = match pending {
+        Ok(pending) => pending,
+        Err(error) => {
+            tracing::warn!(daemon, error = %error.message, "pending coordinator areas not read");
+            return;
+        }
+    };
+    for area in pending {
+        let ask = AreaAsk::Remove {
+            coordinator: area.coordinator.clone(),
+        };
+        if let Err(error) = directory.coordinator_area(daemon, ask).await {
+            tracing::warn!(daemon, error = %error.message, "coordinator area not removed yet");
+            continue;
+        }
+        let tokens = Arc::clone(&tokens);
+        let forgotten = blocking(move || {
+            tokens
+                .coordinator_runtime
+                .delete_area(&area.coordinator, &area.daemon)
+                .map_err(internal)
+        })
+        .await;
+        if let Err(error) = forgotten {
+            tracing::warn!(daemon, error = %error.message, "removed coordinator area not forgotten");
+        }
+    }
+}
+
+/// The coordinator and its runtime row: the implicit coordinator is refused (FR-018), an
+/// unknown one is `not_found`.
+fn known(
+    tokens: &TokenService,
+    coordinator: &str,
+) -> Result<(CoordinatorRecord, Option<RuntimeRow>), ApiError> {
+    if coordinator == CoordinatorId::implicit().as_str() {
+        return Err(ApiError::refused(
+            "implicit_coordinator",
+            "the implicit coordinator has no session of its own",
+        ));
+    }
+    let record = tokens
+        .coordinators
+        .get(&CoordinatorId::new(coordinator))
+        .map_err(|error| ApiError::new(ErrorCode::Internal, error.to_string()))?
+        .ok_or_else(|| ApiError::new(ErrorCode::NotFound, "no such coordinator"))?;
+    let row = tokens
+        .coordinator_runtime
+        .get(coordinator)
+        .map_err(internal)?;
+    Ok((record, row))
+}
+
+/// [`known`], refusing a removed coordinator: every later request on it is refused (R10).
+fn live(
+    tokens: &TokenService,
+    coordinator: &str,
+) -> Result<(CoordinatorRecord, Option<RuntimeRow>), ApiError> {
+    let (record, row) = known(tokens, coordinator)?;
+    if row
+        .as_ref()
+        .is_some_and(|row| row.state == PodState::Removed)
+    {
+        return Err(ApiError::refused("removed", "this coordinator was removed"));
+    }
+    Ok((record, row))
+}
+
+/// [`live`] for a start on `daemon`: refused while it is being removed (R10), when it has a
+/// dedicated pod, and while it runs on another daemon, so it never has two sessions (FR-013).
+fn startable(
+    tokens: &TokenService,
+    coordinator: &str,
+    daemon: &str,
+) -> Result<(CoordinatorRecord, Option<RuntimeRow>), ApiError> {
+    let (record, row) = live(tokens, coordinator)?;
+    let Some(previous) = &row else {
+        return Ok((record, row));
+    };
+    if previous.state == PodState::Removing {
+        return Err(ApiError::refused(
+            "removed",
+            "this coordinator is being removed",
+        ));
+    }
+    if previous.placement == Placement::Dedicated {
+        return Err(ApiError::refused(
+            "dedicated_pod",
+            "this coordinator runs on a daemon of its own",
+        ));
+    }
+    // Where the session runs is the row's `instance`, not where an area exists: a failed first
+    // start elsewhere leaves a recorded area but no session.
+    if previous.state == PodState::Running
+        && previous.instance.as_deref().is_some_and(|d| d != daemon)
+    {
+        return Err(ApiError::refused(
+            "running_elsewhere",
+            "this coordinator runs on another daemon",
+        ));
+    }
+    Ok((record, row))
+}
+
+/// The row of a coordinator with no dedicated pod that has none yet.
+fn fresh(coordinator: &str, now: i64) -> RuntimeRow {
+    RuntimeRow {
+        coordinator: coordinator.to_owned(),
+        placement: Placement::None,
+        state: PodState::Starting,
+        cause: None,
+        cause_detail: None,
+        instance: None,
+        attempts: 0,
+        series_started_at: now,
+        running_since: None,
+        session: None,
+        last_briefing: None,
+        unlinked_since: None,
+        updated_at: now,
+    }
+}
+
+/// The ledger mirror of the coordinator's units; none when they cannot be read.
+fn mirror(tokens: &TokenService, coordinator: &str, name: &str) -> String {
+    let units = tokens.units.units().unwrap_or_else(|error| {
+        tracing::warn!(coordinator, error = %error, "units not read for the ledger mirror");
+        Vec::new()
+    });
+    let mine: Vec<_> = units
+        .into_iter()
+        .map(|unit| unit.record)
+        .filter(|record| record.coordinator.as_str() == coordinator)
+        .collect();
+    ledger_mirror(name, &mine)
+}
+
+/// What a client sees: no daemon, no instance (SC-006).
+fn view(record: &CoordinatorRecord, row: Option<&RuntimeRow>) -> CoordinatorRuntimeView {
+    CoordinatorRuntimeView {
+        coordinator: record.id.to_string(),
+        name: record.name.clone(),
+        placement: row
+            .map_or(Placement::None, |row| row.placement)
+            .as_str()
+            .to_owned(),
+        state: row.map_or(NOT_STARTED, |row| row.state.as_str()).to_owned(),
+        cause: row.and_then(|row| row.cause.clone()),
+        cause_detail: row.and_then(|row| row.cause_detail.clone()),
+        attempts: row.map_or(0, |row| row.attempts),
+        session: row.and_then(|row| row.session.clone()),
+        briefing: row.and_then(|row| row.last_briefing.clone()),
+    }
+}
+
+/// An offline daemon reads as the refusal the contract names.
+fn offline_refused(error: ApiError) -> ApiError {
+    if error.code == ErrorCode::DaemonUnreachable {
+        ApiError::refused("daemon_offline", error.message)
+    } else {
+        error
+    }
+}
+
+fn internal(error: micold_core::orchestrator::StoreError) -> ApiError {
+    ApiError::new(ErrorCode::Internal, error.to_string())
+}
+
+/// `work` on a blocking thread: the store blocks.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, ApiError> + Send + 'static,
+) -> Result<T, ApiError> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|_| ApiError::new(ErrorCode::Internal, "the coordinator store failed"))?
+}

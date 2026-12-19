@@ -458,6 +458,8 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
         sleep 2
       done
       say "provisioner: after the restart the daemon is ${st:-unlisted}, or not online" >&2
+      # The row names the failed step and its cause: the only trace of a start that failed.
+      prov_call "{\"id\": 3, \"type\": \"list_provisioned_daemons\"}" | jq -c --arg d "$did" '.rows[]? | select(.id == $d)' >&2 || true
       return 1
     }
     if ! prov_online; then
@@ -480,6 +482,10 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
           prov_fail "the restart touched the target: pod uid $uid_before became ${uid_after:-none}"
       fi
     fi
+
+    # #2460 M1 steps C1 to C3: a coordinator's state area on this daemon (quickstart.md).
+    # shellcheck source=e2e-kind-coordinator-area.sh
+    . "$ROOT/scripts/e2e-kind-coordinator-area.sh"
 
     say "provisioner: the daemon $did is online; stopping it"
     prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "stop request failed"

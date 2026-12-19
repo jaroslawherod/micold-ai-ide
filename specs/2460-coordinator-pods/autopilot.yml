@@ -11,15 +11,19 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
-phase: pr
-next_step: "Design PR: orchestrator opens it from /tmp/scratch-2460/pr-title.txt and pr-body.md, waits CI, merges"
-prs: []
+phase: milestones
+next_step: "M1 red CI round 2 fixed (kind provisioner C2: a start after a stop failed at create_secrets, internal: the minter refused a token for the already enrolled daemon (CreateRefusal::DaemonEnrolled); MintError::Enrolled now starts the pod with no enrollment from the kept volume; test a_start_after_a_stop_runs_the_enrolled_daemon_again_without_a_token); wait for CI on PR #2737, then merge on green"
+prs:
+  - pr: 2732
+    purpose: design
+    state: merged
 milestones:
   - id: M1
+    pr: 2737
     tasks: "T001–T014"
     tier: full
     deliverable: "state area on a daemon: coordinator session in a git-backed worktree, committed, survives restart, removed with the coordinator (Refs #2453)"
-    state: queued
+    state: running
   - id: M2
     tasks: "T015–T023"
     tier: full
@@ -51,7 +55,116 @@ tasks:
       - gate: M12a state check (origin/main 6d4da4ea1)
         status: run
         result: "not merged; design branch origin/claude/project-thread-794ikq read (plan/tasks CLEAN)"
+  - id: M1-T001-T004
+    unit: milestone unit M1 (local branch m1-2460, stacked on design head 9ebbd53e6)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo fmt --check
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: cargo test -p micold-core --lib (coordinator_area_tests, briefing) and --test main
+        status: run
+        result: "pass; 2 unrelated failures (settings_refuses_save_over_failed_read, settings_write_is_logged) because the cloud container runs as root, unreadable files stay readable"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind/kubectl unavailable in the cloud container; CI with run-e2e (T013 not written yet)"
+  - id: M1-T007-T010
+    unit: milestone unit M1 part 2 (local branch m1-2460)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo fmt --check
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-daemon --lib, --test main, --test one_session_per_worktree, --test cleared_session_restart"
+        status: run
+        result: "pass (746, 154, 36, 2); T007 red against a todo!() stub (8 failed), T009 red shown by mutation (refusal and identity filter removed: 2 failed)"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind/kubectl unavailable in the cloud container; T013 waits on M12a"
+  - id: M1-T005-T006-T011-T014
+    unit: milestone unit M1 part 3 (local branch m1-2460, merged origin/main e0129748b with M12a)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: M12a state check
+        status: run
+        result: "merged on origin/main as e0129748b (#2735); merged into m1-2460 at 543bf80c1, protocol 117 -> 118 after #2452"
+      - gate: cargo fmt --check; cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-core --lib; --test main schema_hash protocol_roundtrip client_api"
+        status: run
+        result: "pass (2389; 87; 11)"
+      - gate: "cargo test -p micold-daemon --test orchestrator: coordinator_runtime_store ws_coordinator ws_migration store_migrations ws_viewer"
+        status: run
+        result: "pass; T005 red against todo!() stubs (2 failed), T011 red by mutation (implicit refusal and pending send removed: 2 failed)"
+      - gate: "scripts/tests/e2e-inventory.test.sh, e2e-kind-common.test.sh; scripts/check-doc-set-complete.sh"
+        status: run
+        result: pass
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
+  - id: M1-review-r1-fixes
+    unit: milestone unit M1 part 4 (local branch m1-2460, PR #2737)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo fmt --check; cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-core --lib; -p micold-daemon --lib, --test main, --test one_session_per_worktree, --test orchestrator_route, --test orchestrator"
+        status: run
+        result: "pass (2390; 779, 154, 37, 24, 625+1); the one orchestrator failure (a_removal_reaches_an_offline_daemon_when_it_links_again, record_when timeout under full-suite load) passed 3/3 on rerun of ws_coordinator_runtime alone. New tests red first: core 1, state_area 2, one_session_per_worktree 2, ws_coordinator_runtime 3, relay 1 (check disabled); see tdd/cycle-log.md cycle 6"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
 decisions:
+  - id: D15
+    phase: milestones
+    question: "Back up the coordinator's state area to the orchestrator?"
+    answer: "jaro 2026-12-18 (card): 'Add as M4 after M1-M3'. After M1-M3 merge, add milestone M4 in this run: the daemon sends a git bundle of the area over the existing link after each commit (debounced, size-capped); the orchestrator stores the latest per coordinator; on recovery it sends it back and the daemon clones from it; the coordinator pod volume may then be pod-scoped. Needs a spec+plan amendment (FR-019 'no push'), a fresh review round, tasks, and a kind e2e step (pod killed, area content restored). Same merge-on-green approval."
+    by: user
+    evidence: "jaro's card answer cmsg_01RyHdfvmnDGyHasLedRFLeQRg1fQAxxwu4zz2sfSQPGGp; messages cmsg_01RyHdfvmnDGyHasLedRFLeQRnLGpK3PJDjpHWgGGwC3Qj, cmsg_01RyHdfvmnDGyHasLedRFLeQ65pzbcBrJ1UvaVqbhTp4g7"
+  - id: D14
+    phase: milestones
+    question: "What volume does a daemon pod use?"
+    answer: "jaro 2026-12-18: 'Deamon can use volume that will be removed when pod is dropped' then 'I mean e.g. for workers'. Worker pods (later, out of this cut) may use pod-lifetime volumes. Coordinator pods are unchanged: plan as reviewed (D5 retention delete, D10/R9 relink path); a lost daemon pod is still rebuilt from orchestrator state."
+    by: user
+    evidence: "jaro's messages cmsg_01RyHdfvmnDGyHasLedRFLeQPvkNDrg3NMnUNEsLdgHSRS and cmsg_01RyHdfvmnDGyHasLedRFLeQ85g3bz3RSyjWKLseJhiteB"
+  - id: D13
+    phase: milestones
+    question: "M12a #2451 is not on origin/main (plan Merge order: no milestone starts before it). Start M1?"
+    answer: "Build the M12a-independent part now (T001-T004 core wire and briefing, T007-T010 daemon state area); T005/T006 (migration number and FK to coordinators), T011/T012 (CoordinatorStore::get, implicit/removed, remove_coordinator), T013 (C1 needs create_coordinator) and T014 wait for M12a. Commit locally only; no PR until M12a lands."
+    by: agent-resolved
+    evidence: "orchestrator dispatch prompt (build against what M1 needs, record what waits on M12a); gh api pulls/2728 (draft, specs only)"
   - id: D1
     phase: spec
     question: Is orchestrator or daemon state the recovery source for coordinator pods?
@@ -191,6 +304,66 @@ reviews:
     snapshot: "121be784be5dc01db7990cda01bbbc5fcd0d52ad:3116c9734626f27f3fda4acbb1dbbdfe06bfa671"
     head: 503e18f986ebdfc47e0123f8553967e18b370127
     verdict: "CLEAN: 1 MINOR fixed (stale pending row dropped)"
+  - review: Review A M1 (code-review high)
+    round: 1
+    scope: "origin/main...HEAD"
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 225bf777a9f35488d55603c9b30de9cb51f94d47
+    verdict: pending
+  - review: Review B M1 (conformance)
+    round: 1
+    scope: "origin/main...HEAD"
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 225bf777a9f35488d55603c9b30de9cb51f94d47
+    verdict: pending
+  - review: "Review A M1 (code-review high)"
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 6eafcc44a28a5bdc000896e3bc26fb1dc547c523
+    verdict: "CHANGES: F1-F4 MAJOR fixed, F5-F6 MINOR fixed"
+  - review: "Review B M1 (conformance)"
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 6eafcc44a28a5bdc000896e3bc26fb1dc547c523
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M1.md), F2 MINOR fixed (tdd/cycle-log.md)"
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: 880211ab753215aec4728fea37b4ce0cb1ae8c36
+    verdict: pending
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: 880211ab753215aec4728fea37b4ce0cb1ae8c36
+    verdict: pending
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: "CHANGES: F1 MAJOR fixed (running daemon recorded in runtime instance; test red then green)"
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M1.md full paths; plan-drift exit 0)"
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 3
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: CLEAN
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 3
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
