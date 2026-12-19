@@ -15,6 +15,9 @@ prs:
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
     state: merged
     sha: 1dbc5f5453154df16b909805effd954f8b16035e
+  - pr: 2760
+    purpose: M3 (scripts retire cap and gate; D7 default warn)
+    state: open
   - pr: 2736
     purpose: M2 (start_capacity tool)
     state: merged
