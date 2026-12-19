@@ -16,7 +16,9 @@
 #   single  taskset -c 0, --test-threads=1, TOKIO_WORKER_THREADS=1 (read by a multi_thread runtime
 #           that does not set worker_threads; a test that sets them explicitly keeps its own)
 #   order   a seed per iteration (S + k) exported as FLAKE_HUNT_SEED and passed to libtest as
-#           --shuffle-seed (RUSTC_BOOTSTRAP=1 enables the unstable flags on stable)
+#           --shuffle-seed (RUSTC_BOOTSTRAP=1 enables the unstable flags on stable). Only the named
+#           test runs, so there is nothing to reorder: the seed matters to a test that reads
+#           FLAKE_HUNT_SEED. An order dependence on other tests needs the module or binary run by hand.
 #
 # Exit: 0 every iteration passed, 1 an iteration failed, 2 usage error, missing tool or build failure.
 #
