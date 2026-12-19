@@ -2,7 +2,7 @@
 # Probe a running local stack (#1732 M5, SC-008, US5.1): the demo seed's session
 # 6f1c2a54-0000-4000-8000-000000000001 (MICOLD_LOCAL_DEMO=1) is listed over ws://127.0.0.1:<api>/api/ws, and the web root
 # http://127.0.0.1:<web>/ answers 200. Retries until MICOLD_PROBE_TIMEOUT seconds (120) pass, then
-# fails naming what is missing. CI's local-stack-kind job runs it; so can you, beside a stack.
+# fails naming what is missing. CI's kube-prod-e2e local shard runs it; so can you, beside a stack.
 #
 # Every request needs a token (#1733): each attempt signs in first (scripts/local-stack-signin.mjs: a
 # one-time local access link from MICOLD_LOCAL_LINK_CMD, redeemed at POST /auth/local) and sends the

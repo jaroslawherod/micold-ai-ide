@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Wait for a PR's `ci complete` check on its current head, then squash-merge it on green.
+# Logs go to $AUTOPILOT_LOG_DIR, by default <worktree>/.autopilot/logs/ (${TMPDIR:-/tmp} outside a work tree).
 #
 # Usage: wait-merge.sh <pr> [--no-merge|--squash]
 #   --squash   the default, kept for callers that name it: branches take main by merge, so the PR

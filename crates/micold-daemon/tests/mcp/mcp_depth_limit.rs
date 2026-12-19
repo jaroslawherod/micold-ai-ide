@@ -16,7 +16,6 @@ use mcp_support::*;
 use micold_core::mcp::policy::CrossSessionAccess;
 use micold_core::session::{AiCli, Session, TerminalMode};
 use micold_core::worktree_parent::ParentChoice;
-use micold_daemon::config_load::LoadedFile;
 use micold_daemon::config_watch::ConfigRuntime;
 use micold_daemon::state::DaemonState;
 use serde_json::{json, Value};
@@ -55,6 +54,16 @@ impl Fixture {
 
     /// The fixture with `max` as `session.max_depth`, or no configuration file when `None`.
     pub(crate) async fn new(max: Option<u8>) -> Self {
+        Self::build(max, true).await
+    }
+
+    /// A fixture with no configuration, for a test that puts its own in force later (a
+    /// configuration is set once): the start gate then runs with its defaults.
+    pub(crate) async fn unconfigured() -> Self {
+        Self::build(None, false).await
+    }
+
+    async fn build(max: Option<u8>, pin_gate: bool) -> Self {
         let project = tempfile::tempdir().unwrap();
         let store = tempfile::tempdir().unwrap();
         init_repo(project.path());
@@ -67,8 +76,10 @@ impl Fixture {
             .unwrap();
         if let Some(max) = max {
             set_max_depth(&state, max);
+        } else if pin_gate {
+            set_session_config(&state, "");
         }
-        let addr = serve_tool_server(&state, store.path().join("mcp")).await;
+        let addr = serve_tool_server_as_is(&state, store.path().join("mcp")).await;
         Self {
             state,
             addr,
@@ -105,6 +116,12 @@ impl Fixture {
     pub(crate) async fn create(&self, caller: u128, dir: &str, extra: Value) -> Value {
         self.call(caller, "create_worktree", literal(dir, extra))
             .await
+    }
+
+    /// Call `create_worktree` for `dir` and return the raw result, success or not.
+    pub(crate) async fn attempt(&self, caller: u128, dir: &str, extra: Value) -> Value {
+        let bearer = credential(&self.state, sid(caller));
+        call_tool(self.addr, &bearer, "create_worktree", literal(dir, extra)).await
     }
 
     pub(crate) async fn refused(&self, caller: u128, dir: &str, extra: Value) -> Value {
@@ -148,15 +165,9 @@ pub(crate) fn set_max_depth(state: &DaemonState, max: u8) {
 }
 
 /// Puts in force a host configuration whose only tables are `session_tables`.
+/// The start gate stays pinned open unless `session_tables` sets `[session.start_gate]`.
 pub(crate) fn set_session_config(state: &DaemonState, session_tables: &str) {
-    let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
-    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
-    state.set_config(Arc::new(ConfigRuntime::new(LoadedFile {
-        path: PathBuf::from("test.toml"),
-        config,
-        hash: "x".to_string(),
-        warnings: Vec::new(),
-    })));
+    state.set_config(open_gate_config(session_tables));
 }
 
 fn message(error: &Value) -> &str {
@@ -269,7 +280,7 @@ async fn parent_and_name_errors_win_over_the_depth_limit() {
 /// call goes on to the later checks); one deeper, in `c`, is.
 #[tokio::test]
 async fn a_session_at_exactly_the_maximum_is_not_refused_for_depth() {
-    let f = Fixture::new(None).await;
+    let f = Fixture::unconfigured().await;
     f.chain_by_hand();
     set_max_depth(&f.state, 2);
     let at_max = f
@@ -286,7 +297,7 @@ async fn a_session_at_exactly_the_maximum_is_not_refused_for_depth() {
 /// created in `c`, but its existing session still starts.
 #[tokio::test]
 async fn a_lowered_maximum_refuses_new_sessions_but_starts_existing_ones() {
-    let f = Fixture::new(None).await;
+    let f = Fixture::unconfigured().await;
     f.chain_by_hand();
     set_max_depth(&f.state, 2);
     let error = f
@@ -392,7 +403,7 @@ async fn a_chain_reports_the_stored_depth_and_a_worker_at_every_level() {
 /// A9 (US2 s4): lowering the maximum changes only `max_depth`; no stored depth or role moves.
 #[tokio::test]
 async fn lowering_the_maximum_moves_no_stored_role() {
-    let f = Fixture::new(None).await;
+    let f = Fixture::unconfigured().await;
     f.chain_by_hand();
     let before = f.near(IN_B).await;
     set_max_depth(&f.state, 2);
@@ -555,7 +566,10 @@ struct Live {
 }
 
 fn daemon_toml(session: &str) -> String {
-    format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n{session}\n")
+    // The start gate is pinned open: no test here may meet a cap or load refusal.
+    format!(
+        "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n{session}\n[session.start_gate]\nmode = \"warn\"\n"
+    )
 }
 
 /// What the application does: a temporary file in the same directory, then a rename.
@@ -573,7 +587,7 @@ impl Drop for Live {
 
 impl Live {
     async fn new() -> Self {
-        let f = Fixture::new(None).await;
+        let f = Fixture::unconfigured().await;
         let dir = tempfile::tempdir().unwrap();
         let file = dir.path().join("daemon.toml");
         std::fs::write(&file, daemon_toml("")).unwrap();

@@ -48,6 +48,13 @@ why. **The pod kind is offered** when the chart switched the provisioner on
 URL) and the orchestrator pod has a ServiceAccount token. Otherwise every add and start is refused
 with the reason `kind_unavailable`, and the orchestrator works as it did before.
 
+From #2689 the provisioner is on by default when its prerequisites are set, and its default
+backend is `crd`: the orchestrator writes `DaemonInstance` objects and the daemon listener creates
+the pods from an administrator's `DaemonTemplate`, whose settings win over the ones below. See
+[Daemon templates and the daemon listener](daemon-templates.md) for the CRD step, the values and
+the upgrade notes (pin `provisioner.backend: pod` to keep this page's pod backend; opt out with
+`provisioner.enabled: false`).
+
 ## Adding one
 
 Send `add_provisioned_daemon` with a name and the pod settings:
@@ -108,7 +115,15 @@ their own cause on the row.
 
 An allowed secret is a sign-in secret `micold-signin-<cli>` that already exists in the sessions
 namespace; it is mounted at `/etc/micold/signin/<cli>`. The clone's credential is the allowed
-sign-in `git`: its Secret needs a `credentials` key in git-credential-store format.
+sign-in `git`: its Secret needs a `credentials` key in git-credential-store format. The allowed
+sign-in `claude` is Claude Code's long-lived token (`claude setup-token`): its Secret
+`micold-signin-claude` needs a `token` key, which the daemon hands to Claude Code as
+`CLAUDE_CODE_OAUTH_TOKEN` at each session start.
+
+With the listener (backend `crd`), every pod of a template also gets the template's `env`, a list of
+`{name, value}` (`daemonTemplates.<name>.env`; empty takes `daemons.env`, so a provisioned pod has
+the environment the other daemons have). `HOME` and `MICOLD_LOG_STDERR` are the pod's own and are
+refused. A DaemonInstance cannot set any variable.
 
 Secret values never appear in replies, logs or the audit trail.
 
@@ -145,6 +160,16 @@ anyway.
 ahead. The reply is `removed` with `leftovers`: when the cluster is unreachable, the daemon's record
 is still removed and each object that could not be deleted is listed there, to delete by hand
 (select with the label `micold.dev/daemon=<id>`).
+
+## A coordinator's daemon
+
+A coordinator created on the `crd` backend gets a provisioned daemon of its own
+([Coordinators](coordinators.md#a-daemon-of-its-own)). Its row in `list_provisioned_daemons` carries
+`coordinator {id, name, state, cause}`, and the web client shows "Dedicated daemon of coordinator
+<name>" with the coordinator's state instead of the owner's actions. The coordinator manages that
+daemon: stop, remove, replace, edit and start of it are refused `coordinator_owned`, naming the
+coordinator, for every role. Once the coordinator is removed, the daemon is the owner's again: it keeps
+running until you stop or remove it.
 
 ## Not yet available
 

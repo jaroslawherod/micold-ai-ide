@@ -24,6 +24,8 @@ use tokio::runtime::{Builder, Handle, Runtime};
 
 mod audit;
 mod auth;
+pub mod coordinator_runtime;
+pub mod coordinators;
 pub mod daemon_migrations;
 pub mod env_notices;
 pub mod handovers;
@@ -35,6 +37,7 @@ mod registry;
 pub mod setup;
 pub mod task_book;
 pub mod tokens;
+pub mod units;
 pub mod upstreams;
 
 /// The reasons `AuthStore` refusals carry (`StoreError::Refused`), so a test pins one by name and a

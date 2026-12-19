@@ -8,6 +8,7 @@ mod support;
 #[path = "../support/conn.rs"]
 mod conn;
 
+mod facts;
 mod host;
 mod outage;
 mod process;

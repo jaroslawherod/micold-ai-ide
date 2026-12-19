@@ -250,6 +250,10 @@ struct StoredProject {
     sessions: Vec<StoredSession>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     worktree_display_names: BTreeMap<String, String>,
+    /// The coordinator whose state area this is (#2460 M1); absent for any other project, so an
+    /// older catalog reads unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    area: Option<crate::project::CoordinatorAreaTag>,
 }
 
 /// The persisted shape of a session (FR-020): identity, location, last-known title. Lifecycle
@@ -601,6 +605,7 @@ impl StoredCatalog {
                         .get(&p.path)
                         .cloned()
                         .unwrap_or_default(),
+                    area: p.area.clone(),
                 })
                 .collect(),
         }
@@ -636,6 +641,7 @@ impl StoredCatalog {
                     // Availability is not persisted; assume available until the caller
                     // refreshes it against the filesystem (FR-022).
                     availability: Availability::Available,
+                    area: p.area,
                 }
             })
             .collect();

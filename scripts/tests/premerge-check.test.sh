@@ -125,10 +125,85 @@ check "ledger-mismatch: <unit> has a ledger, the branch has none" 21 '^last: rea
 # ledger-repairable (the check is stricter on a schema-invalid ledger), ledger-mismatch (the inputs
 # differ, never a pass), gh-failed (gh does not answer), and C10/C11 (merge time only).
 
+# --- ledger-repair.sh (FR-008): only the two derivable gaps, never a guess, never `reviews` --------
+# rp <ledger> <pr>: the repair's output, then `after: file changed|unchanged, reviews kept|edited`
+# (also left in $d/rp.after for a later check). Exits with the repair's code.
+rp() {
+  local before rv out code
+  before="$(cat "$1")"; rv="$("$S/schema.sh" reviews "$1")"
+  out="$("$S/ledger-repair.sh" "$@" 2>&1)"; code=$?
+  printf '%s\n' "$out"
+  { printf 'after: file %s, ' "$([ "$before" = "$(cat "$1")" ] && echo unchanged || echo changed)"
+    [ "$rv" = "$("$S/schema.sh" reviews "$1")" ] && echo "reviews kept" || echo "reviews edited"; } | tee "$d/rp.after"
+  return "$code"
+}
+prstate() { sed -i "/^  - pr: $1\$/,+2 s/^    state: .*/    state: $2/" "$L"; }  # prstate <n> <state>
+msstate() { sed -i "/^milestones:/,/^tasks:/ s/^    state: .*/    state: $1/" "$L"; }
+unlink_ms() { sed -i '/^    pr: 8$/d' "$L"; }
+drop_design() { sed -i '/^  - pr: 7$/,+2d' "$L"; }
+# The milestone gap: M1 in `ci` with no pr, a CLEAN verdict for scope M1, PR 8 the branch's one open PR.
+ms_gap() { bare; prstate 7 merged; msstate ci; unlink_ms; record "Review B M1" 1 M1 "$(head_of)" >/dev/null; commit_all gap; pr_json "$d/fx" 8 "$(head_of)"; }
+# The design gap: no design entry in prs, a CLEAN verdict for scope design, PR 9 the one open PR.
+design_gap() { bare; drop_design; prstate 8 merged; unlink_ms; record "Review A design" 1 design "$(head_of)" >/dev/null; commit_all gap; rm "$d/fx/pr-8.json"; pr_json "$d/fx" 9 "$(head_of)"; }
+relinked() { commit_all repaired; pr_json "$d/fx" "$1" "$(head_of)"; }
+
+setup; sed -i '/^worktree_branch: /d' "$L"; commit_all gap
+check "repair: worktree_branch set from the current branch" 0 '^repaired worktree_branch=wt$' rp "$L" 8
+check "repair: worktree_branch written, reviews kept" 0 '^after: file changed, reviews kept$' cat "$d/rp.after"
+check "repair: the repaired ledger validates" 0 '^valid ledger$' "$S/schema.sh" validate ledger "$L"
+relinked 8
+check "repair: the check passes after the worktree_branch repair" 0 '^last: reason=ok$' pc "$L" 8
+check "repair: nothing missing is not derivable" 3 '^not derivable: nothing to repair$' rp "$L" 8
+
+ms_gap
+check "repair: the milestone link is set" 0 '^repaired milestones\.M1\.pr=8$' rp "$L" 8
+check "repair: milestone link written, reviews kept" 0 '^after: file changed, reviews kept$' cat "$d/rp.after"
+relinked 8
+check "repair: the check passes after the milestone link" 0 '^last: reason=ok$' pc "$L" 8
+
+design_gap
+check "repair: the design link is appended" 0 '^repaired prs\.design=9$' rp "$L" 9
+check "repair: design link written, reviews kept" 0 '^after: file changed, reviews kept$' cat "$d/rp.after"
+relinked 9
+check "repair: the check passes after the design link" 0 '^last: reason=ok$' pc "$L" 9
+
+design_gap; msstate ci; record "Review B M1" 1 M1 "$(head_of)" >/dev/null; commit_all two
+check "repair: two candidates are not derivable" 3 '^not derivable: ' rp "$L" 9
+check "repair: two candidates leave the file unchanged" 0 '^after: file unchanged, reviews kept$' cat "$d/rp.after"
+
+# The reviewed M1 is not eligible (running); an unreviewed M2 in ci with no pr must not take the link.
+ms_gap; msstate running; sed -i 's/^tasks:$/  - id: M2\n    tasks: T002\n    tier: full\n    deliverable: y\n    state: ci\ntasks:/' "$L"; commit_all unreviewed
+check "repair: an unreviewed milestone is no target" 3 '^not derivable: ' rp "$L" 8
+check "repair: an unreviewed milestone leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
+ms_gap; prstate 7 open; commit_all other
+check "repair: another open PR in the ledger is not derivable" 3 '^not derivable: ' rp "$L" 8
+check "repair: another open PR in the ledger leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
+ms_gap; pr_json "$d/fx" 9 "$(head_of)"
+check "repair: another open PR on the branch is not derivable" 3 '^not derivable: ' rp "$L" 8
+check "repair: another open PR on the branch leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
+setup; sed -i '/^worktree_branch: /d' "$L"; commit_all gap; git switch -q --detach
+check "repair: a detached head is not derivable" 3 '^not derivable: ' rp "$L" 8
+check "repair: a detached head leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
+ms_gap; git switch -q --detach
+check "repair: a detached head with the PR link missing is not derivable" 3 '^not derivable: the PR link is missing' rp "$L" 8
+check "repair: a detached head with the PR link missing leaves the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
+setup; sed -i -e '/^worktree_branch: /d' -e 's/^effort: high$/effort: bogus/' "$L"; commit_all gap
+check "repair: an invalid result restores the file, exit 4" 4 '^invalid effort: ' rp "$L" 8
+check "repair: the invalid result left the file unchanged" 0 '^after: file unchanged' cat "$d/rp.after"
+
 # --- static (US3-2): the check decides through vl_evaluate, reads the PR only through vl_read_pr ---
 cd "$ROOT"
 check "check keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' scripts/premerge-check.sh
 check "check reads the PR through vl_read_pr and decides through vl_evaluate" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && grep -qw vl_evaluate "$0" && ! grep -q "gh pr view" "$0" && echo ok' scripts/premerge-check.sh
+
+# Every failure slug of the contract is acted on in the merge task (finding 2); CLAUDE.md's section stays short (SC-005).
+check "premerge.md names every failure slug of the contract" 0 '^none missing$' bash -c 'slugs="$(sed -n "s/^| \`\([a-z-]*\)\` | [1-9][0-9]* |.*/\1/p" "$0")"; [ "$(wc -l <<<"$slugs")" -ge 13 ] || exit 1; m="$(for s in $slugs; do grep -qF "\`$s\`" "$1" || echo "$s"; done)"; [ -z "$m" ] && echo "none missing" || echo "missing: $m"' specs/2673-premerge-check/contracts/premerge-check.md .claude/skills/speckit-autopilot/tasks/premerge.md
+check "CLAUDE.md: Merging and shared shells has at most 8 body lines" 0 '^ok$' bash -c 'n="$(awk "/^## Merging and shared shells/{f=1;next} /^## /{f=0} f&&NF" CLAUDE.md | wc -l)"; [ "$n" -ge 1 ] && [ "$n" -le 8 ] && echo ok || echo "lines: $n"'
 
 echo "premerge-check.test.sh: $cases cases, $failures failed"
 [ "$failures" -eq 0 ]

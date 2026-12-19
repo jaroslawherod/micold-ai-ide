@@ -16,7 +16,6 @@ mk() { local cap="$1"; shift; D="$(mktemp -d "$tmp/c.XXXXXX")"; L="$D/supervisor
   "$SUP" ledger init --ledger "$L" --owner s-0 --cap "$cap" --source "issues" "$@" >/dev/null; }
 st() { "$SUP" ledger set --ledger "$L" "$1" State "$2"; }
 nx() { "$SUP" next --ledger "$L" | tr '\n' ' ' | sed 's/ $//'; }
-gt() { "$SUP" gate --ledger "$L" "$@"; }
 
 # --- T002: the ledger directory is ignored -----------------------------------------------------
 check "/.autopilot/ is gitignored" 0 'supervisor.md' git -C "$ROOT" check-ignore .autopilot/supervisor.md
@@ -62,41 +61,33 @@ done
 mk 3 12; st 12 done
 check "nothing queued: nothing printed, exit 0" 0 '^$' bash -c '"$0" next --ledger "$1"' "$SUP" "$L"
 
-# --- T011: gate --------------------------------------------------------------------------------
-mk 2 12 14
-HOSTFC="$tmp/hostfc"; mkdir -p "$HOSTFC"; echo 6442450944 > "$HOSTFC/memory.max"; echo 1073741824 > "$HOSTFC/memory.current"; echo "inactive_file 0" > "$HOSTFC/memory.stat"
-export AUTOPILOT_SUP_CGROUP_DIR="$HOSTFC" AUTOPILOT_SUP_MEM_MIB=8000 AUTOPILOT_SUP_LOAD=1.5 AUTOPILOT_SUP_CORES=8
-check "gate PASS" 0 '^PASS$' gt
-check "gate FAIL cap" 1 '^FAIL cap' gt --running 2
-check "gate cap from --cap" 1 '^FAIL cap' gt --cap 1 --running 1
-check "gate counts occupied rows by default" 1 '^FAIL cap' bash -c '"$0" ledger set --ledger "$1" 12 State running && "$0" ledger set --ledger "$1" 14 State starting && "$0" gate --ledger "$1"' "$SUP" "$L"
-mk 2 12
-unset AUTOPILOT_SUP_MEM_MIB
+# --- #2449 M3: the script's cap and gate moved into the daemon (start_gate, start_capacity) ----
+check "cap is an unknown command (exit 2)" 2 'unknown subcommand cap' "$SUP" cap
+check "gate is an unknown command (exit 2)" 2 'unknown subcommand gate' "$SUP" gate
+check "cap with its old options is still unknown (exit 2)" 2 'unknown subcommand cap' "$SUP" cap --limit-mib 6144
+check "gate with its old options is still unknown (exit 2)" 2 'unknown subcommand gate' "$SUP" gate --cap 3 --running 0
+# SC-002: no tracked script, skill or doc (outside docs/design and specs) calls either, and the
+# queue's AUTOPILOT_QUEUE_GATE hook is gone. The suites that assert this refusal name them on purpose.
+sc002() { (cd "$ROOT" && git ls-files scripts .claude docs | grep -v -e '^docs/design/' -e '^scripts/tests/supervisor.test.sh$' -e '^scripts/tests/autopilot-queue.test.sh$' -e '\.\(png\|svg\)$' | xargs grep -nE "$1" 2>/dev/null; true); }
+check "SC-002: nothing calls supervisor.sh cap or gate" 0 '^$' sc002 'supervisor\.sh +(cap|gate)( |$|`|\))'
+check "SC-002: no test calls the script's cap or gate" 0 '^$' sc002 '"?\$SUP"? +(cap|gate)\b'
+check "SC-002: no AUTOPILOT_QUEUE_GATE hook remains" 0 '^$' sc002 'AUTOPILOT_QUEUE_GATE'
+check "SC-002: supervisor.sh has no cap or gate code left" 1 '^$' grep -nE 'cap_cmd|gate_cmd|mem_stats_mib|mem_limit_mib|mem_threshold_mib|AUTOPILOT_SUP_(CAP|LOAD|CORES|MEM_MIB|RESERVE_MIB|PER_UNIT_MIB)' "$SUP"
+# scripts/lib/memory.sh stays (build-lock.sh sources it for its job count): its readings keep their cases.
 # A fake cgroup: fc <name> <max> <current-MiB> <inactive_file-MiB> -> $FC (the dir), v2 layout.
 fc() { FC="$tmp/fc.$1"; mkdir -p "$FC"; printf '%s\n' "$2" > "$FC/memory.max"
   echo "$(($3 * 1048576))" > "$FC/memory.current"; printf 'inactive_file %s\n' "$(($4 * 1048576))" > "$FC/memory.stat"; }
 GIB6=6442450944
 fc a "$GIB6" 5632 205
-check "memory: 6 GiB, 5.5 used, 205 reclaimable fails with the five numbers" 1 '^FAIL memory: limit 6144 MiB, used 5632, reclaimable 205, available 717, threshold 1536$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" "$SUP" gate --ledger "$L"
-fc b "$GIB6" 2048 0
-check "memory: 2 GiB used passes" 0 '^PASS$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" "$SUP" gate --ledger "$L"
-fc c "$GIB6" 4608 0
-check "memory: exactly at the threshold passes" 0 '^PASS$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" "$SUP" gate --ledger "$L"
-fc c "$GIB6" 4609 0
-check "memory: one MiB under the threshold fails" 1 '^FAIL memory: limit 6144' env AUTOPILOT_SUP_CGROUP_DIR="$FC" "$SUP" gate --ledger "$L"
-fc d "$GIB6" 2048 0
-check "AUTOPILOT_SUP_MEM_MIB overrides available" 1 'available 1535, threshold 1536' env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEM_MIB=1535 "$SUP" gate --ledger "$L"
-check "AUTOPILOT_SUP_MEM_MIB at the threshold passes" 0 '^PASS$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEM_MIB=1536 "$SUP" gate --ledger "$L"
-check "--min-mem-mib overrides the threshold" 0 '^PASS$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEM_MIB=100 "$SUP" gate --ledger "$L" --min-mem-mib 50
-check "--min-mem-mib above available fails" 1 'threshold 5000' env AUTOPILOT_SUP_CGROUP_DIR="$FC" "$SUP" gate --ledger "$L" --min-mem-mib 5000
+check "memory lib: 6 GiB, 5.5 used, 205 reclaimable reads limit, used, reclaimable, available" 0 '^6144 5632 205 717$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" bash -c '. "$0"; mem_stats_mib' "$ROOT/scripts/lib/memory.sh"
 fc e max 1024 0; printf 'MemTotal:        8388608 kB\n' > "$FC/meminfo"
-check "memory.max max falls back to MemTotal" 0 '^8192$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" "$SUP" cap --reserve-mib 0 --per-unit-mib 1
+check "memory lib: memory.max max falls back to MemTotal" 0 '^8192$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" bash -c '. "$0"; mem_limit_mib' "$ROOT/scripts/lib/memory.sh"
 rm "$FC/memory.max"
-check "an absent memory.max falls back to MemTotal" 0 '^8192$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" "$SUP" cap --reserve-mib 0 --per-unit-mib 1
+check "memory lib: an absent memory.max falls back to MemTotal" 0 '^8192$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" bash -c '. "$0"; mem_limit_mib' "$ROOT/scripts/lib/memory.sh"
 mkdir -p "$tmp/fc.v1"; echo 4294967296 > "$tmp/fc.v1/memory.limit_in_bytes"; echo 1073741824 > "$tmp/fc.v1/memory.usage_in_bytes"; echo 'inactive_file 0' > "$tmp/fc.v1/memory.stat"
-check "v1 limit is read when memory.max is absent" 0 '^4096$' env AUTOPILOT_SUP_CGROUP_DIR="$tmp/fc.v1" "$SUP" cap --reserve-mib 0 --per-unit-mib 1
+check "memory lib: v1 limit is read when memory.max is absent" 0 '^4096$' env AUTOPILOT_SUP_CGROUP_DIR="$tmp/fc.v1" bash -c '. "$0"; mem_limit_mib' "$ROOT/scripts/lib/memory.sh"
 echo 9223372036854771712 > "$tmp/fc.v1/memory.limit_in_bytes"
-check "a v1 limit at or above 2^62 is unlimited (MemTotal)" 0 '^8192$' env AUTOPILOT_SUP_CGROUP_DIR="$tmp/fc.v1" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" "$SUP" cap --reserve-mib 0 --per-unit-mib 1
+check "memory lib: a v1 limit at or above 2^62 is unlimited (MemTotal)" 0 '^8192$' env AUTOPILOT_SUP_CGROUP_DIR="$tmp/fc.v1" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" bash -c '. "$0"; mem_limit_mib' "$ROOT/scripts/lib/memory.sh"
 fc u "$GIB6" 2048 0
 check "threshold: 1536 on 6 GiB" 0 '^1536$' bash -c '. "$1"; AUTOPILOT_SUP_CGROUP_DIR="$2" mem_threshold_mib' x "$ROOT/scripts/lib/memory.sh" "$FC"
 fc u 34359738368 2048 0
@@ -104,13 +95,11 @@ check "threshold: 4915 on 32 GiB" 0 '^4915$' bash -c '. "$1"; AUTOPILOT_SUP_CGRO
 for bad in memory.max memory.current memory.stat; do
   for val in "" "lots"; do
     fc u "$GIB6" 2048 0; printf '%s' "$val" > "$FC/$bad"
-    check "unreadable: $bad = '$val' fails closed naming the file" 1 "^FAIL memory: unreadable .*$bad\$" env AUTOPILOT_SUP_CGROUP_DIR="$FC" "$SUP" gate --ledger "$L"
+    check "memory lib: unreadable $bad = '$val' fails naming the file" 1 "unreadable .*$bad\$" env AUTOPILOT_SUP_CGROUP_DIR="$FC" bash -c '. "$0"; mem_stats_mib 2>&1' "$ROOT/scripts/lib/memory.sh"
   done
   fc u "$GIB6" 2048 0; rm "$FC/$bad"
 done
-fc u "$GIB6" 2048 0; rm "$FC/memory.stat"
-check "unreadable: an absent memory.stat fails closed" 1 '^FAIL memory: unreadable .*memory.stat$' env AUTOPILOT_SUP_CGROUP_DIR="$FC" "$SUP" gate --ledger "$L"
-# T004: every row of the shared fixture table.
+# every row of the fixture table the Rust memory tests share: limit, available and threshold
 FIX="$ROOT/crates/micold-core/tests/fixtures/memory-budget.json"
 nrows="$(jq '.rows | length' "$FIX")"
 i=0
@@ -120,16 +109,14 @@ while [ "$i" -lt "$nrows" ]; do
     jq -j ".rows[$i].files[\"$k\"]" "$FIX" > "$FC/$k"
   done
   [ -f "$FC/meminfo" ] || printf 'MemTotal: 1 kB\n' > "$FC/meminfo"
-  env_="AUTOPILOT_SUP_CGROUP_DIR=$FC AUTOPILOT_SUP_MEMINFO=$FC/meminfo"
-  gate_exp="$(jq -r ".rows[$i].expect.gate" "$FIX")"; unr="$(jq -r ".rows[$i].expect.unreadable // empty" "$FIX")"
+  unr="$(jq -r ".rows[$i].expect.unreadable // empty" "$FIX")"
   if [ -n "$unr" ]; then
-    check "fixture $name: gate FAIL unreadable $unr" 1 "^FAIL memory: unreadable .*$unr\$" env $env_ "$SUP" gate --ledger "$L"
+    check "fixture $name: unreadable $unr" 1 "unreadable .*$unr\$" env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" bash -c '. "$0"; mem_stats_mib 2>&1' "$ROOT/scripts/lib/memory.sh"
   else
     lim="$(jq -r ".rows[$i].expect.limit" "$FIX")"; av="$(jq -r ".rows[$i].expect.available" "$FIX")"
-    th="$(jq -r ".rows[$i].expect.threshold" "$FIX")"; cp="$(jq -r ".rows[$i].expect.cap" "$FIX")"
-    want=0; [ "$gate_exp" = PASS ] || want=1
-    check "fixture $name: gate $gate_exp, available $av, threshold $th" "$want" "(^PASS\$|limit $lim MiB.*available $av, threshold $th\$)" env $env_ "$SUP" gate --ledger "$L"
-    check "fixture $name: cap $cp" 0 "^$cp\$" env $env_ "$SUP" cap
+    th="$(jq -r ".rows[$i].expect.threshold" "$FIX")"
+    check "fixture $name: limit $lim, available $av" 0 "^$lim [0-9]+ [0-9]+ $av\$" env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" bash -c '. "$0"; mem_stats_mib' "$ROOT/scripts/lib/memory.sh"
+    check "fixture $name: threshold $th" 0 "^$th\$" env AUTOPILOT_SUP_CGROUP_DIR="$FC" AUTOPILOT_SUP_MEMINFO="$FC/meminfo" bash -c '. "$0"; mem_threshold_mib "$1"' "$ROOT/scripts/lib/memory.sh" "$lim"
   fi
   i=$((i + 1))
 done
@@ -139,35 +126,10 @@ printf '#!/bin/sh\necho Darwin\n' > "$STUB/uname"
 printf '#!/bin/sh\ncase "$2" in hw.memsize) echo 8589934592 ;; hw.pagesize) echo 4096 ;; esac\n' > "$STUB/sysctl"
 printf '#!/bin/sh\nprintf "Pages free: 100000.\\nPages inactive: 100000.\\nPages speculative: 24288.\\n"\n' > "$STUB/vm_stat"
 chmod +x "$STUB"/*
-check "macOS: limit is hw.memsize, available from vm_stat" 1 'limit 8192 MiB, used 7316, reclaimable 0, available 876, threshold 1536' env PATH="$STUB:$PATH" "$SUP" gate --ledger "$L"
-check "coordinator skill takes its cap from supervisor.sh cap" 0 '' grep -q "supervisor.sh cap" "$ROOT/.claude/skills/coordinator/SKILL.md"
-# T006: cap.
-check "cap: 6 GiB gives 3" 0 '^3$' "$SUP" cap --limit-mib 6144
-check "cap: 2 GiB gives 1" 0 '^1$' "$SUP" cap --limit-mib 2048
-check "cap: a limit under the reserve gives 1" 0 '^1$' "$SUP" cap --limit-mib 1000
-check "cap: --reserve-mib and --per-unit-mib override" 0 '^5$' "$SUP" cap --limit-mib 6144 --reserve-mib 1024 --per-unit-mib 1024
-check "cap: environment overrides" 0 '^2$' env AUTOPILOT_SUP_RESERVE_MIB=3072 AUTOPILOT_SUP_PER_UNIT_MIB=1536 "$SUP" cap --limit-mib 6144
-check "cap: leading zeros are decimal" 0 '^3$' "$SUP" cap --limit-mib 6144 --per-unit-mib 01536
-check "cap: a 20-digit value exits 2" 2 'too large' "$SUP" cap --limit-mib 99999999999999999999
-check "cap: an option beats the environment" 0 '^4$' env AUTOPILOT_SUP_RESERVE_MIB=3072 "$SUP" cap --limit-mib 6144 --reserve-mib 0
-check "cap: a non-numeric option exits 2" 2 'numeric' "$SUP" cap --limit-mib abc
-check "cap: a zero per-unit exits 2" 2 'per-unit' "$SUP" cap --limit-mib 6144 --per-unit-mib 0
-check "cap: an unreadable limit exits 2" 2 'memory limit' env AUTOPILOT_SUP_CGROUP_DIR="$tmp/fc.none" AUTOPILOT_SUP_MEMINFO="$tmp/fc.none/m" "$SUP" cap
-export AUTOPILOT_SUP_MEM_MIB=8000
-check "load above cores fails" 1 '^FAIL load' env AUTOPILOT_SUP_MEM_MIB=9999 AUTOPILOT_SUP_LOAD=8.5 "$SUP" gate --ledger "$L"
-check "load equal to cores passes" 0 '^PASS$' env AUTOPILOT_SUP_LOAD=8.00 "$SUP" gate --ledger "$L"
-check "--max-load overrides" 1 '^FAIL load' "$SUP" gate --ledger "$L" --max-load 1
-check "failure order: cap first" 1 '^FAIL cap' env AUTOPILOT_SUP_MEM_MIB=1 AUTOPILOT_SUP_LOAD=99 "$SUP" gate --ledger "$L" --running 2
-check "failure order: memory before load" 1 '^FAIL memory' env AUTOPILOT_SUP_MEM_MIB=1 AUTOPILOT_SUP_LOAD=99 "$SUP" gate --ledger "$L"
-check "the machine is read without overrides" 0 '^(PASS|FAIL memory: limit [0-9]+ MiB|FAIL load: load [0-9])' bash -c 'env -u AUTOPILOT_SUP_MEM_MIB -u AUTOPILOT_SUP_LOAD -u AUTOPILOT_SUP_CORES "$0" gate --ledger "$1" --cap 9; exit 0' "$SUP" "$L"
-check "gate without a cap is a usage error" 2 'cap' "$SUP" gate --ledger "$D/none.md"
-check "gate: a non-numeric --running fails" 1 '^FAIL' gt --running abc
-check "gate: a non-numeric --cap fails" 1 '^FAIL' gt --cap abc
-check "gate: a non-numeric memory reading fails" 1 '^FAIL memory' env AUTOPILOT_SUP_MEM_MIB=x "$SUP" gate --ledger "$L"
-check "gate: a non-numeric load fails" 1 '^FAIL load' env AUTOPILOT_SUP_LOAD=abc "$SUP" gate --ledger "$L"
-check "gate: an option without a value is a usage error, not a hang" 2 'needs a value' timeout 5 "$SUP" gate --cap
+check "memory lib, macOS: limit is hw.memsize, available from vm_stat" 0 '^8192 7316 0 876$' env PATH="$STUB:$PATH" bash -c '. "$0"; mem_stats_mib' "$ROOT/scripts/lib/memory.sh"
+mk 2 12
+
 check "init: an option without a value is a usage error" 2 'needs a value' timeout 5 "$SUP" ledger init --ledger "$D/x.md" --cap
-unset AUTOPILOT_SUP_MEM_MIB AUTOPILOT_SUP_LOAD AUTOPILOT_SUP_CORES
 D2="$(mktemp -d "$tmp/c.XXXXXX")"
 check "init: a bad issue number leaves no ledger" 2 'issue numbers' "$SUP" ledger init --ledger "$D2/s.md" --owner o --cap 1 --source x 12 ab
 check "init: no partial file after the failure" 2 'No such file' ls "$D2/s.md"
@@ -242,7 +204,8 @@ check "speckit-autopilot names the literal ledger line" 0 'supervised: true' gre
 check "the literal line is the one supervised.sh matches" 0 'supervised: true' grep -nF -- 'supervised: true' "$S/supervised.sh"
 check "supervisor skill names the supervised prompt" 0 'speckit-autopilot #<n> supervised' grep -nF -- '/speckit-autopilot #<n> supervised' "$SKILL"
 check "supervisor skill never reads a transcript" 1 '^$' grep -n 'read_session_output' "$SKILL"
-check "supervisor skill runs the gate before create_worktree" 0 'supervisor.sh gate' bash -c 'g=$(grep -n "supervisor.sh gate" "$0" | head -1 | cut -d: -f1); w=$(grep -n "create_worktree. with" "$0" | head -1 | cut -d: -f1); [ "$g" -lt "$w" ] && grep -n "supervisor.sh gate" "$0"' "$SKILL"
+check "supervisor skill reads start_capacity before create_worktree" 0 'start_capacity' bash -c 'g=$(grep -n "start_capacity" "$0" | head -1 | cut -d: -f1); w=$(grep -n "create_worktree. with" "$0" | head -1 | cut -d: -f1); [ "$g" -lt "$w" ] && grep -n "start_capacity" "$0"' "$SKILL"
+check "coordinator skill names start_capacity and pop --gate" 0 'pop --gate' bash -c 'grep -q start_capacity "$0" && grep -n "pop --gate" "$0"' "$ROOT/.claude/skills/coordinator/SKILL.md"
 
 # --- T018: skill text (restart, report, watcher) -----------------------------------------------
 check "skill has a Restart section" 0 '## Restart' grep -n '^## Restart' "$SKILL"
@@ -343,9 +306,8 @@ mk 3 12 14 15 16 17
 for occ in 0 1 2 3; do
   for i in 12 14 15; do st "$i" queued; done
   [ "$occ" -ge 1 ] && st 12 running; [ "$occ" -ge 2 ] && st 14 starting; [ "$occ" -ge 3 ] && st 15 running
-  case "$occ" in 0) want=3 gw=PASS gx=0 ;; 1) want=2 gw=PASS gx=0 ;; 2) want=1 gw=PASS gx=0 ;; 3) want=0 gw=FAIL gx=1 ;; esac
-  check "slots: $occ occupied, cap 3: next prints $want" 0 "^$want\$" bash -c 'AUTOPILOT_SUP_MEM_MIB=8000 "$0" next --ledger "$1" | wc -l | tr -d " "' "$SUP" "$L"
-  check "slots: $occ occupied: gate agrees ($gw)" "$gx" "^$gw" env AUTOPILOT_SUP_MEM_MIB=8000 AUTOPILOT_SUP_LOAD=1 AUTOPILOT_SUP_CORES=8 "$SUP" gate --ledger "$L"
+  case "$occ" in 0) want=3 ;; 1) want=2 ;; 2) want=1 ;; 3) want=0 ;; esac
+  check "slots: $occ occupied, cap 3: next prints $want" 0 "^$want\$" bash -c '"$0" next --ledger "$1" | wc -l | tr -d " "' "$SUP" "$L"
 done
 
 # --- #1815 M1: question routing (route add|next|state|answer|compose|sent|drop|table) ----------
@@ -528,6 +490,21 @@ check "skill4: step 6 names route target and the parent send" 0 '^ok$' sk_has "r
 check "skill4: not_found records the refusal and asks the user, never retried" 0 '^ok$' sk_has "ledger set <n> Note \"<refusal>\"" "Via \`user\`" "never retried"
 check "skill4: exit 2 and an unmatched row mean the user" 0 '^ok$' sk_has "exits 2" "is_caller"
 check "skill4: top tier asks the user" 0 '^ok$' sk_has "top-tier" "only from \`list_sessions\`"
+
+
+# --- #2602: awaiting_input frees its slot; #2449: the ledger Cap is the only cap here --------------
+mk 5 21 22 23 24
+check "cap: the table shows the ledger Cap" 0 '^cap 5 occupied 0$' bash -c '"$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "cap: no environment override lowers it (the daemon's cap is not read here)" 0 '^cap 5 occupied 0$' bash -c 'AUTOPILOT_SUP_CAP=2 "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+mk 2 21 22 23 24
+check "cap: next honours the ledger Cap" 0 '^2$' bash -c '"$0" next --ledger "$1" | wc -l | tr -d " "' "$SUP" "$L"
+check "awaiting_input: is a ledger state" 0 '^awaiting_input$' bash -c '"$0" ledger set --ledger "$1" 21 State awaiting_input && "$0" ledger get --ledger "$1" 21 State' "$SUP" "$L"
+check "awaiting_input: does not count as occupied" 0 '^cap 2 occupied 1$' bash -c '"$0" ledger set --ledger "$1" 22 State running && "$0" ledger table --ledger "$1" | head -1' "$SUP" "$L"
+check "awaiting_input: its slot is free, so next starts another" 0 '^23$' bash -c '"$0" next --ledger "$1"' "$SUP" "$L"
+mk 3 31 32
+"$SUP" ledger set --ledger "$L" 31 State awaiting_input; "$SUP" ledger set --ledger "$L" 31 Touches a/b
+"$SUP" ledger set --ledger "$L" 32 Touches a/b/c
+check "awaiting_input: still holds its paths" 0 '^$' "$SUP" next --ledger "$L"
 
 echo "supervisor: $cases case(s), $failures failure(s)"
 [ "$failures" -eq 0 ]

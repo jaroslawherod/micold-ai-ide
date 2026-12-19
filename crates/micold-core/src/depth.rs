@@ -60,7 +60,7 @@ pub struct Standing {
 }
 
 impl Standing {
-    /// A worker at `depth`: the only standing a daemon path can build in this milestone, so no
+    /// A worker at `depth`: the standing every daemon path but the state area's builds, so no
     /// tool argument can promote a session or worktree (spec 2414 FR-003).
     pub fn worker(depth: Depth) -> Self {
         Self {
@@ -69,8 +69,18 @@ impl Standing {
         }
     }
 
+    /// A coordinator at depth 0: the standing of the session the runtime starts in a
+    /// coordinator's state area (#2460 FR-018). Only that creation path calls it, so the role
+    /// comes from how the session was created, never from a client value (spec 2414 FR-004).
+    pub fn coordinator_area() -> Self {
+        Self {
+            role: Role::Coordinator,
+            depth: Depth(0),
+        }
+    }
+
     /// A standing read back from storage, whatever role it holds. Crate-private: a daemon path
-    /// cannot mint a coordinator, only load one that is already stored.
+    /// cannot mint a coordinator this way, only load one that is already stored.
     pub(crate) fn stored(role: Role, depth: Depth) -> Self {
         Self { role, depth }
     }

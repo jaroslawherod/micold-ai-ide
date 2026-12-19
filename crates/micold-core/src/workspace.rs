@@ -442,6 +442,7 @@ mod tests {
                 display_name: path.trim_start_matches('/').to_string(),
                 is_git_repo: true,
                 availability: Availability::Available,
+                area: None,
             });
             workspace.sessions.insert(PathBuf::from(path), sessions);
         }

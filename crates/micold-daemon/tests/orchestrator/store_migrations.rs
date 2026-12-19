@@ -936,3 +936,56 @@ fn the_issue_tracker_migration_adds_a_null_column_and_the_tracker_reports_table(
         );
     }
 }
+
+/// #2451 (T005, FR-008, FR-009): upgrading a version 17 database that holds M5's `implicit`
+/// coordinator and a unit leaves one record named `implicit`, no creator, an empty selection and
+/// the unit's row; the name is unique per tenant. Both dialects.
+#[test]
+fn the_coordinators_migration_names_the_implicit_row_and_adds_an_empty_selection_table() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("orchestrator");
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        target
+            .run_migrations(migration_dir(dialect, 17, &[]).path())
+            .unwrap();
+        target.execute(&std::fs::read_to_string(fixtures.join(dialect).join("v0017.sql")).unwrap());
+        drop(target.open().unwrap());
+        assert_eq!(
+            target.int(
+                "SELECT count(*) FROM coordinators WHERE id = 'implicit' AND name = 'implicit' \
+                 AND creator IS NULL AND created_at = 0"
+            ),
+            1,
+            "{dialect}: the implicit record is named implicit with no creator"
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM coordinators"),
+            1,
+            "{dialect}"
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM coordinator_projects"),
+            0,
+            "{dialect}: an empty selection"
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM units"),
+            1,
+            "{dialect}: the unit stays"
+        );
+        assert_eq!(
+            target.int("SELECT max(version) FROM _sqlx_migrations"),
+            newest_shipped(dialect),
+            "{dialect}"
+        );
+    }
+}

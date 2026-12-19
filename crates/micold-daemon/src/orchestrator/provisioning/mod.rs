@@ -5,8 +5,10 @@
 pub mod audit;
 pub mod cluster;
 pub mod cluster_rest;
+pub mod crd;
 pub mod fake;
 pub mod fake_cluster;
+pub mod fake_instances;
 pub mod link_outcome;
 pub mod pod;
 pub mod service;
@@ -27,13 +29,20 @@ pub use fake::{Behavior, FakeMinter, FakeProbe, FakeProvisioner};
 pub use link_outcome::{
     EnrollmentGrant, EnrollmentMinter, LinkOutcome, LinkOutcomeSink, MintError, ServiceMinter,
 };
-pub use service::ProvisioningService;
+pub use service::{CoordinatorOwners, CoordinatorTemplate, ProvisioningService};
 pub use supervisor::{Clock, Refusal, Supervisor};
 
 /// Asks a daemon which sessions it runs (stop confirmation, replace, FR-006, FR-007a).
 pub trait DaemonProbe: Send + Sync {
     /// The ids of the sessions `daemon` runs; `None` when that cannot be told.
     fn sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>>;
+
+    /// The ids of the sessions `daemon` runs or is about to, without the ended ones (idle,
+    /// failed, interrupted): the watch of a coordinator's session (#2460 FR-009). By default
+    /// the same as [`DaemonProbe::sessions`].
+    fn live_sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>> {
+        self.sessions(daemon)
+    }
 }
 
 /// The probe of a deployment that cannot ask: no daemon is known to run a session.
@@ -106,6 +115,12 @@ impl Ledger {
             created: Arc::default(),
             persist,
         }
+    }
+
+    /// A ledger whose records are kept in memory only (a backend's own tests).
+    pub fn detached() -> Self {
+        let (persist, _) = tokio::sync::mpsc::unbounded_channel();
+        Self::new(persist)
     }
 
     /// This attempt created `kind` `name`.

@@ -26,6 +26,20 @@
           "description": "Node directory holding postgres/, orchestrator/ and daemon-<i>/ as hostPath volumes (local kind stack); empty keeps PVC/emptyDir.",
           "type": "string",
           "pattern": "^(/.*)?$"
+        },
+        "bindClaims": {
+          "description": "Bind the orchestrator's and the daemons' own claims to subdirectories of path with static PersistentVolumes of class micold-hostdata.",
+          "type": "boolean"
+        },
+        "dump": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": {
+              "description": "A CronJob writing a pg_dump of the CloudNativePG database into path/dumps every 10 minutes.",
+              "type": "boolean"
+            }
+          }
         }
       }
     },
@@ -192,13 +206,37 @@
       "additionalProperties": false,
       "properties": {
         "enabled": {
-          "type": "boolean"
+          "type": ["boolean", "null"]
         },
         "namespace": {
           "type": "string"
         },
         "advertiseUrl": {
           "type": "string"
+        },
+        "backend": {
+          "type": "string",
+          "enum": [
+            "crd",
+            "pod"
+          ]
+        },
+        "crd": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "template": {
+              "type": "string"
+            },
+            "enrolSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "relinkSeconds": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
         }
       }
     },
@@ -206,6 +244,11 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "replicas": {
+          "description": "1, or 0 only while the local stack restores a database (#2657).",
+          "type": "integer",
+          "enum": [0, 1]
+        },
         "edgeController": {
           "type": "object",
           "additionalProperties": false,
@@ -418,6 +461,9 @@
         },
         "demo": {
           "type": "boolean"
+        },
+        "startGateMode": {
+          "enum": ["", "warn", "block"]
         },
         "env": {
           "type": "array",
@@ -906,6 +952,162 @@
       "required": [
         "enabled"
       ]
+    },
+    "listener": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": {
+          "type": "boolean"
+        },
+        "image": {
+          "type": "string"
+        },
+        "replicas": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "resources": {
+          "type": "object"
+        },
+        "caSecret": {
+          "type": "string"
+        },
+        "credential": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "existingSecret": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "daemonTemplates": {
+      "type": "object",
+      "additionalProperties": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "roles",
+          "storage"
+        ],
+        "properties": {
+          "image": {
+            "type": "string"
+          },
+          "roles": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "coordinator",
+              "worker"
+            ],
+            "properties": {
+              "coordinator": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cpuMilli",
+                  "memoryBytes"
+                ],
+                "properties": {
+                  "cpuMilli": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "memoryBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              },
+              "worker": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": [
+                  "cpuMilli",
+                  "memoryBytes"
+                ],
+                "properties": {
+                  "cpuMilli": {
+                    "type": "integer",
+                    "minimum": 1
+                  },
+                  "memoryBytes": {
+                    "type": "integer",
+                    "minimum": 1
+                  }
+                }
+              }
+            }
+          },
+          "storage": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "size"
+            ],
+            "properties": {
+              "size": {
+                "type": "string"
+              },
+              "className": {
+                "type": "string"
+              },
+              "retention": {
+                "type": "string",
+                "enum": [
+                  "delete",
+                  "keep"
+                ]
+              }
+            }
+          },
+          "allowedSecrets": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "signIn"
+              ],
+              "properties": {
+                "signIn": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "not": {
+                    "enum": [
+                      "HOME",
+                      "MICOLD_LOG_STDERR"
+                    ]
+                  }
+                },
+                "value": {}
+              },
+              "additionalProperties": false
+            }
+          },
+          "maxInstances": {
+            "type": "integer",
+            "minimum": 1
+          }
+        }
+      }
     }
   },
   "required": [

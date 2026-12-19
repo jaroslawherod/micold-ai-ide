@@ -81,6 +81,8 @@ enum Links {
     Plain,
     Unwritable,
     Slow,
+    /// Plain, over a daemon whose orchestrator link is enabled (and whose start gate is open).
+    Linked,
 }
 
 /// Stand-in CLIs on a `PATH` that holds nothing else of the user's, a fake home whose Claude and
@@ -220,6 +222,11 @@ impl Sandbox {
                 state_over_store(Box::new(slow), store.path())
             }
             Links::Plain => state_over(projects, store.path()),
+            Links::Linked => {
+                let state = state_over(projects, store.path());
+                state.set_config(open_gate_config("[orchestrator_link]\nenabled = true\n"));
+                state
+            }
         };
         state.set_pi_activity_component(true).unwrap();
         let addr = serve_tool_server(&state, store.path().join("mcp")).await;
@@ -1844,7 +1851,7 @@ fn identity(s: &Sandbox) -> String {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_linked_daemon_keeps_gh_s_own_message_for_a_caller_with_no_task() {
     let _guard = ENV.lock().await;
-    let s = Sandbox::new().await;
+    let s = Sandbox::build_over(false, Links::Linked).await;
     git(
         s.project.path(),
         &[
@@ -1855,17 +1862,6 @@ async fn a_linked_daemon_keeps_gh_s_own_message_for_a_caller_with_no_task() {
         ],
     );
     signed_out_gh(&s);
-    let text = "schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n[orchestrator_link]\nenabled = true\n";
-    let config = micold_core::daemon_config::parse(text, "test.toml").expect("a valid config");
-    s.state
-        .set_config(Arc::new(micold_daemon::config_watch::ConfigRuntime::new(
-            micold_daemon::config_load::LoadedFile {
-                path: PathBuf::from("test.toml"),
-                config,
-                hash: "x".to_string(),
-                warnings: Vec::new(),
-            },
-        )));
     let row = s
         .call("create_worktree", json!({"github_issue": 7, "type": "fix"}))
         .await;

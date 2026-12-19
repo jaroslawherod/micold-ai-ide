@@ -26,6 +26,11 @@ async fn signed_in(role: Role) -> (Arc<StaticAuthenticator>, Api, Ws) {
     let auth = StaticAuthenticator::new(role);
     let api = Api::start_with(ApiOptions {
         authenticator: Some(Arc::clone(&auth) as _),
+        // The tests below send every request kind in a row: more than the default burst of 100.
+        limits: micold_daemon::orchestrator::config::LimitSettings {
+            session_request_burst: std::num::NonZeroU32::new(1000).unwrap(),
+            ..Default::default()
+        },
         ..fast()
     })
     .await;

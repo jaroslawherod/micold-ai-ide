@@ -56,7 +56,7 @@ role worker --> Pending reason Unsupported   (FR-008, never creates anything)
 
 ### Reasons
 
-`TemplateMissing`, `TemplateInvalid`, `TemplateFull` (maxInstances), `Unsupported` (worker), `ImagePull`, `Unschedulable`, `QuotaExceeded`, `CrashLoop`, `StorageFailed`, `EnrollmentTokenUnavailable` (orchestrator endpoint unreachable or refusing; retried inside the bound), `Internal`. Messages are plain words and never carry a secret value or the token (FR-012; a core test scans every reason message and event string for the token pattern).
+`TemplateMissing`, `TemplateInvalid`, `TemplateFull` (maxInstances), `Unsupported` (worker), `ImagePull`, `Unschedulable`, `QuotaExceeded`, `CrashLoop`, `StorageFailed`, `EnrollmentTokenUnavailable` (orchestrator endpoint unreachable or refusing; retried inside the bound), `NameClash` (a pod, Secret or claim of the daemon's name exists without this instance's label; never adopted or overwritten), `Internal`. Messages are plain words and never carry a secret value or the token (FR-012; a core test scans every reason message and event string for the token pattern).
 
 ## Objects the listener creates per instance
 

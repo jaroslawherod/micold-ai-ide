@@ -28,6 +28,7 @@ These tools only read. None of them changes anything.
 | `list_resumable_sessions` | Sessions the AI CLIs recorded for this project that the application does not list yet, newest first, with the worktree each ran in and whether it can be resumed (`resumable` or `unresumable`, with the reason). It takes `limit` (1 to 200, 50 unless given), `offset` and an optional `worktree`. It only reads (so a Default session may call it), and it touches none of the CLIs' files. `total` counts at most the 200 newest sessions, and `provider` names the AI CLI by its tool name, such as `claude_code`. Resuming one is done in the app |
 | `read_session_output` | The most recent lines of another session's terminal, as plain text: 200 lines unless the assistant asks for a different number, and never more than 2,000. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
 | `neighbourhood` | Where the calling session stands, in one call: its own worktree and sessions, its parent worktree (with `state`, `known` or `removed`, and `recorded`, which is `false` when no parent was recorded and `default` is taken as the parent) and the parent's sessions, its siblings and its direct children, each with its sessions as `list_sessions` gives them. A `note` says when the parent is implicit, was removed, or when the session runs in `default`, which has no parent; in `default` the children that have no recorded parent are marked `implicit`. Every answer carries `max_depth`, the maximum depth in force, and `session`, the caller's own `depth` and `role`; the session's own worktree, its parent (a removed one too), each sibling, each child and each listed session carry their `depth` and `role` (`coordinator` or `worker`, as stored when it was created; see [How deep a tree of worktrees can grow](#how-deep-a-tree-of-worktrees-can-grow)). It lists only what the session [can see](#which-worktrees-a-session-can-see) |
+| `start_capacity` | Whether this daemon can start one more session now, without starting anything: its cap, the live sessions, the free worker slots, and `admit` with the `reason` a refusal would give (see [Asking whether a start would be admitted](#asking-whether-a-start-would-be-admitted)). Any session may call it |
 
 Every worktree is listed, as it is in the sidebar; no name hides one.
 
@@ -587,6 +588,34 @@ it too), and nothing is created or changed.
 
 Every session is a `worker` for now, so blocking a worker rule binds the session in `default` too.
 
+### Asking whether a start would be admitted
+
+Before it starts a session, a coordinator can ask the daemon whether there is room. `start_capacity`
+takes no arguments, is open to every session, changes nothing and is not itself held back by the
+start gate. It answers from the same figures and the same decision that `create_session` and a
+session-starting `create_worktree` refuse by, so for the same readings the two agree. The answer is
+advisory: memory, load and the live sessions can change before the start:
+
+```json
+{"mode": "warn", "cap": 3, "live_workers": 2, "live_coordinators": 1,
+ "free_workers": 1, "admit": true, "reason": null}
+```
+
+| Field | Means |
+|---|---|
+| `mode` | the start gate's setting, `warn` (the current default; a later release switches it to `block`) or `block`, from `[session.start_gate]` |
+| `cap` | how many workers the daemon's memory holds; `null` when the daemon cannot read its memory limit |
+| `live_workers`, `live_coordinators` | the AI CLI sessions running or starting in this daemon, by role (every session is a `worker` for now, so `live_coordinators` is `0`) |
+| `free_workers` | how many more workers fit under the cap (memory and load are judged by `admit` only); `null` with no `cap` |
+| `admit` | `true` when a worker start passes the cap, memory and load checks |
+| `reason` | `null`, or why `admit` is `false`: the text a refusal carries after `no_capacity: ` |
+
+In `warn` mode `admit` is still the decision's verdict: a start that is not admitted goes through
+and the daemon logs it. Without a memory limit only the load check runs.
+
+The coordinator's shell scripts have no cap or gate of their own any more: the coordinator skill reads
+`start_capacity` and gives the verdict to `queue.sh pop <bot> --gate PASS|FAIL "<reason>"`.
+
 ### Refusal codes
 
 Every failed call carries, beside `category` and `message` under `structuredContent.error`, a
@@ -598,7 +627,7 @@ category and the only code for it). The more specific codes are the role rules a
 | Code | Category | Means |
 |---|---|---|
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
-| `no_capacity` | `service_error` | reserved, nothing emits it yet (M4 #2449): no capacity is left to start another session or worker |
+| `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names |
 
 

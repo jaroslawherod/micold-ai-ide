@@ -43,7 +43,14 @@ release="${MICOLD_LOCAL_RELEASE:-micold}"
 # installed in the daemon's image and its HOME is writable. Without this the probe passed on a daemon
 # image that had no Claude Code at all, because /tmp/fake-bin comes first on the PATH. The PATH is the
 # image's own, not the fake's: a plain `claude` call would run a leftover fake (it sleeps for an hour).
-kx() { kubectl --context "$ctx" -n "$ns" exec "deployment/$release-orchestrator" -c daemon-0 -- "$@"; }
+# daemon-0's pod and container: its own StatefulSet pod, or with MICOLD_PROBE_LAYOUT=sidecar the
+# previous layout's daemon-0 container in the orchestrator pod (#2657 M2 probes the old stack).
+dpod="$release-daemon-0" dctr=daemon
+if [ "${MICOLD_PROBE_LAYOUT:-}" = sidecar ]; then
+  dctr=daemon-0
+  dpod="$(kubectl --context "$ctx" -n "$ns" get pod -l app.kubernetes.io/component=orchestrator -o jsonpath='{.items[0].metadata.name}')" || exit 1
+fi
+kx() { kubectl --context "$ctx" -n "$ns" exec "pod/$dpod" -c "$dctr" -- "$@"; }
 if ! out="$(kx env PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin claude --version 2>&1)"; then
   echo "local-stack-session-probe: Claude Code (claude) is not installed in the daemon image of daemon-0: $(printf '%s' "$out" | tail -n 1)" >&2
   exit 1
@@ -69,7 +76,7 @@ echo "local-stack-session-probe: uptime, jq and mise run in daemon-0"
 # `missing tool` line. Identity and `gh auth status` lines may remain (#2248, #2126), and the exit
 # status is not judged for the same reason.
 tar -C "$(git -C "$(dirname "$0")" rev-parse --show-toplevel)" -cf - scripts/autopilot/preflight.sh scripts/image-binaries.list |
-  kubectl --context "$ctx" -n "$ns" exec -i "deployment/$release-orchestrator" -c daemon-0 -- sh -c 'mkdir -p /tmp/preflight && tar -xC /tmp/preflight' || {
+  kubectl --context "$ctx" -n "$ns" exec -i "pod/$dpod" -c "$dctr" -- sh -c 'mkdir -p /tmp/preflight && tar -xC /tmp/preflight' || {
   echo "local-stack-session-probe: could not copy preflight.sh into daemon-0" >&2
   exit 1
 }
@@ -84,7 +91,7 @@ echo "local-stack-session-probe: preflight.sh in daemon-0 reports no missing too
 # session runs first, and the stand-in is planted by the probe itself afterwards.
 kx rm -f /tmp/fake-bin/claude
 
-export ctx ns release
+export ctx ns release dpod dctr
 exec node - "$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
 import { execFileSync } from "node:child_process";
 const [signin, api, timeout] = process.argv.slice(2);
@@ -158,7 +165,9 @@ say("claude is found on the daemon's PATH");
 // The project's token: the orchestrator hands it to the daemon for the sessions of this project's
 // locations, and the fake GitHub takes any `fake-good*` value for a push.
 const TOKEN = "fake-good-probe-push-token";
-ok(await conn.ask({ type: "add_github_token", name: "probe", value: TOKEN, owner: "octo" }), "add_github_token");
+// A carried-over stack (the upgrade e2e) already holds the token an earlier probe added.
+const tokenAdded = await conn.ask({ type: "add_github_token", name: "probe", value: TOKEN, owner: "octo" });
+if (tokenAdded?.code !== "duplicate_name") ok(tokenAdded, "add_github_token");
 const added = ok(await conn.ask({ type: "add_project", daemon, url: "https://github.com/octo/repo" }), "add_project");
 if (added.type !== "project_added") fail(`add_project answered ${JSON.stringify(added)}`);
 const project = added.project;
@@ -183,18 +192,21 @@ const AUTHOR = { name: "Probe Author", email: "probe-author@example.invalid" };
 ok(await conn.ask({ type: "update_project", project: "remote:github.com/octo/repo", patch: { git_identity: AUTHOR } }), "update_project (git identity)");
 
 const inDaemon = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
+  `pod/${process.env.dpod}`, "-c", process.env.dctr, "--", "sh", "-eu", "-c", script], { encoding: "utf8" });
 /** Runs `script` with bash in the daemon's container and returns its standard output. */
 const inDaemonBash = (script) => execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-  `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "bash", "-c", script], { encoding: "utf8" });
+  `pod/${process.env.dpod}`, "-c", process.env.dctr, "--", "bash", "-c", script], { encoding: "utf8" });
 /**
  * BUG-2222: the GitHub credential a structured session's CLI got. In the working directory and with
  * exactly the environment of the running structured `claude` (with `--resume` on its command line
  * when `resumed`), runs the session's own `gh auth token` (the daemon's gh shim, which asks the task
  * socket) and `git credential fill` for the project's repository. Undefined while no such process runs.
  */
-const sessionCredentials = (resumed) => credentialsOf(String.raw`
+// #2657: only a process in this probe's worktree (`under`, a path suffix): a stack carried over from the old
+// layout already runs the old probe's session, resumed, and the first stream-json process may be that one.
+const sessionCredentials = (resumed, under = "") => credentialsOf(String.raw`
     for p in /proc/[0-9]*; do
+      case "$(readlink $p/cwd 2>/dev/null)" in *"${under}") ;; *) continue ;; esac
       if tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e stream-json; then
         if [ "${resumed ? "yes" : "no"}" = no ] || tr '\0' '\n' <$p/cmdline | grep -qx -e --resume; then pid=$p; break; fi
       fi
@@ -249,11 +261,12 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 // that entry must carry `sign_in_needed`, which the client turns into the sign-in steps. A signed-in
 // stack gets an answer instead. Before #2205 nothing said why such a session showed only "Error".
 {
-  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "issue-probe", from: "new" }), "create_worktree");
+  const branch = `issue-probe-${Date.now().toString(36)}`;
+  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch, from: "new" }), "create_worktree");
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" }, structured: true, prompt: "Reply with the single word OK." }), "create_session structured");
   const opened = ok(await conn.ask({ type: "open_transcript", daemon, project, session: s.session }), "open_transcript");
   // BUG-2222: the baseline: the session the create started has the project's token in its gh and git.
-  assertCredentials(await until("the structured claude's process", async () => sessionCredentials(false)), "before the restart");
+  assertCredentials(await until("the structured claude's process", async () => sessionCredentials(false, `/.claude/worktrees/${branch}`)), "before the restart");
   say("the structured session's gh and git get the project's token");
   const answer = await until("the real claude's answer in the structured transcript", async () => {
     const rows = (await conn.ask({ type: "list_sessions" })).rows ?? [];
@@ -269,7 +282,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
   // ("The daemon refused the request."): nothing hosted the session after the restart. Now the prompt
   // resumes it, and the real claude answers again (signed out in CI: "Not logged in" once more).
   const restarts = () => Number(execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "get", "pod",
-    "-l", "app.kubernetes.io/component=orchestrator", "-o", "jsonpath={.items[0].status.containerStatuses[?(@.name==\"daemon-0\")].restartCount}"],
+    process.env.dpod, "-o", `jsonpath={.status.containerStatuses[?(@.name=="${process.env.dctr}")].restartCount}`],
     { encoding: "utf8" }).trim() || "0");
   const before = restarts();
   // The daemon is the container's first process and stops on TERM; the kubelet starts it again.
@@ -300,7 +313,7 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 }
 // A start that fails says why: the image has no Codex, so its session is `error` with the reason.
 {
-  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: "start-failure-probe", from: "new" }), "create_worktree");
+  const wt = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: `start-failure-probe-${Date.now().toString(36)}`, from: "new" }), "create_worktree");
   const s = ok(await conn.ask({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "codex" } }), "create_session codex");
   const row = await until("the codex session's failed start", async () => {
     const r = (await conn.ask({ type: "list_sessions" })).rows?.find((x) => x.id === s.session);
@@ -312,7 +325,8 @@ const plain = (text) => text.replace(/\x1b\][^\x07\x1b]*(\x07|\x1b\\)/g, "").rep
 }
 
 // ---- Worktree, the real Claude Code, then a commit and a push (#2199) ----
-const BRANCH = "probe-work";
+// #2657: unique, since a stack carried over from the old layout keeps the old probe's worktree.
+const BRANCH = `probe-work-${Date.now().toString(36)}`;
 const PUSHED = "probe-pushed";
 const MCP_PUSHED = "probe-mcp-pushed";
 const work = ok(await conn.ask({ type: "create_worktree", daemon, project, branch: BRANCH, from: "new" }), "create_worktree");
@@ -401,7 +415,7 @@ const clonePath = /fake-claude: ready in (\S*\/octo\/repo)\b/.exec(output)[1];
     inDaemon(`grep -h -F '${session}.json' /tmp/fake-claude-argv.* 2>/dev/null | head -n 1`).trim() || undefined);
   const mcp = (tool, args) => {
     const out = execFileSync("kubectl", ["--context", process.env.ctx, "-n", process.env.ns, "exec",
-      `deployment/${process.env.release}-orchestrator`, "-c", "daemon-0", "--", "node", "-e", String.raw`
+      `pod/${process.env.dpod}`, "-c", process.env.dctr, "--", "node", "-e", String.raw`
         const [file, tool, args] = process.argv.slice(1);
         const servers = JSON.parse(require("fs").readFileSync(file, "utf8")).mcpServers;
         const server = servers.micold ?? Object.values(servers)[0];
@@ -498,12 +512,14 @@ say("API: list_issues lists the fake GitHub's two open issues");
 // Branches and a worktree on a new branch, which the next snapshot lists as a location.
 const branches = await call({ type: "list_branches", daemon, project });
 expect(branches.type === "branches" && branches.rows.some((b) => b.name === "main" && b.blocked), `list_branches: ${JSON.stringify(branches)}`);
-const wt = await call({ type: "create_worktree", daemon, project, branch: "api-probe", from: "new" });
+// A unique branch: a carried stack (the upgrade e2e) keeps the worktrees of an earlier probe.
+const apiBranch = `api-probe-${Date.now().toString(36)}`;
+const wt = await call({ type: "create_worktree", daemon, project, branch: apiBranch, from: "new" });
 expect(wt.type === "worktree_created", `create_worktree answered ${JSON.stringify(wt)}`);
 const snap = await connect();
 const seen = ok(await snap.ask({ type: "subscribe" }), "subscribe");
 snap.close();
-expect(seen.snapshot.locations.some((l) => l.id === wt.location && l.branch === "api-probe"), `the snapshot lacks the worktree ${wt.location}`);
+expect(seen.snapshot.locations.some((l) => l.id === wt.location && l.branch === apiBranch), `the snapshot lacks the worktree ${wt.location}`);
 expect((await call({ type: "list_changes", daemon, project, location: wt.location })).files.length === 0, "a fresh worktree has changes");
 const inWt = await call({ type: "create_session", daemon, project, location: wt.location, kind: { provider: "claude_code" } });
 expect((await call({ type: "rename_session", daemon, session: inWt.session, name: "api probe" })).type === "ok", "rename_session of a worktree session was not ok");
@@ -521,19 +537,22 @@ await call({ type: "update_settings", daemon, notifications: before.notification
 say("API: get_settings, update_settings");
 
 // Changes and review on the cloned root: one edited file, one untracked.
-inDaemon(`cd ${clonePath} && echo "an added line" >>README.md && echo new >notes.txt`);
+// #2657: from a clean README.md and no notes.txt: on a stack carried from the old layout the old probe left both.
+inDaemon(`cd ${clonePath} && git checkout -q -- README.md && rm -f notes.txt && echo "an added line" >>README.md && echo new >notes.txt`);
 const changes = await call({ type: "list_changes", daemon, project, location });
 const byPath = Object.fromEntries(changes.files.map((f) => [f.path, f]));
 expect(byPath["README.md"] && byPath["README.md"].added === 1 && !byPath["README.md"].untracked, `list_changes README.md: ${JSON.stringify(changes.files)}`);
 expect(byPath["notes.txt"]?.untracked === true, `list_changes notes.txt: ${JSON.stringify(changes.files)}`);
 const diff = await call({ type: "file_diff", daemon, project, location, path: "README.md" });
 expect(diff.type === "file_diff" && JSON.stringify(diff.diff).includes("an added line"), `file_diff lacks the added line: ${JSON.stringify(diff)}`);
+// #2657: counted from what the location had: a stack carried from the old layout keeps the old probe's review.
+const reviewBefore = await call({ type: "get_review", daemon, project, location });
 const commented = await call({ type: "edit_review", daemon, project, location, edit: { kind: "add", path: "README.md", side: "new", start: 2, end: 2, quote: ["an added line"], text: "api probe comment" } });
 expect(commented.comments.some((c) => c.text === "api probe comment" && c.status === "draft"), `edit_review: ${JSON.stringify(commented)}`);
 const marked = await call({ type: "set_reviewed", daemon, project, location, path: "README.md", reviewed: true });
 expect(marked.marks.some((m) => m.path === "README.md" && m.current === true), `set_reviewed: ${JSON.stringify(marked)}`);
 const review = await call({ type: "get_review", daemon, project, location });
-expect(review.comments.length === 1 && review.marks.length === 1, `get_review: ${JSON.stringify(review)}`);
+expect(review.comments.length === reviewBefore.comments.length + 1 && review.marks.filter((m) => m.path === "README.md").length === 1, `get_review: ${JSON.stringify(review)}`);
 const refused = await conn.ask({ type: "list_changes", daemon, project, location: `${project}#no-such-dir` });
 expect(refused.type === "error", `list_changes of an unknown location answered ${JSON.stringify(refused)}`);
 say("API: list_changes, file_diff, edit_review, set_reviewed, get_review, a refused location");

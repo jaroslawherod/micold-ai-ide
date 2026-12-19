@@ -123,6 +123,9 @@ pub struct DaemonState {
     /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
     /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
     peer_gateway: Mutex<Option<Arc<dyn crate::mcp::peer::PeerGateway>>>,
+    /// The commit watcher of each coordinator state area on this daemon, by coordinator id (#2460
+    /// FR-019): started when an area is created or found at boot, dropped when it is removed.
+    area_watches: Mutex<BTreeMap<String, crate::state_area::AreaWatch>>,
     /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
     /// field: a git helper's answer never waits on `inner`.
     task_tokens: crate::task_tokens::TaskTokens,
@@ -1475,6 +1478,7 @@ impl DaemonState {
             }),
             next_id: AtomicU64::new(1),
             peer_gateway: Mutex::new(None),
+            area_watches: Mutex::new(BTreeMap::new()),
             task_tokens: crate::task_tokens::TaskTokens::in_base(
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
@@ -1820,6 +1824,141 @@ impl DaemonState {
     /// Record the data directory pasted images are kept in (feature 487). A no-op if already set.
     pub fn set_pasted_data_dir(&self, dir: PathBuf) {
         let _ = self.pasted_data_dir.set(dir);
+    }
+
+    /// The data directory, once the service recorded it ([`Self::set_pasted_data_dir`]).
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.pasted_data_dir.get().map(PathBuf::as_path)
+    }
+
+    // --- #2460 M1: coordinator state areas (FR-017 to FR-020) ---
+
+    /// Start a coordinator's session in its state area (`CoordinatorSessionStart`,
+    /// contracts/link-protocol.md): create the area unless `require_existing` (then a missing one
+    /// is [`StartRefusal::AreaMissing`] and nothing is made), register its tagged project, watch
+    /// it, and create one structured session at its worktree, role coordinator at depth 0. The
+    /// caller starts the session. **Blocking**: it runs `git`.
+    pub fn start_coordinator_session(
+        &self,
+        coordinator: &str,
+        name: &str,
+        provider: AiCli,
+        require_existing: bool,
+    ) -> Result<crate::state_area::Started, crate::state_area::StartRefusal> {
+        use crate::state_area::{StartRefusal, StateArea, WORKTREE};
+        let data = self.data_dir().ok_or(StartRefusal::NoDataDir)?;
+        let area = StateArea::at(data, coordinator).map_err(StartRefusal::InvalidId)?;
+        if require_existing && !area.exists() {
+            return Err(StartRefusal::AreaMissing);
+        }
+        let area_created = area.ensure(name).map_err(StartRefusal::Io)?;
+        let tag = micold_core::project::CoordinatorAreaTag {
+            coordinator: coordinator.to_string(),
+            name: name.to_string(),
+        };
+        self.lock()
+            .catalog
+            .register_area_project(
+                area.repo(),
+                tag,
+                &micold_core::fs_scan::StdFolderScanner::new(),
+            )
+            .map_err(StartRefusal::Io)?;
+        self.watch_area(&area);
+        self.refresh_worktrees(area.repo());
+        // A restart after the session ended (FR-009): a session that no longer runs in the area
+        // is archived, so the new one takes its place (review A M3 F6). One that runs holds it.
+        if require_existing {
+            let mut inner = self.lock();
+            if let Some((ended, false)) = inner.catalog.occupant(area.repo(), WORKTREE) {
+                if !inner.sessions.contains_key(&ended) {
+                    inner
+                        .catalog
+                        .archive_session(ended)
+                        .map_err(StartRefusal::Io)?;
+                }
+            }
+        }
+        let session = self
+            .create_session_in_mode(
+                area.repo(),
+                WORKTREE,
+                provider,
+                SessionKind::Structured,
+                PermissionMode::Default,
+                micold_core::occupancy::Additional::No,
+                micold_core::depth::Standing::coordinator_area(),
+            )
+            .map_err(StartRefusal::Create)?;
+        Ok(crate::state_area::Started {
+            session,
+            area_created,
+        })
+    }
+
+    /// Replace the area's `ledger.md` and commit it (`CoordinatorLedgerWrite`). `NotFound` when
+    /// the area is absent. **Blocking**.
+    pub fn write_coordinator_ledger(&self, coordinator: &str, content: &str) -> io::Result<()> {
+        let data = self
+            .data_dir()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data directory"))?;
+        crate::state_area::StateArea::at(data, coordinator)?.write_ledger(content)
+    }
+
+    /// Remove a coordinator's area (`CoordinatorAreaRemove`, FR-020): stop its watcher, forget its
+    /// project with its sessions, delete its directory. An absent area is a success. Returns the
+    /// sessions' processes for the caller to kill outside the lock. **Blocking**.
+    pub fn remove_coordinator_area(&self, coordinator: &str) -> io::Result<Vec<Arc<PtySession>>> {
+        let Some(data) = self.data_dir() else {
+            return Ok(Vec::new());
+        };
+        let area = crate::state_area::StateArea::at(data, coordinator)?;
+        self.area_watches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(coordinator);
+        let known = self.lock().catalog.area_of(area.repo()).is_some();
+        let ptys = if known {
+            self.forget_project(area.repo())?
+        } else {
+            Vec::new()
+        };
+        area.remove()?;
+        Ok(ptys)
+    }
+
+    /// Watch every area found under the data directory again (FR-019 after a restart).
+    /// **Blocking**: reads the directory.
+    pub fn watch_existing_areas(&self) {
+        let Some(data) = self.data_dir() else {
+            return;
+        };
+        for id in crate::state_area::existing(data) {
+            match crate::state_area::StateArea::at(data, &id) {
+                Ok(area) if area.exists() => self.watch_area(&area),
+                _ => {}
+            }
+        }
+    }
+
+    /// The coordinator `project` is the state area of, when it is one (#2460 FR-018).
+    pub fn area_of(&self, project: &Path) -> Option<micold_core::project::CoordinatorAreaTag> {
+        self.lock().catalog.area_of(project)
+    }
+
+    fn watch_area(&self, area: &crate::state_area::StateArea) {
+        let mut watches = self.area_watches.lock().unwrap_or_else(|e| e.into_inner());
+        if watches.contains_key(area.coordinator()) {
+            return;
+        }
+        match area.watch() {
+            Ok(watch) => {
+                watches.insert(area.coordinator().to_string(), watch);
+            }
+            Err(e) => {
+                tracing::warn!(coordinator = %area.coordinator(), error = %e, "the state area is not watched; its changes are not committed");
+            }
+        }
     }
 
     /// Record where terminal histories are saved (feature 041). A no-op if already set.
@@ -5442,6 +5581,37 @@ impl DaemonState {
             })
             .map(|(id, live)| (*id, live.last_active))
             .collect()
+    }
+
+    /// The live AI CLI sessions of every project of this daemon, as `(workers, coordinators)`:
+    /// the liveness of [`Self::running_sessions_in`] plus sessions still starting; a session stored without a role is a
+    /// worker (spec 2449, the start gate).
+    pub fn live_session_counts(&self) -> (u64, u64) {
+        let inner = self.lock();
+        let workspace = inner.catalog.workspace();
+        let (mut workers, mut coordinators) = (0, 0);
+        // A session still starting counts too, even before it has an entry in `sessions`.
+        let mut ids: std::collections::BTreeSet<SessionId> =
+            inner.starting.keys().copied().collect();
+        ids.extend(inner.sessions.iter().filter_map(|(id, live)| {
+            live.procs
+                .get(&SessionProcess::Primary)
+                .is_some_and(|p| p.is_alive())
+                .then_some(*id)
+        }));
+        for id in &ids {
+            let Some((_, session)) = workspace.find_session(*id) else {
+                continue;
+            };
+            if session.mode != TerminalMode::AiCli || session.archived {
+                continue;
+            }
+            match session.standing.map(|s| s.role()) {
+                Some(micold_core::depth::Role::Coordinator) => coordinators += 1,
+                _ => workers += 1,
+            }
+        }
+        (workers, coordinators)
     }
 
     /// Where `session` runs and which AI CLI it is, from its record (feature 482).
@@ -12702,6 +12872,105 @@ mod prompt_lookup_bound_tests {
         assert_eq!(
             state.prompt_lookup_bound(),
             std::time::Duration::from_secs(5)
+        );
+    }
+}
+
+#[cfg(test)]
+mod live_session_counts_tests {
+    use super::*;
+    use micold_core::depth::Standing;
+    use micold_core::project::{Availability, Project};
+    use micold_core::session::{Session, SessionLabel};
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspace::Workspace;
+
+    fn record(n: u128, mode: TerminalMode) -> Session {
+        Session::restored(
+            SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+            SessionLocation::Default,
+            SessionLabel::Pending,
+            mode,
+            AiCli::ClaudeCode,
+        )
+    }
+
+    fn id(n: u128) -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    /// A daemon storing the sessions 1 (a worker, no stored role), 2 (stored as a coordinator),
+    /// 3 (archived), 4 (a shell, not an AI CLI) and 5 (a worker); none of them runs a process.
+    fn daemon() -> (DaemonState, tempfile::TempDir) {
+        let store = tempfile::tempdir().unwrap();
+        let project = PathBuf::from("/tmp/live-counts-project");
+        let mut coordinator = record(2, TerminalMode::AiCli);
+        coordinator.standing = Some(Standing::coordinator_area());
+        let mut archived = record(3, TerminalMode::AiCli);
+        archived.archive();
+        let workspace = Workspace {
+            projects: vec![Project::new(project.clone(), true, Availability::Available)],
+            active: Some(project.clone()),
+            sessions: [(
+                project,
+                vec![
+                    record(1, TerminalMode::AiCli),
+                    coordinator,
+                    archived,
+                    record(4, TerminalMode::Regular),
+                    record(5, TerminalMode::AiCli),
+                ],
+            )]
+            .into(),
+            ..Default::default()
+        };
+        JsonFileStore::at(store.path().join("projects.json"))
+            .save(&workspace)
+            .unwrap();
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.path().join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(
+                store.path().join("settings.json"),
+            )),
+        ));
+        (state, store)
+    }
+
+    /// FR-005: stored sessions that run nothing count for nothing.
+    #[test]
+    fn stored_sessions_with_no_process_count_for_nobody() {
+        let (state, _store) = daemon();
+        assert_eq!(state.live_session_counts(), (0, 0));
+    }
+
+    /// FR-005: a session still starting counts, by its stored role; an archived session and a
+    /// non-AI-CLI session count for neither, and a coordinator is not a worker.
+    #[test]
+    fn starting_sessions_count_by_stored_role_and_archived_and_shell_sessions_not() {
+        let (state, _store) = daemon();
+        state.begin_start(id(1));
+        assert_eq!(state.live_session_counts(), (1, 0), "a worker starting");
+        state.begin_start(id(2));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "a coordinator starting"
+        );
+        state.begin_start(id(3));
+        state.begin_start(id(4));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "archived and shell sessions count for neither"
+        );
+        state.begin_start(id(5));
+        assert_eq!(state.live_session_counts(), (2, 1));
+        state.finish_start(id(1));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "a finished start is not live"
         );
     }
 }

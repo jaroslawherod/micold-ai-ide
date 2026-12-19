@@ -16,7 +16,7 @@ gh daemon session
 jq daemon session # the autopilot scripts parse JSON with it
 python3 daemon session # scripts/autopilot/run-status.sh and the autopilot's helper scripts
 mise daemon session # task runner; installs the Rust toolchain on first use (cargo)
-uptime daemon session # procps: supervisor.sh reads the load average
+uptime daemon session # procps: scripts/local-stack-session-probe.sh runs it to check the session image
 cargo host session # not in the image: provided through mise on the first `mise run`
 claude daemon # Claude Code (#2190): sessions start it by name; the chart's daemon sidecars run this image
 ssh host # reaching a remote host: the user's own machine, never an image

@@ -71,6 +71,8 @@ pub struct ApiError {
     pub reason: Option<String>,
     /// For logs.
     pub message: String,
+    /// The daemon's refusal detail, when it sent one (the session an area holds, #2460).
+    pub detail: Option<String>,
 }
 
 impl ApiError {
@@ -80,6 +82,7 @@ impl ApiError {
             code,
             reason: None,
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -89,6 +92,7 @@ impl ApiError {
             code: ErrorCode::Refused,
             reason: Some(reason.into()),
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -420,6 +424,22 @@ pub trait LinkDirectory: Send + Sync {
     /// The provisioning service (#1957), where provisioning is enabled.
     fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
         None
+    }
+    /// Ask `daemon` about a coordinator's state area (#2460, contracts/link-protocol.md); refused
+    /// `daemon_too_old` for a daemon that did not announce `coordinator-area/1`. A test double
+    /// holds no areas.
+    fn coordinator_area<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _ask: super::coordinator_runtime::AreaAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        async {
+            Err(ApiError::refused(
+                "unsupported",
+                "no daemon holds a state area here",
+            ))
+        }
+        .boxed()
     }
     /// The time the enrollment rules read, Unix seconds.
     fn enrollment_now(&self) -> u64 {
@@ -832,6 +852,8 @@ pub struct PrFileRequest {
 
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a state-area request may take: a first start creates a repository and a session.
+const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long a daemon has to create and start a session.
 const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -1010,6 +1032,9 @@ pub struct InProcess {
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
     /// One watch per online daemon, the feed's source of rows (BUG-2213).
     watches: super::watch::Watches,
+    /// Where a structured session the orchestrator started is recorded as a unit (#2450); `None`
+    /// without a store, which records nothing.
+    units: Option<Arc<dyn micold_core::orchestrator::UnitStore>>,
 }
 
 impl InProcess {
@@ -1025,6 +1050,62 @@ impl InProcess {
             jira: super::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
+            units: None,
+        }
+    }
+
+    /// This directory, recording a started structured session in `units` (#2450).
+    pub fn with_units(
+        mut self,
+        units: Option<Arc<dyn micold_core::orchestrator::UnitStore>>,
+    ) -> Self {
+        self.units = units;
+        self
+    }
+
+    /// Record the unit of a session the daemon accepted (#2450, FR-003). Nothing is recorded when
+    /// the worktree already has a live unit (the session is that unit's). The session exists, so a
+    /// store failure or a lost race on the live-unit index is logged, never returned.
+    async fn record_unit(&self, daemon: &str, project: &str, dir: &str) {
+        let Some(units) = self.units.clone() else {
+            return;
+        };
+        let worktree = if dir.is_empty() { "." } else { dir }.to_owned();
+        let (project, daemon) = (project.to_owned(), daemon.to_owned());
+        let tokens = self.tokens.clone();
+        let recorded = tokio::task::spawn_blocking(move || {
+            // A unit started on a coordinator's dedicated daemon is that coordinator's (#2460 R8).
+            let owner = tokens.and_then(|tokens| {
+                tokens
+                    .coordinator_runtime
+                    .dedicated_on(&daemon)
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(%error, "the owner of a unit's daemon was not read");
+                        None
+                    })
+            });
+            let mut new = micold_core::orchestrator::NewUnit::new(
+                project.as_str(),
+                worktree.as_str(),
+                daemon,
+            )?;
+            if let Some(owner) = owner {
+                new = new.for_coordinator(micold_core::orchestrator::CoordinatorId::new(
+                    owner.coordinator,
+                ));
+            }
+            if units.live_unit(&project, &worktree)?.is_some() {
+                return Ok(());
+            }
+            units.start_unit(new).map(|_| ())
+        })
+        .await;
+        match recorded {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "the unit of a started session was not recorded")
+            }
+            Err(error) => tracing::warn!(%error, "recording a unit panicked"),
         }
     }
 
@@ -1477,6 +1558,9 @@ impl InProcess {
                 }),
             )
             .await??;
+        }
+        if structured && *kind != NewSessionKind::Terminal {
+            self.record_unit(daemon, found.identity.as_str(), dir).await;
         }
         Ok(created.to_string())
     }
@@ -2117,7 +2201,10 @@ impl InProcess {
                     kind,
                     message,
                     detail,
-                } => Some(Err(ApiError::refused(reason(kind, detail), message))),
+                } => Some(Err(ApiError {
+                    detail: detail.clone(),
+                    ..ApiError::refused(reason(kind, detail), message)
+                })),
                 _ => None,
             }),
         )
@@ -2992,8 +3079,34 @@ impl InProcess {
     /// daemon that goes offline is run again when it links next, so a cut migration resumes.
     /// Runs until dropped.
     pub async fn migrate_linked(self: Arc<Self>) {
-        // The link each online daemon was last migrated on: a daemon that relinks, as an upgrade
-        // restart does, gets another run even when no poll saw it offline.
+        self.on_each_link(|this, daemon| async move {
+            if let Err(error) = this.migrate(&daemon).await {
+                tracing::warn!(daemon, error = %error.message, "migration not finished");
+            }
+        })
+        .await;
+    }
+
+    /// Send each linked daemon the coordinator area removals waiting for it, once per link
+    /// (#2460, FR-020). Runs until dropped.
+    pub async fn remove_areas_linked(self: Arc<Self>) {
+        self.on_each_link(|this, daemon| async move {
+            if let Some(tokens) = this.tokens.clone() {
+                super::coordinator_runtime::remove_pending_on(&*this, tokens, &daemon).await;
+            }
+        })
+        .await;
+    }
+
+    /// Run `run` once per link of each online daemon: a daemon that goes offline, or relinks as an
+    /// upgrade restart does, is run again on its next link. Runs until dropped.
+    async fn on_each_link<F, Fut>(self: Arc<Self>, run: F)
+    where
+        F: Fn(Arc<Self>, String) -> Fut,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        // The link each online daemon was last run on: a daemon that relinks gets another run
+        // even when no poll saw it offline.
         let mut tried = std::collections::BTreeMap::new();
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
@@ -3010,12 +3123,7 @@ impl InProcess {
             tried.retain(|daemon: &String, _| online.iter().any(|(id, _)| id == daemon));
             for (daemon, link) in online {
                 if tried.insert(daemon.clone(), link) != Some(link) {
-                    let this = Arc::clone(&self);
-                    tokio::spawn(async move {
-                        if let Err(error) = this.migrate(&daemon).await {
-                            tracing::warn!(daemon, error = %error.message, "migration not finished");
-                        }
-                    });
+                    tokio::spawn(run(Arc::clone(&self), daemon));
                 }
             }
         }
@@ -3156,6 +3264,35 @@ impl InProcess {
             OperationResult::StartupScript { editable, script } => Ok((editable, script)),
             _ => Err(ApiError::new(ErrorCode::Internal, "no start script")),
         }
+    }
+
+    /// One state-area request to online `daemon` (#2460): refused before any conversation when
+    /// the daemon would not decode it. The daemon's `Busy` is `occupied` (M2's binding), its
+    /// `NotFound` is `area_missing`.
+    async fn coordinator_area_of(
+        &self,
+        daemon: &str,
+        ask: super::coordinator_runtime::AreaAsk,
+    ) -> Result<OperationResult, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_COORDINATOR_AREA) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to hold a coordinator's state area",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        Self::operation_with(
+            &mut conversation,
+            &ask.into_message(REQ),
+            COORDINATOR_AREA_DEADLINE,
+            |kind, _| match kind {
+                ErrorKind::Busy => "occupied".into(),
+                ErrorKind::NotFound => "area_missing".into(),
+                other => refusal_reason(other),
+            },
+        )
+        .await
     }
 
     /// Run `daemon`'s Claude sign-in check now and return its report (#1952, FR-011). A daemon
@@ -4306,6 +4443,14 @@ impl LinkDirectory for InProcess {
         self.shared.provisioning().cloned()
     }
 
+    fn coordinator_area<'a>(
+        &'a self,
+        daemon: &'a str,
+        ask: super::coordinator_runtime::AreaAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        self.coordinator_area_of(daemon, ask).boxed()
+    }
+
     fn enrollment_now(&self) -> u64 {
         self.shared.wall_secs()
     }
@@ -4350,6 +4495,7 @@ impl LinkDirectory for InProcess {
                 Forgotten::Removed => {
                     // Its parked routes end now, not at the resume window (#1730).
                     self.shared.hub().end_link(&id);
+                    self.shared.facts().clear(id.as_str());
                     self.forget_setups(daemon).await;
                     if let Err(e) = self.dismiss_notice(daemon).await {
                         tracing::warn!(daemon, error = %e.message, "a forgotten daemon's environment notice was not forgotten");
@@ -5469,6 +5615,7 @@ mod tests {
             sessions: vec![],
             github_repo: None,
             clone: None,
+            area: None,
             pane_layout: None,
         }
     }
@@ -5747,5 +5894,126 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(left, [("d1".to_owned(), "p2".to_owned())]);
+    }
+
+    /// A unit store that counts `start_unit` and can fail; it never has a live unit.
+    #[derive(Default)]
+    struct StubUnits {
+        started: std::sync::atomic::AtomicUsize,
+        fail: Option<micold_core::orchestrator::UnitError>,
+        seen: Mutex<Vec<(String, String, String)>>,
+    }
+
+    impl micold_core::orchestrator::UnitStore for StubUnits {
+        fn ensure_coordinator(
+            &self,
+        ) -> Result<micold_core::orchestrator::CoordinatorId, micold_core::orchestrator::UnitError>
+        {
+            unreachable!("the hook starts through start_unit")
+        }
+        fn start_unit(
+            &self,
+            new: micold_core::orchestrator::NewUnit,
+        ) -> Result<micold_core::orchestrator::StoredUnit, micold_core::orchestrator::UnitError>
+        {
+            self.started
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.seen.lock().unwrap().push((
+                new.project().to_owned(),
+                new.worktree().to_owned(),
+                new.daemon().to_owned(),
+            ));
+            Err(self
+                .fail
+                .clone()
+                .unwrap_or(micold_core::orchestrator::UnitError::NotFound))
+        }
+        fn live_unit(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<
+            Option<micold_core::orchestrator::StoredUnit>,
+            micold_core::orchestrator::UnitError,
+        > {
+            Ok(None)
+        }
+        fn units(
+            &self,
+        ) -> Result<Vec<micold_core::orchestrator::StoredUnit>, micold_core::orchestrator::UnitError>
+        {
+            Ok(Vec::new())
+        }
+        fn set_state(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+            _: micold_core::orchestrator::UnitState,
+        ) -> Result<(), micold_core::orchestrator::UnitError> {
+            Ok(())
+        }
+        fn set_pr(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+            _: u64,
+        ) -> Result<(), micold_core::orchestrator::UnitError> {
+            Ok(())
+        }
+        fn raise_attempt(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+        ) -> Result<u32, micold_core::orchestrator::UnitError> {
+            Ok(2)
+        }
+    }
+
+    /// #2450: a store that fails, or a lost race on the live-unit index, after the daemon accepted
+    /// the start is logged and ignored: `record_unit` returns, and it tried to start once.
+    #[tokio::test]
+    async fn a_failing_store_or_a_lost_race_does_not_fail_the_recording() {
+        for fail in [
+            micold_core::orchestrator::UnitError::LiveUnitExists,
+            micold_core::orchestrator::UnitError::Store(
+                micold_core::orchestrator::StoreError::Refused {
+                    reason: "down".to_owned(),
+                },
+            ),
+        ] {
+            let (directory, _saving) = bare();
+            let stub = Arc::new(StubUnits {
+                fail: Some(fail),
+                ..StubUnits::default()
+            });
+            let directory = directory.with_units(Some(stub.clone()));
+            directory
+                .record_unit("d1", "remote:github.com/acme/tool", "")
+                .await;
+            assert_eq!(stub.started.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(
+                stub.seen.lock().unwrap()[0],
+                (
+                    "remote:github.com/acme/tool".to_owned(),
+                    ".".to_owned(),
+                    "d1".to_owned()
+                ),
+                "the project root is keyed ."
+            );
+        }
+    }
+
+    /// #2450 FR-004: a live unit on the worktree means the session is that unit's: no new row.
+    #[tokio::test]
+    async fn a_session_beside_a_live_unit_records_nothing() {
+        use micold_core::orchestrator::{MemoryUnitStore, NewUnit, UnitStore};
+        let (directory, _saving) = bare();
+        let store = Arc::new(MemoryUnitStore::default());
+        let live = store
+            .start_unit(NewUnit::new("p", "w1", "d").unwrap())
+            .unwrap();
+        let directory = directory.with_units(Some(store.clone()));
+        directory.record_unit("d1", "p", "w1").await;
+        assert_eq!(store.units().unwrap(), [live]);
+        // Another worktree of the project has no live unit: it is recorded.
+        directory.record_unit("d1", "p", "w2").await;
+        assert_eq!(store.units().unwrap().len(), 2);
     }
 }

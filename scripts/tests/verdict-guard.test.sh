@@ -207,6 +207,12 @@ printf '#!/usr/bin/env bash\necho WEIRD\n' > "$d/s2/verdict-guard.sh"
 check "wait-merge refuses when the guard names no head" 7 'guard gave no head \(WEIRD\)$' "$d/s2/wait-merge.sh" 8
 check "wait-merge issued no merge when the guard failed" 1 '' test -f "$d/fx/merge.log"
 
+# Logs under the worktree (#2673 FR-012): with AUTOPILOT_LOG_DIR unset, a red run's log lands in the
+# clone's .autopilot/logs/, not /tmp.
+setup_pr; pr_json_at "$P0"; sed -i 's/"conclusion":"SUCCESS"/"conclusion":"FAILURE"/' "$d/fx/pr-8.json"
+check "wait-merge logs under the clone's .autopilot/logs/ by default" 1 "^RED 8 7 $d/wt/\\.autopilot/logs/pr-8-failed\\.log\$" env -u AUTOPILOT_LOG_DIR "$S/wait-merge.sh" 8 --no-merge
+check "wait-merge wrote that log file" 0 '' test -f "$d/wt/.autopilot/logs/pr-8-failed.log"
+
 # --- a YAML ledger with comments (#2484): record keeps them, the guard reads the rows -----------------------------------------
 setup_pr >/dev/null
 cat > specs/042-x/autopilot.yml <<'Y'

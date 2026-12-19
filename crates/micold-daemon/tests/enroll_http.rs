@@ -2,6 +2,8 @@
 //! shape, the 400/403/409 mapping, the 16 KiB body cap, the 429 failure limit, and a reply that
 //! never echoes the token.
 
+use std::sync::Arc;
+
 use micold_core::orchestrator::enroll::CreateToken;
 /// The 16 KiB cap of contracts/enroll-http.md, spelled out so a changed constant fails here.
 const MAX_BODY: usize = 16 * 1024;
@@ -168,4 +170,51 @@ async fn the_eleventh_failure_from_one_address_in_a_minute_is_429() {
         429,
         "the limit is per address"
     );
+}
+
+/// #2689 (FR-006): with the listener endpoint attached, `/listener/v1` is answered over the same
+/// TLS listener (bearer-guarded, the POST body read); unattached, those paths are `404`.
+#[tokio::test]
+async fn the_listener_endpoint_is_served_only_once_attached() {
+    use micold_daemon::orchestrator::listener_api::{DaemonLookup, DaemonStanding, ListenerApi};
+    use micold_daemon::orchestrator::provisioning::FakeMinter;
+
+    struct Starting;
+    impl DaemonLookup for Starting {
+        fn standing<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> futures_util::future::BoxFuture<'a, DaemonStanding> {
+            Box::pin(async { DaemonStanding::Starting })
+        }
+    }
+
+    let rig = rig().await;
+    let auth = Some("Bearer listener-secret");
+    let healthz = rig
+        .request("GET", "/listener/v1/healthz", auth, b"", None)
+        .await;
+    assert_eq!(healthz.0, 404, "not attached: {}", healthz.1);
+
+    let api = ListenerApi::new("listener-secret", Arc::new(Starting), FakeMinter::new());
+    assert!(rig.listener.set(Arc::new(api)).is_ok());
+    let healthz = rig
+        .request("GET", "/listener/v1/healthz", auth, b"", None)
+        .await;
+    assert_eq!(healthz, (200, "{}".to_owned()));
+    let (status, _) = rig
+        .request("GET", "/listener/v1/healthz", None, b"", None)
+        .await;
+    assert_eq!(status, 401);
+    let body = br#"{"daemonId":"d1"}"#;
+    let (status, reply) = rig
+        .request("POST", "/listener/v1/enrollment", auth, body, None)
+        .await;
+    assert_eq!(status, 200, "{reply}");
+    assert!(reply.contains("\"token\""));
+    let big = vec![b'x'; MAX_BODY + 1];
+    let (status, _) = rig
+        .request("POST", "/listener/v1/enrollment", auth, &big, None)
+        .await;
+    assert_eq!(status, 413);
 }

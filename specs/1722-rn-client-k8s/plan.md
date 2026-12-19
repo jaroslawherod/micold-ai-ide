@@ -111,6 +111,30 @@ is dropped on purpose; nothing stays desktop-only once the iced app is retired. 
 | Large editor (`ui/large_editor.rs`) | v2 | |
 | Terminal view (`ui/terminal.rs`), terminal settings | **dropped** | Structured view only (jaro). See below |
 
+**Daemon provisioning rows (#1957, SC-006).** The one row above is built as the rows below; each names
+the end-to-end spec that proves it. The web specs are `apps/client/e2e/provisioned-daemons.spec.ts`
+(`mise run client-e2e`, Chromium, Firefox and Safari projects); the restart row is the orchestrator suite
+`crates/micold-e2e/tests/provisioning_restart.rs`, since a restart is not a client action. The container
+and SSH kinds of the desktop app are dropped (Kubernetes only, #2492); no spec exists for them.
+
+| Row | End-to-end spec |
+|---|---|
+| Add a pod daemon from the form | `provisioned-daemons.spec.ts`: "adds a provisioned daemon from the form and lists it stopped" |
+| The form names a bad field and a taken name | "the form names a bad field and a taken name" |
+| Edit a stopped daemon | "an owner edits a stopped daemon; the form says the saved settings are not shown" |
+| Start, with its steps, surviving a reload | "a start shows its steps from the snapshot and the progress survives leaving Settings" |
+| A failed start names its step and cause | "a failed start shows the step and the cause" |
+| A second browser sees the add | "another browser's add arrives through the feed" |
+| Fits 600 px | "fits a 600 px viewport without scrolling sideways" |
+| The pod kind is not offered when the orchestrator does not offer it | "the pod kind is hidden, and adding is not offered, when the orchestrator does not offer it" |
+| Owner only: operator and viewer have no controls | "an operator sees the daemons and no controls, a viewer sees the read-only notice" |
+| A standing daemon keeps forget, no lifecycle actions | "a standing daemon keeps forget and gets no lifecycle actions" |
+| Stop names the sessions it ends | "a stop names the sessions it ends and asks first" |
+| Remove names what it deletes, and what it left | "a removal names what it deletes and removes the row" and "a removal that leaves objects behind says so after the row is gone" |
+| After an orchestrator restart a running daemon is listed running and its target is untouched (the daemon links back by the generic daemon reconnect loop; no cluster test of a provisioned pod re-linking exists yet, #1957 followup), a stopped one stays stopped | `provisioning_restart.rs`: `a_running_provisioned_daemon_is_listed_running_after_a_restart_and_its_target_is_untouched`, `a_daemon_the_owner_stopped_stays_stopped_after_a_restart` |
+
+How to use it: [Provisioned daemons](../../docs/user-guide/provisioned-daemons.md).
+
 **Terminal sessions.** Without a terminal view, a terminal session has no UI once the iced app is
 gone. The client lists existing terminal sessions with their state and lets the user stop them, and
 starts only structured sessions. Today the structured mode exists for Claude Code (features 938–944),

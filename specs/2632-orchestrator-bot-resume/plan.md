@@ -64,6 +64,15 @@ no file (SC-004); the resume never rebuilds or reorders the ledger (FR-006).
 | VII. Documentation | PASS | The skill text is the documentation of this developer tool and ships in the same change; `formats.md` is regenerated from the schema and checked by `schema.sh drift` in CI. No user-guide page: the bot is not a product feature. |
 | VIII. Reusable UI | N/A | No UI. |
 
+Prose requirements (T014, `tdd/verification.md` finding 2). Mechanical check: FR-001 (`SKILL.md` `resume`
+argument hint and link to `resume.md`) and the `bot-ledger.sh` commands `resume.md` names, in
+`scripts/tests/autopilot-coordinator-resume-doc.test.sh`. Accepted exemptions, because the behavior is the
+coordinator model following `resume.md` against live `neighbourhood`, `list_sessions` and `list_worktrees` calls, which
+no script can drive, and each is covered by the quickstart scenario named: FR-007 (read budget, B4), FR-008 (health
+classification, B5), FR-010 (message relay, B6), FR-011 (reset and restart, B7c), FR-012 (cleanup and queue, B7c),
+FR-013 (status block, B9), FR-016 (wording of the stop messages, B9), FR-017 (depth refusal, B4). SC-002 and SC-005
+follow the same exemption. The quickstart results for these are tracked under T013.
+
 Post-design re-check: unchanged, PASS. No violation, so no Complexity Tracking.
 
 ## Requirement map

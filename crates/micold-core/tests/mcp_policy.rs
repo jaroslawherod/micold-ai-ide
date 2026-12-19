@@ -145,6 +145,7 @@ fn the_read_only_operations_proceed_for_a_worktree_caller_and_a_default_caller()
     for operation in [
         Operation::Whoami,
         Operation::Neighbourhood,
+        Operation::StartCapacity,
         Operation::ListWorktrees { parent: None },
         Operation::ListBranches,
         Operation::ListSessions { worktree: None },
@@ -162,6 +163,30 @@ fn the_read_only_operations_proceed_for_a_worktree_caller_and_a_default_caller()
                 "a read-only operation needs no confirmation: {operation:?} from {location:?}"
             );
         }
+    }
+}
+
+/// Spec 2449 FR-008 (T008): `start_capacity` is open to any role and falls under no role row, so
+/// no rule mode can refuse or warn about it.
+#[test]
+fn start_capacity_is_open_to_any_role_and_falls_under_no_role_row() {
+    for role in [Role::Worker, Role::Coordinator] {
+        let mut who = caller(in_worktree("b"));
+        who.role = role;
+        assert!(micold_core::mcp::policy::role_rows(&who, &Operation::StartCapacity).is_empty());
+        assert!(
+            micold_core::mcp::policy::role_warnings(&who, &Operation::StartCapacity).is_empty()
+        );
+        assert_eq!(
+            decide(
+                &who,
+                &Operation::StartCapacity,
+                &TargetFacts::default(),
+                CrossSessionAccess::Off
+            ),
+            PolicyDecision::Proceed,
+            "{role:?}"
+        );
     }
 }
 

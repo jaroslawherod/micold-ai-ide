@@ -1,25 +1,13 @@
 #!/usr/bin/env python3
 """The coordinator's task queue (#2591). See queue.sh for the commands."""
-import fcntl
 import os
 import subprocess
 import sys
-import tempfile
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import schema  # noqa: E402
+from bot_ledger import Refused, ledger_path, locked_update  # noqa: E402
 
 LIVE = ("starting", "running", "asking")
-
-
-class Refused(Exception):
-    pass
-
-
-def ledger_path(bot):
-    if bot.endswith(".yml") or "/" in bot:
-        return bot
-    return os.path.join(os.environ.get("ORCHESTRATOR_DIR", ".orchestrator"), bot + ".yml")
 
 
 def gh_issue(issue, *fields):
@@ -163,18 +151,37 @@ def cmd_next(doc, args):
     return line(u), False
 
 
-def gate(doc):
-    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE)
-    cmd = os.environ.get("AUTOPILOT_QUEUE_GATE")
-    cmd = cmd.split() if cmd else [os.path.join(os.path.dirname(os.path.abspath(__file__)), "supervisor.sh"), "gate"]
-    r = subprocess.run(cmd + ["--cap", str(doc["cap"]), "--running", str(running)], capture_output=True, text=True)
-    return r.returncode == 0, (r.stdout.strip() or r.stderr.strip())
+GATE_USAGE = 'usage: queue.sh pop <bot> --gate PASS|FAIL "<reason>"'
+
+
+class Usage(Refused):
+    """A malformed call: exit 2, nothing changed."""
+
+
+def gate_verdict(args):
+    """The caller's capacity verdict (specs/2449-start-gate/contracts/queue_pop.md): `--gate PASS [note]`
+    or `--gate FAIL <reason>`. Returns the refusal reason, or None for PASS. Missing or malformed
+    is a usage error, so a caller that forgot the verdict never starts a unit (fail closed)."""
+    if len(args) < 2 or args[0] != "--gate" or args[1] not in ("PASS", "FAIL"):
+        raise Usage(GATE_USAGE)
+    verdict, rest = args[1], args[2:]
+    note = " ".join(rest).strip()  # an unquoted multi-word reason still reads as one reason
+    if note.startswith("--"):
+        raise Usage(GATE_USAGE)
+    if verdict == "FAIL":
+        if not note:
+            raise Usage(GATE_USAGE)
+        return note
+    return None
 
 
 def cmd_pop(doc, args):
-    ok, why = gate(doc)
-    if not ok:
-        raise Refused(why)
+    refusal = gate_verdict(args)
+    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE)
+    if running >= doc["cap"]:
+        raise Refused("cap: %d running, cap %d" % (running, doc["cap"]))
+    if refusal:
+        raise Refused(refusal)
     u = first_ready(doc)
     if not u:
         raise Refused("none")
@@ -189,46 +196,18 @@ CMDS = {"add": cmd_add, "push": cmd_push, "move": cmd_move, "drop": cmd_drop, "l
         "next": cmd_next, "pop": cmd_pop}
 
 
-def write(path, doc):
-    errs = schema.validate("bot-ledger", doc)
-    if errs:
-        raise Refused("would invalidate the ledger: " + "; ".join(errs))
-    fd, tmp = tempfile.mkstemp(dir=os.path.dirname(os.path.abspath(path)), prefix=".queue-", suffix=".tmp")
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write("\n".join(schema.dump(doc)) + "\n")
-        os.chmod(tmp, os.stat(path).st_mode & 0o7777)
-        os.replace(tmp, path)
-    except BaseException:
-        if os.path.exists(tmp):
-            os.unlink(tmp)
-        raise
-
-
 def main(argv):
     if len(argv) < 2 or argv[0] not in CMDS:
         print(__doc__.strip() + "\nusage: queue.sh add|push|move|drop|list|next|pop <bot> ...", file=sys.stderr)
         return 2
-    path = ledger_path(argv[1])
     try:
-        if not os.path.isfile(path):
-            raise Refused("no ledger at %s" % path)
-        with open(path + ".lock", "w") as lk:
-            fcntl.flock(lk, fcntl.LOCK_EX)
-            try:
-                doc = schema.parse(open(path).read())
-            except schema.YamlError as e:
-                raise Refused("the ledger is not readable: %s" % e)
-            errs = schema.validate("bot-ledger", doc)
-            if errs:
-                raise Refused("the ledger is invalid: " + "; ".join(errs))
-            doc.setdefault("units", [])
-            out, changed = CMDS[argv[0]](doc, argv[2:])
-            if changed:
-                write(path, doc)
+        out = locked_update(ledger_path(argv[1]), lambda doc: CMDS[argv[0]](doc, argv[2:]))
         if out:
             print(out)
         return 0
+    except Usage as e:
+        print(e, file=sys.stderr)
+        return 2
     except Refused as e:
         print("refused: %s" % e, file=sys.stderr)
         return 1

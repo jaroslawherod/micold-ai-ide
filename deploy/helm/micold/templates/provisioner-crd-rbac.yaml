@@ -1,0 +1,42 @@
+{{- /*
+#2689 FR-011: backend crd. The orchestrator's provisioner ServiceAccount creates and deletes
+DaemonInstance objects and reads DaemonTemplates and the listener Lease; no pods, PVCs or secrets.
+Sessions namespace only, no ClusterRole.
+*/}}
+{{- if include "micold.crdBackend" . }}
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-instances
+  namespace: {{ include "micold.provisionerNamespace" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: provisioner
+rules:
+  - apiGroups: ["micold.dev"]
+    resources: ["daemoninstances"]
+    verbs: ["create", "get", "list", "watch", "delete", "patch"]
+  - apiGroups: ["micold.dev"]
+    resources: ["daemontemplates"]
+    verbs: ["get", "list"]
+  - apiGroups: ["coordination.k8s.io"]
+    resources: ["leases"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-instances
+  namespace: {{ include "micold.provisionerNamespace" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: provisioner
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: {{ include "micold.fullname" . }}-orchestrator-instances
+subjects:
+  - kind: ServiceAccount
+    name: {{ include "micold.fullname" . }}-provisioner
+    namespace: {{ .Release.Namespace }}
+{{- end }}

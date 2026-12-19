@@ -182,3 +182,34 @@ fn the_postgres_store_round_trips() {
     };
     cases(database.open());
 }
+
+/// #2689 (FR-006): the listener endpoint's lookup over the real rows: only a Starting row may
+/// have a token minted; a stopped row, an unknown id and an invalid id are unknown.
+#[test]
+fn the_listener_lookup_reads_the_provisioned_rows() {
+    use micold_core::orchestrator::provisioning::Step;
+    use micold_daemon::orchestrator::listener_api::{DaemonLookup, DaemonStanding, StoreLookup};
+
+    let backend = SqliteBackend::new();
+    let rows = Arc::new(store(&backend.handle(), "acme"));
+    let mut starting = row("d1", "one");
+    starting.state = ProvisionState::Starting {
+        step: Step::CreatePod,
+        since: 100,
+    };
+    rows.insert(&starting).unwrap();
+    rows.insert(&row("d2", "two")).unwrap();
+    // The SQLite handle runs its own runtime: build it before entering another.
+    let runtime = tokio::runtime::Runtime::new().unwrap();
+    runtime.block_on(async move {
+        let rig = crate::provisioning_minter::enroll_rig::rig().await;
+        let lookup = StoreLookup::new(rows, Arc::clone(&rig.service));
+        assert_eq!(lookup.standing("d1").await, DaemonStanding::Starting);
+        assert_eq!(lookup.standing("d2").await, DaemonStanding::Unknown);
+        assert_eq!(lookup.standing("d3").await, DaemonStanding::Unknown);
+        assert_eq!(
+            lookup.standing("not a valid id!").await,
+            DaemonStanding::Unknown
+        );
+    });
+}

@@ -35,10 +35,15 @@ helm upgrade --install micold deploy/helm/micold --set state.mode=postgres \
   --set provisioner.enabled=true --set provisioner.namespace=sessions
 ```
 
-- `provisioner.enabled` is `false` by default; then the chart creates no ServiceAccount, Role or
-  RoleBinding for it, and the orchestrator pod mounts no Kubernetes token.
+- `provisioner.enabled` is `true` by default and the default backend is `crd`: the orchestrator
+  creates a `DaemonInstance` and the daemon listener makes the pod
+  ([daemon-templates.md](daemon-templates.md)). `provisioner.enabled=false` creates no
+  ServiceAccount, Role or RoleBinding for it, and the orchestrator pod mounts no Kubernetes token.
 - It needs `state.mode=postgres`, the enrollment listener (`orchestrator.enroll.enabled`) and the link
-  listener (`link.enabled`, with its TLS Secret and the CA Secret); without them the chart refuses to render.
+  listener (`link.enabled`, with its TLS Secret and the CA Secret). The `crd` backend's listener also
+  needs a CA Secret with a `ca.crt` key that it trusts on the enroll Service: `orchestrator.ca.secret`,
+  or `listener.caSecret` to name another. Without these, a default install renders no provisioner
+  objects and warns in its notes; an explicit `provisioner.enabled=true` refuses to render.
 - `provisioner.namespace` is the one namespace pods are created in (empty: the release namespace).
   `provisioner.advertiseUrl` is the in-cluster URL the daemons dial (empty: left to the orchestrator).
 - The `Role` lives in that namespace only: `pods` and `persistentvolumeclaims` (`create`, `get`,
@@ -83,7 +88,7 @@ missing tool, each saying what needs it and how to install it, and nothing else 
 ```
 PREFLIGHT-FAILED this environment cannot run the flow, because:
   - missing tool jq: needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq
-  - missing tool uptime: needed by supervisor.sh for the load check; install: apt-get install procps
+  - missing tool uptime: needed by scripts/local-stack-session-probe.sh to check the session image; install: apt-get install procps
 ```
 
 Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothing is missing.

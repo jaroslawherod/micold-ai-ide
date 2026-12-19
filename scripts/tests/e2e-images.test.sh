@@ -118,7 +118,7 @@ block="$(job_block e2e-images)"
 check "ci.yml has an e2e-images job gated by run_e2e" '[ -n "$block" ] && grep -q "needs.classify.outputs.run_e2e == .true." <<<"$block" && grep -q "e2e-images.sh" <<<"$block"'
 check "e2e-images saves the images as one artifact" 'grep -q "upload-artifact" <<<"$block" && grep -q "e2e-images" <<<"$block"'
 
-for job in kube-e2e kube-prod-e2e kube-policy compose-example local-stack-kind; do
+for job in kube-e2e kube-prod-e2e kube-policy compose-example; do
   block="$(job_block "$job")"
   check "$job needs e2e-images, loads its artifact and requires its success" \
     'grep -qE "^    needs: \[.*e2e-images.*\]" <<<"$block" && grep -q "./.github/actions/load-e2e-images" <<<"$block" && grep -q "needs.e2e-images.result == .success." <<<"$block"'
@@ -150,10 +150,10 @@ if len(matrix_shards) != 1:
 for name, kv in shards:
     for s in kv["suites"].split(","):
         args = kv.get(s + "_args", "")
-        # By design a shard beside a suite's own: the pod and provisioner shards run `ops` again on their own release (#2492 M3, #1957 T040), and
+        # By design a shard beside a suite's own: the pod, provisioner, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040), and
         # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309)
         # and must follow the tokens `stateless::` tests on the same cluster (#2473, bug #2621).
-        if not args and ((kv.get("pod_mode") == "1" or kv.get("provisioner") == "1") and s == "ops" or name == "tokens" and s == "restart"):
+        if not args and ((kv.get("pod_mode") == "1" or kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops" or name == "tokens" and s == "restart"):
             suite_args.setdefault(s, [])
             continue
         suite_args.setdefault(s, []).append((name, args))

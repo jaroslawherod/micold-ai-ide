@@ -100,7 +100,7 @@ fn check_positive(field: &str, positive: bool, out: &mut Vec<FieldError>) {
 
 /// Whether `text` is a non-zero Kubernetes quantity: digits, an optional fraction and an
 /// optional binary (`Ki`..`Ei`) or decimal (`m`, `k`..`E`) suffix.
-fn is_quantity(text: &str) -> bool {
+pub(crate) fn is_quantity(text: &str) -> bool {
     let digits_end = text
         .find(|c: char| !c.is_ascii_digit() && c != '.')
         .unwrap_or(text.len());

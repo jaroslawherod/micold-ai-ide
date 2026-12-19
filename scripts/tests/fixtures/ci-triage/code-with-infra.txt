@@ -1,0 +1,4 @@
+running 3 tests
+2026-12-17T10:00:01.0Z ERROR: 429 Too Many Requests from auth.docker.io
+        FAIL [   0.123s] micold-core::foo bar::baz
+error: test run failed
