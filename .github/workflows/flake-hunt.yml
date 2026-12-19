@@ -19,10 +19,6 @@ on:
         description: Iterations per profile
         required: true
         default: "500"
-  # TEMPORARY (#2718): GitHub dispatches only a workflow already on the default branch, so this PR
-  # proves the matrix through a pull_request run limited to this file. Removed before merge.
-  pull_request:
-    paths: [.github/workflows/flake-hunt.yml]
 
 permissions:
   contents: read
@@ -42,7 +38,6 @@ jobs:
       matrix:
         profile: [cpu, io, single, order]
     env:
-      # Inputs on a dispatch; a fast test with few iterations on the pull_request run.
       CRATE: ${{ inputs.crate || 'micold-core' }}
       TEST: ${{ inputs.test || 'max_depth_accepts_both_ends_of_the_range' }}
       ITERATIONS: ${{ inputs.iterations || '20' }}
