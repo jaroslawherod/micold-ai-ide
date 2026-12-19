@@ -379,7 +379,13 @@ reviews:
     scope: close
     snapshot: "19546b6936fffb8e61bb4b7975256874298b4531:05c8b13501e610386bf8a4547e85cdd6b05c6528"
     head: f481f37551024259efc130d9f03b8bef107e80eb
-    verdict: "MINOR-ONLY: T022 tick undone, reason assertion tightened, mutant runs recorded in verification.md (prose and one assertion, checked by the unit); gate: fmt, clippy, tests of the changed crates green except terminal_history_store (setgid /tmp, untouched file)"
+    verdict: "CHANGES: 1 MAJOR (T022 ticked, not a close task) fixed; the unit self-checked its fixes (not a fresh review, see round 2): T022 tick undone, reason assertion tightened, mutant runs recorded in verification.md (prose and one assertion, checked by the unit); gate: fmt, clippy, tests of the changed crates green except terminal_history_store (setgid /tmp, untouched file)"
+  - review: close review
+    round: 2
+    scope: "2762"
+    snapshot: "21e48fb3559b47852d890a426ad9d7e6fc033bfe:938d66b529790614c350a0c3d55b060f14ea7302"
+    head: 938d66b529790614c350a0c3d55b060f14ea7302
+    verdict: "CLEAN fresh reviewer on round 1 fix diff and close diff; 2 MINOR (ledger row wording corrected, mutant list prose in verification.md)"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
