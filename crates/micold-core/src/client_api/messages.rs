@@ -4111,29 +4111,52 @@ mod tests {
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
     }
 
-    /// #1952 T013: the Claude state report, its refresh request and answer, and the detail field
-    /// round-trip, and the report names no account field.
+    /// #1952 T013: the Claude state refresh request round-trips and names its daemon.
     #[test]
-    fn claude_state_report_round_trips_without_account_fields() {
+    fn the_claude_state_refresh_request_round_trips_and_names_its_daemon() {
         let request = json!({"id":1,"type":"refresh_claude_state","daemon":"d1"});
         let parsed: ClientRequest = serde_json::from_value(request.clone()).unwrap();
         assert_eq!(serde_json::to_value(&parsed).unwrap(), request);
         assert_eq!(parsed.body.daemon(), Some("d1"));
+    }
+
+    /// #1952 T013: a signed-in report answer round-trips.
+    #[test]
+    fn a_signed_in_claude_state_answer_round_trips() {
         let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
         round_trips_server(json!({"id":1,"type":"claude_state","report":report}));
+    }
+
+    /// #1952 T013: an unknown report with its reason round-trips.
+    #[test]
+    fn an_unknown_claude_state_answer_round_trips_with_its_reason() {
         let unknown = json!({"state":"unknown","reason":"provider route not verifiable",
             "checked_at":5});
         round_trips_server(json!({"id":2,"type":"claude_state","report":unknown}));
+    }
+
+    /// #1952 T013: the report rides in the daemon detail field and round-trips there.
+    #[test]
+    fn the_claude_state_report_round_trips_in_the_daemon_detail() {
+        let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
         let detail = json!({"id":"d","name":"n","status":"online","kind":"host",
             "protocol_version":113,"last_seen":1,"capabilities":[],"claude_state":report});
         let parsed: DaemonDetail = serde_json::from_value(detail.clone()).unwrap();
         assert_eq!(serde_json::to_value(&parsed).unwrap(), detail);
-        // Identity fields in a daemon's output are dropped, never carried.
+    }
+
+    /// #1952 T013: identity fields in a daemon's output are dropped, never carried.
+    #[test]
+    fn identity_fields_in_a_claude_state_report_are_dropped() {
         let extra = json!({"state":"signed_in","method":"own_sign_in","checked_at":1,
             "email":"a@b.c"});
         let parsed: crate::claude_state::ClaudeStateReport = serde_json::from_value(extra).unwrap();
         assert!(!serde_json::to_string(&parsed).unwrap().contains("a@b.c"));
-        // An older daemon's detail has no field: absent, not signed in.
+    }
+
+    /// #1952 T013: an older daemon's detail has no field: absent, not signed in.
+    #[test]
+    fn an_older_daemon_detail_has_no_claude_state() {
         let old: DaemonDetail = serde_json::from_value(json!({"id":"d","name":"n",
             "status":"online","kind":"host","protocol_version":112,"last_seen":1,
             "capabilities":[]}))

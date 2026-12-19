@@ -234,21 +234,21 @@ pub async fn run(state: Arc<DaemonState>) {
     }
 }
 
+// The one stand-in-writing helper of the Claude sign-in tests, shared with `tests/`.
+#[cfg(all(test, unix))]
+#[path = "../tests/support/stand_in_script.rs"]
+mod stand_in_script;
+
 #[cfg(all(test, unix))]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
     use std::path::Path;
 
+    use super::stand_in_script::write_sh;
     use super::*;
 
     const SIGNED_IN: &str = r#"{"loggedIn":true,"authMethod":"claude.ai","apiProvider":"firstParty","email":"someone@example.com","orgName":"Acme"}"#;
 
-    /// A stand-in `claude` that prints `stdout`, after `sleep`, exiting `code`.
-    fn fake(dir: &Path, stdout: &str, sleep: &str, code: i32) -> Probe {
-        let path = dir.join("claude");
-        let script = format!("#!/bin/sh\nsleep {sleep}\nprintf '%s' '{stdout}'\nexit {code}\n");
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    fn probe_of(path: std::path::PathBuf) -> Probe {
         Probe {
             program: path.into_os_string(),
             env: Vec::new(),
@@ -257,15 +257,66 @@ mod tests {
         }
     }
 
+    /// A stand-in `claude` that prints `stdout`, exiting `code`.
+    fn fake(dir: &Path, stdout: &str, code: i32) -> Probe {
+        let path = dir.join("claude");
+        write_sh(&path, &format!("printf '%s' '{stdout}'\nexit {code}\n"));
+        probe_of(path)
+    }
+
+    /// A stand-in `claude` that appends a line to `runs`, then blocks until the test writes to the
+    /// returned gate (a fifo), then prints [`SIGNED_IN`]. No sleep: the test decides when it ends.
+    fn gated(dir: &Path, runs: &Path) -> (Probe, std::path::PathBuf) {
+        let gate = dir.join("gate");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&gate)
+            .status()
+            .unwrap()
+            .success());
+        let path = dir.join("claude");
+        write_sh(
+            &path,
+            &format!(
+                "echo x >> '{}'\nread go < '{}'\nprintf '%s' '{SIGNED_IN}'\n",
+                runs.display(),
+                gate.display()
+            ),
+        );
+        (probe_of(path), gate)
+    }
+
+    /// Let the stand-in of [`gated`] finish.
+    async fn open(gate: std::path::PathBuf) {
+        tokio::task::spawn_blocking(move || std::fs::write(gate, "go\n").unwrap())
+            .await
+            .unwrap();
+    }
+
+    /// Wait until `runs` has a line, i.e. the check is in flight.
+    async fn started(runs: &Path) {
+        for _ in 0..500 {
+            if std::fs::read_to_string(runs).is_ok_and(|text| !text.is_empty()) {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!("the check never started");
+    }
+
     #[tokio::test]
-    async fn claude_state_parse_reads_signed_in_and_out() {
+    async fn claude_state_parse_reads_signed_in() {
         let dir = tempfile::tempdir().unwrap();
-        let r = run_probe(&fake(dir.path(), SIGNED_IN, "0", 0)).await;
+        let r = run_probe(&fake(dir.path(), SIGNED_IN, 0)).await;
         assert_eq!(r.state, ClaudeSignIn::SignedIn);
         assert_eq!(r.method, Some(ClaudeMethod::OwnSignIn));
         assert_eq!(r.reason, None);
+    }
+
+    #[tokio::test]
+    async fn claude_state_parse_reads_signed_out() {
+        let dir = tempfile::tempdir().unwrap();
         let out = r#"{"loggedIn":false,"authMethod":"none","apiProvider":"firstParty"}"#;
-        let r = run_probe(&fake(dir.path(), out, "0", 1)).await;
+        let r = run_probe(&fake(dir.path(), out, 1)).await;
         assert_eq!(r.state, ClaudeSignIn::SignedOut);
         assert_eq!(r.method, None);
     }
@@ -286,7 +337,7 @@ mod tests {
     #[tokio::test]
     async fn claude_state_drops_extra_account_fields() {
         let dir = tempfile::tempdir().unwrap();
-        let r = run_probe(&fake(dir.path(), SIGNED_IN, "0", 0)).await;
+        let r = run_probe(&fake(dir.path(), SIGNED_IN, 0)).await;
         let wire = serde_json::to_string(&r).unwrap();
         assert!(
             !wire.contains("someone@example.com") && !wire.contains("Acme"),
@@ -298,34 +349,62 @@ mod tests {
     async fn claude_state_garbage_output_is_unknown_never_signed_in() {
         let dir = tempfile::tempdir().unwrap();
         for out in ["not json", "{}", r#"{"loggedIn":"yes"}"#] {
-            let r = run_probe(&fake(dir.path(), out, "0", 0)).await;
+            let r = run_probe(&fake(dir.path(), out, 0)).await;
             assert_eq!(r.state, ClaudeSignIn::Unknown, "{out}");
             assert_eq!(r.reason, Some(ClaudeUnknownReason::UnrecognisedOutput));
         }
     }
 
     #[tokio::test]
-    async fn claude_state_timeout_and_missing_binary_are_unknown() {
+    async fn claude_state_a_check_that_outlasts_its_timeout_is_unknown() {
         let dir = tempfile::tempdir().unwrap();
-        let mut slow = fake(dir.path(), SIGNED_IN, "5", 0);
-        slow.timeout = Duration::from_millis(200);
+        let runs = dir.path().join("runs");
+        // Never opened: the stand-in blocks until the timeout drops (kills) it.
+        let (mut slow, _gate) = gated(dir.path(), &runs);
+        slow.timeout = Duration::from_millis(100);
         let r = run_probe(&slow).await;
         assert_eq!(
             (r.state, r.reason),
             (ClaudeSignIn::Unknown, Some(ClaudeUnknownReason::TimedOut))
         );
-        let missing = Probe {
-            program: dir.path().join("absent").into_os_string(),
-            ..slow
-        };
+    }
+
+    #[tokio::test]
+    async fn claude_state_a_missing_binary_is_not_installed() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = probe_of(dir.path().join("absent"));
         let r = run_probe(&missing).await;
-        assert_eq!(r.reason, Some(ClaudeUnknownReason::NotInstalled));
+        assert_eq!(
+            (r.state, r.method, r.reason),
+            (
+                ClaudeSignIn::Unknown,
+                None,
+                Some(ClaudeUnknownReason::NotInstalled)
+            )
+        );
+    }
+
+    #[tokio::test]
+    async fn claude_state_not_installed_stays_not_installed_with_a_provider_configured() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut missing = probe_of(dir.path().join("absent"));
+        missing.configured = Some(ClaudeMethod::Bedrock);
+        let r = run_probe(&missing).await;
+        assert_eq!(
+            (r.state, r.method, r.reason),
+            (
+                ClaudeSignIn::Unknown,
+                None,
+                Some(ClaudeUnknownReason::NotInstalled)
+            ),
+            "a missing binary is not a provider route that could not be verified"
+        );
     }
 
     #[tokio::test]
     async fn claude_state_provider_route_not_verifiable_keeps_the_method() {
         let dir = tempfile::tempdir().unwrap();
-        let mut probe = fake(dir.path(), "garbage", "0", 0);
+        let mut probe = fake(dir.path(), "garbage", 0);
         probe.configured = Some(ClaudeMethod::Bedrock);
         let r = run_probe(&probe).await;
         assert_eq!(r.state, ClaudeSignIn::Unknown);
@@ -339,10 +418,12 @@ mod tests {
     #[tokio::test]
     async fn claude_state_check_gets_the_provider_launch_env() {
         let dir = tempfile::tempdir().unwrap();
-        let mut probe = fake(dir.path(), "", "0", 0);
-        let script = "#!/bin/sh\nprintf '{\"loggedIn\":true,\"authMethod\":\"third_party\",\"apiProvider\":\"%s\"}' \"$PROBE_ROUTE\"\n";
         let path = dir.path().join("claude");
-        std::fs::write(&path, script).unwrap();
+        write_sh(
+            &path,
+            "printf '{\"loggedIn\":true,\"authMethod\":\"third_party\",\"apiProvider\":\"%s\"}' \"$PROBE_ROUTE\"\n",
+        );
+        let mut probe = probe_of(path);
         probe.env = vec![("PROBE_ROUTE".into(), "vertex".into())];
         let r = run_probe(&probe).await;
         assert_eq!(r.method, Some(ClaudeMethod::Vertex));
@@ -351,29 +432,21 @@ mod tests {
     #[tokio::test]
     async fn claude_state_checks_are_single_flight() {
         let dir = tempfile::tempdir().unwrap();
-        let counter = dir.path().join("runs");
-        let path = dir.path().join("claude");
-        let script = format!(
-            "#!/bin/sh\necho x >> {}\nsleep 0.4\nprintf '%s' '{SIGNED_IN}'\n",
-            counter.display()
-        );
-        std::fs::write(&path, script).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
-        let probe = Probe {
-            program: path.into_os_string(),
-            env: Vec::new(),
-            timeout: Duration::from_secs(5),
-            configured: None,
-        };
+        let runs = dir.path().join("runs");
+        let (probe, gate) = gated(dir.path(), &runs);
         let hub = Arc::new(ClaudeStateHub::default());
-        let (a, b) = tokio::join!(hub.refresh(probe.clone()), hub.refresh(probe));
-        assert_eq!(a.0, b.0);
-        assert_ne!(a.1, b.1, "exactly one call led");
-        assert_eq!(
-            std::fs::read_to_string(&counter).unwrap().lines().count(),
-            1
-        );
-        assert_eq!(hub.current(), Some(a.0));
+        let leader = tokio::spawn({
+            let (hub, probe) = (Arc::clone(&hub), probe.clone());
+            async move { hub.refresh(probe).await }
+        });
+        started(&runs).await;
+        // `join!` polls the refresh first, so it finds the check in flight before the gate opens.
+        let (joined, ()) = tokio::join!(hub.refresh(probe), open(gate));
+        let led = leader.await.unwrap();
+        assert_eq!(led.0, joined.0);
+        assert_eq!((led.1, joined.1), (true, false), "exactly one call led");
+        assert_eq!(std::fs::read_to_string(&runs).unwrap().lines().count(), 1);
+        assert_eq!(hub.current(), Some(led.0));
     }
 
     #[test]
@@ -390,13 +463,5 @@ mod tests {
         assert!(asks_for_check(&assistant(Some("authentication_failed"))));
         assert!(!asks_for_check(&assistant(Some("rate_limit"))));
         assert!(!asks_for_check(&assistant(None)));
-    }
-
-    #[tokio::test]
-    async fn claude_state_a_ring_does_not_wait_for_a_check_in_flight() {
-        let hub = ClaudeStateHub::default();
-        // `trigger` is `Notify::notify_one` underneath: it returns at once.
-        hub.trigger().notify_one();
-        assert!(hub.current().is_none());
     }
 }

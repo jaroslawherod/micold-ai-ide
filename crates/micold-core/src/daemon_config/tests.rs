@@ -1894,10 +1894,14 @@ fn an_unknown_or_empty_provider_is_refused_naming_the_allowed_values() {
         let all = errors(&claude_entry(&format!(
             "provider = \"{value}\"\nprovider_file = \"/s/p\"\n"
         )));
-        let text = format!("{all:?}");
+        assert_eq!(all.len(), 1, "{value:?}: {all:#?}");
+        let error = &all[0];
+        assert_eq!(error.rule, "type", "{value:?}: {error}");
         assert!(
-            text.contains("bedrock") && text.contains("vertex") && text.contains("foundry"),
-            "{value:?}: {text}"
+            error
+                .message
+                .contains("expected one of `bedrock`, `vertex`, `foundry`"),
+            "{value:?}: {error}"
         );
     }
 }
