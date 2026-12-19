@@ -27,6 +27,7 @@ mod kube_adapters;
 mod log_redaction;
 mod mcp_relay;
 mod pasted_cleanup;
+mod structured_backend;
 mod pod_unreachable;
 mod project_registered_before_create;
 mod provisioned_store;
