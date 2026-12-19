@@ -34,6 +34,22 @@ Where the M2 code differs from plan.md and tasks.md, and why each is accepted.
   ends the attempt; both are counted attempts, and the step checks the bound itself: exactly three instances,
   attempts 3, none left.
 
+- **Review round 1 fixes beyond the plan's port shapes.** `PodPorts::save` answers whether the row was still
+  `starting` (a conditional write, `SqlCoordinatorRuntimeStore::put_if`), `insert_instance` fails
+  `InsertFailure::Transient` (no attempt) or `Refused` (an attempt), and `tick` answers `Ticked` (`Stored`,
+  `Unsaved`, `Ended`): a removal under a start is never written over, an instance that cannot be recorded is
+  removed unstarted, and a record not stored is stored before the next tick. `start_coordinator` gains the refusal
+  `pods_unavailable` (contracts/coordinator-api.md) when the orchestrator has no coordinator hooks (no template, or
+  no cluster client at boot), so a failed row is never left `starting` with nothing to drive it, and its write is
+  conditional on `failed`, so of two concurrent starts one wins. `dedicated_on` skips a `removing` or `removed`
+  coordinator: its pod is the owner's to stop or remove until milestone 3 releases it on removal (T029, T030); the
+  refusal message, `coordinator.pod.owned` and docs/user-guide/provisioned-daemons.md say so.
+- **Left to milestone 3.** A start interrupted after the daemon took the session but before the row was stored
+  (an orchestrator restart, or a store down until the end) starts the session again on take-over and is answered
+  `occupied`; treating `occupied` on the coordinator's own area as its session needs the session id the daemon's
+  refusal carries in `detail`, which the directory drops today. That belongs to the boot recovery of `starting`
+  rows (T028). A coordinator removed after its instance was recorded keeps that pod until T030.
+
 ## Files the plan does not name
 
 - T021's client view (FR-015, US1): `apps/client/src/features/settings/ProvisionedDaemons.tsx` shows the coordinator

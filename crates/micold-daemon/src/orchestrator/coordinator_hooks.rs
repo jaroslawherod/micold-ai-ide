@@ -14,13 +14,13 @@ use micold_core::client_api::messages::{DaemonStatus, ProvisionedCoordinator};
 use micold_core::daemon_instance::spec::{settings_for, Role as InstanceRole};
 use micold_core::github_url::RepoIdentity;
 use micold_core::orchestrator::coordinator_pod::{
-    Bounds, InstanceSeen, PodCause, PodRecord, StartFailure, TemplateSeen,
+    Bounds, InstanceSeen, PodCause, PodRecord, PodState, StartFailure, TemplateSeen,
 };
 use micold_core::orchestrator::provisioning::{KindSettings, ProvisionKind, ProvisionState};
 use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorStore as _};
 use micold_core::project_identity::ProjectIdentity;
 
-use super::coordinator_pods::{self, AreaSession, PodPorts};
+use super::coordinator_pods::{self, AreaSession, InsertFailure, PodPorts};
 use super::coordinator_runtime;
 use super::db::provisioned::{Desired, Insert, ProvisionedRow};
 use super::directory::LinkDirectory;
@@ -146,18 +146,31 @@ impl Ports {
             .ok_or_else(|| "no such coordinator".to_owned())
     }
 
-    async fn insert(&self, coordinator: &str) -> Result<String, String> {
+    /// A provisioned row for `coordinator`. What it is made from that cannot be read now (the
+    /// template, which the next look reads again, or the coordinator) is transient.
+    async fn insert(&self, coordinator: &str) -> Result<String, InsertFailure> {
         let spec = self
             .template
             .api
             .get(&self.template.name)
-            .await?
-            .ok_or_else(|| format!("the template {} is gone", self.template.name))?;
-        let record = self.coordinator(coordinator).await?;
-        let provisioning = self.provisioning()?;
+            .await
+            .map_err(InsertFailure::Transient)?
+            .ok_or_else(|| {
+                InsertFailure::Transient(format!("the template {} is gone", self.template.name))
+            })?;
+        let record = self
+            .coordinator(coordinator)
+            .await
+            .map_err(InsertFailure::Transient)?;
+        let provisioning = self.provisioning().map_err(InsertFailure::Transient)?;
         let suffix = uuid::Uuid::new_v4().simple().to_string();
         let id = format!("prov-{suffix}");
-        let now = self.tokens()?.now().max(0).unsigned_abs();
+        let now = self
+            .tokens()
+            .map_err(InsertFailure::Transient)?
+            .now()
+            .max(0)
+            .unsigned_abs();
         let row = ProvisionedRow {
             id: id.clone(),
             name: format!("coordinator {} {}", record.name, &suffix[..8]),
@@ -174,10 +187,10 @@ impl Ports {
         };
         match provisioning.insert(row).await {
             Ok(Insert::Inserted) => Ok(id),
-            Ok(Insert::NameTaken { existing_id }) => {
-                Err(format!("the daemon name is taken by {existing_id}"))
-            }
-            Err(error) => Err(error.to_string()),
+            Ok(Insert::NameTaken { existing_id }) => Err(InsertFailure::Refused(format!(
+                "the daemon name is taken by {existing_id}"
+            ))),
+            Err(error) => Err(InsertFailure::Refused(error.to_string())),
         }
     }
 
@@ -262,14 +275,18 @@ impl PodPorts for Ports {
         })
     }
 
-    fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<(), String>> {
+    fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async move {
             let tokens = self.tokens()?;
             let record = record.clone();
-            tokio::task::spawn_blocking(move || tokens.coordinator_runtime.put(&record))
-                .await
-                .map_err(|error| error.to_string())?
-                .map_err(|error| error.to_string())
+            tokio::task::spawn_blocking(move || {
+                tokens
+                    .coordinator_runtime
+                    .put_if(&record, PodState::Starting)
+            })
+            .await
+            .map_err(|error| error.to_string())?
+            .map_err(|error| error.to_string())
         })
     }
 
@@ -280,7 +297,7 @@ impl PodPorts for Ports {
     fn insert_instance<'a>(
         &'a self,
         coordinator: &'a str,
-    ) -> BoxFuture<'a, Result<String, String>> {
+    ) -> BoxFuture<'a, Result<String, InsertFailure>> {
         Box::pin(self.insert(coordinator))
     }
 

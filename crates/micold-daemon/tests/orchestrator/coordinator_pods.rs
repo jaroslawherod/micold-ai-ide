@@ -138,6 +138,60 @@ async fn rows_when_some(service: &ProvisioningService) -> Vec<ProvisionedSummary
     .await
 }
 
+/// Assert `reply` is refused for `reason` with a message that says `says`.
+fn assert_refused(reply: &Value, reason: &str, says: &str) {
+    assert_eq!(
+        (&reply["code"], &reply["reason"]),
+        (&json!("refused"), &json!(reason)),
+        "{reply}"
+    );
+    assert!(
+        reply["message"].as_str().unwrap_or("").contains(says),
+        "{reply}"
+    );
+}
+
+async fn start_coordinator(ws: &mut Ws, id: u64, coordinator: &str) -> Value {
+    ws.ask(json!({"id":id,"type":"start_coordinator","coordinator":coordinator}))
+        .await
+}
+
+/// Link the provisioned daemon `daemon` with a data directory for state areas and no project;
+/// the directory goes with the returned guard.
+async fn link_bare(api: &Api, daemon: &str) -> (LinkedDaemon, tempfile::TempDir) {
+    let home = tempfile::tempdir().unwrap();
+    init_repo(home.path());
+    let data = home.path().join("daemon-data");
+    std::fs::create_dir_all(&data).unwrap();
+    let linked = api
+        .daemon_with(daemon, catalog(home.path(), vec![]), move |state| {
+            state.set_pasted_data_dir(data);
+        })
+        .await;
+    (linked, home)
+}
+
+/// A coordinator that never got past `starting`: its first three instances never enrol.
+async fn failed_coordinator(ws: &mut Ws) -> String {
+    let c1 = create(ws, 1, "release", &[]).await;
+    let view = runtime_when(ws, &c1, |v| v["state"] == "failed").await;
+    assert_eq!(
+        (&view["cause"], &view["attempts"]),
+        (&json!("coordinator.pod.not_enrolled"), &json!(3)),
+        "{view}"
+    );
+    c1
+}
+
+fn never_enrolling() -> Arc<FakeProvisioner> {
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    fake.default_behavior(Behavior::Fail(ProvisionFailure::new(
+        Step::AwaitLink,
+        FailureCause::LinkTimeout,
+    )));
+    fake
+}
+
 /// A few of the coordinator task's polls.
 async fn some_polls() {
     tokio::time::sleep(Duration::from_millis(400)).await;
@@ -206,6 +260,12 @@ async fn a_created_coordinator_runs_on_its_own_daemon_after_link_and_session() {
 
     let view = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
     assert!(view["session"].is_string(), "{view}");
+    // US2.3: only a failed coordinator starts again.
+    assert_refused(
+        &start_coordinator(&mut ws, 5, &c1).await,
+        "not_failed",
+        "running",
+    );
     assert!(
         view["briefing"].as_str().unwrap().contains("\"release\""),
         "{view}"
@@ -277,28 +337,119 @@ async fn a_created_coordinator_runs_on_its_own_daemon_after_link_and_session() {
 }
 
 /// FR-005, SC-002: an image whose daemon never enrols ends `failed`, cause
-/// `coordinator.pod.not_enrolled`, after
-/// exactly three instances, and no fourth is made.
+/// `coordinator.pod.not_enrolled`, after exactly three instances, and no fourth is made. US2.3:
+/// `start_coordinator` begins a new series of three on the fixed image; a second is refused.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_never_enrolling_image_ends_failed_after_exactly_three_instances() {
     let dir = Arc::new(tempfile::tempdir().unwrap());
-    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
-    fake.default_behavior(Behavior::Fail(ProvisionFailure::new(
-        Step::AwaitLink,
-        FailureCause::LinkTimeout,
-    )));
+    let fake = never_enrolling();
     let (api, _service) = stack(dir, Arc::clone(&fake), true).await;
     let mut ws = api.client().await;
-    let c1 = create(&mut ws, 1, "release", &[]).await;
-
-    let view = runtime_when(&mut ws, &c1, |v| v["state"] == "failed").await;
-    assert_eq!(
-        (&view["cause"], &view["attempts"]),
-        (&json!("coordinator.pod.not_enrolled"), &json!(3)),
-        "{view}"
-    );
+    let c1 = failed_coordinator(&mut ws).await;
     some_polls().await;
     assert_eq!(fake.start_count(), 3, "exactly three instances");
+
+    fake.default_behavior(Behavior::Succeed);
+    let restarted = start_coordinator(&mut ws, 2, &c1).await;
+    assert_eq!(restarted["type"], "coordinator_runtime", "{restarted}");
+    assert_eq!(
+        (
+            &restarted["runtime"]["state"],
+            &restarted["runtime"]["attempts"]
+        ),
+        (&json!("starting"), &json!(0)),
+        "{restarted}"
+    );
+    within("a fourth instance", async {
+        while fake.start_count() < 4 {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    assert_refused(
+        &start_coordinator(&mut ws, 3, &c1).await,
+        "not_failed",
+        "starting",
+    );
+    some_polls().await;
+    assert_eq!(fake.start_count(), 4, "one new instance");
+}
+
+/// Review r1 A F6: an orchestrator that cannot make dedicated daemons (no template, or the
+/// cluster's client failed at boot) refuses to start a failed coordinator again and leaves it
+/// `failed`, never `starting` with nothing to drive it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_coordinator_is_not_started_where_no_daemon_can_be_made() {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = never_enrolling();
+    let (api, _service) = stack(dir, Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let c1 = failed_coordinator(&mut ws).await;
+    drop(ws);
+    let dir = api.stop().await;
+
+    let (api, _service) = stack(dir, Arc::clone(&fake), false).await;
+    let mut ws = api.client().await;
+    assert_refused(
+        &start_coordinator(&mut ws, 2, &c1).await,
+        "pods_unavailable",
+        "",
+    );
+    assert_eq!(runtime(&mut ws, 3, &c1).await["state"], "failed");
+}
+
+/// US1 scenario 2: two coordinators of one user each get a daemon of their own and run there.
+#[tokio::test(flavor = "multi_thread")]
+async fn two_coordinators_each_run_on_a_daemon_of_their_own() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "api", &[]).await;
+    let c2 = create(&mut ws, 2, "web", &[]).await;
+
+    let rows = within("two provisioned daemons", async {
+        loop {
+            let rows = service.rows().await.unwrap();
+            if rows.len() == 2 {
+                return rows;
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
+    let daemon_of = |coordinator: &str| {
+        rows.iter()
+            .find(|row| {
+                row.coordinator
+                    .as_ref()
+                    .is_some_and(|c| c.id == coordinator)
+            })
+            .unwrap_or_else(|| panic!("no daemon of {coordinator}: {rows:?}"))
+            .id
+            .clone()
+    };
+    let (d1, d2) = (daemon_of(&c1), daemon_of(&c2));
+    assert_ne!(d1, d2);
+    let _linked = (link_bare(&api, &d1).await, link_bare(&api, &d2).await);
+
+    for (coordinator, daemon) in [(&c1, &d1), (&c2, &d2)] {
+        let view = runtime_when(&mut ws, coordinator, |v| v["state"] == "running").await;
+        assert_eq!(view["placement"], "dedicated", "{view}");
+        let stored = read(dir.path(), {
+            let coordinator = coordinator.clone();
+            move |db| {
+                SqlCoordinatorRuntimeStore::new(db, TenantId::default())
+                    .get(&coordinator)
+                    .unwrap()
+            }
+        })
+        .await
+        .expect("the runtime row");
+        assert_eq!(stored.instance.as_deref(), Some(daemon.as_str()));
+    }
+    assert_eq!(fake.start_count(), 2, "one instance each");
 }
 
 /// US1.4: a backend without a coordinator template makes no dedicated daemon; the coordinator is
@@ -316,4 +467,15 @@ async fn without_a_template_no_dedicated_daemon_is_made() {
     assert_eq!(fake.start_count(), 0);
     let view = runtime(&mut ws, 2, &c1).await;
     assert_eq!(view["placement"], "none", "{view}");
+    // US2.3's refusals: no daemon of its own, then removed.
+    assert_refused(
+        &start_coordinator(&mut ws, 3, &c1).await,
+        "no_dedicated_pod",
+        "",
+    );
+    let removed = ws
+        .ask(json!({"id":4,"type":"remove_coordinator","coordinator":c1}))
+        .await;
+    assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
+    assert_refused(&start_coordinator(&mut ws, 5, &c1).await, "removed", "");
 }

@@ -159,3 +159,72 @@ fn rows_of_an_unknown_coordinator_are_refused() {
         .put_area(&area("ghost", "d1", AreaState::Present))
         .is_err());
 }
+
+/// #2460 M2 review r1 (A F1, A F2): a conditional put writes only over the state it expects, so a
+/// start task's write after a removal, or the second of two restarts, changes nothing.
+#[test]
+fn a_conditional_put_writes_only_over_the_expected_state() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = StoreHandle::open_sqlite(dir.path()).unwrap();
+    let c1 = created(&db, "api");
+    let runtime = store(&db);
+    let starting = RuntimeRow {
+        placement: Placement::Dedicated,
+        state: PodState::Starting,
+        ..running(&c1)
+    };
+    assert!(
+        !runtime.put_if(&starting, PodState::Failed).unwrap(),
+        "no row yet"
+    );
+    assert_eq!(runtime.get(&c1).unwrap(), None);
+
+    let failed = RuntimeRow {
+        state: PodState::Failed,
+        ..starting.clone()
+    };
+    runtime.put(&failed).unwrap();
+    assert!(runtime.put_if(&starting, PodState::Failed).unwrap());
+    assert!(
+        !runtime.put_if(&starting, PodState::Failed).unwrap(),
+        "the second restart loses"
+    );
+    let removed = RuntimeRow {
+        state: PodState::Removed,
+        ..starting.clone()
+    };
+    runtime.put(&removed).unwrap();
+    let running = RuntimeRow {
+        state: PodState::Running,
+        updated_at: 200,
+        ..starting
+    };
+    assert!(!runtime.put_if(&running, PodState::Starting).unwrap());
+    assert_eq!(runtime.get(&c1).unwrap(), Some(removed));
+}
+
+/// #2460 M2 review r1 (A F5, B F1): a removed or removing coordinator owns no daemon, so its
+/// dedicated daemon is the owner's to stop or remove again.
+#[test]
+fn a_removed_coordinator_owns_no_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = StoreHandle::open_sqlite(dir.path()).unwrap();
+    let c1 = created(&db, "api");
+    let runtime = store(&db);
+    let on_pd = RuntimeRow {
+        placement: Placement::Dedicated,
+        instance: Some("pd-1".into()),
+        ..running(&c1)
+    };
+    runtime.put(&on_pd).unwrap();
+    assert_eq!(runtime.dedicated_on("pd-1").unwrap(), Some(on_pd.clone()));
+    for state in [PodState::Removing, PodState::Removed] {
+        runtime
+            .put(&RuntimeRow {
+                state,
+                ..on_pd.clone()
+            })
+            .unwrap();
+        assert_eq!(runtime.dedicated_on("pd-1").unwrap(), None, "{state:?}");
+    }
+}

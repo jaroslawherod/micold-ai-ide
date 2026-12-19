@@ -144,7 +144,7 @@ describe("provisioned daemons (#1957 M5)", () => {
   it("shows a coordinator's dedicated daemon with the coordinator's state and cause, and no owner action (#2460, FR-015)", async () => {
     const mock = await withDaemon();
     await act(async () => mock.control.pushChange({ kind: "upsert", entity: { type: "provisioned", value: { id: "pv1", name: "build box", kind: "kubernetes", desired: "stopped", state: "failed", failure: { step: "await_link", cause: "link_timeout", reason: "no link", elapsed_ms: 1 }, coordinator: { id: "c1", name: "api", state: "failed", cause: "coordinator.pod.not_enrolled" } } } }));
-    expect(screen.getByTestId("provisioned-coordinator-pv1")).toHaveTextContent("Dedicated daemon of coordinator api: failed. Its daemon did not enrol in time. Removing the coordinator releases this daemon.");
+    expect(screen.getByTestId("provisioned-coordinator-pv1")).toHaveTextContent("Dedicated daemon of coordinator api: failed. Its daemon did not enrol in time. Once the coordinator is removed, you can stop or remove this daemon.");
     expect(screen.queryByRole("button", { name: "Start build box" })).toBeNull();
     expect(screen.queryByLabelText("Edit build box")).toBeNull();
     expect(screen.queryByLabelText("More actions for build box")).toBeNull();

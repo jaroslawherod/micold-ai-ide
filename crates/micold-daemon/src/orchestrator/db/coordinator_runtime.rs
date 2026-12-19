@@ -56,18 +56,55 @@ impl SqlCoordinatorRuntimeStore {
 
     /// Insert `row`, or replace the coordinator's row.
     pub fn put(&self, row: &RuntimeRow) -> Result<(), StoreError> {
+        let sql = format!(
+            "INSERT INTO coordinator_runtime (tenant_id, {RUNTIME_COLUMNS}) \
+             VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
+             ON CONFLICT (tenant_id, coordinator_id) DO UPDATE SET \
+             placement = excluded.placement, state = excluded.state, cause = excluded.cause, \
+             cause_detail = excluded.cause_detail, instance = excluded.instance, \
+             attempts = excluded.attempts, series_started_at = excluded.series_started_at, \
+             running_since = excluded.running_since, session_id = excluded.session_id, \
+             last_briefing = excluded.last_briefing, unlinked_since = excluded.unlinked_since, \
+             updated_at = excluded.updated_at"
+        );
         self.db.run(async {
-            sqlx::query(&format!(
-                "INSERT INTO coordinator_runtime (tenant_id, {RUNTIME_COLUMNS}) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14) \
-                 ON CONFLICT (tenant_id, coordinator_id) DO UPDATE SET \
-                 placement = excluded.placement, state = excluded.state, cause = excluded.cause, \
-                 cause_detail = excluded.cause_detail, instance = excluded.instance, \
-                 attempts = excluded.attempts, series_started_at = excluded.series_started_at, \
-                 running_since = excluded.running_since, session_id = excluded.session_id, \
-                 last_briefing = excluded.last_briefing, unlinked_since = excluded.unlinked_since, \
-                 updated_at = excluded.updated_at"
-            ))
+            self.bound(sqlx::query(&sql), row)
+                .execute(self.db.pool())
+                .await
+                .map(|_| ())
+        })
+    }
+
+    /// Replace the coordinator's row with `row` only while the stored row is `expected` (#2460 M2
+    /// review r1: a start task's write never undoes a removal, two restarts never both win):
+    /// `false`, and nothing written, when it is in another state or absent.
+    pub fn put_if(&self, row: &RuntimeRow, expected: PodState) -> Result<bool, StoreError> {
+        self.db.run(async {
+            self.bound(
+                sqlx::query(
+                    "UPDATE coordinator_runtime SET placement = $3, state = $4, cause = $5, \
+                     cause_detail = $6, instance = $7, attempts = $8, series_started_at = $9, \
+                     running_since = $10, session_id = $11, last_briefing = $12, \
+                     unlinked_since = $13, updated_at = $14 \
+                     WHERE tenant_id = $1 AND coordinator_id = $2 AND state = $15",
+                ),
+                row,
+            )
+            .bind(expected.as_str())
+            .execute(self.db.pool())
+            .await
+            .map(|done| done.rows_affected() > 0)
+        })
+    }
+
+    /// `query` with the tenant and `row`'s fields bound as `$1` to `$14`, in [`RUNTIME_COLUMNS`]'s
+    /// order.
+    fn bound<'q>(
+        &self,
+        query: sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>>,
+        row: &RuntimeRow,
+    ) -> sqlx::query::Query<'q, sqlx::Any, sqlx::any::AnyArguments<'q>> {
+        query
             .bind(self.tenant())
             .bind(row.coordinator.clone())
             .bind(row.placement.as_str())
@@ -82,10 +119,6 @@ impl SqlCoordinatorRuntimeStore {
             .bind(row.last_briefing.clone())
             .bind(row.unlinked_since)
             .bind(row.updated_at)
-            .execute(self.db.pool())
-            .await
-            .map(|_| ())
-        })
     }
 
     /// The coordinator's row, if it has one.
@@ -105,11 +138,13 @@ impl SqlCoordinatorRuntimeStore {
 
     /// The row of the dedicated coordinator whose current instance is `daemon` (#2460 R8,
     /// FR-015), if any: its units are its own and its provisioned row is not the owner's to touch.
+    /// A removing or removed coordinator owns no daemon: its pod is the owner's again.
     pub fn dedicated_on(&self, daemon: &str) -> Result<Option<RuntimeRow>, StoreError> {
         let row = self.db.run(async {
             sqlx::query(&format!(
                 "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
-                 WHERE tenant_id = $1 AND instance = $2 AND placement = 'dedicated'"
+                 WHERE tenant_id = $1 AND instance = $2 AND placement = 'dedicated' \
+                 AND state NOT IN ('removing', 'removed')"
             ))
             .bind(self.tenant())
             .bind(daemon.to_owned())

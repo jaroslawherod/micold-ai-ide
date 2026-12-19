@@ -21,13 +21,16 @@ pub trait PodPorts: Send + Sync {
     fn now(&self) -> i64;
     /// The coordinator's runtime row.
     fn load<'a>(&'a self, coordinator: &'a str) -> BoxFuture<'a, Option<PodRecord>>;
-    /// Store the coordinator's runtime row.
-    fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<(), String>>;
+    /// Store the coordinator's runtime row while the stored one is still `starting`: `false`, and
+    /// nothing written, when it is not (it was removed under the task).
+    fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<bool, String>>;
     /// The template the instances are made from.
     fn template(&self) -> BoxFuture<'_, TemplateSeen>;
     /// Insert a provisioned row for the coordinator, not started yet: its id.
-    fn insert_instance<'a>(&'a self, coordinator: &'a str)
-        -> BoxFuture<'a, Result<String, String>>;
+    fn insert_instance<'a>(
+        &'a self,
+        coordinator: &'a str,
+    ) -> BoxFuture<'a, Result<String, InsertFailure>>;
     /// Start the row `id` (create or take over its instance).
     fn start_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()>;
     /// Remove the row `id`: the listener deletes its pod, Secret and claim.
@@ -45,22 +48,63 @@ pub trait PodPorts: Send + Sync {
     ) -> BoxFuture<'a, Result<AreaSession, String>>;
 }
 
-/// One look at `coordinator` and the effects of [`step`]: the record after it, `None` when the
-/// coordinator has no runtime row.
-pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> Option<PodRecord> {
-    let record = ports.load(coordinator).await?;
+/// Why no provisioned row was made for a coordinator.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InsertFailure {
+    /// What the row is made from could not be read now (the template, the coordinator): the next
+    /// look tries again, and no attempt is used up.
+    Transient(String),
+    /// The row was refused: a failed attempt.
+    Refused(String),
+}
+
+/// What a [`tick`] left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Ticked {
+    /// The record as stored after the tick.
+    Stored(PodRecord),
+    /// The record the tick reached and could not store: it is stored before anything else is
+    /// done, since a look at the old row would do the tick's effects again.
+    Unsaved(PodRecord),
+    /// Nothing more to do: the coordinator has no runtime row, or it left `starting` under the
+    /// tick (it was removed).
+    Ended,
+}
+
+/// One look at `coordinator` and the effects of [`step`]. Every write is conditional on the row
+/// still `starting`: a removal under the tick ends it and is never written over.
+pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> Ticked {
+    let Some(record) = ports.load(coordinator).await else {
+        return Ticked::Ended;
+    };
     let seen = observe(ports, &record).await;
     let (mut next, effects) = step(&record, &seen, bounds);
     for effect in effects {
         match effect {
+            // `step` asks for an instance only of a record without one, alone and unchanged.
             Effect::CreateInstance => match ports.insert_instance(coordinator).await {
-                // The row is recorded before it starts: a restart finds and takes it over.
+                // The row is recorded before it starts: a restart finds and takes it over. A row
+                // that cannot be recorded is removed unstarted, so no instance goes unrecorded.
                 Ok(id) => {
                     next.instance = Some(id.clone());
-                    save(ports, &next).await;
+                    let saved = ports.save(&next).await;
+                    if saved != Ok(true) {
+                        ports.remove_instance(&id).await;
+                        return match saved {
+                            Err(error) => {
+                                tracing::warn!(coordinator, %error, "coordinator pod: the instance was not recorded");
+                                Ticked::Stored(record)
+                            }
+                            _ => Ticked::Ended,
+                        };
+                    }
                     ports.start_instance(&id).await;
                 }
-                Err(error) => {
+                Err(InsertFailure::Transient(error)) => {
+                    tracing::info!(coordinator, %error, "coordinator pod: no instance yet");
+                    return Ticked::Stored(record);
+                }
+                Err(InsertFailure::Refused(error)) => {
                     next = next.failed_attempt(PodCause::Failed, Some(error), seen.now, bounds);
                 }
             },
@@ -102,10 +146,17 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> O
             }
         }
     }
-    if next != record {
-        save(ports, &next).await;
+    if next == record {
+        return Ticked::Stored(next);
     }
-    Some(next)
+    match ports.save(&next).await {
+        Ok(true) => Ticked::Stored(next),
+        Ok(false) => Ticked::Ended,
+        Err(error) => {
+            tracing::warn!(coordinator, %error, "coordinator pod: not saved");
+            Ticked::Unsaved(next)
+        }
+    }
 }
 
 /// What [`step`] needs of `record`: the template only while an instance is to be made, the
@@ -133,19 +184,30 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord) -> Observation {
     seen
 }
 
-async fn save(ports: &dyn PodPorts, record: &PodRecord) {
-    if let Err(error) = ports.save(record).await {
-        tracing::warn!(coordinator = record.coordinator, %error, "coordinator pod: not saved");
-    }
-}
-
-/// Tick `coordinator` every `poll` while it is `starting`.
+/// Tick `coordinator` every `poll` while it is `starting`; a record a tick could not store is
+/// stored first, every `poll`, before the next tick.
 pub async fn run(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds, poll: Duration) {
-    while let Some(record) = tick(ports, coordinator, bounds).await {
-        if record.state != PodState::Starting {
-            break;
+    let mut ticked = tick(ports, coordinator, bounds).await;
+    loop {
+        match ticked {
+            Ticked::Ended => return,
+            Ticked::Stored(record) if record.state != PodState::Starting => return,
+            Ticked::Stored(_) => {
+                tokio::time::sleep(poll).await;
+                ticked = tick(ports, coordinator, bounds).await;
+            }
+            Ticked::Unsaved(record) => {
+                tokio::time::sleep(poll).await;
+                ticked = match ports.save(&record).await {
+                    Ok(true) => Ticked::Stored(record),
+                    Ok(false) => Ticked::Ended,
+                    Err(error) => {
+                        tracing::warn!(coordinator, %error, "coordinator pod: still not saved");
+                        Ticked::Unsaved(record)
+                    }
+                };
+            }
         }
-        tokio::time::sleep(poll).await;
     }
 }
 
@@ -171,6 +233,12 @@ mod tests {
         removed: Mutex<Vec<String>>,
         sessions: Mutex<Vec<String>>,
         refuse_sessions: Mutex<bool>,
+        /// Saves to fail before the next one is stored.
+        failing_saves: Mutex<u32>,
+        /// What the next insert answers instead of a row.
+        insert_failure: Mutex<Option<InsertFailure>>,
+        /// The state the stored record is put in while the next insert runs (a removal under it).
+        during_insert: Mutex<Option<PodState>>,
     }
 
     impl Fake {
@@ -185,6 +253,9 @@ mod tests {
                 removed: Mutex::default(),
                 sessions: Mutex::default(),
                 refuse_sessions: Mutex::new(false),
+                failing_saves: Mutex::new(0),
+                insert_failure: Mutex::default(),
+                during_insert: Mutex::default(),
             }
         }
 
@@ -207,15 +278,38 @@ mod tests {
             let record = self.record.lock().unwrap().clone();
             Box::pin(async move { record })
         }
-        fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<(), String>> {
-            *self.record.lock().unwrap() = Some(record.clone());
-            Box::pin(async { Ok(()) })
+        fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<bool, String>> {
+            let saved = {
+                let mut failing = self.failing_saves.lock().unwrap();
+                let mut stored = self.record.lock().unwrap();
+                if *failing > 0 {
+                    *failing -= 1;
+                    Err("the store is down".to_owned())
+                } else if stored.as_ref().map(|r| r.state) == Some(PodState::Starting) {
+                    *stored = Some(record.clone());
+                    Ok(true)
+                } else {
+                    Ok(false)
+                }
+            };
+            Box::pin(async move { saved })
         }
         fn template(&self) -> BoxFuture<'_, TemplateSeen> {
             let template = *self.template.lock().unwrap();
             Box::pin(async move { template })
         }
-        fn insert_instance<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<String, String>> {
+        fn insert_instance<'a>(
+            &'a self,
+            _: &'a str,
+        ) -> BoxFuture<'a, Result<String, InsertFailure>> {
+            if let Some(state) = self.during_insert.lock().unwrap().take() {
+                if let Some(stored) = self.record.lock().unwrap().as_mut() {
+                    stored.state = state;
+                }
+            }
+            if let Some(failure) = self.insert_failure.lock().unwrap().take() {
+                return Box::pin(async move { Err(failure) });
+            }
             let mut n = self.inserted.lock().unwrap();
             *n += 1;
             let id = format!("inst-{n}");
@@ -267,7 +361,10 @@ mod tests {
     }
 
     async fn tick_once(fake: &Fake) -> PodRecord {
-        tick(fake, C, &Bounds::default()).await.unwrap()
+        match tick(fake, C, &Bounds::default()).await {
+            Ticked::Stored(record) => record,
+            other => panic!("not stored: {other:?}"),
+        }
     }
 
     #[tokio::test]
@@ -388,6 +485,71 @@ mod tests {
         assert_eq!(tick_once(&fake).await.instance, None);
         assert_eq!(*fake.inserted.lock().unwrap(), 0);
         *fake.record.lock().unwrap() = None;
-        assert_eq!(tick(&fake, C, &Bounds::default()).await, None);
+        assert_eq!(tick(&fake, C, &Bounds::default()).await, Ticked::Ended);
+    }
+
+    /// Review r1 A F1: a coordinator removed while a tick inserts its instance stays removed, and
+    /// the instance nobody records is removed, never started.
+    #[tokio::test]
+    async fn a_coordinator_removed_under_a_tick_stays_removed_and_its_new_instance_goes() {
+        let fake = Fake::new(TemplateSeen::Ready);
+        *fake.during_insert.lock().unwrap() = Some(PodState::Removed);
+        assert_eq!(tick(&fake, C, &Bounds::default()).await, Ticked::Ended);
+        let stored = fake.record();
+        assert_eq!((stored.state, stored.instance), (PodState::Removed, None));
+        assert!(fake.started.lock().unwrap().is_empty());
+        assert_eq!(*fake.removed.lock().unwrap(), ["inst-1"]);
+    }
+
+    /// Review r1 A F3: an instance whose row cannot be recorded is removed unstarted, uncounted,
+    /// and the next tick makes another.
+    #[tokio::test]
+    async fn an_instance_that_cannot_be_recorded_is_removed_unstarted_and_made_again() {
+        let fake = Fake::new(TemplateSeen::Ready);
+        *fake.failing_saves.lock().unwrap() = 1;
+        let record = tick_once(&fake).await;
+        assert_eq!((record.instance, record.attempts), (None, 0));
+        assert!(fake.started.lock().unwrap().is_empty());
+        assert_eq!(*fake.removed.lock().unwrap(), ["inst-1"]);
+        let record = tick_once(&fake).await;
+        assert_eq!(
+            (record.instance.as_deref(), record.attempts),
+            (Some("inst-2"), 0)
+        );
+        assert_eq!(*fake.started.lock().unwrap(), ["inst-2"]);
+    }
+
+    /// Review r1 A F3: a running record the store did not take is stored before anything else, so
+    /// the session is not started a second time on the same daemon.
+    #[tokio::test]
+    async fn a_record_not_stored_is_stored_before_the_session_is_started_again() {
+        let fake = Fake::new(TemplateSeen::Ready);
+        tick_once(&fake).await;
+        fake.current_is(InstanceSeen::Running);
+        *fake.linked.lock().unwrap() = true;
+        *fake.failing_saves.lock().unwrap() = 2;
+        run(&fake, C, &Bounds::default(), Duration::from_millis(1)).await;
+        assert_eq!(fake.record().state, PodState::Running);
+        assert_eq!(*fake.sessions.lock().unwrap(), ["inst-1"], "one session");
+        assert!(fake.removed.lock().unwrap().is_empty());
+    }
+
+    /// Review r1 A F4: a template or coordinator not read when the row is made uses up no
+    /// attempt; a refused row does.
+    #[tokio::test]
+    async fn an_unread_template_at_insert_uses_up_no_attempt_and_a_refused_row_does() {
+        let fake = Fake::new(TemplateSeen::Ready);
+        *fake.insert_failure.lock().unwrap() =
+            Some(InsertFailure::Transient("the API is down".to_owned()));
+        let record = tick_once(&fake).await;
+        assert_eq!(
+            (record.state, record.attempts, record.cause),
+            (PodState::Starting, 0, None)
+        );
+        *fake.insert_failure.lock().unwrap() =
+            Some(InsertFailure::Refused("the name is taken".to_owned()));
+        let record = tick_once(&fake).await;
+        assert_eq!((record.attempts, record.instance), (1, None));
+        assert_eq!(*fake.inserted.lock().unwrap(), 0);
     }
 }

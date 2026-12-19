@@ -101,7 +101,9 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   another row is still the owner's).
 - red: T020 by mutation (the `acted_on` refusal disabled): 1 failed at provisioning_client_api.rs:388. The refused
   session test was written with the fix, not run red first (the old arm only logged, so the loop of 20 ticks
-  never reaches `failed`).
+  never reaches `failed`). Its red was run in review round 1 (Review B F4) by mutation, the logging-only arm put
+  back: `a_daemon_that_refuses_the_session_is_a_bounded_failed_attempt ... FAILED` at coordinator_pods.rs:435,
+  `left: Starting, right: Failed`.
 - green: a refused session start is a failed attempt (`coordinator.pod.failed`, detail names the refusal), the
   instance removed; 6 lib tests, classify 27, provisioning_client_api 7 passed.
 - code: `coordinator_hooks.rs` (`CoordinatorHooks`, `DedicatedPods` = `PodPorts` adapter, `Owners`),
@@ -125,3 +127,34 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   first green run also caught a wrong expectation of the test: the wire cause is the key
   `coordinator.pod.not_enrolled` (data-model.md), not `not_enrolled`.
 - green: 3 passed in 1.4 s. Refactor: `ws_support::api_listener` shared by the three `Api` starts.
+
+## Cycle 13 — M2 review round 1 fixes (part 5)
+
+- test: `coordinator_runtime_store::a_conditional_put_writes_only_over_the_expected_state` (A F1, A F2) and
+  `a_removed_coordinator_owns_no_daemon` (A F5, B F1); lib `coordinator_pods::tests::`
+  `a_coordinator_removed_under_a_tick_stays_removed_and_its_new_instance_goes` (A F1),
+  `an_instance_that_cannot_be_recorded_is_removed_unstarted_and_made_again` and
+  `a_record_not_stored_is_stored_before_the_session_is_started_again` (A F3),
+  `an_unread_template_at_insert_uses_up_no_attempt_and_a_refused_row_does` (A F4); full stack
+  `tests/orchestrator/coordinator_pods.rs`: `a_failed_coordinator_is_not_started_where_no_daemon_can_be_made` (A F6),
+  `two_coordinators_each_run_on_a_daemon_of_their_own` (B F3, US1.2), and US2.3 on the wire (B F2): the
+  never-enrolling test starts the failed coordinator again on a fixed image (`starting`, attempts 0, a fourth
+  instance, a second start refused `not_failed` "starting"), the running one is refused `not_failed` "running",
+  the template-less one `no_dedicated_pod`, then `removed`.
+- red: store 2 failed (`put_if` a `todo!()` stub at coordinator_runtime.rs:96; `dedicated_on` answered the removed
+  row, coordinator_runtime_store.rs:220). Lib: the new `PodPorts` types (`save` → `bool`, `InsertFailure`) with the
+  old behaviour (saves' results dropped, a transient insert counted): 4 failed (`Stored(.. instance: inst-1 ..)`
+  not `Ended`; `(Some("inst-1"), 0)` not `(None, 0)`; `Starting` not `Running`; `(Starting, 1,
+  Some("coordinator.pod.failed"))` not `(Starting, 0, None)`). A F6: 1 failed, the restart answered
+  `coordinator_runtime` `starting` with no hooks installed. B F2 and B F3 cover behaviour that was there, so red
+  by mutation: `hooks.restarted` dropped ("a fourth instance: nothing within 20s") and only the first created
+  coordinator driven ("two provisioned daemons: nothing within 20s").
+- green: `SqlCoordinatorRuntimeStore::put_if` (UPDATE … WHERE state = expected; `put` and it share one bind
+  helper); `dedicated_on` skips `removing`/`removed`; `tick` saves only over `starting` (`PodPorts::save` →
+  `bool`), removes an instance it could not record, ends on a removal (`Ticked::Ended`), and a record it could not
+  store comes back `Ticked::Unsaved`, which `run` stores every poll before the next tick; `Ports::insert` reports
+  the template, coordinator or service not read as `InsertFailure::Transient` (no attempt); `restart` refuses
+  `pods_unavailable` with no hooks, writes `starting` only over `failed` (the loser is refused `not_failed`) and
+  calls `hooks.restarted` itself. Lib coordinator_ 15, orchestrator coordinator_ 19 (+1 Postgres ignored),
+  provisioning_client_api 7, client jest 157 passed. Refactor: the wire tests share `failed_coordinator`,
+  `never_enrolling`, `link_bare`, `assert_refused`.

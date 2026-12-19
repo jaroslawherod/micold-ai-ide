@@ -3208,7 +3208,7 @@
           "type": "object"
         },
         {
-          "description": "Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,\nFR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,\n`no_dedicated_pod`, `implicit_coordinator` or `removed`.",
+          "description": "Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,\nFR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,\n`no_dedicated_pod`, `pods_unavailable`, `implicit_coordinator` or `removed`.",
           "properties": {
             "coordinator": {
               "description": "The coordinator's id.",

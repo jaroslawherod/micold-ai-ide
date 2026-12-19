@@ -168,7 +168,8 @@ A coordinator created on the `crd` backend gets a provisioned daemon of its own
 `coordinator {id, name, state, cause}`, and the web client shows "Dedicated daemon of coordinator
 <name>" with the coordinator's state instead of the owner's actions. The coordinator manages that
 daemon: stop, remove, replace, edit and start of it are refused `coordinator_owned`, naming the
-coordinator, for every role. Removing the coordinator releases it.
+coordinator, for every role. Once the coordinator is removed, the daemon is the owner's again: it keeps
+running until you stop or remove it.
 
 ## Not yet available
 

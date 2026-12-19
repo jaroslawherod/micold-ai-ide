@@ -846,7 +846,7 @@ pub enum RequestBody {
     },
     /// Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,
     /// FR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,
-    /// `no_dedicated_pod`, `implicit_coordinator` or `removed`.
+    /// `no_dedicated_pod`, `pods_unavailable`, `implicit_coordinator` or `removed`.
     StartCoordinator {
         /// The coordinator's id.
         coordinator: String,

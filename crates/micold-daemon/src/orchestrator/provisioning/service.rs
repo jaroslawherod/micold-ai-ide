@@ -388,8 +388,8 @@ impl ProvisioningService {
                 return Err(refused(
                     "coordinator_owned",
                     format!(
-                        "this daemon belongs to coordinator {}; removing the coordinator \
-                         releases it ({OWNED_KEY})",
+                        "this daemon belongs to coordinator {}; once the coordinator is \
+                         removed it is yours to stop or remove ({OWNED_KEY})",
                         owner.name
                     ),
                 ));

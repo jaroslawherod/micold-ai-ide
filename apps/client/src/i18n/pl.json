@@ -1077,7 +1077,7 @@
   "provisioned.edit.note": "Zapisane ustawienia nie są tu pokazane. Wpisz ponownie każde pole; nowe wartości zadziałają przy następnym uruchomieniu.",
   "provisioned.edit.submit": "Zapisz zmiany",
   "coordinator.pod.ownedBy": "Dedykowany demon koordynatora {name}: {state}.",
-  "coordinator.pod.owned": "Usunięcie koordynatora zwalnia tego demona.",
+  "coordinator.pod.owned": "Po usunięciu koordynatora możesz zatrzymać lub usunąć tego demona.",
   "coordinator.state.starting": "uruchamianie",
   "coordinator.state.running": "działa",
   "coordinator.state.recovering": "odtwarzanie",

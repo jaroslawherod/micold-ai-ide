@@ -1731,17 +1731,8 @@ impl Connection {
             }
             RequestBody::StartCoordinator { coordinator } => {
                 let tokens = self.coordinator_tokens(id)?;
-                let restarted = coordinator_runtime::restart(
-                    Arc::clone(&tokens),
-                    self.actor(),
-                    coordinator.clone(),
-                )
-                .await;
-                if restarted.is_ok() {
-                    if let Some(hooks) = tokens.coordinator_hooks() {
-                        hooks.restarted(&coordinator);
-                    }
-                }
+                let restarted =
+                    coordinator_runtime::restart(tokens, self.actor(), coordinator).await;
                 runtime_answer(id, restarted)?
             }
             RequestBody::RemoveCoordinator { coordinator } => {

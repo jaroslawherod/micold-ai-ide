@@ -217,35 +217,55 @@ pub async fn write_mirror(
 }
 
 /// `start_coordinator` (US2.3, FR-005): a `failed` coordinator with a dedicated pod begins a new
-/// series of attempts; its start task is the caller's to spawn.
+/// series of attempts, and its start task is spawned. Refused before anything is written when this
+/// orchestrator makes no dedicated pods (no template, or no cluster client at boot); the write is
+/// conditional on the row still `failed`, so of two concurrent starts one wins.
 pub async fn restart(
     tokens: Arc<TokenService>,
     actor: String,
     coordinator: String,
 ) -> Result<CoordinatorRuntimeView, ApiError> {
-    blocking(move || {
-        let (record, row) = live(&tokens, &coordinator)?;
-        let Some(row) = row.filter(|row| row.placement == Placement::Dedicated) else {
-            return Err(ApiError::refused(
-                "no_dedicated_pod",
-                "this coordinator has no daemon of its own",
-            ));
-        };
-        if row.state != PodState::Failed {
-            return Err(ApiError::refused(
-                "not_failed",
-                format!("this coordinator is {}, not failed", row.state.as_str()),
-            ));
+    let (hooks, restarted) = blocking({
+        let coordinator = coordinator.clone();
+        move || {
+            let (record, row) = live(&tokens, &coordinator)?;
+            let Some(row) = row.filter(|row| row.placement == Placement::Dedicated) else {
+                return Err(ApiError::refused(
+                    "no_dedicated_pod",
+                    "this coordinator has no daemon of its own",
+                ));
+            };
+            let not_failed = |state: PodState| {
+                ApiError::refused(
+                    "not_failed",
+                    format!("this coordinator is {}, not failed", state.as_str()),
+                )
+            };
+            if row.state != PodState::Failed {
+                return Err(not_failed(row.state));
+            }
+            let Some(hooks) = tokens.coordinator_hooks().cloned() else {
+                return Err(ApiError::refused(
+                    "pods_unavailable",
+                    "this orchestrator cannot make a coordinator's daemon now",
+                ));
+            };
+            let restarted = row.restarted(tokens.now());
+            let store = &tokens.coordinator_runtime;
+            if !store
+                .put_if(&restarted, PodState::Failed)
+                .map_err(internal)?
+            {
+                let now = store.get(&coordinator).map_err(internal)?;
+                return Err(not_failed(now.map_or(PodState::Removed, |row| row.state)));
+            }
+            tokens.audit(&actor, COORDINATOR_STARTED, &coordinator, "");
+            Ok((hooks, view(&record, Some(&restarted))))
         }
-        let restarted = row.restarted(tokens.now());
-        tokens
-            .coordinator_runtime
-            .put(&restarted)
-            .map_err(internal)?;
-        tokens.audit(&actor, COORDINATOR_STARTED, &coordinator, "");
-        Ok(view(&record, Some(&restarted)))
     })
-    .await
+    .await?;
+    hooks.restarted(&coordinator);
+    Ok(restarted)
 }
 
 /// `coordinator`'s runtime as a client sees it; a removed one still reads.
