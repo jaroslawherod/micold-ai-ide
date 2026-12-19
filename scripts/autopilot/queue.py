@@ -165,9 +165,7 @@ def gate_verdict(args):
     if len(args) < 2 or args[0] != "--gate" or args[1] not in ("PASS", "FAIL"):
         raise Usage(GATE_USAGE)
     verdict, rest = args[1], args[2:]
-    if len(rest) > 1:
-        raise Usage(GATE_USAGE)
-    note = rest[0].strip() if rest else ""
+    note = " ".join(rest).strip()  # an unquoted multi-word reason still reads as one reason
     if note.startswith("--"):
         raise Usage(GATE_USAGE)
     if verdict == "FAIL":

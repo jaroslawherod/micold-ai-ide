@@ -1,6 +1,6 @@
 //! The start gate and cap (spec 2449, M4 of #2286): may this daemon start one more session now?
 //!
-//! A pure port of `scripts/autopilot/supervisor.sh cap` and `gate`: the cap is
+//! The runtime's version of the former script gate (deleted in M3, specs/2449-start-gate): the cap is
 //! [`crate::memory::cap`] of the daemon's own cgroup, the memory check is the script's
 //! `max(1536, 15% of the limit)` ([`crate::memory::threshold_mib`]), the load check is the one
 //! minute load against the core count. A coordinator weighs one third of a worker, and its weight

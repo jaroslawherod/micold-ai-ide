@@ -352,7 +352,7 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    session that only waits for CI does not hold a slot") against the cap.
 6. Report with the one status form, as your last output, never freehand: build the live state with
    `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --repo <owner/name> --sessions <list_sessions
-   result file> --gate PASS|FAIL > <file>` (time, gate as you pass it, memory, uptime, per unit `activity` and `checks`; it runs
+   result file> --gate <PASS|FAIL> > <file>` (time, gate as you pass it, memory, uptime, per unit `activity` and `checks`; it runs
    `gh pr view` itself), record the tick's events in the ledger's
    `events` and run `scripts/autopilot/bot-status.sh --ledger .orchestrator/<bot-name>.yml --live
    <file>`. It prints six sections in a fixed order (header, units, queue next 3, events this tick,

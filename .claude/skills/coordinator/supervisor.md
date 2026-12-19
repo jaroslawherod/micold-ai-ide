@@ -48,7 +48,7 @@ A worker contacts only its parent (you) and its siblings, so its parent and sibl
 
 For each issue `<n>` that `supervisor.sh next` prints, one at a time:
 
-1. **Start gate.** Call the `start_capacity` MCP tool (read-only; the ledger's `starting` and `running` rows are the bot's own count against `Cap`, so every start is written to the ledger before the next check). `admit: false`: start nothing more, report its `reason`, retry at the next advance. `admit: true`: go on.
+1. **Start gate.** Call the `start_capacity` MCP tool (read-only; the ledger's `starting` and `running` rows are the bot's own count against `Cap`, so every start is written to the ledger before the next check). `admit: false`: start nothing more, report its `reason`, retry at the next advance. `admit: true`: go on. Start no more issues than `free_workers` (when it is not `null`) allows, whatever `supervisor.sh next` prints.
 2. `gh issue view <n> --json state,title -q .state`. A closed or missing issue, or one that already has a worktree or a ledger of its own: `supervisor.sh ledger set <n> State skipped` and `ledger set <n> Note "<reason>"`; next issue.
 3. Write first: `ledger set <n> State starting`, `ledger set <n> Started <epoch seconds>`, `ledger set <n> Tries <tries + 1>`.
 4. `create_worktree` with `github_issue: <n>` and no `parent` (*Ownership*); `ledger set <n> Worktree <path>` and `ledger set <n> Parent <your ref>`.
