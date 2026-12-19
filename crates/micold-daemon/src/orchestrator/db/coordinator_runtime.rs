@@ -97,6 +97,24 @@ impl SqlCoordinatorRuntimeStore {
         })
     }
 
+    /// Put the coordinator's row in `removing`, every other field kept as stored (#2460 T030: an
+    /// instance a start task recorded a moment before is never written over, so the removal finds
+    /// it): `false` when it has no row or is already `removed`.
+    pub fn mark_removing(&self, coordinator: &str, now: i64) -> Result<bool, StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "UPDATE coordinator_runtime SET state = 'removing', updated_at = $3 \
+                 WHERE tenant_id = $1 AND coordinator_id = $2 AND state <> 'removed'",
+            )
+            .bind(self.tenant())
+            .bind(coordinator.to_owned())
+            .bind(now)
+            .execute(self.db.pool())
+            .await
+            .map(|done| done.rows_affected() > 0)
+        })
+    }
+
     /// `query` with the tenant and `row`'s fields bound as `$1` to `$14`, in [`RUNTIME_COLUMNS`]'s
     /// order.
     fn bound<'q>(

@@ -1,4 +1,4 @@
-//! #2460 M2 (T018, US1, US2): tokens, provisioning and the coordinator hooks together. A created
+//! #2460 M2 (T018, US1, US2) and M3 (T026, T027, T029: loss, restart, removal): tokens, provisioning and the coordinator hooks together. A created
 //! coordinator gets one daemon of its own from the template, runs only once that daemon linked and
 //! its session started, has its projects added by URL, and its record outlives the orchestrator
 //! (FR-001, FR-002, FR-004, FR-006); units started there are its own (R8). An image that never
@@ -17,8 +17,10 @@ use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::provisioning::{
     FailureCause, ProvisionFailure, ProvisionKind, Step,
 };
-use micold_core::orchestrator::{TenantId, UnitStore as _};
-use micold_daemon::orchestrator::db::coordinator_runtime::SqlCoordinatorRuntimeStore;
+use micold_core::orchestrator::{TenantId, UnitState, UnitStore as _};
+use micold_daemon::orchestrator::db::coordinator_runtime::{
+    RuntimeRow, SqlCoordinatorRuntimeStore,
+};
 use micold_daemon::orchestrator::db::provisioned::SqlProvisionedStore;
 use micold_daemon::orchestrator::db::units::SqlUnitStore;
 use micold_daemon::orchestrator::db::{SqlAuditStore, StoreHandle};
@@ -40,6 +42,8 @@ use crate::ws_support::{fast, Api, Ws};
 
 const A: &str = "remote:github.com/acme/a";
 const TEMPLATE: &str = "coordinator";
+/// The relink bound the tests' template gives (FR-008).
+const RELINK_SECS: u64 = 180;
 
 /// A template that makes pods whose volumes go with them.
 fn template() -> DaemonTemplateSpec {
@@ -61,6 +65,15 @@ async fn stack(
     fake: Arc<FakeProvisioner>,
     template: bool,
 ) -> (Api, Arc<ProvisioningService>) {
+    stack_relinking(dir, fake, template.then_some(RELINK_SECS)).await
+}
+
+/// [`stack`] whose template's daemons may stay unlinked `relink_secs`; `None`: no template.
+async fn stack_relinking(
+    dir: Arc<tempfile::TempDir>,
+    fake: Arc<FakeProvisioner>,
+    relink_secs: Option<u64>,
+) -> (Api, Arc<ProvisioningService>) {
     let made = Arc::new(OnceLock::new());
     let slot = Arc::clone(&made);
     let options = ApiOptions {
@@ -77,12 +90,13 @@ async fn stack(
             Arc::new(SqlAuditStore::new(Arc::clone(handle), tenant)),
             Arc::new(|| 1_700_000_000),
         ));
-        if template {
+        if let Some(relink_secs) = relink_secs {
             let templates = Arc::new(FakeTemplates::new());
             templates.put(TEMPLATE, self::template());
             service.set_coordinator_template(CoordinatorTemplate {
                 api: templates,
                 name: TEMPLATE.to_owned(),
+                relink_secs,
             });
         }
         let _ = slot.set(Arc::clone(&service));
@@ -171,6 +185,77 @@ async fn link_bare(api: &Api, daemon: &str) -> (LinkedDaemon, tempfile::TempDir)
     (linked, home)
 }
 
+/// A linked daemon that clones project `A` by URL from a local bare repository; its directories
+/// go with it.
+struct Cloning {
+    linked: LinkedDaemon,
+    home: tempfile::TempDir,
+    _remote: tempfile::TempDir,
+    clones: tempfile::TempDir,
+}
+
+impl Cloning {
+    /// Where the daemon keeps its state areas.
+    fn data(&self) -> std::path::PathBuf {
+        self.home.path().join("daemon-data")
+    }
+}
+
+/// Link provisioned daemon `daemon` as a [`Cloning`] one.
+async fn link_cloning(api: &Api, daemon: &str) -> Cloning {
+    let home = tempfile::tempdir().unwrap();
+    init_repo(home.path());
+    let remote = tempfile::tempdir().unwrap();
+    let base = github_bare(remote.path(), "acme", "a");
+    let clones = tempfile::tempdir().unwrap();
+    let data = home.path().join("daemon-data");
+    std::fs::create_dir_all(&data).unwrap();
+    let root = clones.path().to_path_buf();
+    let linked = api
+        .daemon_with(daemon, catalog(home.path(), vec![]), move |state| {
+            state.set_pasted_data_dir(data);
+            state.recover_clones(None, Some(&root));
+            state.with_clones(|clones, _| clones.set_base(base));
+        })
+        .await;
+    Cloning {
+        linked,
+        home,
+        _remote: remote,
+        clones,
+    }
+}
+
+/// Start a structured session on `daemon` in its own project, or with `in_a` in project `A` once
+/// it is listed (asks from `id` on).
+async fn start_unit(ws: &mut Ws, id: u64, daemon: &str, in_a: bool) {
+    let project = within("the unit's project", async {
+        for ask in id.. {
+            let snapshot = ws.ask(json!({"id":ask,"type":"subscribe"})).await;
+            let found = snapshot["snapshot"]["projects"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter_map(|p| p["id"].as_str())
+                .find(|id| id.ends_with(A) == in_a)
+                .map(str::to_owned);
+            if let Some(project) = found {
+                return project;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+        unreachable!()
+    })
+    .await;
+    let started = ws
+        .ask(
+            json!({"id":id + 1000,"type":"create_session","daemon":daemon,"project":project,
+            "location":format!("{project}#"),"kind":{"provider":"claude_code"},"structured":true}),
+        )
+        .await;
+    assert_eq!(started["type"], "session_created", "{started}");
+}
+
 /// A coordinator that never got past `starting`: its first three instances never enrol.
 async fn failed_coordinator(ws: &mut Ws) -> String {
     let c1 = create(ws, 1, "release", &[]).await;
@@ -242,21 +327,8 @@ async fn a_created_coordinator_runs_on_its_own_daemon_after_link_and_session() {
     );
 
     // The daemon the instance runs links, with clones by URL served from a local bare repository.
-    let home = tempfile::tempdir().unwrap();
-    init_repo(home.path());
-    let remote = tempfile::tempdir().unwrap();
-    let base = github_bare(remote.path(), "acme", "a");
-    let clones = tempfile::tempdir().unwrap();
-    let data = home.path().join("daemon-data");
-    std::fs::create_dir_all(&data).unwrap();
-    let (root, at) = (clones.path().to_path_buf(), data.clone());
-    let _linked: LinkedDaemon = api
-        .daemon_with(&daemon, catalog(home.path(), vec![]), move |state| {
-            state.set_pasted_data_dir(at);
-            state.recover_clones(None, Some(&root));
-            state.with_clones(|clones, _| clones.set_base(base));
-        })
-        .await;
+    let cloning = link_cloning(&api, &daemon).await;
+    let (data, clones) = (cloning.data(), &cloning.clones);
 
     let view = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
     assert!(view["session"].is_string(), "{view}");
@@ -285,22 +357,7 @@ async fn a_created_coordinator_runs_on_its_own_daemon_after_link_and_session() {
     assert_eq!(service.rows().await.unwrap().len(), 1);
 
     // R8: a structured session started on the dedicated daemon is the coordinator's unit.
-    let snapshot = ws.ask(json!({"id":3,"type":"subscribe"})).await;
-    let project = snapshot["snapshot"]["projects"]
-        .as_array()
-        .unwrap()
-        .iter()
-        .filter_map(|p| p["id"].as_str())
-        .find(|id| !id.ends_with(A))
-        .expect("the daemon's own project")
-        .to_owned();
-    let started = ws
-        .ask(
-            json!({"id":4,"type":"create_session","daemon":daemon,"project":project,
-            "location":format!("{project}#"),"kind":{"provider":"claude_code"},"structured":true}),
-        )
-        .await;
-    assert_eq!(started["type"], "session_created", "{started}");
+    start_unit(&mut ws, 3, &daemon, false).await;
     let units = read(dir.path(), |db| {
         SqlUnitStore::new(db, TenantId::default()).units().unwrap()
     })
@@ -473,9 +530,250 @@ async fn without_a_template_no_dedicated_daemon_is_made() {
         "no_dedicated_pod",
         "",
     );
-    let removed = ws
-        .ask(json!({"id":4,"type":"remove_coordinator","coordinator":c1}))
-        .await;
+    let removed = remove_coordinator(&mut ws, 4, &c1).await;
     assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
     assert_refused(&start_coordinator(&mut ws, 5, &c1).await, "removed", "");
+}
+
+/// The coordinator's runtime row as stored in `data`.
+async fn stored(data: &Path, coordinator: &str) -> RuntimeRow {
+    let coordinator = coordinator.to_owned();
+    read(data, move |db| {
+        SqlCoordinatorRuntimeStore::new(db, TenantId::default())
+            .get(&coordinator)
+            .unwrap()
+    })
+    .await
+    .expect("the runtime row")
+}
+
+/// The provisioned daemons' ids.
+async fn ids(service: &ProvisioningService) -> Vec<String> {
+    let rows = service.rows().await.unwrap();
+    rows.into_iter().map(|row| row.id).collect()
+}
+
+/// Let the clock pass the relink bound until a provisioned daemon other than `lost` is made: the
+/// new instance's id (FR-008).
+async fn replaced(api: &Api, service: &ProvisioningService, lost: &str) -> String {
+    within("a new instance after the loss", async {
+        loop {
+            if let Some(id) = ids(service).await.into_iter().find(|id| id != lost) {
+                return id;
+            }
+            api.orchestrator
+                .clock
+                .advance(Duration::from_secs(RELINK_SECS + 20));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+}
+
+/// A coordinator `release` running on its own daemon with project `A` and one running unit: the
+/// coordinator, its daemon and the link.
+async fn running_with_a_unit(
+    api: &Api,
+    ws: &mut Ws,
+    service: &ProvisioningService,
+) -> (String, String, Cloning) {
+    register(ws, &[A]).await;
+    let c1 = create(ws, 1, "release", &[A]).await;
+    let daemon = rows_when_some(service).await[0].id.clone();
+    let cloning = link_cloning(api, &daemon).await;
+    runtime_when(ws, &c1, |v| v["state"] == "running").await;
+    start_unit(ws, 2, &daemon, true).await;
+    (c1, daemon, cloning)
+}
+
+/// US3.1, US3.4, FR-010 to FR-012, SC-006: a pod lost past the relink bound is retired: its row
+/// removed, its running unit `stopped` with the daemon kept, a new instance made; the briefing
+/// after the loss comes from the orchestrator's records alone (the old daemon is gone), names the
+/// projects and the interrupted unit and no daemon id; the new session gets it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_pod_is_retired_and_replaced_and_its_session_is_briefed_from_the_records() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let (c1, d1, cloning) = running_with_a_unit(&api, &mut ws, &service).await;
+
+    cloning.linked.drop_link();
+    let d2 = replaced(&api, &service, &d1).await;
+    assert_eq!(
+        ids(&service).await,
+        vec![d2.clone()],
+        "the lost row is removed"
+    );
+    let units = read(dir.path(), |db| {
+        SqlUnitStore::new(db, TenantId::default()).units().unwrap()
+    })
+    .await;
+    assert_eq!(units.len(), 1, "{units:?}");
+    assert_eq!(
+        (units[0].record.state, units[0].daemon.as_str()),
+        (UnitState::Stopped, d1.as_str()),
+        "the interrupted unit is stopped and keeps its daemon"
+    );
+    let view = runtime_when(&mut ws, &c1, |v| v["state"] == "recovering").await;
+    let briefing = view["briefing"]
+        .as_str()
+        .expect("the briefing after the loss");
+    assert!(briefing.contains("\"release\""), "{briefing}");
+    assert!(briefing.contains(A), "{briefing}");
+    assert!(
+        briefing.contains(&units[0].record.worktree),
+        "names the interrupted unit: {briefing}"
+    );
+    assert!(!briefing.contains(&d1), "no daemon id: {briefing}");
+
+    let _new = link_cloning(&api, &d2).await;
+    let view = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    assert_eq!(view["briefing"].as_str(), Some(briefing), "{view}");
+    assert_eq!(
+        stored(dir.path(), &c1).await.instance.as_deref(),
+        Some(d2.as_str())
+    );
+}
+
+/// FR-013, FR-014, SC-004: an orchestrator restarted mid-start takes over the interrupted start on
+/// the same row, uncounted; restarted mid-recovery it keeps the new instance and the briefing;
+/// never two instances.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    fake.default_behavior(Behavior::WaitForCancel);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    register(&mut ws, &[A]).await;
+    let c1 = create(&mut ws, 1, "release", &[A]).await;
+    let d1 = rows_when_some(&service).await[0].id.clone();
+    drop(ws);
+    let dir = api.stop().await;
+    let before = stored(dir.path(), &c1).await;
+
+    // Mid-start: the same row, taken over, nothing counted.
+    fake.default_behavior(Behavior::Succeed);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    some_polls().await;
+    assert_eq!(ids(&service).await, vec![d1.clone()], "never two instances");
+    let cloning = link_cloning(&api, &d1).await;
+    runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    let after = stored(dir.path(), &c1).await;
+    assert_eq!(
+        (after.instance.as_deref(), after.attempts),
+        (Some(d1.as_str()), before.attempts)
+    );
+
+    // Mid-recovery: the new instance and the briefing are kept.
+    cloning.linked.drop_link();
+    let d2 = replaced(&api, &service, &d1).await;
+    let view = runtime_when(&mut ws, &c1, |v| v["state"] == "recovering").await;
+    let lost = stored(dir.path(), &c1).await;
+    drop(ws);
+    let dir = api.stop().await;
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    some_polls().await;
+    assert_eq!(ids(&service).await, vec![d2.clone()], "never two instances");
+    let _new = link_cloning(&api, &d2).await;
+    let running = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    assert_eq!(running["briefing"], view["briefing"], "{running}");
+    let after = stored(dir.path(), &c1).await;
+    assert_eq!(
+        (after.instance.as_deref(), after.attempts),
+        (Some(d2.as_str()), lost.attempts)
+    );
+}
+
+/// US4, FR-007, SC-005: removing a coordinator whose start is in flight cancels it and leaves no
+/// instance, never `running`; its area rows go and it is `removed`; a second removal is refused.
+#[tokio::test(flavor = "multi_thread")]
+async fn removal_cancels_a_start_in_flight_and_leaves_nothing() {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    fake.default_behavior(Behavior::WaitForCancel);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    rows_when_some(&service).await;
+
+    let removed = remove_coordinator(&mut ws, 2, &c1).await;
+    assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
+    assert!(ids(&service).await.is_empty(), "no instance is left");
+    some_polls().await;
+    assert!(ids(&service).await.is_empty(), "and none is made");
+    assert_eq!(fake.start_count(), 1);
+    assert_eq!(stored(dir.path(), &c1).await.state, PodState::Removed);
+    assert_refused(&remove_coordinator(&mut ws, 3, &c1).await, "removed", "");
+}
+
+/// US4, FR-007: a coordinator removed while it recovers gets no new instance after `removing`;
+/// its area rows are deleted.
+#[tokio::test(flavor = "multi_thread")]
+async fn removal_during_recovery_makes_no_new_instance_and_deletes_the_areas() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let (c1, d1, cloning) = running_with_a_unit(&api, &mut ws, &service).await;
+    cloning.linked.drop_link();
+    replaced(&api, &service, &d1).await;
+    let made = fake.start_count();
+
+    let removed = remove_coordinator(&mut ws, 3, &c1).await;
+    assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
+    for _ in 0..3 {
+        api.orchestrator
+            .clock
+            .advance(Duration::from_secs(RELINK_SECS + 20));
+        some_polls().await;
+    }
+    assert!(ids(&service).await.is_empty(), "no instance is left");
+    assert_eq!(fake.start_count(), made, "none is made after removing");
+    let areas = read(dir.path(), move |db| {
+        SqlCoordinatorRuntimeStore::new(db, TenantId::default())
+            .areas_of(&c1)
+            .unwrap()
+    })
+    .await;
+    assert!(areas.is_empty(), "{areas:?}");
+}
+
+/// FR-014: a removal the orchestrator did not finish is finished by the next one at boot.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_removal_cut_by_a_restart_is_finished_on_boot() {
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    rows_when_some(&service).await;
+    drop(ws);
+    let dir = api.stop().await;
+    // The last orchestrator wrote `removing` and stopped there.
+    read(dir.path(), {
+        let c1 = c1.clone();
+        move |db| {
+            SqlCoordinatorRuntimeStore::new(db, TenantId::default())
+                .mark_removing(&c1, 1_700_000_001)
+                .unwrap()
+        }
+    })
+    .await;
+
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    runtime_when(&mut ws, &c1, |v| v["state"] == "removed").await;
+    assert!(ids(&service).await.is_empty(), "the instance is released");
+}
+
+async fn remove_coordinator(ws: &mut Ws, id: u64, coordinator: &str) -> Value {
+    ws.ask(json!({"id":id,"type":"remove_coordinator","coordinator":coordinator}))
+        .await
 }

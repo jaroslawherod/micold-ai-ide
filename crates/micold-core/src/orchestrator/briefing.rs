@@ -123,11 +123,25 @@ fn units_paragraph(units: &[UnitRecord], heading: &str) -> String {
         let pr = unit.pr.map_or_else(String::new, |pr| format!(", PR #{pr}"));
         text.push_str(&format!(
             "- {} in worktree {}, attempt {}{pr}\n",
-            unit.project, unit.worktree, unit.attempt
+            without_daemon(&unit.project),
+            unit.worktree,
+            unit.attempt
         ));
     }
     text.push('\n');
     text
+}
+
+/// `project` as a briefing names it: a repository with no remote (`local:<daemon>:<path>`) by its
+/// path alone, since a briefing names no daemon (FR-011).
+fn without_daemon(project: &str) -> std::borrow::Cow<'_, str> {
+    match project
+        .strip_prefix("local:")
+        .and_then(|rest| rest.split_once(':'))
+    {
+        Some((_daemon, path)) => format!("local:{path}").into(),
+        None => project.into(),
+    }
 }
 
 /// The selection paragraph: each project on its own line, or the no-projects sentence.
@@ -247,6 +261,21 @@ mod tests {
         );
         assert!(text.contains("gone"), "the area is new: {text}");
         assert!(!text.to_lowercase().contains("daemon"), "{text}");
+    }
+
+    #[test]
+    fn a_unit_of_a_repository_with_no_remote_is_named_by_its_path_alone() {
+        let text = Briefing::after_loss(
+            "Release",
+            vec![],
+            vec![unit("local:prov-0a1b:/var/lib/repo", "w", None)],
+        )
+        .render();
+        assert!(
+            text.contains("- local:/var/lib/repo in worktree w"),
+            "{text}"
+        );
+        assert!(!text.contains("prov-0a1b"), "{text}");
     }
 
     #[test]

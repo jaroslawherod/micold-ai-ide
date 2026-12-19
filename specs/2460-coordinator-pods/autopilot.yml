@@ -203,7 +203,7 @@ tasks:
         status: excluded
         reason: cloud container without mise/nextest; CI is the full gate
   - id: M3-T024-T032
-    unit: "milestone unit M3 part 1 (branch claude/project-thread-y9068y, from origin/main 5602439ba; M2 squash 3d606be67)"
+    unit: "milestone unit M3 parts 1-2 (branch claude/project-thread-y9068y, from origin/main 5602439ba; M2 squash 3d606be67)"
     model: opus
     effort: high
     executes: unit
@@ -211,13 +211,16 @@ tasks:
     gates:
       - gate: "cargo fmt --check; cargo clippy -p micold-core -p micold-daemon --lib --tests -D warnings"
         status: run
-        result: "part 1: fmt pass; clippy not yet run (part 2)"
-      - gate: "cargo test -p micold-core --lib coordinator_pod; -p micold-daemon --lib coordinator_pods; --test orchestrator coordinator_"
+        result: "part 2: fmt pass; clippy pass (0 warnings)"
+      - gate: "cargo test -p micold-core --lib coordinator_pod briefing; -p micold-daemon --lib config:: coordinator_ list::; --test orchestrator coordinator; --test provisioning_client_api, provisioning_version, provisioning_stop_remove"
         status: run
-        result: "part 1: core coordinator_pod+briefing 37 pass (14 new, written with the code, not red first); daemon --lib coordinator_ 15 pass; --test orchestrator coordinator_ 19 pass, 1 ignored"
-      - gate: "bash -n scripts/e2e-kind-coordinator.sh; scripts/tests/e2e-kind*.test.sh"
+        result: "part 2: core coordinator_pod 30 + briefing 8 pass; daemon lib 56 pass; orchestrator coordinator 31 pass, 1 ignored (coordinator_pods 10: T026, T027 x2, T029 x2 new); provisioning suites 7+6+8 pass. T026 was red first on the real code: the session probe hid area sessions (fixed in list.rs), and the briefing named a local project's daemon (fixed in briefing.rs)"
+      - gate: "bash -n scripts/e2e-kind-coordinator.sh; scripts/tests/e2e-kind.test.sh, e2e-kind-common.test.sh"
         status: run
-        result: pending
+        result: "pass (59 cases, 15 cases); helm absent here, chart suites left to CI"
+      - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
+        status: run
+        result: complete
       - gate: kind e2e C7-C9 (coordinator shard)
         status: excluded
         reason: kind/kubectl unavailable in the cloud container; CI kube-e2e coordinator shard with label run-e2e
@@ -492,27 +495,13 @@ reviews:
     verdict: "CHANGES: F1 MAJOR fixed (coordinator_runtime_store.rs recorded in drift-M2.md; plan-drift.sh M2 now prints 'No plan drift for M2', the check the finding named)"
 declined: []
 handover: |
-  M3 part 1 (branch claude/project-thread-y9068y, from origin/main 5602439ba) done, committed and pushed; no PR yet.
-  Part-1 tests green (core 37, daemon lib coordinator_ 15, orchestrator coordinator_ 19); clippy not run yet.
-  Done: T024 + T025 (core coordinator_pod.rs: step for Running/Recovering, relink 179 keeps / 181 loses, session_listed,
-  SessionAnswer Started/Occupied/AreaMissing, Effect::Retire, failed_attempt keeps Recovering, Occupied on a start = own
-  session; briefing.rs Briefing::after_loss/after_session_end; 14 new core tests, 37 pass). Daemon side partly (T028):
-  coordinator_pods.rs task now runs while starting/recovering/running (watched()), save conditional on the read state
-  (Ticked::Unsaved carries it), Retire stores the after-loss briefing in last_briefing (survives restart), StartSession
-  passes SessionStart {briefing kind, prepared}; coordinator_hooks.rs: retire_lost (running units of the coordinator on the
-  old daemon -> stopped, Supervisor::remove, EnrollmentService::revoke_daemon), session_listed via
-  ProvisioningService::sessions_probed (None without a probe), occupied detail -> SessionAnswer::Occupied (ApiError gained
-  `detail`, set in directory operation_with), reconcile_on_start (db dedicated_live, drive each watched row; FR-014);
-  start_in_area takes an optional briefing.
-  Next (part 2): clippy on core+daemon; note running tasks now poll the probe every 2 s (a fake probe listing nothing
-  restarts the session: check T018's rig when adding tests);
-  T030 removal path (DedicatedPods remove: set removing keeping the instance, Supervisor::cancel, remove areas/session,
-  Supervisor::remove, delete area rows, removed; wire from coordinator_runtime::remove; boot reconcile finishes `removing`
-  rows); T026, T027, T029 orchestrator tests in tests/orchestrator/coordinator_pods.rs; relink knob
-  MICOLD_COORDINATOR_RELINK_SECS (config.rs -> Bounds.relink), chart coordinators.relinkSeconds + values.schema.json,
-  deploy/helm/micold/ci/coordinator.yaml relinkSeconds 150; optional wake on linked in link.rs (else record as drift);
-  T031 kind e2e C7-C9 in scripts/e2e-kind-coordinator.sh; T032 docs/user-guide/coordinators.md; drift-M3.md (session
-  restart refused on a running coordinator is retried uncounted; recovery briefing stored in last_briefing); then
-  verify.md: write reviewer prompts to /tmp/scratch-m3/<name>-prompt.txt and return REVIEW-NEEDED (cloud override).
+  M3 implemented (parts 1-2, branch claude/project-thread-y9068y, T024-T032 ticked); no PR yet.
+  Part 2 added: removal path (coordinator_runtime::remove with mark_removing, CoordinatorHooks::release: cancel, idle,
+  Supervisor::remove; dedicated area rows deleted; boot finishes `removing`), relink knob (MICOLD_COORDINATOR_RELINK_SECS,
+  provisioner.crd.relinkSeconds, ci/coordinator.yaml 150), probe fix (list::session_ids counts area sessions), briefing names
+  a local project without its daemon, tests T026/T027/T029 (+ boot removal), kind C7-C9, user guide, drift-M3.md.
+  Next: verify.md reviews. Prompts written to /tmp/scratch-m3/review-a-m3-prompt.txt and review-b-m3-prompt.txt (cloud:
+  the orchestrator dispatches them). After CLEAN or fixes: record verdicts, write the PR body
+  (/tmp/scratch-m3/pr-title.txt, pr-body.md), orchestrator opens the PR.
 escalation: None.
 followups: []

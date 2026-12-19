@@ -111,6 +111,26 @@ pub(crate) async fn ask(
     .await
 }
 
+/// The ids of every session `daemon` runs, a coordinator's in its state area too (#2460 FR-009:
+/// the probe that tells a coordinator's session ended must see it), from the `Welcome`.
+pub(crate) async fn session_ids(
+    shared: &Arc<Shared>,
+    daemon: &WireDaemonId,
+) -> Result<Vec<String>, MissingReason> {
+    converse(shared, daemon, None, |msg| match msg {
+        DaemonMsg::Welcome { catalog, .. } => Some(
+            catalog
+                .projects
+                .into_iter()
+                .flat_map(|p| p.sessions)
+                .map(|s| s.id.to_string())
+                .collect(),
+        ),
+        _ => None,
+    })
+    .await
+}
+
 /// A one-shot conversation with `daemon` on its link: `Hello`, then `request` once the `Welcome`
 /// is in (when there is one), until `answer` takes a message. A `Refused` or a `StreamEnded` ends
 /// it with an error; so does the link going away. The conversation ends when this returns.

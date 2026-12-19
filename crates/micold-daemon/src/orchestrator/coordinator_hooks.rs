@@ -29,7 +29,7 @@ use super::db::provisioned::{Desired, Insert, ProvisionedRow};
 use super::directory::LinkDirectory;
 use super::provisioning::crd::read_template;
 use super::provisioning::{
-    CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService,
+    CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService, Refusal,
 };
 use super::tokens::TokenService;
 
@@ -42,7 +42,13 @@ pub trait CoordinatorHooks: Send + Sync {
     fn created(&self, coordinator: &str);
     /// `start_coordinator` began a new series for `coordinator`: drive it.
     fn restarted(&self, coordinator: &str);
+    /// `remove_coordinator` wrote `removing`: release the dedicated instance `instance` (FR-007),
+    /// cancelling a start in flight, and resolve once its row is gone or cannot be removed.
+    fn release<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, ()>;
 }
+
+/// How many times a release asks again while a start task's start is still being taken.
+const RELEASE_TRIES: u32 = 20;
 
 /// Dedicated pods for created coordinators, from the template `template` (FR-001, FR-003).
 pub struct DedicatedPods {
@@ -66,6 +72,10 @@ impl DedicatedPods {
         let Some(template) = provisioning.coordinator_template() else {
             return;
         };
+        let bounds = Bounds {
+            relink: i64::try_from(template.relink_secs).unwrap_or(i64::MAX),
+            ..Bounds::default()
+        };
         let ports = Arc::new(Ports {
             tokens: Arc::downgrade(tokens),
             directory,
@@ -76,7 +86,7 @@ impl DedicatedPods {
         let hooks = Arc::new(Self {
             ports,
             runtime: tokio::runtime::Handle::current(),
-            bounds: Bounds::default(),
+            bounds,
             poll,
         });
         tokens.set_coordinator_hooks(Arc::clone(&hooks) as Arc<dyn CoordinatorHooks>);
@@ -106,7 +116,24 @@ impl DedicatedPods {
             for row in rows {
                 if coordinator_pods::watched(row.state) {
                     hooks.drive(&row.coordinator);
+                } else if row.state == PodState::Removing {
+                    hooks.finish_removal(row.coordinator);
                 }
+            }
+        });
+    }
+
+    /// A removal the last orchestrator did not finish is done again (FR-014, T030).
+    fn finish_removal(&self, coordinator: String) {
+        let (Ok(tokens), Ok(directory)) = (self.ports.tokens(), self.ports.directory()) else {
+            return;
+        };
+        self.runtime.spawn(async move {
+            let actor = "orchestrator".to_owned();
+            let finished =
+                coordinator_runtime::remove(&*directory, tokens, actor, coordinator.clone()).await;
+            if let Err(error) = finished {
+                tracing::warn!(coordinator, error = %error.message, "coordinator removal not finished");
             }
         });
     }
@@ -139,6 +166,43 @@ impl CoordinatorHooks for DedicatedPods {
 
     fn restarted(&self, coordinator: &str) {
         self.drive(coordinator);
+    }
+
+    fn release<'a>(&'a self, instance: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async move {
+            let Ok(provisioning) = self.ports.provisioning() else {
+                return;
+            };
+            let supervisor = provisioning.supervisor();
+            // A start the task is taking under the removal is cancelled once it shows; the row
+            // is removed once nothing runs on it.
+            for _ in 0..RELEASE_TRIES {
+                supervisor.cancel(instance);
+                supervisor.idle(instance).await;
+                match supervisor.remove(instance).await {
+                    Ok(left) => {
+                        if !left.is_empty() {
+                            tracing::warn!(
+                                instance,
+                                ?left,
+                                "coordinator removed: left on the cluster"
+                            );
+                        }
+                        break;
+                    }
+                    Err(Refusal::Unknown) => break,
+                    Err(refusal) => {
+                        tracing::info!(
+                            instance,
+                            ?refusal,
+                            "coordinator removal: the instance is busy"
+                        );
+                        tokio::time::sleep(Duration::from_millis(100)).await;
+                    }
+                }
+            }
+            provisioning.notify_changed();
+        })
     }
 }
 

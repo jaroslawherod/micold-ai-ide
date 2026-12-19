@@ -88,6 +88,9 @@ pub struct ProvisioningSettings {
     pub listener_lease: String,
     /// Seconds from an instance's first status until its daemon must have linked (#2460, 120).
     pub crd_enrol_secs: u64,
+    /// Seconds a coordinator's dedicated daemon may stay unlinked before its pod is lost
+    /// (#2460 FR-008, 180).
+    pub coordinator_relink_secs: u64,
 }
 
 impl Default for ProvisioningSettings {
@@ -102,6 +105,7 @@ impl Default for ProvisioningSettings {
             listener_credential_file: None,
             listener_lease: DEFAULT_LISTENER_LEASE.to_owned(),
             crd_enrol_secs: DEFAULT_CRD_ENROL_SECS,
+            coordinator_relink_secs: DEFAULT_COORDINATOR_RELINK_SECS,
         }
     }
 }
@@ -130,6 +134,10 @@ pub const PROVISION_LISTENER_CREDENTIAL_ENV: &str = "MICOLD_PROVISION_LISTENER_C
 pub const DEFAULT_CRD_ENROL_SECS: u64 = 120;
 /// The `crd` enrol bound, seconds (the chart's `provisioner.crd.enrolSeconds`).
 pub const PROVISION_CRD_ENROL_ENV: &str = "MICOLD_PROVISION_CRD_ENROL_SECS";
+/// The relink bound of a coordinator's dedicated daemon when none is configured: 180 s (#2460).
+pub const DEFAULT_COORDINATOR_RELINK_SECS: u64 = 180;
+/// The relink bound, seconds (the chart's `provisioner.crd.relinkSeconds`).
+pub const COORDINATOR_RELINK_ENV: &str = "MICOLD_COORDINATOR_RELINK_SECS";
 /// The listener Lease name.
 pub const PROVISION_LISTENER_LEASE_ENV: &str = "MICOLD_PROVISION_LISTENER_LEASE";
 
@@ -168,13 +176,13 @@ impl ProvisioningSettings {
         if let Some(lease) = set(PROVISION_LISTENER_LEASE_ENV) {
             self.listener_lease = lease;
         }
-        match set(PROVISION_CRD_ENROL_ENV).map(|v| v.parse::<u64>()) {
-            Some(Ok(secs)) if secs > 0 => self.crd_enrol_secs = secs,
-            Some(_) => {
-                tracing::warn!("{PROVISION_CRD_ENROL_ENV} is not a positive number, using 120")
-            }
+        let secs = |name: &str, into: &mut u64| match set(name).map(|v| v.parse::<u64>()) {
+            Some(Ok(secs)) if secs > 0 => *into = secs,
+            Some(_) => tracing::warn!("{name} is not a positive number, using {into}"),
             None => {}
-        }
+        };
+        secs(PROVISION_CRD_ENROL_ENV, &mut self.crd_enrol_secs);
+        secs(COORDINATOR_RELINK_ENV, &mut self.coordinator_relink_secs);
         self
     }
 
@@ -1615,16 +1623,28 @@ mod tests {
     }
 
     #[test]
-    fn the_chart_sets_the_crd_enrol_bound_and_a_bad_value_keeps_the_default() {
-        assert_eq!(ProvisioningSettings::default().crd_enrol_secs, 120);
+    fn the_chart_sets_the_crd_enrol_and_relink_bounds_and_a_bad_value_keeps_the_default() {
+        let defaults = ProvisioningSettings::default();
+        assert_eq!(
+            (defaults.crd_enrol_secs, defaults.coordinator_relink_secs),
+            (120, 180)
+        );
         let env = |value: &'static str| {
-            move |name: &str| (name == PROVISION_CRD_ENROL_ENV).then(|| value.to_owned())
+            move |name: &str| {
+                [PROVISION_CRD_ENROL_ENV, COORDINATOR_RELINK_ENV]
+                    .contains(&name)
+                    .then(|| value.to_owned())
+            }
         };
         let set = ProvisioningSettings::default().with_env(env("30"));
-        assert_eq!(set.crd_enrol_secs, 30);
+        assert_eq!((set.crd_enrol_secs, set.coordinator_relink_secs), (30, 30));
         for bad in ["0", "soon"] {
             let kept = ProvisioningSettings::default().with_env(env(bad));
-            assert_eq!(kept.crd_enrol_secs, 120, "{bad}");
+            assert_eq!(
+                (kept.crd_enrol_secs, kept.coordinator_relink_secs),
+                (120, 180),
+                "{bad}"
+            );
         }
     }
 

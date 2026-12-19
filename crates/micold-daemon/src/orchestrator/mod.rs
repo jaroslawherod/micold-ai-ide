@@ -696,6 +696,7 @@ async fn build_provisioning(
             service.set_coordinator_template(provisioning::CoordinatorTemplate {
                 api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
                 name: settings.crd_template.clone(),
+                relink_secs: settings.coordinator_relink_secs,
             });
         }
     }
@@ -1625,7 +1626,8 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a) and
+/// whether a coordinator's session still runs (#2460 FR-009): a coordinator's own session counts.
 struct SessionProbe(std::sync::Weak<Shared>);
 
 impl provisioning::DaemonProbe for SessionProbe {
@@ -1636,19 +1638,10 @@ impl provisioning::DaemonProbe for SessionProbe {
         Box::pin(async move {
             let shared = self.0.upgrade()?;
             let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            let asked = tokio::time::timeout(
-                list::LIST_DEADLINE,
-                list::ask(
-                    &shared,
-                    &id,
-                    micold_core::protocol::routing::ListKind::Sessions,
-                ),
-            )
-            .await;
+            let asked =
+                tokio::time::timeout(list::LIST_DEADLINE, list::session_ids(&shared, &id)).await;
             match asked {
-                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
-                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
-                }
+                Ok(Ok(sessions)) => Some(sessions),
                 // A daemon that is not linked (offline, or refused for its version) has no
                 // route to ask: it is not known to run a session.
                 Ok(Err(
