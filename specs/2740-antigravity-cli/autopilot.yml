@@ -6,17 +6,18 @@ labels:
   - "flow:feature"
 effort: low
 model: sonnet
-worktree_branch: claude/project-thread-pa9kou
+worktree_branch: claude/project-thread-0ey73p
 started: 2026-12-18
 phase: milestones
-next_step: orchestrator runs round-4 reviewer (sonnet) over the round-3 fixes, patches PR #2743 from /tmp/scratch-2740/pr-body-full.md
-prs: []
+next_step: M1 part A (T002 T005 T006 T007 T008) building; T001 spike pending jaro's Google sign-in; T003 T004 T009 T010 T011 wait for T001 recordings
+prs: []  # design PR #2743 merged as 750ca72d2
 milestones:
   - id: M1
     tasks: T001-T011
     tier: full
     deliverable: spike, agy provisioning row, structured session core
-    state: queued
+    state: building
+    note: part A = T002 T005 T006 T007 T008 (no spike needed); part B = T001 T003 T004 T009 T010 T011 after the spike
   - id: M2
     tasks: T012-T021
     tier: full
@@ -63,3 +64,15 @@ tasks:
       - gate: none
         status: excluded
         reason: design only, no code
+  - id: T005
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: running
+    gates:
+      - gate: core targeted tests (cargo test -p micold-core --test main antigravity_kind / session_kind / ai_cli_registry), cargo check --workspace, cargo fmt --check
+        status: planned
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate

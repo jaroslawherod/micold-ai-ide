@@ -2657,7 +2657,7 @@ mod structured_args_tests {
     /// Feature 938 T005 (FR-005, contracts/claude-stream-json.md): the argv that turns a Claude
     /// Code launch into a structured one, and no such argv for any other CLI.
     #[test]
-    fn only_claude_code_has_structured_args() {
+    fn only_claude_code_and_antigravity_have_structured_args() {
         for which in AiCli::ALL {
             let expected: Option<&[&str]> = match which {
                 AiCli::ClaudeCode => Some(&[
@@ -2669,6 +2669,7 @@ mod structured_args_tests {
                     "--verbose",
                     "--include-partial-messages",
                 ]),
+                AiCli::Antigravity => Some(&["acp"]),
                 AiCli::Copilot | AiCli::Pi | AiCli::Codex | AiCli::OpenCode => None,
             };
             assert_eq!(
@@ -2682,10 +2683,11 @@ mod structured_args_tests {
     /// Feature 944 T018 (research R5, D8): a structured Claude Code session forwards its
     /// subagents' text and thinking; no other CLI sets anything.
     #[test]
-    fn only_claude_code_sets_a_structured_environment() {
+    fn only_claude_code_and_antigravity_set_a_structured_environment() {
         for which in AiCli::ALL {
             let expected: &[(&str, &str)] = match which {
                 AiCli::ClaudeCode => &[("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1")],
+                AiCli::Antigravity => &[("GEMINI_HOME", "/var/lib/micold/agy")],
                 AiCli::Copilot | AiCli::Pi | AiCli::Codex | AiCli::OpenCode => &[],
             };
             assert_eq!(which.provider().structured_env(), expected, "{which:?}");
