@@ -69,6 +69,20 @@ fn a_new_area_has_the_layout_in_a_worktree_of_its_own_repository() {
     );
 }
 
+/// The kind e2e C7 (SC-007) reads a fresh area by these subjects: the empty root, the layout, then
+/// only the runtime's ledger mirror (FR-017). Nothing else is in a new area's history.
+#[test]
+fn a_new_areas_history_is_the_root_the_layout_and_ledger_writes() {
+    let data = tempfile::tempdir().unwrap();
+    let area = StateArea::at(data.path(), "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    area.write_ledger("- unit u-1\n").unwrap();
+    assert_eq!(
+        git(&area.worktree(), &["log", "--reverse", "--format=%s"]),
+        "Create the repository\nCreate the state area\nUpdate ledger.md\n"
+    );
+}
+
 #[test]
 fn a_second_ensure_reuses_the_area_as_it_is() {
     let data = tempfile::tempdir().unwrap();

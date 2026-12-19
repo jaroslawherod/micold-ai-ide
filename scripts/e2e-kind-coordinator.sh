@@ -15,7 +15,8 @@
 #       back; stop and remove of c2's daemon refused `coordinator_owned`.
 #   C7  c2's pod and claim deleted together: within the relink bound (150 s, ci/coordinator.yaml)
 #       plus a start, c2 `running` on a new instance, the old one gone, one instance; the briefing
-#       names P and the C5 unit and no daemon; the new area has no notes/old.md and one commit.
+#       names P and the C5 unit and no daemon; the new area has no notes/old.md and only the commits
+#       of a new area (the root, the layout, ledger mirror writes).
 #   C8  the orchestrator restarted while c2 runs, c2's instances counted every 2 s: never more
 #       than one; `running` again.
 #   C9  remove_coordinator c2: within 60 s no instance, pod, Secret or claim of c2; `removed`.
@@ -67,6 +68,13 @@ co_daemon_of() {
 co_instances() {
   cok get daemoninstances -o json 2>/dev/null |
     jq -r --arg n "coordinator $1 " '.items[] | select(.spec.displayName | startswith($n)) | .metadata.name'
+}
+
+# co_fresh_area <subjects>: whether an area's commit subjects, oldest first, are those of a new area:
+# the empty root, the layout, then only ledger mirror writes (state_area.rs).
+co_fresh_area() {
+  [ "$(head -n2 <<<"$1")" = $'Create the repository\nCreate the state area' ] &&
+    ! sed 1,2d <<<"$1" | grep -qvx 'Update ledger.md'
 }
 
 # co_psql <sql>: one query against the release's Postgres.
@@ -202,10 +210,12 @@ coordinator_steps() {
     ! grep -qF "$d2" <<<"$briefing" || coord_fail "C7 the briefing names the lost daemon: $briefing"
     ! grep -qF "$d7" <<<"$briefing" || coord_fail "C7 the briefing names the new daemon: $briefing"
     pod="$(cok get pods -l "micold.dev/daemon=$d7" -o name | head -n1)"
+    # A new area's history is the empty root and the layout, then only the runtime's ledger
+    # mirror of c2's unit rows (FR-017; the C5 unit makes one): no commit of the old area.
     area="$(cok exec "$pod" -c daemon -- sh -c \
-      "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$c2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && { [ -e \"\$a/notes/old.md\" ] && echo old; git -C \"\$a\" rev-list --count HEAD; }")" ||
+      "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$c2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && { [ -e \"\$a/notes/old.md\" ] && echo old; git -C \"\$a\" log --reverse --format=%s; }")" ||
       coord_fail "C7 no area of c2 on $d7"
-    [ "$area" = 1 ] || coord_fail "C7 the new area is not the initial layout with one commit: '$area'"
+    co_fresh_area "$area" || coord_fail "C7 the new area is not the initial layout and its ledger: '$area'"
   fi
   say "coordinator: C7 done (c2 on ${d7:-none})"
 

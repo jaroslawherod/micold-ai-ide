@@ -107,3 +107,28 @@ Where the M3 code differs from plan.md and tasks.md, and why each is accepted.
 - **The briefing after a session end names the coordinator's running units on every daemon** (F5); the
   one after a loss names those on the lost pod, and a retire done again names the units the first one
   stopped there (F6).
+
+## CI red on PR #2752 (run 50458405867, head b559ab3ef; still red on 007a4892e)
+
+Three failures, each a test that had not caught up with M3's intended behaviour; no code changed.
+
+- **`tests/one_session_per_worktree.rs`** (`a_coordinator_area_holds_one_coordinator_session_bound_to_it`,
+  M1): it asserted that a start after the session *stopped* is still refused `Busy`. Review A M3 F6
+  made a restart archive a session that no longer runs and start a new one (FR-009: "starts a new
+  coordinator session only if none is running"); FR-018 refuses a second session only while one is
+  there. The test now asserts `Busy` while the session runs, and after the stop a new session with
+  `area_created: false` that replaces the ended one (one session in the area). Reproduced locally on
+  007a4892e before the change; the later commits 4342d51fa and d10f19078 did not touch it.
+- **`scripts/e2e-kind-coordinator-area.sh`** (provisioner shard, C2 "the pod … is still there after
+  stop"): C2 stopped the daemon with `confirm_sessions: []`. Since M3 T026 the session probe counts the
+  area's coordinator session (`list.rs`), so the stop answers `confirmation_required` naming it and
+  the pod stays (as it must: a stop never ends a running session unconfirmed). C2 now asserts that the
+  stop names the coordinator session, then confirms it, as `e2e-kind-listener.sh`'s `listener_stop`
+  does. `quickstart.md` C2 says so.
+- **`scripts/e2e-kind-coordinator.sh`** (coordinator shard, C7 "not the initial layout with one commit:
+  '3'"): a new area never has one commit. `StateArea::create` makes the empty root on `main` and the
+  layout on `state` (2), and the runtime's `ledger.md` mirror of c2's unit rows (the C5 unit) is a
+  third, as FR-017 requires. No `notes/old.md` was there, so the area was fresh. C7 now checks the
+  commit subjects (`co_fresh_area`: the root, the layout, then only `Update ledger.md`), which fails
+  on any commit carried over from the old area; `quickstart.md` C7 says so. The subjects are pinned
+  in-process by `tests/state_area.rs` `a_new_areas_history_is_the_root_the_layout_and_ledger_writes`.

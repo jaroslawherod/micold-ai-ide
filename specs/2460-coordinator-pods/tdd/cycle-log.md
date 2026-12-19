@@ -187,3 +187,18 @@ pass. Where the red was shown by mutation (the code was written with the test), 
 - green: daemon lib `coordinator_` 22, `hosts_tests` 2; `--test orchestrator coordinator` 34 (+1 Postgres
   ignored); provisioning_stop_remove 8, provisioning_version 6, provisioning_client_api 7. fmt and clippy
   (`-D warnings`) clean.
+
+## Cycle 16 — CI red on PR #2752 (daemon test, kind C2, kind C7)
+
+- red: `cargo test -p micold-daemon --test one_session_per_worktree a_coordinator_area_holds` failed
+  on 007a4892e as in CI (`one_session_per_worktree.rs:1925`: `CoordinatorSessionStarted { area_created:
+  false }` where the M1 test still expected `Busy` after the stop). The test was wrong against FR-009 /
+  FR-018 (drift-M3.md, *CI red on PR #2752*); rewritten to assert `Busy` while live and a replacing
+  session after the stop. Kind C2 and C7 cannot run here: both script expectations were wrong
+  against M3 (stop asks to confirm the area session; a new area has 2 creation commits plus ledger
+  mirror writes) and were reasoned from the scripts and `state_area.rs`, `list.rs`, `service.rs`.
+- characterization (passes on the unchanged code, pins what C7 now reads):
+  `state_area::a_new_areas_history_is_the_root_the_layout_and_ledger_writes`.
+- green: `--test one_session_per_worktree coordinator` 1; `--test main state_area` 9;
+  `scripts/tests/e2e-kind.test.sh`, `e2e-kind-common.test.sh` pass; `bash -n` both kind scripts; fmt
+  and clippy `-p micold-daemon --lib --tests -D warnings` clean.
