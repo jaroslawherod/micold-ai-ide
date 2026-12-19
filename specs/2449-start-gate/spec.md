@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Closed 2026-12-19 — shipped in PRs #2710, #2713, #2736, #2760 (default mode `warn` until M5 of #2286, D7)
 
 **Input**: Issue #2449, M4 of epic #2286 (`specs/2286-coordinator/plan.md`): port `supervisor.sh cap` and `gate` (memory from the daemon's own cgroup, load, live count; a coordinator weighs one third of a worker) into a pure core function called by `create_session`. Test: 6 GiB limit, 1536 MiB reserve and per-unit gives 3 workers plus the coordinator; a refusal carries `no_capacity` (M23 code) and a reason.
 

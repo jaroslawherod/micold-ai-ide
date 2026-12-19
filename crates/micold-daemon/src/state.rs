@@ -12877,6 +12877,105 @@ mod prompt_lookup_bound_tests {
 }
 
 #[cfg(test)]
+mod live_session_counts_tests {
+    use super::*;
+    use micold_core::depth::Standing;
+    use micold_core::project::{Availability, Project};
+    use micold_core::session::{Session, SessionLabel};
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspace::Workspace;
+
+    fn record(n: u128, mode: TerminalMode) -> Session {
+        Session::restored(
+            SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+            SessionLocation::Default,
+            SessionLabel::Pending,
+            mode,
+            AiCli::ClaudeCode,
+        )
+    }
+
+    fn id(n: u128) -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    /// A daemon storing the sessions 1 (a worker, no stored role), 2 (stored as a coordinator),
+    /// 3 (archived), 4 (a shell, not an AI CLI) and 5 (a worker); none of them runs a process.
+    fn daemon() -> (DaemonState, tempfile::TempDir) {
+        let store = tempfile::tempdir().unwrap();
+        let project = PathBuf::from("/tmp/live-counts-project");
+        let mut coordinator = record(2, TerminalMode::AiCli);
+        coordinator.standing = Some(Standing::coordinator_area());
+        let mut archived = record(3, TerminalMode::AiCli);
+        archived.archive();
+        let workspace = Workspace {
+            projects: vec![Project::new(project.clone(), true, Availability::Available)],
+            active: Some(project.clone()),
+            sessions: [(
+                project,
+                vec![
+                    record(1, TerminalMode::AiCli),
+                    coordinator,
+                    archived,
+                    record(4, TerminalMode::Regular),
+                    record(5, TerminalMode::AiCli),
+                ],
+            )]
+            .into(),
+            ..Default::default()
+        };
+        JsonFileStore::at(store.path().join("projects.json"))
+            .save(&workspace)
+            .unwrap();
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.path().join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(
+                store.path().join("settings.json"),
+            )),
+        ));
+        (state, store)
+    }
+
+    /// FR-005: stored sessions that run nothing count for nothing.
+    #[test]
+    fn stored_sessions_with_no_process_count_for_nobody() {
+        let (state, _store) = daemon();
+        assert_eq!(state.live_session_counts(), (0, 0));
+    }
+
+    /// FR-005: a session still starting counts, by its stored role; an archived session and a
+    /// non-AI-CLI session count for neither, and a coordinator is not a worker.
+    #[test]
+    fn starting_sessions_count_by_stored_role_and_archived_and_shell_sessions_not() {
+        let (state, _store) = daemon();
+        state.begin_start(id(1));
+        assert_eq!(state.live_session_counts(), (1, 0), "a worker starting");
+        state.begin_start(id(2));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "a coordinator starting"
+        );
+        state.begin_start(id(3));
+        state.begin_start(id(4));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "archived and shell sessions count for neither"
+        );
+        state.begin_start(id(5));
+        assert_eq!(state.live_session_counts(), (2, 1));
+        state.finish_start(id(1));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "a finished start is not live"
+        );
+    }
+}
+
+#[cfg(test)]
 mod setup_lock_tests {
     use super::*;
     use micold_core::settings::JsonFileSettingsStore;

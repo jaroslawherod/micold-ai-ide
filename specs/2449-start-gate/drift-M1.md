@@ -28,3 +28,9 @@ Full paths, with the reason above (the orchestrator fixtures now use `serve_tool
 - deploy/helm/micold/templates/deployment.yaml
 - deploy/helm/micold/values.schema.json
 - deploy/helm/micold/values.yaml
+
+## Late additions (found by the close)
+
+`deploy/helm/micold/ci/local-fakes.yaml`, `scripts/e2e-kind-upgrade.sh`, `scripts/local-stack-kind.sh` and
+`scripts/tests/chart-local.test.sh`: the kind e2e and local stack runs create sessions through the new
+gate, so they pin `startGateMode: warn` (CI fixes of this milestone's PR).
