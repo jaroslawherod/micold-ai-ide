@@ -56,12 +56,12 @@ milestones:
     tasks: "T033–T040"
     tier: full
     deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap), latest per coordinator, shown by get_coordinator_runtime.backup, deleted on removal; kind C4 backup wait (D15, split D17)"
-    state: planned
+    state: queued
   - id: M5
     tasks: "T041–T048"
     tier: full
     deliverable: "area restored from the orchestrator's backup on the new pod after a pod+volume loss, briefing area sentence; kind C7: coordinator pod and claim deleted, notes/old.md and its commit restored (D15, split D17)"
-    state: planned
+    state: queued
 tasks:
   - id: spec
     unit: spec unit
@@ -578,6 +578,18 @@ reviews:
     snapshot: "fe8c962747d82ceb0fc5de4233bd938dc8911409:3f19e95c45e2da3679f1523457a9b3c9471f4714"
     head: 3f19e95c45e2da3679f1523457a9b3c9471f4714
     verdict: "CLEAN (2 MINOR, not acted on: C2 confirmed-stop reply unchecked, co_fresh_area accepts any carried 'Update ledger.md' commit). Was: scoped re-review of the red-CI fix (run 50458405867): M1 area test expected Busy after a stop (FR-009 restart replaces); kind C2 stop must confirm the area session (T026 probe); kind C7 a new area has root+layout+ledger commits, not one. Does not count toward the limit unless it finds a BLOCKER or MAJOR"
+  - review: "Review M4 amendment (spec+plan+tasks)"
+    round: 1
+    scope: specs/2460-coordinator-pods amendment diff vs 26665b315
+    snapshot: "2ac6d2e18d936ba0c50e4f5a373d832c7dd41c5a:26665b3154695d57864ae1b1267522a5627a0950"
+    head: 424ccd1f8a95666182b00dbf3c34402a8bfa9895
+    verdict: "CHANGES: 2 MAJOR (F1 restore code location, F2 M4 size) + 3 MINOR (F3 no-answer restore, F4 Option bytes helper, F5 bundle ordering); all fixed in 424ccd1f8a95666182b00dbf3c34402a8bfa9895"
+  - review: "Review M4/M5 amendment (spec+plan+tasks)"
+    round: 2
+    scope: "fix diff of round 1 (F1-F5, M4/M5 split)"
+    snapshot: "93213241a278fa2c972d8fe2d90a29d784c9db7d:424ccd1f8a95666182b00dbf3c34402a8bfa9895"
+    head: 424ccd1f8a95666182b00dbf3c34402a8bfa9895
+    verdict: pending
 declined: []
 handover: |
   M3 merged 2026-12-19 (PR #2752 -> e1386c5f7). Built in 6 opus unit parts; 4 review rounds (r1 1 BLOCKER + 8 MAJOR, r2 5 MAJOR + 2 MINOR, r3 CLEAN + 1 MINOR fixed, r4 CLEAN). First CI run was red on three tests out of date with M3 behaviour (area session restart replaces an ended session; stop of a daemon hosting an area session needs confirm; a new area has root+layout+ledger commits). Open MINORs from r4 (kind scripts only): C2 confirmed-stop reply unchecked; co_fresh_area lets a carried 'Update ledger.md' commit pass. revoke_daemon on loss has no in-process test (no CA in harness; drift-M3.md). Next unit: M4 per D15 — amend spec FR-019/plan for the state-area bundle backup and review them before the milestone. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs.
