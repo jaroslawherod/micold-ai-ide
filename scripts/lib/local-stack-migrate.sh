@@ -109,7 +109,7 @@ mig_job() {
   kubectl --context "$CONTEXT" -n "$ns" delete job "$name" --ignore-not-found 9>&- >/dev/null 2>&1 || true
   printf '%s\n' "$doc" | kubectl --context "$CONTEXT" -n "$ns" apply -f - 9>&- >/dev/null || { MIG_LOG="cannot create Job $name"; return 1; }
   st=""
-  for i in $(seq 1 "${MICOLD_LOCAL_MIGRATE_JOB_WAIT:-900}"); do
+  for i in $(seq 1 "${MICOLD_LOCAL_MIGRATE_JOB_WAIT:-10000}"); do
     st="$(kubectl --context "$CONTEXT" -n "$ns" get job "$name" -o 'jsonpath={.status.succeeded} {.status.failed}' 9>&- 2>/dev/null || true)"
     case "$st" in 1\ *) break ;; *\ 1) break ;; esac
     # A pod that cannot start never fails the Job: stop at once with the pod's reason, not after
