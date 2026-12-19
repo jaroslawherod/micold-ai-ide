@@ -162,13 +162,21 @@ impl DedicatedPods {
         let hooks = Arc::clone(self);
         self.runtime.spawn(async move {
             let rows = tokio::task::spawn_blocking(move || {
-                let mut rows = tokens.coordinator_runtime.dedicated_live()?;
+                let rows = tokens.coordinator_runtime.dedicated_live()?;
                 // The relink bound counts only time this orchestrator watched (review A2 M3 F4):
-                // a link last seen down before the restart gets the whole bound again.
-                for row in rows.iter_mut().filter(|row| row.unlinked_since.is_some()) {
-                    if coordinator_pods::watched(row.state) {
-                        row.unlinked_since = None;
-                        tokens.coordinator_runtime.put_if(row, row.state)?;
+                // a link last seen down before the restart gets the whole bound again. Only that
+                // column is written (review A3 F1), and a failed clear leaves the others driven.
+                for row in rows.iter().filter(|row| row.unlinked_since.is_some()) {
+                    if !coordinator_pods::watched(row.state) {
+                        continue;
+                    }
+                    let store = &tokens.coordinator_runtime;
+                    if let Err(error) = store.clear_unlinked_since(&row.coordinator, row.state) {
+                        tracing::warn!(
+                            %error,
+                            coordinator = %row.coordinator,
+                            "coordinator pods: the relink clock was not reset on start"
+                        );
                     }
                 }
                 Ok::<_, micold_core::orchestrator::StoreError>(rows)

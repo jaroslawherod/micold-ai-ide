@@ -115,6 +115,28 @@ impl SqlCoordinatorRuntimeStore {
         })
     }
 
+    /// Clear the coordinator's `unlinked_since` only while its row is `expected`, every other
+    /// field kept as stored (#2460 M3 review r3 A F1: the boot clear never writes over a hook's
+    /// newer session or briefing): `false` when it has no row or is in another state.
+    pub fn clear_unlinked_since(
+        &self,
+        coordinator: &str,
+        expected: PodState,
+    ) -> Result<bool, StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "UPDATE coordinator_runtime SET unlinked_since = NULL \
+                 WHERE tenant_id = $1 AND coordinator_id = $2 AND state = $3",
+            )
+            .bind(self.tenant())
+            .bind(coordinator.to_owned())
+            .bind(expected.as_str())
+            .execute(self.db.pool())
+            .await
+            .map(|done| done.rows_affected() > 0)
+        })
+    }
+
     /// `query` with the tenant and `row`'s fields bound as `$1` to `$14`, in [`RUNTIME_COLUMNS`]'s
     /// order.
     fn bound<'q>(
