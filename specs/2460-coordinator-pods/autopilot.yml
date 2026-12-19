@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: milestones
-next_step: "M1 red CI round 1 fixed (kind provisioner C2: the seed init container failed on a start after a stop, cp onto its own read-only daemon.toml; seed now removes it first, test the_seed_runs_again_over_the_read_only_config_a_first_start_left); wait for CI on PR #2737, then merge on green"
+next_step: "M1 red CI round 2 fixed (kind provisioner C2: a start after a stop failed at create_secrets, internal: the minter refused a token for the already enrolled daemon (CreateRefusal::DaemonEnrolled); MintError::Enrolled now starts the pod with no enrollment from the kept volume; test a_start_after_a_stop_runs_the_enrolled_daemon_again_without_a_token); wait for CI on PR #2737, then merge on green"
 prs:
   - pr: 2732
     purpose: design

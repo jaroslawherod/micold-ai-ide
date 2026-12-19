@@ -33,6 +33,7 @@ struct Rig {
     cluster: Arc<FakeCluster>,
     audit: Arc<MemoryAuditStore>,
     probe: Arc<FakeProbe>,
+    minter: Arc<FakeMinter>,
     service: Arc<ProvisioningService>,
 }
 
@@ -54,10 +55,11 @@ fn rig() -> Rig {
         poll: Duration::from_millis(5),
     };
     let provisioner = PodProvisioner::new(cluster.clone(), config);
+    let minter = FakeMinter::new();
     let service = Arc::new(ProvisioningService::new(
         Arc::clone(&store),
         vec![provisioner as Arc<dyn Provisioner>],
-        FakeMinter::new(),
+        minter.clone(),
         Arc::new(LinkOutcomeSink::new()),
         Arc::clone(&audit) as Arc<dyn AuditStore>,
         Arc::new(|| 1_000),
@@ -75,6 +77,7 @@ fn rig() -> Rig {
         cluster,
         audit,
         probe,
+        minter,
         service,
     }
 }
@@ -220,6 +223,41 @@ fn a_confirmed_stop_removes_the_pod_and_keeps_the_volume() {
     assert_eq!(rig.state("d1"), ProvisionState::Stopped);
     assert_eq!(rig.cluster.names(ObjectKind::Pod), Vec::<String>::new());
     assert_eq!(rig.cluster.names(ObjectKind::Pvc), [names("d1").pvc]);
+}
+
+/// #2460 M1 C2: the daemon enrolled on its first start, so no new token can be minted for it; a
+/// start after a stop runs it again from the kept volume, with no enrollment.
+#[test]
+fn a_start_after_a_stop_runs_the_enrolled_daemon_again_without_a_token() {
+    let rig = rig();
+    rig.running("d1");
+    rig.minter.enrolled("d1");
+    rig.probe.set("d1", Some(Vec::new()));
+    assert!(matches!(
+        rig.owner("d1", stop(&[])).unwrap(),
+        ServerBody::Ok
+    ));
+    assert_eq!(rig.state("d1"), ProvisionState::Stopped);
+    rig.link_when_the_pod_exists("d1");
+    let start = RequestBody::StartProvisionedDaemon {
+        daemon: "d1".into(),
+    };
+    rig.owner("d1", start).unwrap();
+    assert_eq!(rig.state("d1"), ProvisionState::Running);
+    let stored = rig.store.get("d1").unwrap().unwrap();
+    assert_eq!(stored.desired, Desired::Running);
+    assert!(!rig
+        .cluster
+        .names(ObjectKind::Secret)
+        .contains(&names("d1").enroll));
+    let pod = rig.cluster.body(ObjectKind::Pod, &names("d1").pod).unwrap();
+    let inits: Vec<&str> = pod["spec"]["initContainers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|c| c["name"].as_str())
+        .collect();
+    assert!(!inits.contains(&"enroll"), "init containers: {inits:?}");
 }
 
 #[test]

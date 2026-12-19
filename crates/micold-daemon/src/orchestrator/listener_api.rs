@@ -189,6 +189,7 @@ impl ListenerApi {
                 (200, body.to_string())
             }
             Err(MintError::BadDaemonId) => (404, http_min::error_body("unknown_daemon")),
+            Err(MintError::Enrolled) => (409, http_min::error_body("already_enrolled")),
             Err(MintError::Refused(reason)) => {
                 tracing::warn!(daemon = %id, reason = %reason, "listener enrolment refused");
                 (409, http_min::error_body("already_enrolled"))

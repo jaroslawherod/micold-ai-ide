@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use micold_core::cancel::CancelToken;
-use micold_core::orchestrator::enroll::{CreateToken, Endpoints, EnrollmentService};
+use micold_core::orchestrator::enroll::{CreateRefusal, CreateToken, Endpoints, EnrollmentService};
 use micold_core::orchestrator::provisioning::{
     FailureCause, LinkRefusedReason, ProvisionFailure, Step,
 };
@@ -101,7 +101,9 @@ pub struct EnrollmentGrant {
 pub enum MintError {
     /// The id is not a valid daemon id.
     BadDaemonId,
-    /// The daemon already enrolled, or the store failed.
+    /// The daemon already enrolled: its volume holds the certificate, so it needs no token.
+    Enrolled,
+    /// The store failed.
     Refused(String),
 }
 
@@ -186,7 +188,10 @@ impl EnrollmentMinter for ServiceMinter {
                 tokio::task::spawn_blocking(move || service.create(&actor, &request, now))
                     .await
                     .map_err(|e| MintError::Refused(e.to_string()))?
-                    .map_err(|e| MintError::Refused(format!("{e:?}")))?;
+                    .map_err(|e| match e {
+                        CreateRefusal::DaemonEnrolled => MintError::Enrolled,
+                        other => MintError::Refused(format!("{other:?}")),
+                    })?;
             self.minted
                 .lock()
                 .unwrap_or_else(|p| p.into_inner())
