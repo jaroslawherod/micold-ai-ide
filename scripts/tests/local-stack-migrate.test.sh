@@ -54,7 +54,7 @@ check "dump runs as UID 70 on the copy, socket only, and writes dump.sql only af
 check "dump records project_registry's identities and names in expected.json (FR-021: the old orchestrator's projects)" bash -c 'grep -q "to_regclass(.public.project_registry.)" <<<"$1" && grep -q "json_build_object(.identity., identity, .name., name) ORDER BY identity), .\[\].) FROM project_registry" <<<"$1" && grep -q "'"'"'registry'"'"', \$registry" <<<"$1"' _ "$t"
 t="$(doc copy)"
 check "copy rejects a file its owner cannot read, per file, though it runs as root" bash -c 'grep -q "find \"\$src\" ! -type l ! -perm -u=r" <<<"$1" && grep -q "printf .%s\\\\n. \"\$bad\" | sed .s/^/UNREADABLE /." <<<"$1"' _ "$t"
-check "the templates substitute names only (no placeholder for a secret)" bash -c '! grep -oE "__[A-Z]+__" "$1" | sort -u | grep -vxE "__(NAME|NS|IMAGE|SRC|DST|OUT|PATHS|CLUSTER|DAEMON)__"' _ "$JOBS"
+check "the templates substitute names only (no placeholder for a secret)" bash -c '! grep -oE "__[A-Z]+__" "$1" | sort -u | grep -vxE "__(NAME|NS|IMAGE|SRC|DST|OUT|EXCL|PATHS|CLUSTER|DAEMON)__"' _ "$JOBS"
 
 # --- Stubs ------------------------------------------------------------------------------------------
 mkdir "$tmp/bin" "$tmp/run"
