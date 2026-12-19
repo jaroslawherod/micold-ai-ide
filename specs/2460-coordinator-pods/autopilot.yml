@@ -12,8 +12,8 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: milestones
-next_step: "M1 verify round 2: dispatch reviews A2 and B2 (sonnet, fix diff) from /tmp/scratch-2460/m1-review-A2.txt and -B2.txt; on CLEAN fill REVIEW_A/REVIEW_B in /tmp/scratch-2460/m1-pr-body.md, record verdicts, mark PR #2737 ready"
-prs: []
+next_step: "M1 verify round 3: dispatch reviews A3 and B3 (sonnet, fix diff) from /tmp/scratch-2460/m1-review-A3.txt and -B3.txt; on CLEAN fill REVIEW_A/REVIEW_B in /tmp/scratch-2460/m1-pr-body.md, mark PR #2737 ready"
+prs: [2737]
 milestones:
   - id: M1
     tasks: "T001–T014"
@@ -335,6 +335,30 @@ reviews:
     scope: origin/main...HEAD
     snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
     head: 880211ab753215aec4728fea37b4ce0cb1ae8c36
+    verdict: pending
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: "CHANGES: F1 MAJOR fixed (running daemon recorded in runtime instance; test red then green)"
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M1.md full paths; plan-drift exit 0)"
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 3
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: pending
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 3
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
     verdict: pending
 declined: []
 handover: None.
