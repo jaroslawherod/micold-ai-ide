@@ -421,6 +421,7 @@ enum StoredAiCli {
     Pi,
     Codex,
     OpenCode,
+    Antigravity,
 }
 
 impl From<AiCli> for StoredAiCli {
@@ -431,6 +432,7 @@ impl From<AiCli> for StoredAiCli {
             AiCli::Pi => StoredAiCli::Pi,
             AiCli::Codex => StoredAiCli::Codex,
             AiCli::OpenCode => StoredAiCli::OpenCode,
+            AiCli::Antigravity => StoredAiCli::Antigravity,
         }
     }
 }
@@ -443,6 +445,7 @@ impl From<StoredAiCli> for AiCli {
             StoredAiCli::Pi => AiCli::Pi,
             StoredAiCli::Codex => AiCli::Codex,
             StoredAiCli::OpenCode => AiCli::OpenCode,
+            StoredAiCli::Antigravity => AiCli::Antigravity,
         }
     }
 }

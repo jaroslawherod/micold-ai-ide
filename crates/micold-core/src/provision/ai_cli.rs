@@ -359,7 +359,12 @@ mod tests {
     fn the_pinned_table_has_one_row_per_cli_with_the_sandbox_images_versions() {
         let t = AiCliTable::pinned();
         let clis: Vec<_> = t.rows().iter().map(|r| r.cli).collect();
-        assert_eq!(clis, AiCli::ALL);
+        // Antigravity's row waits on the #2740 T001 spike (T003/T004 add it and drop this filter).
+        let packaged: Vec<_> = AiCli::ALL
+            .into_iter()
+            .filter(|cli| *cli != AiCli::Antigravity)
+            .collect();
+        assert_eq!(clis, packaged);
         let want = [
             ("@anthropic-ai/claude-code", "2.1.247"),
             ("@github/copilot", "1.0.80"),
@@ -696,7 +701,8 @@ mod tests {
             Some(false),
         )]);
         assert_eq!(table.row(AiCli::Pi), None);
-        assert_eq!(table.rows().len(), AiCli::ALL.len() - 1);
+        // No Antigravity row until #2740 T004, so one fewer row than variants, and Pi dropped.
+        assert_eq!(table.rows().len(), AiCli::ALL.len() - 2);
         let selected = super::super::selected_rows(
             &table,
             &crate::sandbox::AiCliSelection(BTreeSet::from(AiCli::ALL)),

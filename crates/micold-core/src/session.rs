@@ -66,6 +66,9 @@ pub enum AiCli {
     Codex,
     /// The `opencode` CLI (feature 488).
     OpenCode,
+    /// Google's Antigravity CLI, `agy` (#2740). Structured only: it speaks ACP over stdio and has
+    /// no terminal session ([`KindRefusal::TerminalNotSupported`]).
+    Antigravity,
 }
 
 impl AiCli {
@@ -73,12 +76,13 @@ impl AiCli {
     ///
     /// The UI's menus are built from this, so the order is not incidental — it is what the user
     /// sees. Kept sorted, so this and any `BTreeSet<AiCli>` agree.
-    pub const ALL: [AiCli; 5] = [
+    pub const ALL: [AiCli; 6] = [
         AiCli::ClaudeCode,
         AiCli::Copilot,
         AiCli::Pi,
         AiCli::Codex,
         AiCli::OpenCode,
+        AiCli::Antigravity,
     ];
 }
 
@@ -88,7 +92,7 @@ pub enum SessionKind {
     /// Today's session: the CLI in a pseudo-terminal.
     #[default]
     Terminal,
-    /// The CLI over pipes, speaking stream-json; Claude Code only.
+    /// The CLI over pipes: stream-json for Claude Code, ACP for Antigravity.
     Structured,
 }
 
@@ -98,12 +102,15 @@ impl SessionKind {
         matches!(self, Self::Terminal)
     }
 
-    /// Whether `provider` can run a session of this kind (FR-003): every CLI runs a terminal
-    /// session; only a CLI with [`AiCliProvider::structured_args`] runs a structured one.
+    /// Whether `provider` can run a session of this kind (FR-003): every CLI but Antigravity runs a
+    /// terminal session; only a CLI with [`AiCliProvider::structured_args`] runs a structured one.
     ///
     /// [`AiCliProvider::structured_args`]: crate::provider::AiCliProvider::structured_args
     pub fn check(self, provider: AiCli) -> Result<(), KindRefusal> {
         match self {
+            Self::Terminal if provider == AiCli::Antigravity => {
+                Err(KindRefusal::TerminalNotSupported(provider))
+            }
             Self::Terminal => Ok(()),
             Self::Structured if provider.provider().structured_args().is_some() => Ok(()),
             Self::Structured => Err(KindRefusal::NotSupported(provider)),
@@ -116,6 +123,8 @@ impl SessionKind {
 pub enum KindRefusal {
     /// The CLI has no structured mode.
     NotSupported(AiCli),
+    /// The CLI runs only structured sessions (Antigravity, #2740).
+    TerminalNotSupported(AiCli),
     /// A plain shell runs no AI CLI, so it cannot be structured (#2225 FR-005).
     PlainShell,
 }
@@ -130,8 +139,11 @@ pub fn resolve_new_kind(
     structured: Option<bool>,
 ) -> Result<SessionKind, KindRefusal> {
     match (provider, structured) {
-        (_, Some(false)) | (None, None) => Ok(SessionKind::Terminal),
+        (None, Some(false) | None) => Ok(SessionKind::Terminal),
         (None, Some(true)) => Err(KindRefusal::PlainShell),
+        (Some(cli), Some(false)) => SessionKind::Terminal
+            .check(cli)
+            .map(|()| SessionKind::Terminal),
         (Some(cli), Some(true)) => SessionKind::Structured
             .check(cli)
             .map(|()| SessionKind::Structured),
@@ -147,7 +159,12 @@ impl fmt::Display for KindRefusal {
         match self {
             Self::NotSupported(provider) => write!(
                 f,
-                "{} has no structured mode: only Claude Code sessions can be structured",
+                "{} has no structured mode: only Claude Code and Antigravity sessions can be structured",
+                provider.provider().display_name()
+            ),
+            Self::TerminalNotSupported(provider) => write!(
+                f,
+                "{} runs only structured sessions: it has no terminal session",
                 provider.provider().display_name()
             ),
             Self::PlainShell => f.write_str("a terminal session cannot be structured"),
