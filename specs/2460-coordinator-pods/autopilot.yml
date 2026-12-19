@@ -324,6 +324,18 @@ reviews:
     snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
     head: 6eafcc44a28a5bdc000896e3bc26fb1dc547c523
     verdict: "CHANGES: F1 MAJOR fixed (drift-M1.md), F2 MINOR fixed (tdd/cycle-log.md)"
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: 880211ab753215aec4728fea37b4ce0cb1ae8c36
+    verdict: pending
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: 880211ab753215aec4728fea37b4ce0cb1ae8c36
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
