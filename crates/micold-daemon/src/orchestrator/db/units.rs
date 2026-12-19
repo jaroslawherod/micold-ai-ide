@@ -123,7 +123,7 @@ impl UnitStore for SqlUnitStore {
             .bind(id.clone())
             .bind(new.project().to_owned())
             .bind(new.worktree().to_owned())
-            .bind(IMPLICIT_COORDINATOR.to_owned())
+            .bind(new.coordinator().as_str().to_owned())
             .bind(new.daemon().to_owned())
             .bind(to_i64(now))
             .execute(&mut *tx)
@@ -135,7 +135,7 @@ impl UnitStore for SqlUnitStore {
                 id: UnitId::new(id),
                 project: new.project().to_owned(),
                 worktree: new.worktree().to_owned(),
-                coordinator: CoordinatorId::implicit(),
+                coordinator: new.coordinator(),
                 attempt: 1,
                 state: UnitState::Running,
                 pr: None,

@@ -90,3 +90,22 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   effects (the row recorded before it starts; a session answer re-steps to `running`); 5 passed. Refactor: none.
 - notes: T018's full-stack test (`tests/orchestrator/coordinator_pods.rs`, `FakeInstances`, store reopen,
   attribution) and the real adapter are not written yet; T018 and T019 stay open (handover).
+
+## Cycle 11 — M2 T019 rest, T020/T021 server side (part 3)
+
+- test: `coordinator_pods::tests::a_daemon_that_refuses_the_session_is_a_bounded_failed_attempt` (the gap part 2
+  named: a refused session start was retried on every tick with no bound); `classify` gains `start_coordinator`
+  (write, no daemon); `tests/provisioning_client_api.rs`
+  `a_coordinators_daemon_is_refused_to_the_owner_and_shows_its_coordinator` (T020: stop, remove, replace, start,
+  edit refused `coordinator_owned` naming the coordinator; the row lists `coordinator {id, name, state, cause}`;
+  another row is still the owner's).
+- red: T020 by mutation (the `acted_on` refusal disabled): 1 failed at provisioning_client_api.rs:388. The refused
+  session test was written with the fix, not run red first (the old arm only logged, so the loop of 20 ticks
+  never reaches `failed`).
+- green: a refused session start is a failed attempt (`coordinator.pod.failed`, detail names the refusal), the
+  instance removed; 6 lib tests, classify 27, provisioning_client_api 7 passed.
+- code: `coordinator_hooks.rs` (`CoordinatorHooks`, `DedicatedPods` = `PodPorts` adapter, `Owners`),
+  `coordinator_runtime::{start_in_area, write_mirror, restart}`, `TokenService::set_coordinator_hooks` and the one
+  call after `create_coordinator`'s audit, `start_coordinator` request (core + ws), `NewUnit::for_coordinator` and
+  `record_unit` attribution through `SqlCoordinatorRuntimeStore::dedicated_on`, `ProvisioningService`
+  `set_owners`/`set_coordinator_template`/`row`/`insert`/`notify_changed`, wiring in `orchestrator/mod.rs`.

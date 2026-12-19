@@ -222,6 +222,8 @@ pub struct TokenService {
     pub upstreams: super::upstreams::UpstreamService,
     /// Each project's Jira API token (#2341, research R2), under `<data_dir>/jira-tokens`.
     pub(super) jira_tokens: super::jira_tokens::JiraTokenStore,
+    /// What a created coordinator starts (#2460 M2, research R1); none without provisioning.
+    coordinator_hooks: std::sync::OnceLock<Arc<dyn super::coordinator_hooks::CoordinatorHooks>>,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
 }
@@ -266,6 +268,7 @@ impl TokenService {
                 Arc::clone(&clock),
             )?,
             jira_tokens: super::jira_tokens::JiraTokenStore::new(data_dir),
+            coordinator_hooks: std::sync::OnceLock::new(),
             audit: SqlAuditStore::new(db, tenant),
             clock,
         };
@@ -508,7 +511,26 @@ impl TokenService {
             record.id.as_str(),
             &change_detail(&record.projects, &[]),
         );
+        // Its dedicated pod starts after the commit, in the background (#2460, FR-001).
+        if let Some(hooks) = self.coordinator_hooks.get() {
+            hooks.created(record.id.as_str());
+        }
         Ok(record.into())
+    }
+
+    /// Install what a created coordinator starts (#2460 M2); set once, at wiring.
+    pub fn set_coordinator_hooks(
+        &self,
+        hooks: Arc<dyn super::coordinator_hooks::CoordinatorHooks>,
+    ) {
+        let _ = self.coordinator_hooks.set(hooks);
+    }
+
+    /// What a created coordinator starts, when provisioning makes dedicated pods.
+    pub(super) fn coordinator_hooks(
+        &self,
+    ) -> Option<&Arc<dyn super::coordinator_hooks::CoordinatorHooks>> {
+        self.coordinator_hooks.get()
     }
 
     /// Replace coordinator `coordinator`'s selection with `projects` (#2451, FR-004, FR-005). A

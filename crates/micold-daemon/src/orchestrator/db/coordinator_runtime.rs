@@ -103,6 +103,22 @@ impl SqlCoordinatorRuntimeStore {
         row.map(|row| self.runtime_row(&row)).transpose()
     }
 
+    /// The row of the dedicated coordinator whose current instance is `daemon` (#2460 R8,
+    /// FR-015), if any: its units are its own and its provisioned row is not the owner's to touch.
+    pub fn dedicated_on(&self, daemon: &str) -> Result<Option<RuntimeRow>, StoreError> {
+        let row = self.db.run(async {
+            sqlx::query(&format!(
+                "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
+                 WHERE tenant_id = $1 AND instance = $2 AND placement = 'dedicated'"
+            ))
+            .bind(self.tenant())
+            .bind(daemon.to_owned())
+            .fetch_optional(self.db.pool())
+            .await
+        })?;
+        row.map(|row| self.runtime_row(&row)).transpose()
+    }
+
     fn runtime_row(&self, row: &AnyRow) -> Result<RuntimeRow, StoreError> {
         let corrupt = |_| self.db.corrupt("a coordinator runtime row");
         let placement: String = row.try_get("placement").map_err(corrupt)?;

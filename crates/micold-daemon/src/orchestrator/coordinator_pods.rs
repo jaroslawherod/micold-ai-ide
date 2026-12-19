@@ -12,6 +12,8 @@ use micold_core::orchestrator::coordinator_pod::{
     step, Bounds, Effect, InstanceSeen, Observation, PodCause, PodRecord, PodState, TemplateSeen,
 };
 
+pub use super::coordinator_runtime::AreaSession;
+
 /// What the start task reads and does; every call is the orchestrator's own state or an API it
 /// already has, so a fake drives the task in tests.
 pub trait PodPorts: Send + Sync {
@@ -34,13 +36,13 @@ pub trait PodPorts: Send + Sync {
     fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>>;
     /// Whether the daemon `id` is linked now.
     fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
-    /// Add the coordinator's projects on daemon `id` and start its session there: the session.
+    /// Add the coordinator's projects on daemon `id` and start its session there.
     fn start_session<'a>(
         &'a self,
         coordinator: &'a str,
         daemon: &'a str,
         require_existing_area: bool,
-    ) -> BoxFuture<'a, Result<String, String>>;
+    ) -> BoxFuture<'a, Result<AreaSession, String>>;
 }
 
 /// One look at `coordinator` and the effects of [`step`]: the record after it, `None` when the
@@ -73,19 +75,26 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> O
                     .start_session(coordinator, &daemon, require_existing_area)
                     .await
                 {
-                    Ok(session) => {
+                    Ok(started) => {
                         let answered = Observation {
-                            session: Some(session),
+                            session: Some(started.session),
                             ..seen.clone()
                         };
                         next = step(&next, &answered, bounds).0;
+                        next.last_briefing = Some(started.briefing);
                     }
-                    // Tried again on the next tick: the daemon is linked, the start is cheap.
-                    Err(error) => tracing::warn!(
-                        coordinator,
-                        %error,
-                        "coordinator pod: the session did not start"
-                    ),
+                    // A refused start is a failed attempt: the instance is replaced, and the
+                    // bound of FR-005 ends a daemon that never takes the session.
+                    Err(error) => {
+                        tracing::warn!(coordinator, %error, "coordinator pod: the session did not start");
+                        let detail = format!("the session did not start: {error}");
+                        next =
+                            next.failed_attempt(PodCause::Failed, Some(detail), seen.now, bounds);
+                        ports.remove_instance(&daemon).await;
+                        if next.state == PodState::Failed {
+                            tracing::warn!(coordinator, "coordinator pod: failed");
+                        }
+                    }
                 }
             }
             Effect::Fail(cause) => {
@@ -161,6 +170,7 @@ mod tests {
         started: Mutex<Vec<String>>,
         removed: Mutex<Vec<String>>,
         sessions: Mutex<Vec<String>>,
+        refuse_sessions: Mutex<bool>,
     }
 
     impl Fake {
@@ -174,6 +184,7 @@ mod tests {
                 started: Mutex::default(),
                 removed: Mutex::default(),
                 sessions: Mutex::default(),
+                refuse_sessions: Mutex::new(false),
             }
         }
 
@@ -240,9 +251,18 @@ mod tests {
             _: &'a str,
             daemon: &'a str,
             _: bool,
-        ) -> BoxFuture<'a, Result<String, String>> {
+        ) -> BoxFuture<'a, Result<AreaSession, String>> {
             self.sessions.lock().unwrap().push(daemon.to_owned());
-            Box::pin(async { Ok("s1".to_owned()) })
+            let refused = *self.refuse_sessions.lock().unwrap();
+            Box::pin(async move {
+                if refused {
+                    return Err("occupied".to_owned());
+                }
+                Ok(AreaSession {
+                    session: "s1".to_owned(),
+                    briefing: "you are c1".to_owned(),
+                })
+            })
         }
     }
 
@@ -267,6 +287,7 @@ mod tests {
         let running = tick_once(&fake).await;
         assert_eq!(running.state, PodState::Running);
         assert_eq!(running.session.as_deref(), Some("s1"));
+        assert_eq!(running.last_briefing.as_deref(), Some("you are c1"));
         assert_eq!(*fake.sessions.lock().unwrap(), ["inst-1"]);
         assert_eq!(*fake.inserted.lock().unwrap(), 1);
         tick_once(&fake).await;
@@ -299,6 +320,35 @@ mod tests {
             Some("coordinator.pod.not_enrolled")
         );
         assert_eq!(*fake.inserted.lock().unwrap(), 3);
+        assert_eq!(
+            *fake.removed.lock().unwrap(),
+            ["inst-1", "inst-2", "inst-3"]
+        );
+    }
+
+    #[tokio::test]
+    async fn a_daemon_that_refuses_the_session_is_a_bounded_failed_attempt() {
+        let fake = Fake::new(TemplateSeen::Ready);
+        *fake.refuse_sessions.lock().unwrap() = true;
+        *fake.linked.lock().unwrap() = true;
+        for _ in 0..20 {
+            let record = tick_once(&fake).await;
+            if record.state == PodState::Failed {
+                break;
+            }
+            if record.instance.is_some() {
+                fake.current_is(InstanceSeen::Running);
+            }
+        }
+        let record = fake.record();
+        assert_eq!(record.state, PodState::Failed);
+        assert_eq!(record.cause.as_deref(), Some("coordinator.pod.failed"));
+        assert!(record
+            .cause_detail
+            .as_deref()
+            .is_some_and(|d| d.contains("occupied")));
+        assert_eq!(*fake.inserted.lock().unwrap(), 3);
+        assert_eq!(fake.sessions.lock().unwrap().len(), 3);
         assert_eq!(
             *fake.removed.lock().unwrap(),
             ["inst-1", "inst-2", "inst-3"]

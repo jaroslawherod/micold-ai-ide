@@ -128,12 +128,14 @@ pub struct StoredUnit {
     pub daemon: String,
 }
 
-/// What a new unit needs: a project, a worktree and the daemon it starts on.
+/// What a new unit needs: a project, a worktree, the daemon it starts on and the coordinator it
+/// belongs to (the implicit one unless [`NewUnit::for_coordinator`] names another, #2460 R8).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewUnit {
     project: String,
     worktree: String,
     daemon: String,
+    coordinator: Option<CoordinatorId>,
 }
 
 impl NewUnit {
@@ -154,7 +156,22 @@ impl NewUnit {
             project,
             worktree,
             daemon: daemon.into(),
+            coordinator: None,
         })
+    }
+
+    /// This unit, attributed to `coordinator` (#2460 R8: started on its dedicated daemon).
+    #[must_use]
+    pub fn for_coordinator(mut self, coordinator: CoordinatorId) -> Self {
+        self.coordinator = Some(coordinator);
+        self
+    }
+
+    /// The coordinator it belongs to: the implicit one unless another was named.
+    pub fn coordinator(&self) -> CoordinatorId {
+        self.coordinator
+            .clone()
+            .unwrap_or_else(CoordinatorId::implicit)
     }
 
     /// The project.

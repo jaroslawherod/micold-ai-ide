@@ -1726,6 +1726,21 @@ impl Connection {
                 .await;
                 runtime_answer(id, started)?
             }
+            RequestBody::StartCoordinator { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let restarted = coordinator_runtime::restart(
+                    Arc::clone(&tokens),
+                    self.actor(),
+                    coordinator.clone(),
+                )
+                .await;
+                if restarted.is_ok() {
+                    if let Some(hooks) = tokens.coordinator_hooks() {
+                        hooks.restarted(&coordinator);
+                    }
+                }
+                runtime_answer(id, restarted)?
+            }
             RequestBody::RemoveCoordinator { coordinator } => {
                 let tokens = self.coordinator_tokens(id)?;
                 let removed = coordinator_runtime::remove(

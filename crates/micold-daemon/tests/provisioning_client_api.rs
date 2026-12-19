@@ -18,8 +18,9 @@ use micold_core::orchestrator::provisioning::ProvisionKind;
 use micold_core::orchestrator::{AuditStore, Role, TenantId};
 use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
 use micold_daemon::orchestrator::db::provisioned::SqlProvisionedStore;
+use micold_core::client_api::messages::ProvisionedCoordinator;
 use micold_daemon::orchestrator::provisioning::{
-    FakeMinter, FakeProvisioner, LinkOutcomeSink, ProvisioningService,
+    CoordinatorOwners, FakeMinter, FakeProvisioner, LinkOutcomeSink, ProvisioningService,
 };
 use micold_daemon::orchestrator::ws::{self, ApiOptions};
 use micold_daemon::orchestrator::{Detached, SystemClock};
@@ -36,6 +37,7 @@ struct Rig {
     addr: SocketAddr,
     audit: Arc<MemoryAuditStore>,
     fake: Arc<FakeProvisioner>,
+    service: Option<Arc<ProvisioningService>>,
     _db: Option<SqliteBackend>,
 }
 
@@ -50,20 +52,23 @@ async fn rig(role: Role, provisioning: bool) -> Rig {
     )
     .unwrap();
     let mut db = None;
+    let mut service = None;
     if provisioning {
         let backend = support::off(SqliteBackend::new).await;
         let store = Arc::new(SqlProvisionedStore::new(
             backend.handle(),
             TenantId::default(),
         ));
-        orchestrator = orchestrator.with_provisioning(Arc::new(ProvisioningService::new(
+        let made = Arc::new(ProvisioningService::new(
             store,
             vec![fake.clone()],
             FakeMinter::new(),
             Arc::new(LinkOutcomeSink::new()),
             Arc::clone(&audit) as Arc<dyn AuditStore>,
             Arc::new(|| 1_000),
-        )));
+        ));
+        service = Some(Arc::clone(&made));
+        orchestrator = orchestrator.with_provisioning(made);
         db = Some(backend);
     }
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
@@ -84,6 +89,7 @@ async fn rig(role: Role, provisioning: bool) -> Rig {
         addr,
         audit,
         fake,
+        service,
         _db: db,
     }
 }
@@ -334,4 +340,71 @@ async fn a_second_connection_sees_one_change_for_an_added_daemon() {
     assert_eq!(list[0]["kind"], "upsert", "{changes}");
     assert_eq!(list[0]["entity"]["type"], "provisioned", "{changes}");
     assert_eq!(list[0]["entity"]["value"]["id"], id.as_str(), "{changes}");
+}
+
+/// #2460 T020 (FR-015): a daemon owned by coordinator `api`, the only one.
+struct OwnedBy(String);
+
+impl CoordinatorOwners for OwnedBy {
+    fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
+        (daemon == self.0).then(|| ProvisionedCoordinator {
+            id: "c1".to_owned(),
+            name: "api".to_owned(),
+            state: "failed".to_owned(),
+            cause: Some("coordinator.pod.not_enrolled".to_owned()),
+        })
+    }
+}
+
+/// #2460 T020 (FR-015, contracts/coordinator-api.md): the owner cannot stop, remove, replace,
+/// edit or start a coordinator's dedicated daemon, and its row carries the coordinator's state.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinators_daemon_is_refused_to_the_owner_and_shows_its_coordinator() {
+    let rig = rig(Role::Owner, true).await;
+    let mut ws = Client::connect(rig.addr).await;
+    let added = ws.ask(add(1, "coord")).await;
+    let daemon = added["row"]["id"].as_str().unwrap().to_owned();
+    let other = ws.ask(add(2, "plain")).await["row"]["id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    rig.service
+        .as_ref()
+        .unwrap()
+        .set_owners(Arc::new(OwnedBy(daemon.clone())));
+    let edit = json!({"type":"edit_provisioned_daemon","daemon":daemon,
+        "settings": pod("coord")["settings"].clone()});
+    let requests = [
+        json!({"type":"stop_provisioned_daemon","daemon":daemon,"confirm_sessions":[]}),
+        json!({"type":"remove_provisioned_daemon","daemon":daemon,"confirm":true}),
+        json!({"type":"replace_provisioned_daemon","daemon":daemon}),
+        json!({"type":"start_provisioned_daemon","daemon":daemon}),
+        edit,
+    ];
+    for (n, mut request) in requests.into_iter().enumerate() {
+        request["id"] = json!(10 + n);
+        let reply = ws.ask(request.clone()).await;
+        assert_eq!(reply["code"], "refused", "{request} -> {reply}");
+        assert_eq!(reply["reason"], "coordinator_owned", "{reply}");
+        assert!(
+            reply["message"].as_str().unwrap().contains("api"),
+            "names the coordinator: {reply}"
+        );
+    }
+    assert_eq!(rig.fake.start_count(), 0, "nothing reached the provisioner");
+    let listed = ws
+        .ask(json!({"id":20,"type":"list_provisioned_daemons"}))
+        .await;
+    let rows = listed["rows"].as_array().unwrap();
+    let mine = rows.iter().find(|r| r["id"] == daemon.as_str()).unwrap();
+    assert_eq!(
+        mine["coordinator"],
+        json!({"id":"c1","name":"api","state":"failed","cause":"coordinator.pod.not_enrolled"})
+    );
+    let plain = rows.iter().find(|r| r["id"] == other.as_str()).unwrap();
+    assert!(plain.get("coordinator").is_none(), "{plain}");
+    let started = ws
+        .ask(json!({"id":21,"type":"start_provisioned_daemon","daemon":other}))
+        .await;
+    assert_eq!(started["type"], "ok", "another daemon is the owner's: {started}");
 }

@@ -32,6 +32,7 @@ pub mod authz;
 pub mod ca_files;
 pub mod client;
 pub mod config;
+pub mod coordinator_hooks;
 pub mod coordinator_pods;
 pub mod coordinator_runtime;
 pub mod db;
@@ -677,17 +678,28 @@ async fn build_provisioning(
             .await
             .into_iter()
             .collect();
+    let crd = settings.backend == config::Backend::Crd && !provisioners.is_empty();
     if settings.backend == config::Backend::Crd {
         attach_listener_api(settings, listener_slot, &rows, enrollment, &minter);
     }
-    Some(Arc::new(provisioning::ProvisioningService::new(
+    let service = Arc::new(provisioning::ProvisioningService::new(
         rows,
         provisioners,
         minter,
         links,
         Arc::new(db::SqlAuditStore::new(Arc::clone(handle), tenant)),
         clock,
-    )))
+    ));
+    // Created coordinators get a daemon of their own from the template (#2460, FR-001, R7).
+    if let (true, Some(namespace)) = (crd, settings.pod_namespace.as_deref()) {
+        if let Ok(client) = kube::Client::try_default().await {
+            service.set_coordinator_template(provisioning::CoordinatorTemplate {
+                api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
+                name: settings.crd_template.clone(),
+            });
+        }
+    }
+    Some(service)
 }
 
 /// Serve `/listener/v1` on the enrollment listener when the chart mounted the listener
@@ -1410,6 +1422,7 @@ async fn serve_all(
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
     }
+    let pods = provisioning.clone();
     if let Some(service) = provisioning {
         shared.attach_provisioning(Arc::clone(&service));
         service.set_probe(Arc::new(SessionProbe(Arc::downgrade(&shared))));
@@ -1462,6 +1475,7 @@ async fn serve_all(
     // Served until this future ends.
     let mut _api = api.map(|api| {
         let has_tokens = tokens.is_some();
+        let hooked = tokens.clone();
         let directory =
             Arc::new(
                 directory::InProcess::new(Arc::clone(&shared))
@@ -1472,6 +1486,16 @@ async fn serve_all(
                     .with_github_api(api.options.github_api.clone())
                     .with_jira(api.options.jira.clone()),
             );
+        // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
+        if let (Some(tokens), Some(service)) = (&hooked, &pods) {
+            let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
+            coordinator_hooks::DedicatedPods::install(
+                tokens,
+                weak,
+                service,
+                coordinator_hooks::POLL,
+            );
+        }
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         // #2460 (FR-020): a coordinator area removal waiting for a daemon is sent when it links.
         let migrating = has_tokens.then(|| {
