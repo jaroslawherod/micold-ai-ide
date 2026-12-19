@@ -155,7 +155,7 @@ tasks:
         status: excluded
         reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
   - id: M2-T015-T023
-    unit: milestone unit M2 part 1 (branch claude/project-thread-5o3ifl), T015-T016 done
+    unit: milestone unit M2 part 2 (branch claude/project-thread-5o3ifl), T015-T017 done, T019 driver only
     model: opus
     effort: high
     executes: unit
@@ -166,10 +166,10 @@ tasks:
         result: "part 1: pass; part 2: T017 pass"
       - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
         status: run
-        result: "part 1: micold-core --lib --tests pass; daemon pending"
+        result: "part 1: micold-core --lib --tests pass; part 2: micold-daemon --lib --tests pass"
       - gate: "cargo test -p micold-core --lib coordinator_pod; -p micold-daemon --test orchestrator coordinator_"
         status: run
-        result: "part 1: core coordinator_pod 18 passed (red 14 failed against todo!()); daemon pending"
+        result: "part 1: core coordinator_pod 18 passed (red 14 failed against todo!()); part 2: daemon crd_provisioner 11, orchestrator::config 30, coordinator_pods 5 passed (reds in cycle-log 9, 10); orchestrator coordinator_ pending"
       - gate: client vitest provisionedDaemons; scripts/tests/e2e-images.test.sh, e2e-inventory.test.sh; check-doc-set-complete.sh
         status: run
         result: pending
@@ -399,8 +399,9 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M2 part 1 (milestone unit, branch claude/project-thread-5o3ifl, base origin/main 39bec2352; previous PR #2748 merged 39bec2352). Done: T015+T016 committed (core `orchestrator/coordinator_pod.rs`: PodRecord (now also the daemon's RuntimeRow, re-exported from db/coordinator_runtime.rs), PodCause keys, StartFailure::from_cause(supervisor cause name, reason), TemplateSeen, InstanceSeen, Observation, Effect {CreateInstance, ResumeInstance(id), RemoveInstance(id), StartSession{briefing: First, require_existing_area}, Fail(cause)}, Bounds::default(), step(), PodRecord::{dedicated, restarted, failed_attempt}); 18 core tests green, red shown (cycle 8 of tdd/cycle-log.md). No PR opened yet.
-  Next: T017 (TemplateApi + KubeTemplates::get in provisioning/crd.rs beside InstanceApi; read ProvisioningSettings::crd_template; map spec.storage.retention Keep -> TemplateSeen::Keep, missing/refusal() -> Missing, API error -> NotRead; enrol bound: CrdBounds::default() is built in orchestrator/mod.rs crd_provisioner(~l.752): add MICOLD_PROVISION_CRD_ENROL_SECS to config.rs ProvisioningSettings and chart provisioner.crd.enrolSeconds), then T018 red / T019 shell, T020/T021, T022 e2e, T023 docs.
-  Findings for T019: Supervisor (provisioning/supervisor.rs) start(id)/remove(id)/cancel(id); restore() marks a Starting row Failed{cause "interrupted"}; ProvisionedRow literal and Insert::NameTaken in provisioning/service.rs add() (~l.439); the crd backend's spec_of already uses Role::Coordinator and daemon_id = row id; ProvisioningService is reached via LinkDirectory::provisioning(); session start pattern to copy is coordinator_runtime.rs start_session (area row before the ask, AreaAsk::Start, RuntimeRow put, ledger mirror); add projects by URL via LinkDirectory::add_project_url(daemon, RepoIdentity); record_unit is directory.rs ~l.1065 (NewUnit::new(project, worktree, daemon)); create_coordinator is tokens.rs ~l.496 (hook goes after the audit). Map a provisioned row to InstanceSeen: Starting -> Starting; Running|VersionMismatch -> Running; Failed{failure} -> Failed(StartFailure::from_cause(&failure.cause, Some(failure.reason))); row gone -> Absent. Reviews: none run yet for M2.
+  M2 part 2 (milestone unit, branch claude/project-thread-5o3ifl, base origin/main 39bec2352; previous PR #2748 merged 39bec2352). No PR opened yet; reviews for M2 not run yet.
+  Done: T015, T016 (part 1, 7dbeda91e). T017 (1f7dbe766): provisioning/crd.rs TemplateApi, KubeTemplates, read_template(api, name) -> TemplateSeen; fake_instances.rs FakeTemplates; config.rs crd_enrol_secs from MICOLD_PROVISION_CRD_ENROL_SECS (default 120, bad value kept default) passed as CrdBounds::enrol in mod.rs crd_provisioner; chart provisioner.crd.enrolSeconds (values.yaml, values.schema.json, templates/deployment.yaml env). T019 part: orchestrator/coordinator_pods.rs = PodPorts trait (now, load, save, template, insert_instance, start_instance, remove_instance, instance, linked, start_session) + tick() + run(poll); 5 lib tests green (cycle 10). T018/T019 not ticked.
+  Next (T019 rest): coordinator_hooks.rs = the PodPorts adapter: load/save via tokens.coordinator_runtime (RuntimeRow = PodRecord); template via read_template(KubeTemplates, settings.crd_template); insert_instance = ProvisionedRow{kind Kubernetes, settings settings_for(template, Role::Coordinator), desired Stopped, state Stopped, created_by = coordinator owner} inserted in the provisioned store (as service.rs add() ~l.439, name e.g. "coordinator-<name>", handle Insert::NameTaken); start_instance = Supervisor::start (ignore Busy); remove_instance = Supervisor::remove; instance = provisioned row mapped (Starting -> Starting; Running|VersionMismatch -> Running; Failed{failure} -> Failed(StartFailure::from_cause(&failure.cause, Some(failure.reason))); none -> Absent); linked = directory link presence; start_session = add each selected project by URL (LinkDirectory::add_project_url) then the AreaAsk::Start conversation of coordinator_runtime::start_session WITHOUT writing a Placement::None row (factor the area-row + ask + ledger-mirror part out of start_session and reuse it; the driver saves the Dedicated record). CoordinatorHooks::created called after create_coordinator's audit in tokens.rs ~l.496: put PodRecord::dedicated when provisioning is on with backend crd (else no row / placement none, US1.4) and spawn coordinator_pods::run (poll 2 s). start_coordinator {coordinator} (ws.rs + client_api, user only, only for failed: PodRecord::restarted, then spawn run). record_unit attribution (directory.rs ~l.1065, NewUnit::for_coordinator, UnitStore::start_unit + MemoryUnitStore). Wiring in orchestrator/mod.rs. Known gap: a refused session start is retried every tick unbounded; decide whether it counts.
+  Then T018 (tests/orchestrator/coordinator_pods.rs full stack with FakeInstances and a fake clock, store reopen, provisioner off/backend pod gives none, attribution; red first), T020/T021 (owner refusal coordinator_owned + summary.coordinator + client ProvisionedDaemons + i18n coordinator.* + regenerated schema), T022 (kind shard C4-C6: scripts/e2e-kind-coordinator.sh, deploy/helm/micold/ci/coordinator.yaml enrol 30 s relink 150 s, ci.yml shard row, e2e-kind.sh, e2e-inventory.txt, e2e-images.test.sh), T023 docs; then verify.md (review A, review B prompts to /tmp/scratch-2460-m2/, REVIEW-NEEDED), PR title/body files.
 escalation: None.
 followups: []

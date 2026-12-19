@@ -77,3 +77,16 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   `MICOLD_PROVISION_CRD_ENROL_SECS` parsed into `crd_enrol_secs` and passed as `CrdBounds::enrol`; chart
   `provisioner.crd.enrolSeconds` (values, schema, deployment env). `crd_provisioner` 11 passed, `orchestrator::config`
   30 passed. Refactor: none needed.
+
+## Cycle 10 — M2 T019 part (the start task over `PodPorts`)
+
+- test: `micold-daemon` `orchestrator::coordinator_pods::tests` (5, fake ports): one instance per create and
+  `running` only after link plus session; a never-enrolling image ends `failed` after exactly 3 instances, each
+  removed; `keep` fails with no instance; listener-not-running resumes the same row uncounted; an unread template
+  waits and a coordinator without a runtime row ends the task.
+- red: `cargo test -p micold-daemon --lib coordinator_pods` against `tick` = `todo!()`: 5 failed, "panicked at
+  crates/micold-daemon/src/orchestrator/coordinator_pods.rs:51:5: not yet implemented".
+- green: `tick` observes (template only with no instance, row and link otherwise), applies `step`, performs the
+  effects (the row recorded before it starts; a session answer re-steps to `running`); 5 passed. Refactor: none.
+- notes: T018's full-stack test (`tests/orchestrator/coordinator_pods.rs`, `FakeInstances`, store reopen,
+  attribution) and the real adapter are not written yet; T018 and T019 stay open (handover).
