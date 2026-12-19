@@ -1,6 +1,6 @@
 //! The start gate and cap (spec 2449, M4 of #2286): may this daemon start one more session now?
 //!
-//! A pure port of `scripts/autopilot/supervisor.sh cap` and `gate`: the cap is
+//! The runtime's version of the former script gate (deleted in M3, specs/2449-start-gate): the cap is
 //! [`crate::memory::cap`] of the daemon's own cgroup, the memory check is the script's
 //! `max(1536, 15% of the limit)` ([`crate::memory::threshold_mib`]), the load check is the one
 //! minute load against the core count. A coordinator weighs one third of a worker, and its weight
@@ -34,7 +34,7 @@ pub const fn weight(role: Role) -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartGate {
-    /// `block` (the default) refuses a start with `no_capacity`; `warn` logs what the gate would refuse and lets the start through.
+    /// `block` refuses a start with `no_capacity`; `warn` (the default until M5 of #2286 switches it to `block`, owner decision D7) logs what the gate would refuse and lets the start through.
     pub mode: RuleMode,
     /// Memory kept back for the daemon and the host, in MiB.
     pub reserve_mib: u64,
@@ -49,7 +49,7 @@ pub struct StartGate {
 impl Default for StartGate {
     fn default() -> Self {
         Self {
-            mode: RuleMode::Block,
+            mode: RuleMode::Warn,
             reserve_mib: DEFAULT_RESERVE_MIB,
             per_unit_mib: DEFAULT_PER_UNIT_MIB,
             min_available_mib: None,

@@ -3,7 +3,7 @@ about: The bot's queue as the status shows it: waiting units in start order and 
 fields:
   bot: {type: string, example: bot-1}
   queued: {type: int, example: 1}
-  gate: {type: "enum:gate_result", example: PASS, about: "supervisor.sh gate"}
+  gate: {type: "enum:gate_result", example: PASS, about: "the start_capacity verdict given to queue.sh pop --gate"}
   order:
     type: list
     min: 0

@@ -597,13 +597,13 @@ session-starting `create_worktree` refuse by, so for the same readings the two a
 advisory: memory, load and the live sessions can change before the start:
 
 ```json
-{"mode": "block", "cap": 3, "live_workers": 2, "live_coordinators": 1,
+{"mode": "warn", "cap": 3, "live_workers": 2, "live_coordinators": 1,
  "free_workers": 1, "admit": true, "reason": null}
 ```
 
 | Field | Means |
 |---|---|
-| `mode` | the start gate's setting, `block` or `warn`, from `[session.start_gate]` |
+| `mode` | the start gate's setting, `warn` (the current default; a later release switches it to `block`) or `block`, from `[session.start_gate]` |
 | `cap` | how many workers the daemon's memory holds; `null` when the daemon cannot read its memory limit |
 | `live_workers`, `live_coordinators` | the AI CLI sessions running or starting in this daemon, by role (every session is a `worker` for now, so `live_coordinators` is `0`) |
 | `free_workers` | how many more workers fit under the cap (memory and load are judged by `admit` only); `null` with no `cap` |
@@ -612,6 +612,9 @@ advisory: memory, load and the live sessions can change before the start:
 
 In `warn` mode `admit` is still the decision's verdict: a start that is not admitted goes through
 and the daemon logs it. Without a memory limit only the load check runs.
+
+The coordinator's shell scripts have no cap or gate of their own any more: the coordinator skill reads
+`start_capacity` and gives the verdict to `queue.sh pop <bot> --gate PASS|FAIL "<reason>"`.
 
 ### Refusal codes
 
@@ -624,7 +627,7 @@ category and the only code for it). The more specific codes are the role rules a
 | Code | Category | Means |
 |---|---|---|
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
-| `no_capacity` | `service_error` | the start gate found no capacity to start another session: workers at the daemon's cap, or memory or load short |
+| `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
 | `project_not_assigned` | `refused_by_policy` | reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names |
 
 

@@ -10,7 +10,7 @@
 - **Rejected**: counting it as a full worker (a 6 GiB daemon would hold only 2 workers beside it); excluding it entirely (the skill's old "this session not counted" gives no limit on a second coordinator).
 
 ## R3. Default mode
-- **Decision**: `block`, for tool-created sessions only.
+- **Decision**: `block`, for tool-created sessions only. Amended by owner decision D7: the default is `warn` until M5 of #2286.
 - **Why**: the script gate failed closed; a `warn` default would drop the cap the day the script goes.
 - **Rejected**: `warn` default (first draft); gating sessions a person starts in the app (Principle II).
 

@@ -2106,11 +2106,12 @@ fn session_role_rules_default_to_warn_and_take_block_per_row() {
 // --- spec 2449 M4: `[session.start_gate]` ---
 
 #[test]
-fn session_start_gate_defaults_to_block_and_takes_its_limits() {
+fn session_start_gate_defaults_to_warn_until_m5_and_takes_its_limits() {
     use crate::mcp::policy::RuleMode;
     use crate::start_gate::StartGate;
     assert_eq!(ok(&host("")).session.start_gate, StartGate::default());
-    assert_eq!(StartGate::default().mode, RuleMode::Block);
+    // Owner decision D7 (spec 2449): the default is `warn` until M5 of #2286 switches it to `block`.
+    assert_eq!(StartGate::default().mode, RuleMode::Warn);
     let warn = ok(&host("[session.start_gate]\nmode = \"warn\"\n"))
         .session
         .start_gate;

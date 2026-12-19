@@ -164,8 +164,9 @@ pub fn state_over_store(
 /// serve it; returns its address.
 ///
 /// A state with no configuration gets the start gate pinned open ([`open_gate_config`]): the
-/// gate defaults to `block` (spec 2449), and no test but `mcp_start_gate` may meet a cap, memory
-/// or load refusal on a busy runner.
+/// gate defaults to `warn` until M5 of #2286 makes it `block` (spec 2449, owner decision D7), and
+/// no test but `mcp_start_gate` may meet a cap, memory or load refusal on a busy runner; the pin
+/// keeps them open when the default flips.
 pub async fn serve_tool_server(state: &Arc<DaemonState>, binding_dir: PathBuf) -> SocketAddr {
     if state.config_current().is_none() {
         state.set_config(open_gate_config(""));

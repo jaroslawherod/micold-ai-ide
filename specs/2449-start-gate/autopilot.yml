@@ -9,15 +9,19 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M2 PR 2736 open, main merged in (97ea97fdc) and re-reviewed CLEAN; the orchestrator waits on CI and merges, then M3 (T011-T016). M3 applies D7: default gate mode warn until M5, block in M5."
+next_step: "M3 (T011-T016) and D7 implemented, gates and reviews A and B done; M3 PR 2760 open, the orchestrator waits on CI and merges, then the close unit."
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
     state: merged
     sha: 1dbc5f5453154df16b909805effd954f8b16035e
+  - pr: 2760
+    purpose: M3 (scripts retire cap and gate; D7 default warn)
+    state: open
   - pr: 2736
     purpose: M2 (start_capacity tool)
-    state: open
+    state: merged
+    sha: 7b1aecdc6990a50ecd762f4d9eecda6cbdad6266
   - pr: 2713
     purpose: M1 (start gate and cap, reviewed and completed)
     state: merged
@@ -38,12 +42,13 @@ milestones:
     tier: full
     pr: 2736
     deliverable: "Read-only tool start_capacity returns cap, live counts, free slots, admit and reason from the same decision as a refusal."
-    state: open
+    state: merged
   - id: M3
     tasks: T011-T016
     tier: full
-    deliverable: "supervisor.sh cap and gate deleted; queue.sh pop --gate PASS|FAIL; bot-live without gate probe; skill and docs name start_capacity."
-    state: queued
+    pr: 2760
+    deliverable: "supervisor.sh cap and gate deleted; queue.sh pop --gate PASS|FAIL; bot-live without gate probe; skill and docs name start_capacity; default start gate mode warn (D7)."
+    state: open
 tasks:
   - id: T001-T004
     unit: "M4 unit (spec, plan, tasks and M1 in one unit)"
@@ -107,6 +112,25 @@ tasks:
       - gate: "wording review"
         status: excluded
         reason: "docs-only task inside a code milestone; the milestone reviews cover it"
+  - id: T011-T016
+    unit: "M3 unit"
+    model: opus
+    effort: high
+    executes: self
+    state: running
+    gates:
+      - gate: "bash scripts/tests/{supervisor,autopilot-queue,autopilot-bot-live,preflight,session-tool-list}.test.sh (the milestone Verify), supervisor-ownership and supervisor-recover suites"
+        status: run
+        result: "ok: the five Verify suites, supervisor-ownership (39) and supervisor-recover (156) all pass"
+      - gate: "scoped-gate.sh (D7 touches micold-core start_gate default and the daemon tests)"
+        status: run
+        result: "fmt and clippy clean; core and daemon tests pass (mcp suite 342 of 342, mcp_start_gate and mcp_start_capacity included); 11 test binaries fail in this sandbox on files this diff does not touch (terminal_history_store: /tmp is setgid so the directory is 2700, autospawn, client_restart_input, gh_shim, git_credential); CI is the gate for those"
+      - gate: "scripts/check-doc-set-complete.sh origin/main HEAD (docs)"
+        status: run
+        result: "complete"
+      - gate: "full gate, workspace test run, kind e2e"
+        status: excluded
+        reason: "CI runs the rest; units never run the workspace test run"
 decisions:
   - {id: D1, phase: spec, question: "Does the coordinator count against the cap", answer: "Its third is added on top: capacity 3*cap+1 thirds", by: agent-resolved, evidence: "issue: 3 workers plus the coordinator"}
   - {id: D2, phase: spec, question: "Default mode", answer: "SUPERSEDED by D4: block", by: agent-resolved, evidence: "as role rows (2416)"}
@@ -114,6 +138,7 @@ decisions:
   - {id: D4, phase: spec, question: "Default mode with the script gate gone", answer: "block (tool-created sessions only)", by: agent-resolved, evidence: "script gate failed closed; warn would drop the cap"}
   - {id: D6, phase: milestones, question: "How the daemon test fixtures pin the gate open", answer: "a configuration is set once (DaemonState::set_config is a no-op after the first), so serve_tool_server pins `mode = warn` when no config is set, set_session_config and the Live file add the pin, Fixture::unconfigured() is for tests that set their own config; mcp_start_gate runs the defaults", by: agent-resolved, evidence: "state.rs set_config OnceLock"}
   - {id: D7, phase: milestones, question: "Default start gate mode until M5", answer: "Default start gate is warn until M5; switch to block in M5. M2 does not change the default; M3 applies it", by: user, evidence: "owner decision, 2026-12-18, relayed to the M2 unit; supersedes D4 for the interim"}
+  - {id: D8, phase: milestones, question: "Red CI on #2736 attempt 1", answer: "flake of e2e/stack/structured-default.spec.ts:71 (Alt+N shortcut); rerun once with `gh run rerun 50500945271 --failed`, green on the rerun, no code change", by: agent-resolved, evidence: "run 50500945271 rerun green; the failing spec is unrelated to the diff"}
   - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
 reviews:
   - review: spec
@@ -332,14 +357,748 @@ reviews:
     snapshot: "ad199b5f6bf658776e83cb3f4b248cefd757ea9b:97ea97fdc9066eb0effd5c0d039021bddb9abe04"
     head: 97ea97fdc9066eb0effd5c0d039021bddb9abe04
     verdict: "CLEAN merge of origin/main (97ea97fdc), conflict resolution checked against both parents, Verify and plan-drift rerun, fresh reviewer"
+  - review: code A
+    round: 1
+    scope: M3
+    snapshot: "f88393e96b47e5e5310501a1e061a933f996ce7a:3d1d8ff05b667e98ae4b62b192a8bc150bda056f"
+    head: 3d1d8ff05b667e98ae4b62b192a8bc150bda056f
+    verdict: "MINOR-ONLY: D7 default warn accepted by the owner (named in the PR), 3 nits fixed (reason joined, module doc, skill command), supervisor free_workers clamp added to the skill, uptime stays required by T015"
+  - review: conformance B
+    round: 1
+    scope: M3
+    snapshot: "f88393e96b47e5e5310501a1e061a933f996ce7a:3d1d8ff05b667e98ae4b62b192a8bc150bda056f"
+    head: 3d1d8ff05b667e98ae4b62b192a8bc150bda056f
+    verdict: "CLEAN: 3 MINOR (gate results filled, slot-rule change recorded in drift-M3.md, user guide names the current default)"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
 handover: None.
 escalation: None.
 followups:
+  - "M5 of #2286 switches the start gate default mode from warn to block (D7): crates/micold-core/src/start_gate.rs default, its tests, docs, the chart README row and config examples; the CI pins of startGateMode warn in deploy/helm/micold/ci/*.yaml may then go"
   - "Review A M1 MINORs: validate session.start_gate.max_load (finite, positive; NaN disables the load check); count Restarting sessions in live_session_counts; concurrent starts still race between gate and registration (reserve a slot under the gate's lock)"
   - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
   - "Delete supervisor.sh cap and gate with their callers (M5 queue, M20 skill shrink); flip start_gate.mode default to block one release later"
   - "Live-count refusal has a core table test only; a daemon test needs live child processes"
 # tasks unit: analyze D1 (red proof for #2704 tests) became T005; I1, U1, C1 fixed in spec/tasks; review F1-F4 fixed in tasks.
+tokens:
+  - phase: M3 unit
+    kind: unit
+    unit: orchestrator
+    model_name: opus-5-5
+    effort_level: high
+    executes: self
+    input: 358
+    cache_read: 13739821
+    cache_write: 374321
+    output: 64576
+    cost_eq: 2445862
+    wall_s: 99381
+    tool_calls: 121
+    rebuilds: 2
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Conformance B round 3 M1 2449 [a15f93]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 32682
+    cache_write: 23548
+    output: 800
+    cost_eq: 36707
+    wall_s: 6
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Re-review chart test fix round 4 [a24f6c]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 94909
+    cache_write: 24634
+    output: 1091
+    cost_eq: 45746
+    wall_s: 11
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review A round 2 M1 2449 [a2a5e0]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 96309
+    cache_write: 27066
+    output: 1770
+    cost_eq: 52321
+    wall_s: 15
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review spec 2449 round 2 [a2d6fc]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 128475
+    cache_write: 38603
+    output: 2678
+    cost_eq: 74501
+    wall_s: 23
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review A CI fix 2713 [a311ec]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 59505
+    cache_write: 35386
+    output: 1909
+    cost_eq: 59734
+    wall_s: 17
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "general-purpose [a32337]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 175118
+    cache_write: 46434
+    output: 4895
+    cost_eq: 100039
+    wall_s: 39
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review plan 2449 round 2 [a34544]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 65868
+    cache_write: 28496
+    output: 1886
+    cost_eq: 51643
+    wall_s: 14
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review A M1 2449 [a41520]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 85270
+    cache_write: 32045
+    output: 2502
+    cost_eq: 61101
+    wall_s: 165
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review B M1 2449 [a4305a]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 477123
+    cache_write: 43329
+    output: 5062
+    cost_eq: 127212
+    wall_s: 1333
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Clarify 2449 [a44c40]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 291900
+    cache_write: 42260
+    output: 2147
+    cost_eq: 92768
+    wall_s: 21
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review CI fix 9310cf149 [a48f0a]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 251999
+    cache_write: 42743
+    output: 4237
+    cost_eq: 99830
+    wall_s: 42
+    tool_calls: 9
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Conformance B round 2 M1 2449 [a52f74]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 142350
+    cache_write: 33102
+    output: 2091
+    cost_eq: 66078
+    wall_s: 17
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review tasks 2449 round 2 [a65e88]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 139891
+    cache_write: 45284
+    output: 2476
+    cost_eq: 82984
+    wall_s: 21
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M1 2449 [a72729]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 192
+    cache_read: 10114368
+    cache_write: 144528
+    output: 48877
+    cost_eq: 1436674
+    wall_s: 4746
+    tool_calls: 97
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review doc-only diff code A [a7908d]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 63153
+    cache_write: 24978
+    output: 1220
+    cost_eq: 43644
+    wall_s: 10
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "general-purpose [a9174d]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 32
+    cache_read: 842990
+    cache_write: 76788
+    output: 15081
+    cost_eq: 255721
+    wall_s: 141
+    tool_calls: 17
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review plan 2449 round 1 [a99a53]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 880923
+    cache_write: 65530
+    output: 14414
+    cost_eq: 242109
+    wall_s: 129
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review tasks 2449 fix diff [a9b302]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 98389
+    cache_write: 26718
+    output: 1482
+    cost_eq: 50654
+    wall_s: 13
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review A CI fix 2713 [aa19b3]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 92819
+    cache_write: 36986
+    output: 2155
+    cost_eq: 66297
+    wall_s: 69
+    tool_calls: 5
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M1 2449 part 2 [aa8acf]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 132
+    cache_read: 4416549
+    cache_write: 112790
+    output: 28638
+    cost_eq: 725964
+    wall_s: 472
+    tool_calls: 61
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M1 2449 part 4 [aae68d]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 62
+    cache_read: 1735866
+    cache_write: 79182
+    output: 13232
+    cost_eq: 338786
+    wall_s: 286
+    tool_calls: 32
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review tasks 2449 [aae92e]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 26
+    cache_read: 617210
+    cache_write: 62889
+    output: 11975
+    cost_eq: 200233
+    wall_s: 107
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M1 2449 part 5 [ab450c]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 72
+    cache_read: 2309777
+    cache_write: 98119
+    output: 17216
+    cost_eq: 439778
+    wall_s: 249
+    tool_calls: 36
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Premerge fix 2449 [ab7852]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 421610
+    cache_write: 40198
+    output: 4995
+    cost_eq: 117408
+    wall_s: 72
+    tool_calls: 11
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Spec 2449 [aba48f]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 44
+    cache_read: 1176910
+    cache_write: 80650
+    output: 17219
+    cost_eq: 304642
+    wall_s: 287
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M1 2449 part 3 [ac3cc1]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 593184
+    cache_write: 58968
+    output: 6143
+    cost_eq: 163773
+    wall_s: 78
+    tool_calls: 14
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Tasks 2449 [acefa2]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 28
+    cache_read: 697421
+    cache_write: 63438
+    output: 12649
+    cost_eq: 212313
+    wall_s: 242
+    tool_calls: 15
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review fix diff code A round 3 [addcae]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 213812
+    cache_write: 34242
+    output: 2790
+    cost_eq: 78148
+    wall_s: 24
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Re-review tasks 2449 [aed751]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 321177
+    cache_write: 38461
+    output: 5119
+    cost_eq: 105809
+    wall_s: 64
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review fix diff M1 2449 CI [aee2ee]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 216305
+    cache_write: 41461
+    output: 3735
+    cost_eq: 92146
+    wall_s: 30
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review spec 2449 round 1 [af1418]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 682721
+    cache_write: 71139
+    output: 14298
+    cost_eq: 228716
+    wall_s: 131
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Plan 2449 [afb0de]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 36
+    cache_read: 832174
+    cache_write: 62639
+    output: 14681
+    cost_eq: 234957
+    wall_s: 249
+    tool_calls: 18
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M2 2449 [a232a8]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 126
+    cache_read: 6264035
+    cache_write: 148903
+    output: 38536
+    cost_eq: 1005338
+    wall_s: 1450
+    tool_calls: 75
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review B M2 2449 [a28217]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 16
+    cache_read: 295942
+    cache_write: 52534
+    output: 4598
+    cost_eq: 118268
+    wall_s: 68
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Triage red CI log [a312e7]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 10
+    cache_read: 112130
+    cache_write: 33786
+    output: 2463
+    cost_eq: 65770
+    wall_s: 21
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review A M2 2449 [a32335]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 85460
+    cache_write: 32529
+    output: 1696
+    cost_eq: 57695
+    wall_s: 144
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "general-purpose [a68c39]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 34
+    cache_read: 925840
+    cache_write: 72610
+    output: 13022
+    cost_eq: 248491
+    wall_s: 125
+    tool_calls: 20
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M3 2449 [a6b56c]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 200
+    cache_read: 9436861
+    cache_write: 278683
+    output: 64354
+    cost_eq: 1614010
+    wall_s: 2053
+    tool_calls: 102
+    rebuilds: 1
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M2 2449 part 3 [a77ed2]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 20
+    cache_read: 295567
+    cache_write: 44265
+    output: 4655
+    cost_eq: 108183
+    wall_s: 76
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Milestone M2 2449 part 2 [a88e96]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 48
+    cache_read: 1069478
+    cache_write: 71802
+    output: 12244
+    cost_eq: 257968
+    wall_s: 742
+    tool_calls: 25
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review B merge resolution 2736 [a97d2c]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 18
+    cache_read: 315321
+    cache_write: 49292
+    output: 5071
+    cost_eq: 118520
+    wall_s: 190
+    tool_calls: 10
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "general-purpose [ab2104]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 30
+    cache_read: 800946
+    cache_write: 74167
+    output: 8859
+    cost_eq: 217128
+    wall_s: 148
+    tool_calls: 16
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review B M3 2449 [ad2ee1]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 14
+    cache_read: 266086
+    cache_write: 68213
+    output: 5454
+    cost_eq: 139159
+    wall_s: 197
+    tool_calls: 8
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: unit
+    unit: "Review A merge resolution 2736 [ae6f1b]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 174639
+    cache_write: 45283
+    output: 3556
+    cost_eq: 91860
+    wall_s: 31
+    tool_calls: 7
+    rebuilds: 0
+    review_rounds: -
+  - phase: M3 unit
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 1848
+    cache_read: 62150883
+    cache_write: 3029022
+    output: 498547
+    cost_eq: 12776688
+    wall_s: 113749
+    tool_calls: 907
+    rebuilds: 3
+    review_rounds: "38"
+  - phase: M3 unit
+    kind: model
+    unit: "model:opus-5-5"
+    model_name: opus-5-5
+    effort_level: -
+    executes: -
+    input: 530
+    cache_read: 17860235
+    cache_write: 787851
+    output: 137564
+    cost_eq: 3739928
+    wall_s: 100323
+    tool_calls: 229
+    rebuilds: 2
+    review_rounds: -
+  - phase: M3 unit
+    kind: model
+    unit: "model:sonnet-5-5"
+    model_name: sonnet-5-5
+    effort_level: -
+    executes: -
+    input: 1318
+    cache_read: 44290648
+    cache_write: 2241171
+    output: 360983
+    cost_eq: 9036760
+    wall_s: 13426
+    tool_calls: 678
+    rebuilds: 1
+    review_rounds: -
