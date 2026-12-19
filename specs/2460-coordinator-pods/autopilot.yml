@@ -9,26 +9,34 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-20qzqf
+worktree_branch: claude/project-thread-5o3ifl
 started: 2026-12-18
 phase: milestones
-next_step: "M1 merged (PR #2737, squash b81502e69). Next: milestone M2 (dedicated pod start, T015-T023, kind e2e C4-C6) in a fresh thread via /speckit-autopilot resume; then M3 (T024-T032, C7-C9); then M4 per D15 (state-area bundle backup: spec/plan amendment of FR-019, review, tasks, kind e2e)."
+next_step: "M2 running on claude/project-thread-5o3ifl (from origin/main 39bec2352). Was: M1 merged (PR #2737, squash b81502e69). Next: milestone M2 (dedicated pod start, T015-T023, kind e2e C4-C6) in a fresh thread via /speckit-autopilot resume (merge on green approved by jaro, card 2026-12-18, for all #2460 PRs; tell the local-stack thread \"Make coordinator pods work on local stack\" when M2 merges); then M3 (T024-T032, C7-C9); then M4 per D15 (state-area bundle backup: spec/plan amendment of FR-019, review, tasks, kind e2e)."
 prs:
   - pr: 2732
     purpose: design
     state: merged
+  - pr: 2737
+    purpose: M1
+    state: merged
+    sha: b81502e69
+  - pr: 2748
+    purpose: ledger handover after M1
+    state: merged
+    sha: 39bec2352
 milestones:
   - id: M1
     pr: 2737
     tasks: "T001–T014"
     tier: full
     deliverable: "state area on a daemon: coordinator session in a git-backed worktree, committed, survives restart, removed with the coordinator (Refs #2453)"
-    state: running
+    state: merged
   - id: M2
     tasks: "T015–T023"
     tier: full
     deliverable: "dedicated coordinator pod from the template, running after enrol+link+session, 3 bounded attempts, owner refusal"
-    state: queued
+    state: running
   - id: M3
     tasks: "T024–T032"
     tier: full
@@ -146,6 +154,31 @@ tasks:
       - gate: kind e2e C1-C3
         status: excluded
         reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
+  - id: M2-T015-T023
+    unit: milestone unit M2 part 1 (branch claude/project-thread-5o3ifl), T015-T016 done
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: cargo fmt --check; cargo check -p micold-daemon --all-targets
+        status: run
+        result: "part 1: pass"
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: "part 1: micold-core --lib --tests pass; daemon pending"
+      - gate: "cargo test -p micold-core --lib coordinator_pod; -p micold-daemon --test orchestrator coordinator_"
+        status: run
+        result: "part 1: core coordinator_pod 18 passed (red 14 failed against todo!()); daemon pending"
+      - gate: client vitest provisionedDaemons; scripts/tests/e2e-images.test.sh, e2e-inventory.test.sh; check-doc-set-complete.sh
+        status: run
+        result: pending
+      - gate: kind e2e C4-C6 (coordinator shard)
+        status: excluded
+        reason: kind/kubectl unavailable in the cloud container; CI kube-e2e coordinator shard with label run-e2e
+      - gate: full workspace test (scripts/gate.sh)
+        status: excluded
+        reason: cloud container without mise/nextest; CI is the full gate
 decisions:
   - id: D15
     phase: milestones
@@ -366,6 +399,8 @@ reviews:
     verdict: CLEAN
 declined: []
 handover: |
-  M1 merged 2026-12-19 (PR #2737 -> b81502e69). It also fixed two main bugs in restarting a stopped provisioned daemon (seed cp over 0400 daemon.toml; re-enrolment refused for an enrolled daemon, now MintError::Enrolled -> pod without enroll Secret). Next unit: Milestone M2 per tasks.md, branch claude/project-thread-20qzqf restarted from main. Merge on green is approved by jaro (card 2026-12-18) for all #2460 PRs. Local-stack thread "Make coordinator pods work on local stack" wants a message when pod start (M2) merges. Known not-ours red: production path (upgrade) shard was red on main 2026-12-18 (Docker Hub 502).
+  M2 part 1 (milestone unit, branch claude/project-thread-5o3ifl, base origin/main 39bec2352; previous PR #2748 merged 39bec2352). Done: T015+T016 committed (core `orchestrator/coordinator_pod.rs`: PodRecord (now also the daemon's RuntimeRow, re-exported from db/coordinator_runtime.rs), PodCause keys, StartFailure::from_cause(supervisor cause name, reason), TemplateSeen, InstanceSeen, Observation, Effect {CreateInstance, ResumeInstance(id), RemoveInstance(id), StartSession{briefing: First, require_existing_area}, Fail(cause)}, Bounds::default(), step(), PodRecord::{dedicated, restarted, failed_attempt}); 18 core tests green, red shown (cycle 8 of tdd/cycle-log.md). No PR opened yet.
+  Next: T017 (TemplateApi + KubeTemplates::get in provisioning/crd.rs beside InstanceApi; read ProvisioningSettings::crd_template; map spec.storage.retention Keep -> TemplateSeen::Keep, missing/refusal() -> Missing, API error -> NotRead; enrol bound: CrdBounds::default() is built in orchestrator/mod.rs crd_provisioner(~l.752): add MICOLD_PROVISION_CRD_ENROL_SECS to config.rs ProvisioningSettings and chart provisioner.crd.enrolSeconds), then T018 red / T019 shell, T020/T021, T022 e2e, T023 docs.
+  Findings for T019: Supervisor (provisioning/supervisor.rs) start(id)/remove(id)/cancel(id); restore() marks a Starting row Failed{cause "interrupted"}; ProvisionedRow literal and Insert::NameTaken in provisioning/service.rs add() (~l.439); the crd backend's spec_of already uses Role::Coordinator and daemon_id = row id; ProvisioningService is reached via LinkDirectory::provisioning(); session start pattern to copy is coordinator_runtime.rs start_session (area row before the ask, AreaAsk::Start, RuntimeRow put, ledger mirror); add projects by URL via LinkDirectory::add_project_url(daemon, RepoIdentity); record_unit is directory.rs ~l.1065 (NewUnit::new(project, worktree, daemon)); create_coordinator is tokens.rs ~l.496 (hook goes after the audit). Map a provisioned row to InstanceSeen: Starting -> Starting; Running|VersionMismatch -> Running; Failed{failure} -> Failed(StartFailure::from_cause(&failure.cause, Some(failure.reason))); row gone -> Absent. Reviews: none run yet for M2.
 escalation: None.
 followups: []

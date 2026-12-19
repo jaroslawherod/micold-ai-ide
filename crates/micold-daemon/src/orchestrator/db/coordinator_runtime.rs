@@ -13,36 +13,8 @@ use sqlx::Row as _;
 
 use super::StoreHandle;
 
-/// A coordinator's runtime row. Not serializable: `instance` names a daemon (SC-006).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct RuntimeRow {
-    /// The coordinator's id.
-    pub coordinator: String,
-    /// Where its session runs.
-    pub placement: Placement,
-    /// How far it got.
-    pub state: PodState,
-    /// The last failure's cause key (`coordinator.pod.*`).
-    pub cause: Option<String>,
-    /// The cause in plain words; never a secret.
-    pub cause_detail: Option<String>,
-    /// The provisioned-daemon row of the current attempt.
-    pub instance: Option<String>,
-    /// Failed attempts in the current series.
-    pub attempts: u32,
-    /// When the current series began, unix seconds.
-    pub series_started_at: i64,
-    /// When it last became `running`.
-    pub running_since: Option<i64>,
-    /// Its session on the current daemon.
-    pub session: Option<String>,
-    /// The first prompt of the last started session.
-    pub last_briefing: Option<String>,
-    /// When the current daemon's link was first seen down.
-    pub unlinked_since: Option<i64>,
-    /// When the row last changed, unix seconds.
-    pub updated_at: i64,
-}
+/// A coordinator's runtime row: core's record, not serializable (SC-006).
+pub use micold_core::orchestrator::coordinator_pod::PodRecord as RuntimeRow;
 
 /// Whether a daemon's state area is there or waits to be removed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

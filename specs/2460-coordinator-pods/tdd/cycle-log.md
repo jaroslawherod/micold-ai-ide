@@ -53,3 +53,14 @@ pass. Where the red was shown by mutation (the code was written with the test), 
 - red: before the fix, the second start on d1 was refused `running_elsewhere` (1 failed).
 - green: the runtime row's `instance` holds the daemon the session runs on and `startable()` compares it, not the
   recorded areas; `ws_coordinator` 16 passed. Review B F1: `plan-drift.sh specs/2460-coordinator-pods M1` exits 0.
+
+## Cycle 8 — M2 T015/T016 (core `coordinator_pod::step`)
+
+- test: `micold-core` `orchestrator::coordinator_pod::tests` (18): create from a deleting template, unread template
+  waits, `keep` fails with no attempt, missing template counts, `running` only after link plus session answer, enrol
+  timeout removes and counts, 3 failed attempts end `failed` with exactly 3 creates, listener-not-running resumed
+  uncounted, interrupted start taken over uncounted, 600 s series window, `start_coordinator` reset, `none`
+  placement left alone, cause keys.
+- red: against `step` = `todo!()`: 14 failed, 4 passed (the type-only tests).
+- green: `cargo test -p micold-core --lib coordinator_pod`: 18 passed. `RuntimeRow` is now core's `PodRecord`
+  (one type, re-exported by `db/coordinator_runtime.rs`).
