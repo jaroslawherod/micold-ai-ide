@@ -11,6 +11,9 @@ started: 2026-12-18
 phase: done
 next_step: handoff
 prs:
+  - pr: 2762
+    purpose: Close (tdd remediation, spec closed, ledger finished)
+    state: open
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
     state: merged
