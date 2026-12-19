@@ -94,7 +94,8 @@ messages (refused with `OperationError {kind: Refused}` elsewhere; in `routing::
    Answer `CoordinatorAreaRestored {restored: true, head}`, `head` the restored `state` commit.
 3. Verify or clone fails: remove what step 2 made; `OperationError {kind: Invalid, message: "bundle_invalid"}`.
 
-Creations, restores and removals of areas run one at a time on a daemon (the M1 `SHAPING` lock in `state_area.rs`, which `restore()` takes too), so a `CoordinatorSessionStart`
-sent after a restore whose answer the orchestrator never got waits until that restore has finished (plan Design 8).
+Creations, restores and removals of areas run one at a time on a daemon (the M1 `SHAPING` lock in
+`state_area.rs`, which `restore()` takes too), so a `CoordinatorSessionStart` sent after a restore
+whose answer the orchestrator never got waits until that restore has finished (plan Design 8).
 
 Answer: `OperationResult::CoordinatorAreaRestored {restored: bool, head: String}`.

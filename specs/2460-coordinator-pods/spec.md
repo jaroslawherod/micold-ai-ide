@@ -116,7 +116,7 @@ coordinator session started again, from the orchestrator's state alone.
   crates/micold-daemon/src/orchestrator/provisioning/crd.rs `ensure` takes over an existing
   instance; plan Design 6)_ Effect: Edge Cases.
 
-### Session 2026-12-19 (amendment for milestone 4, ledger decision D15)
+### Session 2026-12-19 (amendment for milestones 4 and 5, ledger decisions D15, D17)
 
 - Decision (jaro, 2026-12-18, card, D15): back up the coordinator's state area to the orchestrator.
   The daemon sends a git bundle of the area over the existing link after each commit (debounced,
@@ -525,8 +525,8 @@ daemon a coordinator's session is started on by hand (User Story 1, scenario 4).
   instance (after a loss, FR-009, or a user start of a `failed` coordinator) and holds a backup, it
   MUST first send the bundle to that daemon, which restores the area by cloning from it (the `state`
   branch with its history, then the `state` worktree), and only then start the session in the
-  restored area (FR-006, FR-018). A daemon without the capability, or a bundle it cannot verify,
-  gets a new area as before (FR-020), and the backup's cause becomes
+  restored area (FR-006, FR-018). A daemon without the restore capability, or a bundle it cannot
+  verify, gets a new area as before (FR-020), and the backup's cause becomes
   `coordinator.backup.restore_failed`; neither counts as a failed attempt (FR-005) nor changes the
   coordinator's own state or cause. An area that already exists on the daemon is left as it is;
   when its `state` head is the backup's head (a restore resumed after an orchestrator restart,
