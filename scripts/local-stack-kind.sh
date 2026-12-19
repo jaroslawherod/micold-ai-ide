@@ -369,7 +369,7 @@ diagnose() {
   "${KC[@]}" -n "$NS" logs --all-containers --prefix --tail 40 -l app.kubernetes.io/instance="$RELEASE" || true
 }
 # install <daemon count>: the production chart with the local overlay (FR-002). MICOLD_LOCAL_START_GATE
-# (`warn` or `block`, #2449) sets daemons.startGateMode; unset keeps the chart default (the daemon's `block`).
+# (`warn` or `block`, #2449) sets daemons.startGateMode; unset keeps the chart default (the daemon's `warn`, `block` from M5 of #2286).
 install() {
   local stopped=()
   # #2657 M4: no orchestrator on the new, empty database before its restore: at start it deletes

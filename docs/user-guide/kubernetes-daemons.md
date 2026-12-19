@@ -88,7 +88,7 @@ missing tool, each saying what needs it and how to install it, and nothing else 
 ```
 PREFLIGHT-FAILED this environment cannot run the flow, because:
   - missing tool jq: needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq
-  - missing tool uptime: needed by supervisor.sh for the load check; install: apt-get install procps
+  - missing tool uptime: needed by scripts/local-stack-session-probe.sh to check the session image; install: apt-get install procps
 ```
 
 Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothing is missing.

@@ -32,6 +32,8 @@ ok "a unit with no PR has no checks" "$(jq -r '.units.u2486.checks' "$tmp/live.j
 ok "a unit without a session is n/a" "$(jq -r '.units.u2480.activity' "$tmp/live.json")" "n/a"
 ok "a failed check is named" "$(jq -r '.units.u2480.checks' "$tmp/live.json")" "pass 0, pending 0, failed clippy"
 ok "gate passed through" "$(jq -r '.gate' "$tmp/live.json")" "PASS"
+ok "without --gate the gate is n/a, nothing is probed" "$("$L" --ledger "$FX/bot.yml" --repo o/r | jq -r '.gate')" "n/a"
+ok "the script has no gate probe" "$(grep -c 'supervisor.sh' "$ROOT/scripts/autopilot/bot-live.sh")" "0"
 ok "queued unit is left out" "$(jq -r '.units | has("u2490")' "$tmp/live.json")" "false"
 ok "bot-status.sh renders it" "$("$ROOT/scripts/autopilot/bot-status.sh" --ledger "$FX/bot.yml" --live "$tmp/live.json" | grep -c 'working')" "1"
 sed 's/2540/2541/' "$FX/bot.yml" >"$tmp/legacy.yml"

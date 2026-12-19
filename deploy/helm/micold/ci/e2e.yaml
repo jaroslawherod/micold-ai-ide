@@ -21,8 +21,8 @@ orchestrator:
   # crates/micold-daemon/tests/orchestrator/ws_upgrade_limit.rs.
   limits:
     upgradesPerMinute: 6000
-# #2449: the start gate refuses a start the daemon cannot hold (default `block`); the suites run
-# sessions side by side on one daemon, so they pin `warn`. The gate itself is proved in
+# #2449: the start gate refuses a start the daemon cannot hold (default `warn` until M5 of #2286 makes it `block`); the suites run
+# sessions side by side on one daemon, so they keep the `warn` pin for when the default switches. The gate itself is proved in
 # crates/micold-daemon/tests/mcp/mcp_start_gate.rs.
 daemons:
   startGateMode: warn

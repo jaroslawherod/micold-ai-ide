@@ -33,7 +33,7 @@ hint() { # <tool>: sets $reason to "needed by ...; install: ..."
     jq) reason="needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq" ;;
     python3) reason="needed by scripts/autopilot/run-status.sh and the autopilot's helper scripts; install: apt-get install python3" ;;
     mise) reason="runs the repository's mise run tasks and installs the Rust toolchain; install: curl https://mise.run | sh" ;;
-    uptime) reason="needed by supervisor.sh for the load check; install: apt-get install procps" ;;
+    uptime) reason="needed by scripts/local-stack-session-probe.sh to check the session image; install: apt-get install procps" ;;
     cargo) reason="the Rust toolchain; mise installs it on the first mise run (install: mise install)" ;;
     rust-analyzer) reason="needed for LSP navigation (PREFLIGHT_NEED_LSP=1); install: rustup component add rust-analyzer" ;;
     *) reason="needed by the autopilot scripts; install: with your package manager" ;;

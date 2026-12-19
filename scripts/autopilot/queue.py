@@ -151,18 +151,39 @@ def cmd_next(doc, args):
     return line(u), False
 
 
-def gate(doc):
-    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE)
-    cmd = os.environ.get("AUTOPILOT_QUEUE_GATE")
-    cmd = cmd.split() if cmd else [os.path.join(os.path.dirname(os.path.abspath(__file__)), "supervisor.sh"), "gate"]
-    r = subprocess.run(cmd + ["--cap", str(doc["cap"]), "--running", str(running)], capture_output=True, text=True)
-    return r.returncode == 0, (r.stdout.strip() or r.stderr.strip())
+GATE_USAGE = 'usage: queue.sh pop <bot> --gate PASS|FAIL "<reason>"'
+
+
+class Usage(Refused):
+    """A malformed call: exit 2, nothing changed."""
+
+
+def gate_verdict(args):
+    """The caller's capacity verdict (specs/2449-start-gate/contracts/queue_pop.md): `--gate PASS [note]`
+    or `--gate FAIL <reason>`. Returns the refusal reason, or None for PASS. Missing or malformed
+    is a usage error, so a caller that forgot the verdict never starts a unit (fail closed)."""
+    if len(args) < 2 or args[0] != "--gate" or args[1] not in ("PASS", "FAIL"):
+        raise Usage(GATE_USAGE)
+    verdict, rest = args[1], args[2:]
+    if len(rest) > 1:
+        raise Usage(GATE_USAGE)
+    note = rest[0].strip() if rest else ""
+    if note.startswith("--"):
+        raise Usage(GATE_USAGE)
+    if verdict == "FAIL":
+        if not note:
+            raise Usage(GATE_USAGE)
+        return note
+    return None
 
 
 def cmd_pop(doc, args):
-    ok, why = gate(doc)
-    if not ok:
-        raise Refused(why)
+    refusal = gate_verdict(args)
+    running = sum(1 for u in doc.get("units", []) if u["state"] in LIVE)
+    if running >= doc["cap"]:
+        raise Refused("cap: %d running, cap %d" % (running, doc["cap"]))
+    if refusal:
+        raise Refused(refusal)
     u = first_ready(doc)
     if not u:
         raise Refused("none")
@@ -186,6 +207,9 @@ def main(argv):
         if out:
             print(out)
         return 0
+    except Usage as e:
+        print(e, file=sys.stderr)
+        return 2
     except Refused as e:
         print("refused: %s" % e, file=sys.stderr)
         return 1

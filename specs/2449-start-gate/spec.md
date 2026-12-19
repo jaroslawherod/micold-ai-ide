@@ -13,7 +13,7 @@
 ### Session 2026-12-18
 
 - Q: Does the coordinator count against the worker cap? → A: Its weight (one third) is added on top: capacity is `3 * cap + 1` thirds, so 3 workers and one coordinator fit and a second coordinator does not. _(agent-resolved: the skill's "this session not counted")_
-- Q: Default mode? → A: `block`. The script gate it replaces failed closed, so a `warn` default would drop the cap for every bot the day the script goes. The gate guards tool-created sessions only (`create_session`, `create_worktree` over the tool server), never a person starting one in the app. `warn` stays as the opt-out. _(agent-resolved; supersedes the first draft's `warn`)_
+- Q: Default mode? → A: `block`. The script gate it replaces failed closed, so a `warn` default would drop the cap for every bot the day the script goes. The gate guards tool-created sessions only (`create_session`, `create_worktree` over the tool server), never a person starting one in the app. `warn` stays as the opt-out. _(agent-resolved; supersedes the first draft's `warn`)_ **Amended by owner decision D7 (2026-12-18): the default is `warn` until M5 of #2286 switches it to `block`.** With the script gate deleted and the default `warn`, nothing enforces the cap until M5; the owner accepted that.
 - Q: Unreadable figures? → A: Their check is skipped (a host without cgroup files, no load average); the script failed closed because it had no other source. _(agent-resolved)_
 - Q: Which calls? → A: `create_session` and `create_worktree` when it also starts a session; `start_session` of an existing session is not gated. _(agent-resolved)_
 - Q: The script? → A: Deleted. `supervisor.sh cap` and `gate` (with their helpers and test cases) go; the callers move to the runtime: the coordinator skill reads the read-only tool `start_capacity`, `queue.sh pop` keeps its ledger-cap check (`running < cap`, the bot's own slots) and takes the capacity verdict from the caller (`--gate PASS|FAIL <reason>`), `bot-live.sh` drops its own gate probe. A script has no supported way to get the session's binding and bearer for the tool server, so the agent that holds the tool passes the verdict in. _(agent-resolved; supersedes the first draft's keep-the-script decision, issue criterion 2)_
@@ -30,7 +30,7 @@
 **Acceptance Scenarios**:
 
 1. **Given** `[session.start_gate] mode = "block"` and a daemon with little available memory, **When** an agent calls `create_session`, **Then** it is refused with code `no_capacity` and a reason naming the figures; nothing is created.
-2. **Given** `mode = "warn"`, **When** the same call is made, **Then** it goes through and the daemon logs the reason. With no setting, the mode is `block`.
+2. **Given** `mode = "warn"`, **When** the same call is made, **Then** it goes through and the daemon logs the reason. With no setting, the mode is `warn` until M5 of #2286 (D7); an explicit `block` refuses.
 3. **Given** 3 live workers and a coordinator on a 6 GiB daemon, **When** one more worker starts, **Then** it is refused for the cap.
 
 ### User Story 2 - The scripts stop owning cap and gate (Priority: P1)
@@ -63,7 +63,7 @@ Dedicated per-pod limits (the gate already reads the cgroup it runs in), queue o
 
 - **FR-001**: One pure decision, made on the readings, settings and role alone, returns admit or a refusal checking cap, memory, load in that order.
 - **FR-002**: Cap is `max(1, (limit - reserve) / per_unit)` workers; a coordinator weighs one third and is added on top.
-- **FR-003**: `[session.start_gate]`: `mode` (`block` default, `warn`), `reserve_mib`, `per_unit_mib` (1536), `min_available_mib` (default `max(1536, 15% of the limit)`), `max_load` (default the core count), read per request.
+- **FR-003**: `[session.start_gate]`: `mode` (`warn` default until M5 of #2286, D7; `block`), `reserve_mib`, `per_unit_mib` (1536), `min_available_mib` (default `max(1536, 15% of the limit)`), `max_load` (default the core count), read per request.
 - **FR-004**: A blocked start fails `service_error` with code `no_capacity`, message `no_capacity: <reason>`.
 - **FR-005**: The figures are the daemon's own cgroup sample, `/proc/loadavg` and its live AI CLI sessions.
 - **FR-006**: The user guide documents the setting and the tool.

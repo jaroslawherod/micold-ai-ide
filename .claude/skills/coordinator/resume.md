@@ -59,7 +59,7 @@ event: rows change only by the rules of steps 5 and 6.
    (`session` and `state` on a restart, `news` on a report or a reset step) and record what happened
    with `bot-ledger.sh event`.
 6. **Cleanup and queue**, as one heartbeat tick: steps 3 to 5 of "Heartbeat" ("Cleanup of done units",
-   then "Queue" with `queue.sh pop` when a slot is free and the gate passes).
+   then "Queue" with `queue.sh pop` when a slot is free; pass `--gate` from `start_capacity`).
 7. **Heartbeat or Finish.** When the "Heartbeat" step 7 stop condition holds, schedule nothing and run
    "Finish". Otherwise schedule the heartbeat (`ScheduleWakeup`, or `/loop 30m /coordinator <bot>`)
    at the "Heartbeat" interval.

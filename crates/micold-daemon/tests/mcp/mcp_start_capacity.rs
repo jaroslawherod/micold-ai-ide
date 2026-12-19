@@ -6,6 +6,7 @@ use serde_json::json;
 
 use super::mcp_depth_limit::{set_session_config, Fixture, DEFAULT, IN_A};
 use super::mcp_start_gate::{sample, BLOCK};
+use super::mcp_support::host_config;
 
 /// A daemon with room admits: the cap, the live counts and the free slots come from its cgroup.
 #[tokio::test]
@@ -43,6 +44,17 @@ async fn the_view_agrees_with_a_refusal_and_creates_nothing() {
         "{refusal}"
     );
     f.assert_nothing_of("s1");
+}
+
+/// Owner decision D7: with no setting the view reports the default mode, `warn`.
+#[tokio::test]
+async fn with_no_setting_the_view_reports_the_default_mode_warn() {
+    let f = Fixture::unconfigured().await;
+    f.state.set_config(host_config(""));
+    f.state.memory().replace(&Some(sample(6144, 5000)));
+    let out = f.call(DEFAULT, "start_capacity", json!({})).await;
+    assert_eq!(out["mode"], "warn", "{out}");
+    assert_eq!(out["admit"], true, "{out}");
 }
 
 /// `warn` mode only changes what a start does: the view still says what the decision is.
