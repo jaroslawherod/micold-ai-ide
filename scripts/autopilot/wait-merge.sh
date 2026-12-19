@@ -27,6 +27,10 @@
 #                                       Each wake after a timeout re-writes the orchestrator's cache (about 170k cost_eq at 100k of
 #                                       context): a 2 h cap woke it four times in one run while CI sat queued for 2 h 44 min.
 #
+# Watcher file: .autopilot/watcher-<pr>.json (worktree) holds its pid and a beat (epoch seconds), rewritten on
+# each poll and removed when the script exits with a terminal line; a SIGKILLed watcher leaves it, stale.
+# Logs default to .autopilot/logs/ in the worktree, never /tmp (AUTOPILOT_LOG_DIR overrides).
+#
 # Never approves runs, closes, reopens or pushes: those stay with the caller.
 set -uo pipefail
 
@@ -36,11 +40,21 @@ case "${2:-}" in --no-merge) merge=0 ;; esac
 poll="${AUTOPILOT_POLL:-20}"
 checkless_after="${AUTOPILOT_CHECKLESS_AFTER:-300}"
 max_wait="${AUTOPILOT_MAX_WAIT:-21600}"
-# Logs under the worktree (#2673 FR-012; `/.autopilot/` is git-ignored), /tmp only outside a work tree.
 top="$(git rev-parse --show-toplevel 2>/dev/null)"
-logdir="${AUTOPILOT_LOG_DIR:-${top:+$top/.autopilot/logs}}"; logdir="${logdir:-${TMPDIR:-/tmp}}"
-mkdir -p "$logdir"
+state="${top:+$top/.autopilot}"
+logdir="${AUTOPILOT_LOG_DIR:-${state:+$state/logs}}"
+logdir="${logdir:-${TMPDIR:-/tmp}}"
+mkdir -p "$logdir" 2>/dev/null
 waited=0
+watcher="${state:+$state/watcher-$pr.json}"
+# A watcher beat: the pid and the poll's time, atomic so a reader never sees half a file.
+beat() {
+  [ -n "$watcher" ] || return 0
+  mkdir -p "$state" 2>/dev/null && printf '{"pr": %s, "pid": %s, "beat": %s}\n' "$pr" "$$" "$(date +%s)" >"$watcher.tmp" \
+    && mv -f "$watcher.tmp" "$watcher"
+  return 0
+}
+[ -n "$watcher" ] && trap 'rm -f "$watcher" "$watcher.tmp"' EXIT
 
 view() { gh pr view "$pr" --json "$1" -q "$2"; }
 merged_line() { echo "MERGED $pr $(view mergeCommit '.mergeCommit.oid' 2>/dev/null)"; }
@@ -53,6 +67,7 @@ ci_state() {
 }
 # Exits when the PR is no longer open; otherwise sleeps one poll, bounded by max_wait.
 tick() {
+  beat
   case "$(view state .state 2>/dev/null)" in
     MERGED) merged_line; exit 0 ;;
     CLOSED) echo "CLOSED $pr"; exit 5 ;;
