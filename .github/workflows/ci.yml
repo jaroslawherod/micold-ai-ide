@@ -1268,6 +1268,12 @@ jobs:
             suites: ops
             matrix: "0"
             listener: "1"
+          # #2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml,
+          # scripts/e2e-kind-coordinator.sh): C4..C6, one pod per coordinator, three bounded attempts.
+          - shard: coordinator
+            suites: ops
+            matrix: "0"
+            coordinator: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1291,6 +1297,7 @@ jobs:
           MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
           MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
           MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}
+          MICOLD_E2E_COORDINATOR: ${{ matrix.coordinator || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
           MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}

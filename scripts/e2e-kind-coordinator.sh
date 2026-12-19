@@ -1,0 +1,196 @@
+# shellcheck shell=bash
+# The `coordinator` shard of scripts/e2e-kind.sh (#2460; specs/2460-coordinator-pods/quickstart.md):
+# coordinators' dedicated daemon pods on the crd backend. Sourced by scripts/e2e-kind.sh with
+# MICOLD_E2E_COORDINATOR=1, after the other suites; uses its cluster, ns, CHART, DAEMON_IMAGE,
+# install_chart, make_ca_and_link_secrets, note_rc and the scripts/e2e-kind-common.sh helpers. The
+# release is ci/listener.yaml plus ci/coordinator.yaml (enrol bound 30 s, research R11). Every miss
+# is a `coord_fail`; the run goes on.
+#
+#   C4  create_coordinator {c2,[P]}: one provisioned daemon owned by c2, its DaemonInstance role
+#       coordinator with the template's coordinator resources; `running` within 180 s with a session;
+#       P added on that daemon by URL. notes/old.md is written in c2's area (C7, milestone 3).
+#   C5  a structured session started on c2's daemon: no new instance, one unit row of c2.
+#   C6  the template image patched to a tag that does not exist; create_coordinator {c3,[]}: exactly
+#       3 instances over time, then `failed` (attempts 3); nothing of c3 left within 60 s; the image
+#       back; stop and remove of c2's daemon refused `coordinator_owned`. Then the leak check.
+
+co_ns="${MICOLD_E2E_COORDINATOR_NAMESPACE:-$ns-sessions}"
+cok() { e2e_ns_kubectl "$co_ns" "$@"; }
+coord_failed=0
+coord_fail() {
+  say "coordinator: FAIL $*" >&2
+  note_rc 1
+  coord_failed=1
+}
+trap 'say "coordinator: ERR exit $? at line $LINENO: $BASH_COMMAND" >&2' ERR
+# P: a small public repository, added on the coordinator's daemon by URL (FR-002).
+co_project="remote:github.com/octocat/hello-world"
+co_values=(-f "$CHART/ci/auth.yaml" -f "$CHART/ci/listener.yaml" -f "$CHART/ci/coordinator.yaml"
+  --set database.existingSecret=null --set "daemonTemplates.default.image=$DAEMON_IMAGE"
+  --set "daemonTemplates.keep.image=$DAEMON_IMAGE" --set postgres.enabled=true
+  --set "provisioner.namespace=$co_ns" --set provisioner.advertiseUrl=)
+
+# co_call <json>: one client API request as the owner; prints the answer.
+co_call() { e2e_client_call "$1"; }
+
+# co_runtime <coordinator> <field>: a field of get_coordinator_runtime.
+co_runtime() {
+  co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$1\"}" |
+    jq -r --arg f "$2" '.runtime[$f] // empty | tostring'
+}
+
+# co_wait_runtime <coordinator> <state> <tries>: the runtime reaches the state within ~tries*5 s
+# (each request waits PROV_CALL_WAIT, 3 s, for its answer).
+co_wait_runtime() {
+  local i
+  for i in $(seq 1 "$3"); do
+    [ "$(co_runtime "$1" state)" = "$2" ] && return 0
+    sleep 2
+  done
+  return 1
+}
+
+# co_daemon_of <coordinator>: the id of the provisioned daemon the coordinator owns (FR-015).
+co_daemon_of() {
+  co_call '{"id": 61, "type": "list_provisioned_daemons"}' |
+    jq -r --arg c "$1" '[.rows[]? | select(.coordinator.id == $c) | .id][0] // empty'
+}
+
+# co_instances <coordinator name>: the DaemonInstances made for it, one name per line.
+co_instances() {
+  cok get daemoninstances -o json 2>/dev/null |
+    jq -r --arg n "coordinator $1 " '.items[] | select(.spec.displayName | startswith($n)) | .metadata.name'
+}
+
+# co_psql <sql>: one query against the release's Postgres.
+co_psql() { k -n "$ns" exec micold-postgres-0 -c postgres -- psql -U micold -d micold -tAc "$1"; }
+
+co_setup() {
+  k create namespace "$co_ns" >/dev/null 2>&1 || true
+  if ! k -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
+    local work
+    work="$(mktemp -d "${TMPDIR:-/tmp}/micold-e2e-co-XXXXXX")"
+    make_ca_and_link_secrets "$work" || { rm -rf "$work"; return 1; }
+    rm -rf "$work"
+  fi
+  k apply --server-side --force-conflicts -f "$CHART/crds/" >/dev/null || return 1
+  install_chart wait 300s "${co_values[@]}" || return 1
+  k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || return 1
+  k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || return 1
+  e2e_owner_signin "$ns"
+}
+
+# co_create <name> <projects json>: the new coordinator's id.
+co_create() {
+  co_call "{\"id\": 62, \"type\": \"create_coordinator\", \"name\": \"$1\", \"projects\": $2}" |
+    jq -r '.coordinator.id // empty'
+}
+
+coordinator_steps() {
+  local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
+
+  say "coordinator: C4 create c2 with P; its own daemon runs it"
+  co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
+    coord_fail "C4 registering P"
+  c2="$(co_create e2e-c2 "[\"$co_project\"]")"
+  [ -n "$c2" ] || { coord_fail "C4 create_coordinator"; return; }
+  for i in $(seq 1 30); do
+    d2="$(co_daemon_of "$c2")"
+    [ -n "$d2" ] && break
+    sleep 2
+  done
+  [ -n "$d2" ] || { coord_fail "C4 no provisioned daemon owned by $c2"; return; }
+  co_wait_runtime "$c2" running 36 || coord_fail "C4 $c2 is $(co_runtime "$c2" state) ($(co_runtime "$c2" cause)), not running within 180 s"
+  [ -n "$(co_runtime "$c2" session)" ] || coord_fail "C4 $c2 has no session"
+  inst="micold-$d2"
+  [ "$(cok get daemoninstance "$inst" -o jsonpath='{.spec.role}' 2>/dev/null)" = coordinator ] ||
+    coord_fail "C4 $inst is not a coordinator instance"
+  lim="$(cok get pods -l "micold.dev/daemon=$d2" -o jsonpath='{.items[*].spec.containers[0].resources.requests.cpu} {.items[*].spec.containers[0].resources.limits.memory}')"
+  [ "$lim" = "250m 268435456" ] || coord_fail "C4 pod resources '$lim', not the template's coordinator entry"
+  [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C4 c2 has $(co_instances e2e-c2 | wc -l) instances"
+  snap="$(co_call '{"id": 64, "type": "subscribe"}')"
+  jq -e --arg d "$d2" '[.snapshot.projects[] | select(.daemon_id == $d and (tostring | contains("octocat/hello-world")))] | length > 0' >/dev/null <<<"$snap" ||
+    coord_fail "C4 P is not on c2's daemon"
+  pod="$(cok get pods -l "micold.dev/daemon=$d2" -o name | head -n1)"
+  cok exec "$pod" -c daemon -- sh -c \
+    "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$c2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && printf 'old\n' > \"\$a/notes/old.md\"" ||
+    coord_fail "C4 notes/old.md not written in c2's area"
+  say "coordinator: C4 done (c2=$c2 on $d2)"
+
+  say "coordinator: C5 a structured session on c2's daemon is c2's unit"
+  repo=/var/lib/micold-daemon/e2e-unit
+  cok exec "$pod" -c daemon -- sh -c \
+    "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init" ||
+    coord_fail "C5 git init on $d2"
+  co_call "{\"id\": 65, \"type\": \"add_project\", \"daemon\": \"$d2\", \"path\": \"$repo\"}" >/dev/null || coord_fail "C5 add_project"
+  snap="$(co_call '{"id": 66, "type": "subscribe"}')"
+  project="$(jq -r '[.snapshot.projects[] | select(tostring | contains("e2e-unit"))][0].id // empty' <<<"$snap")"
+  location="$(jq -r --arg p "$project" '[.snapshot.locations[] | select(.project_id == $p and .is_default)][0].id // empty' <<<"$snap")"
+  created="$(co_call "{\"id\": 67, \"type\": \"create_session\", \"daemon\": \"$d2\", \"project\": \"$project\", \"location\": \"$location\", \"kind\": {\"provider\": \"claude_code\"}, \"structured\": true}")"
+  jq -e '.session // empty' >/dev/null 2>&1 <<<"$created" || coord_fail "C5 create_session answered: $created"
+  units="$(co_psql "select coordinator_id from units where daemon_id = '$d2'")"
+  [ "$units" = "$c2" ] || coord_fail "C5 the units on $d2 are '$units', not one of $c2"
+  [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C5 a new instance of c2"
+
+  say "coordinator: C6 a template image that never enrols: three instances, then failed"
+  cok patch daemontemplate default --type merge -p '{"spec":{"image":"micold-daemon:does-not-exist"}}' >/dev/null ||
+    coord_fail "C6 patch the template image"
+  c3="$(co_create e2e-c3 '[]')"
+  if [ -z "$c3" ]; then
+    coord_fail "C6 create_coordinator"
+  else
+    seen=""
+    for i in $(seq 1 150); do
+      for name in $(co_instances e2e-c3); do
+        case " $seen " in *" $name "*) ;; *) seen="$seen $name" ;; esac
+      done
+      [ "$(co_runtime "$c3" state)" = failed ] && break
+      sleep 1
+    done
+    reply="$(co_call "{\"id\": 68, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c3\"}")"
+    jq -e '.runtime.state == "failed" and .runtime.attempts == 3' >/dev/null <<<"$reply" ||
+      coord_fail "C6 c3 runtime: $reply"
+    # The enrol bound (coordinator.pod.not_enrolled) or the listener's image-pull failure
+    # (coordinator.pod.failed), whichever ends an attempt first.
+    jq -e '.runtime.cause | IN("coordinator.pod.not_enrolled", "coordinator.pod.failed")' >/dev/null <<<"$reply" ||
+      coord_fail "C6 c3 cause: $reply"
+    [ "$(wc -w <<<"$seen")" = 3 ] || coord_fail "C6 c3 had instances '$seen', not exactly 3"
+    sleep 10
+    [ -z "$(co_instances e2e-c3)" ] || coord_fail "C6 a fourth instance of c3: $(co_instances e2e-c3)"
+    for name in $seen; do
+      d="${name#micold-}"
+      for kind in pod pvc secret daemoninstance; do
+        e2e_wait_gone "$co_ns" "$kind" "micold.dev/daemon=$d" 30 || coord_fail "C6 a $kind of $d is left"
+      done
+    done
+  fi
+  cok patch daemontemplate default --type merge -p "{\"spec\":{\"image\":\"$DAEMON_IMAGE\"}}" >/dev/null ||
+    coord_fail "C6 restore the template image"
+  reply="$(co_call "{\"id\": 69, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm_sessions\": []}")"
+  jq -e '.reason == "coordinator_owned"' >/dev/null <<<"$reply" || coord_fail "C6 stop of c2's daemon answered: $reply"
+  reply="$(co_call "{\"id\": 70, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm\": true}")"
+  jq -e '.reason == "coordinator_owned"' >/dev/null <<<"$reply" || coord_fail "C6 remove of c2's daemon answered: $reply"
+  [ "$(co_runtime "$c2" state)" = running ] || coord_fail "C6 c2 is no longer running"
+
+  leak="$(
+    cok get daemoninstances,events -o yaml 2>/dev/null || true
+    k -n "$ns" logs -l app.kubernetes.io/instance=micold --all-containers --tail=-1 2>/dev/null || true
+  )"
+  ! grep -q 'mce_' <<<"$leak" || coord_fail "leak: a token (mce_) in the objects, events or logs"
+}
+
+if ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
+  coord_fail "needs websocat and jq on PATH (scripts/install-kube-tools.sh websocat)"
+elif ! co_setup; then
+  coord_fail "setup (CRDs, release, owner sign-in)"
+else
+  coordinator_steps
+fi
+if [ "$coord_failed" = 1 ]; then
+  mkdir -p "$log_dir"
+  cok get daemontemplates,daemoninstances -o yaml >"$log_dir/coordinator-objects.yaml" 2>&1 || true
+  cok get pods,pvc,secrets -o wide >"$log_dir/coordinator-sessions.txt" 2>&1 || true
+  k -n "$ns" logs deployment/micold-orchestrator --all-containers --tail=300 >"$log_dir/coordinator-orchestrator.log" 2>&1 || true
+fi
+[ -z "${E2E_PF_PID:-}" ] || kill "$E2E_PF_PID" 2>/dev/null || true
+trap - ERR

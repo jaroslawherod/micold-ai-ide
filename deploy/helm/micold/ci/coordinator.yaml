@@ -1,0 +1,11 @@
+# Coordinators' dedicated pods (#2460, research R11), over ci/listener.yaml: scripts/e2e-kind.sh's
+# `coordinator` shard installs both. An instance whose daemon is not online 30 s after its first
+# status fails the attempt, so C6's three attempts fit the job's timeout. Room for c2's instance
+# beside c3's next one while the failed one is deleted. The relink bound (150 s) comes with
+# milestone 3.
+provisioner:
+  crd:
+    enrolSeconds: 30
+daemonTemplates:
+  default:
+    maxInstances: 4
