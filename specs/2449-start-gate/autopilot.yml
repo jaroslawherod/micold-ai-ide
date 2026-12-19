@@ -8,8 +8,8 @@ model: opus
 supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
-phase: milestones
-next_step: "M3 (T011-T016) and D7 implemented, gates and reviews A and B done; M3 PR 2760 open, the orchestrator waits on CI and merges, then the close unit."
+phase: done
+next_step: handoff
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
@@ -17,7 +17,8 @@ prs:
     sha: 1dbc5f5453154df16b909805effd954f8b16035e
   - pr: 2760
     purpose: M3 (scripts retire cap and gate; D7 default warn)
-    state: open
+    state: merged
+    sha: 05c8b13501e610386bf8a4547e85cdd6b05c6528
   - pr: 2736
     purpose: M2 (start_capacity tool)
     state: merged
@@ -48,7 +49,7 @@ milestones:
     tier: full
     pr: 2760
     deliverable: "supervisor.sh cap and gate deleted; queue.sh pop --gate PASS|FAIL; bot-live without gate probe; skill and docs name start_capacity; default start gate mode warn (D7)."
-    state: open
+    state: merged
 tasks:
   - id: T001-T004
     unit: "M4 unit (spec, plan, tasks and M1 in one unit)"
@@ -140,6 +141,7 @@ decisions:
   - {id: D7, phase: milestones, question: "Default start gate mode until M5", answer: "Default start gate is warn until M5; switch to block in M5. M2 does not change the default; M3 applies it", by: user, evidence: "owner decision, 2026-12-18, relayed to the M2 unit; supersedes D4 for the interim"}
   - {id: D8, phase: milestones, question: "Red CI on #2736 attempt 1", answer: "flake of e2e/stack/structured-default.spec.ts:71 (Alt+N shortcut); rerun once with `gh run rerun 50500945271 --failed`, green on the rerun, no code change", by: agent-resolved, evidence: "run 50500945271 rerun green; the failing spec is unrelated to the diff"}
   - {id: D5, phase: spec, question: "PR #2704", answer: "supersedes it: this branch holds its four commits plus the extension", by: agent-resolved, evidence: "orchestrator scope"}
+  - {id: D9, phase: close, question: "Red CI on #2760 attempt 1 (run 50511106213)", answer: "four unrelated failures, rerun of the failed jobs once, green: kind local L09 flake (#2738), kind upgrade kind-load-missing-image flake (#2469), shard 1 setup::tests::a_setup_run_gets_only_the_basics_and_the_allowlisted_variables (SIGKILL) and codex_resume::two_sessions_in_one_directory_never_resume_each_others_conversation (bind-poll timeout, a repeat of #2537); the two shard 1 tests are tracked in #2761, not fixed here", by: agent-resolved, evidence: "rerun green; none of the failing tests touches the diff"}
 reviews:
   - review: spec
     round: 1
@@ -369,12 +371,20 @@ reviews:
     snapshot: "f88393e96b47e5e5310501a1e061a933f996ce7a:3d1d8ff05b667e98ae4b62b192a8bc150bda056f"
     head: 3d1d8ff05b667e98ae4b62b192a8bc150bda056f
     verdict: "CLEAN: 3 MINOR (gate results filled, slot-rule change recorded in drift-M3.md, user guide names the current default)"
+  - review: close review
+    round: 1
+    scope: close
+    snapshot: "19546b6936fffb8e61bb4b7975256874298b4531:05c8b13501e610386bf8a4547e85cdd6b05c6528"
+    head: f481f37551024259efc130d9f03b8bef107e80eb
+    verdict: "MINOR-ONLY: T022 tick undone, reason assertion tightened, mutant runs recorded in verification.md (prose and one assertion, checked by the unit); gate: fmt, clippy, tests of the changed crates green except terminal_history_store (setgid /tmp, untouched file)"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
 handover: None.
 escalation: None.
 followups:
+  - "#2761: shard 1 flakes (setup basics test SIGKILL, codex_resume bind-poll timeout) are not in ci/flakes.yaml yet; find a signature, add both, fix the waits"
+  - "tdd-verify of the close (tdd/verification.md): history is squashed so test-first order cannot be shown; the next feature runs /speckit.tdd.plan first (T022). F1-F4, F6 fixed in the close PR"
   - "M5 of #2286 switches the start gate default mode from warn to block (D7): crates/micold-core/src/start_gate.rs default, its tests, docs, the chart README row and config examples; the CI pins of startGateMode warn in deploy/helm/micold/ci/*.yaml may then go"
   - "Review A M1 MINORs: validate session.start_gate.max_load (finite, positive; NaN disables the load check); count Restarting sessions in live_session_counts; concurrent starts still race between gate and registration (reserve a slot under the gate's lock)"
   - "Store Role::Coordinator for the project-root coordinator session so the one-third weight applies in production (F1 of spec review 1)"
@@ -1101,4 +1111,214 @@ tokens:
     wall_s: 13426
     tool_calls: 678
     rebuilds: 1
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: orchestrator
+    model_name: opus-5-5
+    effort_level: medium
+    executes: self
+    input: 60
+    cache_read: 3332668
+    cache_write: 23192
+    output: 11734
+    cost_eq: 438380
+    wall_s: 4695
+    tool_calls: 26
+    rebuilds: 0
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Close 2449 [a038bd]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 40
+    cache_read: 854189
+    cache_write: 174951
+    output: 11579
+    cost_eq: 362043
+    wall_s: 2751
+    tool_calls: 23
+    rebuilds: 2
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Review close 2449 [a2b9fb]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 8
+    cache_read: 107409
+    cache_write: 47762
+    output: 4512
+    cost_eq: 93011
+    wall_s: 43
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Run speckit-tdd-verify 2449 [a56cd6]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 8
+    cache_read: 56207
+    cache_write: 49888
+    output: 1922
+    cost_eq: 77599
+    wall_s: 1412
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Milestone M3 2449 [a6b56c]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 2
+    cache_read: 119435
+    cache_write: 446
+    output: 1138
+    cost_eq: 18193
+    wall_s: 15
+    tool_calls: 1
+    rebuilds: 0
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Fix core start_gate test (F2) [a7dc24]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 12
+    cache_read: 156450
+    cache_write: 28918
+    output: 2897
+    cost_eq: 66290
+    wall_s: 124
+    tool_calls: 6
+    rebuilds: 0
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Fix daemon start_gate tests (F1,F3,F4,F6) [a8cd04]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 50
+    cache_read: 1153360
+    cache_write: 123461
+    output: 13670
+    cost_eq: 338062
+    wall_s: 929
+    tool_calls: 26
+    rebuilds: 1
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "general-purpose [aa734a]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 52
+    cache_read: 1866661
+    cache_write: 194742
+    output: 23951
+    cost_eq: 549901
+    wall_s: 1367
+    tool_calls: 27
+    rebuilds: 1
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Triage red CI run 50511106213 [aa9af0]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 26
+    cache_read: 405435
+    cache_write: 47073
+    output: 4165
+    cost_eq: 120236
+    wall_s: 52
+    tool_calls: 15
+    rebuilds: 0
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "Milestone M3 2449 part 2 [ac62ae]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 28
+    cache_read: 463118
+    cache_write: 99878
+    output: 6531
+    cost_eq: 203842
+    wall_s: 503
+    tool_calls: 15
+    rebuilds: 1
+    review_rounds: -
+  - phase: close unit
+    kind: unit
+    unit: "general-purpose [adc4ac]"
+    model_name: sonnet-5-5
+    effort_level: medium
+    executes: unit
+    input: 10
+    cache_read: 130854
+    cache_write: 29903
+    output: 3391
+    cost_eq: 67429
+    wall_s: 28
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: close unit
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 2144
+    cache_read: 70796669
+    cache_write: 3849236
+    output: 584037
+    cost_eq: 15111674
+    wall_s: 125668
+    tool_calls: 1060
+    rebuilds: 8
+    review_rounds: "38"
+  - phase: close unit
+    kind: model
+    unit: "model:opus-5-5"
+    model_name: opus-5-5
+    effort_level: -
+    executes: -
+    input: 590
+    cache_read: 21192903
+    cache_write: 811043
+    output: 149298
+    cost_eq: 4178308
+    wall_s: 105018
+    tool_calls: 255
+    rebuilds: 2
+    review_rounds: -
+  - phase: close unit
+    kind: model
+    unit: "model:sonnet-5-5"
+    model_name: sonnet-5-5
+    effort_level: -
+    executes: -
+    input: 1554
+    cache_read: 49603766
+    cache_write: 3038193
+    output: 434739
+    cost_eq: 10933366
+    wall_s: 20650
+    tool_calls: 805
+    rebuilds: 6
     review_rounds: -
