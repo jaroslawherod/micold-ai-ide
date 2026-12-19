@@ -145,7 +145,7 @@ migrate_preflight() {
     why="$("$CONTAINER_RT" pull "$img" 9>&- 2>&1)" || { say "migration: cannot get the helper image $img: $(printf '%s' "$why" | tail -n 1)" >&2; exit 1; }
   fi
   say "migration: $d holds a sidecar-layout local stack; carrying it over (the old directories are kept)"
-  say "migration: free space: $(df -h "$d" 2>/dev/null | awk 'NR == 2 { print $4 " of " $2 }')"
+  say "migration: free space: $(df -hP "$d" 2>/dev/null | awk 'NR == 2 { print $4 " of " $2 }')"
 }
 # Called once the directory is writable: migration/ (0700) and the `preflight` record.
 migrate_begin() {

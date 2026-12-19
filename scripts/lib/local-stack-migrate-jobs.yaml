@@ -64,7 +64,7 @@ spec:
             - |
               cd /old
               need=$(du -sk __PATHS__ | awk '{ s += $1 } END { print s + 0 }')
-              have=$(df -k /new/migration | awk 'NR == 2 { print $4 }')
+              have=$(df -kP /new/migration | awk 'NR == 2 { print $4 }')
               echo "SPACE need_kb=$need have_kb=$have"
           volumeMounts:
             - {name: data, mountPath: /old, readOnly: true}
