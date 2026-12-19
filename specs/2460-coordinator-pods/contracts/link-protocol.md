@@ -48,15 +48,18 @@ not in `LinkAnnouncement::project_identities`.
 
 `SessionCreate`, `ProjectAdd*`, `SessionSummary`.
 
-## Milestone 4: area backup and restore (amendment 2026-12-19, decision D15)
+## Milestone 4: area backup (amendment 2026-12-19, decision D15; split from the restore, D17)
 
-Both messages land in **one** edit with one `PROTOCOL_VERSION` bump (the current value + 1 at implementation time;
-118 on origin/main `26665b315`), the `version.rs` comment naming #2460 M4, and the regenerated `SCHEMA_HASH`. One new
-capability, `coordinator-area-backup/1` (`CAP_COORDINATOR_AREA_BACKUP` in `work_order.rs`), is both announced by the
-daemon (it takes `CoordinatorAreaRestore`) and listed in the orchestrator's verdict (`ORCHESTRATOR_CAPABILITIES`: it
-takes `CoordinatorAreaBundle`), as `daemon-facts/1` is. Bytes travel base64 in the JSON control frame through the
-existing `structured::attachment::picture_bytes` serde helper (moved or re-exported, not copied); a 4 MiB bundle is
-about 5.4 MiB encoded, under the link's `MAX_FRAME_LENGTH` (16 MiB).
+`CoordinatorAreaBundle` lands in one edit with one `PROTOCOL_VERSION` bump (the current value + 1 at implementation
+time; 118 on origin/main `26665b315`), the `version.rs` comment naming #2460 M4, and the regenerated `SCHEMA_HASH`. One
+new capability, `coordinator-area-backup/1` (`CAP_COORDINATOR_AREA_BACKUP` in `work_order.rs`), is both announced by
+the daemon (it sends bundles) and listed in the orchestrator's verdict (`ORCHESTRATOR_CAPABILITIES`: it takes
+`CoordinatorAreaBundle`), as `daemon-facts/1` is. Bytes travel base64 in the JSON control frame through the existing
+`structured::attachment::picture_bytes` serde helper, not a copy: the optional field uses a new
+`picture_bytes::option` submodule beside it in `structured/attachment.rs` (`serialize(&Option<Vec<u8>>)`,
+`deserialize -> Option<Vec<u8>>`, calling the existing two functions), on the field as
+`#[serde(default, with = "crate::structured::attachment::picture_bytes::option")]`. A 4 MiB bundle is about 5.4 MiB
+encoded, under the link's `MAX_FRAME_LENGTH` (16 MiB).
 
 ### `ClientMsg::CoordinatorAreaBundle` (daemon to orchestrator, control frame)
 
@@ -65,8 +68,17 @@ the link, never on a routed conn, and only when the verdict listed `coordinator-
 branch `state`; `size` the bundle's length in bytes; `bundle` the output of `git bundle create --branches`, `None` when
 `size` is over the 4 MiB cap (the over-cap notice). The orchestrator answers nothing; a frame from a daemon that did not
 announce the capability is ignored, like any other unknown control frame. Who may send it: a daemon, about an area on
-it; the orchestrator keeps it only from the daemon of the coordinator's current dedicated instance (FR-023). A daemon
-that receives it on any connection answers `OperationError {kind: Refused}`.
+it; the orchestrator keeps it only from the daemon of the coordinator's current dedicated instance (FR-023), and for one
+coordinator never stores an older frame after a newer one (plan Design 8, *storing*). A daemon that receives it on any
+connection answers `OperationError {kind: Refused}`.
+
+## Milestone 5: area restore (amendment 2026-12-19, decisions D15, D17)
+
+`CoordinatorAreaRestore` and its answer land in one edit with a second `PROTOCOL_VERSION` bump (M4's value + 1), the
+`version.rs` comment naming #2460 M5, and the regenerated `SCHEMA_HASH`. One new capability,
+`coordinator-area-restore/1` (`CAP_COORDINATOR_AREA_RESTORE` in `work_order.rs`), announced by the daemon only (it
+takes `CoordinatorAreaRestore`); the orchestrator sends a restore only to a daemon that announced it, so an M4 daemon
+is never asked. `bundle` uses the existing `picture_bytes` helper as is (`Vec<u8>`).
 
 ### `ClientMsg::CoordinatorAreaRestore` (orchestrator to daemon, on the orchestrator's own conversation)
 
@@ -82,6 +94,7 @@ messages (refused with `OperationError {kind: Refused}` elsewhere; in `routing::
    Answer `CoordinatorAreaRestored {restored: true, head}`, `head` the restored `state` commit.
 3. Verify or clone fails: remove what step 2 made; `OperationError {kind: Invalid, message: "bundle_invalid"}`.
 
-Creations, restores and removals of areas run one at a time on a daemon (the M1 lock).
+Creations, restores and removals of areas run one at a time on a daemon (the M1 `SHAPING` lock in `state_area.rs`, which `restore()` takes too), so a `CoordinatorSessionStart`
+sent after a restore whose answer the orchestrator never got waits until that restore has finished (plan Design 8).
 
 Answer: `OperationResult::CoordinatorAreaRestored {restored: bool, head: String}`.

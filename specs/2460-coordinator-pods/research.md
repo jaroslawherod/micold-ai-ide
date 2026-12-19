@@ -190,7 +190,7 @@ implementation PR yet). Each entry: decision, rationale, alternatives rejected.
 No new crate. `notify` (workspace, 9.0.0), `kube` 5.3.0, `k8s-openapi` 0.29.0, `sqlx`, `uuid` and `git` (process)
 are already used. Checked on crates.io 2026-12-18: nothing to re-pin for this feature.
 
-## R13. Area backup to the orchestrator (milestone 4, D15)
+## R13. Area backup to the orchestrator (milestones 4 and 5, D15, D17)
 
 - **Decision**: a `git bundle create --branches` of the area's repository, sent by the daemon as a control frame on the
   existing link (`ClientMsg::CoordinatorAreaBundle`, the `DaemonFacts` pattern of #2452: capability in announcement

@@ -294,7 +294,7 @@ volume claim of it remains, and its record is gone or marked removed.
 
 ---
 
-### User Story 6 - A coordinator's state area survives the loss of its pod (Priority: P1, milestone 4, D15)
+### User Story 6 - A coordinator's state area survives the loss of its pod (Priority: P1, milestones 4 and 5, D15, D17)
 
 The coordinator keeps its notes, decisions and memory in its state area. When its pod and volume are
 lost, the new pod's area holds what the old one held at its last backup, with its history, so the
@@ -499,7 +499,7 @@ daemon a coordinator's session is started on by hand (User Story 1, scenario 4).
   emptying the selection of a running coordinator through `set_coordinator_projects` MUST be
   accepted without stopping its session; its session runs in its state area as any coordinator's.
 
-### Area backup to the orchestrator (milestone 4, decision D15)
+### Area backup to the orchestrator (milestones 4 and 5, decisions D15, D17)
 
 - **FR-022**: A daemon whose link verdict lists the backup capability MUST, after a commit in a state
   area, send the orchestrator one bundle of that area's repository (every local branch, with

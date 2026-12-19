@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
 phase: plan
-next_step: "M4 amendment (spec US6/FR-022..025, plan Design 8, tasks T033-T040, ### M4) committed on claude/project-thread-8brp6o; speckit-analyze run, its 2 HIGH + 5 MEDIUM fixed. Next: fresh review round 1 of the amendment diff (prompt /tmp/scratch-2460/review-prompt-r1.txt), act on it, then the M4 milestone unit (one PR, tier full)."
+next_step: "Amendment review round 1 CHANGES (F1-F5) fixed and committed; M4 split into M4 backup (T033-T040) and M5 restore (T041-T048), D17. Next: round 2 re-review (sonnet) with /tmp/scratch-2460/review-prompt-r2.txt; on CLEAN, the M4 milestone unit (one PR, tier full), then M5."
 prs:
   - pr: 2732
     purpose: design
@@ -55,7 +55,12 @@ milestones:
   - id: M4
     tasks: "T033–T040"
     tier: full
-    deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap) and restored on the new pod after a pod+volume loss; kind C4 backup wait, C7 restore check (D15)"
+    deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap), latest per coordinator, shown by get_coordinator_runtime.backup, deleted on removal; kind C4 backup wait (D15, split D17)"
+    state: planned
+  - id: M5
+    tasks: "T041–T048"
+    tier: full
+    deliverable: "area restored from the orchestrator's backup on the new pod after a pod+volume loss, briefing area sentence; kind C7: coordinator pod and claim deleted, notes/old.md and its commit restored (D15, split D17)"
     state: planned
 tasks:
   - id: spec
@@ -250,7 +255,16 @@ tasks:
       - gate: "branch-start.sh"
         status: excluded
         reason: "cloud thread: gh unauthenticated; orchestrator said skip; branch at origin/main 26665b315"
+      - gate: "amendment review round 1"
+        status: run
+        result: "CHANGES: F1 MAJOR (restore code in coordinator_hooks.rs Ports::session, first briefing rendered there; coordinator_runtime.rs unchanged), F2 MAJOR (split M4/M5, D17), F3 MINOR (no-answer restore decided by session start's area_created, no cause), F4 MINOR (picture_bytes::option), F5 MINOR (one pending slot per coordinator + one writer task; ordering test). All fixed."
 decisions:
+  - id: D17
+    phase: plan
+    question: "M4 (area backup and restore) is far over the ~800 changed-line guide (milestones.md rule 3; review round 1 F2): split?"
+    answer: "Split along US6's acceptance scenarios. M4 = backup (T033-T040: CoordinatorAreaBundle + coordinator-area-backup/1 + bump, picture_bytes::option, bundle(), dirty mark, debounce sender, Inbound::AreaBundle, area_backups.rs with per-coordinator ordering, migration 0020, runtime view, removal; US6.1, .3 kept bytes, .5, .6; kind C4 backup head). M5 = restore (T041-T048: CoordinatorAreaRestore + answer + coordinator-area-restore/1 (daemon-announced, so an M4 daemon is never asked) + a second bump, restore(), restore conversation, Ports::session restore and area sentence, restore_failed; US6.2, .3 restore, .4; kind C7 pod and claim deleted, area content restored). Each tier full, each its own e2e. Estimate: M4 ~1,000 changed lines (core ~120, daemon ~300, orchestrator ~300, tests ~250, e2e+docs ~50), M5 ~950 (core ~100, daemon ~250, orchestrator ~250, tests ~300, e2e+docs ~50); neither splits further without cutting by layer (rule 9) or shipping a half with nothing observable (a bundle sent but not stored, a restore with no backup to send)."
+    by: agent-resolved
+    evidence: "orchestrator prompt for part 2 (split M4 backup / M5 restore); review round 1 F2; milestones.md rules 3 and 9; flows/switch.md cap"
   - id: D16
     phase: plan
     question: "M4 amendment: what does 'the coordinator volume may be pod-scoped' require, which areas are backed up, and what happens on a failed restore?"
@@ -564,11 +578,6 @@ reviews:
     snapshot: "fe8c962747d82ceb0fc5de4233bd938dc8911409:3f19e95c45e2da3679f1523457a9b3c9471f4714"
     head: 3f19e95c45e2da3679f1523457a9b3c9471f4714
     verdict: "CLEAN (2 MINOR, not acted on: C2 confirmed-stop reply unchecked, co_fresh_area accepts any carried 'Update ledger.md' commit). Was: scoped re-review of the red-CI fix (run 50458405867): M1 area test expected Busy after a stop (FR-009 restart replaces); kind C2 stop must confirm the area session (T026 probe); kind C7 a new area has root+layout+ledger commits, not one. Does not count toward the limit unless it finds a BLOCKER or MAJOR"
-  - review: "Review M4 amendment (spec+plan+tasks)"
-    round: 1
-    scope: "specs/2460-coordinator-pods amendment diff vs 26665b315"
-    snapshot: "2ac6d2e18d936ba0c50e4f5a373d832c7dd41c5a:26665b3154695d57864ae1b1267522a5627a0950"
-    verdict: pending
 declined: []
 handover: |
   M3 merged 2026-12-19 (PR #2752 -> e1386c5f7). Built in 6 opus unit parts; 4 review rounds (r1 1 BLOCKER + 8 MAJOR, r2 5 MAJOR + 2 MINOR, r3 CLEAN + 1 MINOR fixed, r4 CLEAN). First CI run was red on three tests out of date with M3 behaviour (area session restart replaces an ended session; stop of a daemon hosting an area session needs confirm; a new area has root+layout+ledger commits). Open MINORs from r4 (kind scripts only): C2 confirmed-stop reply unchecked; co_fresh_area lets a carried 'Update ledger.md' commit pass. revoke_daemon on loss has no in-process test (no CA in harness; drift-M3.md). Next unit: M4 per D15 — amend spec FR-019/plan for the state-area bundle backup and review them before the milestone. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs.

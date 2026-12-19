@@ -120,7 +120,7 @@ is its worktree `.claude/worktrees/state` on branch `state`. Layout written by t
 `.claude/` is excluded through `.git/info/exclude`. Each settled change (2 s debounce) is one commit (FR-019).
 
 M4: each commit marks the area dirty; a bundle of `--branches` is sent 5 s after the last commit or 30 s after the
-first unsent one (FR-022), and once per area after each link confirmation. A restore (FR-024) makes this layout from
+first unsent one (FR-022), and once per area after each link confirmation. M5: a restore (FR-024) makes this layout from
 the bundle's branches instead of writing it.
 
 ### Catalog project tag
@@ -134,6 +134,6 @@ registry sync and of user project add/remove/rename.
 `coordinator.pod.failed`, `coordinator.pod.not_enrolled`, `coordinator.pod.listener_not_running`,
 `coordinator.pod.retention_keep`, `coordinator.pod.quota_exceeded`, `coordinator.pod.unschedulable`,
 `coordinator.pod.no_template`, `coordinator.pod.lost`, `coordinator.pod.session_ended`,
-`coordinator.pod.owned` (the refusal of FR-015), `coordinator.state.<state>` for each state. M4, on the backup only
-(`CoordinatorRuntimeView.backup.cause`, API values with no new web text in this cut): `coordinator.backup.over_cap`,
-`coordinator.backup.restore_failed`.
+`coordinator.pod.owned` (the refusal of FR-015), `coordinator.state.<state>` for each state. On the backup only
+(`CoordinatorRuntimeView.backup.cause`, API values with no new web text in this cut): `coordinator.backup.over_cap`
+(M4), `coordinator.backup.restore_failed` (M5).
