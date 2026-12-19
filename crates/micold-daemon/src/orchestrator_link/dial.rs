@@ -265,7 +265,17 @@ pub async fn steady_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    steady_peer(framed, state, conns, bound, cert, None, None, None).await
+    steady_peer(framed, state, conns, bound, cert, None, Pushes::default()).await
+}
+
+/// What a daemon pushes to its orchestrator on one link, as the verdict allowed: `None` for what
+/// the orchestrator did not list (#2452, #2460 M4).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pushes {
+    /// Its facts, on this timing, when the verdict listed `daemon-facts/1`.
+    pub facts: Option<super::facts::FactsTiming>,
+    /// Its areas' backups, on this timing, when it listed `coordinator-area-backup/1`.
+    pub backup: Option<super::area_backup::BackupTiming>,
 }
 
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
@@ -277,8 +287,7 @@ pub async fn steady_peer<S>(
     bound: BacklogBound,
     cert: Option<Arc<LinkCert>>,
     peer: Option<micold_core::protocol::routing::WireDaemonId>,
-    facts: Option<super::facts::FactsTiming>,
-    backup: Option<super::area_backup::BackupTiming>,
+    pushes: Pushes,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -302,6 +311,7 @@ where
     };
     let _cleared = ClearGateway(gateway.as_ref().and(state.clone()));
     // Only when the verdict listed `daemon-facts/1`: an older orchestrator cannot decode the frame.
+    let Pushes { facts, backup } = pushes;
     let mut reporter = facts
         .zip(state.clone())
         .map(|(timing, state)| super::facts::Reporter::new(timing, state));

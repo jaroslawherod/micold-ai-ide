@@ -142,10 +142,30 @@ orchestrator asks a daemon to create, write or remove an area.
 The orchestrator's records (the coordinator, its selection, its units) are never kept on the daemon,
 so losing a daemon loses only the area's notes.
 
+### The backup to the orchestrator
+
+A coordinator with a daemon of its own has its state area backed up to the orchestrator. After each
+commit in the area its daemon sends the whole repository (every branch, with its history) over the
+daemon's link: five seconds after the last commit, or at the latest thirty seconds after the first
+commit not yet sent. When the daemon links again, it sends every area it holds once. The
+orchestrator keeps the latest backup of each coordinator in its database, and only one sent by the
+coordinator's current daemon; a daemon you started a coordinator's session on yourself is not
+backed up.
+
+A backup is at most 4 MiB. When the area grows past that, its daemon sends only its size: the
+orchestrator keeps the previous backup and marks it out of date, cause
+`coordinator.backup.over_cap`, until a backup within the limit arrives again.
+
+`get_coordinator_runtime {coordinator}` shows the stored backup as `backup`: its `head` (the area's
+last backed-up commit), its `size` in bytes, `received_at` (unix seconds) and, when it is out of
+date, its `cause`. It never carries the backup itself. The backup survives a restart of the
+orchestrator and is deleted when the coordinator is removed. In this version a new pod after a loss
+still starts in a new state area; restoring the backup there is not described yet.
+
 ## Removing a coordinator
 
 `remove_coordinator {coordinator}` stops its session and removes its state area from every daemon
-that holds one. An offline daemon removes it when it next links. The coordinator then reads as
+that holds one, and its backup from the orchestrator. An offline daemon removes it when it next links. The coordinator then reads as
 `removed`, and every later request on it is refused.
 
 A coordinator with a daemon of its own reads `removing` first, which stops any start or recovery:

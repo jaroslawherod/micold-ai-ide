@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
 phase: milestones
-next_step: "M4 (T033-T040) in progress on claude/project-thread-8brp6o: core, daemon sender and orchestrator store written; next: targeted tests, kind C4, user guide, reviews A and B, PR."
+next_step: "M4 (T033-T040) implemented, all ticked, draft PR #2756 open (run-e2e). Next: review A (code-review high, opus) and review B (conformance, sonnet) on origin/main...HEAD; prompts in /tmp/scratch-2460/m4-review-prompt-{A,B}.txt; then fix, record verdicts, mark the PR ready."
 prs:
   - pr: 2732
     purpose: design
@@ -33,6 +33,13 @@ prs:
     purpose: M3
     state: merged
     sha: e1386c5f7
+  - pr: 2755
+    purpose: "ledger/handover after M3"
+    state: merged
+    sha: 26665b315
+  - pr: 2756
+    purpose: "M4 (with the M4/M5 spec amendment)"
+    state: open
 milestones:
   - id: M1
     pr: 2737
@@ -57,6 +64,7 @@ milestones:
     tier: full
     deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap), latest per coordinator, shown by get_coordinator_runtime.backup, deleted on removal; kind C4 backup wait (D15, split D17)"
     state: running
+    pr: 2756
   - id: M5
     tasks: "T041–T048"
     tier: full
@@ -276,10 +284,10 @@ tasks:
         result: green
       - gate: "clippy -p micold-core -p micold-daemon --all-targets -D warnings"
         status: run
-        result: pending
+        result: green
       - gate: "targeted tests: core lib + main schema_hash; daemon lib area_backup/link; --test state_area; --test one_session_per_worktree an_area_backup; --test orchestrator coordinator_area_backup, coordinator_runtime_store, store_migrations"
         status: run
-        result: pending
+        result: "green: core lib 111, core main 91, daemon lib 10, main state_area 12, one_session_per_worktree area 5, orchestrator 54 (+3 Postgres ignored); e2e-kind.test.sh 59, e2e-kind-common.test.sh 15"
       - gate: "kind e2e C4 (coordinator shard)"
         status: excluded
         reason: "no cluster in the cloud container; CI runs it on the run-e2e label"

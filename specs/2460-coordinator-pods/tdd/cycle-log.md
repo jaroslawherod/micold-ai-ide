@@ -202,3 +202,18 @@ pass. Where the red was shown by mutation (the code was written with the test), 
 - green: `--test one_session_per_worktree coordinator` 1; `--test main state_area` 9;
   `scripts/tests/e2e-kind.test.sh`, `e2e-kind-common.test.sh` pass; `bash -n` both kind scripts; fmt
   and clippy `-p micold-daemon --lib --tests -D warnings` clean.
+
+## Cycle 17 — M4 area backup (T033-T040)
+
+- order: tests were written per layer before that layer's code (core T033 before T034, daemon T035
+  before T036, orchestrator T037 before T038), but the red runs were not taken separately: each
+  layer's tests failed to compile against the missing items until the code landed in the same
+  part. Red observed on a run: `protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins`
+  (`left: 119, right: 118`) after the bump, the pin then moved with it.
+- green: core lib `coordinator_area`, `picture_bytes_option`, `a_runtime_view_carries`,
+  `the_orchestrator_announces`, `client_api` 111; core `--test main` `schema_hash client_api_vectors
+  protocol_roundtrip` 91; daemon lib `area_backup orchestrator::link` 10; `--test main state_area` 12;
+  `--test one_session_per_worktree area` 5; `--test orchestrator coordinator_area_backup
+  coordinator_runtime_store store_migrations ws_coordinator_runtime` 54 (+3 Postgres ignored);
+  `scripts/tests/e2e-kind.test.sh` 59, `e2e-kind-common.test.sh` 15; fmt and clippy
+  `-p micold-core -p micold-daemon --all-targets -D warnings` clean.

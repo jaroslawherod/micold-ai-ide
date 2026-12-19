@@ -635,8 +635,7 @@ impl Link {
                     self.bound,
                     self.cert.clone(),
                     peer,
-                    facts,
-                    backup,
+                    dial::Pushes { facts, backup },
                 )
                 .await;
                 if let Err(e) = &ended {
