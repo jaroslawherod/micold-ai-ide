@@ -353,7 +353,9 @@ fn config_under_home(which: AiCli) -> PathBuf {
         AiCli::ClaudeCode => PathBuf::from(".claude"),
         AiCli::Copilot => PathBuf::from(".copilot"),
         AiCli::Pi => Path::new(".pi").join("agent"),
-        AiCli::Codex | AiCli::OpenCode => unreachable!("not seeded until feature 488 M3/M4"),
+        AiCli::Codex | AiCli::OpenCode | AiCli::Antigravity => {
+            unreachable!("not seeded until feature 488 M3/M4")
+        }
     }
 }
 
@@ -373,7 +375,9 @@ fn layout_in_sandbox(which: AiCli, home: &str, cwd: &Path, id: SessionId) -> (St
             config.join("session-state").join(id.0.to_string()),
             "events.jsonl".to_string(),
         ),
-        AiCli::Codex | AiCli::OpenCode => unreachable!("not seeded until feature 488 M3/M4"),
+        AiCli::Codex | AiCli::OpenCode | AiCli::Antigravity => {
+            unreachable!("not seeded until feature 488 M3/M4")
+        }
         AiCli::Pi => {
             let body = cwd
                 .to_string_lossy()

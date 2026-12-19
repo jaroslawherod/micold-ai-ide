@@ -1,0 +1,130 @@
+#!/bin/sh
+# Fake `agy` for tests (#2740 T002). Speaks the HAND-WRITTEN ACP exchange of
+# specs/2740-antigravity-cli/contracts/agy-acp.md; UNVERIFIED against the real binary and to be
+# re-checked against the T001 recordings (see README.md). Plain POSIX sh, no jq.
+#
+# Environment (all optional):
+#   FAKE_AGY_LOG        file each received line is appended to
+#   FAKE_AGY_NO_LOAD    do not advertise agentCapabilities.loadSession
+#   FAKE_AGY_SIGNED_OUT session/new fails with -32000
+#   FAKE_AGY_REPLAY     session/load replays a history before its response
+#   FAKE_AGY_CRASH      a session/prompt makes the process die (stderr line, exit 1)
+#   GEMINI_HOME         where `login` writes its login file
+
+log() { [ -n "$FAKE_AGY_LOG" ] && printf '%s\n' "$1" >> "$FAKE_AGY_LOG"; return 0; }
+say() { printf '%s\n' "$1"; }
+
+# `"id":<number or string>` of a request, as written.
+id_of() { printf '%s' "$1" | sed -En 's/.*"id":("[^"]*"|[0-9]+).*/\1/p'; }
+method_of() { printf '%s' "$1" | sed -En 's/.*"method":"([^"]*)".*/\1/p'; }
+session_of() { printf '%s' "$1" | sed -En 's/.*"sessionId":"([^"]*)".*/\1/p'; }
+
+chunk() { # session text
+  say "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$1\",\"update\":{\"sessionUpdate\":\"agent_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"$2\"}}}}"
+}
+done_turn() { # id stopReason
+  say "{\"jsonrpc\":\"2.0\",\"id\":$1,\"result\":{\"stopReason\":\"$2\"}}"
+}
+
+case "$1" in
+  --version | -v | version)
+    say "agy 1.5.25"
+    exit 0
+    ;;
+  login)
+    say "Open this link to sign in: https://accounts.example.test/o/oauth2/auth?client=fake-agy"
+    IFS= read -r code || code=""
+    [ -n "$code" ] || exit 1
+    home="${GEMINI_HOME:-.}"
+    mkdir -p "$home"
+    printf '{"token":"%s"}\n' "$code" > "$home/oauth_creds.json"
+    exit 0
+    ;;
+  acp) ;;
+  *)
+    echo "fake agy: unknown command $1" >&2
+    exit 2
+    ;;
+esac
+
+sessions=0
+while IFS= read -r line; do
+  log "$line"
+  [ -n "$line" ] || continue
+  method=$(method_of "$line")
+  id=$(id_of "$line")
+  case "$method" in
+    initialize)
+      load=true
+      [ -n "$FAKE_AGY_NO_LOAD" ] && load=false
+      say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"protocolVersion\":1,\"agentCapabilities\":{\"loadSession\":$load,\"mcpCapabilities\":{\"http\":false,\"sse\":false},\"promptCapabilities\":{}},\"authMethods\":[]}}"
+      ;;
+    session/new)
+      if [ -n "$FAKE_AGY_SIGNED_OUT" ]; then
+        say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}"
+      else
+        sessions=$((sessions + 1))
+        say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"fake-session-$sessions\"}}"
+      fi
+      ;;
+    session/load)
+      sid=$(session_of "$line")
+      case "$sid" in
+        fake-session-*)
+          if [ -n "$FAKE_AGY_REPLAY" ]; then
+            say "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$sid\",\"update\":{\"sessionUpdate\":\"user_message_chunk\",\"content\":{\"type\":\"text\",\"text\":\"earlier question\"}}}}"
+            chunk "$sid" "earlier answer"
+          fi
+          say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
+          ;;
+        *)
+          say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32002,\"message\":\"Session not found: $sid\"}}"
+          ;;
+      esac
+      ;;
+    session/prompt)
+      sid=$(session_of "$line")
+      if [ -n "$FAKE_AGY_CRASH" ]; then
+        echo "fake agy crashed" >&2
+        exit 1
+      fi
+      case "$line" in
+        *permit*)
+          say "{\"jsonrpc\":\"2.0\",\"id\":900,\"method\":\"session/request_permission\",\"params\":{\"sessionId\":\"$sid\",\"toolCall\":{\"toolCallId\":\"call-p\",\"title\":\"Run ls\",\"kind\":\"execute\",\"rawInput\":{\"command\":\"ls\"}},\"options\":[{\"optionId\":\"allow-once\",\"name\":\"Allow\",\"kind\":\"allow_once\"},{\"optionId\":\"allow-always\",\"name\":\"Always allow\",\"kind\":\"allow_always\"},{\"optionId\":\"reject-once\",\"name\":\"Deny\",\"kind\":\"reject_once\"}]}}"
+          IFS= read -r answer && log "$answer"
+          case "$answer" in
+            *'"outcome":"selected"'*) chunk "$sid" "permitted" ;;
+            *) chunk "$sid" "not permitted" ;;
+          esac
+          done_turn "$id" end_turn
+          ;;
+        *slow*)
+          chunk "$sid" "working"
+          while IFS= read -r next; do
+            log "$next"
+            [ "$(method_of "$next")" = "session/cancel" ] && break
+          done
+          done_turn "$id" cancelled
+          ;;
+        *tool*)
+          say "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$sid\",\"update\":{\"sessionUpdate\":\"tool_call\",\"toolCallId\":\"call-1\",\"title\":\"Read file\",\"kind\":\"read\",\"status\":\"pending\",\"rawInput\":{\"path\":\"a.txt\"}}}}"
+          say "{\"jsonrpc\":\"2.0\",\"method\":\"session/update\",\"params\":{\"sessionId\":\"$sid\",\"update\":{\"sessionUpdate\":\"tool_call_update\",\"toolCallId\":\"call-1\",\"status\":\"completed\",\"content\":[{\"type\":\"content\",\"content\":{\"type\":\"text\",\"text\":\"file body\"}}]}}}"
+          chunk "$sid" "done with the tool"
+          done_turn "$id" end_turn
+          ;;
+        *)
+          chunk "$sid" "Hello "
+          chunk "$sid" "world"
+          done_turn "$id" end_turn
+          ;;
+      esac
+      ;;
+    session/cancel | session/set_mode | session/set_config_option | session/set_model)
+      [ -n "$id" ] && say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{}}"
+      ;;
+    *)
+      [ -n "$id" ] && say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32601,\"message\":\"Method not found: $method\"}}"
+      ;;
+  esac
+done
+exit 0

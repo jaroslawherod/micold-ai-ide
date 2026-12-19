@@ -15,6 +15,7 @@ use uuid::Uuid;
 use super::errors::OpError;
 use crate::naming::{ConventionalType, WorktreeNaming};
 use crate::project::{validate_rename, RenameError};
+use crate::provider::offered;
 use crate::review::comment::{CommentRef, Outcome, MAX_REPLY_CHARS};
 use crate::review::prompt::REPORT_TOOL;
 use crate::session::{AiCli, PermissionMode};
@@ -841,7 +842,7 @@ const TOOLS: &[Tool] = &[
                     (\"default\" for a session in the project root). Refused unless it is \
                     \"default\" or a worktree of this project."),
                 "ai_cli": {"type": "string",
-                    "enum": AiCli::ALL.map(AiCli::tool_name),
+                    "enum": offered().map(AiCli::tool_name).collect::<Vec<_>>(),
                     "description": "The AI CLI of the worktree's session; with it or prompt the \
                         worktree and its one session are created together (default CLI: the \
                         user's default from Settings)."},
@@ -919,7 +920,7 @@ const TOOLS: &[Tool] = &[
                 "worktree": {"type": "string", "minLength": 1,
                     "description": "A worktree ref from list_worktrees, or \"default\"."},
                 "ai_cli": {"type": "string",
-                    "enum": AiCli::ALL.map(AiCli::tool_name)},
+                    "enum": offered().map(AiCli::tool_name).collect::<Vec<_>>()},
                 "prompt": {"type": "string", "description": "The session's first input; without one, \
                     the user's default prompt template from Settings, if set."},
                 "allow_additional_session": {"type": "boolean", "default": false,
@@ -1592,7 +1593,7 @@ fn create_mode(args: &Map<String, Value>) -> Result<CreateMode, OpError> {
 
 /// The tool names of every provider, as a sentence fragment ("a, b or c").
 fn ai_cli_names() -> String {
-    let names: Vec<&str> = AiCli::ALL.into_iter().map(AiCli::tool_name).collect();
+    let names: Vec<&str> = offered().map(AiCli::tool_name).collect();
     match names.split_last() {
         Some((last, rest)) => format!("{} or {last}", rest.join(", ")),
         None => String::new(),
@@ -1602,8 +1603,7 @@ fn ai_cli_names() -> String {
 fn optional_ai_cli(args: &Map<String, Value>, key: &str) -> Result<Option<AiCli>, OpError> {
     match args.get(key) {
         None | Some(Value::Null) => Ok(None),
-        Some(Value::String(s)) => AiCli::ALL
-            .into_iter()
+        Some(Value::String(s)) => offered()
             .find(|cli| cli.tool_name() == s)
             .map(Some)
             .ok_or_else(|| {
@@ -1747,6 +1747,31 @@ mod tests {
             extra["coordinator"] = json!(true);
             assert_eq!(parse_call(tool, &extra).unwrap(), plain, "{tool}");
         }
+    }
+
+    /// #2740: Antigravity cannot sign in before T027, so no agent is offered it: not in a tool's
+    /// `ai_cli` enum and not accepted by name.
+    #[test]
+    fn antigravity_is_neither_advertised_nor_accepted_as_an_ai_cli() {
+        for tool in TOOLS.iter() {
+            if let Some(schema) = (tool.properties)().get("ai_cli") {
+                let offered = schema["enum"].as_array().expect("an enum");
+                assert!(
+                    !offered.contains(&json!("antigravity")),
+                    "{} offers antigravity",
+                    tool.name
+                );
+                assert!(offered.contains(&json!("claude_code")), "{}", tool.name);
+            }
+        }
+        let args = json!({"ai_cli": "antigravity"});
+        let error = optional_ai_cli(args.as_object().unwrap(), "ai_cli").unwrap_err();
+        assert_eq!(error.category, ErrorCategory::InvalidInput);
+        assert!(
+            !error.message.contains(", antigravity") && !error.message.contains("or antigravity"),
+            "{}",
+            error.message
+        );
     }
 
     #[test]

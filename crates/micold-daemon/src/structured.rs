@@ -7,6 +7,8 @@
 //!
 //! [`structured_args`]: micold_core::provider::AiCliProvider::structured_args
 
+pub mod backend;
+
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::io::{self, BufRead, Read, Write};
@@ -16,18 +18,18 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
+use backend::{backend_for, StructuredBackend};
 use micold_core::session::{KindRefusal, PermissionMode, SessionId};
 use micold_core::structured::commands::parse_initialize;
 use micold_core::structured::control::{
-    encode_apply_effort, encode_initialize, encode_interrupt, encode_set_mode, encode_set_model,
-    next_request_id, parse_set_model,
+    encode_apply_effort, encode_set_mode, encode_set_model, next_request_id, parse_set_model,
 };
 use micold_core::structured::effort::{EffortChoice, EffortLevel};
 use micold_core::structured::input::Message;
 use micold_core::structured::model::ModelChoice;
 use micold_core::structured::{
-    encode_user_message, parse_line, ControlOutcome, EventHistory, InterruptAsk, LineSplitter,
-    SequencedEvent, StructuredEvent, Turn, TurnId, TurnState, UserMessageRefusal,
+    ControlOutcome, EventHistory, InterruptAsk, LineSplitter, SequencedEvent, StructuredEvent,
+    Turn, TurnId, TurnState, UserMessageRefusal,
 };
 use micold_core::terminal::{launch_args, LaunchSpec};
 use tokio::sync::{broadcast, oneshot};
@@ -487,6 +489,8 @@ impl Emit {
 /// stderr. Stdout is read line by line into events, stderr into the daemon's log (FR-010).
 pub struct StructuredSession {
     id: SessionId,
+    /// The wire protocol of this session's CLI (#2740): what goes to stdin and what a line means.
+    backend: Arc<dyn StructuredBackend>,
     process: SupervisedChild,
     /// The last line the CLI wrote to stderr: why it exited, when it says (#2205).
     last_stderr: Arc<Mutex<Option<String>>>,
@@ -589,6 +593,12 @@ impl StructuredSession {
                 KindRefusal::NotSupported(spec.provider).to_string(),
             ));
         };
+        let Some(backend) = backend_for(spec.provider) else {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                format!("{} has no structured backend yet", provider.display_name()),
+            ));
+        };
         let mut cmd = Command::new(provider.command());
         micold_core::process::no_window(&mut cmd);
         // Its own process group, as a PTY child is its own session: the group is what teardown
@@ -620,6 +630,7 @@ impl StructuredSession {
         let output_ended = Arc::new(ReadersDone(2.into()));
         let last_stderr: Arc<Mutex<Option<String>>> = Arc::default();
         let reader_stderr = Arc::clone(&last_stderr);
+        let reader_backend = Arc::clone(&backend);
         let turn = Arc::new(Mutex::new(TurnState::default()));
         let reader_turn = Arc::clone(&turn);
         let control = Arc::new(ControlWaiters::new());
@@ -697,6 +708,7 @@ impl StructuredSession {
                     let mut on_turn_end = on_turn_end;
                     let idle_note = read_events(
                         stdout,
+                        &*reader_backend,
                         &reader_turn,
                         &reader_emit,
                         &reader_stop_asked,
@@ -738,6 +750,7 @@ impl StructuredSession {
         };
         let session = Self {
             id,
+            backend,
             process,
             last_stderr,
             stdin: Mutex::new(stdin),
@@ -761,7 +774,7 @@ impl StructuredSession {
         };
         // #943 R1: ask for the commands and models before anything else reaches stdin; the
         // answer is not waited for. A CLI that cannot take it leaves the list unknown.
-        if let Err(err) = session.write_line(&encode_initialize(&initialize)) {
+        if let Err(err) = session.write_initialize(&initialize) {
             tracing::warn!(session = %id.0, %err, "the initialize request could not be written");
         }
         Ok(session)
@@ -849,7 +862,9 @@ impl StructuredSession {
                 .map(|image| image.name().to_owned())
                 .collect(),
         });
-        let line = encode_user_message(&message.text, &message.images);
+        let line = self
+            .backend
+            .encode_user_message(&message.text, &message.images);
         let written = {
             let mut stdin = lock(&self.stdin);
             // A model chosen during the turn before goes first (#943 FR-015), then the effort
@@ -907,7 +922,19 @@ impl StructuredSession {
                 }
                 emit.emit(StructuredEvent::InterruptAsked);
             }
-            return write_whole(&mut stdin, &encode_interrupt(&next_request_id())).map(|()| true);
+            return write_whole(
+                &mut stdin,
+                &self.backend.encode_interrupt(&next_request_id()),
+            )
+            .map(|()| true);
+        }
+    }
+
+    /// Write the backend's startup request, when its protocol has one.
+    fn write_initialize(&self, request_id: &str) -> io::Result<()> {
+        match self.backend.encode_initialize(request_id) {
+            Some(line) => self.write_line(&line),
+            None => Ok(()),
         }
     }
 
@@ -1277,12 +1304,13 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// (`stop_asked`) returns its note instead, for the caller to emit after the process end.
 fn read_events(
     stdout: impl Read,
+    backend: &dyn StructuredBackend,
     turn: &Mutex<TurnState>,
     emit: &Mutex<Emit>,
     stop_asked: &AtomicBool,
     mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool),
 ) -> Option<StructuredEvent> {
-    read_lines(stdout, |event| {
+    read_lines(stdout, backend, |event| {
         let ended = {
             let mut emit = lock(emit);
             // The turn's lock is released before the event goes on, which takes the history's.
@@ -1326,7 +1354,11 @@ fn read_events(
 }
 
 /// Read `stdout` to its end, one event per line in order, the trailing partial line last.
-fn read_lines(mut stdout: impl Read, mut on_event: impl FnMut(StructuredEvent)) {
+fn read_lines(
+    mut stdout: impl Read,
+    backend: &dyn StructuredBackend,
+    mut on_event: impl FnMut(StructuredEvent),
+) {
     let mut splitter = LineSplitter::default();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -1334,7 +1366,7 @@ fn read_lines(mut stdout: impl Read, mut on_event: impl FnMut(StructuredEvent)) 
             Ok(0) => break,
             Ok(n) => {
                 for line in splitter.push(&buf[..n]) {
-                    on_event(parse_line(&line));
+                    on_event(backend.decode_line(&line));
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -1342,7 +1374,7 @@ fn read_lines(mut stdout: impl Read, mut on_event: impl FnMut(StructuredEvent)) 
         }
     }
     if let Some(line) = splitter.finish() {
-        on_event(parse_line(&line));
+        on_event(backend.decode_line(&line));
     }
 }
 
@@ -1477,6 +1509,7 @@ pub fn history_messages(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use micold_core::structured::parse_line;
 
     /// #2205: a crash's account names what the CLI last said on stderr, cut to a bound; a clean
     /// exit, or a crash with nothing said, is unchanged.
@@ -1508,7 +1541,7 @@ mod tests {
 
     fn events_of(bytes: &[u8]) -> Vec<StructuredEvent> {
         let mut got = Vec::new();
-        read_lines(bytes, |event| got.push(event));
+        read_lines(bytes, &backend::ClaudeBackend, |event| got.push(event));
         got
     }
 

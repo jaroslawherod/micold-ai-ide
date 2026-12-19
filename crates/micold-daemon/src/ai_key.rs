@@ -69,6 +69,7 @@ pub fn cli_arg(cli: AiCli) -> &'static str {
         AiCli::Pi => "pi",
         AiCli::Codex => "codex",
         AiCli::OpenCode => "opencode",
+        AiCli::Antigravity => "antigravity",
     }
 }
 

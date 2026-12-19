@@ -13,7 +13,7 @@
 // unix-only: every test here installs its executables by setting their unix mode bits.
 #![cfg(unix)]
 
-use micold_core::provider::available_here;
+use micold_core::provider::{available_here, offered};
 use micold_core::session::AiCli;
 
 use std::path::{Path, PathBuf};
@@ -124,8 +124,8 @@ fn the_offer_is_exactly_what_is_installed_now() {
     }
     assert_eq!(
         available_here(),
-        AiCli::ALL.to_vec(),
-        "with every CLI installed the offer is the whole registry"
+        offered().collect::<Vec<_>>(),
+        "with every CLI installed the offer is every offered CLI (Antigravity not before T027)"
     );
 
     // And live at this level too, not only at the provider's: the same `Capabilities` answers
@@ -134,8 +134,7 @@ fn the_offer_is_exactly_what_is_installed_now() {
     path.uninstall(AiCli::ClaudeCode.provider().command());
     assert_eq!(
         available_here(),
-        AiCli::ALL
-            .into_iter()
+        offered()
             .filter(|which| *which != AiCli::ClaudeCode)
             .collect::<Vec<_>>(),
         "uninstalling must shrink the offer; anything memoised would still list it"
@@ -166,7 +165,7 @@ fn the_order_is_the_declared_one(path: &ScopedPath) {
 
     assert_eq!(
         available_here(),
-        AiCli::ALL.to_vec(),
+        offered().collect::<Vec<_>>(),
         "the offer follows the declared registry order, not the order PATH resolves in"
     );
 }

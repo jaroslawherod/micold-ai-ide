@@ -482,6 +482,7 @@ impl AiCli {
             AiCli::Pi => "pi",
             AiCli::Codex => "codex",
             AiCli::OpenCode => "opencode",
+            AiCli::Antigravity => "antigravity",
         }
     }
 
@@ -497,12 +498,14 @@ impl AiCli {
         static PI: PiProvider = PiProvider;
         static CODEX: CodexProvider = CodexProvider;
         static OPENCODE: OpenCodeProvider = OpenCodeProvider;
+        static ANTIGRAVITY: AntigravityProvider = AntigravityProvider;
         match self {
             AiCli::ClaudeCode => &CLAUDE,
             AiCli::Copilot => &COPILOT,
             AiCli::Pi => &PI,
             AiCli::Codex => &CODEX,
             AiCli::OpenCode => &OPENCODE,
+            AiCli::Antigravity => &ANTIGRAVITY,
         }
     }
 }
@@ -556,11 +559,22 @@ pub fn available_here() -> Vec<AiCli> {
 ///
 /// In `AiCli::ALL`'s order, like [`available_here`].
 pub fn available_in(path: &OsStr) -> Vec<AiCli> {
-    AiCli::ALL
-        .into_iter()
+    offered()
         .filter(|which| which.provider().is_available(path))
         .collect()
 }
+
+/// The CLIs a client may choose: `AiCli::ALL` without [`NOT_YET_OFFERED`]. The picker, the MCP
+/// tools' `ai_cli` and the orchestrator's provider lookup all use it (#2740).
+pub fn offered() -> impl Iterator<Item = AiCli> {
+    AiCli::ALL
+        .into_iter()
+        .filter(|which| !NOT_YET_OFFERED.contains(which))
+}
+
+/// CLIs the picker's listing leaves out although they may be installed: Antigravity cannot sign in
+/// before #2740 T027, and offering a CLI nobody can sign in to is worse than not offering it.
+const NOT_YET_OFFERED: [AiCli; 1] = [AiCli::Antigravity];
 
 /// This process's own `PATH`, empty when it has none — the value [`available_here`] walks.
 pub fn process_path() -> OsString {
@@ -2382,6 +2396,138 @@ impl AiCliProvider for OpenCodeProvider {
     }
 }
 
+/// Google's Antigravity CLI, `agy` (#2740). Structured only: it speaks ACP over stdio (`agy acp`)
+/// and has no terminal session, so every terminal-side method is an explicit stub. Its
+/// conversations live in agy's own store, which Micold never reads: the structured session keeps
+/// the ACP `sessionId` itself.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct AntigravityProvider;
+
+impl AntigravityProvider {
+    /// agy's home inside a pod (`GEMINI_HOME`): a fixed path, because [`AiCliProvider::structured_env`]
+    /// is static. The login file is copied into it at daemon start (#2740 FR-008).
+    pub const HOME: &'static str = "/var/lib/micold/agy";
+}
+
+impl AiCliProvider for AntigravityProvider {
+    fn id(&self) -> AiCli {
+        AiCli::Antigravity
+    }
+
+    fn display_name(&self) -> &'static str {
+        "Antigravity"
+    }
+
+    fn command(&self) -> &'static str {
+        "agy"
+    }
+
+    fn is_available(&self, path: &OsStr) -> bool {
+        resolves_on_path(self.command(), path)
+    }
+
+    fn launch_args(&self, _session_id: Uuid, _mode: LaunchMode) -> Vec<String> {
+        Vec::new()
+    }
+
+    fn identity(&self) -> ConversationIdentity {
+        ConversationIdentity::Minted
+    }
+
+    fn launch_args_in(
+        &self,
+        _config_dir: Option<&Path>,
+        session_id: Uuid,
+        mode: LaunchMode,
+    ) -> Vec<String> {
+        self.launch_args(session_id, mode)
+    }
+
+    fn new_conversations(
+        &self,
+        _config_dir: &Path,
+        _cwd: &Path,
+        _since: std::time::SystemTime,
+    ) -> Vec<ConversationRef> {
+        Vec::new()
+    }
+
+    fn bind(
+        &self,
+        _config_dir: &Path,
+        _session_id: Uuid,
+        _conversation: &ConversationRef,
+    ) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn config_dir(&self) -> Option<PathBuf> {
+        None
+    }
+
+    fn sandbox_auth_file(&self, _home: &Path) -> Option<PathBuf> {
+        None
+    }
+
+    fn launch_env(&self) -> Vec<(String, String)> {
+        Vec::new()
+    }
+
+    fn recorded_session_ids(&self, _config_dir: &Path, _cwd: &Path) -> Vec<Uuid> {
+        Vec::new()
+    }
+
+    fn has_recorded_conversation(&self, _config_dir: &Path, _cwd: &Path, _id: Uuid) -> bool {
+        false
+    }
+
+    fn read_title(&self, _config_dir: &Path, _cwd: &Path, _session_id: Uuid) -> Option<String> {
+        None
+    }
+
+    fn read_label(&self, _config_dir: &Path, _cwd: &Path, _session_id: Uuid) -> Option<String> {
+        None
+    }
+
+    fn name_in_terminal_title(&self, _title: &str, _cwd: &Path) -> Option<String> {
+        None
+    }
+
+    fn mark_archived(&self, _config_dir: &Path, _cwd: &Path, _session_id: Uuid) -> io::Result<()> {
+        Ok(())
+    }
+
+    fn is_archived(&self, _config_dir: &Path, _cwd: &Path, _session_id: Uuid) -> bool {
+        false
+    }
+
+    fn activity_source(&self, _config_dir: &Path, _cwd: &Path, _id: Uuid) -> ActivitySource {
+        ActivitySource::None
+    }
+
+    fn tool_server_support(&self) -> ToolServerSupport {
+        ToolServerSupport::Unsupported {
+            reason: "Antigravity's MCP wiring (ACP `mcpServers`) is not built yet",
+        }
+    }
+
+    fn input_readiness(&self) -> InputReadiness {
+        InputReadiness::OutputSettled
+    }
+
+    fn structured_args(&self) -> Option<&'static [&'static str]> {
+        Some(&["acp"])
+    }
+
+    fn structured_env(&self) -> &'static [(&'static str, &'static str)] {
+        &[("GEMINI_HOME", Self::HOME)]
+    }
+
+    fn folder_trust(&self) -> FolderTrust {
+        FolderTrust::NeverAsks
+    }
+}
+
 // ---------------------------------------------------------------------------------------
 // In-memory fake for unit tests. Public (not `#[cfg(test)]`) so integration tests in
 // `tests/` can share it, matching `FakeGit` (FR-019, feature 021 T048). Pure — no process,
@@ -2657,7 +2803,7 @@ mod structured_args_tests {
     /// Feature 938 T005 (FR-005, contracts/claude-stream-json.md): the argv that turns a Claude
     /// Code launch into a structured one, and no such argv for any other CLI.
     #[test]
-    fn only_claude_code_has_structured_args() {
+    fn only_claude_code_and_antigravity_have_structured_args() {
         for which in AiCli::ALL {
             let expected: Option<&[&str]> = match which {
                 AiCli::ClaudeCode => Some(&[
@@ -2669,6 +2815,7 @@ mod structured_args_tests {
                     "--verbose",
                     "--include-partial-messages",
                 ]),
+                AiCli::Antigravity => Some(&["acp"]),
                 AiCli::Copilot | AiCli::Pi | AiCli::Codex | AiCli::OpenCode => None,
             };
             assert_eq!(
@@ -2682,10 +2829,11 @@ mod structured_args_tests {
     /// Feature 944 T018 (research R5, D8): a structured Claude Code session forwards its
     /// subagents' text and thinking; no other CLI sets anything.
     #[test]
-    fn only_claude_code_sets_a_structured_environment() {
+    fn only_claude_code_and_antigravity_set_a_structured_environment() {
         for which in AiCli::ALL {
             let expected: &[(&str, &str)] = match which {
                 AiCli::ClaudeCode => &[("CLAUDE_CODE_FORWARD_SUBAGENT_TEXT", "1")],
+                AiCli::Antigravity => &[("GEMINI_HOME", AntigravityProvider::HOME)],
                 AiCli::Copilot | AiCli::Pi | AiCli::Codex | AiCli::OpenCode => &[],
             };
             assert_eq!(which.provider().structured_env(), expected, "{which:?}");

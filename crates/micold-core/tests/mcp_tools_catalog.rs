@@ -1052,7 +1052,9 @@ fn create_worktree_schema_offers_the_session_definition() {
         .find(|t| t["name"] == "create_worktree")
         .unwrap();
     let props = &tool["inputSchema"]["properties"];
-    let names: Vec<&str> = AiCli::ALL.iter().map(|c| c.tool_name()).collect();
+    let names: Vec<&str> = micold_core::provider::offered()
+        .map(|c| c.tool_name())
+        .collect();
     let offered: Vec<&str> = props["ai_cli"]["enum"]
         .as_array()
         .unwrap()

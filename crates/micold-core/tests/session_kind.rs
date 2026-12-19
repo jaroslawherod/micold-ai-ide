@@ -162,15 +162,15 @@ fn structured_is_offered_only_for_claude_code() {
             "the refusal names the CLI it refuses: {sentence}"
         );
         assert!(
-            sentence.contains("only Claude Code sessions can be structured"),
+            sentence.contains("only Claude Code and Antigravity sessions can be structured"),
             "the refusal says which CLI can be structured: {sentence}"
         );
     }
 }
 
 #[test]
-fn every_cli_can_run_a_terminal_session() {
-    for provider in AiCli::ALL {
+fn every_cli_but_antigravity_can_run_a_terminal_session() {
+    for provider in AiCli::ALL.into_iter().filter(|c| *c != AiCli::Antigravity) {
         assert_eq!(
             SessionKind::Terminal.check(provider),
             Ok(()),

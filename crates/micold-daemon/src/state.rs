@@ -1159,6 +1159,9 @@ pub enum SwitchRefusal {
     NoSession,
     /// The session runs another CLI than Claude Code (FR-019).
     NotClaude(AiCli),
+    /// The session's CLI cannot run the kind asked for (Antigravity has no terminal kind, #2740
+    /// FR-011): the refusal's text.
+    KindRefused(String),
     /// Work is in progress and the request was not confirmed (FR-021): what would end.
     NeedsConfirmation(&'static str),
     /// A switch to the other kind is running (FR-025).
@@ -1175,7 +1178,9 @@ impl SwitchRefusal {
         use micold_core::protocol::messages::ErrorKind;
         match self {
             Self::NoSession => ErrorKind::NotFound,
-            Self::NotClaude(_) | Self::SwitchInProgress => ErrorKind::Refused,
+            Self::NotClaude(_) | Self::KindRefused(_) | Self::SwitchInProgress => {
+                ErrorKind::Refused
+            }
             Self::NeedsConfirmation(_) => ErrorKind::NeedsConfirmation,
             Self::BadCommand(_) => ErrorKind::InvalidInput,
             Self::NotSaved(_) => ErrorKind::IoFailed,
@@ -1193,6 +1198,7 @@ impl std::fmt::Display for SwitchRefusal {
                  this one runs {}",
                 cli.provider().display_name()
             ),
+            Self::KindRefused(why) => f.write_str(why),
             Self::NeedsConfirmation(why) => f.write_str(why),
             Self::SwitchInProgress => {
                 f.write_str("The session is already switching to the other kind")
@@ -6454,6 +6460,10 @@ impl DaemonState {
             .ok_or(SwitchRefusal::NoSession)?;
         if SessionKind::Structured.check(cli).is_err() {
             return Err(SwitchRefusal::NotClaude(cli));
+        }
+        // #2740 FR-011: passing the structured check is not enough, the target kind must run too.
+        if let Err(refusal) = to.check(cli) {
+            return Err(SwitchRefusal::KindRefused(refusal.to_string()));
         }
         if let Some(command) = &command {
             Self::check_switch_command(inner, session, to, command)?;

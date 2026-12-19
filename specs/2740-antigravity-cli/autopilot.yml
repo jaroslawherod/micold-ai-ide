@@ -6,17 +6,18 @@ labels:
   - "flow:feature"
 effort: low
 model: sonnet
-worktree_branch: claude/project-thread-pa9kou
+worktree_branch: claude/project-thread-0ey73p
 started: 2026-12-18
 phase: milestones
-next_step: orchestrator runs round-4 reviewer (sonnet) over the round-3 fixes, patches PR #2743 from /tmp/scratch-2740/pr-body-full.md
-prs: []
+next_step: "M1 part A reviewed (rounds M1a-1, M1a-2 approved after ledger quote fix); M1 part B after the T001 spike (jaro sign-in) - T001, T003, T004, T009, T010, T011"
+prs: []  # design PR #2743 merged as 750ca72d2
 milestones:
   - id: M1
     tasks: T001-T011
     tier: full
     deliverable: spike, agy provisioning row, structured session core
-    state: queued
+    state: building
+    note: part A = T002 T005 T006 T007 T008 (no spike needed); part B = T001 T003 T004 T009 T010 T011 after the spike
   - id: M2
     tasks: T012-T021
     tier: full
@@ -28,6 +29,18 @@ milestones:
     deliverable: new sign-in component and endpoint, Secret-write path, picker enabled, MCP wiring, pod e2e
     state: queued
 decisions:
+  - id: D2
+    phase: spec
+    question: open questions of spec.md
+    answer: every recommended answer
+    by: user (jaro)
+    evidence: "coordinator brief for M1 part A"
+  - id: D3
+    phase: implement
+    question: Notice variant (T008)
+    answer: one new StructuredEvent::Notice added in T011; none in T008
+    by: agent-resolved
+    evidence: "specs/2740-antigravity-cli/data-model.md"
   - id: D1
     phase: clarify
     question: neutral adapter trait vs separate agy path
@@ -45,12 +58,17 @@ reviews:
     state: applied, reviewed in round 3
   - round: 3
     verdict: FIX (1 high, 6 medium, 1 low)
-    outcome: all 8 applied after checking each against the repo; every code claim held. 1 sign-in surface is not existing (pod.rs mounts a pre-created Secret read-only 0o400; nothing writes Secrets): sign-in component, daemon endpoint, orchestrator Secret-write path with RBAC and the read-only-to-writable login copy are now marked NEW with test-first tasks in M3 (T022-T029 split). 2 resolve_new_kind (Some,Some(false)) returned Terminal unchecked; T005/T006 route it through check, update the NotSupported Display, drop the default-change claim. 3 session/load gated on loadSession, replay suppressed, set_mode/set_config_option stable and set_model a fallback. 4 ToolServerSupport is in provider.rs:174; mcpCapabilities http/sse recorded by T001. 5 structured_env is static so GEMINI_HOME is a fixed in-pod path, no signature change. 6 T011 red now precedes the ACP backend (T010 test, T011 implement); T020 reduced to the Claude regression. 7 Antigravity kept out of the picker listing until T027 (M3) rather than adding a sign-in-needed state in M1. 8 tests run as --test main, StructuredSessionState does not exist (StructuredSession), AllowedSecret path fixed. Milestones stay 3, each stating its e2e.
+    outcome: 'all 8 applied after checking each against the repo; every code claim held. 1 sign-in surface is not existing (pod.rs mounts a pre-created Secret read-only 0o400; nothing writes Secrets): sign-in component, daemon endpoint, orchestrator Secret-write path with RBAC and the read-only-to-writable login copy are now marked NEW with test-first tasks in M3 (T022-T029 split). 2 resolve_new_kind (Some,Some(false)) returned Terminal unchecked; T005/T006 route it through check, update the NotSupported Display, drop the default-change claim. 3 session/load gated on loadSession, replay suppressed, set_mode/set_config_option stable and set_model a fallback. 4 ToolServerSupport is in provider.rs:174; mcpCapabilities http/sse recorded by T001. 5 structured_env is static so GEMINI_HOME is a fixed in-pod path, no signature change. 6 T011 red now precedes the ACP backend (T010 test, T011 implement); T020 reduced to the Claude regression. 7 Antigravity kept out of the picker listing until T027 (M3) rather than adding a sign-in-needed state in M1. 8 tests run as --test main, StructuredSessionState does not exist (StructuredSession), AllowedSecret path fixed. Milestones stay 3, each stating its e2e.'
+    state: applied
+  - round: M1a-1
+    verdict: CHANGES (2 major, 3 minor)
+    outcome: F1 switch_locked refuses a kind the CLI cannot run (KindRefused), test first; F2 drift-M1.md; F3 provider::offered() filters the MCP ai_cli enum and parser and the orchestrator lookup until T027, test first; F4 doc comment moved; F5 string-id fake_agy test, gates-excluded on T002/T005-T007, tdd/cycle-log.md. Round 2 (sonnet, scoped to 868b7d048..HEAD) pending.
     state: applied
 declined: []
 handover: "None."
 escalation: "None."
-followups: []
+followups:
+  - "M1 part 3 CI-red fix: available_here, cli_reason (2), mcp_tools_catalog tests expected AiCli::ALL, now provider::offered() (Antigravity hidden until T027); fake_agy.rs got its `// unix-only:` reason line. Local root-only failures (settings_*, worktree_leftovers: file-permission tests) are environment, not this change."
 supervised: false
 tasks:
   - id: S
@@ -63,3 +81,66 @@ tasks:
       - gate: none
         status: excluded
         reason: design only, no code
+  - id: T002
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test main fake_agy; cargo fmt --check
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: the fake agy (crates/micold-daemon/tests/fixtures/fake-agy/agy, sh) is built from contracts/agy-acp.md, a hand-written exchange. MUST be re-checked against the T001 recordings (method set, initialize result, update shapes, -32000/-32002, login link line, login file name oauth_creds.json is a placeholder).
+  - id: T005
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-core --all-targets; cargo check --workspace --tests; cargo fmt --check
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+  - id: T006
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: same as T005, plus daemon session_start, ai_cli_availability, resume_failure_reported, structured_default
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: AntigravityProvider::HOME = /var/lib/micold/agy is a provisional GEMINI_HOME (M3 must confirm it is writable in the pod). provision/ai_cli.rs tests filter Antigravity out until T003/T004 add its row (remove the filters then).
+  - id: T007
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-core --test main structured_golden
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: characterization goldens (tests/fixtures/stream-json/golden, 1.3 MB), regenerate with UPDATE_GOLDEN=1; they pass on first run by design (pin existing behaviour before T008).
+  - id: T008
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test main structured_backend; --lib structured; --test structured_lifecycle structured_commands structured_model structured_effort structured_input structured_permission
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
