@@ -1749,6 +1749,31 @@ mod tests {
         }
     }
 
+    /// #2740: Antigravity cannot sign in before T027, so no agent is offered it: not in a tool's
+    /// `ai_cli` enum and not accepted by name.
+    #[test]
+    fn antigravity_is_neither_advertised_nor_accepted_as_an_ai_cli() {
+        for tool in TOOLS.iter() {
+            if let Some(schema) = (tool.properties)().get("ai_cli") {
+                let offered = schema["enum"].as_array().expect("an enum");
+                assert!(
+                    !offered.contains(&json!("antigravity")),
+                    "{} offers antigravity",
+                    tool.name
+                );
+                assert!(offered.contains(&json!("claude_code")), "{}", tool.name);
+            }
+        }
+        let args = json!({"ai_cli": "antigravity"});
+        let error = optional_ai_cli(args.as_object().unwrap(), "ai_cli").unwrap_err();
+        assert_eq!(error.category, ErrorCategory::InvalidInput);
+        assert!(
+            !error.message.contains(", antigravity") && !error.message.contains("or antigravity"),
+            "{}",
+            error.message
+        );
+    }
+
     #[test]
     fn another_tool_given_a_confirmation_id_fails_as_an_unknown_argument() {
         let confirming: Vec<&str> = confirming_calls().iter().map(|(n, _)| *n).collect();

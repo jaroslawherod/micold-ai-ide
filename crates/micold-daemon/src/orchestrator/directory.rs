@@ -904,6 +904,11 @@ const RESTART_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 /// The correlation id of the one operation a conversation sends.
 const REQ: u64 = 1;
 
+/// The provider a client asked for by its wire id.
+fn named_provider(name: &str) -> Option<AiCli> {
+    AiCli::ALL.into_iter().find(|cli| provider_id(*cli) == name)
+}
+
 /// A provider's id on the wire: its variant name, snake_case (`claude_code`).
 pub fn provider_id(cli: AiCli) -> String {
     snake(&format!("{cli:?}"))
@@ -1422,12 +1427,9 @@ impl InProcess {
         }
         let provider = match kind {
             NewSessionKind::Terminal => AiCli::default(),
-            NewSessionKind::Provider(name) => AiCli::ALL
-                .into_iter()
-                .find(|cli| provider_id(*cli) == *name)
-                .ok_or_else(|| {
-                    ApiError::refused("unknown_provider", format!("no provider {name}"))
-                })?,
+            NewSessionKind::Provider(name) => named_provider(name).ok_or_else(|| {
+                ApiError::refused("unknown_provider", format!("no provider {name}"))
+            })?,
         };
         // #2225 FR-001, FR-003, FR-005: the core resolves the kind; omitted is structured for
         // Claude Code.
@@ -5572,6 +5574,16 @@ fn web_file(f: micold_core::protocol::messages::ChangedFile) -> ChangedFile {
 mod tests {
     use super::*;
     use micold_core::plan_usage::LimitWindow;
+
+    /// #2740: a client cannot create a session on Antigravity by name before T027.
+    #[test]
+    fn a_provider_is_not_found_by_name_until_it_is_offered() {
+        assert_eq!(
+            named_provider(&provider_id(AiCli::ClaudeCode)),
+            Some(AiCli::ClaudeCode)
+        );
+        assert_eq!(named_provider(&provider_id(AiCli::Antigravity)), None);
+    }
 
     /// A worktree of [`project_with`] as the daemon sends it: `parent` and `parent_dir` as Hop 1
     /// of contracts/location-parent.md gives them.
