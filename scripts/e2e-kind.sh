@@ -458,6 +458,8 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
         sleep 2
       done
       say "provisioner: after the restart the daemon is ${st:-unlisted}, or not online" >&2
+      # The row names the failed step and its cause: the only trace of a start that failed.
+      prov_call "{\"id\": 3, \"type\": \"list_provisioned_daemons\"}" | jq -c --arg d "$did" '.rows[]? | select(.id == $d)' >&2 || true
       return 1
     }
     if ! prov_online; then

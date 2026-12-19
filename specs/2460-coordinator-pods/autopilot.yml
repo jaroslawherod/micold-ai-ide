@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: milestones
-next_step: "M1 verify round 3: dispatch reviews A3 and B3 (sonnet, fix diff) from /tmp/scratch-2460/m1-review-A3.txt and -B3.txt; on CLEAN fill REVIEW_A/REVIEW_B in /tmp/scratch-2460/m1-pr-body.md, mark PR #2737 ready"
+next_step: "M1 red CI round 1 fixed (kind provisioner C2: the seed init container failed on a start after a stop, cp onto its own read-only daemon.toml; seed now removes it first, test the_seed_runs_again_over_the_read_only_config_a_first_start_left); wait for CI on PR #2737, then merge on green"
 prs:
   - pr: 2732
     purpose: design
