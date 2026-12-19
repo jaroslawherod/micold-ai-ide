@@ -1,0 +1,2 @@
+PATH=/var/lib/micold-daemon/repos/jaroslawherod/micold-ai-ide/target-shared/tmp/stand-in-eac8458de0e65762:/var/lib/micold-daemon/home/.cargo/bin:/var/lib/micold-daemon/daemon/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+TERM=xterm-256color

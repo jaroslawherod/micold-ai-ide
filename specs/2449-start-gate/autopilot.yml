@@ -9,7 +9,7 @@ supervised: true
 worktree_branch: feat/2449_m4-start-gate-and-cap-in-the-runtime-2286
 started: 2026-12-18
 phase: milestones
-next_step: "M3 (T011-T016) and D7 (default start gate mode warn until M5) in progress on this branch; then review A and B, scoped gate, PR."
+next_step: "M3 (T011-T016) and D7 implemented, gates and reviews A and B done; open the M3 PR, then the orchestrator waits on CI and merges."
 prs:
   - pr: 2710
     purpose: Design PR (spec, plan, tasks); carries #2704's M1 code
@@ -117,13 +117,13 @@ tasks:
     gates:
       - gate: "bash scripts/tests/{supervisor,autopilot-queue,autopilot-bot-live,preflight,session-tool-list}.test.sh (the milestone Verify), supervisor-ownership and supervisor-recover suites"
         status: run
-        result: pending
+        result: "ok: the five Verify suites, supervisor-ownership (39) and supervisor-recover (156) all pass"
       - gate: "scoped-gate.sh (D7 touches micold-core start_gate default and the daemon tests)"
         status: run
-        result: pending
+        result: "fmt and clippy clean; core and daemon tests pass (mcp suite 342 of 342, mcp_start_gate and mcp_start_capacity included); 11 test binaries fail in this sandbox on files this diff does not touch (terminal_history_store: /tmp is setgid so the directory is 2700, autospawn, client_restart_input, gh_shim, git_credential); CI is the gate for those"
       - gate: "scripts/check-doc-set-complete.sh origin/main HEAD (docs)"
         status: run
-        result: pending
+        result: "complete"
       - gate: "full gate, workspace test run, kind e2e"
         status: excluded
         reason: "CI runs the rest; units never run the workspace test run"
@@ -353,6 +353,18 @@ reviews:
     snapshot: "ad199b5f6bf658776e83cb3f4b248cefd757ea9b:97ea97fdc9066eb0effd5c0d039021bddb9abe04"
     head: 97ea97fdc9066eb0effd5c0d039021bddb9abe04
     verdict: "CLEAN merge of origin/main (97ea97fdc), conflict resolution checked against both parents, Verify and plan-drift rerun, fresh reviewer"
+  - review: code A
+    round: 1
+    scope: M3
+    snapshot: "f88393e96b47e5e5310501a1e061a933f996ce7a:3d1d8ff05b667e98ae4b62b192a8bc150bda056f"
+    head: 3d1d8ff05b667e98ae4b62b192a8bc150bda056f
+    verdict: "MINOR-ONLY: D7 default warn accepted by the owner (named in the PR), 3 nits fixed (reason joined, module doc, skill command), supervisor free_workers clamp added to the skill, uptime stays required by T015"
+  - review: conformance B
+    round: 1
+    scope: M3
+    snapshot: "f88393e96b47e5e5310501a1e061a933f996ce7a:3d1d8ff05b667e98ae4b62b192a8bc150bda056f"
+    head: 3d1d8ff05b667e98ae4b62b192a8bc150bda056f
+    verdict: "CLEAN: 3 MINOR (gate results filled, slot-rule change recorded in drift-M3.md, user guide names the current default)"
 declined:
   - {milestone: spec, review: spec round 1, finding: "F6 checklists/requirements.md missing", why: "the clarify unit generates checklists; the spec has no ticked claims"}
   - {milestone: M1, review: A round 1, finding: "F6 gate runs before cheap validity checks", why: "by design: the gate precedes anything created; MINOR"}
