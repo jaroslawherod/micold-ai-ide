@@ -48,8 +48,9 @@ A start while the daemon listener is not running waits for it and uses up no att
 `failed` coordinator, for instance after the template is fixed. It is refused `no_dedicated_pod` for
 a coordinator without a daemon of its own, `not_failed` while it is starting or running,
 `pods_unavailable` when the orchestrator cannot make daemons now (no coordinator template, or no
-cluster connection when it started; the coordinator stays `failed`), and `removed` for a removed one. `start_coordinator_session` is refused `dedicated_pod` for a coordinator
-with a daemon of its own.
+cluster connection when it started; the coordinator stays `failed`), and `removed` for a removed
+one. `start_coordinator_session` is refused `dedicated_pod` for a coordinator with a daemon of its
+own.
 
 ## Starting a coordinator's session
 

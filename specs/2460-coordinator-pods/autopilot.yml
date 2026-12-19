@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5o3ifl
 started: 2026-12-18
 phase: milestones
-next_step: "M2 part 5 done (review round 1 fixes, A F1-F6 and B F1-F5, committed e9515cf9b on claude/project-thread-5o3ifl, draft PR #2749); round-2 reviews A and B of M2 (fix diff) pending: prompts /tmp/scratch-2460-m2/review-a2-prompt.txt and review-b2-prompt.txt, snapshot c8442a116:e9515cf9b; PR body /tmp/scratch-2460-m2/pr-body.md. After merge: tell the local-stack thread \"Make coordinator pods work on local stack\"; then M3 (T024-T032, C7-C9, relink knob 150 s in ci/coordinator.yaml; T028 also answers occupied on take-over as the coordinator's session, drift-M2.md); then M4 per D15."
+next_step: "M2 part 5 done (review round 1 fixes, A F1-F6 and B F1-F5, committed e9515cf9b on claude/project-thread-5o3ifl, draft PR #2749); round-2 reviews done (A CLEAN, B drift fix applied); waiting on CI of PR #2749 then squash-merge: prompts /tmp/scratch-2460-m2/review-a2-prompt.txt and review-b2-prompt.txt, snapshot c8442a116:e9515cf9b; PR body /tmp/scratch-2460-m2/pr-body.md. After merge: tell the local-stack thread \"Make coordinator pods work on local stack\"; then M3 (T024-T032, C7-C9, relink knob 150 s in ci/coordinator.yaml; T028 also answers occupied on take-over as the coordinator's session, drift-M2.md); then M4 per D15."
 prs:
   - pr: 2732
     purpose: design
@@ -451,6 +451,18 @@ reviews:
     snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
     head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
     verdict: pending
+  - review: "Review A M2 (code-review, fix diff)"
+    round: 2
+    scope: M2
+    snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: "CLEAN: F1 MINOR fixed (docs/user-guide/coordinators.md re-wrapped)"
+  - review: "Review B M2 (conformance, fix diff)"
+    round: 2
+    scope: M2
+    snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: "CHANGES: F1 MAJOR fixed (coordinator_runtime_store.rs recorded in drift-M2.md; plan-drift.sh M2 now prints 'No plan drift for M2', the check the finding named)"
 declined: []
 handover: None.
 escalation: None.
