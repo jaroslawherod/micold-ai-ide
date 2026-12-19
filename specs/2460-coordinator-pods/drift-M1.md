@@ -25,3 +25,19 @@ Where the M1 code differs from plan.md and tasks.md, and why each is accepted.
   daemon-side detail), so the step checks the files and the history instead, and that a further start is `occupied`.
 - `crates/micold-core/src/mcp/tools.rs`: the user-only test now lists the three new request names (no tool).
 - `crates/micold-daemon/tests/orchestrator/ws_coordinators.rs`: `register` made `pub(crate)` for the runtime tests.
+- **The `Project.area` field (T002) and migration 0019's wiring touch files the plan does not name.** Every
+  `Project { .. }` struct literal gains `area: None`, and the store and test fixtures with it:
+  `crates/micold-core/src/{depth,store,workspace}.rs`, `crates/micold-core/src/orchestrator/list_merge.rs`,
+  `crates/micold-core/src/ssh/remote_path.rs`, `crates/micold-core/tests/{daemons_bindings,pane_layout_store,
+  protocol_roundtrip,session_kind,session_store,store_fault_isolation,store_issue_source,store_roundtrip,
+  store_terminal_mode}.rs`; the daemon's `lib.rs` (the `state_area` module), `migration_files.rs` (0019),
+  `orchestrator/tokens.rs` (the runtime store on `TokenService`), `tests/main.rs`, `tests/orchestrator/main.rs`
+  (the new test modules) and `tests/settings/catalog_adoption.rs` (a `Project` literal). Mechanical, no behaviour.
+- **Review A round 1 fixes beyond the plan.** (F1) The three link messages are the orchestrator's alone: the daemon
+  serves them only on its link (`server::Origin`), and the orchestrator ends a client's conn that relays one
+  (`routing::ORCHESTRATOR_ONLY`); contracts/link-protocol.md *Who may send them*. (F2) A lost worktree of an area
+  with history is added again, not the repository removed; the area's worktree refuses the user's worktree
+  create, delete, rename, include and exclude like its project's add, remove and rename. (F3) The orchestrator
+  records the area row before it asks the daemon to start. (F4, F5) A start is refused `running_elsewhere` while
+  the coordinator runs on another daemon, and `removed` while it is `removing`; contracts/coordinator-api.md
+  amended. (F6) Area creation, repair and removal are serialised per daemon (`state_area::SHAPING`).

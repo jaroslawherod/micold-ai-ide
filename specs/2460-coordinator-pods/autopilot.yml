@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: milestones
-next_step: "M1 verify: act on reviews A (code-review high) and B (conformance) dispatched from /tmp/scratch-2460/m1-review-{A,B}.txt, then fill REVIEW_A/REVIEW_B in /tmp/scratch-2460/m1-pr-body.md, record verdicts, push and hand the PR text over"
+next_step: "M1 verify round 2: dispatch reviews A2 and B2 (sonnet, fix diff) from /tmp/scratch-2460/m1-review-A2.txt and -B2.txt; on CLEAN fill REVIEW_A/REVIEW_B in /tmp/scratch-2460/m1-pr-body.md, record verdicts, mark PR #2737 ready"
 prs: []
 milestones:
   - id: M1
@@ -120,6 +120,25 @@ tasks:
       - gate: "scripts/tests/e2e-inventory.test.sh, e2e-kind-common.test.sh; scripts/check-doc-set-complete.sh"
         status: run
         result: pass
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
+  - id: M1-review-r1-fixes
+    unit: milestone unit M1 part 4 (local branch m1-2460, PR #2737)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo fmt --check; cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-core --lib; -p micold-daemon --lib, --test main, --test one_session_per_worktree, --test orchestrator_route, --test orchestrator"
+        status: run
+        result: "pass (2390; 779, 154, 37, 24, 625+1); the one orchestrator failure (a_removal_reaches_an_offline_daemon_when_it_links_again, record_when timeout under full-suite load) passed 3/3 on rerun of ws_coordinator_runtime alone. New tests red first: core 1, state_area 2, one_session_per_worktree 2, ws_coordinator_runtime 3, relay 1 (check disabled); see tdd/cycle-log.md cycle 6"
       - gate: kind e2e C1-C3
         status: excluded
         reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
@@ -294,17 +313,6 @@ reviews:
     head: 225bf777a9f35488d55603c9b30de9cb51f94d47
     verdict: pending
 declined: []
-handover: |
-  Done on m1-2460 (pushed to claude/project-thread-20qzqf, draft PR #2737): all of M1 T001-T014. Merged origin/main
-  (M12a e0129748b) at 543bf80c1; protocol 118. T005/T006 migration 0019 + db/coordinator_runtime.rs; T011/T012
-  orchestrator/coordinator_runtime.rs (start_session, get, remove, remove_pending_on), LinkDirectory::coordinator_area
-  (directory.rs, InProcess::on_each_link shared with migrate_linked, remove_areas_linked spawned in mod.rs), ws.rs arms,
-  client_api messages/classify, core coordinator_pod.rs (Placement, PodState), briefing::ledger_mirror, generated TS;
-  T013 scripts/e2e-kind-coordinator-area.sh sourced in e2e-kind.sh provisioner block; T014 docs/user-guide/coordinators.md.
-  Drift: specs/2460-coordinator-pods/drift-M1.md. Reviews A and B round 1 not yet returned (prompts in
-  /tmp/scratch-2460/m1-review-A.txt and -B.txt, snapshot 07103cb22:225bf777a). PR title/body drafted in
-  /tmp/scratch-2460/m1-pr-title.txt and m1-pr-body.md (REVIEW_A/REVIEW_B placeholders).
-  Next: act on the review findings (review-rounds.md), record verdicts with scripts/autopilot/record-verdict.sh, fill the
-  body, push, return DONE with PR #2737.
+handover: None.
 escalation: None.
 followups: []

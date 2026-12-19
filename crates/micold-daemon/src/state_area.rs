@@ -37,6 +37,10 @@ const AUTHOR: [&str; 2] = [
 /// One commit at a time on this daemon: the watcher and a ledger write may race for the index.
 static COMMITTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// One creation, repair or removal of an area at a time on this daemon: two starts of one area
+/// must not remove each other's half-made repository.
+static SHAPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 /// The ids of the coordinators that have an area under `data_dir`, sorted. Read at boot so each
 /// gets its watcher again.
 pub fn existing(data_dir: &Path) -> Vec<String> {
@@ -102,18 +106,52 @@ impl StateArea {
     }
 
     /// Create the area if it is not there (FR-017) and answer whether it was created. One that
-    /// is there is reused as it is, `name` included. A creation that fails part way removes what
-    /// it made, so the next try starts clean.
+    /// is there is reused as it is, `name` included. One whose worktree is lost but whose branch
+    /// `state` holds its history gets the worktree back, history kept. A creation that fails part
+    /// way removes what it made, so the next try starts clean.
     pub fn ensure(&self, name: &str) -> io::Result<bool> {
+        let _one = SHAPING.lock().unwrap_or_else(|e| e.into_inner());
         if self.exists() {
             return Ok(false);
         }
-        // A half-made area from an earlier failure is not reused.
-        self.remove()?;
+        if self.has_history() {
+            self.repair()?;
+            return Ok(false);
+        }
+        // A half-made area from an earlier failure, with no history, is not reused.
+        self.remove_unshaped()?;
         self.create(name).inspect_err(|_| {
-            let _ = self.remove();
+            let _ = self.remove_unshaped();
         })?;
         Ok(true)
+    }
+
+    /// Whether the repository holds the branch `state`: the area's history.
+    fn has_history(&self) -> bool {
+        self.repo.join(".git").is_dir()
+            && git(
+                &self.repo,
+                &["rev-parse", "--verify", "-q", "refs/heads/state"],
+            )
+            .is_ok()
+    }
+
+    /// Add the lost worktree again on its branch. What is left at its path without a `.git` link
+    /// is moved aside beside it, not deleted.
+    fn repair(&self) -> io::Result<()> {
+        let worktree = self.worktree();
+        if worktree.exists() {
+            let stamp = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_nanos());
+            std::fs::rename(&worktree, worktree.with_extension(format!("lost-{stamp}")))?;
+        }
+        git(&self.repo, &["worktree", "prune"])?;
+        git(
+            &self.repo,
+            &["worktree", "add", "-q", utf8(&worktree)?, WORKTREE],
+        )?;
+        Ok(())
     }
 
     fn create(&self, name: &str) -> io::Result<()> {
@@ -134,13 +172,10 @@ impl StateArea {
             ],
         )?;
         let worktree = self.worktree();
-        let path = worktree.to_str().ok_or_else(|| {
-            io::Error::new(
-                io::ErrorKind::InvalidInput,
-                "the data directory is not UTF-8",
-            )
-        })?;
-        git(&self.repo, &["worktree", "add", "-q", "-b", WORKTREE, path])?;
+        git(
+            &self.repo,
+            &["worktree", "add", "-q", "-b", WORKTREE, utf8(&worktree)?],
+        )?;
         std::fs::write(worktree.join("memory.md"), "")?;
         std::fs::write(worktree.join("decisions.md"), "")?;
         std::fs::create_dir_all(worktree.join("notes"))?;
@@ -195,6 +230,12 @@ impl StateArea {
 
     /// Delete the area: its worktree and its repository (FR-020). An absent area is a success.
     pub fn remove(&self) -> io::Result<()> {
+        let _one = SHAPING.lock().unwrap_or_else(|e| e.into_inner());
+        self.remove_unshaped()
+    }
+
+    /// [`Self::remove`] with [`SHAPING`] held by the caller.
+    fn remove_unshaped(&self) -> io::Result<()> {
         match std::fs::remove_dir_all(&self.repo) {
             Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),
@@ -305,6 +346,16 @@ fn coordinator_toml(id: &str, name: &str) -> String {
     doc.to_string()
 }
 
+/// `path` as text for a `git` argument.
+fn utf8(path: &Path) -> io::Result<&str> {
+    path.to_str().ok_or_else(|| {
+        io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "the data directory is not UTF-8",
+        )
+    })
+}
+
 /// Run `git` in `dir` as the runtime, with no hook and no signing; its stdout on success.
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
     let mut command = Command::new("git");
@@ -341,6 +392,41 @@ mod tests {
             subject_naming(&["a", "b", "c", "d", "e"]),
             "Update a, b, c and 2 more"
         );
+    }
+
+    /// Review A F2: an area whose worktree went missing keeps its committed history; only the
+    /// worktree is added again.
+    #[test]
+    fn a_lost_worktree_is_added_again_and_the_history_kept() {
+        let data = tempfile::tempdir().unwrap();
+        let area = StateArea::at(data.path(), "c-1").unwrap();
+        assert!(area.ensure("Planner").unwrap());
+        std::fs::write(area.worktree().join("memory.md"), "kept\n").unwrap();
+        assert!(area.commit_changes().unwrap());
+        std::fs::remove_dir_all(area.worktree()).unwrap();
+        assert!(!area.exists());
+
+        assert!(!area.ensure("Planner").unwrap(), "repaired, not created");
+        assert!(area.exists());
+        assert_eq!(
+            std::fs::read_to_string(area.worktree().join("memory.md")).unwrap(),
+            "kept\n"
+        );
+    }
+
+    /// Review A F6: concurrent starts of one area make it once and none removes another's.
+    #[test]
+    fn concurrent_ensures_make_the_area_once() {
+        let data = tempfile::tempdir().unwrap();
+        let area = StateArea::at(data.path(), "c-1").unwrap();
+        let created: Vec<bool> = std::thread::scope(|scope| {
+            let runs: Vec<_> = (0..6)
+                .map(|_| scope.spawn(|| area.ensure("Planner").unwrap()))
+                .collect();
+            runs.into_iter().map(|run| run.join().unwrap()).collect()
+        });
+        assert_eq!(created.iter().filter(|c| **c).count(), 1, "{created:?}");
+        assert!(area.exists());
     }
 
     #[test]

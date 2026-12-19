@@ -27,7 +27,7 @@ use micold_daemon::state::DaemonState;
 mod conn;
 #[path = "support/mcp.rs"]
 mod mcp;
-use conn::{connect, Client};
+use conn::{connect, connect_link, Client};
 use mcp::{add_worktree, init_repo, sid};
 
 const BOUND: Duration = Duration::from_secs(20);
@@ -1872,7 +1872,7 @@ async fn a_coordinator_area_holds_one_coordinator_session_bound_to_it() {
         tempfile::tempdir().unwrap(),
     );
     let state = area_daemon(project.path(), store.path(), data.path());
-    let mut client = connect(&state).await;
+    let mut client = connect_link(&state).await;
 
     send(&mut client, coordinator_start(1, false)).await;
     let session = match answer(&mut client, 1).await {
@@ -1939,7 +1939,7 @@ async fn a_start_that_requires_the_area_creates_nothing_when_it_is_missing() {
         tempfile::tempdir().unwrap(),
     );
     let state = area_daemon(project.path(), store.path(), data.path());
-    let mut client = connect(&state).await;
+    let mut client = connect_link(&state).await;
     send(&mut client, coordinator_start(1, true)).await;
     match answer(&mut client, 1).await {
         DaemonMsg::OperationError { kind, message, .. } => {
@@ -1969,7 +1969,7 @@ async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with
         tempfile::tempdir().unwrap(),
     );
     let state = area_daemon(project.path(), store.path(), data.path());
-    let mut client = connect(&state).await;
+    let mut client = connect_link(&state).await;
     send(&mut client, coordinator_start(1, false)).await;
     assert!(matches!(
         answer(&mut client, 1).await,
@@ -1990,6 +1990,38 @@ async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with
             req: 4,
             path: repo.clone(),
             display_name: "Mine".into(),
+        },
+        // Its worktree is the area: git's worktree operations are not the user's either.
+        ClientMsg::WorktreeDelete {
+            req: 5,
+            project: repo.clone(),
+            dir_name: "state".into(),
+            stop_sessions: true,
+            delete_branch: true,
+        },
+        ClientMsg::WorktreeRename {
+            req: 6,
+            project: repo.clone(),
+            dir_name: "state".into(),
+            display_name: "Mine".into(),
+        },
+        ClientMsg::WorktreeCreate {
+            req: 7,
+            project: repo.clone(),
+            branch: "other".into(),
+            dir_name: "other".into(),
+            mode: micold_core::worktree::CreateMode::NewBranch,
+            session: None,
+        },
+        ClientMsg::WorktreeInclude {
+            req: 8,
+            project: repo.clone(),
+            path: repo.join(".claude/worktrees/state"),
+        },
+        ClientMsg::WorktreeExclude {
+            req: 9,
+            project: repo.clone(),
+            path: repo.join(".claude/worktrees/state"),
         },
     ];
     for (req, op) in (2..).zip(user_ops) {
@@ -2013,18 +2045,22 @@ async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with
         .map(|p| p.display_name)
         .collect();
     assert_eq!(names, vec!["Planner".to_string()], "unchanged");
+    assert!(
+        repo.join(".claude/worktrees/state/.git").exists(),
+        "the area's worktree is still there"
+    );
 
     send(
         &mut client,
         ClientMsg::CoordinatorLedgerWrite {
-            req: 5,
+            req: 15,
             coordinator: "c-1".into(),
             content: "- u1 running\n".into(),
         },
     )
     .await;
     assert!(matches!(
-        answer(&mut client, 5).await,
+        answer(&mut client, 15).await,
         DaemonMsg::OperationOk { .. }
     ));
     assert_eq!(
@@ -2032,7 +2068,7 @@ async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with
         "- u1 running\n"
     );
 
-    for req in [6, 7] {
+    for req in [16, 17] {
         send(
             &mut client,
             ClientMsg::CoordinatorAreaRemove {
@@ -2052,4 +2088,41 @@ async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with
     assert!(!repo.exists(), "the directory is gone");
     assert!(state.area_of(&repo).is_none(), "the project is gone");
     assert!(state.sessions_for(&repo).is_empty(), "its session is gone");
+}
+
+/// #2460 M1: the state-area requests are the orchestrator's. A connection that is not the
+/// orchestrator link (a local socket, the loopback listener) is refused each and nothing is made.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_state_area_requests_are_refused_off_the_orchestrator_link() {
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect(&state).await;
+    let requests = [
+        coordinator_start(1, false),
+        ClientMsg::CoordinatorLedgerWrite {
+            req: 2,
+            coordinator: "c-1".into(),
+            content: "- u1\n".into(),
+        },
+        ClientMsg::CoordinatorAreaRemove {
+            req: 3,
+            coordinator: "c-1".into(),
+        },
+    ];
+    for (req, msg) in (1..).zip(requests) {
+        send(&mut client, msg).await;
+        match answer(&mut client, req).await {
+            DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::Refused),
+            other => panic!("request {req} is refused: {other:?}"),
+        }
+    }
+    assert!(
+        !data.path().join("coordinator-areas").exists(),
+        "no area made"
+    );
 }

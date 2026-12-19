@@ -95,19 +95,28 @@ pub async fn start_session(
     daemon: String,
 ) -> Result<CoordinatorRuntimeView, ApiError> {
     let (record, previous) = blocking({
-        let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
-        move || live(&tokens, &coordinator)
+        let (tokens, coordinator, daemon) =
+            (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
+        move || {
+            let (record, previous) = startable(&tokens, &coordinator, &daemon)?;
+            // The area is recorded before the daemon is asked: a start that fails or loses its
+            // answer after the daemon made the area still leaves it removable (FR-020).
+            let store = &tokens.coordinator_runtime;
+            let recorded = store.areas_of(&coordinator).map_err(internal)?;
+            if !recorded.iter().any(|area| area.daemon == daemon) {
+                store
+                    .put_area(&AreaRow {
+                        coordinator: coordinator.clone(),
+                        daemon,
+                        state: AreaState::Present,
+                        created_at: tokens.now(),
+                    })
+                    .map_err(internal)?;
+            }
+            Ok((record, previous))
+        }
     })
     .await?;
-    if previous
-        .as_ref()
-        .is_some_and(|row| row.placement == Placement::Dedicated)
-    {
-        return Err(ApiError::refused(
-            "dedicated_pod",
-            "this coordinator runs on a daemon of its own",
-        ));
-    }
     let briefing = Briefing::first(record.name.clone(), record.projects.clone()).render();
     let started = directory
         .coordinator_area(
@@ -128,20 +137,11 @@ pub async fn start_session(
         ));
     };
     let (row, ledger) = blocking({
-        let (tokens, coordinator, daemon) =
-            (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
+        let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
         let name = record.name.clone();
         move || {
             let now = tokens.now();
             let store = &tokens.coordinator_runtime;
-            store
-                .put_area(&AreaRow {
-                    coordinator: coordinator.clone(),
-                    daemon,
-                    state: AreaState::Present,
-                    created_at: now,
-                })
-                .map_err(internal)?;
             let row = RuntimeRow {
                 state: PodState::Running,
                 running_since: Some(now),
@@ -333,6 +333,47 @@ fn live(
         .is_some_and(|row| row.state == PodState::Removed)
     {
         return Err(ApiError::refused("removed", "this coordinator was removed"));
+    }
+    Ok((record, row))
+}
+
+/// [`live`] for a start on `daemon`: refused while it is being removed (R10), when it has a
+/// dedicated pod, and while it runs on another daemon, so it never has two sessions (FR-013).
+fn startable(
+    tokens: &TokenService,
+    coordinator: &str,
+    daemon: &str,
+) -> Result<(CoordinatorRecord, Option<RuntimeRow>), ApiError> {
+    let (record, row) = live(tokens, coordinator)?;
+    let Some(previous) = &row else {
+        return Ok((record, row));
+    };
+    if previous.state == PodState::Removing {
+        return Err(ApiError::refused(
+            "removed",
+            "this coordinator is being removed",
+        ));
+    }
+    if previous.placement == Placement::Dedicated {
+        return Err(ApiError::refused(
+            "dedicated_pod",
+            "this coordinator runs on a daemon of its own",
+        ));
+    }
+    if previous.state == PodState::Running {
+        let areas = tokens
+            .coordinator_runtime
+            .areas_of(coordinator)
+            .map_err(internal)?;
+        if areas
+            .iter()
+            .any(|area| area.daemon != daemon && area.state == AreaState::Present)
+        {
+            return Err(ApiError::refused(
+                "running_elsewhere",
+                "this coordinator runs on another daemon",
+            ));
+        }
     }
     Ok((record, row))
 }

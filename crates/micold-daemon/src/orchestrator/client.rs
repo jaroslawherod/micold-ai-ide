@@ -18,7 +18,7 @@ use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
 use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg};
 use micold_core::protocol::routing::{
     control_payload, decode_routed_payload, encode_opaque_payload, JsonRouted, RouteRefusal,
-    RoutedBody, RoutedHeader, RoutedPayload, Sequence, WireDaemonId,
+    RoutedBody, RoutedHeader, RoutedPayload, Sequence, StreamEndReason, WireDaemonId,
 };
 use micold_core::settings::Settings;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -276,6 +276,21 @@ async fn relay(shared: &Shared, client: ClientId, daemon: WireDaemonId, routed: 
             }
         }
     };
+    // A client never sends what only the orchestrator sends a daemon (#2460 M1): the daemon serves
+    // those on its link, where it cannot tell a relayed conn from the orchestrator's own. The conn
+    // ends as a refused route does, so its numbering stays whole.
+    if micold_core::protocol::routing::is_orchestrator_only(&inner) {
+        tracing::warn!(
+            daemon = daemon.as_str(),
+            "an orchestrator-only request from a client was refused"
+        );
+        if shared.hub().holds_route(&key) {
+            shared
+                .hub()
+                .end_route(&key, header.req, StreamEndReason::Closed);
+        }
+        return;
+    }
     let Some(opened) = shared.hub().open_route(&key, json) else {
         return;
     };

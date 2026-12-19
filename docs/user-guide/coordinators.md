@@ -24,7 +24,8 @@ The start is refused when:
 | case | answer |
 |---|---|
 | the coordinator is the built-in `implicit` one | `implicit_coordinator` |
-| the coordinator was removed | `removed` |
+| the coordinator was removed, or is being removed | `removed` |
+| the coordinator runs on another daemon | `running_elsewhere` |
 | the daemon is offline | `daemon_offline` |
 | the daemon is too old to hold a state area | `daemon_too_old` |
 | a session already runs in the coordinator's state area there | `occupied` |
@@ -46,7 +47,8 @@ git repository under its data directory (`coordinator-areas/<coordinator id>/`),
 
 Every change the session makes there is committed for it, about two seconds after the last write.
 The area is not a project: it is not listed among your projects and you cannot add, rename or
-remove it as one.
+remove it as one, nor create, delete, rename, include or exclude its worktrees. Only the
+orchestrator asks a daemon to create, write or remove an area.
 
 ### What survives
 

@@ -297,3 +297,94 @@ async fn a_removal_reaches_an_offline_daemon_when_it_links_again() {
     }
     assert!(!area_of(&data, &c1).repo().exists(), "the area is gone");
 }
+
+/// Review A F3, FR-020: an area the daemon made is recorded even when the start then fails there
+/// (here `occupied`: a session from a start whose answer was lost holds it), so a removal reaches it.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_area_made_by_a_failed_start_is_recorded_and_removed() {
+    let (api, d1, data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let (state, id) = (Arc::clone(&d1.state), c1.clone());
+    tokio::task::spawn_blocking(move || {
+        state
+            .start_coordinator_session(
+                &id,
+                "release",
+                micold_core::session::AiCli::ClaudeCode,
+                false,
+            )
+            .unwrap()
+    })
+    .await
+    .unwrap();
+
+    refused(&start(&mut ws, 2, &c1, "d1").await, "occupied");
+    let rows = areas(api.orchestrator.dir.path(), &c1).await;
+    assert_eq!(
+        rows.iter()
+            .map(|r| (r.daemon.as_str(), r.state))
+            .collect::<Vec<_>>(),
+        vec![("d1", AreaState::Present)]
+    );
+    assert_eq!(remove(&mut ws, 3, &c1).await["runtime"]["state"], "removed");
+    assert!(!area_of(&data, &c1).repo().exists(), "the area is gone");
+}
+
+/// Review A F4, FR-013: a coordinator running on one daemon is not started on another, so it never
+/// has two live sessions.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_running_coordinator_is_not_started_on_another_daemon() {
+    let (api, _d1, data, dir) = stack().await;
+    let other = dir.path().join("d2-data");
+    std::fs::create_dir_all(&other).unwrap();
+    let at = other.clone();
+    let _d2 = api
+        .daemon_with("d2", catalog(dir.path(), vec![]), move |s| {
+            s.set_pasted_data_dir(at)
+        })
+        .await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let started = start(&mut ws, 2, &c1, "d1").await;
+    assert_eq!(started["type"], "coordinator_runtime", "{started}");
+
+    refused(&start(&mut ws, 3, &c1, "d2").await, "running_elsewhere");
+    assert!(!area_of(&other, &c1).repo().exists(), "nothing made on d2");
+    assert!(area_of(&data, &c1).exists());
+    assert_eq!(runtime(&mut ws, 4, &c1).await, started["runtime"]);
+}
+
+/// Review A F5, R10: a coordinator being removed is not started again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_coordinator_being_removed_is_not_started() {
+    let (api, _d1, data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let (store, id) = (api.orchestrator.dir.path().to_path_buf(), c1.clone());
+    tokio::task::spawn_blocking(move || {
+        runtime_store(&store)
+            .put(&RuntimeRow {
+                coordinator: id,
+                placement: Placement::None,
+                state: PodState::Removing,
+                cause: None,
+                cause_detail: None,
+                instance: None,
+                attempts: 0,
+                series_started_at: 1,
+                running_since: None,
+                session: None,
+                last_briefing: None,
+                unlinked_since: None,
+                updated_at: 1,
+            })
+            .unwrap()
+    })
+    .await
+    .unwrap();
+
+    refused(&start(&mut ws, 2, &c1, "d1").await, "removed");
+    assert!(!area_of(&data, &c1).repo().exists(), "no area made");
+    assert_eq!(remove(&mut ws, 3, &c1).await["runtime"]["state"], "removed");
+}

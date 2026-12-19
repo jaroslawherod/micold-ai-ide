@@ -1023,11 +1023,33 @@ pub async fn unwind(state: &Arc<DaemonState>, reason: StopReason) {
     );
 }
 
+/// Where a connection comes from: the orchestrator-only requests are served only on the link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// A local socket, the loopback TCP listener or a test.
+    Local,
+    /// One conn of the orchestrator link. The orchestrator refuses a client's orchestrator-only
+    /// request before relaying it, so what arrives here is its own (#2460 M1).
+    Link,
+}
+
 /// Serve one connection: handshake, register, then route messages until the client hangs up.
 ///
 /// Generic over the stream so the interprocess path, the loopback TCP path and tests share one
 /// implementation.
 pub async fn serve_connection<S>(state: Arc<DaemonState>, stream: S) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    serve_connection_from(state, stream, Origin::Local).await
+}
+
+/// [`serve_connection`] for a connection from `origin`.
+pub async fn serve_connection_from<S>(
+    state: Arc<DaemonState>,
+    stream: S,
+    origin: Origin,
+) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -1147,7 +1169,7 @@ where
         }
     });
 
-    let result = route(&state, id, &mut incoming).await;
+    let result = route(&state, id, origin, &mut incoming).await;
 
     // Cleanup: releasing the client drops its sender, which ends the writer task.
     //
@@ -1167,6 +1189,7 @@ where
 async fn route<St>(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,
+    origin: Origin,
     incoming: &mut St,
 ) -> io::Result<()>
 where
@@ -2502,6 +2525,13 @@ where
                     }
                 });
             }
+            // #2460 FR-018: the state area's worktree is the runtime's, not the user's.
+            ClientMsg::WorktreeCreate { req, project, .. }
+            | ClientMsg::WorktreeDelete { req, project, .. }
+            | ClientMsg::WorktreeRename { req, project, .. }
+            | ClientMsg::WorktreeInclude { req, project, .. }
+            | ClientMsg::WorktreeExclude { req, project, .. }
+                if refuse_area_project(state, id, req, &project) => {}
             // --- US3: worktree management through the daemon (T053) ---
             ClientMsg::WorktreeCreate {
                 req,
@@ -3500,6 +3530,22 @@ where
                 send_ack(state, id, req);
             }
             // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
+            // The orchestrator's requests: refused on any connection but its link.
+            ClientMsg::CoordinatorSessionStart { req, .. }
+            | ClientMsg::CoordinatorLedgerWrite { req, .. }
+            | ClientMsg::CoordinatorAreaRemove { req, .. }
+                if origin != Origin::Link =>
+            {
+                state.send(
+                    id,
+                    DaemonMsg::OperationError {
+                        req,
+                        kind: ErrorKind::Refused,
+                        message: "only the orchestrator manages a coordinator's state area".into(),
+                        detail: None,
+                    },
+                );
+            }
             ClientMsg::CoordinatorSessionStart {
                 req,
                 coordinator,
