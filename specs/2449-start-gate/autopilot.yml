@@ -121,7 +121,7 @@ tasks:
     model: opus
     effort: high
     executes: self
-    state: running
+    state: done
     gates:
       - gate: "bash scripts/tests/{supervisor,autopilot-queue,autopilot-bot-live,preflight,session-tool-list}.test.sh (the milestone Verify), supervisor-ownership and supervisor-recover suites"
         status: run
