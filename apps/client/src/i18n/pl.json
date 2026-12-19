@@ -1075,5 +1075,22 @@
   "provisioned.editNamed": "Edytuj {name}",
   "provisioned.edit.title": "Edytuj {name}",
   "provisioned.edit.note": "Zapisane ustawienia nie są tu pokazane. Wpisz ponownie każde pole; nowe wartości zadziałają przy następnym uruchomieniu.",
-  "provisioned.edit.submit": "Zapisz zmiany"
+  "provisioned.edit.submit": "Zapisz zmiany",
+  "coordinator.pod.ownedBy": "Dedykowany demon koordynatora {name}: {state}.",
+  "coordinator.pod.owned": "Usunięcie koordynatora zwalnia tego demona.",
+  "coordinator.state.starting": "uruchamianie",
+  "coordinator.state.running": "działa",
+  "coordinator.state.recovering": "odtwarzanie",
+  "coordinator.state.failed": "błąd",
+  "coordinator.state.removing": "usuwanie",
+  "coordinator.state.removed": "usunięty",
+  "coordinator.pod.failed": "Jego demon nie uruchomił się.",
+  "coordinator.pod.notEnrolled": "Jego demon nie zarejestrował się na czas.",
+  "coordinator.pod.listenerNotRunning": "Nasłuchiwacz demonów nie działa; uruchomienie na niego czeka.",
+  "coordinator.pod.retentionKeep": "Szablon zachowuje wolumeny, więc nie powstaje z niego żaden demon.",
+  "coordinator.pod.quotaExceeded": "Limit przestrzeni nazw odrzucił pod demona.",
+  "coordinator.pod.unschedulable": "Żaden węzeł nie może przyjąć poda demona.",
+  "coordinator.pod.noTemplate": "Szablonu demona brak albo nie może tworzyć podów.",
+  "coordinator.pod.lost": "Jego demon został utracony.",
+  "coordinator.pod.sessionEnded": "Jego sesja się zakończyła."
 }

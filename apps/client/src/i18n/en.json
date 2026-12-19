@@ -1075,5 +1075,22 @@
   "provisioned.editNamed": "Edit {name}",
   "provisioned.edit.title": "Edit {name}",
   "provisioned.edit.note": "The saved settings are not shown here. Enter every field again; the new values apply at the next start.",
-  "provisioned.edit.submit": "Save changes"
+  "provisioned.edit.submit": "Save changes",
+  "coordinator.pod.ownedBy": "Dedicated daemon of coordinator {name}: {state}.",
+  "coordinator.pod.owned": "Removing the coordinator releases this daemon.",
+  "coordinator.state.starting": "starting",
+  "coordinator.state.running": "running",
+  "coordinator.state.recovering": "recovering",
+  "coordinator.state.failed": "failed",
+  "coordinator.state.removing": "being removed",
+  "coordinator.state.removed": "removed",
+  "coordinator.pod.failed": "Its daemon failed to start.",
+  "coordinator.pod.notEnrolled": "Its daemon did not enrol in time.",
+  "coordinator.pod.listenerNotRunning": "The daemon listener is not running; the start waits for it.",
+  "coordinator.pod.retentionKeep": "The template keeps volume claims, so no daemon is made from it.",
+  "coordinator.pod.quotaExceeded": "The namespace quota refused the daemon's pod.",
+  "coordinator.pod.unschedulable": "No node can take the daemon's pod.",
+  "coordinator.pod.noTemplate": "The daemon template is missing or cannot make pods.",
+  "coordinator.pod.lost": "Its daemon was lost.",
+  "coordinator.pod.sessionEnded": "Its session ended."
 }

@@ -1154,6 +1154,13 @@ export type ClientRequest1 =
        * The coordinator's id.
        */
       coordinator: string;
+      type: "start_coordinator";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
       type: "remove_coordinator";
     }
   | {
@@ -3305,6 +3312,10 @@ export interface ProvisionerKind {
  */
 export interface ProvisionedSummary {
   /**
+   * The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause.
+   */
+  coordinator?: ProvisionedCoordinator | null;
+  /**
    * The version a mismatched daemon reports.
    */
   daemon_version?: string | null;
@@ -3340,6 +3351,27 @@ export interface ProvisionedSummary {
    * The versions this orchestrator supports, when a mismatch is shown.
    */
   supported_versions?: string[];
+}
+/**
+ * The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).
+ */
+export interface ProvisionedCoordinator {
+  /**
+   * The last failure's cause, an i18n key (`coordinator.pod.*`).
+   */
+  cause?: string | null;
+  /**
+   * The coordinator's id.
+   */
+  id: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Its runtime state (`starting`, `running`, `failed`, ...).
+   */
+  state: string;
 }
 /**
  * The last failed attempt, as stored and shown.
