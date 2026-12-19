@@ -1914,19 +1914,39 @@ async fn a_coordinator_area_holds_one_coordinator_session_bound_to_it() {
         "the area's project is not announced"
     );
 
-    // A second start while the session is there is refused and names it; so after it stops.
-    for req in [2, 3] {
-        send(&mut client, coordinator_start(req, true)).await;
-        match answer(&mut client, req).await {
-            DaemonMsg::OperationError { kind, detail, .. } => {
-                assert_eq!(kind, ErrorKind::Busy);
-                assert_eq!(detail.as_deref(), Some(session.0.to_string().as_str()));
-            }
-            other => panic!("a second session is refused: {other:?}"),
+    // A second start while the session runs is refused and names it (FR-018).
+    send(&mut client, coordinator_start(2, true)).await;
+    match answer(&mut client, 2).await {
+        DaemonMsg::OperationError { kind, detail, .. } => {
+            assert_eq!(kind, ErrorKind::Busy);
+            assert_eq!(detail.as_deref(), Some(session.0.to_string().as_str()));
         }
-        state.stop_session(session);
+        other => panic!("a second session is refused: {other:?}"),
     }
     assert_eq!(state.sessions_for(&repo).len(), 1, "nothing was added");
+
+    // Once it no longer runs, a restart replaces it (FR-009: a new session only if none runs),
+    // so the area still holds one session, the new one.
+    state.stop_session(session);
+    send(&mut client, coordinator_start(3, true)).await;
+    let replaced = match answer(&mut client, 3).await {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::CoordinatorSessionStarted {
+                    session,
+                    area_created,
+                },
+            ..
+        } => {
+            assert!(!area_created);
+            session
+        }
+        other => panic!("a restart replaces the ended session: {other:?}"),
+    };
+    assert_ne!(replaced, session);
+    let sessions = state.sessions_for(&repo);
+    assert_eq!(sessions.len(), 1, "the ended session was archived");
+    assert_eq!(sessions[0].id, replaced);
     kill_all(&state, &repo);
 }
 

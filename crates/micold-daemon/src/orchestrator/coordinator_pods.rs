@@ -1,15 +1,17 @@
-//! The start of a coordinator's dedicated pod (#2460 M2, plan *Design* 4; FR-001, FR-004 to
-//! FR-007, US2.4, US2.5): one task per coordinator feeds [`step`] with what it observes through
-//! [`PodPorts`] and performs the effects it answers, until the coordinator is `running` or
-//! `failed`. The ports are the orchestrator's records (the runtime row), the template, the
+//! A coordinator's dedicated pod (#2460, plan *Design* 4 and 6; FR-001, FR-004 to FR-014, US2,
+//! US3): one task per coordinator feeds [`step`] with what it observes through [`PodPorts`] and
+//! performs the effects it answers: the start (M2), then, while it runs, its loss and recovery
+//! (M3), until the coordinator is `failed`, `removing` or `removed`. The ports are the orchestrator's records (the runtime row), the template, the
 //! provisioned rows and their supervisor, and the daemon's link; the adapter over them is
 //! `coordinator_hooks.rs`.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use micold_core::orchestrator::coordinator_pod::{
-    step, Bounds, Effect, InstanceSeen, Observation, PodCause, PodRecord, PodState, TemplateSeen,
+    step, Bounds, BriefingKind, Effect, InstanceSeen, Observation, PodCause, PodRecord, PodState,
+    SessionAnswer, TemplateSeen,
 };
 
 pub use super::coordinator_runtime::AreaSession;
@@ -19,11 +21,17 @@ pub use super::coordinator_runtime::AreaSession;
 pub trait PodPorts: Send + Sync {
     /// Unix seconds now.
     fn now(&self) -> i64;
-    /// The coordinator's runtime row.
-    fn load<'a>(&'a self, coordinator: &'a str) -> BoxFuture<'a, Option<PodRecord>>;
-    /// Store the coordinator's runtime row while the stored one is still `starting`: `false`, and
-    /// nothing written, when it is not (it was removed under the task).
-    fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<bool, String>>;
+    /// The coordinator's runtime row; `Err` when it could not be read (review A2 M3 F3: an
+    /// unread row decides nothing).
+    fn load<'a>(&'a self, coordinator: &'a str)
+        -> BoxFuture<'a, Result<Option<PodRecord>, String>>;
+    /// Store the coordinator's runtime row while the stored one is still in state `from`:
+    /// `false`, and nothing written, when it is not (it was removed under the task).
+    fn save<'a>(
+        &'a self,
+        record: &'a PodRecord,
+        from: PodState,
+    ) -> BoxFuture<'a, Result<bool, String>>;
     /// The template the instances are made from.
     fn template(&self) -> BoxFuture<'_, TemplateSeen>;
     /// Insert a provisioned row for the coordinator, not started yet: its id.
@@ -37,15 +45,55 @@ pub trait PodPorts: Send + Sync {
     fn remove_instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()>;
     /// The row `id` as a start sees it; `None` when it could not be read.
     fn instance<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<InstanceSeen>>;
-    /// Whether the daemon `id` is linked now.
-    fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, bool>;
-    /// Add the coordinator's projects on daemon `id` and start its session there.
-    fn start_session<'a>(
+    /// Whether the daemon `id` is linked now; `None` when that cannot be told.
+    fn linked<'a>(&'a self, id: &'a str) -> BoxFuture<'a, Option<bool>>;
+    /// Whether linked `daemon` lists `session`; `None` when that cannot be told.
+    fn session_listed<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Option<bool>>;
+    /// Retire the lost instance `id` of `coordinator` (FR-010, FR-012): a start in flight on its
+    /// row cancelled and the row removed, then its running units on it `stopped`. The briefing
+    /// after the loss, built from the orchestrator's records only (FR-011), naming the units it
+    /// stopped. `Err` when the row could not be removed: nothing else was done.
+    fn retire<'a>(
         &'a self,
         coordinator: &'a str,
-        daemon: &'a str,
-        require_existing_area: bool,
-    ) -> BoxFuture<'a, Result<AreaSession, String>>;
+        id: &'a str,
+    ) -> BoxFuture<'a, Result<Option<String>, String>>;
+    /// Revoke the daemon id `id`, so a returning old daemon is refused at link (US3.4).
+    fn revoke<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()>;
+    /// Add the coordinator's projects on daemon `id` and start its session there with
+    /// `briefing`; `prepared` is the briefing text stored for it, if any.
+    fn start_session<'a>(
+        &'a self,
+        start: SessionStart<'a>,
+    ) -> BoxFuture<'a, Result<Answered, String>>;
+}
+
+/// One coordinator session start asked of a daemon.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SessionStart<'a> {
+    /// The coordinator.
+    pub coordinator: &'a str,
+    /// The daemon.
+    pub daemon: &'a str,
+    /// Which briefing.
+    pub briefing: BriefingKind,
+    /// The briefing text stored for it (after a loss), if any.
+    pub prepared: Option<&'a str>,
+    /// Refuse a missing area instead of creating it.
+    pub require_existing_area: bool,
+}
+
+/// A daemon's answer to a session start, with the briefing it was sent.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Answered {
+    /// The answer.
+    pub answer: SessionAnswer,
+    /// The briefing sent.
+    pub briefing: String,
 }
 
 /// Why no provisioned row was made for a coordinator.
@@ -64,22 +112,40 @@ pub enum Ticked {
     /// The record as stored after the tick.
     Stored(PodRecord),
     /// The record the tick reached and could not store: it is stored before anything else is
-    /// done, since a look at the old row would do the tick's effects again.
-    Unsaved(PodRecord),
-    /// Nothing more to do: the coordinator has no runtime row, or it left `starting` under the
+    /// done, since a look at the old row would do the tick's effects again; still conditional
+    /// on the state the tick read.
+    Unsaved(PodRecord, PodState),
+    /// The record the tick reached after a session start's answer, and the instance whose
+    /// retire it asked and could not do (review A2 M3 F2): the retire is done before the record
+    /// is stored, so the session started and the attempt counted are not lost.
+    Retiring(PodRecord, PodState, String),
+    /// The runtime row could not be read: nothing was done, the next look reads it again.
+    NotRead,
+    /// Nothing more to do: the coordinator has no runtime row, or its state changed under the
     /// tick (it was removed).
     Ended,
 }
 
 /// One look at `coordinator` and the effects of [`step`]. Every write is conditional on the row
-/// still `starting`: a removal under the tick ends it and is never written over.
+/// still in the state it was read in: a removal under the tick ends it and is never written over.
 pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> Ticked {
-    let Some(record) = ports.load(coordinator).await else {
-        return Ticked::Ended;
+    let record = match ports.load(coordinator).await {
+        Ok(Some(record)) => record,
+        Ok(None) => return Ticked::Ended,
+        Err(error) => {
+            tracing::warn!(coordinator, %error, "coordinator pod: the runtime row was not read");
+            return Ticked::NotRead;
+        }
     };
+    let from = record.state;
     let seen = observe(ports, &record).await;
     let (mut next, effects) = step(&record, &seen, bounds);
-    for effect in effects {
+    // The answer to a session start is stepped again; its effects join the queue (review A M3
+    // F1: a restart answered `AreaMissing` is a loss, a third session end retires the instance).
+    let mut effects: VecDeque<Effect> = effects.into();
+    // Whether a session start was answered: what it did is kept from then on.
+    let mut answered = false;
+    while let Some(effect) = effects.pop_front() {
         match effect {
             // `step` asks for an instance only of a record without one, alone and unchanged.
             Effect::CreateInstance => match ports.insert_instance(coordinator).await {
@@ -87,7 +153,7 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
                 // that cannot be recorded is removed unstarted, so no instance goes unrecorded.
                 Ok(id) => {
                     next.instance = Some(id.clone());
-                    let saved = ports.save(&next).await;
+                    let saved = ports.save(&next, from).await;
                     if saved != Ok(true) {
                         ports.remove_instance(&id).await;
                         return match saved {
@@ -110,22 +176,56 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
             },
             Effect::ResumeInstance(id) => ports.start_instance(&id).await,
             Effect::RemoveInstance(id) => ports.remove_instance(&id).await,
+            // The briefing after the loss is stored with the recovering record, so a restart
+            // of the orchestrator mid-recovery briefs the new session the same (FR-011, FR-014).
+            // A row that cannot be removed records no loss: the next look retires it (review A
+            // M3 F3).
+            Effect::Retire(id) => match ports.retire(coordinator, &id).await {
+                Ok(briefing) => retired(ports, &mut next, &id, briefing).await,
+                Err(error) => {
+                    tracing::warn!(coordinator, %error, "coordinator pod: the lost instance was not retired");
+                    // After an answer the session it started and the attempt it counted are
+                    // kept: the retire is tried again first (review A2 M3 F2).
+                    if answered {
+                        return Ticked::Retiring(next, from, id);
+                    }
+                    return Ticked::Stored(record);
+                }
+            },
             Effect::StartSession {
+                briefing,
                 require_existing_area,
-                ..
             } => {
                 let daemon = next.instance.clone().unwrap_or_default();
-                match ports
-                    .start_session(coordinator, &daemon, require_existing_area)
-                    .await
-                {
+                let prepared = next.last_briefing.clone();
+                let start = SessionStart {
+                    coordinator,
+                    daemon: &daemon,
+                    briefing,
+                    prepared: prepared
+                        .as_deref()
+                        .filter(|_| briefing == BriefingKind::AfterLoss),
+                    require_existing_area,
+                };
+                match ports.start_session(start).await {
                     Ok(started) => {
+                        answered = true;
+                        let is_new = matches!(started.answer, SessionAnswer::Started(_));
                         let answered = Observation {
-                            session: Some(started.session),
+                            answer: Some(started.answer),
                             ..seen.clone()
                         };
-                        next = step(&next, &answered, bounds).0;
-                        next.last_briefing = Some(started.briefing);
+                        let (stepped, more) = step(&next, &answered, bounds);
+                        next = stepped;
+                        if is_new {
+                            next.last_briefing = Some(started.briefing);
+                        }
+                        effects.extend(more);
+                    }
+                    // A running coordinator's daemon that refuses the restart of its session
+                    // is asked again on the next look; nothing is counted.
+                    Err(error) if from == PodState::Running => {
+                        tracing::warn!(coordinator, %error, "coordinator pod: the session was not restarted");
                     }
                     // A refused start is a failed attempt: the instance is replaced, and the
                     // bound of FR-005 ends a daemon that never takes the session.
@@ -149,27 +249,69 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
     if next == record {
         return Ticked::Stored(next);
     }
-    match ports.save(&next).await {
+    store(ports, coordinator, next, from).await
+}
+
+/// A retired instance: the briefing after the loss kept with the record, the daemon revoked.
+async fn retired(ports: &dyn PodPorts, next: &mut PodRecord, id: &str, briefing: Option<String>) {
+    if briefing.is_some() {
+        next.last_briefing = briefing;
+    }
+    ports.revoke(id).await;
+}
+
+/// Store `next` while the row is still in state `from`.
+async fn store(ports: &dyn PodPorts, coordinator: &str, next: PodRecord, from: PodState) -> Ticked {
+    match ports.save(&next, from).await {
         Ok(true) => Ticked::Stored(next),
         Ok(false) => Ticked::Ended,
         Err(error) => {
             tracing::warn!(coordinator, %error, "coordinator pod: not saved");
-            Ticked::Unsaved(next)
+            Ticked::Unsaved(next, from)
         }
     }
 }
 
+/// The retire of `id` a tick could not do after an answer, then the record it reached (review A2
+/// M3 F2). A row no longer in state `from` (removed under the task) ends it.
+async fn retire_then_store(
+    ports: &dyn PodPorts,
+    coordinator: &str,
+    mut next: PodRecord,
+    from: PodState,
+    id: String,
+) -> Ticked {
+    match ports.load(coordinator).await {
+        Ok(Some(stored)) if stored.state == from => {}
+        Ok(_) => return Ticked::Ended,
+        Err(_) => return Ticked::Retiring(next, from, id),
+    }
+    match ports.retire(coordinator, &id).await {
+        Ok(briefing) => retired(ports, &mut next, &id, briefing).await,
+        Err(error) => {
+            tracing::warn!(coordinator, %error, "coordinator pod: the lost instance is still not retired");
+            return Ticked::Retiring(next, from, id);
+        }
+    }
+    if next.state == PodState::Failed {
+        tracing::warn!(coordinator, "coordinator pod: failed");
+    }
+    store(ports, coordinator, next, from).await
+}
+
 /// What [`step`] needs of `record`: the template only while an instance is to be made, the
-/// instance's row and link otherwise.
+/// instance's row and link otherwise, and of a running coordinator whether its daemon lists its
+/// session (FR-008, FR-009).
 async fn observe(ports: &dyn PodPorts, record: &PodRecord) -> Observation {
     let mut seen = Observation {
         template: TemplateSeen::NotRead,
         instance: None,
-        linked: false,
-        session: None,
+        linked: None,
+        session_listed: None,
+        answer: None,
         now: ports.now(),
     };
-    if record.state != PodState::Starting {
+    if !watched(record.state) {
         return seen;
     }
     match &record.instance {
@@ -178,32 +320,52 @@ async fn observe(ports: &dyn PodPorts, record: &PodRecord) -> Observation {
             seen.instance = ports.instance(id).await;
             if seen.instance == Some(InstanceSeen::Running) {
                 seen.linked = ports.linked(id).await;
+            } else if seen.instance.is_some() {
+                // A row read and not running: its daemon is not linked.
+                seen.linked = Some(false);
+            }
+            if let (Some(true), PodState::Running, Some(session)) =
+                (seen.linked, record.state, &record.session)
+            {
+                seen.session_listed = ports.session_listed(id, session).await;
             }
         }
     }
     seen
 }
 
-/// Tick `coordinator` every `poll` while it is `starting`; a record a tick could not store is
-/// stored first, every `poll`, before the next tick.
+/// Whether a coordinator in `state` has a task: it starts, recovers or runs.
+pub fn watched(state: PodState) -> bool {
+    matches!(
+        state,
+        PodState::Starting | PodState::Recovering | PodState::Running
+    )
+}
+
+/// Tick `coordinator` every `poll` while it starts, recovers or runs; a record a tick could not
+/// store is stored first, every `poll`, before the next tick.
 pub async fn run(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds, poll: Duration) {
     let mut ticked = tick(ports, coordinator, bounds).await;
     loop {
         match ticked {
             Ticked::Ended => return,
-            Ticked::Stored(record) if record.state != PodState::Starting => return,
-            Ticked::Stored(_) => {
+            Ticked::Stored(record) if !watched(record.state) => return,
+            Ticked::Stored(_) | Ticked::NotRead => {
                 tokio::time::sleep(poll).await;
                 ticked = tick(ports, coordinator, bounds).await;
             }
-            Ticked::Unsaved(record) => {
+            Ticked::Retiring(record, from, id) => {
                 tokio::time::sleep(poll).await;
-                ticked = match ports.save(&record).await {
+                ticked = retire_then_store(ports, coordinator, record, from, id).await;
+            }
+            Ticked::Unsaved(record, from) => {
+                tokio::time::sleep(poll).await;
+                ticked = match ports.save(&record, from).await {
                     Ok(true) => Ticked::Stored(record),
                     Ok(false) => Ticked::Ended,
                     Err(error) => {
                         tracing::warn!(coordinator, %error, "coordinator pod: still not saved");
-                        Ticked::Unsaved(record)
+                        Ticked::Unsaved(record, from)
                     }
                 };
             }
@@ -239,6 +401,18 @@ mod tests {
         insert_failure: Mutex<Option<InsertFailure>>,
         /// The state the stored record is put in while the next insert runs (a removal under it).
         during_insert: Mutex<Option<PodState>>,
+        /// What the probe says of the recorded session.
+        listed: Mutex<Option<bool>>,
+        /// What the next session start answers instead of `Started("s1")`.
+        answer: Mutex<Option<SessionAnswer>>,
+        /// Instances retired, and whether a retire cannot remove the row.
+        retired: Mutex<Vec<String>>,
+        /// Retires to refuse before the next one removes the row.
+        refuse_retire: Mutex<u32>,
+        /// Loads to fail before the next one reads the row.
+        failing_loads: Mutex<u32>,
+        /// Daemon ids revoked.
+        revoked: Mutex<Vec<String>>,
     }
 
     impl Fake {
@@ -256,7 +430,30 @@ mod tests {
                 failing_saves: Mutex::new(0),
                 insert_failure: Mutex::default(),
                 during_insert: Mutex::default(),
+                listed: Mutex::new(Some(true)),
+                answer: Mutex::default(),
+                retired: Mutex::default(),
+                refuse_retire: Mutex::new(0),
+                failing_loads: Mutex::new(0),
+                revoked: Mutex::default(),
             }
+        }
+
+        /// A coordinator running session `s1` on the linked `inst-1`, in a fake whose `inst-1`
+        /// reads `row`.
+        fn running_on(row: InstanceSeen) -> Self {
+            let fake = Self::new(TemplateSeen::NotRead);
+            *fake.record.lock().unwrap() = Some(PodRecord {
+                state: PodState::Running,
+                instance: Some("inst-1".into()),
+                running_since: Some(150),
+                session: Some("s1".into()),
+                last_briefing: Some("you are c1".into()),
+                ..PodRecord::dedicated(C, 100)
+            });
+            fake.rows.lock().unwrap().insert("inst-1".into(), row);
+            *fake.linked.lock().unwrap() = true;
+            fake
         }
 
         fn record(&self) -> PodRecord {
@@ -274,18 +471,28 @@ mod tests {
         fn now(&self) -> i64 {
             200
         }
-        fn load<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<PodRecord>> {
-            let record = self.record.lock().unwrap().clone();
+        fn load<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Result<Option<PodRecord>, String>> {
+            let mut failing = self.failing_loads.lock().unwrap();
+            let record = if *failing > 0 {
+                *failing -= 1;
+                Err("the store is down".to_owned())
+            } else {
+                Ok(self.record.lock().unwrap().clone())
+            };
             Box::pin(async move { record })
         }
-        fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<bool, String>> {
+        fn save<'a>(
+            &'a self,
+            record: &'a PodRecord,
+            from: PodState,
+        ) -> BoxFuture<'a, Result<bool, String>> {
             let saved = {
                 let mut failing = self.failing_saves.lock().unwrap();
                 let mut stored = self.record.lock().unwrap();
                 if *failing > 0 {
                     *failing -= 1;
                     Err("the store is down".to_owned())
-                } else if stored.as_ref().map(|r| r.state) == Some(PodState::Starting) {
+                } else if stored.as_ref().map(|r| r.state) == Some(from) {
                     *stored = Some(record.clone());
                     Ok(true)
                 } else {
@@ -336,24 +543,48 @@ mod tests {
             let seen = self.rows.lock().unwrap().get(id).cloned();
             Box::pin(async move { Some(seen.unwrap_or(InstanceSeen::Absent)) })
         }
-        fn linked<'a>(&'a self, _: &'a str) -> BoxFuture<'a, bool> {
+        fn linked<'a>(&'a self, _: &'a str) -> BoxFuture<'a, Option<bool>> {
             let linked = *self.linked.lock().unwrap();
-            Box::pin(async move { linked })
+            Box::pin(async move { Some(linked) })
+        }
+        fn session_listed<'a>(&'a self, _: &'a str, _: &'a str) -> BoxFuture<'a, Option<bool>> {
+            let listed = *self.listed.lock().unwrap();
+            Box::pin(async move { listed })
+        }
+        fn retire<'a>(
+            &'a self,
+            _: &'a str,
+            id: &'a str,
+        ) -> BoxFuture<'a, Result<Option<String>, String>> {
+            {
+                let mut refused = self.refuse_retire.lock().unwrap();
+                if *refused > 0 {
+                    *refused -= 1;
+                    return Box::pin(async { Err("the instance is busy".to_owned()) });
+                }
+            }
+            self.removed.lock().unwrap().push(id.to_owned());
+            self.retired.lock().unwrap().push(id.to_owned());
+            self.rows.lock().unwrap().remove(id);
+            Box::pin(async { Ok(Some("after the loss".to_owned())) })
+        }
+        fn revoke<'a>(&'a self, id: &'a str) -> BoxFuture<'a, ()> {
+            self.revoked.lock().unwrap().push(id.to_owned());
+            Box::pin(async {})
         }
         fn start_session<'a>(
             &'a self,
-            _: &'a str,
-            daemon: &'a str,
-            _: bool,
-        ) -> BoxFuture<'a, Result<AreaSession, String>> {
-            self.sessions.lock().unwrap().push(daemon.to_owned());
+            start: SessionStart<'a>,
+        ) -> BoxFuture<'a, Result<Answered, String>> {
+            self.sessions.lock().unwrap().push(start.daemon.to_owned());
             let refused = *self.refuse_sessions.lock().unwrap();
+            let answer = self.answer.lock().unwrap().take();
             Box::pin(async move {
                 if refused {
                     return Err("occupied".to_owned());
                 }
-                Ok(AreaSession {
-                    session: "s1".to_owned(),
+                Ok(Answered {
+                    answer: answer.unwrap_or_else(|| SessionAnswer::Started("s1".to_owned())),
                     briefing: "you are c1".to_owned(),
                 })
             })
@@ -528,7 +759,10 @@ mod tests {
         fake.current_is(InstanceSeen::Running);
         *fake.linked.lock().unwrap() = true;
         *fake.failing_saves.lock().unwrap() = 2;
-        run(&fake, C, &Bounds::default(), Duration::from_millis(1)).await;
+        // A running coordinator stays watched (M3): the task is stopped by the bound here.
+        let bounds = Bounds::default();
+        let watched = run(&fake, C, &bounds, Duration::from_millis(1));
+        let _ = tokio::time::timeout(Duration::from_millis(200), watched).await;
         assert_eq!(fake.record().state, PodState::Running);
         assert_eq!(*fake.sessions.lock().unwrap(), ["inst-1"], "one session");
         assert!(fake.removed.lock().unwrap().is_empty());
@@ -551,5 +785,76 @@ mod tests {
         let record = tick_once(&fake).await;
         assert_eq!((record.attempts, record.instance), (1, None));
         assert_eq!(*fake.inserted.lock().unwrap(), 0);
+    }
+
+    /// Review A M3 F1: the effects of the answer to a running coordinator's restart are done: an
+    /// area gone with the volume retires the instance (and revokes its daemon) like any loss.
+    #[tokio::test]
+    async fn an_area_missing_answer_to_a_restart_retires_the_instance() {
+        let fake = Fake::running_on(InstanceSeen::Running);
+        *fake.listed.lock().unwrap() = Some(false);
+        *fake.answer.lock().unwrap() = Some(SessionAnswer::AreaMissing);
+        let lost = tick_once(&fake).await;
+        assert_eq!(*fake.sessions.lock().unwrap(), ["inst-1"]);
+        assert_eq!(*fake.retired.lock().unwrap(), ["inst-1"]);
+        assert_eq!(*fake.revoked.lock().unwrap(), ["inst-1"], "US3.4");
+        assert_eq!((lost.state, lost.instance), (PodState::Recovering, None));
+        assert_eq!(lost.last_briefing.as_deref(), Some("after the loss"));
+    }
+
+    /// Review A M3 F3: a lost instance whose row cannot be removed is no recorded loss: the
+    /// record stays as it was, nothing is revoked, and the next look retires it.
+    #[tokio::test]
+    async fn a_retire_that_cannot_remove_the_row_records_no_loss() {
+        let fake = Fake::running_on(InstanceSeen::Failed(StartFailure::Counted(
+            PodCause::Failed,
+            None,
+        )));
+        *fake.refuse_retire.lock().unwrap() = 1;
+        let before = fake.record();
+        assert_eq!(tick_once(&fake).await, before);
+        assert_eq!(fake.record(), before);
+        assert!(fake.revoked.lock().unwrap().is_empty());
+        let lost = tick_once(&fake).await;
+        assert_eq!(lost.state, PodState::Recovering);
+        assert_eq!(*fake.revoked.lock().unwrap(), ["inst-1"]);
+    }
+
+    /// Review A2 M3 F2: a third session end whose retire fails keeps the session it started and
+    /// the attempt it counted: the retire is tried again and the coordinator ends `failed`, the
+    /// session not started a second time.
+    #[tokio::test]
+    async fn a_third_session_end_whose_retire_fails_is_retired_again_and_ends_failed() {
+        let fake = Fake::running_on(InstanceSeen::Running);
+        fake.record.lock().unwrap().as_mut().unwrap().attempts = 2;
+        *fake.listed.lock().unwrap() = Some(false);
+        *fake.answer.lock().unwrap() = Some(SessionAnswer::Started("s3".to_owned()));
+        *fake.refuse_retire.lock().unwrap() = 2;
+        let bounds = Bounds::default();
+        let watched = run(&fake, C, &bounds, Duration::from_millis(1));
+        tokio::time::timeout(Duration::from_secs(5), watched)
+            .await
+            .expect("a failed coordinator's task ends");
+        let failed = fake.record();
+        assert_eq!((failed.state, failed.attempts), (PodState::Failed, 3));
+        assert_eq!(*fake.sessions.lock().unwrap(), ["inst-1"], "one restart");
+        assert_eq!(*fake.retired.lock().unwrap(), ["inst-1"]);
+        assert_eq!(*fake.revoked.lock().unwrap(), ["inst-1"]);
+    }
+
+    /// Review A2 M3 F3: a runtime row that could not be read ends nothing: the task looks again
+    /// and still watches the coordinator.
+    #[tokio::test]
+    async fn an_unread_row_keeps_the_coordinator_watched() {
+        let fake = Fake::running_on(InstanceSeen::Absent);
+        *fake.failing_loads.lock().unwrap() = 2;
+        let bounds = Bounds::default();
+        let watched = run(&fake, C, &bounds, Duration::from_millis(1));
+        let _ = tokio::time::timeout(Duration::from_millis(200), watched).await;
+        assert_eq!(
+            *fake.retired.lock().unwrap(),
+            ["inst-1"],
+            "the loss is seen"
+        );
     }
 }

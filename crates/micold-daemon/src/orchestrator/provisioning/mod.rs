@@ -36,6 +36,13 @@ pub use supervisor::{Clock, Refusal, Supervisor};
 pub trait DaemonProbe: Send + Sync {
     /// The ids of the sessions `daemon` runs; `None` when that cannot be told.
     fn sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>>;
+
+    /// The ids of the sessions `daemon` runs or is about to, without the ended ones (idle,
+    /// failed, interrupted): the watch of a coordinator's session (#2460 FR-009). By default
+    /// the same as [`DaemonProbe::sessions`].
+    fn live_sessions<'a>(&'a self, daemon: &'a str) -> BoxFuture<'a, Option<Vec<String>>> {
+        self.sessions(daemon)
+    }
 }
 
 /// The probe of a deployment that cannot ask: no daemon is known to run a session.

@@ -1,8 +1,9 @@
 //! A coordinator's runtime as the orchestrator stores it (#2460, data-model.md): where its
 //! session runs and how far it got. Milestone 1 uses `Placement::None` (a session started on a
 //! chosen daemon) with the `Running` and `Removed` states; milestone 2 adds the dedicated pod:
-//! [`step`] is the pure transition of its start (plan *Design* 3 and 4, FR-004, FR-005), fed
-//! with what the orchestrator observed and answering the effects to perform. No I/O here.
+//! [`step`] is the pure transition of its start (plan *Design* 3 and 4, FR-004, FR-005), and
+//! milestone 3 its loss and recovery (plan *Design* 6, FR-008, FR-009), fed with what the
+//! orchestrator observed and answering the effects to perform. No I/O here.
 
 /// Where a coordinator's session runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,7 +121,7 @@ impl PodRecord {
     /// The record after one failed attempt for `cause` (FR-005): counted in the current series,
     /// or the first of a new one when the coordinator had been `running` for at least
     /// `bounds.stable`; the third of a series is `failed`. The instance is forgotten: its row is
-    /// removed before the next is created (research R6).
+    /// removed before the next is created (research R6). A recovery stays a recovery.
     #[must_use]
     pub fn failed_attempt(
         &self,
@@ -140,6 +141,8 @@ impl PodRecord {
         Self {
             state: if attempts >= bounds.max_attempts {
                 PodState::Failed
+            } else if self.state == PodState::Recovering {
+                PodState::Recovering
             } else {
                 PodState::Starting
             },
@@ -150,6 +153,7 @@ impl PodRecord {
             series_started_at,
             running_since: None,
             session: None,
+            unlinked_since: None,
             updated_at: now,
             ..self.clone()
         }
@@ -262,19 +266,38 @@ pub struct Observation {
     pub template: TemplateSeen,
     /// The current instance; `None` when the record names none.
     pub instance: Option<InstanceSeen>,
-    /// Whether the instance's daemon is linked now.
-    pub linked: bool,
-    /// The coordinator session the daemon just answered, after a [`Effect::StartSession`].
-    pub session: Option<String>,
+    /// Whether the instance's daemon is linked now; `None` when that could not be told (a store
+    /// or directory read failed): nothing is decided on it.
+    pub linked: Option<bool>,
+    /// Of a `running` coordinator whose daemon is linked: whether the daemon lists its recorded
+    /// session; `None` when not asked.
+    pub session_listed: Option<bool>,
+    /// The daemon's answer to the [`Effect::StartSession`] just sent.
+    pub answer: Option<SessionAnswer>,
     /// Unix seconds now.
     pub now: i64,
 }
 
-/// Which briefing a session start carries (milestone 3 adds the recovery briefings).
+/// Which briefing a session start carries.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum BriefingKind {
     /// The first session of a coordinator (`Briefing::first`).
     First,
+    /// The first session on a new pod after a loss (`Briefing::after_loss`, FR-011).
+    AfterLoss,
+    /// A new session in the kept area after the last one ended (`Briefing::after_session_end`).
+    AfterSessionEnd,
+}
+
+/// What a daemon answered a coordinator session start (contracts/link-protocol.md).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SessionAnswer {
+    /// It started this session.
+    Started(String),
+    /// The area already holds this session (FR-018): it is the coordinator's own.
+    Occupied(String),
+    /// The start required the area and it is not there: the volume is new (R9).
+    AreaMissing,
 }
 
 /// What [`step`] asks the orchestrator to do.
@@ -286,6 +309,9 @@ pub enum Effect {
     ResumeInstance(String),
     /// Remove the row: the listener deletes its pod, Secret and claim.
     RemoveInstance(String),
+    /// Retire a lost instance (FR-010, FR-012): its coordinator's running units on it `stopped`,
+    /// its row removed, its daemon id revoked so a returning daemon is refused at link (US3.4).
+    Retire(String),
     /// Add the selected projects by URL and start the coordinator session on the daemon.
     StartSession {
         /// Its briefing.
@@ -304,7 +330,7 @@ pub struct Bounds {
     pub max_attempts: u32,
     /// Seconds `running` after which a loss begins a new series.
     pub stable: i64,
-    /// Seconds a daemon may stay unlinked before it is lost (milestone 3).
+    /// Seconds a daemon may stay unlinked before it is lost (FR-008): lost past it.
     pub relink: i64,
 }
 
@@ -319,12 +345,22 @@ impl Default for Bounds {
 }
 
 /// The next record of a dedicated coordinator and what to do, from `record` and what was
-/// observed. A coordinator with no dedicated pod, or not starting, is left as it is.
+/// observed. A coordinator with no dedicated pod, or `failed`, `removing` or `removed`, is left as
+/// it is: a removal is the removal path's alone (plan *Design* 7).
 pub fn step(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecord, Vec<Effect>) {
-    let unchanged = (record.clone(), Vec::new());
-    if record.placement != Placement::Dedicated || record.state != PodState::Starting {
-        return unchanged;
+    if record.placement != Placement::Dedicated {
+        return (record.clone(), Vec::new());
     }
+    match record.state {
+        PodState::Starting | PodState::Recovering => start(record, seen, bounds),
+        PodState::Running => running(record, seen, bounds),
+        PodState::Failed | PodState::Removing | PodState::Removed => (record.clone(), Vec::new()),
+    }
+}
+
+/// A start, or a recovery's start on a new instance (FR-004, FR-005, FR-011).
+fn start(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecord, Vec<Effect>) {
+    let unchanged = (record.clone(), Vec::new());
     let now = seen.now;
     let Some(instance) = record.instance.clone() else {
         return match seen.template {
@@ -361,29 +397,164 @@ pub fn step(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodReco
             };
             (waiting, vec![Effect::ResumeInstance(instance)])
         }
-        Some(InstanceSeen::Running) if !seen.linked => unchanged,
-        Some(InstanceSeen::Running) => match &seen.session {
-            None => (
-                record.clone(),
-                vec![Effect::StartSession {
-                    briefing: BriefingKind::First,
-                    require_existing_area: false,
-                }],
+        Some(InstanceSeen::Running) if seen.linked != Some(true) => unchanged,
+        Some(InstanceSeen::Running) => match &seen.answer {
+            None => {
+                let briefing = if record.state == PodState::Recovering {
+                    BriefingKind::AfterLoss
+                } else {
+                    BriefingKind::First
+                };
+                (
+                    record.clone(),
+                    vec![Effect::StartSession {
+                        briefing,
+                        require_existing_area: false,
+                    }],
+                )
+            }
+            // An area that already holds a session holds the coordinator's own: a start the
+            // orchestrator was stopped in after the daemon took it (FR-014, drift-M2.md).
+            Some(SessionAnswer::Started(session) | SessionAnswer::Occupied(session)) => {
+                (running_on(record, session, now), Vec::new())
+            }
+            Some(SessionAnswer::AreaMissing) => counted(
+                record,
+                PodCause::Failed,
+                Some("the state area was not made".to_owned()),
+                now,
+                bounds,
+                Some(instance),
             ),
-            Some(session) => {
-                let running = PodRecord {
-                    state: PodState::Running,
-                    cause: None,
-                    cause_detail: None,
-                    running_since: Some(now),
-                    session: Some(session.clone()),
+        },
+    }
+}
+
+/// `record` running `session` since `now`.
+fn running_on(record: &PodRecord, session: &str, now: i64) -> PodRecord {
+    PodRecord {
+        state: PodState::Running,
+        cause: None,
+        cause_detail: None,
+        running_since: Some(now),
+        session: Some(session.to_owned()),
+        unlinked_since: None,
+        updated_at: now,
+        ..record.clone()
+    }
+}
+
+/// A running coordinator: its loss (FR-008) or its session's end (FR-009).
+fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecord, Vec<Effect>) {
+    let now = seen.now;
+    let Some(instance) = record.instance.clone() else {
+        return lost(record, now, bounds, None);
+    };
+    match &seen.instance {
+        Some(InstanceSeen::Absent | InstanceSeen::Failed(StartFailure::Counted(..))) => {
+            return lost(record, now, bounds, Some(instance));
+        }
+        // The listener, or this orchestrator, stopped under a start of the same row: take it
+        // over, nothing counted (FR-014).
+        Some(InstanceSeen::Failed(
+            StartFailure::Interrupted | StartFailure::ListenerNotRunning,
+        )) => {
+            return (record.clone(), vec![Effect::ResumeInstance(instance)]);
+        }
+        // The row could not be read: nothing is decided on it (review A M3 F5).
+        None => return (record.clone(), Vec::new()),
+        _ => {}
+    }
+    let Some(linked) = seen.linked else {
+        return (record.clone(), Vec::new());
+    };
+    if !linked {
+        return match record.unlinked_since {
+            None => {
+                let unlinked = PodRecord {
+                    unlinked_since: Some(now),
                     updated_at: now,
                     ..record.clone()
                 };
-                (running, Vec::new())
+                (unlinked, Vec::new())
             }
-        },
+            Some(since) if now.saturating_sub(since) > bounds.relink => {
+                lost(record, now, bounds, Some(instance))
+            }
+            Some(_) => (record.clone(), Vec::new()),
+        };
     }
+    let relinked = if record.unlinked_since.is_some() {
+        PodRecord {
+            unlinked_since: None,
+            updated_at: now,
+            ..record.clone()
+        }
+    } else {
+        record.clone()
+    };
+    match &seen.answer {
+        // The new session is the restart: counted by the series rule (FR-005, FR-009).
+        Some(SessionAnswer::Started(session)) => {
+            let next = record.failed_attempt(PodCause::SessionEnded, None, now, bounds);
+            if next.state == PodState::Failed {
+                return (
+                    next,
+                    vec![
+                        // Its units are stopped and its daemon retired, as on a loss (FR-012).
+                        Effect::Retire(instance),
+                        Effect::Fail(PodCause::SessionEnded),
+                    ],
+                );
+            }
+            let restarted = PodRecord {
+                instance: Some(instance),
+                ..running_on(&next, session, now)
+            };
+            (restarted, Vec::new())
+        }
+        // The session is there after all (US3.3): recorded, nothing counted.
+        Some(SessionAnswer::Occupied(session)) => {
+            let kept = PodRecord {
+                session: Some(session.clone()),
+                updated_at: now,
+                ..relinked
+            };
+            (kept, Vec::new())
+        }
+        // The daemon relinked without the area: its volume is new (R9, D10).
+        Some(SessionAnswer::AreaMissing) => lost(record, now, bounds, Some(instance)),
+        None if seen.session_listed == Some(false) => (
+            relinked,
+            vec![Effect::StartSession {
+                briefing: BriefingKind::AfterSessionEnd,
+                require_existing_area: true,
+            }],
+        ),
+        None => (relinked, Vec::new()),
+    }
+}
+
+/// A loss (FR-008, FR-010): counted by the series rule, the old instance retired, and a recovery
+/// on a new one, or `failed` at the end of the series.
+fn lost(
+    record: &PodRecord,
+    now: i64,
+    bounds: &Bounds,
+    instance: Option<String>,
+) -> (PodRecord, Vec<Effect>) {
+    let mut next = record.failed_attempt(PodCause::Lost, None, now, bounds);
+    if next.state == PodState::Starting {
+        next.state = PodState::Recovering;
+    }
+    // The last session's briefing is not the one after this loss: `Retire` stores that one, and
+    // a recovery without it builds it from the records (FR-011).
+    next.last_briefing = None;
+    let mut effects: Vec<Effect> = instance.into_iter().map(Effect::Retire).collect();
+    if next.state == PodState::Failed {
+        effects.push(Effect::Fail(PodCause::Lost));
+    }
+    (next, effects)
 }
 
 /// One failed attempt: the instance (if any) removed, and `Fail` when it was the last.
@@ -442,8 +613,9 @@ mod tests {
         Observation {
             template,
             instance,
-            linked: false,
-            session: None,
+            linked: Some(false),
+            session_listed: None,
+            answer: None,
             now,
         }
     }
@@ -518,7 +690,7 @@ mod tests {
     fn a_linked_daemon_gets_the_first_session_and_is_running_only_once_it_answers() {
         let record = with_instance(&starting(), "d1");
         let linked = Observation {
-            linked: true,
+            linked: Some(true),
             ..seen(TemplateSeen::NotRead, Some(InstanceSeen::Running), NOW + 5)
         };
         let (next, effects) = run(&record, &linked);
@@ -535,7 +707,7 @@ mod tests {
             "not running before the session"
         );
         let answered = Observation {
-            session: Some("s1".into()),
+            answer: Some(SessionAnswer::Started("s1".into())),
             ..linked
         };
         let (next, effects) = run(&record, &answered);
@@ -699,6 +871,299 @@ mod tests {
         let (next, effects) = run(&none, &seen(TemplateSeen::Ready, None, NOW));
         assert!(effects.is_empty());
         assert_eq!(next, none);
+    }
+
+    /// A coordinator running session `s1` on `d1` since `NOW`, after `attempts` failures.
+    fn running(attempts: u32) -> PodRecord {
+        PodRecord {
+            state: PodState::Running,
+            attempts,
+            running_since: Some(NOW),
+            session: Some("s1".into()),
+            ..with_instance(&starting(), "d1")
+        }
+    }
+
+    fn up(listed: Option<bool>, answer: Option<SessionAnswer>, now: i64) -> Observation {
+        Observation {
+            linked: Some(true),
+            session_listed: listed,
+            answer,
+            ..seen(TemplateSeen::NotRead, Some(InstanceSeen::Running), now)
+        }
+    }
+
+    fn down(now: i64) -> Observation {
+        seen(TemplateSeen::NotRead, Some(InstanceSeen::Running), now)
+    }
+
+    #[test]
+    fn an_unlinked_daemon_is_kept_at_179_seconds_and_lost_at_181() {
+        let (first, effects) = run(&running(0), &down(NOW + 10));
+        assert!(effects.is_empty());
+        assert_eq!(first.unlinked_since, Some(NOW + 10));
+        let (kept, effects) = run(&first, &down(NOW + 10 + 179));
+        assert!(effects.is_empty());
+        assert_eq!(kept, first);
+        let (lost, effects) = run(&first, &down(NOW + 10 + 181));
+        assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+        assert_eq!(lost.state, PodState::Recovering);
+        assert_eq!(lost.cause.as_deref(), Some("coordinator.pod.lost"));
+        assert_eq!(
+            (lost.instance, lost.session, lost.unlinked_since),
+            (None, None, None)
+        );
+    }
+
+    #[test]
+    fn a_relink_within_the_bound_clears_the_clock_and_a_listed_session_sends_nothing() {
+        let unlinked = PodRecord {
+            unlinked_since: Some(NOW),
+            ..running(0)
+        };
+        let (next, effects) = run(&unlinked, &up(Some(true), None, NOW + 170));
+        assert!(effects.is_empty(), "the session is there: {effects:?}");
+        assert_eq!(next.unlinked_since, None);
+        assert_eq!(next.state, PodState::Running);
+        assert_eq!(next.session.as_deref(), Some("s1"));
+    }
+
+    #[test]
+    fn a_missing_session_sends_one_start_that_requires_the_area() {
+        let (next, effects) = run(&running(0), &up(Some(false), None, NOW + 5));
+        assert_eq!(
+            effects,
+            vec![Effect::StartSession {
+                briefing: BriefingKind::AfterSessionEnd,
+                require_existing_area: true
+            }]
+        );
+        assert_eq!(next, running(0), "nothing counted before the answer");
+    }
+
+    #[test]
+    fn area_missing_is_one_loss() {
+        let (next, effects) = run(
+            &running(0),
+            &up(Some(false), Some(SessionAnswer::AreaMissing), NOW + 5),
+        );
+        assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+        assert_eq!((next.state, next.attempts), (PodState::Recovering, 1));
+    }
+
+    #[test]
+    fn a_started_answer_is_one_session_end_on_the_same_instance() {
+        let (next, effects) = run(
+            &running(0),
+            &up(
+                Some(false),
+                Some(SessionAnswer::Started("s2".into())),
+                NOW + 5,
+            ),
+        );
+        assert!(effects.is_empty());
+        assert_eq!(next.state, PodState::Running);
+        assert_eq!(next.attempts, 1);
+        assert_eq!(next.session.as_deref(), Some("s2"));
+        assert_eq!(next.instance.as_deref(), Some("d1"));
+        assert_eq!(next.running_since, Some(NOW + 5));
+        let (ended, effects) = run(
+            &running(2),
+            &up(
+                Some(false),
+                Some(SessionAnswer::Started("s3".into())),
+                NOW + 5,
+            ),
+        );
+        // Review A M3 F7: the units on it are stopped and its daemon retired, as on a loss.
+        assert_eq!(
+            effects,
+            vec![
+                Effect::Retire("d1".into()),
+                Effect::Fail(PodCause::SessionEnded)
+            ]
+        );
+        assert_eq!(ended.state, PodState::Failed);
+    }
+
+    /// Review A M3 F5: a row or link that could not be read is no unlinked daemon: the relink
+    /// clock neither starts nor runs out on it.
+    #[test]
+    fn an_unread_row_or_link_moves_no_relink_clock() {
+        let unread_row = seen(TemplateSeen::NotRead, None, NOW + 10);
+        let unread_link = Observation {
+            linked: None,
+            ..down(NOW + 10)
+        };
+        for unread in [unread_row, unread_link] {
+            let (next, effects) = run(&running(0), &unread);
+            assert!(effects.is_empty(), "{effects:?}");
+            assert_eq!(next, running(0));
+            let unlinked = PodRecord {
+                unlinked_since: Some(NOW),
+                ..running(0)
+            };
+            let late = Observation {
+                now: NOW + 1_000,
+                ..unread
+            };
+            let (next, effects) = run(&unlinked, &late);
+            assert!(
+                effects.is_empty(),
+                "not lost on an unread look: {effects:?}"
+            );
+            assert_eq!(next, unlinked);
+        }
+    }
+
+    /// Review A M3 F8: a loss forgets the last session's briefing, so a recovery never sends it
+    /// when no briefing after the loss could be built.
+    #[test]
+    fn a_loss_forgets_the_last_briefing() {
+        let briefed = PodRecord {
+            last_briefing: Some("you are c1".into()),
+            ..running(0)
+        };
+        let (lost, _) = run(&briefed, &down(NOW + 1));
+        let (lost, effects) = run(&lost, &down(NOW + 1 + 181));
+        assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+        assert_eq!(lost.last_briefing, None);
+        let none = PodRecord {
+            instance: None,
+            ..briefed
+        };
+        let (lost, _) = run(&none, &down(NOW + 1));
+        assert_eq!(
+            (lost.state, lost.last_briefing),
+            (PodState::Recovering, None)
+        );
+    }
+
+    #[test]
+    fn an_occupied_answer_keeps_the_instance_and_records_the_session_uncounted() {
+        let (next, effects) = run(
+            &running(1),
+            &up(
+                Some(false),
+                Some(SessionAnswer::Occupied("s9".into())),
+                NOW + 5,
+            ),
+        );
+        assert!(effects.is_empty());
+        assert_eq!(next.state, PodState::Running);
+        assert_eq!(next.attempts, 1);
+        assert_eq!(next.session.as_deref(), Some("s9"));
+        assert_eq!(next.instance.as_deref(), Some("d1"));
+    }
+
+    #[test]
+    fn a_gone_or_failed_instance_is_a_loss_and_an_interrupted_one_is_taken_over() {
+        for instance in [InstanceSeen::Absent, timed_out()] {
+            let (next, effects) = run(
+                &running(0),
+                &seen(TemplateSeen::NotRead, Some(instance), NOW + 1),
+            );
+            assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+            assert_eq!(next.state, PodState::Recovering);
+        }
+        let cut = InstanceSeen::Failed(StartFailure::Interrupted);
+        let (next, effects) = run(
+            &running(0),
+            &seen(TemplateSeen::NotRead, Some(cut), NOW + 1),
+        );
+        assert_eq!(effects, vec![Effect::ResumeInstance("d1".into())]);
+        assert_eq!(next, running(0));
+    }
+
+    #[test]
+    fn a_loss_within_the_stable_window_counts_and_the_third_fails() {
+        let (next, effects) = run(
+            &running(2),
+            &seen(TemplateSeen::NotRead, Some(InstanceSeen::Absent), NOW + 599),
+        );
+        assert_eq!(
+            effects,
+            vec![Effect::Retire("d1".into()), Effect::Fail(PodCause::Lost)]
+        );
+        assert_eq!((next.state, next.attempts), (PodState::Failed, 3));
+        let (late, _) = run(
+            &running(2),
+            &seen(TemplateSeen::NotRead, Some(InstanceSeen::Absent), NOW + 600),
+        );
+        assert_eq!((late.state, late.attempts), (PodState::Recovering, 1));
+    }
+
+    #[test]
+    fn a_recovery_starts_a_new_instance_briefed_after_the_loss_and_counts_the_fresh_volume_once() {
+        let (lost, _) = run(
+            &running(0),
+            &up(Some(false), Some(SessionAnswer::AreaMissing), NOW + 5),
+        );
+        let (_, effects) = run(&lost, &seen(TemplateSeen::Ready, None, NOW + 6));
+        assert_eq!(effects, vec![Effect::CreateInstance]);
+        let recovering = with_instance(&lost, "d2");
+        let linked = up(None, None, NOW + 7);
+        let (_, effects) = run(&recovering, &linked);
+        assert_eq!(
+            effects,
+            vec![Effect::StartSession {
+                briefing: BriefingKind::AfterLoss,
+                require_existing_area: false
+            }]
+        );
+        let (back, effects) = run(
+            &recovering,
+            &Observation {
+                answer: Some(SessionAnswer::Started("s2".into())),
+                ..linked
+            },
+        );
+        assert!(effects.is_empty());
+        assert_eq!(back.state, PodState::Running);
+        assert_eq!(
+            back.attempts, 1,
+            "the fresh volume counted once, as the loss"
+        );
+        assert_eq!(back.instance.as_deref(), Some("d2"));
+    }
+
+    #[test]
+    fn a_failed_attempt_during_a_recovery_stays_a_recovery() {
+        let recovering = PodRecord {
+            state: PodState::Recovering,
+            ..with_instance(&starting(), "d2")
+        };
+        let (next, _) = run(
+            &recovering,
+            &seen(TemplateSeen::NotRead, Some(timed_out()), NOW),
+        );
+        assert_eq!((next.state, next.attempts), (PodState::Recovering, 1));
+    }
+
+    #[test]
+    fn an_occupied_answer_to_a_start_is_the_coordinators_own_session() {
+        let record = with_instance(&starting(), "d1");
+        let (next, effects) = run(
+            &record,
+            &up(None, Some(SessionAnswer::Occupied("s1".into())), NOW + 3),
+        );
+        assert!(effects.is_empty());
+        assert_eq!(next.state, PodState::Running);
+        assert_eq!(next.session.as_deref(), Some("s1"));
+        assert_eq!(next.attempts, 0);
+    }
+
+    #[test]
+    fn a_removing_or_failed_coordinator_is_left_to_its_own_path() {
+        for state in [PodState::Removing, PodState::Removed, PodState::Failed] {
+            let record = PodRecord {
+                state,
+                ..running(0)
+            };
+            let (next, effects) = run(&record, &down(NOW + 1_000));
+            assert!(effects.is_empty());
+            assert_eq!(next, record);
+        }
     }
 
     #[test]

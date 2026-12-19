@@ -250,6 +250,8 @@ spec:
               value: {{ .Values.provisioner.crd.template | quote }}
             - name: MICOLD_PROVISION_CRD_ENROL_SECS
               value: {{ .Values.provisioner.crd.enrolSeconds | default 120 | quote }}
+            - name: MICOLD_COORDINATOR_RELINK_SECS
+              value: {{ .Values.provisioner.crd.relinkSeconds | default 180 | quote }}
             - name: MICOLD_PROVISION_LISTENER_CREDENTIAL_FILE
               value: /etc/micold/listener/credential
             - name: MICOLD_PROVISION_LISTENER_LEASE

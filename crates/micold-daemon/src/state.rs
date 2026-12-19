@@ -1866,6 +1866,19 @@ impl DaemonState {
             .map_err(StartRefusal::Io)?;
         self.watch_area(&area);
         self.refresh_worktrees(area.repo());
+        // A restart after the session ended (FR-009): a session that no longer runs in the area
+        // is archived, so the new one takes its place (review A M3 F6). One that runs holds it.
+        if require_existing {
+            let mut inner = self.lock();
+            if let Some((ended, false)) = inner.catalog.occupant(area.repo(), WORKTREE) {
+                if !inner.sessions.contains_key(&ended) {
+                    inner
+                        .catalog
+                        .archive_session(ended)
+                        .map_err(StartRefusal::Io)?;
+                }
+            }
+        }
         let session = self
             .create_session_in_mode(
                 area.repo(),

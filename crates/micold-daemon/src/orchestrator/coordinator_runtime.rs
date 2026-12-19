@@ -102,7 +102,15 @@ pub async fn start_session(
         move || startable(&tokens, &coordinator, &daemon)
     })
     .await?;
-    let started = start_in_area(directory, Arc::clone(&tokens), &record, &daemon, false).await?;
+    let started = start_in_area(
+        directory,
+        Arc::clone(&tokens),
+        &record,
+        &daemon,
+        false,
+        None,
+    )
+    .await?;
     let row = blocking({
         let (tokens, coordinator, daemon) =
             (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
@@ -137,7 +145,7 @@ pub struct AreaSession {
 }
 
 /// Ask `daemon` to start `record`'s session in its state area, briefed from the orchestrator's
-/// records (FR-011, FR-021). The area is recorded first: a start that fails or loses its answer
+/// records (FR-011, FR-021): `briefing`, or the first one. The area is recorded first: a start that fails or loses its answer
 /// after the daemon made the area still leaves it removable (FR-020). The runtime row is the
 /// caller's: a chosen daemon's start writes it, a dedicated pod's start task saves its own.
 pub async fn start_in_area(
@@ -146,6 +154,7 @@ pub async fn start_in_area(
     record: &CoordinatorRecord,
     daemon: &str,
     require_existing_area: bool,
+    briefing: Option<String>,
 ) -> Result<AreaSession, ApiError> {
     let coordinator = record.id.to_string();
     blocking({
@@ -167,7 +176,8 @@ pub async fn start_in_area(
         }
     })
     .await?;
-    let briefing = Briefing::first(record.name.clone(), record.projects.clone()).render();
+    let briefing = briefing
+        .unwrap_or_else(|| Briefing::first(record.name.clone(), record.projects.clone()).render());
     let started = directory
         .coordinator_area(
             daemon,
@@ -282,7 +292,11 @@ pub async fn get(
 
 /// Remove `coordinator` (FR-020, research R10): its runtime goes `removing`, each daemon holding
 /// its area is asked to remove it, an unreachable one is marked `remove_pending`, then it is
-/// `removed`. M12a's row stays: units keep their foreign key to it.
+/// `removed`. M12a's row stays: units keep their foreign key to it. A dedicated coordinator's pod
+/// is released (#2460 FR-007, T030): `removing` is written first and wins over its start task's
+/// every later write, the session ends with its area, a start in flight is cancelled and the
+/// instance removed, and every area row goes, since no other daemon ever held its area. A second
+/// removal while one runs does the same steps on what is left; one of them ends it `removed`.
 pub async fn remove(
     directory: &dyn LinkDirectory,
     tokens: Arc<TokenService>,
@@ -292,20 +306,28 @@ pub async fn remove(
     let (record, areas, removing) = blocking({
         let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
         move || {
-            let (record, row) = live(&tokens, &coordinator)?;
+            let (record, _) = live(&tokens, &coordinator)?;
             let now = tokens.now();
-            let removing = RuntimeRow {
-                state: PodState::Removing,
-                updated_at: now,
-                ..row.unwrap_or_else(|| fresh(&coordinator, now))
-            };
             let store = &tokens.coordinator_runtime;
-            store.put(&removing).map_err(internal)?;
+            // No row yet (never started): a fresh one, `removing`. A row removed meanwhile is
+            // refused by the read below.
+            if !store.mark_removing(&coordinator, now).map_err(internal)?
+                && store.get(&coordinator).map_err(internal)?.is_none()
+            {
+                let removing = RuntimeRow {
+                    state: PodState::Removing,
+                    ..fresh(&coordinator, now)
+                };
+                store.put(&removing).map_err(internal)?;
+            }
+            let (_, row) = live(&tokens, &coordinator)?;
+            let removing = row.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "no runtime"))?;
             let areas = store.areas_of(&coordinator).map_err(internal)?;
             Ok((record, areas, removing))
         }
     })
     .await?;
+    let dedicated = removing.placement == Placement::Dedicated;
     for area in areas {
         let reached = directory
             .coordinator_area(
@@ -321,16 +343,47 @@ pub async fn remove(
         let tokens = Arc::clone(&tokens);
         blocking(move || {
             let store = &tokens.coordinator_runtime;
-            match reached {
-                Ok(_) => store.delete_area(&area.coordinator, &area.daemon),
-                Err(_) => store.put_area(&AreaRow {
+            if reached.is_ok() || dedicated {
+                store.delete_area(&area.coordinator, &area.daemon)
+            } else {
+                store.put_area(&AreaRow {
                     state: AreaState::RemovePending,
                     ..area
-                }),
+                })
             }
             .map_err(internal)
         })
         .await?;
+    }
+    if dedicated {
+        let released = match (tokens.coordinator_hooks(), removing.instance.as_deref()) {
+            (Some(hooks), Some(instance)) => {
+                let released = hooks.release(instance).await;
+                // Its running units went with its pod (FR-012, review A M3 F7).
+                if released {
+                    let tokens = Arc::clone(&tokens);
+                    super::coordinator_hooks::stop_units_on(tokens, &coordinator, instance).await;
+                }
+                released
+            }
+            (None, Some(instance)) => {
+                tracing::warn!(
+                    instance,
+                    "coordinator removed: its pod is not released here"
+                );
+                true
+            }
+            (_, None) => true,
+        };
+        // A pod that could not be released keeps the coordinator `removing`: the next removal,
+        // or the next orchestrator's boot, releases it (review A M3 F4).
+        if !released {
+            tracing::warn!(
+                coordinator,
+                "coordinator removal: its pod was not released, left removing"
+            );
+            return Ok(view(&record, Some(&removing)));
+        }
     }
     let removed = blocking(move || {
         let removed = RuntimeRow {
@@ -340,8 +393,13 @@ pub async fn remove(
             updated_at: tokens.now(),
             ..removing
         };
-        tokens.coordinator_runtime.put(&removed).map_err(internal)?;
-        tokens.audit(&actor, COORDINATOR_REMOVED, &coordinator, "");
+        let store = &tokens.coordinator_runtime;
+        if store
+            .put_if(&removed, PodState::Removing)
+            .map_err(internal)?
+        {
+            tokens.audit(&actor, COORDINATOR_REMOVED, &coordinator, "");
+        }
         Ok(removed)
     })
     .await?;

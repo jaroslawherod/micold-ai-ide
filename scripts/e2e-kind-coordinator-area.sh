@@ -8,9 +8,10 @@
 #
 #   C1  create_coordinator with no project; start_coordinator_session on the daemon: the session is
 #       running, briefed that it has no projects, and the area on the daemon has the FR-017 layout.
-#   C2  notes/a.md and decisions.md written in the area are committed; after a stop and a start of
-#       the daemon (the stop keeps the claim) they are still there and committed, the coordinator can
-#       be started again or is still running, and a further start is refused `occupied`.
+#   C2  notes/a.md and decisions.md written in the area are committed; after a stop (which asks to
+#       confirm the coordinator session) and a start of the daemon (the stop keeps the claim) they
+#       are still there and committed, the coordinator can be started again or is still running,
+#       and a further start is refused `occupied`.
 #   C3  remove_coordinator: the runtime is `removed`, the area is gone from the daemon, the daemon stays.
 
 # ca_pod: the provisioned daemon's pod name.
@@ -30,7 +31,7 @@ ca_start() {
 }
 
 coordinator_area_steps() {
-  local made c1 started area f log before reply
+  local made c1 started area f log before reply session
   say "coordinator area: C1 create a coordinator with no project and start its session on $did"
   made="$(prov_call '{"id": 40, "type": "create_coordinator", "name": "e2e-area", "projects": []}')"
   c1="$(jq -r '.coordinator.id // empty' <<<"$made")"
@@ -57,8 +58,15 @@ coordinator_area_steps() {
     [ "${log:-0}" -ge 1 ] || prov_fail "C2: $f is not committed before the restart"
   done
   before="$(ca_exec "git -C '$area' rev-list --count HEAD" 2>/dev/null)"
-  prov_call "{\"id\": 42, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null ||
+  # The stop names the running coordinator session for confirmation (the session probe counts the
+  # area's session since #2460 M3), so it is confirmed like any other session.
+  session="$(jq -r '.runtime.session' <<<"$started")"
+  reply="$(prov_call "{\"id\": 42, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}")" ||
     prov_fail "C2: stop request failed"
+  jq -e --arg s "$session" '.sessions // [] | index($s)' <<<"$reply" >/dev/null ||
+    prov_fail "C2: the stop does not ask to confirm the coordinator session $session: $reply"
+  prov_call "{\"id\": 42, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": $(jq -c '.sessions // []' <<<"$reply")}" >/dev/null ||
+    prov_fail "C2: confirmed stop request failed"
   prov_wait_gone pod "$sel" || prov_fail "C2: the pod of $did is still there after stop"
   prov_call "{\"id\": 43, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$did\"}" >/dev/null ||
     prov_fail "C2: start request failed"
