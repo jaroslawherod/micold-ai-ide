@@ -493,6 +493,16 @@ reviews:
     snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
     head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
     verdict: "CHANGES: F1 MAJOR fixed (coordinator_runtime_store.rs recorded in drift-M2.md; plan-drift.sh M2 now prints 'No plan drift for M2', the check the finding named)"
+  - review: "Review A M3 (code-review high)"
+    round: 1
+    scope: M3
+    snapshot: "4a4e6182faf2ca4a2f959cfb0368c788cf3b4082:13ffebc342c5b566adfe31adb8020825db739882"
+    verdict: "pending: prompt /tmp/scratch-m3/review-a-m3-prompt.txt, dispatched by the orchestrator (cloud)"
+  - review: "Review B M3 (conformance, sonnet)"
+    round: 1
+    scope: M3
+    snapshot: "4a4e6182faf2ca4a2f959cfb0368c788cf3b4082:13ffebc342c5b566adfe31adb8020825db739882"
+    verdict: "pending: prompt /tmp/scratch-m3/review-b-m3-prompt.txt, dispatched by the orchestrator (cloud)"
 declined: []
 handover: |
   M3 implemented (parts 1-2, branch claude/project-thread-y9068y, T024-T032 ticked); no PR yet.
