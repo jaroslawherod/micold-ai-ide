@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5o3ifl
 started: 2026-12-18
 phase: milestones
-next_step: "review A4 (scoped re-review of the CI red fix 3f19e95c4, prompt /tmp/scratch-m3/review-a4-m3-prompt.txt), then wait for CI on PR #2752 and squash-merge"
+next_step: "M3 merged (PR #2752, squash e1386c5f7; CI green incl. kind coordinator shard C4-C9). Next: M4 per D15 (state-area git bundle backup to the orchestrator over the link, restore on recovery, coordinator volume pod-scoped; needs the FR-019 spec/plan amendment + review first) in a fresh thread via /speckit-autopilot resume."
 prs:
   - pr: 2732
     purpose: design
@@ -31,7 +31,8 @@ prs:
     sha: 3d606be67
   - pr: 2752
     purpose: M3
-    state: open
+    state: merged
+    sha: e1386c5f7
 milestones:
   - id: M1
     pr: 2737
@@ -50,7 +51,7 @@ milestones:
     tier: full
     pr: 2752
     deliverable: "loss recovery from orchestrator state, restart take-over, removal releases the pod"
-    state: running
+    state: merged
 tasks:
   - id: spec
     unit: spec unit
@@ -538,8 +539,9 @@ reviews:
     scope: "M3 CI red fix 007a4892e..3f19e95c4"
     snapshot: "fe8c962747d82ceb0fc5de4233bd938dc8911409:3f19e95c45e2da3679f1523457a9b3c9471f4714"
     head: 3f19e95c45e2da3679f1523457a9b3c9471f4714
-    verdict: "pending: scoped re-review of the red-CI fix (run 50458405867): M1 area test expected Busy after a stop (FR-009 restart replaces); kind C2 stop must confirm the area session (T026 probe); kind C7 a new area has root+layout+ledger commits, not one. Does not count toward the limit unless it finds a BLOCKER or MAJOR"
+    verdict: "CLEAN (2 MINOR, not acted on: C2 confirmed-stop reply unchecked, co_fresh_area accepts any carried 'Update ledger.md' commit). Was: scoped re-review of the red-CI fix (run 50458405867): M1 area test expected Busy after a stop (FR-009 restart replaces); kind C2 stop must confirm the area session (T026 probe); kind C7 a new area has root+layout+ledger commits, not one. Does not count toward the limit unless it finds a BLOCKER or MAJOR"
 declined: []
-handover: None.
+handover: |
+  M3 merged 2026-12-19 (PR #2752 -> e1386c5f7). Built in 6 opus unit parts; 4 review rounds (r1 1 BLOCKER + 8 MAJOR, r2 5 MAJOR + 2 MINOR, r3 CLEAN + 1 MINOR fixed, r4 CLEAN). First CI run was red on three tests out of date with M3 behaviour (area session restart replaces an ended session; stop of a daemon hosting an area session needs confirm; a new area has root+layout+ledger commits). Open MINORs from r4 (kind scripts only): C2 confirmed-stop reply unchecked; co_fresh_area lets a carried 'Update ledger.md' commit pass. revoke_daemon on loss has no in-process test (no CA in harness; drift-M3.md). Next unit: M4 per D15 — amend spec FR-019/plan for the state-area bundle backup and review them before the milestone. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs.
 escalation: None.
 followups: []
