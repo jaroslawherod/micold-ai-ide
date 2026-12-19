@@ -357,13 +357,13 @@ reviews:
     scope: origin/main...HEAD
     snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
     head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
-    verdict: pending
+    verdict: CLEAN
   - review: "Review B M1 (conformance, fix diff)"
     round: 3
     scope: origin/main...HEAD
     snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
     head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
-    verdict: pending
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
