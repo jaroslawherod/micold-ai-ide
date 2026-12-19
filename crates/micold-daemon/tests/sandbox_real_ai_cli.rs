@@ -4,7 +4,7 @@
 //!
 //! # What makes it a gate rather than a spot-check
 //!
-//! It iterates [`AiCli::ALL`] and asks the container for each provider's own
+//! It iterates [`offered`](micold_core::provider::offered) and asks the container for each provider's own
 //! [`command`](micold_core::provider::AiCliProvider::command). Neither the CLI names nor their count
 //! is written here. So a third provider added to the enum fails this test until the install step
 //! installs it — which is the failure mode worth preventing, since the surface will happily *offer*
@@ -27,8 +27,6 @@
 #![cfg(all(feature = "sandbox-real-runtime", unix))]
 
 mod sandbox_real_support;
-
-use micold_core::session::AiCli;
 
 use sandbox_real_support::{
     input_serial, open_session, seed, start_sandbox, wait_for_accept, SandboxSpec, Terminal,
@@ -84,7 +82,9 @@ async fn sandbox_real_the_image_ships_every_ai_cli_the_application_offers() {
     let mut missing = Vec::new();
     let mut unrunnable = Vec::new();
 
-    for which in AiCli::ALL {
+    // `offered()`, not `AiCli::ALL`: a CLI held back from the picker (Antigravity until its sign-in,
+    // #2740 T027) is not yet baked into the image; T003/T004 add it and this loop then covers it.
+    for which in micold_core::provider::offered() {
         let command = which.provider().command();
         let Some(entry) = offered.clis.iter().find(|c| c.cli == which) else {
             missing.push(command);
