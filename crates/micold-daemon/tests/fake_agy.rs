@@ -97,7 +97,7 @@ impl Fake {
         std::fs::read_to_string(&self.log).unwrap_or_default()
     }
 
-    fn finish(mut self) -> (Option<i32>, String) {
+    fn finish(self) -> (Option<i32>, String) {
         drop(self.stdin);
         let out = self.child.wait_with_output().unwrap();
         (
