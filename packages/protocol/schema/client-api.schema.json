@@ -3208,6 +3208,24 @@
           "type": "object"
         },
         {
+          "description": "Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,\nFR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,\n`no_dedicated_pod`, `pods_unavailable`, `implicit_coordinator` or `removed`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "start_coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Remove a coordinator: stop its session and remove its state areas, now on an online daemon\nand when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.\nEvery later request on it is refused `removed`. User-only.",
           "properties": {
             "coordinator": {
@@ -6178,9 +6196,50 @@
         }
       ]
     },
+    "ProvisionedCoordinator": {
+      "description": "The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).",
+      "properties": {
+        "cause": {
+          "description": "The last failure's cause, an i18n key (`coordinator.pod.*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The coordinator's id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "state": {
+          "description": "Its runtime state (`starting`, `running`, `failed`, ...).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "state"
+      ],
+      "type": "object"
+    },
     "ProvisionedSummary": {
       "description": "A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).",
       "properties": {
+        "coordinator": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProvisionedCoordinator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause."
+        },
         "daemon_version": {
           "description": "The version a mismatched daemon reports.",
           "type": [

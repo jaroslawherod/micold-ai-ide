@@ -844,6 +844,13 @@ pub enum RequestBody {
         /// The daemon to start it on.
         daemon: String,
     },
+    /// Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,
+    /// FR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,
+    /// `no_dedicated_pod`, `pods_unavailable`, `implicit_coordinator` or `removed`.
+    StartCoordinator {
+        /// The coordinator's id.
+        coordinator: String,
+    },
     /// Remove a coordinator: stop its session and remove its state areas, now on an online daemon
     /// and when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.
     /// Every later request on it is refused `removed`. User-only.
@@ -1731,6 +1738,7 @@ impl RequestBody {
             | Self::DismissTrackerNotice { .. }
             | Self::CreateCoordinator { .. }
             | Self::SetCoordinatorProjects { .. }
+            | Self::StartCoordinator { .. }
             | Self::RemoveCoordinator { .. }
             | Self::GetCoordinatorRuntime { .. }
             | Self::CreateEnrollmentToken { .. }
@@ -2728,6 +2736,23 @@ pub struct ProvisionedSummary {
     /// The versions this orchestrator supports, when a mismatch is shown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supported_versions: Vec<String>,
+    /// The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<ProvisionedCoordinator>,
+}
+
+/// The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionedCoordinator {
+    /// The coordinator's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its runtime state (`starting`, `running`, `failed`, ...).
+    pub state: String,
+    /// The last failure's cause, an i18n key (`coordinator.pod.*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 /// A daemon.

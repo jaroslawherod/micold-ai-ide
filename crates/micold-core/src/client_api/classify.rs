@@ -108,6 +108,7 @@ pub const KINDS: &[&str] = &[
     "create_coordinator",
     "set_coordinator_projects",
     "start_coordinator_session",
+    "start_coordinator",
     "remove_coordinator",
     "get_coordinator_runtime",
     "create_enrollment_token",
@@ -229,6 +230,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::SetCoordinatorProjects { .. }
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
+        | RequestBody::StartCoordinator { .. }
         | RequestBody::RemoveCoordinator { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
@@ -336,7 +338,9 @@ pub fn sample(kind: &str) -> ClientRequest {
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
-        "remove_coordinator" | "get_coordinator_runtime" => r#","coordinator":"c""#,
+        "remove_coordinator" | "get_coordinator_runtime" | "start_coordinator" => {
+            r#","coordinator":"c""#
+        }
         "revoke_enrollment_token" => r#","token_id":"i""#,
         "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
         "invite_create" => r#","role":"viewer""#,
@@ -551,6 +555,9 @@ mod tests {
         let start = sample("start_coordinator_session");
         assert_eq!(classify(&start), Access::Write);
         assert_eq!(start.body.daemon(), Some("d"));
+        let restart = sample("start_coordinator");
+        assert_eq!(classify(&restart), Access::Write);
+        assert_eq!(restart.body.daemon(), None);
         let remove = sample("remove_coordinator");
         assert_eq!(classify(&remove), Access::Write);
         assert_eq!(remove.body.daemon(), None);

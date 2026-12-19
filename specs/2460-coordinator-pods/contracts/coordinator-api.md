@@ -49,11 +49,12 @@ daemons list shows the coordinator's state and cause (FR-015).
 | a removed coordinator | `refused`, reason `removed` |
 | `start_coordinator` on a coordinator not `failed` | `refused`, reason `not_failed`, message names its state |
 | `start_coordinator` on one with no dedicated pod | `refused`, reason `no_dedicated_pod` |
+| `start_coordinator` where the orchestrator makes no dedicated pods now (no template, no cluster client at boot) | `refused`, reason `pods_unavailable`; the coordinator stays `failed` |
 | `start_coordinator_session` on one with a dedicated pod | `refused`, reason `dedicated_pod` |
 | `start_coordinator_session`: daemon unknown or offline | `not_found` / `refused`, reason `daemon_offline` |
 | `start_coordinator_session`: daemon lacks `coordinator-area/1` | `refused`, reason `daemon_too_old` |
 | a live coordinator session already in the area | `refused`, reason `occupied` (M2 binding) |
 | `start_coordinator_session` on one being removed (`removing`) | `refused`, reason `removed` (R10) |
 | `start_coordinator_session` on one `running` on another daemon | `refused`, reason `running_elsewhere` (FR-013: one live session) |
-| provisioned-daemon `stop`, `remove`, `replace`, `edit` or `start` of a coordinator's daemon | `refused`, reason `coordinator_owned`, message names the coordinator and says removing it releases the daemon (FR-015) |
+| provisioned-daemon `stop`, `remove`, `replace`, `edit` or `start` of a coordinator's daemon | `refused`, reason `coordinator_owned`, message names the coordinator and says the daemon is the owner's once the coordinator is removed; a removing or removed coordinator owns no daemon (FR-015) |
 | store failure | `internal` |

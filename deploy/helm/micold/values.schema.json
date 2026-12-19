@@ -227,6 +227,10 @@
           "properties": {
             "template": {
               "type": "string"
+            },
+            "enrolSeconds": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         }

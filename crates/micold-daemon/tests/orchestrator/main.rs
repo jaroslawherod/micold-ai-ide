@@ -19,6 +19,7 @@ mod support;
 mod ws_support;
 
 mod claude_state_relay;
+mod coordinator_pods;
 mod coordinator_runtime_store;
 mod dispatch;
 mod github_reads_local;

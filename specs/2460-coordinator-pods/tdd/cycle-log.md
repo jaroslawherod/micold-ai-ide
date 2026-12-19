@@ -53,3 +53,108 @@ pass. Where the red was shown by mutation (the code was written with the test), 
 - red: before the fix, the second start on d1 was refused `running_elsewhere` (1 failed).
 - green: the runtime row's `instance` holds the daemon the session runs on and `startable()` compares it, not the
   recorded areas; `ws_coordinator` 16 passed. Review B F1: `plan-drift.sh specs/2460-coordinator-pods M1` exits 0.
+
+## Cycle 8 — M2 T015/T016 (core `coordinator_pod::step`)
+
+- test: `micold-core` `orchestrator::coordinator_pod::tests` (18): create from a deleting template, unread template
+  waits, `keep` fails with no attempt, missing template counts, `running` only after link plus session answer, enrol
+  timeout removes and counts, 3 failed attempts end `failed` with exactly 3 creates, listener-not-running resumed
+  uncounted, interrupted start taken over uncounted, 600 s series window, `start_coordinator` reset, `none`
+  placement left alone, cause keys.
+- red: against `step` = `todo!()`: 14 failed, 4 passed (the type-only tests).
+- green: `cargo test -p micold-core --lib coordinator_pod`: 18 passed. `RuntimeRow` is now core's `PodRecord`
+  (one type, re-exported by `db/coordinator_runtime.rs`).
+
+## Cycle 9 — M2 T017 (template read, enrol bound)
+
+- test: `micold-daemon` `crd_provisioner::a_coordinator_start_reads_the_template_retention_and_refusal`
+  (none is `Missing`, `delete` is `Ready`, `keep` is `Keep`, a refused coordinator entry is `Missing`, API down is
+  `NotRead`) over the new `FakeTemplates`; `config::tests::the_chart_sets_the_crd_enrol_bound_and_a_bad_value_keeps_the_default`.
+- red: `cargo test -p micold-daemon --test crd_provisioner a_coordinator_start_reads` against `read_template` =
+  `todo!()`: "panicked at crates/micold-daemon/src/orchestrator/provisioning/crd.rs:205:5: not yet implemented".
+  Config test before the env was parsed: "assertion `left == right` failed left: 120 right: 30".
+- green: `read_template` maps the `TemplateApi` answer; `KubeTemplates` beside `KubeInstances`;
+  `MICOLD_PROVISION_CRD_ENROL_SECS` parsed into `crd_enrol_secs` and passed as `CrdBounds::enrol`; chart
+  `provisioner.crd.enrolSeconds` (values, schema, deployment env). `crd_provisioner` 11 passed, `orchestrator::config`
+  30 passed. Refactor: none needed.
+
+## Cycle 10 — M2 T019 part (the start task over `PodPorts`)
+
+- test: `micold-daemon` `orchestrator::coordinator_pods::tests` (5, fake ports): one instance per create and
+  `running` only after link plus session; a never-enrolling image ends `failed` after exactly 3 instances, each
+  removed; `keep` fails with no instance; listener-not-running resumes the same row uncounted; an unread template
+  waits and a coordinator without a runtime row ends the task.
+- red: `cargo test -p micold-daemon --lib coordinator_pods` against `tick` = `todo!()`: 5 failed, "panicked at
+  crates/micold-daemon/src/orchestrator/coordinator_pods.rs:51:5: not yet implemented".
+- green: `tick` observes (template only with no instance, row and link otherwise), applies `step`, performs the
+  effects (the row recorded before it starts; a session answer re-steps to `running`); 5 passed. Refactor: none.
+- notes: T018's full-stack test (`tests/orchestrator/coordinator_pods.rs`, `FakeInstances`, store reopen,
+  attribution) and the real adapter are not written yet; T018 and T019 stay open (handover).
+
+## Cycle 11 — M2 T019 rest, T020/T021 server side (part 3)
+
+- test: `coordinator_pods::tests::a_daemon_that_refuses_the_session_is_a_bounded_failed_attempt` (the gap part 2
+  named: a refused session start was retried on every tick with no bound); `classify` gains `start_coordinator`
+  (write, no daemon); `tests/provisioning_client_api.rs`
+  `a_coordinators_daemon_is_refused_to_the_owner_and_shows_its_coordinator` (T020: stop, remove, replace, start,
+  edit refused `coordinator_owned` naming the coordinator; the row lists `coordinator {id, name, state, cause}`;
+  another row is still the owner's).
+- red: T020 by mutation (the `acted_on` refusal disabled): 1 failed at provisioning_client_api.rs:388. The refused
+  session test was written with the fix, not run red first (the old arm only logged, so the loop of 20 ticks
+  never reaches `failed`). Its red was run in review round 1 (Review B F4) by mutation, the logging-only arm put
+  back: `a_daemon_that_refuses_the_session_is_a_bounded_failed_attempt ... FAILED` at coordinator_pods.rs:435,
+  `left: Starting, right: Failed`.
+- green: a refused session start is a failed attempt (`coordinator.pod.failed`, detail names the refusal), the
+  instance removed; 6 lib tests, classify 27, provisioning_client_api 7 passed.
+- code: `coordinator_hooks.rs` (`CoordinatorHooks`, `DedicatedPods` = `PodPorts` adapter, `Owners`),
+  `coordinator_runtime::{start_in_area, write_mirror, restart}`, `TokenService::set_coordinator_hooks` and the one
+  call after `create_coordinator`'s audit, `start_coordinator` request (core + ws), `NewUnit::for_coordinator` and
+  `record_unit` attribution through `SqlCoordinatorRuntimeStore::dedicated_on`, `ProvisioningService`
+  `set_owners`/`set_coordinator_template`/`row`/`insert`/`notify_changed`, wiring in `orchestrator/mod.rs`.
+
+## Cycle 12 — M2 T018 full stack (part 4)
+
+- test: `tests/orchestrator/coordinator_pods.rs` over a new rig, `Api::start_provisioning_in` →
+  `orchestrator::run_configured_with_provisioning` (tokens, provisioning and `DedicatedPods` on one SQLite store,
+  `ApiOptions::pod_poll` 50 ms): `a_created_coordinator_runs_on_its_own_daemon_after_link_and_session` (one
+  instance, `dedicated`/`starting` until the daemon with the row's id links, then `running` with session and
+  briefing in its area; project cloned by URL from a local bare repository; a structured session there is a unit of
+  the coordinator; the runtime row after a stop is `dedicated`/`running` on that instance),
+  `a_never_enrolling_image_ends_failed_after_exactly_three_instances` (`coordinator.pod.not_enrolled`, 3 attempts,
+  3 starts and no fourth), `without_a_template_no_dedicated_daemon_is_made` (US1.4).
+- red: by mutation (the `hooks.created` call in `create_coordinator` dropped): 2 failed ("a provisioned daemon:
+  nothing within 20s", "the coordinator's runtime: nothing within 20s"); US1.4 stays green, as it should. The
+  first green run also caught a wrong expectation of the test: the wire cause is the key
+  `coordinator.pod.not_enrolled` (data-model.md), not `not_enrolled`.
+- green: 3 passed in 1.4 s. Refactor: `ws_support::api_listener` shared by the three `Api` starts.
+
+## Cycle 13 — M2 review round 1 fixes (part 5)
+
+- test: `coordinator_runtime_store::a_conditional_put_writes_only_over_the_expected_state` (A F1, A F2) and
+  `a_removed_coordinator_owns_no_daemon` (A F5, B F1); lib `coordinator_pods::tests::`
+  `a_coordinator_removed_under_a_tick_stays_removed_and_its_new_instance_goes` (A F1),
+  `an_instance_that_cannot_be_recorded_is_removed_unstarted_and_made_again` and
+  `a_record_not_stored_is_stored_before_the_session_is_started_again` (A F3),
+  `an_unread_template_at_insert_uses_up_no_attempt_and_a_refused_row_does` (A F4); full stack
+  `tests/orchestrator/coordinator_pods.rs`: `a_failed_coordinator_is_not_started_where_no_daemon_can_be_made` (A F6),
+  `two_coordinators_each_run_on_a_daemon_of_their_own` (B F3, US1.2), and US2.3 on the wire (B F2): the
+  never-enrolling test starts the failed coordinator again on a fixed image (`starting`, attempts 0, a fourth
+  instance, a second start refused `not_failed` "starting"), the running one is refused `not_failed` "running",
+  the template-less one `no_dedicated_pod`, then `removed`.
+- red: store 2 failed (`put_if` a `todo!()` stub at coordinator_runtime.rs:96; `dedicated_on` answered the removed
+  row, coordinator_runtime_store.rs:220). Lib: the new `PodPorts` types (`save` → `bool`, `InsertFailure`) with the
+  old behaviour (saves' results dropped, a transient insert counted): 4 failed (`Stored(.. instance: inst-1 ..)`
+  not `Ended`; `(Some("inst-1"), 0)` not `(None, 0)`; `Starting` not `Running`; `(Starting, 1,
+  Some("coordinator.pod.failed"))` not `(Starting, 0, None)`). A F6: 1 failed, the restart answered
+  `coordinator_runtime` `starting` with no hooks installed. B F2 and B F3 cover behaviour that was there, so red
+  by mutation: `hooks.restarted` dropped ("a fourth instance: nothing within 20s") and only the first created
+  coordinator driven ("two provisioned daemons: nothing within 20s").
+- green: `SqlCoordinatorRuntimeStore::put_if` (UPDATE … WHERE state = expected; `put` and it share one bind
+  helper); `dedicated_on` skips `removing`/`removed`; `tick` saves only over `starting` (`PodPorts::save` →
+  `bool`), removes an instance it could not record, ends on a removal (`Ticked::Ended`), and a record it could not
+  store comes back `Ticked::Unsaved`, which `run` stores every poll before the next tick; `Ports::insert` reports
+  the template, coordinator or service not read as `InsertFailure::Transient` (no attempt); `restart` refuses
+  `pods_unavailable` with no hooks, writes `starting` only over `failed` (the loser is refused `not_failed`) and
+  calls `hooks.restarted` itself. Lib coordinator_ 15, orchestrator coordinator_ 19 (+1 Postgres ignored),
+  provisioning_client_api 7, client jest 157 passed. Refactor: the wire tests share `failed_coordinator`,
+  `never_enrolling`, `link_bare`, `assert_refused`.

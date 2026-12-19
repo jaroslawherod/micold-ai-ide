@@ -4,8 +4,10 @@
 use std::sync::{Arc, OnceLock};
 
 use micold_core::client_api::messages::{
-    ErrorCode, ProvisionedSummary, ProvisionerKind, RequestBody, ServerBody, StartStepRow,
+    ErrorCode, ProvisionedCoordinator, ProvisionedSummary, ProvisionerKind, RequestBody,
+    ServerBody, StartStepRow,
 };
+use micold_core::orchestrator::coordinator_pod::OWNED_KEY;
 use micold_core::orchestrator::provisioning::settings;
 use micold_core::orchestrator::provisioning::{
     FailureRecord, FieldError, KindSettings, ProvisionKind, ProvisionState, StateKind, Step,
@@ -40,6 +42,17 @@ pub struct ProvisioningService {
     clock: Clock,
     changed: Notify,
     probe: OnceLock<Arc<dyn DaemonProbe>>,
+    owners: OnceLock<Arc<dyn CoordinatorOwners>>,
+    coordinator_template: OnceLock<CoordinatorTemplate>,
+}
+
+/// Where a coordinator's dedicated daemon comes from: the `crd` backend's template (#2460).
+#[derive(Clone)]
+pub struct CoordinatorTemplate {
+    /// Where templates are read.
+    pub api: Arc<dyn super::crd::TemplateApi>,
+    /// The template's name.
+    pub name: String,
 }
 
 fn internal(error: &StoreError) -> ApiError {
@@ -113,6 +126,27 @@ pub fn summary_of(row: &ProvisionedRow) -> ProvisionedSummary {
         failure,
         daemon_version,
         supported_versions,
+        coordinator: None,
+    }
+}
+
+/// Which coordinator owns a provisioned daemon (#2460, FR-015): its dedicated daemon is not the
+/// owner's to stop, remove, replace, edit or start, and its row shows the coordinator's state.
+pub trait CoordinatorOwners: Send + Sync {
+    /// The coordinator whose current instance is `daemon`; blocks on the store.
+    fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator>;
+}
+
+/// The daemon a provisioned-daemon request acts on, for the requests a coordinator's daemon
+/// refuses (FR-015).
+fn acted_on(body: &RequestBody) -> Option<&str> {
+    match body {
+        RequestBody::StopProvisionedDaemon { daemon, .. }
+        | RequestBody::RemoveProvisionedDaemon { daemon, .. }
+        | RequestBody::ReplaceProvisionedDaemon { daemon }
+        | RequestBody::EditProvisionedDaemon { daemon, .. }
+        | RequestBody::StartProvisionedDaemon { daemon } => Some(daemon),
+        _ => None,
     }
 }
 
@@ -142,7 +176,48 @@ impl ProvisioningService {
             clock,
             changed: Notify::new(),
             probe: OnceLock::new(),
+            owners: OnceLock::new(),
+            coordinator_template: OnceLock::new(),
         }
+    }
+
+    /// Make created coordinators' dedicated daemons from `template` (#2460, FR-001): only the
+    /// `crd` backend sets it; without it a coordinator gets no dedicated pod (US1.4).
+    pub fn set_coordinator_template(&self, template: CoordinatorTemplate) {
+        let _ = self.coordinator_template.set(template);
+    }
+
+    /// The template of coordinators' dedicated daemons, when this backend makes them.
+    pub fn coordinator_template(&self) -> Option<CoordinatorTemplate> {
+        self.coordinator_template.get().cloned()
+    }
+
+    /// How to tell a coordinator's dedicated daemon (#2460, FR-015); set once, at wiring.
+    pub fn set_owners(&self, owners: Arc<dyn CoordinatorOwners>) {
+        let _ = self.owners.set(owners);
+    }
+
+    /// The coordinator owning `daemon`, if any.
+    async fn owner_of(&self, daemon: &str) -> Option<ProvisionedCoordinator> {
+        let owners = Arc::clone(self.owners.get()?);
+        let daemon = daemon.to_owned();
+        tokio::task::spawn_blocking(move || owners.owner_of(&daemon))
+            .await
+            .ok()
+            .flatten()
+    }
+
+    /// The provisioned row `id`, as stored.
+    pub async fn row(&self, id: &str) -> Result<Option<ProvisionedRow>, StoreError> {
+        let id = id.to_owned();
+        self.db(move |s| s.get(&id)).await
+    }
+
+    /// Insert `row`, not started (a coordinator's instance, #2460 R6).
+    pub async fn insert(&self, row: ProvisionedRow) -> Result<Insert, StoreError> {
+        let inserted = self.db(move |s| s.insert(&row)).await;
+        self.changed.notify_one();
+        inserted
     }
 
     /// How to ask a daemon for its sessions; set once, when the registry exists.
@@ -206,6 +281,11 @@ impl ProvisioningService {
         &self.supervisor
     }
 
+    /// A row changed outside a request (a coordinator's start task): the feed polls at once.
+    pub fn notify_changed(&self) {
+        self.changed.notify_one();
+    }
+
     /// Resolves when a request changed a row (the feed polls at once).
     pub async fn changed(&self) {
         self.changed.notified().await;
@@ -214,7 +294,14 @@ impl ProvisioningService {
     /// Every provisioned daemon, as the snapshot lists it.
     pub async fn rows(&self) -> Result<Vec<ProvisionedSummary>, StoreError> {
         let rows = self.db(SqlProvisionedStore::list).await?;
-        Ok(rows.iter().map(summary_of).collect())
+        let mut summaries = Vec::with_capacity(rows.len());
+        for row in &rows {
+            summaries.push(ProvisionedSummary {
+                coordinator: self.owner_of(&row.id).await,
+                ..summary_of(row)
+            });
+        }
+        Ok(summaries)
     }
 
     async fn db<T: Send + 'static>(
@@ -296,6 +383,18 @@ impl ProvisioningService {
         actor: &str,
         body: RequestBody,
     ) -> Result<ServerBody, ApiError> {
+        if let Some(daemon) = acted_on(&body) {
+            if let Some(owner) = self.owner_of(daemon).await {
+                return Err(refused(
+                    "coordinator_owned",
+                    format!(
+                        "this daemon belongs to coordinator {}; once the coordinator is \
+                         removed it is yours to stop or remove ({OWNED_KEY})",
+                        owner.name
+                    ),
+                ));
+            }
+        }
         let answer = match body {
             RequestBody::ListProvisioners => ServerBody::Provisioners {
                 kinds: self.kinds(),

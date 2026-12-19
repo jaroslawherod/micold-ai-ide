@@ -1068,12 +1068,28 @@ impl InProcess {
         };
         let worktree = if dir.is_empty() { "." } else { dir }.to_owned();
         let (project, daemon) = (project.to_owned(), daemon.to_owned());
+        let tokens = self.tokens.clone();
         let recorded = tokio::task::spawn_blocking(move || {
-            let new = micold_core::orchestrator::NewUnit::new(
+            // A unit started on a coordinator's dedicated daemon is that coordinator's (#2460 R8).
+            let owner = tokens.and_then(|tokens| {
+                tokens
+                    .coordinator_runtime
+                    .dedicated_on(&daemon)
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(%error, "the owner of a unit's daemon was not read");
+                        None
+                    })
+            });
+            let mut new = micold_core::orchestrator::NewUnit::new(
                 project.as_str(),
                 worktree.as_str(),
                 daemon,
             )?;
+            if let Some(owner) = owner {
+                new = new.for_coordinator(micold_core::orchestrator::CoordinatorId::new(
+                    owner.coordinator,
+                ));
+            }
             if units.live_unit(&project, &worktree)?.is_some() {
                 return Ok(());
             }

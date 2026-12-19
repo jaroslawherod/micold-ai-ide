@@ -16,7 +16,9 @@ use micold_core::orchestrator::JsonRegistryStore;
 use micold_core::orchestrator::Role;
 use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
+use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::directory::{ApiError, LinkDirectory};
+use micold_daemon::orchestrator::provisioning::ProvisioningService;
 use micold_daemon::orchestrator::ws::{self, ApiOptions};
 use micold_daemon::orchestrator::{ApiListener, Clock};
 use micold_daemon::state::DaemonState;
@@ -66,6 +68,18 @@ async fn loopback() -> TcpListener {
         .expect("a loopback port")
 }
 
+/// A client API listener on loopback for [`ALLOWED`], and its address.
+async fn api_listener(options: ApiOptions) -> (ApiListener, SocketAddr) {
+    let listener = loopback().await;
+    let addr = listener.local_addr().unwrap();
+    let api = ApiListener {
+        listener,
+        allow: OriginAllowList::new([ALLOWED]).unwrap(),
+        options,
+    };
+    (api, addr)
+}
+
 /// An orchestrator serving `/api/ws` too.
 pub struct Api {
     pub orchestrator: Orchestrator,
@@ -89,13 +103,7 @@ impl Api {
         let options = signed_in_by_default(options);
         let socket = dir.path().join("orchestrator.sock");
         let clock = TestClock::new(1_700_000_000);
-        let listener = loopback().await;
-        let addr = listener.local_addr().unwrap();
-        let api = ApiListener {
-            listener,
-            allow: OriginAllowList::new([ALLOWED]).unwrap(),
-            options,
-        };
+        let (api, addr) = api_listener(options).await;
         let task = tokio::spawn(micold_daemon::orchestrator::run_with_api(
             socket.clone(),
             Arc::clone(&clock) as Arc<dyn Clock>,
@@ -164,13 +172,7 @@ impl Api {
         // The store blocks: seed it off the runtime's thread.
         let wall = Arc::clone(&clock) as Arc<dyn Clock>;
         std::thread::scope(|s| s.spawn(|| seed(dir.path(), wall)).join().expect("seeded"));
-        let listener = loopback().await;
-        let addr = listener.local_addr().unwrap();
-        let api = ApiListener {
-            listener,
-            allow: OriginAllowList::new([ALLOWED]).unwrap(),
-            options,
-        };
+        let (api, addr) = api_listener(options).await;
         let task = tokio::spawn(micold_daemon::orchestrator::run_configured_with_api(
             socket.clone(),
             Arc::clone(&clock) as Arc<dyn Clock>,
@@ -178,6 +180,30 @@ impl Api {
             dir.path().to_path_buf(),
             api,
         ));
+        let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
+        Self { orchestrator, addr }
+    }
+
+    /// [`Api::start_tokens_in`] provisioning daemons with the service `make` builds over the open
+    /// store, so tokens, provisioning and coordinators' dedicated pods run together (#2460 M2).
+    pub async fn start_provisioning_in(
+        dir: Arc<tempfile::TempDir>,
+        options: ApiOptions,
+        make: impl FnOnce(&Arc<StoreHandle>) -> Arc<ProvisioningService> + Send + 'static,
+    ) -> Self {
+        let options = signed_in_by_default(options);
+        let socket = dir.path().join("orchestrator.sock");
+        let clock = TestClock::new(1_700_000_000);
+        let (api, addr) = api_listener(options).await;
+        let task = tokio::spawn(
+            micold_daemon::orchestrator::run_configured_with_provisioning(
+                socket.clone(),
+                Arc::clone(&clock) as Arc<dyn Clock>,
+                dir.path().to_path_buf(),
+                api,
+                make,
+            ),
+        );
         let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
         Self { orchestrator, addr }
     }

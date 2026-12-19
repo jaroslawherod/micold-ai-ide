@@ -29,7 +29,7 @@ pub use fake::{Behavior, FakeMinter, FakeProbe, FakeProvisioner};
 pub use link_outcome::{
     EnrollmentGrant, EnrollmentMinter, LinkOutcome, LinkOutcomeSink, MintError, ServiceMinter,
 };
-pub use service::ProvisioningService;
+pub use service::{CoordinatorOwners, CoordinatorTemplate, ProvisioningService};
 pub use supervisor::{Clock, Refusal, Supervisor};
 
 /// Asks a daemon which sessions it runs (stop confirmation, replace, FR-006, FR-007a).

@@ -21,6 +21,8 @@ use super::tokens::TokenService;
 
 /// Audit action of a started coordinator session (contracts/coordinator-api.md).
 pub const COORDINATOR_SESSION_STARTED: &str = "coordinator.session_started";
+/// Audit action of a `failed` coordinator started again (`start_coordinator`).
+pub const COORDINATOR_STARTED: &str = "coordinator.started";
 /// Audit action of a removed coordinator.
 pub const COORDINATOR_REMOVED: &str = "coordinator.removed";
 
@@ -97,35 +99,83 @@ pub async fn start_session(
     let (record, previous) = blocking({
         let (tokens, coordinator, daemon) =
             (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
+        move || startable(&tokens, &coordinator, &daemon)
+    })
+    .await?;
+    let started = start_in_area(directory, Arc::clone(&tokens), &record, &daemon, false).await?;
+    let row = blocking({
+        let (tokens, coordinator, daemon) =
+            (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
         move || {
-            let (record, previous) = startable(&tokens, &coordinator, &daemon)?;
-            // The area is recorded before the daemon is asked: a start that fails or loses its
-            // answer after the daemon made the area still leaves it removable (FR-020).
+            let now = tokens.now();
+            let row = RuntimeRow {
+                state: PodState::Running,
+                running_since: Some(now),
+                instance: Some(daemon),
+                session: Some(started.session),
+                last_briefing: Some(started.briefing),
+                series_started_at: previous.map_or(now, |row| row.series_started_at),
+                ..fresh(&coordinator, now)
+            };
+            tokens.coordinator_runtime.put(&row).map_err(internal)?;
+            tokens.audit(&actor, COORDINATOR_SESSION_STARTED, &coordinator, "");
+            Ok(row)
+        }
+    })
+    .await?;
+    write_mirror(directory, tokens, &record, &daemon).await;
+    Ok(view(&record, Some(&row)))
+}
+
+/// A coordinator session a daemon started in the coordinator's state area.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AreaSession {
+    /// The session's id.
+    pub session: String,
+    /// The first prompt it was given.
+    pub briefing: String,
+}
+
+/// Ask `daemon` to start `record`'s session in its state area, briefed from the orchestrator's
+/// records (FR-011, FR-021). The area is recorded first: a start that fails or loses its answer
+/// after the daemon made the area still leaves it removable (FR-020). The runtime row is the
+/// caller's: a chosen daemon's start writes it, a dedicated pod's start task saves its own.
+pub async fn start_in_area(
+    directory: &dyn LinkDirectory,
+    tokens: Arc<TokenService>,
+    record: &CoordinatorRecord,
+    daemon: &str,
+    require_existing_area: bool,
+) -> Result<AreaSession, ApiError> {
+    let coordinator = record.id.to_string();
+    blocking({
+        let (coordinator, daemon) = (coordinator.clone(), daemon.to_owned());
+        move || {
             let store = &tokens.coordinator_runtime;
             let recorded = store.areas_of(&coordinator).map_err(internal)?;
             if !recorded.iter().any(|area| area.daemon == daemon) {
                 store
                     .put_area(&AreaRow {
-                        coordinator: coordinator.clone(),
+                        coordinator,
                         daemon,
                         state: AreaState::Present,
                         created_at: tokens.now(),
                     })
                     .map_err(internal)?;
             }
-            Ok((record, previous))
+            Ok(())
         }
     })
     .await?;
     let briefing = Briefing::first(record.name.clone(), record.projects.clone()).render();
     let started = directory
         .coordinator_area(
-            &daemon,
+            daemon,
             AreaAsk::Start {
-                coordinator: coordinator.clone(),
+                coordinator,
                 name: record.name.clone(),
                 first_prompt: briefing.clone(),
-                require_existing_area: false,
+                require_existing_area,
             },
         )
         .await
@@ -136,42 +186,86 @@ pub async fn start_session(
             "the daemon gave no coordinator session",
         ));
     };
-    let (row, ledger) = blocking({
-        let (tokens, coordinator, daemon) =
-            (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
-        let name = record.name.clone();
+    Ok(AreaSession {
+        session: session.to_string(),
+        briefing,
+    })
+}
+
+/// Write the ledger mirror of `record`'s units to its area on `daemon`. The mirror follows the
+/// records; a daemon that misses it gets the next one (FR-017).
+pub async fn write_mirror(
+    directory: &dyn LinkDirectory,
+    tokens: Arc<TokenService>,
+    record: &CoordinatorRecord,
+    daemon: &str,
+) {
+    let (coordinator, name) = (record.id.to_string(), record.name.clone());
+    let ledger = blocking({
+        let coordinator = coordinator.clone();
+        move || Ok(mirror(&tokens, &coordinator, &name))
+    })
+    .await
+    .unwrap_or_default();
+    let ask = AreaAsk::Ledger {
+        coordinator,
+        content: ledger,
+    };
+    if let Err(error) = directory.coordinator_area(daemon, ask).await {
+        tracing::warn!(daemon, error = %error.message, "the coordinator ledger was not written");
+    }
+}
+
+/// `start_coordinator` (US2.3, FR-005): a `failed` coordinator with a dedicated pod begins a new
+/// series of attempts, and its start task is spawned. Refused before anything is written when this
+/// orchestrator makes no dedicated pods (no template, or no cluster client at boot); the write is
+/// conditional on the row still `failed`, so of two concurrent starts one wins.
+pub async fn restart(
+    tokens: Arc<TokenService>,
+    actor: String,
+    coordinator: String,
+) -> Result<CoordinatorRuntimeView, ApiError> {
+    let (hooks, restarted) = blocking({
+        let coordinator = coordinator.clone();
         move || {
-            let now = tokens.now();
-            let store = &tokens.coordinator_runtime;
-            let row = RuntimeRow {
-                state: PodState::Running,
-                running_since: Some(now),
-                instance: Some(daemon),
-                session: Some(session.to_string()),
-                last_briefing: Some(briefing),
-                series_started_at: previous.map_or(now, |row| row.series_started_at),
-                ..fresh(&coordinator, now)
+            let (record, row) = live(&tokens, &coordinator)?;
+            let Some(row) = row.filter(|row| row.placement == Placement::Dedicated) else {
+                return Err(ApiError::refused(
+                    "no_dedicated_pod",
+                    "this coordinator has no daemon of its own",
+                ));
             };
-            store.put(&row).map_err(internal)?;
-            tokens.audit(&actor, COORDINATOR_SESSION_STARTED, &coordinator, "");
-            Ok((row, mirror(&tokens, &coordinator, &name)))
+            let not_failed = |state: PodState| {
+                ApiError::refused(
+                    "not_failed",
+                    format!("this coordinator is {}, not failed", state.as_str()),
+                )
+            };
+            if row.state != PodState::Failed {
+                return Err(not_failed(row.state));
+            }
+            let Some(hooks) = tokens.coordinator_hooks().cloned() else {
+                return Err(ApiError::refused(
+                    "pods_unavailable",
+                    "this orchestrator cannot make a coordinator's daemon now",
+                ));
+            };
+            let restarted = row.restarted(tokens.now());
+            let store = &tokens.coordinator_runtime;
+            if !store
+                .put_if(&restarted, PodState::Failed)
+                .map_err(internal)?
+            {
+                let now = store.get(&coordinator).map_err(internal)?;
+                return Err(not_failed(now.map_or(PodState::Removed, |row| row.state)));
+            }
+            tokens.audit(&actor, COORDINATOR_STARTED, &coordinator, "");
+            Ok((hooks, view(&record, Some(&restarted))))
         }
     })
     .await?;
-    // The mirror follows the records; a daemon that misses it gets the next one (FR-017).
-    if let Err(error) = directory
-        .coordinator_area(
-            &daemon,
-            AreaAsk::Ledger {
-                coordinator,
-                content: ledger,
-            },
-        )
-        .await
-    {
-        tracing::warn!(daemon, error = %error.message, "the coordinator ledger was not written");
-    }
-    Ok(view(&record, Some(&row)))
+    hooks.restarted(&coordinator);
+    Ok(restarted)
 }
 
 /// `coordinator`'s runtime as a client sees it; a removed one still reads.

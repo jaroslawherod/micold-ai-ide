@@ -57,6 +57,9 @@ provisioner:
   crd:
     # The DaemonTemplate the orchestrator's daemons use.
     template: default
+    # Seconds from an instance's first status until its daemon must be online; past it the
+    # instance is deleted and the start fails (a coordinator's pod is then replaced, #2460).
+    enrolSeconds: 120
 
 # The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
 # combination fails the render.

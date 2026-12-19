@@ -532,7 +532,7 @@ impl UnitStore for MemoryUnitStore {
                 id: UnitId::new(format!("unit-{}", state.next)),
                 project: new.project().to_owned(),
                 worktree: new.worktree().to_owned(),
-                coordinator: CoordinatorId::implicit(),
+                coordinator: new.coordinator(),
                 attempt: 1,
                 state: UnitState::Running,
                 pr: None,
