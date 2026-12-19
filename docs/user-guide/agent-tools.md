@@ -603,7 +603,7 @@ advisory: memory, load and the live sessions can change before the start:
 
 | Field | Means |
 |---|---|
-| `mode` | the start gate's setting, `warn` (the default until M5 of #2286) or `block`, from `[session.start_gate]` |
+| `mode` | the start gate's setting, `warn` (the current default; a later release switches it to `block`) or `block`, from `[session.start_gate]` |
 | `cap` | how many workers the daemon's memory holds; `null` when the daemon cannot read its memory limit |
 | `live_workers`, `live_coordinators` | the AI CLI sessions running or starting in this daemon, by role (every session is a `worker` for now, so `live_coordinators` is `0`) |
 | `free_workers` | how many more workers fit under the cap (memory and load are judged by `admit` only); `null` with no `cap` |

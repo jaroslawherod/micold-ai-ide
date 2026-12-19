@@ -16,3 +16,6 @@ because of owner decision D7 (the default start gate mode is `warn` until M5 of 
   comment).
 - `contracts/queue_pop.md` and `scripts/lib/memory.sh` (MISSING): read, not changed. The contract needed
   no edit, and `scripts/lib/memory.sh` stays for `build-lock.sh`.
+- `.claude/skills/coordinator/SKILL.md` (Queue item 3): the old "default 2 live units, 3 only while memory is
+  under 3 GiB" rule was the shell cap's memory test; the daemon now judges memory in `start_capacity`, so
+  the skill uses the ledger's `cap` (default 3) and the tool's verdict.
