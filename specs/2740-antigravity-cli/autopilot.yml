@@ -9,7 +9,7 @@ model: sonnet
 worktree_branch: claude/project-thread-0ey73p
 started: 2026-12-18
 phase: milestones
-next_step: M1 part A (T002 T005 T006 T007 T008) building; T001 spike pending jaro's Google sign-in; T003 T004 T009 T010 T011 wait for T001 recordings
+next_step: M1 part A reviewed and fixed, then M1 part B after the T001 spike (jaro's Google sign-in): T001, T003, T004, T009, T010, T011
 prs: []  # design PR #2743 merged as 750ca72d2
 milestones:
   - id: M1
@@ -29,6 +29,18 @@ milestones:
     deliverable: new sign-in component and endpoint, Secret-write path, picker enabled, MCP wiring, pod e2e
     state: queued
 decisions:
+  - id: D2
+    phase: spec
+    question: open questions of spec.md
+    answer: every recommended answer
+    by: user (jaro)
+    evidence: "coordinator brief for M1 part A"
+  - id: D3
+    phase: implement
+    question: Notice variant (T008)
+    answer: one new StructuredEvent::Notice added in T011; none in T008
+    by: agent-resolved
+    evidence: "specs/2740-antigravity-cli/data-model.md"
   - id: D1
     phase: clarify
     question: neutral adapter trait vs separate agy path
@@ -64,15 +76,54 @@ tasks:
       - gate: none
         status: excluded
         reason: design only, no code
+  - id: T002
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test main fake_agy; cargo fmt --check
+        status: passed
+    note: the fake agy (crates/micold-daemon/tests/fixtures/fake-agy/agy, sh) is built from contracts/agy-acp.md, a hand-written exchange. MUST be re-checked against the T001 recordings (method set, initialize result, update shapes, -32000/-32002, login link line, login file name oauth_creds.json is a placeholder).
   - id: T005
     unit: milestone unit M1 part A
     model: opus
     effort: low
     executes: unit
-    state: running
+    state: done
     gates:
-      - gate: core targeted tests (cargo test -p micold-core --test main antigravity_kind / session_kind / ai_cli_registry), cargo check --workspace, cargo fmt --check
-        status: planned
+      - gate: cargo test -p micold-core --all-targets; cargo check --workspace --tests; cargo fmt --check
+        status: passed
+  - id: T006
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: same as T005, plus daemon session_start, ai_cli_availability, resume_failure_reported, structured_default
+        status: passed
+    note: AntigravityProvider::HOME = /var/lib/micold/agy is a provisional GEMINI_HOME (M3 must confirm it is writable in the pod). provision/ai_cli.rs tests filter Antigravity out until T003/T004 add its row (remove the filters then).
+  - id: T007
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-core --test main structured_golden
+        status: passed
+    note: characterization goldens (tests/fixtures/stream-json/golden, 1.3 MB), regenerate with UPDATE_GOLDEN=1; they pass on first run by design (pin existing behaviour before T008).
+  - id: T008
+    unit: milestone unit M1 part A
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test main structured_backend; --lib structured; --test structured_lifecycle structured_commands structured_model structured_effort structured_input structured_permission
+        status: passed
       - gate: mise run gate, test-sandbox
         status: excluded
         reason: cloud thread without mise; CI on the PR is the gate

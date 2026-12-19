@@ -100,7 +100,10 @@ impl Fake {
     fn finish(mut self) -> (Option<i32>, String) {
         drop(self.stdin);
         let out = self.child.wait_with_output().unwrap();
-        (out.status.code(), String::from_utf8_lossy(&out.stderr).into())
+        (
+            out.status.code(),
+            String::from_utf8_lossy(&out.stderr).into(),
+        )
     }
 }
 
@@ -117,7 +120,11 @@ fn initialize_advertises_load_session_unless_told_not_to() {
     for (env, advertised) in [(vec![], true), (vec![("FAKE_AGY_NO_LOAD", "1")], false)] {
         let mut fake = Fake::start(&env);
         let reply = fake
-            .call(1, "initialize", json!({"protocolVersion":1,"clientCapabilities":{}}))
+            .call(
+                1,
+                "initialize",
+                json!({"protocolVersion":1,"clientCapabilities":{}}),
+            )
             .pop()
             .unwrap();
         let caps = &reply["result"]["agentCapabilities"];
@@ -153,10 +160,18 @@ fn a_tool_turn_reports_the_call_and_its_completion() {
     let session = fake.new_session(2);
     let turn = fake.prompt(3, &session, "use a tool please");
     let kinds = updates(&turn);
-    let started = kinds.iter().position(|k| *k == "tool_call").expect("a call");
-    let finished = kinds.iter().position(|k| *k == "tool_call_update").expect("an update");
+    let started = kinds
+        .iter()
+        .position(|k| *k == "tool_call")
+        .expect("a call");
+    let finished = kinds
+        .iter()
+        .position(|k| *k == "tool_call_update")
+        .expect("an update");
     assert!(started < finished, "{kinds:?}");
-    let done = turn.iter().find(|m| m["params"]["update"]["sessionUpdate"] == "tool_call_update");
+    let done = turn
+        .iter()
+        .find(|m| m["params"]["update"]["sessionUpdate"] == "tool_call_update");
     assert_eq!(done.unwrap()["params"]["update"]["status"], "completed");
 }
 
@@ -175,7 +190,10 @@ fn a_permission_request_waits_for_the_clients_answer() {
     };
     let options = ask["params"]["options"].as_array().unwrap();
     let kinds: Vec<&str> = options.iter().filter_map(|o| o["kind"].as_str()).collect();
-    assert!(kinds.contains(&"allow_once") && kinds.contains(&"reject_once"), "{kinds:?}");
+    assert!(
+        kinds.contains(&"allow_once") && kinds.contains(&"reject_once"),
+        "{kinds:?}"
+    );
     fake.send(json!({"jsonrpc":"2.0","id":ask["id"],"result":
         {"outcome":{"outcome":"selected","optionId":"allow-once"}}}));
     let rest = fake.until_response(3);
@@ -190,7 +208,10 @@ fn a_cancel_ends_a_slow_turn_as_cancelled_and_keeps_the_process() {
     let session = fake.new_session(2);
     fake.send(json!({"jsonrpc":"2.0","id":3,"method":"session/prompt",
         "params":{"sessionId":session,"prompt":[{"type":"text","text":"slow one"}]}}));
-    assert_eq!(fake.line()["params"]["update"]["sessionUpdate"], "agent_message_chunk");
+    assert_eq!(
+        fake.line()["params"]["update"]["sessionUpdate"],
+        "agent_message_chunk"
+    );
     fake.send(json!({"jsonrpc":"2.0","method":"session/cancel","params":{"sessionId":session}}));
     let rest = fake.until_response(3);
     assert_eq!(rest.last().unwrap()["result"]["stopReason"], "cancelled");
@@ -202,7 +223,10 @@ fn a_cancel_ends_a_slow_turn_as_cancelled_and_keeps_the_process() {
 fn a_signed_out_home_refuses_a_new_session_with_32000() {
     let mut fake = Fake::start(&[("FAKE_AGY_SIGNED_OUT", "1")]);
     fake.call(1, "initialize", json!({}));
-    let reply = fake.call(2, "session/new", json!({"cwd":"/w","mcpServers":[]})).pop().unwrap();
+    let reply = fake
+        .call(2, "session/new", json!({"cwd":"/w","mcpServers":[]}))
+        .pop()
+        .unwrap();
     assert_eq!(reply["error"]["code"], -32000, "{reply}");
 }
 
@@ -211,16 +235,33 @@ fn loading_a_session_replays_history_first_and_an_unknown_id_is_32002() {
     let mut fake = Fake::start(&[("FAKE_AGY_REPLAY", "1")]);
     fake.call(1, "initialize", json!({}));
     let known = fake.new_session(2);
-    let load = fake.call(3, "session/load", json!({"sessionId":known,"cwd":"/w","mcpServers":[]}));
-    assert!(updates(&load).contains(&"user_message_chunk"), "history replays: {load:?}");
+    let load = fake.call(
+        3,
+        "session/load",
+        json!({"sessionId":known,"cwd":"/w","mcpServers":[]}),
+    );
+    assert!(
+        updates(&load).contains(&"user_message_chunk"),
+        "history replays: {load:?}"
+    );
     assert!(updates(&load).contains(&"agent_message_chunk"), "{load:?}");
-    assert!(load.last().unwrap().get("result").is_some(), "the response comes last");
+    assert!(
+        load.last().unwrap().get("result").is_some(),
+        "the response comes last"
+    );
     let missing = fake
-        .call(4, "session/load", json!({"sessionId":"nope","cwd":"/w","mcpServers":[]}))
+        .call(
+            4,
+            "session/load",
+            json!({"sessionId":"nope","cwd":"/w","mcpServers":[]}),
+        )
         .pop()
         .unwrap();
     assert_eq!(missing["error"]["code"], -32002, "{missing}");
-    assert!(missing["error"]["message"].as_str().unwrap().contains("nope"));
+    assert!(missing["error"]["message"]
+        .as_str()
+        .unwrap()
+        .contains("nope"));
 }
 
 #[test]
@@ -237,7 +278,11 @@ fn a_crash_exits_non_zero_with_a_stderr_line_during_a_prompt() {
 
 #[test]
 fn version_and_login_are_faked_too() {
-    let version = Command::new("sh").arg(script()).arg("--version").output().unwrap();
+    let version = Command::new("sh")
+        .arg(script())
+        .arg("--version")
+        .output()
+        .unwrap();
     assert!(String::from_utf8_lossy(&version.stdout).contains("1.5.25"));
 
     let home = tempfile::tempdir().unwrap();
