@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5o3ifl
 started: 2026-12-18
 phase: milestones
-next_step: "M2 part 5 done (review round 1 fixes, A F1-F6 and B F1-F5, committed e9515cf9b on claude/project-thread-5o3ifl, draft PR #2749); round-2 reviews done (A CLEAN, B drift fix applied); waiting on CI of PR #2749 then squash-merge: prompts /tmp/scratch-2460-m2/review-a2-prompt.txt and review-b2-prompt.txt, snapshot c8442a116:e9515cf9b; PR body /tmp/scratch-2460-m2/pr-body.md. After merge: tell the local-stack thread \"Make coordinator pods work on local stack\"; then M3 (T024-T032, C7-C9, relink knob 150 s in ci/coordinator.yaml; T028 also answers occupied on take-over as the coordinator's session, drift-M2.md); then M4 per D15."
+next_step: "M2 merged (PR #2749, squash 3d606be67; CI green incl. kind coordinator shard C4-C6). Next: milestone M3 (T024-T032, kind C7-C9; relink knob 150 s in ci/coordinator.yaml; T028 also answers occupied on take-over as the coordinator's own session and starts tasks for dedicated starting rows at boot; T030 releases the pod of a removed coordinator, see drift-M2.md) in a fresh thread via /speckit-autopilot resume; then M4 per D15."
 prs:
   - pr: 2732
     purpose: design
@@ -25,6 +25,10 @@ prs:
     purpose: ledger handover after M1
     state: merged
     sha: 39bec2352
+  - pr: 2749
+    purpose: M2
+    state: merged
+    sha: 3d606be67
 milestones:
   - id: M1
     pr: 2737
@@ -35,8 +39,9 @@ milestones:
   - id: M2
     tasks: "T015–T023"
     tier: full
+    pr: 2749
     deliverable: "dedicated coordinator pod from the template, running after enrol+link+session, 3 bounded attempts, owner refusal"
-    state: running
+    state: merged
   - id: M3
     tasks: "T024–T032"
     tier: full
@@ -159,7 +164,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: cargo fmt --check; cargo check -p micold-daemon --all-targets
         status: run
@@ -464,6 +469,7 @@ reviews:
     head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
     verdict: "CHANGES: F1 MAJOR fixed (coordinator_runtime_store.rs recorded in drift-M2.md; plan-drift.sh M2 now prints 'No plan drift for M2', the check the finding named)"
 declined: []
-handover: None.
+handover: |
+  M2 merged 2026-12-19 (PR #2749 -> 3d606be67). Built in 5 unit parts (opus, high); cloud units hit the 150k handover cap each part, so brief M3 units narrowly. Round 1 reviews found races (unconditional tick save, restart without compare-and-set, save failure after an effect, transient template read counted as an attempt), pod release after removal and missing tests; all fixed with red tests. CI shard 1 flaked on codex_resume two_sessions_in_one_directory (bind poll timeout, unrelated), passed on re-run. Next unit: Milestone M3 per tasks.md on a fresh branch from main. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs. The local-stack thread "Make coordinator pods work on local stack" was told M2 merged.
 escalation: None.
 followups: []
