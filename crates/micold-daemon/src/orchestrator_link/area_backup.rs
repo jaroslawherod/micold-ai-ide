@@ -5,8 +5,11 @@
 //! `ClientMsg::CoordinatorAreaBundle` per area after its commits: [`QUIET`] after the last commit
 //! with no further one, and at most [`MAX_WAIT`] after the first commit not yet sent. After each
 //! link confirmation every area it holds goes once. A bundle over [`BUNDLE_CAP`] is not sent: the
-//! frame carries its head and size alone (the over-cap notice). The rule is pure, so a test drives
-//! it with a manual clock, as `facts.rs`'s.
+//! frame carries its head and size alone (the over-cap notice). A bundle goes in parts of at most
+//! [`PART`] bytes on the link's backup queue, which its writer serves only when no other frame
+//! waits: no frame holds the writer past its deadline, and a pong or a routed frame never waits
+//! behind more than one part. The rule is pure, so a test drives it with a manual clock, as
+//! `facts.rs`'s.
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
@@ -25,6 +28,10 @@ pub const QUIET: Duration = Duration::from_secs(5);
 /// The longest a commit waits to be sent while commits keep coming.
 pub const MAX_WAIT: Duration = Duration::from_secs(30);
 
+/// The most bytes of a bundle in one frame: about 350 KB as base64, written well within the
+/// link's 9 s write deadline on an uplink of a few hundred kbit/s.
+pub const PART: usize = 256 * 1024;
+
 /// When and how large a daemon sends its areas' bundles; tests shorten them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BackupTiming {
@@ -34,6 +41,8 @@ pub struct BackupTiming {
     pub max_wait: Duration,
     /// The largest bundle sent; a larger one is the over-cap notice.
     pub cap: u64,
+    /// The most bytes of a bundle in one frame.
+    pub part: usize,
 }
 
 impl Default for BackupTiming {
@@ -42,6 +51,7 @@ impl Default for BackupTiming {
             quiet: QUIET,
             max_wait: MAX_WAIT,
             cap: BUNDLE_CAP,
+            part: PART,
         }
     }
 }
@@ -145,20 +155,32 @@ impl BackupRule {
     }
 }
 
-/// The frame of `coordinator`'s `bundle`: the bytes, or the over-cap notice when it has none.
+/// The frames of `coordinator`'s `bundle`, in order: its bytes in parts of at most `part` bytes,
+/// each with its offset, or the over-cap notice alone when it has none.
 #[must_use]
-pub fn frame(coordinator: &str, bundle: AreaBundle) -> ClientMsg {
-    ClientMsg::CoordinatorAreaBundle {
+pub fn frames(coordinator: &str, bundle: AreaBundle, part: usize) -> Vec<ClientMsg> {
+    let one = |offset: usize, bytes: Option<Vec<u8>>| ClientMsg::CoordinatorAreaBundle {
         coordinator: coordinator.to_owned(),
-        head: bundle.head,
+        head: bundle.head.clone(),
         size: bundle.size,
-        bundle: bundle.bytes,
+        offset: offset as u64,
+        bundle: bytes,
+    };
+    match &bundle.bytes {
+        None => vec![one(0, None)],
+        Some(bytes) if bytes.is_empty() => vec![one(0, Some(Vec::new()))],
+        Some(bytes) => bytes
+            .chunks(part.max(1))
+            .enumerate()
+            .map(|(i, chunk)| one(i * part.max(1), Some(chunk.to_vec())))
+            .collect(),
     }
 }
 
-/// Send `state`'s area bundles on `out` as `timing` says, for as long as the link stands: every
-/// area at once, then each after its commits. Bundles are made one at a time on a blocking thread,
-/// so an area's bundles go in the order they were made. A full queue leaves the area unsent.
+/// Send `state`'s area bundles on `out`, the link's backup queue, as `timing` says, for as long as
+/// the link stands: every area at once, then each after its commits. Bundles are made one at a
+/// time on a blocking thread and their parts go back to back, waiting for room on the queue, so an
+/// area's bundles go in the order they were made.
 pub async fn send(
     state: Arc<DaemonState>,
     timing: BackupTiming,
@@ -186,11 +208,12 @@ pub async fn send(
                 .unwrap_or_else(|e| Err(std::io::Error::other(e)));
             match made {
                 Ok(Some(bundle)) => {
-                    if out.try_send(encode(&frame(&coordinator, bundle))).is_ok() {
-                        rule.sent(&coordinator);
-                    } else {
-                        rule.retry(&coordinator, Instant::now());
+                    for part in frames(&coordinator, bundle, timing.part) {
+                        if out.send(encode(&part)).await.is_err() {
+                            return; // The link ended.
+                        }
                     }
+                    rule.sent(&coordinator);
                 }
                 Ok(None) => rule.sent(&coordinator),
                 Err(e) => {
@@ -225,6 +248,7 @@ mod tests {
         assert_eq!(timing.quiet, Duration::from_secs(5));
         assert_eq!(timing.max_wait, Duration::from_secs(30));
         assert_eq!(timing.cap, 4 * 1024 * 1024);
+        assert_eq!(timing.part, 256 * 1024);
     }
 
     #[test]
@@ -284,36 +308,81 @@ mod tests {
     }
 
     #[test]
-    fn an_over_cap_area_sends_the_notice_with_head_and_size() {
+    fn an_over_cap_area_sends_the_notice_alone_with_head_and_size() {
         let head = "0123456789abcdef0123456789abcdef01234567".to_string();
-        let notice = frame(
+        let notice = frames(
             "c1",
             AreaBundle {
                 head: head.clone(),
                 size: BUNDLE_CAP + 1,
                 bytes: None,
             },
+            PART,
         );
         assert_eq!(
             notice,
-            ClientMsg::CoordinatorAreaBundle {
+            vec![ClientMsg::CoordinatorAreaBundle {
                 coordinator: "c1".into(),
-                head: head.clone(),
+                head,
                 size: BUNDLE_CAP + 1,
+                offset: 0,
                 bundle: None,
-            }
+            }]
         );
-        let full = frame(
+    }
+
+    /// Review A M4 F1: no frame holds more than a part, so none holds the link's writer past its
+    /// deadline; the parts, joined in order at their offsets, are the bundle.
+    #[test]
+    fn a_bundle_goes_in_parts_no_larger_than_the_part_size_in_order() {
+        let bytes: Vec<u8> = (0..10).collect();
+        let parts = frames(
             "c1",
             AreaBundle {
-                head,
-                size: 2,
-                bytes: Some(vec![1, 2]),
+                head: "h".into(),
+                size: 10,
+                bytes: Some(bytes.clone()),
             },
+            4,
+        );
+        let mut joined = Vec::new();
+        for part in &parts {
+            let ClientMsg::CoordinatorAreaBundle {
+                coordinator,
+                head,
+                size,
+                offset,
+                bundle: Some(b),
+            } = part
+            else {
+                panic!("a part with bytes: {part:?}");
+            };
+            assert_eq!(
+                (coordinator.as_str(), head.as_str(), *size),
+                ("c1", "h", 10)
+            );
+            assert_eq!(*offset, joined.len() as u64, "parts in order");
+            assert!(b.len() <= 4, "a part of {} bytes", b.len());
+            joined.extend_from_slice(b);
+        }
+        assert_eq!(joined, bytes);
+        assert_eq!(parts.len(), 3);
+    }
+
+    #[test]
+    fn an_empty_bundle_is_one_empty_part() {
+        let parts = frames(
+            "c1",
+            AreaBundle {
+                head: "h".into(),
+                size: 0,
+                bytes: Some(Vec::new()),
+            },
+            4,
         );
         assert!(matches!(
-            full,
-            ClientMsg::CoordinatorAreaBundle { bundle: Some(b), .. } if b == [1, 2]
+            parts.as_slice(),
+            [ClientMsg::CoordinatorAreaBundle { offset: 0, bundle: Some(b), .. }] if b.is_empty()
         ));
     }
 }

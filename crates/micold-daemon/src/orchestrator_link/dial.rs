@@ -293,14 +293,10 @@ where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
     // Raw frames: routed ones are relayed as bytes, never decoded as messages.
-    let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
-    let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(OUTBOUND_QUEUE);
-    let mut writing = AbortOnDrop(tokio::spawn(async move {
-        while let Some(payload) = out_rx.recv().await {
-            send_bounded(&mut sink, payload).await?;
-        }
-        Ok::<(), io::Error>(())
-    }));
+    let (sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
+    let (out_tx, out_rx) = mpsc::channel::<Bytes>(OUTBOUND_QUEUE);
+    let (backup_tx, backup_rx) = mpsc::channel::<Bytes>(1);
+    let mut writing = AbortOnDrop(tokio::spawn(write_out(sink, out_rx, backup_rx)));
     let gateway = match (&state, peer) {
         (Some(state), Some(own)) => {
             let gateway = crate::mcp::peer::LinkGateway::new(own, out_tx.clone());
@@ -316,12 +312,12 @@ where
         .zip(state.clone())
         .map(|(timing, state)| super::facts::Reporter::new(timing, state));
     // Only when the verdict listed `coordinator-area-backup/1` (#2460 M4): the areas' bundles go
-    // beside the facts, on the same queue, until the link ends.
+    // in parts on their own queue, written only when no other frame waits, until the link ends.
     let _backup = backup.zip(state.clone()).map(|(timing, state)| {
         AbortOnDrop(tokio::spawn(super::area_backup::send(
             state,
             timing,
-            out_tx.clone(),
+            backup_tx,
             control_frame,
         )))
     });
@@ -573,6 +569,30 @@ async fn route_inbound(
     }
 }
 
+/// The link's one writer: every frame of `out` in order, and a frame of `backup` (an area bundle's
+/// part, #2460 M4) only when none of `out` waits, so a pong, an ack or a routed frame never waits
+/// behind more than one part. Ends when `out` closes, or with the first frame not written in time.
+async fn write_out<K>(
+    mut sink: K,
+    mut out: mpsc::Receiver<Bytes>,
+    mut backup: mpsc::Receiver<Bytes>,
+) -> io::Result<()>
+where
+    K: futures_util::Sink<Bytes, Error = io::Error> + Unpin,
+{
+    loop {
+        let payload = tokio::select! {
+            biased;
+            next = out.recv() => match next {
+                Some(payload) => payload,
+                None => return Ok(()),
+            },
+            Some(part) = backup.recv() => part,
+        };
+        send_bounded(&mut sink, payload).await?;
+    }
+}
+
 /// Send one frame, giving up after the deadline: a peer that stops reading must not stall the task.
 async fn send_bounded<K>(sink: &mut K, payload: Bytes) -> io::Result<()>
 where
@@ -581,4 +601,29 @@ where
     timeout(LIVENESS_DEADLINE, sink.send(payload))
         .await
         .map_err(|_| timed_out("a frame was not written"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review A M4 F1: with frames waiting on the link's queue, an area bundle's part waits for
+    /// them, so a pong never queues behind the parts of a large bundle.
+    #[tokio::test]
+    async fn a_backup_part_is_written_only_when_no_other_frame_waits() {
+        let (out_tx, out_rx) = mpsc::channel(8);
+        let (backup_tx, backup_rx) = mpsc::channel(1);
+        let (written_tx, mut written) = mpsc::channel::<Bytes>(8);
+        let sink = tokio_util::sync::PollSender::new(written_tx).sink_map_err(io::Error::other);
+        backup_tx.send(Bytes::from_static(b"part")).await.unwrap();
+        out_tx.send(Bytes::from_static(b"pong")).await.unwrap();
+        out_tx.send(Bytes::from_static(b"ack")).await.unwrap();
+        let writer = AbortOnDrop(tokio::spawn(write_out(sink, out_rx, backup_rx)));
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            got.push(written.recv().await.unwrap());
+        }
+        assert_eq!(got, [&b"pong"[..], b"ack", b"part"]);
+        drop((out_tx, backup_tx, writer));
+    }
 }

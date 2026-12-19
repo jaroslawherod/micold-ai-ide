@@ -121,6 +121,7 @@ fn bundle(coordinator: &str, head: &str, bytes: Option<Vec<u8>>) -> ClientMsg {
         coordinator: coordinator.to_owned(),
         head: head.to_owned(),
         size: bytes.as_ref().map_or(5 * 1024 * 1024, |b| b.len() as u64),
+        offset: 0,
         bundle: bytes,
     }
 }
@@ -343,5 +344,46 @@ async fn a_newer_frame_replaces_the_pending_one_and_is_never_overwritten_by_it()
     assert_eq!(
         *writer.written.lock().unwrap(),
         vec!["c0-head".to_string(), "second".to_string()]
+    );
+}
+
+/// Review A M4 F2: the pending backups hold at most their budget of bundle bytes, however many
+/// daemons send at once; a frame that would pass it is dropped, one that fits is kept.
+#[tokio::test(flavor = "multi_thread")]
+async fn pending_backups_never_hold_more_than_their_budget() {
+    let (release_tx, release_rx) = std::sync::mpsc::channel();
+    let (entered_tx, entered_rx) = std::sync::mpsc::channel();
+    let writer = Arc::new(HeldWriter {
+        written: Mutex::new(Vec::new()),
+        release: Mutex::new(Some(release_rx)),
+        entered: Mutex::new(Some(entered_tx)),
+    });
+    let held: Arc<dyn BackupWriter> = writer.clone();
+    let backups = AreaBackups::with_budget(2);
+    assert!(backups.offer(&held, received("c0", "c0-head")));
+    tokio::task::spawn_blocking(move || entered_rx.recv().unwrap())
+        .await
+        .unwrap();
+    assert!(backups.offer(&held, received("c1", "c1-head")));
+    assert!(backups.offer(&held, received("c2", "c2-head")));
+    assert!(
+        !backups.offer(&held, received("c3", "c3-head")),
+        "over the budget"
+    );
+    assert!(
+        backups.offer(&held, received("c1", "c1-newer")),
+        "replaces its own slot"
+    );
+    assert_eq!(backups.pending(), 2);
+    release_tx.send(()).unwrap();
+    crate::support::within("the kept ones are written", async {
+        while writer.written.lock().unwrap().len() < 3 {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await;
+    assert!(
+        backups.offer(&held, received("c3", "c3-later")),
+        "room again once written"
     );
 }

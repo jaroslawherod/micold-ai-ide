@@ -639,6 +639,8 @@ where
         .tenant
         .as_deref()
         .is_none_or(|t| t == micold_core::orchestrator::TenantId::default().as_str());
+    // This link's area bundle being joined from its parts (#2460 M4).
+    let mut joining = super::area_backups::Joining::default();
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
@@ -768,20 +770,23 @@ where
                             shared.facts().store(daemon.as_str(), link, facts, shared.now(), shared.wall_secs());
                         }
                     }
-                    Inbound::AreaBundle { coordinator, head, size, bundle } => {
-                        // Handed to the one writer, never waited on: the store decides whether
-                        // this daemon's bundle is kept (FR-023).
-                        if let (Some(tokens), true) = (shared.token_store(), default_tenant) {
+                    Inbound::AreaBundle(part) => {
+                        // Joined on this link, then handed to the one writer, never waited on: the
+                        // store decides whether this daemon's bundle is kept (FR-023).
+                        let received_at = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
+                        let tokens = shared.token_store().filter(|_| default_tenant);
+                        let joined = tokens.map(|_| joining.part(daemon.as_str(), part, received_at));
+                        if let (Some(tokens), Some(Some(received))) = (tokens, joined) {
                             let writer: Arc<dyn super::area_backups::BackupWriter> =
                                 Arc::clone(tokens) as _;
-                            shared.area_backups().offer(&writer, super::area_backups::Received {
-                                daemon: daemon.as_str().to_owned(),
-                                coordinator,
-                                head,
-                                size,
-                                bundle,
-                                received_at: i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX),
-                            });
+                            let coordinator = received.coordinator.clone();
+                            if !shared.area_backups().offer(&writer, received) {
+                                tracing::warn!(
+                                    daemon = daemon.as_str(),
+                                    coordinator,
+                                    "an area backup was dropped: the pending backups are full"
+                                );
+                            }
                         }
                     }
                     Inbound::Peer {
@@ -983,12 +988,7 @@ enum Inbound {
     /// A daemon's `DaemonFacts` from a link that announced `daemon-facts/1` (#2452).
     Facts(micold_core::orchestrator::facts::DaemonFacts),
     /// A daemon's area backup from a link that announced `coordinator-area-backup/1` (#2460 M4).
-    AreaBundle {
-        coordinator: String,
-        head: String,
-        size: u64,
-        bundle: Option<Vec<u8>>,
-    },
+    AreaBundle(super::area_backups::Part),
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
@@ -1034,13 +1034,15 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                 coordinator,
                 head,
                 size,
+                offset,
                 bundle,
-            }) if backup => Inbound::AreaBundle {
+            }) if backup => Inbound::AreaBundle(super::area_backups::Part {
                 coordinator,
                 head,
                 size,
+                offset,
                 bundle,
-            },
+            }),
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled
@@ -1162,11 +1164,12 @@ mod tests {
             coordinator: "c1".into(),
             head: "h".into(),
             size: 1,
+            offset: 0,
             bundle: Some(vec![7]),
         });
         assert!(matches!(
             read(true, &payload),
-            Inbound::AreaBundle { coordinator, bundle: Some(b), .. }
+            Inbound::AreaBundle(super::super::area_backups::Part { coordinator, bundle: Some(b), .. })
                 if coordinator == "c1" && b == [7]
         ));
         assert!(matches!(read(false, &payload), Inbound::Handled));

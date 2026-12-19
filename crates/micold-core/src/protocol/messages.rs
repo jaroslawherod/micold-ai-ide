@@ -1689,11 +1689,16 @@ pub enum ClientMsg {
         coordinator: String,
         /// The commit of the area's branch `state`.
         head: String,
-        /// The bundle's length in bytes.
+        /// The whole bundle's length in bytes.
         size: u64,
-        /// `git bundle create --branches` of the area's repository, base64 in JSON; absent when
-        /// `size` is over the 4 MiB cap (the over-cap notice). JSON only: the frame never goes
-        /// over postcard.
+        /// Where this part's bytes start in the whole bundle. A bundle goes in parts of at most
+        /// 256 KiB, in order, so no frame holds the link's writer past its deadline; the
+        /// orchestrator joins them and keeps the bundle when its `size` bytes are in.
+        #[serde(default)]
+        offset: u64,
+        /// This part of `git bundle create --branches` of the area's repository, base64 in JSON;
+        /// absent when `size` is over the 4 MiB cap (the over-cap notice). JSON only: the frame
+        /// never goes over postcard.
         #[serde(
             default,
             skip_serializing_if = "Option::is_none",
@@ -4625,6 +4630,7 @@ mod coordinator_area_bundle_tests {
             coordinator: "c1".into(),
             head: "0123456789abcdef0123456789abcdef01234567".into(),
             size: 4,
+            offset: 0,
             bundle: Some(vec![1, 2, 3, 4]),
         };
         let json = serde_json::to_value(&msg).unwrap();
@@ -4641,6 +4647,7 @@ mod coordinator_area_bundle_tests {
             coordinator: "c1".into(),
             head: "0123456789abcdef0123456789abcdef01234567".into(),
             size: 5 * 1024 * 1024,
+            offset: 0,
             bundle: None,
         };
         let json = serde_json::to_value(&msg).unwrap();
@@ -4648,5 +4655,24 @@ mod coordinator_area_bundle_tests {
         assert!(!fields.contains_key("bundle"), "{json}");
         assert_eq!(fields["size"], 5 * 1024 * 1024);
         assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn a_later_part_carries_its_offset_and_a_frame_without_one_starts_at_zero() {
+        let msg = ClientMsg::CoordinatorAreaBundle {
+            coordinator: "c1".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 6,
+            offset: 4,
+            bundle: Some(vec![5, 6]),
+        };
+        let json = serde_json::to_value(&msg).unwrap();
+        assert_eq!(json["CoordinatorAreaBundle"]["offset"], 4, "{json}");
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), msg);
+        let old = serde_json::json!({"CoordinatorAreaBundle": {"coordinator": "c1", "head": "h", "size": 1, "bundle": "AQ=="}});
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(old).unwrap(),
+            ClientMsg::CoordinatorAreaBundle { offset: 0, .. }
+        ));
     }
 }

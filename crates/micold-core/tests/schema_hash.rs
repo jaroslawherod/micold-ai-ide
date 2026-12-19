@@ -643,6 +643,7 @@ fn the_area_backup_frame_is_in_the_hashed_source() {
         "CoordinatorAreaBundle {",
         "head: String,",
         "size: u64,",
+        "offset: u64,",
         "bundle: Option<Vec<u8>>,",
     ] {
         assert!(

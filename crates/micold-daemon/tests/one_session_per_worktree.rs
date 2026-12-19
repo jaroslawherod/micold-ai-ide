@@ -2166,6 +2166,7 @@ async fn an_area_backup_sent_to_a_daemon_is_refused() {
                 coordinator: "c-1".into(),
                 head: "0".repeat(40),
                 size: 3,
+                offset: 0,
                 bundle: Some(vec![1, 2, 3]),
             },
         )
