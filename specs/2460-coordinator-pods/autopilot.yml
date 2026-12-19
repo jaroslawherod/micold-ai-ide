@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5o3ifl
 started: 2026-12-18
 phase: milestones
-next_step: "M2 running on claude/project-thread-5o3ifl (from origin/main 39bec2352). Was: M1 merged (PR #2737, squash b81502e69). Next: milestone M2 (dedicated pod start, T015-T023, kind e2e C4-C6) in a fresh thread via /speckit-autopilot resume (merge on green approved by jaro, card 2026-12-18, for all #2460 PRs; tell the local-stack thread \"Make coordinator pods work on local stack\" when M2 merges); then M3 (T024-T032, C7-C9); then M4 per D15 (state-area bundle backup: spec/plan amendment of FR-019, review, tasks, kind e2e)."
+next_step: "M2 part 4 done (T015-T023 ticked, pushed on claude/project-thread-5o3ifl at 854c7fc24); reviews A and B of M2 pending: prompts /tmp/scratch-2460-m2/review-a-prompt.txt and review-b-prompt.txt; PR title and body /tmp/scratch-2460-m2/pr-title.txt, pr-body.md (orchestrator opens the draft PR). After merge: tell the local-stack thread \"Make coordinator pods work on local stack\"; then M3 (T024-T032, C7-C9, relink knob 150 s in ci/coordinator.yaml); then M4 per D15."
 prs:
   - pr: 2732
     purpose: design
@@ -409,11 +409,19 @@ reviews:
     snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
     head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
     verdict: CLEAN
+  - review: Review A M2 (code-review high)
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "6a5f29d1d957989fbd25516af98e8e414432e780:854c7fc24a6ca404a99cad62acbd2e6852a31789"
+    head: 854c7fc24a6ca404a99cad62acbd2e6852a31789
+    verdict: pending
+  - review: Review B M2 (conformance)
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "6a5f29d1d957989fbd25516af98e8e414432e780:854c7fc24a6ca404a99cad62acbd2e6852a31789"
+    head: 854c7fc24a6ca404a99cad62acbd2e6852a31789
+    verdict: pending
 declined: []
-handover: |
-  M2 part 3 (milestone unit, branch claude/project-thread-5o3ifl, base origin/main 39bec2352; previous PR #2748 merged 39bec2352). No PR opened yet; reviews for M2 not run yet. Handed over at the 150k context cap.
-  Done in part 3 (48661ffa1 + the T021 commit): T019 rest = orchestrator/coordinator_hooks.rs (CoordinatorHooks {created, restarted}; DedicatedPods::install(tokens, Weak<dyn LinkDirectory>, provisioning, POLL 2 s) installs itself only when ProvisioningService::coordinator_template() is set, i.e. crd backend with a kube client, US1.4; Ports = PodPorts adapter; Owners = CoordinatorOwners over SqlCoordinatorRuntimeStore::dedicated_on). coordinator_runtime.rs: start_in_area (area row + AreaAsk::Start, returns AreaSession{session, briefing}), write_mirror, restart (start_coordinator: no_dedicated_pod / not_failed / removed, PodRecord::restarted, audit coordinator.started). tokens.rs: coordinator_hooks OnceLock + set_coordinator_hooks + the one created() call after create_coordinator's audit. ws.rs StartCoordinator arm (then hooks.restarted). core: RequestBody::StartCoordinator (classify Write, user-only list), ProvisionedSummary.coordinator: Option<ProvisionedCoordinator{id,name,state,cause}>, NewUnit::for_coordinator + coordinator(); MemoryUnitStore and SqlUnitStore::start_unit use it; directory.rs record_unit attributes via dedicated_on. mod.rs: build_provisioning sets CoordinatorTemplate (KubeTemplates, settings.crd_template) for crd; serve installs DedicatedPods after the directory is built. Gap closed: a refused session start is a failed attempt (coordinator.pod.failed, detail names the refusal), instance removed, bounded by FR-005 (lib test a_daemon_that_refuses_the_session_is_a_bounded_failed_attempt). T020: provisioning/service.rs refuses stop/remove/replace/edit/start of an owned row with coordinator_owned naming the coordinator (before authorize), rows() fills summary.coordinator; test in tests/provisioning_client_api.rs (not tests/orchestrator/coordinator_provisioning.rs: that rig already serves the provisioning requests; record in drift-M2.md). T021: ProvisionedDaemons.tsx shows coordinator {name, state, cause} and hides owner actions; i18n coordinator.pod.ownedBy/owned, coordinator.state.*, coordinator.pod.<camelCase cause> (the catalog test requires camelCase ids; the client maps not_enrolled -> notEnrolled); schema and TS regenerated (pnpm install --filter @micold/protocol then scripts/api-types.sh).
-  Next: (1) T018 red-first full-stack test crates/micold-daemon/tests/orchestrator/coordinator_pods.rs (wire it in tests/orchestrator/main.rs): no harness runs tokens + provisioning + hooks together yet. Suggested rig: TokenService::open on a temp sqlite StoreHandle + Detached::new(...).with_provisioning(ProvisioningService over CrdProvisioner(FakeInstances) or FakeProvisioner) + svc.set_coordinator_template(CoordinatorTemplate{api: FakeTemplates, name}) + DedicatedPods::install(&tokens, Arc::downgrade(&detached.directory()) , &svc, short poll); create_coordinator through tokens on a blocking thread; assert one provisioned row, runtime row starting -> running only after a linked fake daemon (crate::linked_daemon with the row id) and the session; store reopen; no hooks without a template (US1.4); a unit started on the dedicated daemon is attributed (record_unit). Alternatively make the ws_support Api accept a provisioning service (run_configured_with_api has no provisioning parameter). Tick T018, T019, T020, T021 in tasks.md once T018 is green.
-  (2) T022 kind shard C4-C6: scripts/e2e-kind-coordinator.sh, deploy/helm/micold/ci/coordinator.yaml (enrol 30 s, relink 150 s), the coordinator shard row in .github/workflows/ci.yml, scripts/e2e-kind.sh, scripts/e2e-inventory.txt, scripts/tests/e2e-images.test.sh; read quickstart.md C4-C6 and scripts/e2e-kind-coordinator-area.sh (M1) first. (3) T023 docs: docs/user-guide/coordinators.md (dedicated pod, states, causes, 3 attempts, start_coordinator), provisioned-daemons.md (coordinator_owned, the coordinator on the row), daemon-templates.md (coordinator entry, retention keep refused). (4) drift-M2.md (T020 test file). (5) clippy again on what T018 adds, then verify.md: review A/B prompts to /tmp/scratch-2460-m2/, REVIEW-NEEDED; PR title "#2460: <issue title> — M2 pod start" and body to the scratchpad.
+handover: None.
 escalation: None.
 followups: []
