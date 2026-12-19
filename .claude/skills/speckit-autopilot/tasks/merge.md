@@ -15,11 +15,11 @@ AUTOPILOT_LOG_DIR="$SCRATCHPAD" setsid nohup \
   bash -c 'echo $$ >"$0.pid"; scripts/autopilot/wait-merge.sh <n>; echo "WAIT_EXIT=$?"' "$log" \
   >"$log" 2>&1 &
 # then, with run_in_background (stops too if the script was killed without a result):
-until grep -q '^WAIT_EXIT=' "$log" || ! kill -0 "$(cat "$log.pid")" 2>/dev/null; do sleep 30; done
+until grep -q '^WAIT_EXIT=' "$log" || ! kill -0 "$(cat "$log.pid")" 2>/dev/null; do scripts/autopilot/unit-state.sh beat; sleep 30; done
 tail -6 "$log"
 ```
 
-A daemon restart kills this wait and wakes nobody: on any wake, `gh pr view <n> --json state` before waiting again (`resume.sh` prints `MERGED-WHILE-AWAY`).
+A daemon restart kills this wait and wakes nobody: on any wake, `gh pr view <n> --json state` before waiting again (`resume.sh` prints `MERGED-WHILE-AWAY`). It keeps `.autopilot/watcher-<n>.json` (pid, beat) and logs under `.autopilot/logs/` ([formats](../schemas/formats.md)).
 It waits for `ci complete`, runs the verdict guard and squash-merges pinned to the head; never merge
 by hand (`gate-hook.sh` denies it), `--delete-branch` or `--admin`. Tooling-only diffs: [ci.md](ci.md). A docs-only chore (no tests, only the completeness check): [docs-only.md](docs-only.md). The e2e jobs run on a PR only on demand: [e2e.md](e2e.md), before merging a change they cover.
 
