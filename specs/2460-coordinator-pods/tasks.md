@@ -39,7 +39,7 @@ first. **Documentation**: the user-guide tasks sit in the milestone that ships t
 - [x] T020 [P] [US1] Test: in `crates/micold-daemon/tests/orchestrator/coordinator_provisioning.rs`, the provisioning service refuses `Stop`, `Remove`, `Replace`, `Edit`, `Start` of a coordinator-owned row with `coordinator_owned`; `summary_of` carries `coordinator {id, name, state, cause}` (FR-015); client test `apps/client/tests/settings/provisionedDaemons.test.tsx`
 - [x] T021 [US1] `crates/micold-daemon/src/orchestrator/provisioning/service.rs` (refusal, `summary.coordinator`), `apps/client/src/features/settings/ProvisionedDaemons.tsx`, i18n keys `coordinator.*` in `apps/client/src/i18n/{en,pl}.json`, regenerated protocol schema
 - [x] T022 [US2] Kind e2e C4 to C6: new `coordinator` shard `scripts/e2e-kind-coordinator.sh`, `deploy/helm/micold/ci/coordinator.yaml` (enrol 30 s, relink 150 s), the shard row in `.github/workflows/ci.yml`, `scripts/e2e-kind.sh`, `scripts/e2e-inventory.txt`, `scripts/tests/e2e-images.test.sh` (FR-016)
-- [ ] T023 [US1] User guide: `docs/user-guide/coordinators.md` (dedicated pod, states and causes, bounds), `docs/user-guide/provisioned-daemons.md`, `docs/user-guide/daemon-templates.md` (coordinator entry, retention)
+- [x] T023 [US1] User guide: `docs/user-guide/coordinators.md` (dedicated pod, states and causes, bounds), `docs/user-guide/provisioned-daemons.md`, `docs/user-guide/daemon-templates.md` (coordinator entry, retention)
 
 **Checkpoint M2**: C4 to C6 pass in the `coordinator` shard; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator coordinator_`.
 

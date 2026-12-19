@@ -161,6 +161,15 @@ ahead. The reply is `removed` with `leftovers`: when the cluster is unreachable,
 is still removed and each object that could not be deleted is listed there, to delete by hand
 (select with the label `micold.dev/daemon=<id>`).
 
+## A coordinator's daemon
+
+A coordinator created on the `crd` backend gets a provisioned daemon of its own
+([Coordinators](coordinators.md#a-daemon-of-its-own)). Its row in `list_provisioned_daemons` carries
+`coordinator {id, name, state, cause}`, and the web client shows "Dedicated daemon of coordinator
+<name>" with the coordinator's state instead of the owner's actions. The coordinator manages that
+daemon: stop, remove, replace, edit and start of it are refused `coordinator_owned`, naming the
+coordinator, for every role. Removing the coordinator releases it.
+
 ## Not yet available
 
 Egress from the orchestrator pod to the Kubernetes API is not covered by the chart's network policy
