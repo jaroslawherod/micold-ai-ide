@@ -124,4 +124,10 @@ if [ "$rc" != 0 ] && grep -q "containerd does not hold docker.io/library/img:1" 
 then pass "an import that left the name out fails the load, naming what containerd holds"
 else fail "import unnamed: rc=$rc $(cat "$tmp/cri.out")"; fi
 
+# containerd_ref: the name containerd stores an image under.
+for c in "img:1=docker.io/library/img:1" "img=docker.io/library/img:latest" "org/img:2=docker.io/org/img:2" \
+  "ghcr.io/o/img=ghcr.io/o/img:latest" "localhost:5000/img@sha256:ab=localhost:5000/img@sha256:ab"; do
+  check "containerd_ref ${c%%=*}" "${c#*=}" "$(bash -c ". '$ROOT/scripts/container-runtime.sh'; containerd_ref '${c%%=*}'")"
+done
+
 exit "$failures"

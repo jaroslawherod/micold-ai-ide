@@ -57,11 +57,13 @@ kind_load_image() {
   kind_wait_cri_image "$cluster" "$(containerd_ref "$image")"
 }
 
-# containerd_ref <image>: the name containerd stores it under (img:1 -> docker.io/library/img:1).
+# containerd_ref <image>: the name containerd stores it under (img -> docker.io/library/img:latest).
 containerd_ref() {
-  case "$1" in
-    */*) case "${1%%/*}" in *.* | *:* | localhost) echo "$1" ;; *) echo "docker.io/$1" ;; esac ;;
-    *) echo "docker.io/library/$1" ;;
+  local ref="$1"
+  case "${ref##*/}" in *:* | *@*) ;; *) ref="$ref:latest" ;; esac
+  case "$ref" in
+    */*) case "${ref%%/*}" in *.* | *:* | localhost) echo "$ref" ;; *) echo "docker.io/$ref" ;; esac ;;
+    *) echo "docker.io/library/$ref" ;;
   esac
 }
 
