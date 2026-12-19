@@ -17,7 +17,7 @@ use micold_core::orchestrator::route::{ClientId, ClientKey};
 use micold_core::orchestrator::Health;
 use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::messages::{
-    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows,
+    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows, WireLifecycle,
 };
 use micold_core::protocol::routing::{
     control_body, control_payload, decode_routed_payload, encode_opaque_payload, ConnectionId,
@@ -109,6 +109,59 @@ pub(crate) async fn ask(
         _ => None,
     })
     .await
+}
+
+/// Which of a daemon's sessions a probe counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Probed {
+    /// Every session it holds, ended ones too: a replace or a stop must not tear down an
+    /// interrupted-resumable session unconfirmed (#1957, FR-007a; review A2 M3 F1).
+    Every,
+    /// Only the sessions that run or are about to: the watch that tells a coordinator's session
+    /// ended (#2460 FR-009; review A M3 F6).
+    Live,
+}
+
+/// The ids of the sessions `daemon` holds, a coordinator's in its state area too (#2460 FR-009:
+/// the probe that tells a coordinator's session ended must see it), from the `Welcome`.
+pub(crate) async fn session_ids(
+    shared: &Arc<Shared>,
+    daemon: &WireDaemonId,
+    probed: Probed,
+) -> Result<Vec<String>, MissingReason> {
+    converse(shared, daemon, None, |msg| match msg {
+        DaemonMsg::Welcome { catalog, .. } => Some(ids_of(
+            catalog
+                .projects
+                .into_iter()
+                .flat_map(|p| p.sessions)
+                .map(|s| (s.id.to_string(), s.lifecycle)),
+            probed,
+        )),
+        _ => None,
+    })
+    .await
+}
+
+/// The ids among `sessions` that `probed` counts, in order.
+fn ids_of(
+    sessions: impl IntoIterator<Item = (String, WireLifecycle)>,
+    probed: Probed,
+) -> Vec<String> {
+    sessions
+        .into_iter()
+        .filter(|(_, lifecycle)| probed == Probed::Every || hosts(lifecycle))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Whether a session in `lifecycle` runs, or is about to (review A M3 F6): an exited, failed or
+/// interrupted one is a session that ended (FR-009).
+fn hosts(lifecycle: &WireLifecycle) -> bool {
+    !matches!(
+        lifecycle,
+        WireLifecycle::Idle | WireLifecycle::Failed { .. } | WireLifecycle::InterruptedResumable
+    )
 }
 
 /// A one-shot conversation with `daemon` on its link: `Hello`, then `request` once the `Welcome`
@@ -410,6 +463,52 @@ fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
         }
         ListKind::Sessions => {
             ListRows::Sessions(projects.into_iter().flat_map(|p| p.sessions).collect())
+        }
+    }
+}
+
+#[cfg(test)]
+mod hosts_tests {
+    use super::*;
+
+    /// Review A2 M3 F1: a replace or a stop (#1957, FR-007a) must see an interrupted-resumable,
+    /// failed or idle session too; only the coordinator watch (FR-009) keeps the live ones.
+    #[test]
+    fn a_replace_probe_sees_every_session_and_the_watch_only_live_ones() {
+        let sessions = || {
+            vec![
+                ("run".to_owned(), WireLifecycle::Running),
+                ("paused".to_owned(), WireLifecycle::InterruptedResumable),
+                ("idle".to_owned(), WireLifecycle::Idle),
+            ]
+        };
+        assert_eq!(
+            ids_of(sessions(), Probed::Every),
+            vec!["run", "paused", "idle"]
+        );
+        assert_eq!(ids_of(sessions(), Probed::Live), vec!["run"]);
+    }
+
+    #[test]
+    fn only_a_running_or_starting_session_is_hosted() {
+        let failed = WireLifecycle::Failed {
+            reason: "exited".into(),
+            attempts: 3,
+        };
+        for ended in [
+            WireLifecycle::Idle,
+            failed,
+            WireLifecycle::InterruptedResumable,
+        ] {
+            assert!(!hosts(&ended), "{ended:?}");
+        }
+        for live in [
+            WireLifecycle::Starting,
+            WireLifecycle::Running,
+            WireLifecycle::Restarting { attempts: 1 },
+            WireLifecycle::WaitingForMemory,
+        ] {
+            assert!(hosts(&live), "{live:?}");
         }
     }
 }

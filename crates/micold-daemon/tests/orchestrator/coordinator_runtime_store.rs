@@ -203,6 +203,45 @@ fn a_conditional_put_writes_only_over_the_expected_state() {
     assert_eq!(runtime.get(&c1).unwrap(), Some(removed));
 }
 
+/// #2460 M3 review r3 (A F1): the boot clear of `unlinked_since` writes that column only, and only
+/// over the expected state, so a hook's newer session or briefing written after the boot read stays.
+#[test]
+fn clearing_unlinked_since_keeps_every_other_field() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = StoreHandle::open_sqlite(dir.path()).unwrap();
+    let c1 = created(&db, "api");
+    let runtime = store(&db);
+    assert!(
+        !runtime
+            .clear_unlinked_since(&c1, PodState::Running)
+            .unwrap(),
+        "no row yet"
+    );
+    let newer = RuntimeRow {
+        placement: Placement::Dedicated,
+        session: Some("s2".into()),
+        last_briefing: Some("newer".into()),
+        unlinked_since: Some(150),
+        updated_at: 160,
+        ..running(&c1)
+    };
+    runtime.put(&newer).unwrap();
+    assert!(!runtime
+        .clear_unlinked_since(&c1, PodState::Starting)
+        .unwrap());
+    assert_eq!(runtime.get(&c1).unwrap(), Some(newer.clone()));
+    assert!(runtime
+        .clear_unlinked_since(&c1, PodState::Running)
+        .unwrap());
+    assert_eq!(
+        runtime.get(&c1).unwrap(),
+        Some(RuntimeRow {
+            unlinked_since: None,
+            ..newer
+        })
+    );
+}
+
 /// #2460 M2 review r1 (A F5, B F1): a removed or removing coordinator owns no daemon, so its
 /// dedicated daemon is the owner's to stop or remove again.
 #[test]

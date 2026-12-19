@@ -26,7 +26,9 @@ coordinator's units.
 |---|---|
 | `starting` | its daemon is being made, is enrolling, or its session is starting |
 | `running` | its daemon is linked and its session runs |
+| `recovering` | its daemon was lost; a new one is being made and its session started there |
 | `failed` | three attempts failed; `cause` says why, `cause_detail` gives the last error |
+| `removing`, `removed` | it is being removed, or was |
 
 The coordinator is `running` only once its daemon has linked and the session has started. A start
 that fails (the daemon does not enrol within the bound, its pod cannot be scheduled, the quota
@@ -41,6 +43,8 @@ third the coordinator is `failed` and no further daemon is made. `attempts` coun
 | `coordinator.pod.no_template` | the template is missing or cannot make pods; no daemon is made, the attempt counts |
 | `coordinator.pod.retention_keep` | the template keeps volume claims (`storage.retention: keep`); no attempt is made |
 | `coordinator.pod.failed` | any other failure, named in `cause_detail` |
+| `coordinator.pod.lost` | its daemon was lost (see below) again within ten minutes of running |
+| `coordinator.pod.session_ended` | its session ended again within ten minutes of running |
 
 A start while the daemon listener is not running waits for it and uses up no attempt.
 
@@ -51,6 +55,38 @@ a coordinator without a daemon of its own, `not_failed` while it is starting or 
 cluster connection when it started; the coordinator stays `failed`), and `removed` for a removed
 one. `start_coordinator_session` is refused `dedicated_pod` for a coordinator with a daemon of its
 own.
+
+## When its pod is lost
+
+The orchestrator watches a running coordinator's daemon. Its pod counts as lost when:
+
+- its `DaemonInstance` is gone or failed (the pod and its claim were deleted, the node went away);
+- its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s);
+- its daemon comes back without the state area: its volume is new.
+
+A lost pod is retired: its daemon is removed from the provisioned daemons and its id revoked, so it
+is refused if it ever links again, and the coordinator's units that were running on it read
+`stopped` (they keep the daemon they ran on). The coordinator reads `recovering` while a new daemon
+is made from the template; once it links, a new session starts in a new state area and the
+coordinator is `running` again.
+
+The new session's first prompt says that the previous session and its state area are gone, and
+names the coordinator, its projects and each unit that was interrupted (project, worktree, attempt,
+PR). It is written from the orchestrator's records alone and names no daemon. It is kept with the
+coordinator, so an orchestrator restarted during the recovery sends the same one.
+
+What is lost with a pod: the session's conversation, and the state area's `memory.md`,
+`decisions.md` and `notes/`. What is not: the coordinator, its projects, its units and their pull
+requests, which the orchestrator keeps.
+
+When only the session ends and the daemon stays linked, the session is started again in the same
+state area, whose notes are kept; its prompt lists the coordinator's live units. A daemon that
+relinks within the bound with its session still running changes nothing.
+
+A recovery counts like a start: a loss within ten minutes of running uses up one attempt, and after
+the third in a row the coordinator is `failed`, cause `coordinator.pod.lost` (or
+`coordinator.pod.session_ended`). A restart of the orchestrator takes over the coordinator where
+it was: a start or recovery under way goes on with the same daemon, and no second daemon is made.
 
 ## Starting a coordinator's session
 
@@ -111,3 +147,8 @@ so losing a daemon loses only the area's notes.
 `remove_coordinator {coordinator}` stops its session and removes its state area from every daemon
 that holds one. An offline daemon removes it when it next links. The coordinator then reads as
 `removed`, and every later request on it is refused.
+
+A coordinator with a daemon of its own reads `removing` first, which stops any start or recovery:
+a daemon being made is cancelled, and no new one is made. Its daemon is then removed with its pod,
+Secret and claim, and with them the state area. An orchestrator restarted during a removal finishes
+it.

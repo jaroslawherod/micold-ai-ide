@@ -158,3 +158,47 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   calls `hooks.restarted` itself. Lib coordinator_ 15, orchestrator coordinator_ 19 (+1 Postgres ignored),
   provisioning_client_api 7, client jest 157 passed. Refactor: the wire tests share `failed_coordinator`,
   `never_enrolling`, `link_bare`, `assert_refused`.
+
+## Cycle 14 — M3 review round 1 fixes (A F1-F8, B F2)
+
+- red (core, `cargo test -p micold-core --lib coordinator_pod`, 3 failed of 32):
+  `a_started_answer_is_one_session_end_on_the_same_instance` (F7: `RemoveInstance` where `Retire` is due),
+  `an_unread_row_or_link_moves_no_relink_clock` (F5: the clock started on an unread row), `a_loss_forgets_the_last_briefing`
+  (F8: the last session's briefing kept).
+- red (daemon, new signatures with the old behaviour stubbed: answer effects dropped, `retire` errors ignored,
+  `claim` always true, `released` true when it gave up, `hosts` always true; 7 failed):
+  `an_area_missing_answer_to_a_restart_retires_the_instance` (F1, B F2), `a_retire_that_cannot_remove_the_row_records_no_loss`
+  (F3), `a_coordinator_is_driven_by_one_task_at_a_time` (F2), `a_row_that_stays_busy_is_not_released_and_a_gone_one_is`
+  (F4), `only_a_running_or_starting_session_is_hosted` (F6), `a_restart_in_the_area_replaces_a_session_that_no_longer_runs`
+  (F6: `Create(Occupied(..))` for a stopped session), `removal_stops_the_units_on_the_coordinators_pod` (F7: unit
+  `Running` after the removal).
+- green: core 32; daemon lib coordinator_pods/coordinator_hooks/hosts 15, config/list/coordinator_ 61;
+  `--test orchestrator coordinator` 33 (+1 Postgres ignored). fmt and clippy (`-D warnings`) clean.
+
+## Cycle 15 — M3 review round 2 fixes (A2 F1-F6, B2 F1)
+
+- red (each test written before its fix and run on the unfixed code; 5 failed for the reason named):
+  `a_third_session_end_whose_retire_fails_is_retired_again_and_ends_failed` (F2: the session restarted
+  three times, `["inst-1", "inst-1", "inst-1"]`), `an_unread_row_keeps_the_coordinator_watched` (F3:
+  nothing retired, the task ended on the unread row), `a_restart_gives_an_unlinked_daemon_the_whole_relink_bound_again`
+  (F4: the instance replaced on the restarted orchestrator's first look), and, failing to compile for
+  the missing selector, `a_replace_probe_sees_every_session_and_the_watch_only_live_ones` (F1) and
+  `units_are_picked_by_coordinator_daemon_and_state` (F5, F6).
+- green: daemon lib `coordinator_` 22, `hosts_tests` 2; `--test orchestrator coordinator` 34 (+1 Postgres
+  ignored); provisioning_stop_remove 8, provisioning_version 6, provisioning_client_api 7. fmt and clippy
+  (`-D warnings`) clean.
+
+## Cycle 16 — CI red on PR #2752 (daemon test, kind C2, kind C7)
+
+- red: `cargo test -p micold-daemon --test one_session_per_worktree a_coordinator_area_holds` failed
+  on 007a4892e as in CI (`one_session_per_worktree.rs:1925`: `CoordinatorSessionStarted { area_created:
+  false }` where the M1 test still expected `Busy` after the stop). The test was wrong against FR-009 /
+  FR-018 (drift-M3.md, *CI red on PR #2752*); rewritten to assert `Busy` while live and a replacing
+  session after the stop. Kind C2 and C7 cannot run here: both script expectations were wrong
+  against M3 (stop asks to confirm the area session; a new area has 2 creation commits plus ledger
+  mirror writes) and were reasoned from the scripts and `state_area.rs`, `list.rs`, `service.rs`.
+- characterization (passes on the unchanged code, pins what C7 now reads):
+  `state_area::a_new_areas_history_is_the_root_the_layout_and_ledger_writes`.
+- green: `--test one_session_per_worktree coordinator` 1; `--test main state_area` 9;
+  `scripts/tests/e2e-kind.test.sh`, `e2e-kind-common.test.sh` pass; `bash -n` both kind scripts; fmt
+  and clippy `-p micold-daemon --lib --tests -D warnings` clean.

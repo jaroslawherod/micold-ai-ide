@@ -696,6 +696,7 @@ async fn build_provisioning(
             service.set_coordinator_template(provisioning::CoordinatorTemplate {
                 api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
                 name: settings.crd_template.clone(),
+                relink_secs: settings.coordinator_relink_secs,
             });
         }
     }
@@ -1519,7 +1520,14 @@ async fn serve_all(
         // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
         if let (Some(tokens), Some(service)) = (&hooked, &pods) {
             let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
-            coordinator_hooks::DedicatedPods::install(tokens, weak, service, pod_poll);
+            let enrollment = shared.enrollment().cloned();
+            coordinator_hooks::DedicatedPods::install(
+                tokens,
+                weak,
+                service,
+                enrollment.as_ref(),
+                pod_poll,
+            );
         }
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         // #2460 (FR-020): a coordinator area removal waiting for a daemon is sent when it links.
@@ -1618,7 +1626,8 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a) and
+/// whether a coordinator's session still runs (#2460 FR-009): a coordinator's own session counts.
 struct SessionProbe(std::sync::Weak<Shared>);
 
 impl provisioning::DaemonProbe for SessionProbe {
@@ -1626,32 +1635,35 @@ impl provisioning::DaemonProbe for SessionProbe {
         &'a self,
         daemon: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(async move {
-            let shared = self.0.upgrade()?;
-            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            let asked = tokio::time::timeout(
-                list::LIST_DEADLINE,
-                list::ask(
-                    &shared,
-                    &id,
-                    micold_core::protocol::routing::ListKind::Sessions,
-                ),
-            )
-            .await;
-            match asked {
-                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
-                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
-                }
-                // A daemon that is not linked (offline, or refused for its version) has no
-                // route to ask: it is not known to run a session.
-                Ok(Err(
-                    micold_core::protocol::routing::MissingReason::Offline
-                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
-                )) => Some(Vec::new()),
-                // Linked but silent, or an unexpected answer: cannot be told.
-                _ => None,
-            }
-        })
+        Box::pin(self.probe(daemon, list::Probed::Every))
+    }
+
+    fn live_sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(self.probe(daemon, list::Probed::Live))
+    }
+}
+
+impl SessionProbe {
+    async fn probe(&self, daemon: &str, probed: list::Probed) -> Option<Vec<String>> {
+        let shared = self.0.upgrade()?;
+        let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+        let asked =
+            tokio::time::timeout(list::LIST_DEADLINE, list::session_ids(&shared, &id, probed))
+                .await;
+        match asked {
+            Ok(Ok(sessions)) => Some(sessions),
+            // A daemon that is not linked (offline, or refused for its version) has no
+            // route to ask: it is not known to run a session.
+            Ok(Err(
+                micold_core::protocol::routing::MissingReason::Offline
+                | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+            )) => Some(Vec::new()),
+            // Linked but silent, or an unexpected answer: cannot be told.
+            _ => None,
+        }
     }
 }
 

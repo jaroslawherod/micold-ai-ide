@@ -97,6 +97,46 @@ impl SqlCoordinatorRuntimeStore {
         })
     }
 
+    /// Put the coordinator's row in `removing`, every other field kept as stored (#2460 T030: an
+    /// instance a start task recorded a moment before is never written over, so the removal finds
+    /// it): `false` when it has no row or is already `removed`.
+    pub fn mark_removing(&self, coordinator: &str, now: i64) -> Result<bool, StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "UPDATE coordinator_runtime SET state = 'removing', updated_at = $3 \
+                 WHERE tenant_id = $1 AND coordinator_id = $2 AND state <> 'removed'",
+            )
+            .bind(self.tenant())
+            .bind(coordinator.to_owned())
+            .bind(now)
+            .execute(self.db.pool())
+            .await
+            .map(|done| done.rows_affected() > 0)
+        })
+    }
+
+    /// Clear the coordinator's `unlinked_since` only while its row is `expected`, every other
+    /// field kept as stored (#2460 M3 review r3 A F1: the boot clear never writes over a hook's
+    /// newer session or briefing): `false` when it has no row or is in another state.
+    pub fn clear_unlinked_since(
+        &self,
+        coordinator: &str,
+        expected: PodState,
+    ) -> Result<bool, StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "UPDATE coordinator_runtime SET unlinked_since = NULL \
+                 WHERE tenant_id = $1 AND coordinator_id = $2 AND state = $3",
+            )
+            .bind(self.tenant())
+            .bind(coordinator.to_owned())
+            .bind(expected.as_str())
+            .execute(self.db.pool())
+            .await
+            .map(|done| done.rows_affected() > 0)
+        })
+    }
+
     /// `query` with the tenant and `row`'s fields bound as `$1` to `$14`, in [`RUNTIME_COLUMNS`]'s
     /// order.
     fn bound<'q>(
@@ -152,6 +192,21 @@ impl SqlCoordinatorRuntimeStore {
             .await
         })?;
         row.map(|row| self.runtime_row(&row)).transpose()
+    }
+
+    /// Every dedicated coordinator not yet removed, for the reconcile on start (FR-014).
+    pub fn dedicated_live(&self) -> Result<Vec<RuntimeRow>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(&format!(
+                "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
+                 WHERE tenant_id = $1 AND placement = 'dedicated' AND state <> 'removed' \
+                 ORDER BY coordinator_id"
+            ))
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        rows.iter().map(|row| self.runtime_row(row)).collect()
     }
 
     fn runtime_row(&self, row: &AnyRow) -> Result<RuntimeRow, StoreError> {

@@ -53,6 +53,8 @@ pub struct CoordinatorTemplate {
     pub api: Arc<dyn super::crd::TemplateApi>,
     /// The template's name.
     pub name: String,
+    /// Seconds an instance's daemon may stay unlinked before the pod is lost (FR-008).
+    pub relink_secs: u64,
 }
 
 fn internal(error: &StoreError) -> ApiError {
@@ -238,6 +240,12 @@ impl ProvisioningService {
             Some(probe) => probe.sessions(daemon).await,
             None => Some(Vec::new()),
         }
+    }
+
+    /// The sessions `daemon` runs or is about to (no ended ones); `None` when that cannot be
+    /// told (no probe, or no answer).
+    pub async fn sessions_probed(&self, daemon: &str) -> Option<Vec<String>> {
+        self.probe.get()?.live_sessions(daemon).await
     }
 
     /// A daemon linked with a version this orchestrator does not support (FR-007a).

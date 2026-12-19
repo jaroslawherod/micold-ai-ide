@@ -331,6 +331,42 @@ async fn an_area_made_by_a_failed_start_is_recorded_and_removed() {
     assert!(!area_of(&data, &c1).repo().exists(), "the area is gone");
 }
 
+/// #2460 review A M3 F6, FR-009: a restart that requires the area replaces a session that no
+/// longer runs there with a new one; a session that runs still holds the area.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_in_the_area_replaces_a_session_that_no_longer_runs() {
+    let (api, d1, _data, _dir) = stack().await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let start = |require_existing: bool| {
+        let (state, id) = (Arc::clone(&d1.state), c1.clone());
+        tokio::task::spawn_blocking(move || {
+            state.start_coordinator_session(
+                &id,
+                "release",
+                micold_core::session::AiCli::ClaudeCode,
+                require_existing,
+            )
+        })
+    };
+    let first = start(false).await.unwrap().unwrap().session;
+    let state = Arc::clone(&d1.state);
+    tokio::task::spawn_blocking(move || state.stop_session(first))
+        .await
+        .unwrap();
+
+    let second = start(true).await.unwrap().expect("a new session").session;
+    assert_ne!(first, second);
+    let again = start(true).await.unwrap();
+    assert!(
+        matches!(
+            again,
+            Err(micold_daemon::state_area::StartRefusal::Create(_))
+        ),
+        "the new session holds the area: {again:?}"
+    );
+}
+
 /// Review A F4, FR-013: a coordinator running on one daemon is not started on another, so it never
 /// has two live sessions.
 #[tokio::test(flavor = "multi_thread")]

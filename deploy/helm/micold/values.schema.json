@@ -231,6 +231,10 @@
             "enrolSeconds": {
               "type": "integer",
               "minimum": 1
+            },
+            "relinkSeconds": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         }

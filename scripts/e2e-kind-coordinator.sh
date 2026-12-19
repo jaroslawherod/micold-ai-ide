@@ -8,11 +8,19 @@
 #
 #   C4  create_coordinator {c2,[P]}: one provisioned daemon owned by c2, its DaemonInstance role
 #       coordinator with the template's coordinator resources; `running` within 180 s with a session;
-#       P added on that daemon by URL. notes/old.md is written in c2's area (C7, milestone 3).
+#       P added on that daemon by URL. notes/old.md is written in c2's area (C7).
 #   C5  a structured session started on c2's daemon: no new instance, one unit row of c2.
 #   C6  the template image patched to a tag that does not exist; create_coordinator {c3,[]}: exactly
 #       3 instances over time, then `failed` (attempts 3); nothing of c3 left within 60 s; the image
-#       back; stop and remove of c2's daemon refused `coordinator_owned`. Then the leak check.
+#       back; stop and remove of c2's daemon refused `coordinator_owned`.
+#   C7  c2's pod and claim deleted together: within the relink bound (150 s, ci/coordinator.yaml)
+#       plus a start, c2 `running` on a new instance, the old one gone, one instance; the briefing
+#       names P and the C5 unit and no daemon; the new area has no notes/old.md and only the commits
+#       of a new area (the root, the layout, ledger mirror writes).
+#   C8  the orchestrator restarted while c2 runs, c2's instances counted every 2 s: never more
+#       than one; `running` again.
+#   C9  remove_coordinator c2: within 60 s no instance, pod, Secret or claim of c2; `removed`.
+#       Then the leak check.
 
 co_ns="${MICOLD_E2E_COORDINATOR_NAMESPACE:-$ns-sessions}"
 cok() { e2e_ns_kubectl "$co_ns" "$@"; }
@@ -62,6 +70,13 @@ co_instances() {
     jq -r --arg n "coordinator $1 " '.items[] | select(.spec.displayName | startswith($n)) | .metadata.name'
 }
 
+# co_fresh_area <subjects>: whether an area's commit subjects, oldest first, are those of a new area:
+# the empty root, the layout, then only ledger mirror writes (state_area.rs).
+co_fresh_area() {
+  [ "$(head -n2 <<<"$1")" = $'Create the repository\nCreate the state area' ] &&
+    ! sed 1,2d <<<"$1" | grep -qvx 'Update ledger.md'
+}
+
 # co_psql <sql>: one query against the release's Postgres.
 co_psql() { k -n "$ns" exec micold-postgres-0 -c postgres -- psql -U micold -d micold -tAc "$1"; }
 
@@ -88,6 +103,7 @@ co_create() {
 
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
+  local d7 briefing area most count
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -171,6 +187,66 @@ coordinator_steps() {
   reply="$(co_call "{\"id\": 70, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$d2\", \"confirm\": true}")"
   jq -e '.reason == "coordinator_owned"' >/dev/null <<<"$reply" || coord_fail "C6 remove of c2's daemon answered: $reply"
   [ "$(co_runtime "$c2" state)" = running ] || coord_fail "C6 c2 is no longer running"
+
+  say "coordinator: C7 c2's pod and claim deleted: a new instance, briefed from the records"
+  cok delete pod,pvc -l "micold.dev/daemon=$d2" --wait=false >/dev/null || coord_fail "C7 delete c2's pod and claim"
+  d7=""
+  for i in $(seq 1 90); do
+    d="$(co_daemon_of "$c2")"
+    if [ -n "$d" ] && [ "$d" != "$d2" ] && [ "$(co_runtime "$c2" state)" = running ]; then
+      d7="$d"
+      break
+    fi
+    sleep 2
+  done
+  if [ -z "$d7" ]; then
+    coord_fail "C7 $c2 is $(co_runtime "$c2" state) on '$(co_daemon_of "$c2")', not running on a new instance within ~450 s"
+  else
+    [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C7 c2 has instances: $(co_instances e2e-c2 | tr '\n' ' ')"
+    e2e_wait_gone "$co_ns" daemoninstance "micold.dev/daemon=$d2" 30 || coord_fail "C7 the lost instance of $d2 is left"
+    briefing="$(co_runtime "$c2" briefing)"
+    grep -q 'octocat/hello-world' <<<"$briefing" || coord_fail "C7 the briefing does not name P: $briefing"
+    grep -q 'e2e-unit' <<<"$briefing" || coord_fail "C7 the briefing does not name the C5 unit: $briefing"
+    ! grep -qF "$d2" <<<"$briefing" || coord_fail "C7 the briefing names the lost daemon: $briefing"
+    ! grep -qF "$d7" <<<"$briefing" || coord_fail "C7 the briefing names the new daemon: $briefing"
+    pod="$(cok get pods -l "micold.dev/daemon=$d7" -o name | head -n1)"
+    # A new area's history is the empty root and the layout, then only the runtime's ledger
+    # mirror of c2's unit rows (FR-017; the C5 unit makes one): no commit of the old area.
+    area="$(cok exec "$pod" -c daemon -- sh -c \
+      "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$c2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && { [ -e \"\$a/notes/old.md\" ] && echo old; git -C \"\$a\" log --reverse --format=%s; }")" ||
+      coord_fail "C7 no area of c2 on $d7"
+    co_fresh_area "$area" || coord_fail "C7 the new area is not the initial layout and its ledger: '$area'"
+  fi
+  say "coordinator: C7 done (c2 on ${d7:-none})"
+
+  say "coordinator: C8 the orchestrator restarted while c2 runs: never two instances"
+  most=0
+  k -n "$ns" rollout restart deployment/micold-orchestrator >/dev/null || coord_fail "C8 restart the orchestrator"
+  for i in $(seq 1 45); do
+    count="$(co_instances e2e-c2 | wc -l)"
+    [ "$count" -gt "$most" ] && most="$count"
+    sleep 2
+  done
+  k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null || coord_fail "C8 the orchestrator is not back"
+  e2e_owner_signin "$ns" || coord_fail "C8 sign in again"
+  for i in $(seq 1 30); do
+    count="$(co_instances e2e-c2 | wc -l)"
+    [ "$count" -gt "$most" ] && most="$count"
+    [ "$(co_runtime "$c2" state)" = running ] && break
+    sleep 2
+  done
+  [ "$most" -le 1 ] || coord_fail "C8 c2 had $most instances at once"
+  [ "$(co_runtime "$c2" state)" = running ] || coord_fail "C8 c2 is $(co_runtime "$c2" state), not running"
+
+  say "coordinator: C9 remove c2: nothing of it left within 60 s"
+  d="$(co_daemon_of "$c2")"
+  reply="$(co_call "{\"id\": 71, \"type\": \"remove_coordinator\", \"coordinator\": \"$c2\"}")"
+  jq -e '.runtime.state == "removed"' >/dev/null <<<"$reply" || coord_fail "C9 remove_coordinator answered: $reply"
+  for kind in daemoninstance pod secret pvc; do
+    e2e_wait_gone "$co_ns" "$kind" "micold.dev/daemon=${d:-none}" 30 || coord_fail "C9 a $kind of ${d:-none} is left"
+  done
+  [ -z "$(co_instances e2e-c2)" ] || coord_fail "C9 instances of c2 left: $(co_instances e2e-c2 | tr '\n' ' ')"
+  [ "$(co_runtime "$c2" state)" = removed ] || coord_fail "C9 c2 is $(co_runtime "$c2" state), not removed"
 
   leak="$(
     cok get daemoninstances,events -o yaml 2>/dev/null || true

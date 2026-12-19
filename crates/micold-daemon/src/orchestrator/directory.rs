@@ -71,6 +71,8 @@ pub struct ApiError {
     pub reason: Option<String>,
     /// For logs.
     pub message: String,
+    /// The daemon's refusal detail, when it sent one (the session an area holds, #2460).
+    pub detail: Option<String>,
 }
 
 impl ApiError {
@@ -80,6 +82,7 @@ impl ApiError {
             code,
             reason: None,
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -89,6 +92,7 @@ impl ApiError {
             code: ErrorCode::Refused,
             reason: Some(reason.into()),
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -2197,7 +2201,10 @@ impl InProcess {
                     kind,
                     message,
                     detail,
-                } => Some(Err(ApiError::refused(reason(kind, detail), message))),
+                } => Some(Err(ApiError {
+                    detail: detail.clone(),
+                    ..ApiError::refused(reason(kind, detail), message)
+                })),
                 _ => None,
             }),
         )
