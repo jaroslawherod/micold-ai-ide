@@ -154,6 +154,21 @@ impl SqlCoordinatorRuntimeStore {
         row.map(|row| self.runtime_row(&row)).transpose()
     }
 
+    /// Every dedicated coordinator not yet removed, for the reconcile on start (FR-014).
+    pub fn dedicated_live(&self) -> Result<Vec<RuntimeRow>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(&format!(
+                "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
+                 WHERE tenant_id = $1 AND placement = 'dedicated' AND state <> 'removed' \
+                 ORDER BY coordinator_id"
+            ))
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        rows.iter().map(|row| self.runtime_row(row)).collect()
+    }
+
     fn runtime_row(&self, row: &AnyRow) -> Result<RuntimeRow, StoreError> {
         let corrupt = |_| self.db.corrupt("a coordinator runtime row");
         let placement: String = row.try_get("placement").map_err(corrupt)?;

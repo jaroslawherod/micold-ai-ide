@@ -14,13 +14,16 @@ use micold_core::client_api::messages::{DaemonStatus, ProvisionedCoordinator};
 use micold_core::daemon_instance::spec::{settings_for, Role as InstanceRole};
 use micold_core::github_url::RepoIdentity;
 use micold_core::orchestrator::coordinator_pod::{
-    Bounds, InstanceSeen, PodCause, PodRecord, PodState, StartFailure, TemplateSeen,
+    Bounds, BriefingKind, InstanceSeen, PodCause, PodRecord, PodState, SessionAnswer, StartFailure,
+    TemplateSeen,
 };
+use micold_core::orchestrator::enroll::EnrollmentService;
 use micold_core::orchestrator::provisioning::{KindSettings, ProvisionKind, ProvisionState};
+use micold_core::orchestrator::{Briefing, UnitRecord, UnitState, UnitStore as _};
 use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorStore as _};
 use micold_core::project_identity::ProjectIdentity;
 
-use super::coordinator_pods::{self, AreaSession, InsertFailure, PodPorts};
+use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
 use super::db::provisioned::{Desired, Insert, ProvisionedRow};
 use super::directory::LinkDirectory;
@@ -57,6 +60,7 @@ impl DedicatedPods {
         tokens: &Arc<TokenService>,
         directory: Weak<dyn LinkDirectory>,
         provisioning: &Arc<ProvisioningService>,
+        enrollment: Option<&Arc<EnrollmentService>>,
         poll: Duration,
     ) {
         let Some(template) = provisioning.coordinator_template() else {
@@ -66,18 +70,45 @@ impl DedicatedPods {
             tokens: Arc::downgrade(tokens),
             directory,
             provisioning: Arc::downgrade(provisioning),
+            enrollment: enrollment.map(Arc::downgrade),
             template,
         });
-        let hooks = Self {
+        let hooks = Arc::new(Self {
             ports,
             runtime: tokio::runtime::Handle::current(),
             bounds: Bounds::default(),
             poll,
-        };
-        tokens.set_coordinator_hooks(Arc::new(hooks));
+        });
+        tokens.set_coordinator_hooks(Arc::clone(&hooks) as Arc<dyn CoordinatorHooks>);
+        hooks.reconcile_on_start(Arc::clone(tokens));
         provisioning.set_owners(Arc::new(Owners {
             tokens: Arc::downgrade(tokens),
         }));
+    }
+
+    /// FR-014: every dedicated coordinator found starting, recovering or running when this
+    /// orchestrator starts gets its task back; its instance is taken over by the task's first
+    /// look (an interrupted start of the same row is started again, uncounted).
+    fn reconcile_on_start(self: &Arc<Self>, tokens: Arc<TokenService>) {
+        let hooks = Arc::clone(self);
+        self.runtime.spawn(async move {
+            let rows =
+                tokio::task::spawn_blocking(move || tokens.coordinator_runtime.dedicated_live())
+                    .await;
+            let rows = match rows {
+                Ok(Ok(rows)) => rows,
+                Ok(Err(error)) => {
+                    tracing::warn!(%error, "coordinator pods: the records were not read on start");
+                    return;
+                }
+                Err(_) => return,
+            };
+            for row in rows {
+                if coordinator_pods::watched(row.state) {
+                    hooks.drive(&row.coordinator);
+                }
+            }
+        });
     }
 
     fn drive(&self, coordinator: &str) {
@@ -116,6 +147,8 @@ struct Ports {
     tokens: Weak<TokenService>,
     directory: Weak<dyn LinkDirectory>,
     provisioning: Weak<ProvisioningService>,
+    /// Revokes a lost instance's daemon id (US3.4); none without a CA.
+    enrollment: Option<Weak<EnrollmentService>>,
     template: Template,
 }
 
@@ -194,12 +227,8 @@ impl Ports {
         }
     }
 
-    async fn session(
-        &self,
-        coordinator: &str,
-        daemon: &str,
-        require_existing_area: bool,
-    ) -> Result<AreaSession, String> {
+    async fn session(&self, start: SessionStart<'_>) -> Result<Answered, String> {
+        let (coordinator, daemon) = (start.coordinator, start.daemon);
         let record = self.coordinator(coordinator).await?;
         let directory = self.directory()?;
         // The projects come by repository URL, with the orchestrator's own credentials (FR-002).
@@ -221,17 +250,133 @@ impl Ports {
                 .map_err(|error| format!("project {project} was not added: {}", error.message))?;
         }
         let tokens = self.tokens()?;
-        let started = coordinator_runtime::start_in_area(
+        let briefing = match (start.briefing, start.prepared) {
+            (BriefingKind::First, _) => None,
+            (BriefingKind::AfterLoss, Some(prepared)) => Some(prepared.to_owned()),
+            (BriefingKind::AfterLoss, None) => Some(
+                Briefing::after_loss(record.name.clone(), record.projects.clone(), Vec::new())
+                    .render(),
+            ),
+            (BriefingKind::AfterSessionEnd, _) => {
+                let units = self.units_on(coordinator, daemon).await;
+                let units = units.into_iter().map(|(unit, _)| unit).collect();
+                Some(
+                    Briefing::after_session_end(
+                        record.name.clone(),
+                        record.projects.clone(),
+                        units,
+                    )
+                    .render(),
+                )
+            }
+        };
+        let answer = match coordinator_runtime::start_in_area(
             &*directory,
             Arc::clone(&tokens),
             &record,
             daemon,
-            require_existing_area,
+            start.require_existing_area,
+            briefing,
         )
         .await
-        .map_err(|error| error.message)?;
+        {
+            Ok(started) => Answered {
+                answer: SessionAnswer::Started(started.session),
+                briefing: started.briefing,
+            },
+            // The area holds a session already: the daemon's answer names it (FR-018).
+            Err(error) if error.reason.as_deref() == Some("occupied") => {
+                let session = error.detail.ok_or(error.message)?;
+                Answered {
+                    answer: SessionAnswer::Occupied(session),
+                    briefing: String::new(),
+                }
+            }
+            Err(error) if error.reason.as_deref() == Some("area_missing") => Answered {
+                answer: SessionAnswer::AreaMissing,
+                briefing: String::new(),
+            },
+            Err(error) => return Err(error.message),
+        };
         coordinator_runtime::write_mirror(&*directory, tokens, &record, daemon).await;
-        Ok(started)
+        Ok(answer)
+    }
+
+    /// `coordinator`'s running units on `daemon`, with their ids.
+    async fn units_on(&self, coordinator: &str, daemon: &str) -> Vec<(UnitRecord, String)> {
+        let Ok(tokens) = self.tokens() else {
+            return Vec::new();
+        };
+        let (coordinator, daemon) = (coordinator.to_owned(), daemon.to_owned());
+        tokio::task::spawn_blocking(move || {
+            let units = tokens.units.units().unwrap_or_else(|error| {
+                tracing::warn!(%error, "coordinator pod: the units were not read");
+                Vec::new()
+            });
+            units
+                .into_iter()
+                .filter(|unit| {
+                    unit.daemon == daemon
+                        && unit.record.coordinator.as_str() == coordinator
+                        && unit.record.state == UnitState::Running
+                })
+                .map(|unit| {
+                    let id = unit.record.id.to_string();
+                    (unit.record, id)
+                })
+                .collect()
+        })
+        .await
+        .unwrap_or_default()
+    }
+
+    /// Retire lost instance `id` (FR-010, FR-012, US3.4): its units `stopped` with the daemon
+    /// kept on them, its row removed, its daemon id revoked; the briefing after the loss.
+    async fn retire_lost(&self, coordinator: &str, id: &str) -> Option<String> {
+        let live = self.units_on(coordinator, id).await;
+        let mut stopped = Vec::with_capacity(live.len());
+        if let Ok(tokens) = self.tokens() {
+            let ids: Vec<String> = live.iter().map(|(_, unit)| unit.clone()).collect();
+            let set = tokio::task::spawn_blocking(move || {
+                for unit in ids {
+                    let unit = micold_core::orchestrator::UnitId::new(unit);
+                    if let Err(error) = tokens.units.set_state(&unit, UnitState::Stopped) {
+                        tracing::warn!(%error, "coordinator pod: a unit was not stopped");
+                    }
+                }
+            });
+            let _ = set.await;
+        }
+        for (mut unit, _) in live {
+            unit.state = UnitState::Stopped;
+            stopped.push(unit);
+        }
+        PodPorts::remove_instance(self, id).await;
+        self.revoke(id).await;
+        let record = self.coordinator(coordinator).await.ok()?;
+        Some(Briefing::after_loss(record.name, record.projects, stopped).render())
+    }
+
+    /// Revoke daemon `id`, so a returning old daemon is refused at link (US3.4).
+    async fn revoke(&self, id: &str) {
+        let Some(service) = self.enrollment.as_ref().and_then(Weak::upgrade) else {
+            return;
+        };
+        let Ok(daemon) = id.parse::<micold_core::protocol::routing::WireDaemonId>() else {
+            return;
+        };
+        let now = self.now().max(0).unsigned_abs();
+        let revoked = tokio::task::spawn_blocking(move || {
+            let actor = micold_core::orchestrator::UserId::new("coordinator")
+                .map_err(|error| error.to_string())?;
+            service
+                .revoke_daemon(&actor, &daemon, "the coordinator's pod was lost", now)
+                .map_err(|error| error.to_string())
+        })
+        .await;
+        if let Ok(Err(error)) = revoked {
+            tracing::warn!(id, %error, "coordinator pod: the lost daemon was not revoked");
+        }
     }
 }
 
@@ -275,18 +420,18 @@ impl PodPorts for Ports {
         })
     }
 
-    fn save<'a>(&'a self, record: &'a PodRecord) -> BoxFuture<'a, Result<bool, String>> {
+    fn save<'a>(
+        &'a self,
+        record: &'a PodRecord,
+        from: PodState,
+    ) -> BoxFuture<'a, Result<bool, String>> {
         Box::pin(async move {
             let tokens = self.tokens()?;
             let record = record.clone();
-            tokio::task::spawn_blocking(move || {
-                tokens
-                    .coordinator_runtime
-                    .put_if(&record, PodState::Starting)
-            })
-            .await
-            .map_err(|error| error.to_string())?
-            .map_err(|error| error.to_string())
+            tokio::task::spawn_blocking(move || tokens.coordinator_runtime.put_if(&record, from))
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())
         })
     }
 
@@ -345,13 +490,26 @@ impl PodPorts for Ports {
         })
     }
 
+    fn session_listed<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Option<bool>> {
+        Box::pin(async move {
+            let sessions = self.provisioning().ok()?.sessions_probed(daemon).await?;
+            Some(sessions.iter().any(|listed| listed == session))
+        })
+    }
+
+    fn retire<'a>(&'a self, coordinator: &'a str, id: &'a str) -> BoxFuture<'a, Option<String>> {
+        Box::pin(self.retire_lost(coordinator, id))
+    }
+
     fn start_session<'a>(
         &'a self,
-        coordinator: &'a str,
-        daemon: &'a str,
-        require_existing_area: bool,
-    ) -> BoxFuture<'a, Result<AreaSession, String>> {
-        Box::pin(self.session(coordinator, daemon, require_existing_area))
+        start: SessionStart<'a>,
+    ) -> BoxFuture<'a, Result<Answered, String>> {
+        Box::pin(self.session(start))
     }
 }
 

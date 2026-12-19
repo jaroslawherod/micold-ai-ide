@@ -102,7 +102,15 @@ pub async fn start_session(
         move || startable(&tokens, &coordinator, &daemon)
     })
     .await?;
-    let started = start_in_area(directory, Arc::clone(&tokens), &record, &daemon, false).await?;
+    let started = start_in_area(
+        directory,
+        Arc::clone(&tokens),
+        &record,
+        &daemon,
+        false,
+        None,
+    )
+    .await?;
     let row = blocking({
         let (tokens, coordinator, daemon) =
             (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
@@ -137,7 +145,7 @@ pub struct AreaSession {
 }
 
 /// Ask `daemon` to start `record`'s session in its state area, briefed from the orchestrator's
-/// records (FR-011, FR-021). The area is recorded first: a start that fails or loses its answer
+/// records (FR-011, FR-021): `briefing`, or the first one. The area is recorded first: a start that fails or loses its answer
 /// after the daemon made the area still leaves it removable (FR-020). The runtime row is the
 /// caller's: a chosen daemon's start writes it, a dedicated pod's start task saves its own.
 pub async fn start_in_area(
@@ -146,6 +154,7 @@ pub async fn start_in_area(
     record: &CoordinatorRecord,
     daemon: &str,
     require_existing_area: bool,
+    briefing: Option<String>,
 ) -> Result<AreaSession, ApiError> {
     let coordinator = record.id.to_string();
     blocking({
@@ -167,7 +176,8 @@ pub async fn start_in_area(
         }
     })
     .await?;
-    let briefing = Briefing::first(record.name.clone(), record.projects.clone()).render();
+    let briefing = briefing
+        .unwrap_or_else(|| Briefing::first(record.name.clone(), record.projects.clone()).render());
     let started = directory
         .coordinator_area(
             daemon,

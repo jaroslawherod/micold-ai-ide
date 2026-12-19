@@ -46,7 +46,7 @@ milestones:
     tasks: "T024–T032"
     tier: full
     deliverable: "loss recovery from orchestrator state, restart take-over, removal releases the pod"
-    state: queued
+    state: running
 tasks:
   - id: spec
     unit: spec unit
@@ -197,6 +197,28 @@ tasks:
         status: run
         result: "pass; reds in tdd/cycle-log.md cycle 13 and cycle 11. ws_coordinator_runtime::a_removal_reaches_an_offline_daemon_when_it_links_again (M1) failed 2 of 5 runs here ('d1 never became ready', a wait on the relinked daemon's record), passed in the other 3: the flake M1's ledger row names, untouched by M2"
       - gate: kind e2e C4-C6 (coordinator shard)
+        status: excluded
+        reason: kind/kubectl unavailable in the cloud container; CI kube-e2e coordinator shard with label run-e2e
+      - gate: full workspace test (scripts/gate.sh)
+        status: excluded
+        reason: cloud container without mise/nextest; CI is the full gate
+  - id: M3-T024-T032
+    unit: "milestone unit M3 part 1 (branch claude/project-thread-y9068y, from origin/main 5602439ba; M2 squash 3d606be67)"
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "cargo fmt --check; cargo clippy -p micold-core -p micold-daemon --lib --tests -D warnings"
+        status: run
+        result: "part 1: fmt pass; clippy not yet run (part 2)"
+      - gate: "cargo test -p micold-core --lib coordinator_pod; -p micold-daemon --lib coordinator_pods; --test orchestrator coordinator_"
+        status: run
+        result: "part 1: core coordinator_pod+briefing 37 pass (14 new, written with the code, not red first); daemon --lib coordinator_ 15 pass; --test orchestrator coordinator_ 19 pass, 1 ignored"
+      - gate: "bash -n scripts/e2e-kind-coordinator.sh; scripts/tests/e2e-kind*.test.sh"
+        status: run
+        result: pending
+      - gate: kind e2e C7-C9 (coordinator shard)
         status: excluded
         reason: kind/kubectl unavailable in the cloud container; CI kube-e2e coordinator shard with label run-e2e
       - gate: full workspace test (scripts/gate.sh)
@@ -470,6 +492,27 @@ reviews:
     verdict: "CHANGES: F1 MAJOR fixed (coordinator_runtime_store.rs recorded in drift-M2.md; plan-drift.sh M2 now prints 'No plan drift for M2', the check the finding named)"
 declined: []
 handover: |
-  M2 merged 2026-12-19 (PR #2749 -> 3d606be67). Built in 5 unit parts (opus, high); cloud units hit the 150k handover cap each part, so brief M3 units narrowly. Round 1 reviews found races (unconditional tick save, restart without compare-and-set, save failure after an effect, transient template read counted as an attempt), pod release after removal and missing tests; all fixed with red tests. CI shard 1 flaked on codex_resume two_sessions_in_one_directory (bind poll timeout, unrelated), passed on re-run. Next unit: Milestone M3 per tasks.md on a fresh branch from main. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs. The local-stack thread "Make coordinator pods work on local stack" was told M2 merged.
+  M3 part 1 (branch claude/project-thread-y9068y, from origin/main 5602439ba) done, committed and pushed; no PR yet.
+  Part-1 tests green (core 37, daemon lib coordinator_ 15, orchestrator coordinator_ 19); clippy not run yet.
+  Done: T024 + T025 (core coordinator_pod.rs: step for Running/Recovering, relink 179 keeps / 181 loses, session_listed,
+  SessionAnswer Started/Occupied/AreaMissing, Effect::Retire, failed_attempt keeps Recovering, Occupied on a start = own
+  session; briefing.rs Briefing::after_loss/after_session_end; 14 new core tests, 37 pass). Daemon side partly (T028):
+  coordinator_pods.rs task now runs while starting/recovering/running (watched()), save conditional on the read state
+  (Ticked::Unsaved carries it), Retire stores the after-loss briefing in last_briefing (survives restart), StartSession
+  passes SessionStart {briefing kind, prepared}; coordinator_hooks.rs: retire_lost (running units of the coordinator on the
+  old daemon -> stopped, Supervisor::remove, EnrollmentService::revoke_daemon), session_listed via
+  ProvisioningService::sessions_probed (None without a probe), occupied detail -> SessionAnswer::Occupied (ApiError gained
+  `detail`, set in directory operation_with), reconcile_on_start (db dedicated_live, drive each watched row; FR-014);
+  start_in_area takes an optional briefing.
+  Next (part 2): clippy on core+daemon; note running tasks now poll the probe every 2 s (a fake probe listing nothing
+  restarts the session: check T018's rig when adding tests);
+  T030 removal path (DedicatedPods remove: set removing keeping the instance, Supervisor::cancel, remove areas/session,
+  Supervisor::remove, delete area rows, removed; wire from coordinator_runtime::remove; boot reconcile finishes `removing`
+  rows); T026, T027, T029 orchestrator tests in tests/orchestrator/coordinator_pods.rs; relink knob
+  MICOLD_COORDINATOR_RELINK_SECS (config.rs -> Bounds.relink), chart coordinators.relinkSeconds + values.schema.json,
+  deploy/helm/micold/ci/coordinator.yaml relinkSeconds 150; optional wake on linked in link.rs (else record as drift);
+  T031 kind e2e C7-C9 in scripts/e2e-kind-coordinator.sh; T032 docs/user-guide/coordinators.md; drift-M3.md (session
+  restart refused on a running coordinator is retried uncounted; recovery briefing stored in last_briefing); then
+  verify.md: write reviewer prompts to /tmp/scratch-m3/<name>-prompt.txt and return REVIEW-NEEDED (cloud override).
 escalation: None.
 followups: []

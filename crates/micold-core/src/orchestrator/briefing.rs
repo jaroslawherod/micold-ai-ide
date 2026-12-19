@@ -1,8 +1,10 @@
 //! The coordinator session's first prompt (#2460, FR-011, FR-021, SC-006).
 //!
 //! A briefing is built from orchestrator state only: the coordinator's name and its selected
-//! projects. It has no daemon field, so no briefing can name a daemon (#2450 FR-009). Milestone 3
-//! adds the briefings after a loss and after a session end.
+//! projects, and after a loss or a session end its units as the unit records say. No input has a
+//! daemon field and the fixed text names none, so no briefing can name a daemon (#2450 FR-009).
+
+use super::unit::UnitRecord;
 
 /// The sentence a coordinator with no selected project is briefed with (FR-021).
 pub const NO_PROJECTS: &str = "You have no projects selected yet.";
@@ -17,6 +19,25 @@ pub enum Briefing {
         /// Its selected projects, as the user named them (identities); may be empty.
         projects: Vec<String>,
     },
+    /// A session on a new pod after the old one was lost (FR-011, US3.2): the state area is new,
+    /// and the units that were live on the lost pod are named, now stopped.
+    AfterLoss {
+        /// The coordinator's name.
+        name: String,
+        /// Its selected projects.
+        projects: Vec<String>,
+        /// Its units that were live on the lost pod.
+        units: Vec<UnitRecord>,
+    },
+    /// A new session in the kept state area after the last one ended (FR-009).
+    AfterSessionEnd {
+        /// The coordinator's name.
+        name: String,
+        /// Its selected projects.
+        projects: Vec<String>,
+        /// Its live units.
+        units: Vec<UnitRecord>,
+    },
 }
 
 impl Briefing {
@@ -28,17 +49,85 @@ impl Briefing {
         }
     }
 
-    /// The session's first prompt.
-    pub fn render(&self) -> String {
-        match self {
-            Self::First { name, projects } => {
-                let mut text = format!("You are the coordinator \"{name}\".\n\n");
-                text.push_str(&projects_paragraph(projects));
-                text.push_str(STATE_AREA);
-                text
-            }
+    /// The briefing after the coordinator's pod was lost (FR-011, US3.2).
+    pub fn after_loss(
+        name: impl Into<String>,
+        projects: Vec<String>,
+        units: Vec<UnitRecord>,
+    ) -> Self {
+        Self::AfterLoss {
+            name: name.into(),
+            projects,
+            units,
         }
     }
+
+    /// The briefing after the coordinator's session ended in a kept state area (FR-009).
+    pub fn after_session_end(
+        name: impl Into<String>,
+        projects: Vec<String>,
+        units: Vec<UnitRecord>,
+    ) -> Self {
+        Self::AfterSessionEnd {
+            name: name.into(),
+            projects,
+            units,
+        }
+    }
+
+    /// The session's first prompt.
+    pub fn render(&self) -> String {
+        let (name, projects) = match self {
+            Self::First { name, projects }
+            | Self::AfterLoss { name, projects, .. }
+            | Self::AfterSessionEnd { name, projects, .. } => (name, projects),
+        };
+        let mut text = format!("You are the coordinator \"{name}\".\n\n");
+        match self {
+            Self::First { .. } => {}
+            Self::AfterLoss { units, .. } => {
+                text.push_str(LOST);
+                text.push_str(&units_paragraph(
+                    units,
+                    "These units were interrupted and are now stopped:",
+                ));
+            }
+            Self::AfterSessionEnd { units, .. } => {
+                text.push_str(ENDED);
+                text.push_str(&units_paragraph(units, "Your live units:"));
+            }
+        }
+        text.push_str(&projects_paragraph(projects));
+        text.push_str(STATE_AREA);
+        text
+    }
+}
+
+/// What a session after a loss is told first: the area is new (FR-009, SC-007).
+const LOST: &str =
+    "Your previous session was lost with the pod it ran on, and its state area with \
+it: memory.md, decisions.md and notes/ are gone and start empty again. What follows is from the \
+orchestrator's records.\n\n";
+
+/// What a session after a session end is told first: the area is kept.
+const ENDED: &str = "Your previous session ended. Your state area is kept: read memory.md, \
+decisions.md and notes/ before you go on.\n\n";
+
+/// Each unit with its project, worktree, attempt and PR, under `heading`; or that there is none.
+fn units_paragraph(units: &[UnitRecord], heading: &str) -> String {
+    if units.is_empty() {
+        return "You have no live units.\n\n".to_owned();
+    }
+    let mut text = format!("{heading}\n");
+    for unit in units {
+        let pr = unit.pr.map_or_else(String::new, |pr| format!(", PR #{pr}"));
+        text.push_str(&format!(
+            "- {} in worktree {}, attempt {}{pr}\n",
+            unit.project, unit.worktree, unit.attempt
+        ));
+    }
+    text.push('\n');
+    text
 }
 
 /// The selection paragraph: each project on its own line, or the no-projects sentence.
@@ -127,6 +216,50 @@ mod tests {
         // The inputs carry no daemon; the fixed text must not mention one either (SC-006).
         let text = first("Release", &["p"]).to_lowercase();
         assert!(!text.contains("daemon"), "{text}");
+    }
+
+    fn unit(project: &str, worktree: &str, pr: Option<u64>) -> UnitRecord {
+        use crate::orchestrator::unit::{UnitId, UnitState};
+        UnitRecord {
+            id: UnitId::new("u1"),
+            project: project.into(),
+            worktree: worktree.into(),
+            coordinator: crate::orchestrator::CoordinatorId::new("c1"),
+            attempt: 2,
+            state: UnitState::Stopped,
+            pr,
+        }
+    }
+
+    #[test]
+    fn the_briefing_after_a_loss_names_projects_and_each_interrupted_unit_and_no_daemon() {
+        let text = Briefing::after_loss(
+            "Release",
+            vec!["remote:github.com/o/app".into()],
+            vec![unit("remote:github.com/o/app", "fix-1", Some(7))],
+        )
+        .render();
+        assert!(text.contains("Release"), "{text}");
+        assert!(text.contains("remote:github.com/o/app"), "{text}");
+        assert!(
+            text.contains("remote:github.com/o/app in worktree fix-1, attempt 2, PR #7"),
+            "{text}"
+        );
+        assert!(text.contains("gone"), "the area is new: {text}");
+        assert!(!text.to_lowercase().contains("daemon"), "{text}");
+    }
+
+    #[test]
+    fn the_briefing_after_a_session_end_keeps_the_area_and_lists_live_units() {
+        let none = Briefing::after_session_end("Release", vec![], vec![]).render();
+        assert!(none.contains("no live units"), "{none}");
+        assert!(none.contains(NO_PROJECTS), "{none}");
+        let text =
+            Briefing::after_session_end("Release", vec![], vec![unit("p", "w", None)]).render();
+        assert!(text.contains("p in worktree w, attempt 2\n"), "{text}");
+        assert!(text.contains("is kept"), "{text}");
+        assert!(!text.contains("gone"), "{text}");
+        assert!(!text.to_lowercase().contains("daemon"), "{text}");
     }
 
     #[test]

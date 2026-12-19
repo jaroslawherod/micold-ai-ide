@@ -1519,7 +1519,14 @@ async fn serve_all(
         // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
         if let (Some(tokens), Some(service)) = (&hooked, &pods) {
             let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
-            coordinator_hooks::DedicatedPods::install(tokens, weak, service, pod_poll);
+            let enrollment = shared.enrollment().cloned();
+            coordinator_hooks::DedicatedPods::install(
+                tokens,
+                weak,
+                service,
+                enrollment.as_ref(),
+                pod_poll,
+            );
         }
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
         // #2460 (FR-020): a coordinator area removal waiting for a daemon is sent when it links.
