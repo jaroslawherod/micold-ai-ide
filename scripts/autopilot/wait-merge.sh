@@ -28,7 +28,7 @@
 #                                       context): a 2 h cap woke it four times in one run while CI sat queued for 2 h 44 min.
 #
 # Watcher file: .autopilot/watcher-<pr>.json (worktree) holds its pid and a beat (epoch seconds), rewritten on
-# each poll and removed when the script exits with a terminal line; a killed watcher leaves it, stale.
+# each poll and removed when the script exits with a terminal line; a SIGKILLed watcher leaves it, stale.
 # Logs default to .autopilot/logs/ in the worktree, never /tmp (AUTOPILOT_LOG_DIR overrides).
 #
 # Never approves runs, closes, reopens or pushes: those stay with the caller.
