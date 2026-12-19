@@ -45,3 +45,11 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   the relay's check disabled: 1 failed (no end within the timeout).
 - green: all of them pass with the fixes (`state_area` 4, `one_session_per_worktree` 37, `ws_coordinator` 15,
   `orchestrator_route` 24 passed).
+
+## Cycle 7 — review A round 2 F1 and review B round 2 F1
+
+- test: `orchestrator` `ws_coordinator_runtime::a_failed_start_elsewhere_does_not_block_a_restart_where_it_runs`
+  (start on d2 fails `occupied`, start on d1 succeeds, a second start on d1 is not `running_elsewhere`).
+- red: before the fix, the second start on d1 was refused `running_elsewhere` (1 failed).
+- green: the runtime row's `instance` holds the daemon the session runs on and `startable()` compares it, not the
+  recorded areas; `ws_coordinator` 16 passed. Review B F1: `plan-drift.sh specs/2460-coordinator-pods M1` exits 0.

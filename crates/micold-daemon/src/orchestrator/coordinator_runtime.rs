@@ -137,7 +137,8 @@ pub async fn start_session(
         ));
     };
     let (row, ledger) = blocking({
-        let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
+        let (tokens, coordinator, daemon) =
+            (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
         let name = record.name.clone();
         move || {
             let now = tokens.now();
@@ -145,6 +146,7 @@ pub async fn start_session(
             let row = RuntimeRow {
                 state: PodState::Running,
                 running_since: Some(now),
+                instance: Some(daemon),
                 session: Some(session.to_string()),
                 last_briefing: Some(briefing),
                 series_started_at: previous.map_or(now, |row| row.series_started_at),
@@ -360,20 +362,15 @@ fn startable(
             "this coordinator runs on a daemon of its own",
         ));
     }
-    if previous.state == PodState::Running {
-        let areas = tokens
-            .coordinator_runtime
-            .areas_of(coordinator)
-            .map_err(internal)?;
-        if areas
-            .iter()
-            .any(|area| area.daemon != daemon && area.state == AreaState::Present)
-        {
-            return Err(ApiError::refused(
-                "running_elsewhere",
-                "this coordinator runs on another daemon",
-            ));
-        }
+    // Where the session runs is the row's `instance`, not where an area exists: a failed first
+    // start elsewhere leaves a recorded area but no session.
+    if previous.state == PodState::Running
+        && previous.instance.as_deref().is_some_and(|d| d != daemon)
+    {
+        return Err(ApiError::refused(
+            "running_elsewhere",
+            "this coordinator runs on another daemon",
+        ));
     }
     Ok((record, row))
 }

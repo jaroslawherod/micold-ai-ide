@@ -355,6 +355,42 @@ async fn a_running_coordinator_is_not_started_on_another_daemon() {
     assert_eq!(runtime(&mut ws, 4, &c1).await, started["runtime"]);
 }
 
+/// Review A round 2 F1: a failed first start on one daemon leaves its area recorded, but it does
+/// not make the coordinator "running elsewhere": a start on the daemon it runs on gets past that check.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_start_elsewhere_does_not_block_a_restart_where_it_runs() {
+    let (api, _d1, _data, dir) = stack().await;
+    let other = dir.path().join("d2-data");
+    std::fs::create_dir_all(&other).unwrap();
+    let at = other.clone();
+    let d2 = api
+        .daemon_with("d2", catalog(dir.path(), vec![]), move |s| {
+            s.set_pasted_data_dir(at)
+        })
+        .await;
+    let mut ws = api.client().await;
+    let c1 = create(&mut ws, 1, "release", &[]).await;
+    let (state, id) = (Arc::clone(&d2.state), c1.clone());
+    tokio::task::spawn_blocking(move || {
+        state
+            .start_coordinator_session(
+                &id,
+                "release",
+                micold_core::session::AiCli::ClaudeCode,
+                false,
+            )
+            .unwrap()
+    })
+    .await
+    .unwrap();
+
+    refused(&start(&mut ws, 2, &c1, "d2").await, "occupied");
+    let first = start(&mut ws, 3, &c1, "d1").await;
+    assert_eq!(first["type"], "coordinator_runtime", "{first}");
+    // Past the running-elsewhere check: its live session on d1 is what refuses the second start.
+    refused(&start(&mut ws, 4, &c1, "d1").await, "occupied");
+}
+
 /// Review A F5, R10: a coordinator being removed is not started again.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_coordinator_being_removed_is_not_started() {
