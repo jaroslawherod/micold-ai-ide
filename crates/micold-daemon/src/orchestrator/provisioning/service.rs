@@ -242,9 +242,10 @@ impl ProvisioningService {
         }
     }
 
-    /// The sessions `daemon` runs; `None` when that cannot be told (no probe, or no answer).
+    /// The sessions `daemon` runs or is about to (no ended ones); `None` when that cannot be
+    /// told (no probe, or no answer).
     pub async fn sessions_probed(&self, daemon: &str) -> Option<Vec<String>> {
-        self.probe.get()?.sessions(daemon).await
+        self.probe.get()?.live_sessions(daemon).await
     }
 
     /// A daemon linked with a version this orchestrator does not support (FR-007a).

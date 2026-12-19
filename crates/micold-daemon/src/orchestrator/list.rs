@@ -111,25 +111,48 @@ pub(crate) async fn ask(
     .await
 }
 
-/// The ids of every session `daemon` runs, a coordinator's in its state area too (#2460 FR-009:
+/// Which of a daemon's sessions a probe counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Probed {
+    /// Every session it holds, ended ones too: a replace or a stop must not tear down an
+    /// interrupted-resumable session unconfirmed (#1957, FR-007a; review A2 M3 F1).
+    Every,
+    /// Only the sessions that run or are about to: the watch that tells a coordinator's session
+    /// ended (#2460 FR-009; review A M3 F6).
+    Live,
+}
+
+/// The ids of the sessions `daemon` holds, a coordinator's in its state area too (#2460 FR-009:
 /// the probe that tells a coordinator's session ended must see it), from the `Welcome`.
 pub(crate) async fn session_ids(
     shared: &Arc<Shared>,
     daemon: &WireDaemonId,
+    probed: Probed,
 ) -> Result<Vec<String>, MissingReason> {
     converse(shared, daemon, None, |msg| match msg {
-        DaemonMsg::Welcome { catalog, .. } => Some(
+        DaemonMsg::Welcome { catalog, .. } => Some(ids_of(
             catalog
                 .projects
                 .into_iter()
                 .flat_map(|p| p.sessions)
-                .filter(|s| hosts(&s.lifecycle))
-                .map(|s| s.id.to_string())
-                .collect(),
-        ),
+                .map(|s| (s.id.to_string(), s.lifecycle)),
+            probed,
+        )),
         _ => None,
     })
     .await
+}
+
+/// The ids among `sessions` that `probed` counts, in order.
+fn ids_of(
+    sessions: impl IntoIterator<Item = (String, WireLifecycle)>,
+    probed: Probed,
+) -> Vec<String> {
+    sessions
+        .into_iter()
+        .filter(|(_, lifecycle)| probed == Probed::Every || hosts(lifecycle))
+        .map(|(id, _)| id)
+        .collect()
 }
 
 /// Whether a session in `lifecycle` runs, or is about to (review A M3 F6): an exited, failed or
@@ -447,6 +470,24 @@ fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
 #[cfg(test)]
 mod hosts_tests {
     use super::*;
+
+    /// Review A2 M3 F1: a replace or a stop (#1957, FR-007a) must see an interrupted-resumable,
+    /// failed or idle session too; only the coordinator watch (FR-009) keeps the live ones.
+    #[test]
+    fn a_replace_probe_sees_every_session_and_the_watch_only_live_ones() {
+        let sessions = || {
+            vec![
+                ("run".to_owned(), WireLifecycle::Running),
+                ("paused".to_owned(), WireLifecycle::InterruptedResumable),
+                ("idle".to_owned(), WireLifecycle::Idle),
+            ]
+        };
+        assert_eq!(
+            ids_of(sessions(), Probed::Every),
+            vec!["run", "paused", "idle"]
+        );
+        assert_eq!(ids_of(sessions(), Probed::Live), vec!["run"]);
+    }
 
     #[test]
     fn only_a_running_or_starting_session_is_hosted() {

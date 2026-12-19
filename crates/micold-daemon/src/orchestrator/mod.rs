@@ -1635,23 +1635,35 @@ impl provisioning::DaemonProbe for SessionProbe {
         &'a self,
         daemon: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(async move {
-            let shared = self.0.upgrade()?;
-            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            let asked =
-                tokio::time::timeout(list::LIST_DEADLINE, list::session_ids(&shared, &id)).await;
-            match asked {
-                Ok(Ok(sessions)) => Some(sessions),
-                // A daemon that is not linked (offline, or refused for its version) has no
-                // route to ask: it is not known to run a session.
-                Ok(Err(
-                    micold_core::protocol::routing::MissingReason::Offline
-                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
-                )) => Some(Vec::new()),
-                // Linked but silent, or an unexpected answer: cannot be told.
-                _ => None,
-            }
-        })
+        Box::pin(self.probe(daemon, list::Probed::Every))
+    }
+
+    fn live_sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(self.probe(daemon, list::Probed::Live))
+    }
+}
+
+impl SessionProbe {
+    async fn probe(&self, daemon: &str, probed: list::Probed) -> Option<Vec<String>> {
+        let shared = self.0.upgrade()?;
+        let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+        let asked =
+            tokio::time::timeout(list::LIST_DEADLINE, list::session_ids(&shared, &id, probed))
+                .await;
+        match asked {
+            Ok(Ok(sessions)) => Some(sessions),
+            // A daemon that is not linked (offline, or refused for its version) has no
+            // route to ask: it is not known to run a session.
+            Ok(Err(
+                micold_core::protocol::routing::MissingReason::Offline
+                | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+            )) => Some(Vec::new()),
+            // Linked but silent, or an unexpected answer: cannot be told.
+            _ => None,
+        }
     }
 }
 

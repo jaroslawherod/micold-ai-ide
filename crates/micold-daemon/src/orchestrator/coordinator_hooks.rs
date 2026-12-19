@@ -21,7 +21,7 @@ use micold_core::orchestrator::coordinator_pod::{
 };
 use micold_core::orchestrator::enroll::EnrollmentService;
 use micold_core::orchestrator::provisioning::{KindSettings, ProvisionKind, ProvisionState};
-use micold_core::orchestrator::{Briefing, UnitRecord, UnitState, UnitStore as _};
+use micold_core::orchestrator::{Briefing, StoredUnit, UnitRecord, UnitState, UnitStore as _};
 use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorStore as _};
 use micold_core::project_identity::ProjectIdentity;
 
@@ -161,9 +161,19 @@ impl DedicatedPods {
     fn reconcile_on_start(self: &Arc<Self>, tokens: Arc<TokenService>) {
         let hooks = Arc::clone(self);
         self.runtime.spawn(async move {
-            let rows =
-                tokio::task::spawn_blocking(move || tokens.coordinator_runtime.dedicated_live())
-                    .await;
+            let rows = tokio::task::spawn_blocking(move || {
+                let mut rows = tokens.coordinator_runtime.dedicated_live()?;
+                // The relink bound counts only time this orchestrator watched (review A2 M3 F4):
+                // a link last seen down before the restart gets the whole bound again.
+                for row in rows.iter_mut().filter(|row| row.unlinked_since.is_some()) {
+                    if coordinator_pods::watched(row.state) {
+                        row.unlinked_since = None;
+                        tokens.coordinator_runtime.put_if(row, row.state)?;
+                    }
+                }
+                Ok::<_, micold_core::orchestrator::StoreError>(rows)
+            })
+            .await;
             let rows = match rows {
                 Ok(Ok(rows)) => rows,
                 Ok(Err(error)) => {
@@ -215,10 +225,12 @@ impl DedicatedPods {
             loop {
                 coordinator_pods::run(&*ports, &coordinator, &bounds, poll).await;
                 driven.release(&coordinator);
-                let again = ports
-                    .load(&coordinator)
-                    .await
-                    .is_some_and(|record| coordinator_pods::watched(record.state));
+                // A row not read now is looked at again by the next task (review A2 M3 F3).
+                let again = match ports.load(&coordinator).await {
+                    Ok(Some(record)) => coordinator_pods::watched(record.state),
+                    Ok(None) => false,
+                    Err(_) => true,
+                };
                 if !again || !driven.claim(&coordinator) {
                     return;
                 }
@@ -364,8 +376,9 @@ impl Ports {
                 Briefing::after_loss(record.name.clone(), record.projects.clone(), Vec::new())
                     .render(),
             ),
+            // Every running unit of the coordinator, on any daemon (review A2 M3 F5).
             (BriefingKind::AfterSessionEnd, _) => {
-                let units = self.units_on(coordinator, daemon).await;
+                let units = self.units_in(coordinator, None, UnitState::Running).await;
                 let units = units.into_iter().map(|(unit, _)| unit).collect();
                 Some(
                     Briefing::after_session_end(
@@ -428,12 +441,17 @@ impl Ports {
         gone
     }
 
-    /// `coordinator`'s running units on `daemon`, with their ids.
-    async fn units_on(&self, coordinator: &str, daemon: &str) -> Vec<(UnitRecord, String)> {
+    /// `coordinator`'s units in `state` on daemon `on` (on any: `None`), with their ids.
+    async fn units_in(
+        &self,
+        coordinator: &str,
+        on: Option<&str>,
+        state: UnitState,
+    ) -> Vec<(UnitRecord, String)> {
         let Ok(tokens) = self.tokens() else {
             return Vec::new();
         };
-        running_units(tokens, coordinator, daemon).await
+        units_in(tokens, coordinator, on, state).await
     }
 
     /// Retire lost instance `id` (FR-010, FR-012): its row removed, a start in flight on it
@@ -443,10 +461,20 @@ impl Ports {
         if !self.release_row(id).await {
             return Err(format!("the instance {id} could not be removed"));
         }
-        let stopped = match self.tokens() {
+        let mut stopped = match self.tokens() {
             Ok(tokens) => stop_units_on(tokens, coordinator, id).await,
             Err(_) => Vec::new(),
         };
+        // A retire done again (the orchestrator stopped before the loss was stored) names the
+        // units the first one stopped on the lost daemon too (review A2 M3 F6).
+        for (unit, _) in self
+            .units_in(coordinator, Some(id), UnitState::Stopped)
+            .await
+        {
+            if !stopped.iter().any(|known| known.id == unit.id) {
+                stopped.push(unit);
+            }
+        }
         let Ok(record) = self.coordinator(coordinator).await else {
             return Ok(None);
         };
@@ -478,33 +506,45 @@ impl Ports {
     }
 }
 
-/// `coordinator`'s running units on `daemon`, with their ids.
-async fn running_units(
+/// `coordinator`'s units in `state` on daemon `on` (on any: `None`), with their ids.
+async fn units_in(
     tokens: Arc<TokenService>,
     coordinator: &str,
-    daemon: &str,
+    on: Option<&str>,
+    state: UnitState,
 ) -> Vec<(UnitRecord, String)> {
-    let (coordinator, daemon) = (coordinator.to_owned(), daemon.to_owned());
+    let (coordinator, on) = (coordinator.to_owned(), on.map(str::to_owned));
     tokio::task::spawn_blocking(move || {
         let units = tokens.units.units().unwrap_or_else(|error| {
             tracing::warn!(%error, "coordinator pod: the units were not read");
             Vec::new()
         });
-        units
-            .into_iter()
-            .filter(|unit| {
-                unit.daemon == daemon
-                    && unit.record.coordinator.as_str() == coordinator
-                    && unit.record.state == UnitState::Running
-            })
-            .map(|unit| {
-                let id = unit.record.id.to_string();
-                (unit.record, id)
-            })
-            .collect()
+        units_of(units, &coordinator, on.as_deref(), state)
     })
     .await
     .unwrap_or_default()
+}
+
+/// The units among `units` of `coordinator` in `state` on daemon `on` (on any: `None`), with
+/// their ids.
+fn units_of(
+    units: Vec<StoredUnit>,
+    coordinator: &str,
+    on: Option<&str>,
+    state: UnitState,
+) -> Vec<(UnitRecord, String)> {
+    units
+        .into_iter()
+        .filter(|unit| {
+            on.is_none_or(|daemon| unit.daemon == daemon)
+                && unit.record.coordinator.as_str() == coordinator
+                && unit.record.state == state
+        })
+        .map(|unit| {
+            let id = unit.record.id.to_string();
+            (unit.record, id)
+        })
+        .collect()
 }
 
 /// Set `coordinator`'s running units on `daemon` `stopped`, the daemon kept as their last
@@ -515,7 +555,13 @@ pub(super) async fn stop_units_on(
     coordinator: &str,
     daemon: &str,
 ) -> Vec<UnitRecord> {
-    let live = running_units(Arc::clone(&tokens), coordinator, daemon).await;
+    let live = units_in(
+        Arc::clone(&tokens),
+        coordinator,
+        Some(daemon),
+        UnitState::Running,
+    )
+    .await;
     let ids: Vec<String> = live.iter().map(|(_, unit)| unit.clone()).collect();
     let set = tokio::task::spawn_blocking(move || {
         for unit in ids {
@@ -559,18 +605,20 @@ impl PodPorts for Ports {
         self.tokens.upgrade().map_or(0, |tokens| tokens.now())
     }
 
-    fn load<'a>(&'a self, coordinator: &'a str) -> BoxFuture<'a, Option<PodRecord>> {
+    fn load<'a>(
+        &'a self,
+        coordinator: &'a str,
+    ) -> BoxFuture<'a, Result<Option<PodRecord>, String>> {
         Box::pin(async move {
-            let tokens = self.tokens().ok()?;
+            // An orchestrator shutting down has nothing more to watch.
+            let Ok(tokens) = self.tokens() else {
+                return Ok(None);
+            };
             let coordinator = coordinator.to_owned();
-            let loaded =
-                tokio::task::spawn_blocking(move || tokens.coordinator_runtime.get(&coordinator))
-                    .await
-                    .ok()?;
-            loaded.unwrap_or_else(|error| {
-                tracing::warn!(%error, "coordinator pod: the runtime row was not read");
-                None
-            })
+            tokio::task::spawn_blocking(move || tokens.coordinator_runtime.get(&coordinator))
+                .await
+                .map_err(|error| error.to_string())?
+                .map_err(|error| error.to_string())
         })
     }
 
@@ -735,5 +783,51 @@ mod tests {
         assert_eq!(asked.load(Ordering::Relaxed), RELEASE_TRIES);
         assert!(released("p1", || async { Err(Refusal::Unknown) }).await);
         assert!(released("p1", || async { Ok(Vec::new()) }).await);
+    }
+
+    fn unit(id: &str, coordinator: &str, daemon: &str, state: UnitState) -> StoredUnit {
+        StoredUnit {
+            record: UnitRecord {
+                id: micold_core::orchestrator::UnitId::new(id),
+                project: "p".to_owned(),
+                worktree: id.to_owned(),
+                coordinator: CoordinatorId::new(coordinator),
+                attempt: 1,
+                state,
+                pr: None,
+            },
+            daemon: daemon.to_owned(),
+        }
+    }
+
+    fn ids(units: Vec<(UnitRecord, String)>) -> Vec<String> {
+        units.into_iter().map(|(_, id)| id).collect()
+    }
+
+    /// Review A2 M3 F5: the briefing after a session end names the coordinator's running units on
+    /// every daemon (`None`), a loss only those on its lost pod; F6: a loss retired again names
+    /// the units the first retire stopped there.
+    #[test]
+    fn units_are_picked_by_coordinator_daemon_and_state() {
+        let units = || {
+            vec![
+                unit("u1", "c1", "pod", UnitState::Running),
+                unit("u2", "c1", "worker", UnitState::Running),
+                unit("u3", "c2", "worker", UnitState::Running),
+                unit("u4", "c1", "pod", UnitState::Stopped),
+            ]
+        };
+        assert_eq!(
+            ids(units_of(units(), "c1", None, UnitState::Running)),
+            ["u1", "u2"]
+        );
+        assert_eq!(
+            ids(units_of(units(), "c1", Some("pod"), UnitState::Running)),
+            ["u1"]
+        );
+        assert_eq!(
+            ids(units_of(units(), "c1", Some("pod"), UnitState::Stopped)),
+            ["u4"]
+        );
     }
 }

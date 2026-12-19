@@ -29,6 +29,9 @@ prs:
     purpose: M2
     state: merged
     sha: 3d606be67
+  - pr: 2752
+    purpose: M3
+    state: open
 milestones:
   - id: M1
     pr: 2737
@@ -45,6 +48,7 @@ milestones:
   - id: M3
     tasks: "T024–T032"
     tier: full
+    pr: 2752
     deliverable: "loss recovery from orchestrator state, restart take-over, removal releases the pod"
     state: running
 tasks:

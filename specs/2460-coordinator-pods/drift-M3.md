@@ -61,12 +61,17 @@ Where the M3 code differs from plan.md and tasks.md, and why each is accepted.
 - **`coordinator_hooks.rs`**: the adapter of M2 holds the ports the recovery needs (`retire`,
   `revoke`, `linked`, `session_listed`), the release of a removed coordinator's pod, the boot's
   finishing of a `removing` row, and one task per coordinator (`Driven`).
-- **`list.rs`**: the session probe of FR-009 (`session_ids`), counting area sessions and only those
-  that run (`hosts`: an exited, failed or interrupted session is one that ended).
+- **`list.rs`**: the session probe (`session_ids`), counting area sessions; `Probed::Live` keeps only
+  those that run for the watch of FR-009 (`hosts`: an exited, failed or interrupted session is one
+  that ended), `Probed::Every` keeps every one for a replace or a stop (review A2 M3 F1).
 - **`directory.rs`**: the `SessionProbe` over `list::session_ids`.
-- **`provisioning/service.rs`**: `sessions_probed`, the probe the task asks through the service.
+- **`provisioning/service.rs`, `provisioning/mod.rs`**: `sessions_probed`, the probe the task asks
+  through the service, over `DaemonProbe::live_sessions` (review A2 M3 F1).
 - **`catalog.rs`, `state.rs`** (review A M3 F6): a restart that requires the area archives a session
   that no longer runs there, so the new session takes the area; a running one still holds it.
+- **`tests/orchestrator/ws_coordinator_runtime.rs`** (review A M3 F6, review B2 M3 F1): the test of
+  that archive (`a_restart_in_the_area_replaces_a_session_that_no_longer_runs`), beside the area
+  start tests of M1, not in T029/T030's `coordinator_pods.rs`.
 - **`deploy/helm/micold/{ci/coordinator.yaml, templates/deployment.yaml, values.schema.json,
   values.yaml}`, `docs/user-guide/daemon-templates.md`**: the relink bound's knob
   (`provisioner.crd.relinkSeconds`, env `MICOLD_COORDINATOR_RELINK_SECS`), documented, and set to 150 s
@@ -87,3 +92,18 @@ Where the M3 code differs from plan.md and tasks.md, and why each is accepted.
   the coordinator's running units on its pod.
 - **A loss clears `last_briefing`** (F8); `retire` stores the briefing after the loss, and a recovery
   without one builds it from the records at start.
+
+## Review A M3 round 2 fixes
+
+- **A replace or a stop sees every session again** (F1): `DaemonProbe::sessions` lists every session,
+  ended ones too (#1957, FR-007a); only the coordinator watch asks `live_sessions`.
+- **A retire that fails after a session start's answer is tried again before the record is stored**
+  (F2, `Ticked::Retiring`): the session started and the attempt counted are kept; with no answer
+  the tick still stores nothing.
+- **A runtime row that cannot be read ends nothing** (F3): `PodPorts::load` answers `Err`, the tick
+  `NotRead`, and the task looks again after `poll`.
+- **Boot clears `unlinked_since`** of every watched row (F4): the relink bound counts only time this
+  orchestrator watched.
+- **The briefing after a session end names the coordinator's running units on every daemon** (F5); the
+  one after a loss names those on the lost pod, and a retire done again names the units the first one
+  stopped there (F6).

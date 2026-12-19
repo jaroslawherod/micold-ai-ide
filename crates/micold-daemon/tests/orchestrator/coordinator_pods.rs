@@ -690,6 +690,43 @@ async fn a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_sec
     );
 }
 
+/// Review A2 M3 F4, FR-008, FR-014: the relink bound counts only time this orchestrator watched.
+/// A daemon last seen unlinked long before a restart is not lost on the restarted orchestrator's
+/// first look: it gets the whole bound to link again.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_restart_gives_an_unlinked_daemon_the_whole_relink_bound_again() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    register(&mut ws, &[A]).await;
+    let c1 = create(&mut ws, 1, "release", &[A]).await;
+    let d1 = rows_when_some(&service).await[0].id.clone();
+    let _cloning = link_cloning(&api, &d1).await;
+    runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    drop(ws);
+    let dir = api.stop().await;
+    // The last orchestrator saw the link down long ago, then was stopped.
+    let mut row = stored(dir.path(), &c1).await;
+    row.unlinked_since = Some(1_700_000_000 - 10 * RELINK_SECS as i64);
+    read(dir.path(), move |db| {
+        SqlCoordinatorRuntimeStore::new(db, TenantId::default())
+            .put(&row)
+            .unwrap()
+    })
+    .await;
+
+    let (_api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    some_polls().await;
+    assert_eq!(ids(&service).await, vec![d1.clone()], "not retired on boot");
+    let after = stored(dir.path(), &c1).await;
+    assert_eq!(
+        (after.state, after.instance.as_deref(), after.attempts),
+        (PodState::Running, Some(d1.as_str()), 0)
+    );
+}
+
 /// US4, FR-007, SC-005: removing a coordinator whose start is in flight cancels it and leaves no
 /// instance, never `running`; its area rows go and it is `removed`; a second removal is refused.
 #[tokio::test(flavor = "multi_thread")]
