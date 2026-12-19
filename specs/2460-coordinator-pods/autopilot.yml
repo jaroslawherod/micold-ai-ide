@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-5o3ifl
 started: 2026-12-18
 phase: milestones
-next_step: "M2 merged (PR #2749, squash 3d606be67; CI green incl. kind coordinator shard C4-C6). Next: milestone M3 (T024-T032, kind C7-C9; relink knob 150 s in ci/coordinator.yaml; T028 also answers occupied on take-over as the coordinator's own session and starts tasks for dedicated starting rows at boot; T030 releases the pod of a removed coordinator, see drift-M2.md) in a fresh thread via /speckit-autopilot resume; then M4 per D15."
+next_step: "M3 review round 2 pending (see handover). Earlier: M2 merged (PR #2749, squash 3d606be67; CI green incl. kind coordinator shard C4-C6). Next: milestone M3 (T024-T032, kind C7-C9; relink knob 150 s in ci/coordinator.yaml; T028 also answers occupied on take-over as the coordinator's own session and starts tasks for dedicated starting rows at boot; T030 releases the pod of a removed coordinator, see drift-M2.md) in a fresh thread via /speckit-autopilot resume; then M4 per D15."
 prs:
   - pr: 2732
     purpose: design
@@ -211,10 +211,10 @@ tasks:
     gates:
       - gate: "cargo fmt --check; cargo clippy -p micold-core -p micold-daemon --lib --tests -D warnings"
         status: run
-        result: "part 2: fmt pass; clippy pass (0 warnings)"
+        result: "part 2: fmt pass; clippy pass (0 warnings). part 3 (review fixes): fmt pass; clippy pass"
       - gate: "cargo test -p micold-core --lib coordinator_pod briefing; -p micold-daemon --lib config:: coordinator_ list::; --test orchestrator coordinator; --test provisioning_client_api, provisioning_version, provisioning_stop_remove"
         status: run
-        result: "part 2: core coordinator_pod 30 + briefing 8 pass; daemon lib 56 pass; orchestrator coordinator 31 pass, 1 ignored (coordinator_pods 10: T026, T027 x2, T029 x2 new); provisioning suites 7+6+8 pass. T026 was red first on the real code: the session probe hid area sessions (fixed in list.rs), and the briefing named a local project's daemon (fixed in briefing.rs)"
+        result: "part 3: core coordinator_pod 32 + briefing 8; daemon lib coordinator_pods/coordinator_hooks/hosts 15, config/list/coordinator_ 61; --test orchestrator coordinator 33 (+1 ignored); 10 fix tests red first (cycle 14). part 2: core coordinator_pod 30 + briefing 8 pass; daemon lib 56 pass; orchestrator coordinator 31 pass, 1 ignored (coordinator_pods 10: T026, T027 x2, T029 x2 new); provisioning suites 7+6+8 pass. T026 was red first on the real code: the session probe hid area sessions (fixed in list.rs), and the briefing named a local project's daemon (fixed in briefing.rs)"
       - gate: "bash -n scripts/e2e-kind-coordinator.sh; scripts/tests/e2e-kind.test.sh, e2e-kind-common.test.sh"
         status: run
         result: "pass (59 cases, 15 cases); helm absent here, chart suites left to CI"
@@ -497,21 +497,33 @@ reviews:
     round: 1
     scope: M3
     snapshot: "4a4e6182faf2ca4a2f959cfb0368c788cf3b4082:13ffebc342c5b566adfe31adb8020825db739882"
-    verdict: "pending: prompt /tmp/scratch-m3/review-a-m3-prompt.txt, dispatched by the orchestrator (cloud)"
+    head: a1e788b9b8aa7402b58d8a722980707c4a91ce6b
+    verdict: "CHANGES: F1 BLOCKER, F2-F8 MAJOR, all fixed (effects of the answer queued; Driven one task; retire releases first, Err records no loss; release bool keeps removing; linked Option; probe live only + area restart archives an ended session; third end Retire + removal stops units; loss clears last_briefing); +2 more cut off, round 2 finds them"
   - review: "Review B M3 (conformance, sonnet)"
     round: 1
     scope: M3
     snapshot: "4a4e6182faf2ca4a2f959cfb0368c788cf3b4082:13ffebc342c5b566adfe31adb8020825db739882"
-    verdict: "pending: prompt /tmp/scratch-m3/review-b-m3-prompt.txt, dispatched by the orchestrator (cloud)"
+    head: a1e788b9b8aa7402b58d8a722980707c4a91ce6b
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M3.md file drift: crd.rs/ws.rs unchanged with reasons, unplanned files listed); F2 MINOR fixed (PodPorts::revoke, asserted in two task tests)"
+  - review: "Review A M3 (code-review high)"
+    round: 2
+    scope: M3
+    snapshot: "24e0f1622f914d93b9fe87821d9a4312b5d92932:a1e788b9b8aa7402b58d8a722980707c4a91ce6b"
+    head: a1e788b9b8aa7402b58d8a722980707c4a91ce6b
+    verdict: "pending: prompt /tmp/scratch-m3/review-a2-m3-prompt.txt (sonnet re-review of the fix diff; full round for the +2 cut off)"
+  - review: "Review B M3 (conformance, sonnet)"
+    round: 2
+    scope: M3
+    snapshot: "24e0f1622f914d93b9fe87821d9a4312b5d92932:a1e788b9b8aa7402b58d8a722980707c4a91ce6b"
+    head: a1e788b9b8aa7402b58d8a722980707c4a91ce6b
+    verdict: "pending: prompt /tmp/scratch-m3/review-b2-m3-prompt.txt (re-runs Verify after B F1 fix)"
 declined: []
 handover: |
-  M3 implemented (parts 1-2, branch claude/project-thread-y9068y, T024-T032 ticked); no PR yet.
-  Part 2 added: removal path (coordinator_runtime::remove with mark_removing, CoordinatorHooks::release: cancel, idle,
-  Supervisor::remove; dedicated area rows deleted; boot finishes `removing`), relink knob (MICOLD_COORDINATOR_RELINK_SECS,
-  provisioner.crd.relinkSeconds, ci/coordinator.yaml 150), probe fix (list::session_ids counts area sessions), briefing names
-  a local project without its daemon, tests T026/T027/T029 (+ boot removal), kind C7-C9, user guide, drift-M3.md.
-  Next: verify.md reviews. Prompts written to /tmp/scratch-m3/review-a-m3-prompt.txt and review-b-m3-prompt.txt (cloud:
-  the orchestrator dispatches them). After CLEAN or fixes: record verdicts, write the PR body
-  (/tmp/scratch-m3/pr-title.txt, pr-body.md), orchestrator opens the PR.
+  M3 implemented (parts 1-2) and review round 1 acted on (part 3, commit a1e788b9b); no PR yet.
+  Round 1: A CHANGES (F1 BLOCKER, F2-F8 MAJOR, all fixed with red-first tests; +2 more cut off), B CHANGES (F1 MAJOR, F2
+  MINOR, both fixed). Verdicts recorded at head a1e788b9b; round-2 rows pending at snapshot 24e0f1622f:a1e788b9b.
+  Next: the orchestrator dispatches round 2 (prompts /tmp/scratch-m3/review-a2-m3-prompt.txt, review-b2-m3-prompt.txt;
+  A writes all findings to /tmp/scratch-m3/review-a2-findings.md). Then fix or record CLEAN, update
+  /tmp/scratch-m3/pr-body.md, open the PR. A2 is a full round for the +2 cut off (does not count toward the limit).
 escalation: None.
 followups: []
