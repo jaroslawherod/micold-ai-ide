@@ -773,6 +773,30 @@ async fn a_removal_cut_by_a_restart_is_finished_on_boot() {
     assert!(ids(&service).await.is_empty(), "the instance is released");
 }
 
+/// Review A M3 F7, FR-012: removing a running coordinator stops its running units on its pod, the
+/// daemon kept as their last placement.
+#[tokio::test(flavor = "multi_thread")]
+async fn removal_stops_the_units_on_the_coordinators_pod() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let (c1, d1, _cloning) = running_with_a_unit(&api, &mut ws, &service).await;
+
+    let removed = remove_coordinator(&mut ws, 3, &c1).await;
+    assert_eq!(removed["runtime"]["state"], "removed", "{removed}");
+    let units = read(dir.path(), |db| {
+        SqlUnitStore::new(db, TenantId::default()).units().unwrap()
+    })
+    .await;
+    let placed: Vec<_> = units
+        .iter()
+        .map(|unit| (unit.record.state, unit.daemon.as_str()))
+        .collect();
+    assert_eq!(placed, vec![(UnitState::Stopped, d1.as_str())]);
+}
+
 async fn remove_coordinator(ws: &mut Ws, id: u64, coordinator: &str) -> Value {
     ws.ask(json!({"id":id,"type":"remove_coordinator","coordinator":coordinator}))
         .await

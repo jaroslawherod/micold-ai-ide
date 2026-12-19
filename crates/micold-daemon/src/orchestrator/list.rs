@@ -17,7 +17,7 @@ use micold_core::orchestrator::route::{ClientId, ClientKey};
 use micold_core::orchestrator::Health;
 use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::messages::{
-    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows,
+    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows, WireLifecycle,
 };
 use micold_core::protocol::routing::{
     control_body, control_payload, decode_routed_payload, encode_opaque_payload, ConnectionId,
@@ -123,12 +123,22 @@ pub(crate) async fn session_ids(
                 .projects
                 .into_iter()
                 .flat_map(|p| p.sessions)
+                .filter(|s| hosts(&s.lifecycle))
                 .map(|s| s.id.to_string())
                 .collect(),
         ),
         _ => None,
     })
     .await
+}
+
+/// Whether a session in `lifecycle` runs, or is about to (review A M3 F6): an exited, failed or
+/// interrupted one is a session that ended (FR-009).
+fn hosts(lifecycle: &WireLifecycle) -> bool {
+    !matches!(
+        lifecycle,
+        WireLifecycle::Idle | WireLifecycle::Failed { .. } | WireLifecycle::InterruptedResumable
+    )
 }
 
 /// A one-shot conversation with `daemon` on its link: `Hello`, then `request` once the `Welcome`
@@ -430,6 +440,34 @@ fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
         }
         ListKind::Sessions => {
             ListRows::Sessions(projects.into_iter().flat_map(|p| p.sessions).collect())
+        }
+    }
+}
+
+#[cfg(test)]
+mod hosts_tests {
+    use super::*;
+
+    #[test]
+    fn only_a_running_or_starting_session_is_hosted() {
+        let failed = WireLifecycle::Failed {
+            reason: "exited".into(),
+            attempts: 3,
+        };
+        for ended in [
+            WireLifecycle::Idle,
+            failed,
+            WireLifecycle::InterruptedResumable,
+        ] {
+            assert!(!hosts(&ended), "{ended:?}");
+        }
+        for live in [
+            WireLifecycle::Starting,
+            WireLifecycle::Running,
+            WireLifecycle::Restarting { attempts: 1 },
+            WireLifecycle::WaitingForMemory,
+        ] {
+            assert!(hosts(&live), "{live:?}");
         }
     }
 }

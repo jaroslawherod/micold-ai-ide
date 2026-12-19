@@ -266,8 +266,9 @@ pub struct Observation {
     pub template: TemplateSeen,
     /// The current instance; `None` when the record names none.
     pub instance: Option<InstanceSeen>,
-    /// Whether the instance's daemon is linked now.
-    pub linked: bool,
+    /// Whether the instance's daemon is linked now; `None` when that could not be told (a store
+    /// or directory read failed): nothing is decided on it.
+    pub linked: Option<bool>,
     /// Of a `running` coordinator whose daemon is linked: whether the daemon lists its recorded
     /// session; `None` when not asked.
     pub session_listed: Option<bool>,
@@ -396,7 +397,7 @@ fn start(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecord,
             };
             (waiting, vec![Effect::ResumeInstance(instance)])
         }
-        Some(InstanceSeen::Running) if !seen.linked => unchanged,
+        Some(InstanceSeen::Running) if seen.linked != Some(true) => unchanged,
         Some(InstanceSeen::Running) => match &seen.answer {
             None => {
                 let briefing = if record.state == PodState::Recovering {
@@ -460,9 +461,14 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
         )) => {
             return (record.clone(), vec![Effect::ResumeInstance(instance)]);
         }
+        // The row could not be read: nothing is decided on it (review A M3 F5).
+        None => return (record.clone(), Vec::new()),
         _ => {}
     }
-    if !seen.linked {
+    let Some(linked) = seen.linked else {
+        return (record.clone(), Vec::new());
+    };
+    if !linked {
         return match record.unlinked_since {
             None => {
                 let unlinked = PodRecord {
@@ -495,7 +501,8 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
                 return (
                     next,
                     vec![
-                        Effect::RemoveInstance(instance),
+                        // Its units are stopped and its daemon retired, as on a loss (FR-012).
+                        Effect::Retire(instance),
                         Effect::Fail(PodCause::SessionEnded),
                     ],
                 );
@@ -540,6 +547,9 @@ fn lost(
     if next.state == PodState::Starting {
         next.state = PodState::Recovering;
     }
+    // The last session's briefing is not the one after this loss: `Retire` stores that one, and
+    // a recovery without it builds it from the records (FR-011).
+    next.last_briefing = None;
     let mut effects: Vec<Effect> = instance.into_iter().map(Effect::Retire).collect();
     if next.state == PodState::Failed {
         effects.push(Effect::Fail(PodCause::Lost));
@@ -603,7 +613,7 @@ mod tests {
         Observation {
             template,
             instance,
-            linked: false,
+            linked: Some(false),
             session_listed: None,
             answer: None,
             now,
@@ -680,7 +690,7 @@ mod tests {
     fn a_linked_daemon_gets_the_first_session_and_is_running_only_once_it_answers() {
         let record = with_instance(&starting(), "d1");
         let linked = Observation {
-            linked: true,
+            linked: Some(true),
             ..seen(TemplateSeen::NotRead, Some(InstanceSeen::Running), NOW + 5)
         };
         let (next, effects) = run(&record, &linked);
@@ -876,7 +886,7 @@ mod tests {
 
     fn up(listed: Option<bool>, answer: Option<SessionAnswer>, now: i64) -> Observation {
         Observation {
-            linked: true,
+            linked: Some(true),
             session_listed: listed,
             answer,
             ..seen(TemplateSeen::NotRead, Some(InstanceSeen::Running), now)
@@ -965,14 +975,68 @@ mod tests {
                 NOW + 5,
             ),
         );
+        // Review A M3 F7: the units on it are stopped and its daemon retired, as on a loss.
         assert_eq!(
             effects,
             vec![
-                Effect::RemoveInstance("d1".into()),
+                Effect::Retire("d1".into()),
                 Effect::Fail(PodCause::SessionEnded)
             ]
         );
         assert_eq!(ended.state, PodState::Failed);
+    }
+
+    /// Review A M3 F5: a row or link that could not be read is no unlinked daemon: the relink
+    /// clock neither starts nor runs out on it.
+    #[test]
+    fn an_unread_row_or_link_moves_no_relink_clock() {
+        let unread_row = seen(TemplateSeen::NotRead, None, NOW + 10);
+        let unread_link = Observation {
+            linked: None,
+            ..down(NOW + 10)
+        };
+        for unread in [unread_row, unread_link] {
+            let (next, effects) = run(&running(0), &unread);
+            assert!(effects.is_empty(), "{effects:?}");
+            assert_eq!(next, running(0));
+            let unlinked = PodRecord {
+                unlinked_since: Some(NOW),
+                ..running(0)
+            };
+            let late = Observation {
+                now: NOW + 1_000,
+                ..unread
+            };
+            let (next, effects) = run(&unlinked, &late);
+            assert!(
+                effects.is_empty(),
+                "not lost on an unread look: {effects:?}"
+            );
+            assert_eq!(next, unlinked);
+        }
+    }
+
+    /// Review A M3 F8: a loss forgets the last session's briefing, so a recovery never sends it
+    /// when no briefing after the loss could be built.
+    #[test]
+    fn a_loss_forgets_the_last_briefing() {
+        let briefed = PodRecord {
+            last_briefing: Some("you are c1".into()),
+            ..running(0)
+        };
+        let (lost, _) = run(&briefed, &down(NOW + 1));
+        let (lost, effects) = run(&lost, &down(NOW + 1 + 181));
+        assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+        assert_eq!(lost.last_briefing, None);
+        let none = PodRecord {
+            instance: None,
+            ..briefed
+        };
+        let (lost, _) = run(&none, &down(NOW + 1));
+        assert_eq!(
+            (lost.state, lost.last_briefing),
+            (PodState::Recovering, None)
+        );
     }
 
     #[test]

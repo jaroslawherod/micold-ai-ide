@@ -1246,6 +1246,22 @@ impl Catalog {
         Ok(true)
     }
 
+    /// The session that holds `worktree_dir` of `project`, and whether its lifecycle says it
+    /// runs or is about to (#2460 FR-009: a coordinator session that ended is replaced).
+    pub fn occupant(&self, project: &Path, worktree_dir: &str) -> Option<(SessionId, bool)> {
+        let Occupancy::Taken(existing) = self.occupancy(project, &location_of(worktree_dir)) else {
+            return None;
+        };
+        let live = self
+            .workspace
+            .find_session(existing.id)
+            .is_some_and(|(_, session)| {
+                session.lifecycle.is_live()
+                    || session.lifecycle == SessionLifecycle::WaitingForMemory
+            });
+        Some((existing.id, live))
+    }
+
     /// Whether `location` of `project` has an un-archived session (feature 776).
     pub fn occupancy(&self, project: &Path, location: &SessionLocation) -> Occupancy {
         self.workspace

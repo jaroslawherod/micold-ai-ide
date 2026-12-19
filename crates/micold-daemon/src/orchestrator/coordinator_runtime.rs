@@ -356,15 +356,33 @@ pub async fn remove(
         .await?;
     }
     if dedicated {
-        match (tokens.coordinator_hooks(), removing.instance.as_deref()) {
-            (Some(hooks), Some(instance)) => hooks.release(instance).await,
+        let released = match (tokens.coordinator_hooks(), removing.instance.as_deref()) {
+            (Some(hooks), Some(instance)) => {
+                let released = hooks.release(instance).await;
+                // Its running units went with its pod (FR-012, review A M3 F7).
+                if released {
+                    let tokens = Arc::clone(&tokens);
+                    super::coordinator_hooks::stop_units_on(tokens, &coordinator, instance).await;
+                }
+                released
+            }
             (None, Some(instance)) => {
                 tracing::warn!(
                     instance,
                     "coordinator removed: its pod is not released here"
                 );
+                true
             }
-            (_, None) => {}
+            (_, None) => true,
+        };
+        // A pod that could not be released keeps the coordinator `removing`: the next removal,
+        // or the next orchestrator's boot, releases it (review A M3 F4).
+        if !released {
+            tracing::warn!(
+                coordinator,
+                "coordinator removal: its pod was not released, left removing"
+            );
+            return Ok(view(&record, Some(&removing)));
         }
     }
     let removed = blocking(move || {
