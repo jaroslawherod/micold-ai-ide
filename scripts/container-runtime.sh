@@ -6,7 +6,10 @@
 #   detect_container_runtime   sets CONTAINER_RT; returns 1 and prints why on stderr when none found
 #   kind_load_image <cluster> <image>   `<rt> save` to a tar, then `kind load image-archive`;
 #                                       retags localhost/<image> to docker.io/library/<image> in the node
-#                                       (`kind load docker-image` shells out to `docker save`)
+#                                       (`kind load docker-image` shells out to `docker save`); then waits
+#                                       until the node's CRI lists it (MICOLD_KIND_LOAD_WAIT s, 60), else
+#                                       fails with kind_node_image_evidence
+#   kind_node_image_evidence <cluster> <image>   prints what tells the causes of a missing image apart
 
 detect_container_runtime() {
   CONTAINER_RT="${MICOLD_CONTAINER_RUNTIME:-}"
@@ -51,4 +54,57 @@ kind_load_image() {
       "$CONTAINER_RT" exec "$node" ctr -n k8s.io images tag "localhost/$image" "$want" >/dev/null || return 1
     fi
   fi
+  kind_wait_cri_image "$cluster" "$(containerd_ref "$image")"
+}
+
+# containerd_ref <image>: the name containerd stores it under (img:1 -> docker.io/library/img:1).
+containerd_ref() {
+  case "$1" in
+    */*) case "${1%%/*}" in *.* | *:* | localhost) echo "$1" ;; *) echo "docker.io/$1" ;; esac ;;
+    *) echo "docker.io/library/$1" ;;
+  esac
+}
+
+# kind_wait_cri_image <cluster> <ref> (#2469): `ctr import` returns once containerd holds the image,
+# but the CRI's image list, which crictl and the kubelet (pullPolicy: Never) read, is a cache that
+# containerd's CRI plugin updates from image events, one event loop shared with the task events and
+# retried with back-off on error. So the last image loaded can be missing from `crictl images` right
+# after `kind load` exits 0. Wait for the CRI to list it; the load is not repeated.
+kind_wait_cri_image() {
+  local cluster="$1" ref="$2" node="$1-control-plane" tries=0 limit="${MICOLD_KIND_LOAD_WAIT:-60}"
+  until "$CONTAINER_RT" exec "$node" crictl inspecti "$ref" >/dev/null 2>&1; do
+    if [ "$tries" -ge $((limit * 2)) ]; then
+      if "$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>/dev/null | grep -qxF "$ref"; then
+        echo "kind load: containerd holds $ref, but the CRI (crictl, the kubelet) has not listed it in ${limit}s: its image events are stuck or failing (containerd log below)" >&2
+      else
+        echo "kind load: containerd does not hold $ref after the import exited 0: the archive did not name it, or it was removed (containerd's names below)" >&2
+      fi
+      kind_node_image_evidence "$cluster" "$ref" >&2
+      return 1
+    fi
+    sleep 0.5
+    tries=$((tries + 1))
+  done
+}
+
+# kind_node_image_evidence <cluster> <image>: what tells apart why the node lacks an image (#2469):
+# containerd's names (a localhost/ or import-<date>@sha256 name: the archive named it otherwise), the
+# CRI's list, the node's disk, containerd's image events and errors, and the kubelet's image GC.
+# Never fails, so a `set -e` caller still reaches its own message.
+kind_node_image_evidence() {
+  local node="$1-control-plane" base="${2##*/}"
+  base="${base%%[:@]*}"
+  echo "-- containerd's image names (ctr -n k8s.io images ls -q) matching $base, localhost/ or import-:"
+  { "$CONTAINER_RT" exec "$node" ctr -n k8s.io images ls -q 2>&1 | grep -E "$base|^localhost/|^import-" || echo "(none)"; } | sed 's/^/   /'
+  echo "-- the CRI's images (crictl images), what the kubelet sees:"
+  { "$CONTAINER_RT" exec "$node" crictl images 2>&1 || true; } | sed 's/^/   /'
+  echo "-- the node's disk (df -h /var/lib/containerd):"
+  { "$CONTAINER_RT" exec "$node" df -h /var/lib/containerd 2>&1 || true; } | sed 's/^/   /'
+  echo "-- containerd's events and errors for $base (journalctl -u containerd):"
+  { "$CONTAINER_RT" exec "$node" journalctl -u containerd --no-pager -o cat 2>&1 |
+    grep -E "$base|[Bb]ackOff|get image info" | tail -n 20 || echo "(none)"; } | sed 's/^/   /'
+  echo "-- the kubelet's image garbage collection (journalctl -u kubelet):"
+  { "$CONTAINER_RT" exec "$node" journalctl -u kubelet --no-pager -o cat 2>&1 |
+    grep -iE "image garbage|imageGC|Removing image|disk ?pressure" | tail -n 10 || echo "(none)"; } | sed 's/^/   /'
+  return 0
 }

@@ -317,13 +317,14 @@ MICOLD_SMOKE_DAEMON_IMAGE=micold-daemon:local "$ROOT/scripts/image-smoke.sh" 9>&
 kind_load_image "$CLUSTER" micold-orchestrator:local 9>&-
 kind_load_image "$CLUSTER" micold-web:local 9>&-
 kind_load_image "$CLUSTER" micold-daemon:local 9>&-
-# pullPolicy: Never runs only what the node's containerd holds under the chart's exact name:
-# check it now, rather than leaving a pod in ErrImageNeverPull.
+# pullPolicy: Never runs only what the node's CRI lists under the chart's exact name: check it now,
+# rather than leaving a pod in ErrImageNeverPull. kind_load_image already waited for each (#2469).
 node_images="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" crictl images 9>&- 2>/dev/null || true)"
 for img in micold-orchestrator micold-web micold-daemon; do
   if ! printf '%s\n' "$node_images" | grep -Eq "^docker.io/library/$img[[:space:]]+local[[:space:]]"; then
     say "the node has no docker.io/library/$img:local after kind load; it holds:" >&2
     printf '%s\n' "$node_images" | grep -i micold >&2 || say "  (no micold images)" >&2
+    kind_node_image_evidence "$CLUSTER" "docker.io/library/$img:local" 9>&- >&2
     exit 1
   fi
 done
