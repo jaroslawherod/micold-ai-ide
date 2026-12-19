@@ -906,7 +906,7 @@ const REQ: u64 = 1;
 
 /// The provider a client asked for by its wire id.
 fn named_provider(name: &str) -> Option<AiCli> {
-    AiCli::ALL.into_iter().find(|cli| provider_id(*cli) == name)
+    micold_core::provider::offered().find(|cli| provider_id(*cli) == name)
 }
 
 /// A provider's id on the wire: its variant name, snake_case (`claude_code`).

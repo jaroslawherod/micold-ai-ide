@@ -135,6 +135,17 @@ fn initialize_advertises_load_session_unless_told_not_to() {
     }
 }
 
+/// The ACP backend's request ids are strings (`next_request_id`): the fake echoes one as written.
+#[test]
+fn a_string_request_id_is_echoed_as_a_string() {
+    let mut fake = Fake::start(&[]);
+    fake.send(json!({"jsonrpc":"2.0","id":"r-1","method":"initialize",
+        "params":{"protocolVersion":1,"clientCapabilities":{}}}));
+    let reply = fake.line();
+    assert_eq!(reply["id"], json!("r-1"), "{reply}");
+    assert_eq!(reply["result"]["protocolVersion"], 1, "{reply}");
+}
+
 #[test]
 fn two_turns_run_on_one_process_and_session() {
     let mut fake = Fake::start(&[]);

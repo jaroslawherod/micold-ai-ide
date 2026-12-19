@@ -1178,7 +1178,9 @@ impl SwitchRefusal {
         use micold_core::protocol::messages::ErrorKind;
         match self {
             Self::NoSession => ErrorKind::NotFound,
-            Self::NotClaude(_) | Self::KindRefused(_) | Self::SwitchInProgress => ErrorKind::Refused,
+            Self::NotClaude(_) | Self::KindRefused(_) | Self::SwitchInProgress => {
+                ErrorKind::Refused
+            }
             Self::NeedsConfirmation(_) => ErrorKind::NeedsConfirmation,
             Self::BadCommand(_) => ErrorKind::InvalidInput,
             Self::NotSaved(_) => ErrorKind::IoFailed,

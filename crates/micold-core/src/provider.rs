@@ -559,11 +559,17 @@ pub fn available_here() -> Vec<AiCli> {
 ///
 /// In `AiCli::ALL`'s order, like [`available_here`].
 pub fn available_in(path: &OsStr) -> Vec<AiCli> {
+    offered()
+        .filter(|which| which.provider().is_available(path))
+        .collect()
+}
+
+/// The CLIs a client may choose: `AiCli::ALL` without [`NOT_YET_OFFERED`]. The picker, the MCP
+/// tools' `ai_cli` and the orchestrator's provider lookup all use it (#2740).
+pub fn offered() -> impl Iterator<Item = AiCli> {
     AiCli::ALL
         .into_iter()
         .filter(|which| !NOT_YET_OFFERED.contains(which))
-        .filter(|which| which.provider().is_available(path))
-        .collect()
 }
 
 /// CLIs the picker's listing leaves out although they may be installed: Antigravity cannot sign in
