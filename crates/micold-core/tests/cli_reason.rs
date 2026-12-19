@@ -55,6 +55,12 @@ fn told(missing: &[AiCli], env: SpawnEnv, place: Place<'_>, dir: AttemptDir<'_>)
     explain(missing, env, place, dir).expect("a missing CLI has a reason")
 }
 
+/// The CLIs a client can be told about: Antigravity stays out until #2740 T027, so it is in no
+/// sentence naming what is missing.
+fn offered_clis() -> Vec<AiCli> {
+    micold_core::provider::offered().collect()
+}
+
 // --- SpawnEnv::classify (research R2) ---
 
 #[test]
@@ -408,7 +414,7 @@ fn applied_in_an_image_keeps_the_sentence_of_027() {
         "Applied in an image, CLI set [Copilot]: reason and action joined are the 027 sentence"
     );
     let all = told(
-        &AiCli::ALL,
+        &offered_clis(),
         SpawnEnv::Applied,
         Place::Image(IMAGE),
         AttemptDir::Dir(Path::new(PROJECT)),
@@ -473,7 +479,7 @@ fn several_clis_are_them_and_were() {
     );
 
     let three = told(
-        &AiCli::ALL,
+        &offered_clis(),
         SpawnEnv::Applied,
         Place::ThisComputer,
         AttemptDir::Home,

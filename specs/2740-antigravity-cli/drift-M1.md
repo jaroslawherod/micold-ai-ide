@@ -14,3 +14,5 @@ Review round 1 fixes (F1, F3, F4, F5) also touched, beyond the files above:
 
 - crates/micold-daemon/src/state.rs (`SwitchRefusal::KindRefused`) and tests/structured_switch.rs: FR-011, a switch to a kind the CLI cannot run is refused.
 - crates/micold-core/src/provider.rs (`offered()`), src/mcp/tools.rs, crates/micold-daemon/src/orchestrator/directory.rs: Antigravity stays unreachable by agents and clients until T027.
+
+CI-red fix (part 3): tests/available_here.rs, tests/cli_reason.rs, tests/mcp_tools_catalog.rs (expectations now `provider::offered()`, not `AiCli::ALL`) and crates/micold-daemon/tests/fake_agy.rs (`// unix-only:` reason line above its gate): no task line names them; they follow from T006's new variant and the `offered()` rule.

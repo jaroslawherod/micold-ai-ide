@@ -67,7 +67,8 @@ reviews:
 declined: []
 handover: "None."
 escalation: "None."
-followups: []
+followups:
+  - "M1 part 3 CI-red fix: available_here, cli_reason (2), mcp_tools_catalog tests expected AiCli::ALL, now provider::offered() (Antigravity hidden until T027); fake_agy.rs got its `// unix-only:` reason line. Local root-only failures (settings_*, worktree_leftovers: file-permission tests) are environment, not this change."
 supervised: false
 tasks:
   - id: S

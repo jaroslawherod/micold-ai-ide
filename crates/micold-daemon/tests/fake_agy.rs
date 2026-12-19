@@ -2,6 +2,7 @@
 //! of `specs/2740-antigravity-cli/contracts/agy-acp.md`. UNVERIFIED against the real binary: re-check
 //! against the T001 recordings. These tests pin what the fake does, so the later session tests can
 //! lean on it.
+// unix-only: the fake `agy` is a `#!/bin/sh` script, spawned through `PermissionsExt` and Unix pipes.
 #![cfg(unix)]
 
 use std::io::{BufRead, BufReader, Write};
