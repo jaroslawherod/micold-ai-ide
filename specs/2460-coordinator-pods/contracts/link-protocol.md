@@ -58,15 +58,21 @@ the daemon (it sends bundles) and listed in the orchestrator's verdict (`ORCHEST
 `structured::attachment::picture_bytes` serde helper, not a copy: the optional field uses a new
 `picture_bytes::option` submodule beside it in `structured/attachment.rs` (`serialize(&Option<Vec<u8>>)`,
 `deserialize -> Option<Vec<u8>>`, calling the existing two functions), on the field as
-`#[serde(default, with = "crate::structured::attachment::picture_bytes::option")]`. A 4 MiB bundle is about 5.4 MiB
-encoded, under the link's `MAX_FRAME_LENGTH` (16 MiB).
+`#[serde(default, with = "crate::structured::attachment::picture_bytes::option")]`. A 256 KiB part is about 350 KB
+encoded, far under the link's `MAX_FRAME_LENGTH` (16 MiB).
 
 ### `ClientMsg::CoordinatorAreaBundle` (daemon to orchestrator, control frame)
 
-`{coordinator: String, head: String, size: u64, bundle: Option<Vec<u8>>}`. Sent as `DaemonFacts` is: a control frame on
+`{coordinator: String, head: String, size: u64, offset: u64, bundle: Option<Vec<u8>>}`. A bundle goes in parts of at most
+256 KiB, back to back and in order, `offset` (default 0) where each part's bytes start and `size` the whole bundle's
+length; the daemon's link writer sends a part only when no other frame waits, so no frame holds it past its 9 s
+deadline. The orchestrator joins one bundle per link: a part with `offset` 0 starts one, any part out of place, a `size`
+over the 4 MiB cap or bytes past `size` drop it, and the bundle is stored once its `size` bytes are in, with that
+length as its size. Sent as `DaemonFacts` is: a control frame on
 the link, never on a routed conn, and only when the verdict listed `coordinator-area-backup/1`. `head` is the commit of
 branch `state`; `size` the bundle's length in bytes; `bundle` the output of `git bundle create --branches`, `None` when
-`size` is over the 4 MiB cap (the over-cap notice). The orchestrator answers nothing; a frame from a daemon that did not
+`size` is over the 4 MiB cap (the over-cap notice, one frame, kept only for a `size` over the cap). The orchestrator
+answers nothing; a frame from a daemon that did not
 announce the capability is ignored, like any other unknown control frame. Who may send it: a daemon, about an area on
 it; the orchestrator keeps it only from the daemon of the coordinator's current dedicated instance (FR-023), and for one
 coordinator never stores an older frame after a newer one (plan Design 8, *storing*). A daemon that receives it on any

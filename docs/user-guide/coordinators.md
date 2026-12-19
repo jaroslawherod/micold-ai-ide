@@ -165,8 +165,8 @@ still starts in a new state area; restoring the backup there is not described ye
 ## Removing a coordinator
 
 `remove_coordinator {coordinator}` stops its session and removes its state area from every daemon
-that holds one, and its backup from the orchestrator. An offline daemon removes it when it next links. The coordinator then reads as
-`removed`, and every later request on it is refused.
+that holds one, and its backup from the orchestrator. An offline daemon removes it when it next
+links. The coordinator then reads as `removed`, and every later request on it is refused.
 
 A coordinator with a daemon of its own reads `removing` first, which stops any start or recovery:
 a daemon being made is cancelled, and no new one is made. Its daemon is then removed with its pod,

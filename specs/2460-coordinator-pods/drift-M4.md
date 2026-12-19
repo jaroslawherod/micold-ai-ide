@@ -28,3 +28,34 @@ Where the M4 code differs from plan.md (*Design* 8) and tasks.md, and why each i
   (clippy `too_many_arguments`).
 - **The removal deletes the backup in its final step only**, as the area rows: a removal left
   `removing` (its pod not released) keeps it until a later removal or boot finishes.
+- **A bundle goes in parts of 256 KiB, behind every other frame** (review A F1). The plan sends a
+  bundle as one frame; at 4 MiB (about 5.4 MiB as base64) that frame could not be written within
+  the link's 9 s deadline on an uplink under about 5 Mbit/s, and the orchestrator, which counts a
+  frame only once it is whole, would read the link as silent. The frame gained `offset` (default 0,
+  still version 119: the frame is unreleased); the daemon sends a bundle's parts back to back on the
+  link's backup queue (one place), which the link's writer serves only when no other frame waits.
+  The relink still sends every area, now paced by that queue (the accepted send-all cost).
+- **The orchestrator joins a link's parts, one bundle at a time** (`area_backups::Joining`, review
+  A F1, F3): a size over the cap, an out-of-place part, bytes past the size, or a notice of a size
+  within the cap drop the frame, and the stored size is the bytes' length, not the daemon's claim.
+- **The pending slots hold at most 64 MiB of bundles** (`PENDING_BUDGET`, review A F2): a frame that
+  would pass it is dropped with a warning, and that area goes again with its next commit or relink.
+  The current-instance check stays in the SQL statement; with the budget and one joining bundle per
+  link, memory no longer grows with daemons x areas.
+- **Files no task names** (review B F2): `crates/micold-core/tests/protocol_roundtrip.rs` (the
+  version pin 118 to 119), `crates/micold-daemon/src/orchestrator/mod.rs` (`pub mod area_backups`
+  and the `Shared` field holding them), `crates/micold-daemon/tests/one_session_per_worktree.rs`
+  (the refusal of a bundle sent to a daemon, `server.rs`'s new arm).
+- **No `ws.rs` change** (review B F3): T038 names it, but `get_coordinator_runtime` is answered by
+  `coordinator_runtime::get`, which builds the view with `backup` in `coordinator_runtime.rs`;
+  `ws.rs` calls it unchanged.
+- **The other plan-drift lines are the script, not drift** (review B F4): the tasks name
+  `migrations/{sqlite,postgres}/0020*`, `fixtures/orchestrator/{sqlite,postgres}/v0020.sql`,
+  `packages/protocol/{schema/..,src/generated/client-api.ts}` and `tests/orchestrator/main.rs` in
+  brace or short form, and `contracts/link-protocol.md`, `facts.rs` and `notes/old.md` are named as
+  references, not as files M4 changes.
+- **TDD red evidence** (review B F1): cycle 17 wrote each layer's tests before its code, but took no
+  separate red run. Red was re-taken afterwards against stubs for the daemon's timing, capability and
+  link-guard behaviours (cycle 18); the core serde, `StateArea::bundle`, dirty marks and SQL store
+  behaviours keep none. Accepted: their tests failed to compile before the code, and re-stubbing the
+  store and git paths costs more than it shows. Every review fix after it has a recorded red run.
