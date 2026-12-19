@@ -7,7 +7,8 @@ use std::sync::Arc;
 use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::{CoordinatorStore as _, NewCoordinator, TenantId};
 use micold_daemon::orchestrator::db::coordinator_runtime::{
-    AreaRow, AreaState, RuntimeRow, SqlCoordinatorRuntimeStore,
+    AreaRow, AreaState, BackupInfo, BackupRow, RuntimeRow, SqlCoordinatorRuntimeStore,
+    BACKUP_OVER_CAP,
 };
 use micold_daemon::orchestrator::db::coordinators::SqlCoordinatorStore;
 use micold_daemon::orchestrator::db::StoreHandle;
@@ -266,4 +267,143 @@ fn a_removed_coordinator_owns_no_daemon() {
             .unwrap();
         assert_eq!(runtime.dedicated_on("pd-1").unwrap(), None, "{state:?}");
     }
+}
+
+fn backup(coordinator: &str, head: &str, bundle: &[u8], at: i64) -> BackupRow {
+    BackupRow {
+        coordinator: coordinator.to_owned(),
+        head: head.to_owned(),
+        size: bundle.len() as u64,
+        bundle: bundle.to_vec(),
+        received_at: at,
+    }
+}
+
+fn info(row: &BackupRow, cause: Option<&str>) -> BackupInfo {
+    BackupInfo {
+        head: row.head.clone(),
+        size: row.size,
+        received_at: row.received_at,
+        cause: cause.map(str::to_owned),
+    }
+}
+
+/// #2460 M4 (T037, FR-023): the latest bundle per coordinator, kept only from the daemon of its
+/// current dedicated instance; an over-cap notice keeps the bytes and sets the cause, a later
+/// bundle clears it; the row reads back after a reopen and goes on delete.
+fn backups_round_trip(db: Arc<StoreHandle>, reopen: impl FnOnce() -> Arc<StoreHandle>) {
+    let c1 = created(&db, "api");
+    let runtime = store(&db);
+    runtime
+        .put(&RuntimeRow {
+            placement: Placement::Dedicated,
+            instance: Some("pd-1".into()),
+            ..running(&c1)
+        })
+        .unwrap();
+    assert_eq!(runtime.backup_info(&c1).unwrap(), None);
+
+    let first = backup(&c1, "a1", &[0, 1, 2, 255], 200);
+    assert!(
+        !runtime.put_backup_from("pd-2", &first, 200).unwrap(),
+        "another daemon's bundle is dropped"
+    );
+    assert_eq!(runtime.backup_info(&c1).unwrap(), None);
+    assert!(
+        !runtime.mark_over_cap_from("pd-1", &c1, 201).unwrap(),
+        "a notice alone keeps nothing"
+    );
+    assert_eq!(runtime.backup_info(&c1).unwrap(), None);
+
+    assert!(runtime.put_backup_from("pd-1", &first, 200).unwrap());
+    let second = backup(&c1, "a2", &[9; 64], 210);
+    assert!(runtime.put_backup_from("pd-1", &second, 210).unwrap());
+    assert_eq!(runtime.backup(&c1).unwrap(), Some(second.clone()));
+
+    assert!(runtime.mark_over_cap_from("pd-1", &c1, 220).unwrap());
+    assert!(!runtime.mark_over_cap_from("pd-2", &c1, 221).unwrap());
+    assert_eq!(
+        runtime.backup_info(&c1).unwrap(),
+        Some(info(&second, Some(BACKUP_OVER_CAP))),
+        "the bytes kept, out of date"
+    );
+    assert_eq!(runtime.backup(&c1).unwrap(), Some(second.clone()));
+    drop(runtime);
+    drop(db);
+
+    let db = reopen();
+    let runtime = store(&db);
+    assert_eq!(
+        runtime.backup_info(&c1).unwrap(),
+        Some(info(&second, Some(BACKUP_OVER_CAP)))
+    );
+    let third = backup(&c1, "a3", &[7; 8], 230);
+    assert!(runtime.put_backup_from("pd-1", &third, 230).unwrap());
+    assert_eq!(
+        runtime.backup_info(&c1).unwrap(),
+        Some(info(&third, None)),
+        "a later bundle clears the cause"
+    );
+    runtime.delete_backup(&c1).unwrap();
+    assert_eq!(runtime.backup(&c1).unwrap(), None);
+    runtime.delete_backup(&c1).unwrap();
+}
+
+#[test]
+fn backups_round_trip_on_sqlite_and_survive_a_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().to_owned();
+    backups_round_trip(StoreHandle::open_sqlite(&path).unwrap(), move || {
+        StoreHandle::open_sqlite(&path).unwrap()
+    });
+}
+
+#[test]
+#[cfg_attr(not(micold_postgres), ignore = "needs MICOLD_TEST_POSTGRES_URL")]
+fn backups_round_trip_on_postgres_and_survive_a_reopen() {
+    let Some(database) = PostgresDatabase::create() else {
+        return;
+    };
+    backups_round_trip(database.open(), || database.open());
+}
+
+/// #2460 M4 (FR-023): a removing or removed coordinator, or one not on a dedicated pod, keeps no
+/// new backup, even from the daemon it names.
+#[test]
+fn only_a_live_dedicated_coordinator_keeps_a_backup() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = StoreHandle::open_sqlite(dir.path()).unwrap();
+    let c1 = created(&db, "api");
+    let runtime = store(&db);
+    let bundle = backup(&c1, "a1", &[1], 200);
+    assert!(
+        !runtime.put_backup_from("pd-1", &bundle, 200).unwrap(),
+        "no row"
+    );
+    let on_pd = RuntimeRow {
+        placement: Placement::Dedicated,
+        instance: Some("pd-1".into()),
+        ..running(&c1)
+    };
+    for row in [
+        RuntimeRow {
+            placement: Placement::None,
+            ..on_pd.clone()
+        },
+        RuntimeRow {
+            state: PodState::Removing,
+            ..on_pd.clone()
+        },
+        RuntimeRow {
+            state: PodState::Removed,
+            ..on_pd.clone()
+        },
+    ] {
+        runtime.put(&row).unwrap();
+        assert!(
+            !runtime.put_backup_from("pd-1", &bundle, 200).unwrap(),
+            "{row:?}"
+        );
+    }
+    assert_eq!(runtime.backup(&c1).unwrap(), None);
 }

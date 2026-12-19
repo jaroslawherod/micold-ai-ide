@@ -3807,6 +3807,17 @@ where
             // The orchestrator's heartbeat answer (#1724): a daemon that hosts sessions has no use
             // for it.
             ClientMsg::LinkPong { .. } => {}
+            // An area backup goes from a daemon to its orchestrator, never to a daemon (#2460 M4,
+            // contracts/link-protocol.md): it carries no correlation id, so the refusal names 0.
+            ClientMsg::CoordinatorAreaBundle { .. } => state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req: 0,
+                    kind: ErrorKind::Refused,
+                    message: "a daemon keeps no area backup".into(),
+                    detail: None,
+                },
+            ),
             ClientMsg::TerminalLogOpen {
                 session,
                 process,

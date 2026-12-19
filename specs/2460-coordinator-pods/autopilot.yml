@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
-phase: plan
-next_step: "Amendment review round 1 CHANGES (F1-F5) fixed and committed; M4 split into M4 backup (T033-T040) and M5 restore (T041-T048), D17. Next: round 2 re-review (sonnet) with /tmp/scratch-2460/review-prompt-r2.txt; on CLEAN, the M4 milestone unit (one PR, tier full), then M5."
+phase: milestones
+next_step: "M4 (T033-T040) in progress on claude/project-thread-8brp6o: core, daemon sender and orchestrator store written; next: targeted tests, kind C4, user guide, reviews A and B, PR."
 prs:
   - pr: 2732
     purpose: design
@@ -56,7 +56,7 @@ milestones:
     tasks: "T033–T040"
     tier: full
     deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap), latest per coordinator, shown by get_coordinator_runtime.backup, deleted on removal; kind C4 backup wait (D15, split D17)"
-    state: queued
+    state: running
   - id: M5
     tasks: "T041–T048"
     tier: full
@@ -247,7 +247,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: speckit-analyze (amendment)
         status: run
@@ -258,6 +258,34 @@ tasks:
       - gate: "amendment review round 1"
         status: run
         result: "CHANGES: F1 MAJOR (restore code in coordinator_hooks.rs Ports::session, first briefing rendered there; coordinator_runtime.rs unchanged), F2 MAJOR (split M4/M5, D17), F3 MINOR (no-answer restore decided by session start's area_created, no cause), F4 MINOR (picture_bytes::option), F5 MINOR (one pending slot per coordinator + one writer task; ordering test). All fixed."
+      - gate: "amendment review round 2"
+        status: run
+        result: "CLEAN with 3 MINOR (restore capability wording, clarifications heading, wrap); fixed, prose only, a67d7f02b"
+  - id: M4
+    unit: "milestone M4 T033-T040 (branch claude/project-thread-8brp6o; previous PR #2755 merged 26665b315)"
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "cargo check --workspace --all-targets"
+        status: run
+        result: green
+      - gate: "cargo fmt --check"
+        status: run
+        result: green
+      - gate: "clippy -p micold-core -p micold-daemon --all-targets -D warnings"
+        status: run
+        result: pending
+      - gate: "targeted tests: core lib + main schema_hash; daemon lib area_backup/link; --test state_area; --test one_session_per_worktree an_area_backup; --test orchestrator coordinator_area_backup, coordinator_runtime_store, store_migrations"
+        status: run
+        result: pending
+      - gate: "kind e2e C4 (coordinator shard)"
+        status: excluded
+        reason: "no cluster in the cloud container; CI runs it on the run-e2e label"
+      - gate: "scripts/gate.sh / full workspace tests"
+        status: excluded
+        reason: "unit rule: CI is the gate; cloud override (no mise, no nextest)"
 decisions:
   - id: D17
     phase: plan
@@ -590,6 +618,12 @@ reviews:
     snapshot: "93213241a278fa2c972d8fe2d90a29d784c9db7d:424ccd1f8a95666182b00dbf3c34402a8bfa9895"
     head: 424ccd1f8a95666182b00dbf3c34402a8bfa9895
     verdict: pending
+  - review: "Review M4/M5 amendment (spec+plan+tasks)"
+    round: 2
+    scope: design
+    snapshot: "93213241a278fa2c972d8fe2d90a29d784c9db7d:424ccd1f8a95666182b00dbf3c34402a8bfa9895"
+    head: a67d7f02b0a51d976dd21bdf15eebd11472a1c59
+    verdict: "CLEAN: 3 MINOR (F1 restore capability wording, F2 clarifications heading, F3 wrap) fixed, prose only, in a67d7f02b"
 declined: []
 handover: |
   M3 merged 2026-12-19 (PR #2752 -> e1386c5f7). Built in 6 opus unit parts; 4 review rounds (r1 1 BLOCKER + 8 MAJOR, r2 5 MAJOR + 2 MINOR, r3 CLEAN + 1 MINOR fixed, r4 CLEAN). First CI run was red on three tests out of date with M3 behaviour (area session restart replaces an ended session; stop of a daemon hosting an area session needs confirm; a new area has root+layout+ledger commits). Open MINORs from r4 (kind scripts only): C2 confirmed-stop reply unchecked; co_fresh_area lets a carried 'Update ledger.md' commit pass. revoke_daemon on loss has no in-process test (no CA in harness; drift-M3.md). Next unit: M4 per D15 — amend spec FR-019/plan for the state-area bundle backup and review them before the milestone. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs.

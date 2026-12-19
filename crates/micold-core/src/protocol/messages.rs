@@ -1680,6 +1680,27 @@ pub enum ClientMsg {
         /// The coordinator's id.
         coordinator: String,
     },
+    /// A daemon's backup of a coordinator's state area, pushed to its orchestrator (#2460 M4,
+    /// contracts/link-protocol.md). A JSON control frame on the link, sent only when the verdict
+    /// listed `coordinator-area-backup/1`; the orchestrator answers nothing, and a daemon that
+    /// receives it refuses it.
+    CoordinatorAreaBundle {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The commit of the area's branch `state`.
+        head: String,
+        /// The bundle's length in bytes.
+        size: u64,
+        /// `git bundle create --branches` of the area's repository, base64 in JSON; absent when
+        /// `size` is over the 4 MiB cap (the over-cap notice). JSON only: the frame never goes
+        /// over postcard.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "crate::structured::attachment::picture_bytes::option"
+        )]
+        bundle: Option<Vec<u8>>,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -4589,5 +4610,43 @@ mod daemon_facts_wire_tests {
             "{json}"
         );
         assert_eq!(serde_json::from_str::<ClientMsg>(&json).unwrap(), msg);
+    }
+}
+
+#[cfg(test)]
+mod coordinator_area_bundle_tests {
+    //! #2460 M4 (contracts/link-protocol.md, *Milestone 4*): the area backup frame, a JSON control
+    //! frame on the link, in its bytes form and its over-cap form.
+    use super::*;
+
+    #[test]
+    fn a_bundle_frame_carries_its_bytes_as_base64() {
+        let msg = ClientMsg::CoordinatorAreaBundle {
+            coordinator: "c1".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 4,
+            bundle: Some(vec![1, 2, 3, 4]),
+        };
+        let json = serde_json::to_value(&msg).unwrap();
+        assert_eq!(
+            json["CoordinatorAreaBundle"]["bundle"], "AQIDBA==",
+            "{json}"
+        );
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn an_over_cap_notice_has_no_bundle_field_and_reads_back_as_none() {
+        let msg = ClientMsg::CoordinatorAreaBundle {
+            coordinator: "c1".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 5 * 1024 * 1024,
+            bundle: None,
+        };
+        let json = serde_json::to_value(&msg).unwrap();
+        let fields = json["CoordinatorAreaBundle"].as_object().unwrap();
+        assert!(!fields.contains_key("bundle"), "{json}");
+        assert_eq!(fields["size"], 5 * 1024 * 1024);
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), msg);
     }
 }

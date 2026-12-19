@@ -2146,3 +2146,37 @@ async fn the_state_area_requests_are_refused_off_the_orchestrator_link() {
         "no area made"
     );
 }
+
+/// #2460 M4 (contracts/link-protocol.md *Milestone 4*): an area backup goes from a daemon to its
+/// orchestrator only. A daemon sent one, on its link or on any other connection, refuses it and
+/// keeps nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_area_backup_sent_to_a_daemon_is_refused() {
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    for mut client in [connect(&state).await, connect_link(&state).await] {
+        send(
+            &mut client,
+            ClientMsg::CoordinatorAreaBundle {
+                coordinator: "c-1".into(),
+                head: "0".repeat(40),
+                size: 3,
+                bundle: Some(vec![1, 2, 3]),
+            },
+        )
+        .await;
+        match answer(&mut client, 0).await {
+            DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::Refused),
+            other => panic!("the backup is refused: {other:?}"),
+        }
+    }
+    assert!(
+        !data.path().join("coordinator-areas").exists(),
+        "no area made"
+    );
+}

@@ -24,6 +24,7 @@ use micold_core::orchestrator::{
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+pub mod area_backups;
 pub mod auth_check;
 pub mod auth_cli;
 pub mod auth_http;
@@ -160,6 +161,8 @@ pub struct Shared {
     shutdown: shutdown::Shutdown,
     /// What each daemon last reported of its headroom (#2452), in memory only.
     facts: facts::FactsBook,
+    /// The coordinators' area backups on their way to the store (#2460 M4).
+    area_backups: area_backups::AreaBackups,
 }
 
 impl Shared {
@@ -188,6 +191,7 @@ impl Shared {
             metrics,
             shutdown: shutdown::Shutdown::default(),
             facts: facts::FactsBook::default(),
+            area_backups: area_backups::AreaBackups::default(),
         }
     }
 
@@ -210,6 +214,11 @@ impl Shared {
     /// What each daemon last reported of its headroom (#2452).
     pub(crate) fn facts(&self) -> &facts::FactsBook {
         &self.facts
+    }
+
+    /// The coordinators' area backups not yet stored (#2460 M4).
+    pub(crate) fn area_backups(&self) -> &area_backups::AreaBackups {
+        &self.area_backups
     }
 
     /// The figures `/metrics` reports (#1742).

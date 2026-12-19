@@ -265,7 +265,7 @@ pub async fn steady_link<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
-    steady_peer(framed, state, conns, bound, cert, None, None).await
+    steady_peer(framed, state, conns, bound, cert, None, None, None).await
 }
 
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
@@ -278,6 +278,7 @@ pub async fn steady_peer<S>(
     cert: Option<Arc<LinkCert>>,
     peer: Option<micold_core::protocol::routing::WireDaemonId>,
     facts: Option<super::facts::FactsTiming>,
+    backup: Option<super::area_backup::BackupTiming>,
 ) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
@@ -304,6 +305,16 @@ where
     let mut reporter = facts
         .zip(state.clone())
         .map(|(timing, state)| super::facts::Reporter::new(timing, state));
+    // Only when the verdict listed `coordinator-area-backup/1` (#2460 M4): the areas' bundles go
+    // beside the facts, on the same queue, until the link ends.
+    let _backup = backup.zip(state.clone()).map(|(timing, state)| {
+        AbortOnDrop(tokio::spawn(super::area_backup::send(
+            state,
+            timing,
+            out_tx.clone(),
+            control_frame,
+        )))
+    });
     let mut deadline = Instant::now() + LIVENESS_DEADLINE;
     // The key of the renewal in flight, and when to try (again).
     let mut pending: Option<rcgen::KeyPair> = None;
