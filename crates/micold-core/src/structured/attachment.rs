@@ -95,6 +95,47 @@ pub(crate) mod picture_bytes {
             deserializer.deserialize_byte_buf(Bytes)
         }
     }
+
+    /// The same, for bytes that may be absent (#2460 M4: `CoordinatorAreaBundle.bundle`). Put it
+    /// on the field with `#[serde(default, with = ...)]`; it calls the two functions above.
+    pub mod option {
+        use serde::{Deserialize, Deserializer, Serializer};
+
+        #[allow(clippy::ref_option)] // serde's `with` hands the field by reference
+        pub fn serialize<S: Serializer>(
+            bytes: &Option<Vec<u8>>,
+            serializer: S,
+        ) -> Result<S::Ok, S::Error> {
+            match bytes {
+                Some(bytes) => serializer.serialize_some(&Wrapped(bytes)),
+                None => serializer.serialize_none(),
+            }
+        }
+
+        pub fn deserialize<'de, D: Deserializer<'de>>(
+            deserializer: D,
+        ) -> Result<Option<Vec<u8>>, D::Error> {
+            Ok(Option::<Unwrapped>::deserialize(deserializer)?.map(|u| u.0))
+        }
+
+        /// Borrowed bytes written through [`super::serialize`].
+        struct Wrapped<'a>(&'a [u8]);
+
+        impl serde::Serialize for Wrapped<'_> {
+            fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+                super::serialize(self.0, serializer)
+            }
+        }
+
+        /// Bytes read through [`super::deserialize`].
+        struct Unwrapped(Vec<u8>);
+
+        impl<'de> Deserialize<'de> for Unwrapped {
+            fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+                super::deserialize(deserializer).map(Unwrapped)
+            }
+        }
+    }
 }
 
 /// Names the picture and its size, never its bytes: a message carrying pictures may be printed in
@@ -488,6 +529,44 @@ mod tests {
                 images: vec!["a.png".into(), "c.jpg".into()],
                 paths: vec!["src".into(), "b.txt".into(), "d.rs".into()],
             }
+        );
+    }
+}
+
+#[cfg(test)]
+mod picture_bytes_option_tests {
+    //! #2460 M4 (contracts/link-protocol.md): the optional form of the bytes helper, used by
+    //! `CoordinatorAreaBundle.bundle`: present as base64 text in JSON, absent as `None`.
+
+    #[derive(Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+    struct Holder {
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "super::picture_bytes::option"
+        )]
+        bytes: Option<Vec<u8>>,
+    }
+
+    #[test]
+    fn some_bytes_travel_as_base64_text() {
+        let holder = Holder {
+            bytes: Some(vec![0, 1, 2, 255]),
+        };
+        let json = serde_json::to_string(&holder).unwrap();
+        assert_eq!(json, r#"{"bytes":"AAEC/w=="}"#);
+        assert_eq!(serde_json::from_str::<Holder>(&json).unwrap(), holder);
+    }
+
+    #[test]
+    fn none_is_absent_and_reads_back_as_none() {
+        let holder = Holder { bytes: None };
+        let json = serde_json::to_string(&holder).unwrap();
+        assert_eq!(json, "{}");
+        assert_eq!(serde_json::from_str::<Holder>(&json).unwrap(), holder);
+        assert_eq!(
+            serde_json::from_str::<Holder>(r#"{"bytes":null}"#).unwrap(),
+            holder
         );
     }
 }

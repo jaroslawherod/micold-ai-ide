@@ -382,8 +382,9 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`);
 /// 116 → 117 for #2452's daemon facts (`ClientMsg::DaemonFacts`);
 /// 117 → 118 for #2460's coordinator state area (`CoordinatorSessionStart`, `CoordinatorLedgerWrite`,
-/// `CoordinatorAreaRemove`, `CoordinatorSessionStarted`, `ProjectSnapshot.area`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 118;
+/// `CoordinatorAreaRemove`, `CoordinatorSessionStarted`, `ProjectSnapshot.area`);
+/// 118 → 119 for #2460 M4's area backup (`ClientMsg::CoordinatorAreaBundle`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 119;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -629,6 +630,25 @@ fn the_coordinator_area_messages_are_in_the_hashed_source() {
         assert!(
             messages.contains(anchor),
             "`{anchor}` is not in messages.rs, so version 118's hash does not cover the state area"
+        );
+    }
+}
+
+#[test]
+fn the_area_backup_frame_is_in_the_hashed_source() {
+    // #2460 M4 (version 119, contracts/link-protocol.md *Milestone 4*): one bump for the frame.
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "CoordinatorAreaBundle {",
+        "head: String,",
+        "size: u64,",
+        "offset: u64,",
+        "bundle: Option<Vec<u8>>,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 119's hash does not cover the area backup"
         );
     }
 }

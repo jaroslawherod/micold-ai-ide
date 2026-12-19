@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use micold_core::client_api::messages::{CoordinatorRuntimeView, ErrorCode};
+use micold_core::client_api::messages::{CoordinatorBackupView, CoordinatorRuntimeView, ErrorCode};
 use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::{
     ledger_mirror, Briefing, CoordinatorId, CoordinatorRecord, CoordinatorStore as _,
@@ -285,7 +285,21 @@ pub async fn get(
 ) -> Result<CoordinatorRuntimeView, ApiError> {
     blocking(move || {
         let (record, row) = known(&tokens, &coordinator)?;
-        Ok(view(&record, row.as_ref()))
+        // The area backup's head, size, time and cause, never its bytes (#2460 M4, FR-023).
+        let backup = tokens
+            .coordinator_runtime
+            .backup_info(&coordinator)
+            .map_err(internal)?
+            .map(|info| CoordinatorBackupView {
+                head: info.head,
+                size: info.size,
+                received_at: info.received_at,
+                cause: info.cause,
+            });
+        Ok(CoordinatorRuntimeView {
+            backup,
+            ..view(&record, row.as_ref())
+        })
     })
     .await
 }
@@ -394,6 +408,9 @@ pub async fn remove(
             ..removing
         };
         let store = &tokens.coordinator_runtime;
+        // Its area backup goes with its area rows (#2460 M4, FR-023): no bundle is stored after
+        // `removing`, so none comes back.
+        store.delete_backup(&coordinator).map_err(internal)?;
         if store
             .put_if(&removed, PodState::Removing)
             .map_err(internal)?
@@ -575,6 +592,7 @@ fn view(record: &CoordinatorRecord, row: Option<&RuntimeRow>) -> CoordinatorRunt
         attempts: row.map_or(0, |row| row.attempts),
         session: row.and_then(|row| row.session.clone()),
         briefing: row.and_then(|row| row.last_briefing.clone()),
+        backup: None,
     }
 }
 

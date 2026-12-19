@@ -4305,6 +4305,11 @@ export interface CoordinatorRuntimeView {
    */
   attempts: number;
   /**
+   * The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
+   * the bundle's bytes.
+   */
+  backup?: CoordinatorBackupView | null;
+  /**
    * The first prompt of its last started session.
    */
   briefing?: string | null;
@@ -4336,6 +4341,27 @@ export interface CoordinatorRuntimeView {
    * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
    */
   state: string;
+}
+/**
+ * A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
+ */
+export interface CoordinatorBackupView {
+  /**
+   * Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
+   */
+  cause?: string | null;
+  /**
+   * The `state` commit the backup holds.
+   */
+  head: string;
+  /**
+   * When the stored bundle arrived, unix seconds.
+   */
+  received_at: number;
+  /**
+   * The stored bundle's size in bytes.
+   */
+  size: number;
 }
 /**
  * One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a

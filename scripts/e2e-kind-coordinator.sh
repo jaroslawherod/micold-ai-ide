@@ -8,7 +8,9 @@
 #
 #   C4  create_coordinator {c2,[P]}: one provisioned daemon owned by c2, its DaemonInstance role
 #       coordinator with the template's coordinator resources; `running` within 180 s with a session;
-#       P added on that daemon by URL. notes/old.md is written in c2's area (C7).
+#       P added on that daemon by URL. notes/old.md is written in c2's area (C7); from M4 its commit
+#       is in the orchestrator's backup within 30 s (get_coordinator_runtime.backup.head is the
+#       area's `git rev-parse state`).
 #   C5  a structured session started on c2's daemon: no new instance, one unit row of c2.
 #   C6  the template image patched to a tag that does not exist; create_coordinator {c3,[]}: exactly
 #       3 instances over time, then `failed` (attempts 3); nothing of c3 left within 60 s; the image
@@ -77,6 +79,19 @@ co_fresh_area() {
     ! sed 1,2d <<<"$1" | grep -qvx 'Update ledger.md'
 }
 
+# co_in_area <pod> <coordinator> <shell>: run <shell> in the coordinator's area in the daemon pod,
+# with the area's directory in $a; fails when the area is not there.
+co_in_area() {
+  cok exec "$1" -c daemon -- sh -c \
+    "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && { $3; }"
+}
+
+# co_backup_head <coordinator>: the head of the coordinator's stored area backup (#2460 M4).
+co_backup_head() {
+  co_call "{\"id\": 69, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$1\"}" |
+    jq -r '.runtime.backup.head // empty'
+}
+
 # co_psql <sql>: one query against the release's Postgres.
 co_psql() { k -n "$ns" exec micold-postgres-0 -c postgres -- psql -U micold -d micold -tAc "$1"; }
 
@@ -103,7 +118,7 @@ co_create() {
 
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
-  local d7 briefing area most count
+  local d7 briefing area most count head backup committed
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -131,7 +146,25 @@ coordinator_steps() {
   cok exec "$pod" -c daemon -- sh -c \
     "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$c2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && printf 'old\n' > \"\$a/notes/old.md\"" ||
     coord_fail "C4 notes/old.md not written in c2's area"
-  say "coordinator: C4 done (c2=$c2 on $d2)"
+  # From M4 (FR-022, FR-023, SC-008 backup half): once the watcher commits the note, the backup's
+  # head is the area's `state` head within 30 s.
+  committed=""
+  for i in $(seq 1 30); do
+    head="$(co_in_area "$pod" "$c2" 'h=$(git -C "$a" log -1 --format=%H -- notes/old.md) && [ -n "$h" ] && git -C "$a" rev-parse state' 2>/dev/null)" || head=""
+    if [ -n "$head" ]; then
+      [ -n "$committed" ] || committed="$(date +%s)"
+      backup="$(co_backup_head "$c2")"
+      [ "$backup" = "$head" ] && break
+    fi
+    [ -n "$committed" ] && [ $(($(date +%s) - committed)) -gt 30 ] && break
+    sleep 1
+  done
+  if [ -z "$committed" ]; then
+    coord_fail "C4 notes/old.md not committed in c2's area"
+  elif [ "$backup" != "$head" ] || [ $(($(date +%s) - committed)) -gt 30 ]; then
+    coord_fail "C4 backup head '$backup' is not the area's state head $head within 30 s of the commit"
+  fi
+  say "coordinator: C4 done (c2=$c2 on $d2, backup $backup)"
 
   say "coordinator: C5 a structured session on c2's daemon is c2's unit"
   repo=/var/lib/micold-daemon/e2e-unit

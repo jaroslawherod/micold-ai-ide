@@ -2524,6 +2524,24 @@ pub struct CoordinatorRuntimeView {
     /// The first prompt of its last started session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub briefing: Option<String>,
+    /// The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
+    /// the bundle's bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<CoordinatorBackupView>,
+}
+
+/// A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorBackupView {
+    /// The `state` commit the backup holds.
+    pub head: String,
+    /// The stored bundle's size in bytes.
+    pub size: u64,
+    /// When the stored bundle arrived, unix seconds.
+    pub received_at: i64,
+    /// Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
@@ -4454,6 +4472,7 @@ mod coordinator_wire_tests {
                     attempts: 0,
                     session: Some("s1".into()),
                     briefing: Some("You are".into()),
+                    backup: None,
                 },
             },
         );
@@ -4462,6 +4481,39 @@ mod coordinator_wire_tests {
             json!({"id": 3, "type": "coordinator_runtime", "runtime": {"coordinator": "c1",
                 "name": "api", "placement": "none", "state": "running", "attempts": 0,
                 "session": "s1", "briefing": "You are"}})
+        );
+    }
+
+    /// #2460 M4 (contracts/coordinator-api.md): the backup's head, size, time and cause, never
+    /// its bytes.
+    #[test]
+    fn a_runtime_view_carries_its_backup_without_bytes() {
+        let view = CoordinatorRuntimeView {
+            coordinator: "c1".into(),
+            name: "api".into(),
+            placement: "dedicated".into(),
+            state: "running".into(),
+            cause: None,
+            cause_detail: None,
+            attempts: 0,
+            session: None,
+            briefing: None,
+            backup: Some(CoordinatorBackupView {
+                head: "abc".into(),
+                size: 1234,
+                received_at: 1_700_000_000,
+                cause: Some("coordinator.backup.over_cap".into()),
+            }),
+        };
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            json["backup"],
+            json!({"head": "abc", "size": 1234, "received_at": 1_700_000_000_i64,
+                "cause": "coordinator.backup.over_cap"})
+        );
+        assert_eq!(
+            serde_json::from_value::<CoordinatorRuntimeView>(json).unwrap(),
+            view
         );
     }
 }
