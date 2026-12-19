@@ -118,6 +118,8 @@ pub struct ApiOptions {
     /// Attached to the orchestrator when it starts, so a test or M18 reads the daemons' facts
     /// in process (#2452); none leaves them unread.
     pub facts: Option<super::facts::FactsProbe>,
+    /// How often a starting coordinator's dedicated pod is looked at (#2460 M2); tests shorten it.
+    pub pod_poll: Duration,
 }
 
 impl Default for ApiOptions {
@@ -139,6 +141,7 @@ impl Default for ApiOptions {
             trusted_proxies: Vec::new(),
             shutdown: super::shutdown::Shutdown::default(),
             facts: None,
+            pod_poll: super::coordinator_hooks::POLL,
         }
     }
 }

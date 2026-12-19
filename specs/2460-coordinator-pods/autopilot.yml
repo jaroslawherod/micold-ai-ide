@@ -155,7 +155,7 @@ tasks:
         status: excluded
         reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
   - id: M2-T015-T023
-    unit: "milestone unit M2 part 3 (branch claude/project-thread-5o3ifl): T015-T017, T019, T020, T021 done; T018, T022, T023 open"
+    unit: "milestone unit M2 part 4 (branch claude/project-thread-5o3ifl): T015-T021 done; T022, T023 open"
     model: opus
     effort: high
     executes: unit
@@ -179,6 +179,9 @@ tasks:
       - gate: "part 3: cargo clippy -p micold-core -p micold-daemon --lib --tests -D warnings"
         status: run
         result: "pass at d8587e207 (no diagnostics)"
+      - gate: "part 4: cargo test -p micold-daemon --test orchestrator coordinator_pods:: (T018, 3; red by mutation 2 failed); cargo fmt --check; cargo clippy -p micold-daemon --lib --tests -D warnings"
+        status: run
+        result: pass
       - gate: "scripts/tests/e2e-images.test.sh, e2e-inventory.test.sh; check-doc-set-complete.sh"
         status: run
         result: pending (after T022, T023)

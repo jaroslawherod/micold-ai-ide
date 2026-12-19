@@ -109,3 +109,19 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   call after `create_coordinator`'s audit, `start_coordinator` request (core + ws), `NewUnit::for_coordinator` and
   `record_unit` attribution through `SqlCoordinatorRuntimeStore::dedicated_on`, `ProvisioningService`
   `set_owners`/`set_coordinator_template`/`row`/`insert`/`notify_changed`, wiring in `orchestrator/mod.rs`.
+
+## Cycle 12 — M2 T018 full stack (part 4)
+
+- test: `tests/orchestrator/coordinator_pods.rs` over a new rig, `Api::start_provisioning_in` →
+  `orchestrator::run_configured_with_provisioning` (tokens, provisioning and `DedicatedPods` on one SQLite store,
+  `ApiOptions::pod_poll` 50 ms): `a_created_coordinator_runs_on_its_own_daemon_after_link_and_session` (one
+  instance, `dedicated`/`starting` until the daemon with the row's id links, then `running` with session and
+  briefing in its area; project cloned by URL from a local bare repository; a structured session there is a unit of
+  the coordinator; the runtime row after a stop is `dedicated`/`running` on that instance),
+  `a_never_enrolling_image_ends_failed_after_exactly_three_instances` (`coordinator.pod.not_enrolled`, 3 attempts,
+  3 starts and no fourth), `without_a_template_no_dedicated_daemon_is_made` (US1.4).
+- red: by mutation (the `hooks.created` call in `create_coordinator` dropped): 2 failed ("a provisioned daemon:
+  nothing within 20s", "the coordinator's runtime: nothing within 20s"); US1.4 stays green, as it should. The
+  first green run also caught a wrong expectation of the test: the wire cause is the key
+  `coordinator.pod.not_enrolled` (data-model.md), not `not_enrolled`.
+- green: 3 passed in 1.4 s. Refactor: `ws_support::api_listener` shared by the three `Api` starts.

@@ -12,13 +12,13 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::{SinkExt, StreamExt};
+use micold_core::client_api::messages::ProvisionedCoordinator;
 use micold_core::client_api::origin::OriginAllowList;
 use micold_core::orchestrator::audit::MemoryAuditStore;
 use micold_core::orchestrator::provisioning::ProvisionKind;
 use micold_core::orchestrator::{AuditStore, Role, TenantId};
 use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
 use micold_daemon::orchestrator::db::provisioned::SqlProvisionedStore;
-use micold_core::client_api::messages::ProvisionedCoordinator;
 use micold_daemon::orchestrator::provisioning::{
     CoordinatorOwners, FakeMinter, FakeProvisioner, LinkOutcomeSink, ProvisioningService,
 };
@@ -406,5 +406,8 @@ async fn a_coordinators_daemon_is_refused_to_the_owner_and_shows_its_coordinator
     let started = ws
         .ask(json!({"id":21,"type":"start_provisioned_daemon","daemon":other}))
         .await;
-    assert_eq!(started["type"], "ok", "another daemon is the owner's: {started}");
+    assert_eq!(
+        started["type"], "ok",
+        "another daemon is the owner's: {started}"
+    );
 }
