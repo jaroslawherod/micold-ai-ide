@@ -189,3 +189,28 @@ implementation PR yet). Each entry: decision, rationale, alternatives rejected.
 
 No new crate. `notify` (workspace, 9.0.0), `kube` 5.3.0, `k8s-openapi` 0.29.0, `sqlx`, `uuid` and `git` (process)
 are already used. Checked on crates.io 2026-12-18: nothing to re-pin for this feature.
+
+## R13. Area backup to the orchestrator (milestone 4, D15)
+
+- **Decision**: a `git bundle create --branches` of the area's repository, sent by the daemon as a control frame on the
+  existing link (`ClientMsg::CoordinatorAreaBundle`, the `DaemonFacts` pattern of #2452: capability in announcement
+  and verdict, `try_send(control_frame(..))` from the dial loop), stored whole in the orchestrator's SQL store, sent
+  back on the orchestrator's own conversation (`CoordinatorAreaRestore`, the `CoordinatorSessionStart` pattern of M1)
+  and restored with `git clone` from it.
+- **Why a whole bundle, not an incremental one**: an area of notes is small; a whole bundle needs no base on the
+  orchestrator and makes "latest wins" a single upsert. The 4 MiB cap bounds the frame (about 5.4 MiB base64, under
+  `MAX_FRAME_LENGTH` 16 MiB) and the store.
+- **Why the link, not a git server**: M13's internal git server is out of scope; the link is already authenticated
+  per daemon, so the orchestrator knows the sender's daemon id and can keep only the current instance's bundle.
+- **Why a control frame, not a routed conversation from the daemon**: the daemon opens no conversations to the
+  orchestrator today; `DaemonFacts` already shows a daemon-initiated, fire-and-forget push, resent on the next tick.
+  Here the next commit or the next link confirmation resends.
+- **Debounce**: 5 s after the last commit (a session writing several files commits each after 2 s, `SETTLE`), at most
+  30 s after the first unsent commit, so a busy coordinator is still backed up.
+- **Volume**: nothing to change: every coordinator instance has retention `delete` (FR-007) and recovery deletes the
+  old instance (FR-009). A claim-less storage kind (`emptyDir`) would change `Storage` in
+  `crates/micold-core/src/daemon_instance/spec.rs` and the listener's claim handling in `crates/micold-core/src/kube/`;
+  it is a follow-up (FR-025), close to D14's worker volumes.
+- **Alternatives**: push to a remote (rejected: no git server in this cut; FR-019); the orchestrator pulling on each
+  reconcile tick (rejected: a bundle every 5 s whether or not anything changed); keep every backup (rejected: the store
+  only needs the latest to restore).

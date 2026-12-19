@@ -82,7 +82,8 @@ coordinator session started again, from the orchestrator's state alone.
   coordinator a project-less state area? → A: This feature builds the local cut of M14 itself, as
   its first milestone (its PRs also say `Refs #2453`): a state area that is a worktree of a local git
   repo on the coordinator's daemon, belonging to no project, with the coordinator session bound to
-  it. The state area is daemon state: it is lost with the daemon and recreated empty on recovery;
+  it. The state area is daemon state: it is lost with the daemon and recreated empty on recovery
+  (amended 2026-12-19, D15: restored from the orchestrator's backup when one exists, FR-024);
   the new session is briefed from orchestrator state. _(decided by user: jaro, 2026-12-18, "Build
   M14 here first")_ Effect: FR-006, FR-017 to FR-021, User Story 5, SC-007.
 - Q: What happens to a coordinator with no selected project, at creation or when
@@ -114,6 +115,38 @@ coordinator session started again, from the orchestrator's state alone.
   interruption is not a failed attempt. _(agent-resolved: FR-005, FR-014;
   crates/micold-daemon/src/orchestrator/provisioning/crd.rs `ensure` takes over an existing
   instance; plan Design 6)_ Effect: Edge Cases.
+
+### Session 2026-12-19 (amendment for milestone 4, ledger decision D15)
+
+- Decision (jaro, 2026-12-18, card, D15): back up the coordinator's state area to the orchestrator.
+  The daemon sends a git bundle of the area over the existing link after each commit (debounced,
+  size-capped); the orchestrator stores the latest one per coordinator in its SQL store; when it
+  starts the coordinator on a new pod, it sends the bundle back and the daemon restores the area by
+  cloning from it. The backup is orchestrator state (never lost); the area on the daemon stays
+  daemon state (may be lost), so the daemon's volume is no longer needed for anything and may be
+  pod-scoped. This amends FR-019 ("nothing is pushed anywhere"), FR-020 and US5.4 ("created empty",
+  "never copied"), FR-011 (the briefing after a loss), SC-007, and the earlier clarification that
+  the area is "recreated empty on recovery". Effect: User Story 6, FR-022 to FR-025, SC-008.
+- Q: Does the restore read the old daemon or its volume, against FR-008 and FR-010? → A: No. The
+  bundle is read from the orchestrator's store, where it arrived over the link while the old daemon
+  was alive; recovery still reads only orchestrator state. _(agent-resolved: FR-010's list gains
+  the area backup)_
+- Q: Which areas are backed up? → A: Only a dedicated pod's area: the orchestrator keeps a bundle
+  only when it comes from the daemon of the coordinator's current instance (FR-002 record), and
+  restores only when it starts the coordinator on a new instance. An area on a daemon its session
+  was started on by hand (US1.4) is not backed up. _(agent-resolved: D15 names recovery and the
+  coordinator pod volume; a hand-started area has no recovery path)_
+- Q: What does "the volume may be pod-scoped" require of this feature? → A: Nothing new in the
+  template: every coordinator instance already uses retention `delete` (FR-007), and recovery
+  deletes the old instance (FR-009), so its claim already goes with it. This feature makes
+  correctness independent of the volume (FR-025); a storage kind without a claim (an `emptyDir`) in
+  `DaemonTemplate` changes #2689's listener and is a follow-up, not this cut. _(agent-resolved:
+  `crates/micold-core/src/daemon_instance/spec.rs` `Storage` has only a claim with retention
+  `delete|keep`; D14 keeps pod-lifetime volumes for worker pods, later)_
+- Q: A daemon that relinks under the same identity without its area (fresh volume, R9): restore in
+  place or treat as a loss? → A: Still a loss (FR-008 unchanged): a new instance is created and the
+  area restored there from the backup. One recovery path, one place that restores. _(agent-resolved:
+  keeps M3's classification and tests)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -231,9 +264,10 @@ and reset the session's context; the note is still there and committed.
 3. **Given** a running coordinator that has written to `notes/` and `decisions.md`, **When** its
    daemon restarts or its context is reset, **Then** the content is still there and each change is a
    commit in the state area's repository.
-4. **Given** a coordinator whose daemon is lost (User Story 3), **When** its session starts on the
-   new daemon, **Then** its state area there is new and holds only the initial layout, and the
-   briefing says the previous state area is gone.
+4. **Given** a coordinator whose daemon is lost (User Story 3) and for which the orchestrator holds
+   no area backup (User Story 6), **When** its session starts on the new daemon, **Then** its state
+   area there is new and holds only the initial layout, and the briefing says the previous state
+   area is gone. With a backup, User Story 6 applies (amended 2026-12-19, D15).
 5. **Given** a coordinator with no selected project, **When** its session starts, **Then** it runs in
    its state area and the briefing says it has no projects.
 
@@ -257,6 +291,43 @@ volume claim of it remains, and its record is gone or marked removed.
    daemon belongs to the coordinator and that removing the coordinator releases it.
 4. **Given** a coordinator or worker session, **When** it calls the removal, **Then** it is refused
    (user-only, as M12a's operations).
+
+---
+
+### User Story 6 - A coordinator's state area survives the loss of its pod (Priority: P1, milestone 4, D15)
+
+The coordinator keeps its notes, decisions and memory in its state area. When its pod and volume are
+lost, the new pod's area holds what the old one held at its last backup, with its history, so the
+new session reads its own notes instead of starting from the briefing alone.
+
+**Why this priority**: jaro's decision D15: the area's content is worth keeping, and the orchestrator,
+whose state is never lost, is where it is kept; the daemon's volume can then be disposable.
+
+**Independent Test**: on kind, with a running dedicated coordinator, write and commit a note in its
+area; wait until `get_coordinator_runtime` shows a backup whose head is that commit; delete the pod
+and its volume claim; once the coordinator is `running` again on a new instance, the note is in the
+new area with its commit, and the briefing says the area was restored.
+
+**Acceptance Scenarios**:
+
+1. **Given** a running dedicated coordinator, **When** a change in its area is committed and no
+   further commit follows for the backup delay (FR-022), **Then** within 30 s of the commit the
+   orchestrator holds a backup of the area whose head is that commit, shown by
+   `get_coordinator_runtime`, and the backup survives an orchestrator restart.
+2. **Given** a coordinator with a backup, **When** its pod and volume are lost (US3.1), **Then** the
+   area on the new instance's daemon holds the backed-up branches with their history (its `state`
+   head equals the backup's head), the new session is bound to it (FR-018), and the briefing says
+   the area was restored from the backup and that changes made after it may be missing.
+3. **Given** an area whose bundle is larger than the cap (FR-022), **When** it commits, **Then** no
+   bundle is sent, the orchestrator keeps its previous backup and shows it as out of date with the
+   backup's cause `coordinator.backup.over_cap`, and a recovery restores that previous backup.
+4. **Given** a coordinator lost before any backup arrived, **When** it is recovered, **Then** the new
+   area holds only the initial layout and the briefing says the area is gone (US5.4).
+5. **Given** a bundle sent by a daemon that is not the daemon of the coordinator's current instance
+   (an old daemon, a daemon a session was started on by hand), **When** it arrives, **Then** it is
+   not stored.
+6. **Given** a coordinator with a backup, **When** it is removed (US4), **Then** its backup is
+   deleted from the orchestrator's store with its record.
 
 ### Edge Cases
 
@@ -291,6 +362,17 @@ volume claim of it remains, and its record is gone or marked removed.
   left".
 - Browser differences (Principle VI): only the refusal and failure texts are new web text; they are
   i18n keys and shown where provisioned-daemon failures already are.
+- Area backup (User Story 6): the link is down when a commit's bundle is due: the daemon sends the
+  area's bundle once after the link is next confirmed (FR-022), so a relink never leaves the
+  orchestrator behind for longer than the link was down. A pod lost after a commit and before its
+  bundle arrived loses that change; the restore gives the last backup and the briefing says later
+  changes may be missing.
+- A stored bundle that the new daemon cannot verify (`git bundle verify` fails): nothing is
+  created from it; the session starts in a new area with the initial layout, as with no backup, and
+  the briefing says the area is gone; the backup's cause is `coordinator.backup.restore_failed`.
+  The new area is then the coordinator's area: its first bundle replaces the stored one (FR-023),
+  since keeping a bundle no daemon could restore would only block every later backup. The cause
+  stays until a later restore succeeds.
 
 ## Requirements *(mandatory)*
 
@@ -346,11 +428,15 @@ volume claim of it remains, and its record is gone or marked removed.
   running there.
 - **FR-010**: Recovery MUST read only orchestrator state: the coordinator record (name, projects),
   the record of FR-002, the coordinator's unit rows (#2450), the task book and the hand-over notes
-  of #2309. Credentials needed on the new daemon MUST be handed over again from the orchestrator's
-  records, never copied from the old daemon.
+  of #2309, and the coordinator's area backup (FR-023). Credentials needed on the new daemon MUST be
+  handed over again from the orchestrator's records, never copied from the old daemon.
 - **FR-011**: The briefing MUST name the coordinator, its selected projects, and every unit of this
   coordinator that was live on the lost daemon (project, worktree, attempt, PR), and say that the
-  previous session, its worktrees and its state area are gone. It MUST NOT name any daemon (#2450
+  previous session and its worktrees are gone, and either that its state area is gone (no backup,
+  or the restore failed) or that its state area was restored from the last backup and changes
+  made after it may be missing (FR-024; amended 2026-12-19, D15). Any other briefing whose start
+  attempted a restore (a user start of a `failed` coordinator, FR-024) carries the same area
+  sentence. It MUST NOT name any daemon (#2450
   FR-009). On a first start it names the coordinator and its projects only. A coordinator with no
   selected project is briefed that it has no projects. When only the session ended and the
   daemon stayed online (Edge Cases), it names the coordinator, its projects and every unit of this
@@ -375,8 +461,9 @@ volume claim of it remains, and its record is gone or marked removed.
   state area; a worker it
   starts adds no pod; a never-enrolling image is deleted and retried 3 times, then `failed`; deleting
   the pod and its volume claim brings the coordinator back on a new instance with one session whose
-  briefing names the interrupted unit; an orchestrator restart creates no second instance; removing
-  the coordinator leaves nothing within 60 s. It MUST NOT touch `scripts/local-stack-kind.sh`,
+  briefing names the interrupted unit and whose state area holds the content committed and backed
+  up before the deletion (FR-024, SC-008); an orchestrator restart creates no second instance;
+  removing the coordinator leaves nothing within 60 s. It MUST NOT touch `scripts/local-stack-kind.sh`,
   `deploy/helm/micold/ci/local*.yaml` or `scripts/e2e-kind-local.sh`.
 
 ### Coordinator state area (milestone 1, the M14 cut of #2453)
@@ -396,17 +483,59 @@ daemon a coordinator's session is started on by hand (User Story 1, scenario 4).
   worktree binding: a second session in it is refused, and resume and context reset keep the
   binding. The implicit coordinator of M5 gets no state area (see Clarifications).
 - **FR-019**: Each change in the state area MUST be committed in its local repository (one commit per
-  change), so its history is kept on that daemon. Nothing is pushed anywhere.
+  change), so its history is kept on that daemon. Nothing is pushed to any git remote; the only copy
+  that leaves the daemon is the area backup sent to the orchestrator over the link (FR-022; amended
+  2026-12-19, D15).
 - **FR-020**: The state area is daemon state (jaro, 2026-12-18): it MUST survive a restart of the
   same daemon and a context reset, and MAY be lost with the daemon. On a new daemon (recovery,
-  FR-009) it MUST be created empty with the initial layout, never copied from the old daemon or its
-  volume; what the new session knows comes from the briefing (FR-011). Removing the coordinator
+  FR-009) it MUST be restored from the orchestrator's area backup when one exists (FR-024), and
+  otherwise created empty with the initial layout; it is never copied from the old daemon or its
+  volume. What the new session knows comes from the briefing (FR-011) and the restored area.
+  Removing the coordinator
   (FR-007) removes its state area: with its pod for a dedicated pod; otherwise the runtime deletes
   the state area (worktree and local repository) on each daemon that has one, at once when the
   daemon is online and when it relinks when it is not.
 - **FR-021**: A coordinator with no selected project MUST be accepted at `create_coordinator`, and
   emptying the selection of a running coordinator through `set_coordinator_projects` MUST be
   accepted without stopping its session; its session runs in its state area as any coordinator's.
+
+### Area backup to the orchestrator (milestone 4, decision D15)
+
+- **FR-022**: A daemon whose link verdict lists the backup capability MUST, after a commit in a state
+  area, send the orchestrator one bundle of that area's repository (every local branch, with
+  history) on the existing link, together with the area's `state` head. Sends are debounced: a
+  bundle goes 5 s after the last commit with no further commit, and at most 30 s after the first
+  commit not yet sent. After each link confirmation the daemon sends one bundle per area it holds.
+  A bundle larger than **4 MiB** is not sent; the daemon sends a notice with the head and the size
+  instead. A daemon never sends a bundle to an orchestrator that did not list the capability. The
+  daemon does not know which of its areas the orchestrator keeps: it sends for every area, and the
+  orchestrator drops what FR-023 does not keep (an area on a daemon a session was started on by
+  hand); that cost, at most one bundle per 5 s of commits per area, is accepted.
+- **FR-023**: The orchestrator MUST store, in its SQL store (SQLite and PostgreSQL), the latest
+  bundle per coordinator with its head, size and receipt time, only when it comes from the daemon
+  of the coordinator's current dedicated instance (FR-002), and replace the previous one; any other
+  sender's bundle is dropped. An over-cap notice keeps the stored bundle and marks the backup out of
+  date (the backup's cause `coordinator.backup.over_cap`) until a later bundle arrives, which clears
+  that cause; the cause `coordinator.backup.restore_failed` (FR-024) is cleared only by a later
+  successful restore. The backup
+  MUST survive an orchestrator restart, MUST be deleted when the coordinator is removed (FR-007), and
+  its head, size, time and cause MUST be visible in `get_coordinator_runtime`; the bundle bytes are
+  never sent to a client.
+- **FR-024**: When the orchestrator starts a dedicated coordinator's session on the daemon of a new
+  instance (after a loss, FR-009, or a user start of a `failed` coordinator) and holds a backup, it
+  MUST first send the bundle to that daemon, which restores the area by cloning from it (the `state`
+  branch with its history, then the `state` worktree), and only then start the session in the
+  restored area (FR-006, FR-018). A daemon without the capability, or a bundle it cannot verify,
+  gets a new area as before (FR-020), and the backup's cause becomes
+  `coordinator.backup.restore_failed`; neither counts as a failed attempt (FR-005) nor changes the
+  coordinator's own state or cause. An area that already exists on the daemon is left as it is;
+  when its `state` head is the backup's head (a restore resumed after an orchestrator restart,
+  FR-014), the briefing says restored, else it says nothing about the area.
+- **FR-025**: No requirement of this feature may depend on the coordinator daemon's volume
+  outliving its pod: with FR-024 a pod and its volume may be lost at any time and the coordinator
+  comes back with its session (briefing) and its state area (last backup). The volume may therefore
+  be pod-scoped; adding a claim-less storage kind to `DaemonTemplate` is not part of this feature
+  (see Clarifications 2026-12-19).
 
 ### Dependency on M12a (#2451); M14 (#2453) built here
 
@@ -436,7 +565,11 @@ it; this feature MUST NOT merge before M12a.
 - **Daemon instance**: #2689's `DaemonInstance` and #1957's provisioned-daemon row, role
   `coordinator`. Daemon state: may be lost.
 - **State area**: a coordinator's worktree of a local git repository on the daemon it is placed on
-  (FR-017), bound to its session. Daemon state: may be lost; recreated empty on a new daemon.
+  (FR-017), bound to its session. Daemon state: may be lost; restored from the area backup on a new
+  daemon, or recreated empty when there is none.
+- **Area backup**: the latest git bundle of a dedicated coordinator's state area, with its `state`
+  head, size, receipt time and cause (FR-023). Orchestrator state: never lost; deleted
+  with the coordinator.
 - **Briefing**: the first prompt of a coordinator session, built only from orchestrator state.
 - **Unit row**: #2450's record; its state is set to `stopped` on a loss.
 
@@ -457,7 +590,11 @@ it; this feature MUST NOT merge before M12a.
 - **SC-006**: No briefing, start result or event in the tests names a daemon id.
 - **SC-007**: In the state area test, a note and a decision written before a daemon restart and a
   context reset on the same daemon are present and committed after them, in 100% of runs; after a
-  pod loss, the new state area holds only the initial layout.
+  pod loss with no backup, the new state area holds only the initial layout (amended 2026-12-19:
+  the kind e2e covers the no-backup half in-process only, since its pod loss now has a backup).
+- **SC-008**: In the kind e2e, a note committed in a dedicated coordinator's area is in the
+  orchestrator's backup within 30 s of the commit, and after the pod and its volume claim are
+  deleted it is present, with its commit, in the area of the new instance, in 100% of runs.
 
 ## Assumptions
 
@@ -472,12 +609,20 @@ it; this feature MUST NOT merge before M12a.
   listener's own pod repair (#2689 SC-005) finishes before a replacement is considered and the two
   never race.
 - Constitution IV holds: the orchestrator state is in the user's SQL store; the daemon volume is still
-  in the cluster, it is just not relied on.
+  in the cluster, it is just not relied on. The area backup goes from the daemon to the
+  orchestrator's SQL store inside the cluster; nothing leaves it.
+- The 4 MiB bundle cap (FR-022) is far above a coordinator area of notes and decisions (text, a few
+  hundred commits), keeps the base64 link frame well under the link's 16 MiB frame limit, and bounds
+  the store at 4 MiB per coordinator; the 5 s and 30 s debounce bounds what a pod loss can cost to
+  about half a minute of area changes. jaro may change any of them.
 
 ## Out of scope
 
 Worker pods and worker placement (M18 #2454), the namespace-quota cap, Pods 4 (#2459), automatic
 restart of the units of a lost pod (M9, M19), the rest of plan M14 and durable coordinator state
 (push to an internal git server M13, lease and move M15, template copy M16, layout-violation
-refusal, `state-unsynced`),
+refusal, `state-unsynced`; the area backup of FR-022 to FR-024 is not a git server and keeps no
+history of backups, only the latest),
 the coordinator web registry (M21), the local-stack scripts and values files, and the `pod` backend.
+Also out: a backup of an area on a daemon a session was started on by hand, and a claim-less
+(pod-scoped) storage kind in `DaemonTemplate` (FR-025).

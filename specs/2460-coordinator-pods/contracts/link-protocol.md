@@ -47,3 +47,41 @@ not in `LinkAnnouncement::project_identities`.
 ## Unchanged
 
 `SessionCreate`, `ProjectAdd*`, `SessionSummary`.
+
+## Milestone 4: area backup and restore (amendment 2026-12-19, decision D15)
+
+Both messages land in **one** edit with one `PROTOCOL_VERSION` bump (the current value + 1 at implementation time;
+118 on origin/main `26665b315`), the `version.rs` comment naming #2460 M4, and the regenerated `SCHEMA_HASH`. One new
+capability, `coordinator-area-backup/1` (`CAP_COORDINATOR_AREA_BACKUP` in `work_order.rs`), is both announced by the
+daemon (it takes `CoordinatorAreaRestore`) and listed in the orchestrator's verdict (`ORCHESTRATOR_CAPABILITIES`: it
+takes `CoordinatorAreaBundle`), as `daemon-facts/1` is. Bytes travel base64 in the JSON control frame through the
+existing `structured::attachment::picture_bytes` serde helper (moved or re-exported, not copied); a 4 MiB bundle is
+about 5.4 MiB encoded, under the link's `MAX_FRAME_LENGTH` (16 MiB).
+
+### `ClientMsg::CoordinatorAreaBundle` (daemon to orchestrator, control frame)
+
+`{coordinator: String, head: String, size: u64, bundle: Option<Vec<u8>>}`. Sent as `DaemonFacts` is: a control frame on
+the link, never on a routed conn, and only when the verdict listed `coordinator-area-backup/1`. `head` is the commit of
+branch `state`; `size` the bundle's length in bytes; `bundle` the output of `git bundle create --branches`, `None` when
+`size` is over the 4 MiB cap (the over-cap notice). The orchestrator answers nothing; a frame from a daemon that did not
+announce the capability is ignored, like any other unknown control frame. Who may send it: a daemon, about an area on
+it; the orchestrator keeps it only from the daemon of the coordinator's current dedicated instance (FR-023). A daemon
+that receives it on any connection answers `OperationError {kind: Refused}`.
+
+### `ClientMsg::CoordinatorAreaRestore` (orchestrator to daemon, on the orchestrator's own conversation)
+
+`{req, coordinator: String, name: String, head: String, bundle: Vec<u8>}`. Orchestrator-only, like the three M1
+messages (refused with `OperationError {kind: Refused}` elsewhere; in `routing::ORCHESTRATOR_ONLY`).
+
+1. An area of `coordinator` is there: nothing changes. Answer `CoordinatorAreaRestored {restored: false, head}`,
+   `head` the existing area's `state` commit (the orchestrator compares it with the backup's head, FR-024).
+2. Else: write `bundle` to a temp file, `git bundle verify`, `git clone` it into the area's repository path, create
+   local `main` and `state` from the clone's refs, remove the `origin` remote, add the `state` worktree on the restored
+   branch (M1 rule 2's existing-branch path, history kept), write `.git/info/exclude` with `.claude/` as a creation
+   does (a clone does not carry it), register the tagged catalog project, start the watcher.
+   Answer `CoordinatorAreaRestored {restored: true, head}`, `head` the restored `state` commit.
+3. Verify or clone fails: remove what step 2 made; `OperationError {kind: Invalid, message: "bundle_invalid"}`.
+
+Creations, restores and removals of areas run one at a time on a daemon (the M1 lock).
+
+Answer: `OperationResult::CoordinatorAreaRestored {restored: bool, head: String}`.

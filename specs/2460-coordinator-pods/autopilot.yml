@@ -9,10 +9,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-5o3ifl
+worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
-phase: milestones
-next_step: "M3 merged (PR #2752, squash e1386c5f7; CI green incl. kind coordinator shard C4-C9). Next: M4 per D15 (state-area git bundle backup to the orchestrator over the link, restore on recovery, coordinator volume pod-scoped; needs the FR-019 spec/plan amendment + review first) in a fresh thread via /speckit-autopilot resume."
+phase: plan
+next_step: "M4 amendment (spec US6/FR-022..025, plan Design 8, tasks T033-T040, ### M4) committed on claude/project-thread-8brp6o; speckit-analyze run, its 2 HIGH + 5 MEDIUM fixed. Next: fresh review round 1 of the amendment diff (prompt /tmp/scratch-2460/review-prompt-r1.txt), act on it, then the M4 milestone unit (one PR, tier full)."
 prs:
   - pr: 2732
     purpose: design
@@ -52,6 +52,11 @@ milestones:
     pr: 2752
     deliverable: "loss recovery from orchestrator state, restart take-over, removal releases the pod"
     state: merged
+  - id: M4
+    tasks: "T033–T040"
+    tier: full
+    deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap) and restored on the new pod after a pod+volume loss; kind C4 backup wait, C7 restore check (D15)"
+    state: planned
 tasks:
   - id: spec
     unit: spec unit
@@ -232,7 +237,26 @@ tasks:
       - gate: full workspace test (scripts/gate.sh)
         status: excluded
         reason: cloud container without mise/nextest; CI is the full gate
+  - id: M4-amendment
+    unit: "plan amendment M4 (branch claude/project-thread-8brp6o, from origin/main 26665b315; previous PR #2755 merged 26665b315)"
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: speckit-analyze (amendment)
+        status: run
+        result: "0 CRITICAL, 2 HIGH, 5 MEDIUM; all fixed (area sentence for any restored start, restore_failed replace rule, .git/info/exclude on restore, SC-007 second-half test claim, resumed restore head compare, over-cap tests, accepted send-all cost)"
+      - gate: "branch-start.sh"
+        status: excluded
+        reason: "cloud thread: gh unauthenticated; orchestrator said skip; branch at origin/main 26665b315"
 decisions:
+  - id: D16
+    phase: plan
+    question: "M4 amendment: what does 'the coordinator volume may be pod-scoped' require, which areas are backed up, and what happens on a failed restore?"
+    answer: "No DaemonTemplate change: instances already use retention delete and recovery deletes the old instance, so the claim goes with it; FR-025 makes correctness volume-independent, a claim-less (emptyDir) storage kind is a follow-up near D14. Only the current dedicated instance's daemon's bundles are kept (hand-started areas are not backed up; daemon sends for all, orchestrator drops). A relink with a fresh volume stays a loss (FR-008 unchanged), restore happens on the new instance. A bundle the new daemon cannot verify: fresh area, backup cause restore_failed, the new area's bundle then replaces it."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/daemon_instance/spec.rs Storage {size, class_name, retention delete|keep}; crates/micold-core/src/kube/ claim handling; D14, D15; speckit-analyze F2"
   - id: D15
     phase: milestones
     question: "Back up the coordinator's state area to the orchestrator?"
@@ -540,6 +564,11 @@ reviews:
     snapshot: "fe8c962747d82ceb0fc5de4233bd938dc8911409:3f19e95c45e2da3679f1523457a9b3c9471f4714"
     head: 3f19e95c45e2da3679f1523457a9b3c9471f4714
     verdict: "CLEAN (2 MINOR, not acted on: C2 confirmed-stop reply unchecked, co_fresh_area accepts any carried 'Update ledger.md' commit). Was: scoped re-review of the red-CI fix (run 50458405867): M1 area test expected Busy after a stop (FR-009 restart replaces); kind C2 stop must confirm the area session (T026 probe); kind C7 a new area has root+layout+ledger commits, not one. Does not count toward the limit unless it finds a BLOCKER or MAJOR"
+  - review: "Review M4 amendment (spec+plan+tasks)"
+    round: 1
+    scope: "specs/2460-coordinator-pods amendment diff vs 26665b315"
+    snapshot: "2ac6d2e18d936ba0c50e4f5a373d832c7dd41c5a:26665b3154695d57864ae1b1267522a5627a0950"
+    verdict: pending
 declined: []
 handover: |
   M3 merged 2026-12-19 (PR #2752 -> e1386c5f7). Built in 6 opus unit parts; 4 review rounds (r1 1 BLOCKER + 8 MAJOR, r2 5 MAJOR + 2 MINOR, r3 CLEAN + 1 MINOR fixed, r4 CLEAN). First CI run was red on three tests out of date with M3 behaviour (area session restart replaces an ended session; stop of a daemon hosting an area session needs confirm; a new area has root+layout+ledger commits). Open MINORs from r4 (kind scripts only): C2 confirmed-stop reply unchecked; co_fresh_area lets a carried 'Update ledger.md' commit pass. revoke_daemon on loss has no in-process test (no CA in harness; drift-M3.md). Next unit: M4 per D15 — amend spec FR-019/plan for the state-area bundle backup and review them before the milestone. Merge on green approved by jaro (card 2026-12-18) for all #2460 PRs.

@@ -57,18 +57,33 @@ first. **Documentation**: the user-guide tasks sit in the milestone that ships t
 
 **Checkpoint M3**: C7 to C9 pass; `scripts/build-lock.sh cargo test -p micold-daemon --test orchestrator coordinator_`.
 
+## Phase 5: User Story 6 - area backup and restore (P1, M4; amendment 2026-12-19, decision D15)
+
+- [ ] T033 [P] [US6] Test (red first): round-trip serde of `ClientMsg::CoordinatorAreaBundle` (bytes form and over-cap form) and `CoordinatorAreaRestore` with its answer `CoordinatorAreaRestored`, and the one `PROTOCOL_VERSION` bump, in `crates/micold-core/src/protocol/messages.rs` tests and `crates/micold-core/tests/schema_hash.rs`; `briefing.rs` unit tests for the area sentence, `AreaFate::Restored {head}` and `AreaFate::Gone`, on an after-loss and on a first briefing, never a daemon id (FR-011, contracts/link-protocol.md *Milestone 4*)
+- [ ] T034 [US6] Core: the two messages and the answer in `crates/micold-core/src/protocol/messages.rs` (bytes through the existing `structured::attachment::picture_bytes` helper, re-exported, not copied); one bump in `protocol/version.rs`; `CAP_COORDINATOR_AREA_BACKUP = "coordinator-area-backup/1"` in `crates/micold-core/src/work_order.rs` and in `ORCHESTRATOR_CAPABILITIES`; `CoordinatorAreaRestore` in `protocol/routing.rs` `ORCHESTRATOR_ONLY`; `AreaFate` in `orchestrator/briefing.rs`; `CoordinatorRuntimeView.backup` in `client_api/messages.rs`; regenerate `packages/protocol/{schema/client-api.schema.json,src/generated/client-api.ts}`
+- [ ] T035 [US6] Test (red first): `crates/micold-daemon/tests/state_area.rs`: `bundle()` of a real area holds `main` and `state` and returns the `state` head; over a test-only cap it returns the size and no bytes; `restore()` into an empty data dir gives the same `state` head, files and `git log`, the worktree `.claude/worktrees/state`, `.claude/` excluded (`git status` of `main` shows nothing untracked), and a coordinator session started next is bound to it; a truncated bundle answers `bundle_invalid` and leaves no directory; an existing area is left untouched (`restored: false` with its `state` head); a watcher commit marks the area dirty. Unit tests in `crates/micold-daemon/src/orchestrator_link/area_backup.rs` with a manual clock: due 5 s after the last mark, never later than 30 s after the first unsent, every area due once after a link confirmation, nothing sent when the verdict lacks the capability, an over-cap area sends the notice (`bundle: None`, head, size) (FR-022, FR-024, US6.3)
+- [ ] T036 [US6] Daemon: `bundle()` and `restore()` in `crates/micold-daemon/src/state_area.rs` (blocking thread, one area operation at a time); the dirty mark in `crates/micold-daemon/src/state.rs`; NEW `crates/micold-daemon/src/orchestrator_link/area_backup.rs` (rule and sender, as `facts.rs`); the send beside the facts `Reporter` in `orchestrator_link/dial.rs`; announce the capability in `orchestrator_link/mod.rs`; the `CoordinatorAreaRestore` arm and the refusal of `CoordinatorAreaBundle` in `crates/micold-daemon/src/server.rs`
+- [ ] T037 [US6] Test (red first): store round-trip of `coordinator_area_backups` on SQLite and PostgreSQL (upsert, over-cap cause kept with the old bytes, delete, survives a reopen) in `crates/micold-daemon/tests/orchestrator/coordinator_runtime_store.rs`; NEW `crates/micold-daemon/tests/orchestrator/coordinator_area_backup.rs` (wired in the orchestrator test main): a bundle from the current instance's daemon is stored and one from any other daemon is not; `get_coordinator_runtime` shows head, size, time and cause and no bytes; after a loss with a backup the new daemon gets `CoordinatorAreaRestore` with those bytes before `CoordinatorSessionStart` and the briefing says restored; a user start of a `failed` coordinator with a backup restores and its first briefing carries the area sentence; no backup: no restore sent, briefing says gone; `bundle_invalid` or a daemon without the capability: a new area, backup cause `coordinator.backup.restore_failed`, attempts and pod state unchanged, the new area's next bundle replaces the stored one and the cause stays; an over-cap notice (`bundle: None`) keeps the bytes and sets `over_cap`, a later bundle clears it, and a loss in between restores the kept bytes; a restore answered `restored: false` with the backup's head gives the restored sentence, with another head none; a backup stored before an orchestrator restart is restored after it; `remove_coordinator` deletes the backup (FR-011, FR-023, FR-024, US6.1 to US6.6; SC-007 second half: no restore sent, the new area made by M1's `ensure`)
+- [ ] T038 [US6] Orchestrator: migration `0020_coordinator_area_backups.sql` in `crates/micold-daemon/migrations/{sqlite,postgres}/`, fixtures `tests/fixtures/orchestrator/{sqlite,postgres}/v0020.sql`, the backups table in `orchestrator/db/coordinator_runtime.rs`; `Inbound::AreaBundle` in `orchestrator/link.rs`; NEW `orchestrator/area_backups.rs` (accept only from the current dedicated instance's daemon, on a spawned task); the restore conversation in `orchestrator/directory.rs`; restore before the session start and the briefing's area sentence in the `PodPorts::start_session` implementation and `retire`'s prepared text (`orchestrator/coordinator_pods.rs` and its port in `orchestrator/mod.rs`); the backup in the runtime view (`coordinator_runtime.rs`, `ws.rs`); removal deletes the row
+- [ ] T039 [US6] Kind e2e in `scripts/e2e-kind-coordinator.sh`: C4 waits until `get_coordinator_runtime.backup.head` equals the area's `git rev-parse state` (within 30 s of the `notes/old.md` commit); C7 replaces its fresh-layout check with the restore check: `notes/old.md` present in the new instance's area, its C4 commit in `git log`, briefing says restored (FR-016, FR-025, SC-008); quickstart C4/C7 rows as amended
+- [ ] T040 [US6] User guide `docs/user-guide/coordinators.md`: the area backup (when it is sent, the 4 MiB cap and the over-cap cause, what a recovery restores and what may be missing), and that the coordinator's volume holds nothing recovery needs
+
+**Checkpoint M4**: C4 and C7 pass with the restore check in the `coordinator` shard; `scripts/build-lock.sh cargo test -p micold-daemon --test main state_area` and `--test orchestrator coordinator_`.
+
 ## Dependencies and order
 
-Phase 1 then 2 are M1; Phase 3 needs M1 (the area and runtime service); Phase 4 needs M2 (the reconcile task). Within a
+Phase 1 then 2 are M1; Phase 3 needs M1 (the area and runtime service); Phase 4 needs M2 (the reconcile task); Phase 5
+(M4) needs M3 (the recovery path it restores in). Within a
 phase, tests precede their code. Milestone sizes and why none is split: ledger decision D12. Everything needs M12a (#2451) on main.
 
 ## Implementation Strategy
 
-MVP is M1 (state area, no pod). M2 adds the pod start, M3 the recovery and removal. No other order is valid.
+MVP is M1 (state area, no pod). M2 adds the pod start, M3 the recovery and removal, M4 the area backup and its
+restore on recovery. No other order is valid.
 
 ## Milestones
 
-Each milestone merges to `main` on its own, through one PR (speckit-autopilot). All three belong to #2460 (M1 also `Refs #2453`).
+Each milestone merges to `main` on its own, through one PR (speckit-autopilot). All four belong to #2460 (M1 also `Refs #2453`).
 
 ### M1 — State area 🎯 MVP
 
@@ -95,4 +110,13 @@ Each milestone merges to `main` on its own, through one PR (speckit-autopilot). 
 - **Satisfies**: US3 acceptance scenarios 1–5; US4 acceptance scenarios 1–4; FR-007 (removal), FR-008 to FR-014; SC-003 to SC-007
 - **Verify**: kind e2e C7 to C9 (`scripts/e2e-kind-coordinator.sh`, label `run-e2e`); orchestrator test `coordinator_`
 - **Depends on**: M2
+- **Tier**: full
+
+### M4 — Area backup and restore (amendment 2026-12-19, D15)
+
+- **Tasks**: T033–T040
+- **Deliverable**: a dedicated coordinator's state area is backed up to the orchestrator after each commit (debounced, 4 MiB cap, shown by `get_coordinator_runtime.backup`), and after its pod and volume are lost the new pod's area is restored from that backup with its history, so the coordinator's notes survive the pod
+- **Satisfies**: US6 acceptance scenarios 1–6; US5 acceptance scenario 4 (amended); FR-011 (area sentence), FR-016 (C7 restore), FR-019 (amended), FR-020, FR-022 to FR-025; SC-007 (second half, in-process), SC-008
+- **Verify**: kind e2e C4 (backup head) and C7 (restore) in the `coordinator` shard (`scripts/e2e-kind-coordinator.sh`, label `run-e2e`); `scripts/build-lock.sh cargo test -p micold-daemon --test main state_area`; `--test orchestrator coordinator_`
+- **Depends on**: M3
 - **Tier**: full

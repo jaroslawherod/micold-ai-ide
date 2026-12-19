@@ -44,6 +44,25 @@ A row is written when a `CoordinatorSessionStarted` answer arrives (`present`), 
 removal, and set `remove_pending` when a removal finds the daemon offline. A dedicated pod's row is deleted with the
 pod.
 
+## Orchestrator store, migration `0020_coordinator_area_backups.sql` (milestone 4, D15; SQLite and PostgreSQL)
+
+Fixtures `tests/fixtures/orchestrator/{sqlite,postgres}/v0020.sql`.
+
+### `coordinator_area_backups` (the latest area backup of a dedicated coordinator; FR-023)
+
+| column | type | note |
+|---|---|---|
+| tenant_id, coordinator_id | TEXT | PK; FK `(tenant_id, coordinator_id)` to `coordinators` |
+| head | TEXT NOT NULL | the `state` commit of the stored bundle |
+| size | BIGINT NOT NULL | bytes of the stored bundle |
+| bundle | BLOB (SQLite) / BYTEA (PostgreSQL) NOT NULL | the bundle; at most 4 MiB (FR-022); never in a client answer |
+| received_at | BIGINT NOT NULL | unix seconds, when the stored bundle arrived |
+| cause | TEXT | `coordinator.backup.over_cap` (a later notice was over the cap; a stored bundle clears it) or `coordinator.backup.restore_failed` (FR-024; only a later successful restore clears it); null when none |
+| updated_at | BIGINT NOT NULL | unix seconds |
+
+Written only from a bundle whose sender is the daemon of `coordinator_runtime.instance` (placement `dedicated`).
+No row is created by an over-cap notice alone (nothing to keep). Deleted with the coordinator's area rows on removal.
+
 ### `units` (#2450, unchanged schema)
 
 `NewUnit` gains an optional coordinator (`NewUnit::for_coordinator`); `start_unit` uses it, else the implicit one
@@ -100,6 +119,10 @@ is its worktree `.claude/worktrees/state` on branch `state`. Layout written by t
 
 `.claude/` is excluded through `.git/info/exclude`. Each settled change (2 s debounce) is one commit (FR-019).
 
+M4: each commit marks the area dirty; a bundle of `--branches` is sent 5 s after the last commit or 30 s after the
+first unsent one (FR-022), and once per area after each link confirmation. A restore (FR-024) makes this layout from
+the bundle's branches instead of writing it.
+
 ### Catalog project tag
 
 `micold_core::project::Project` gains `area: Option<CoordinatorAreaTag { coordinator: String, name: String }>`
@@ -111,4 +134,6 @@ registry sync and of user project add/remove/rename.
 `coordinator.pod.failed`, `coordinator.pod.not_enrolled`, `coordinator.pod.listener_not_running`,
 `coordinator.pod.retention_keep`, `coordinator.pod.quota_exceeded`, `coordinator.pod.unschedulable`,
 `coordinator.pod.no_template`, `coordinator.pod.lost`, `coordinator.pod.session_ended`,
-`coordinator.pod.owned` (the refusal of FR-015), `coordinator.state.<state>` for each state.
+`coordinator.pod.owned` (the refusal of FR-015), `coordinator.state.<state>` for each state. M4, on the backup only
+(`CoordinatorRuntimeView.backup.cause`, API values with no new web text in this cut): `coordinator.backup.over_cap`,
+`coordinator.backup.restore_failed`.
