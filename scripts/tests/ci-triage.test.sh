@@ -117,10 +117,71 @@ jobs "${specs[@]}"
 run flakes-empty.yaml
 if [ "${#out}" -lt 4096 ] && is "many failures keep the output small" '.omitted > 0 and .overall == "CODE"' >/dev/null; then pass "many failures stay under 4 KB (${#out} bytes)"; else fail "output size ${#out}" "$out"; fi
 
-# The shipped flakes file is valid and empty.
+# The shipped flakes file is valid.
 jobs "40|t|failure|infra-429.txt"
 out="$(REPO=o/r PATH="$work/bin:$PATH" GH_LOG="$work/log" GH_JOBS="$work/jobs.json" GH_LOGS="$work/logs" "$S" 9 2>&1)"; code=$?
 exit_is "the shipped ci/flakes.yaml is valid" 0
+
+jobs "41|webkit|failure|infra-apt-403.txt"
+run flakes-empty.yaml
+is "an apt mirror refusing a fetch is INFRA" '.jobs[0].class == "INFRA" and (.jobs[0].evidence | test("Failed to fetch"))'
+
+# --accuracy (#2717): the hand-labeled runs, offline. The stand-in gh fails and logs any call.
+acc() { # <fixture> [flakes]: sets $out, $code
+  : >"$work/log"
+  out="$(CI_FLAKES="${2:-$ROOT/ci/flakes.yaml}" PATH="$work/nogh:$PATH" GH_LOG="$work/log" "$S" --accuracy "$1" 2>"$work/err")"
+  code=$?
+}
+mkdir -p "$work/nogh"; printf '#!/usr/bin/env bash\necho "gh $*" >>"$GH_LOG"; exit 1\n' >"$work/nogh/gh"; chmod +x "$work/nogh/gh"
+acc "$FX/labeled-runs.yaml"; first="$out"
+exit_is "the committed labeled runs reach 90% with no CODE miss" 0
+pct="$(sed -n 's/^accuracy: \([0-9]*\)\..*/\1/p' <<<"$out")"
+if grep -qx 'runs: 20' <<<"$out" && grep -q '^total: ' <<<"$out" && grep -q '^correct: ' <<<"$out" && [ "${pct:-0}" -ge 90 ] \
+  && grep -q '^  CODE  *CODE [0-9]*, KNOWN_FLAKE 0, INFRA 0$' <<<"$out"; then pass "20 runs, total, correct, accuracy ${pct}% and the confusion are printed"
+else fail "the accuracy report" "$out$(cat "$work/err")"; fi
+[ ! -s "$work/log" ] && pass "the accuracy check calls no gh" || fail "the accuracy check called gh" "$(cat "$work/log")"
+acc "$FX/labeled-runs.yaml"
+[ "$out" = "$first" ] && pass "a second run prints the same numbers" || fail "the accuracy report changed between runs" "$out"
+
+ex() { printf '        excerpt: |\n'; printf '          %s\n' "$@"; }
+labeled() { # <file> <label> <excerpt line>... : one run with one job
+  { printf 'runs:\n  - run: 1\n    date: "2026-12-18"\n    event: push\n    jobs:\n      - job: 2\n        name: test\n        label: %s\n        reason: planted\n' "$2"
+    ex "${@:3}"; } >"$1"
+}
+labeled "$work/miss.yaml" CODE "error pulling image: 429 Too Many Requests"
+acc "$work/miss.yaml" "$FX/flakes-empty.yaml"
+exit_is "a CODE job classified INFRA fails the check" 1
+grep -q '^miss: run 1 job 2 "test": label CODE, classified INFRA' <<<"$out" && grep -q 'FAIL: 1 CODE job' <<<"$out" \
+  && pass "the CODE miss is named" || fail "the CODE miss is named" "$out"
+
+{ printf 'runs:\n'; for i in 1 2; do printf '  - run: %s\n    date: "2026-12-18"\n    event: push\n    jobs:\n' "$i"
+  for j in 1 2 3 4 5; do printf '      - job: %s%s\n        name: lint\n        label: INFRA\n        reason: planted\n' "$i" "$j"
+    if [ "$i$j" = 25 ] || [ "$i$j" = 24 ]; then ex "nothing to see"; else ex "429 Too Many Requests"; fi; done; done; } >"$work/low.yaml"
+acc "$work/low.yaml" "$FX/flakes-empty.yaml"
+exit_is "80% with no CODE miss fails the check" 1
+grep -qx 'accuracy: 80.0%' <<<"$out" && grep -q 'FAIL: accuracy below 90%' <<<"$out" && pass "80.0% is reported below 90%" || fail "80% report" "$out"
+
+labeled "$work/flake.yaml" KNOWN_FLAKE "FAIL [ 0.5s] micold-daemon::pty resize_is_applied"
+acc "$work/flake.yaml" "$FX/flakes-one.yaml"
+exit_is "a KNOWN_FLAKE label without its flake id is rejected" 2
+sed -i 's/^        label: KNOWN_FLAKE$/&\n        flake: ""/' "$work/flake.yaml"
+acc "$work/flake.yaml" "$FX/flakes-one.yaml"
+exit_is "a KNOWN_FLAKE label with an empty flake id is rejected" 2
+sed -i 's/^        flake: ""$/        flake: no-such-entry/' "$work/flake.yaml"
+acc "$work/flake.yaml" "$FX/flakes-one.yaml"
+exit_is "a KNOWN_FLAKE label naming no ci/flakes.yaml entry is rejected" 2
+sed -i 's/no-such-entry/pty-resize/' "$work/flake.yaml"
+acc "$work/flake.yaml" "$FX/flakes-one.yaml"
+exit_is "a KNOWN_FLAKE label matched by its entry is correct" 0
+
+labeled "$work/noname.yaml" INFRA "429 Too Many Requests"
+sed -i 's/^        name: test$/        name: ""/' "$work/noname.yaml"
+acc "$work/noname.yaml" "$FX/flakes-empty.yaml"
+exit_is "a job with an empty name is rejected" 2
+
+labeled "$work/long.yaml" CODE $(seq 1 41)
+acc "$work/long.yaml" "$FX/flakes-empty.yaml"
+exit_is "an excerpt over 40 lines is rejected" 2
 
 [ "$failures" -eq 0 ] || { echo "$failures failed"; exit 1; }
 echo "all passed"
