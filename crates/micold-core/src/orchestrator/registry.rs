@@ -272,6 +272,15 @@ impl Registry {
             .is_some_and(|beat| !beat.is_silent())
     }
 
+    /// Whether `id` has a confirmed link whose transport is still open (#2452): false for an
+    /// unknown id, a reservation only, or an ended transport.
+    #[must_use]
+    pub fn link_live(&self, id: &WireDaemonId) -> bool {
+        self.links
+            .get(id)
+            .is_some_and(|slot| slot.confirmed.is_some() && !slot.ended)
+    }
+
     /// Close `id`'s confirmed link: its token turns `Stale`.
     fn close_confirmed(&mut self, id: &WireDaemonId) {
         if let Some(slot) = self.links.get_mut(id) {
@@ -1400,6 +1409,19 @@ mod tests {
         assert_eq!(registry.tick(old_link, at(9)).0, LinkAction::Expired);
         assert_eq!(health(&registry, "a"), (Health::Offline, 100));
         assert_eq!(registry.ended(LinkToken(999)), (LinkAction::Stale, None));
+    }
+
+    #[test]
+    fn a_link_is_live_only_while_confirmed_and_not_ended() {
+        let mut registry = Registry::new();
+        let id = WireDaemonId::new("a").unwrap();
+        assert!(!registry.link_live(&id), "unknown id");
+        let reserved = reserve_at(&mut registry, &ann("a", "a"), at(0));
+        assert!(!registry.link_live(&id), "reserved only");
+        registry.confirm(reserved, at(0), 100).unwrap();
+        assert!(registry.link_live(&id), "confirmed");
+        registry.ended(reserved);
+        assert!(!registry.link_live(&id), "transport ended");
     }
 
     #[test]

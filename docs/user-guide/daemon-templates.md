@@ -36,6 +36,8 @@ settings.
 |---|---|---|
 | `provisioner.backend` | `crd` | `crd` (listener) or `pod` (the orchestrator creates pods itself) |
 | `provisioner.crd.template` | `default` | the `DaemonTemplate` the orchestrator's daemons use |
+| `provisioner.crd.enrolSeconds` | `120` | seconds from an instance's first status until its daemon must be online |
+| `provisioner.crd.relinkSeconds` | `180` | seconds a coordinator's daemon may stay unlinked before its pod counts as lost ([Coordinators](coordinators.md#when-its-pod-is-lost)) |
 | `listener.enabled` | `true` | the daemon listener Deployment; `crd` needs it |
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
@@ -45,11 +47,18 @@ A template sets the image, the CPU and memory of each role (`coordinator`, `work
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may
 mount (`allowedSecrets`) and `maxInstances`, the number of running daemons it allows.
 
+A coordinator's own daemon ([Coordinators](coordinators.md#a-daemon-of-its-own)) is made from the
+template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`.
+
 ## Retention
 
 `storage.retention: delete` (the default) deletes a daemon's volume claim when you remove the
 daemon; `keep` leaves it for an administrator to inspect or delete. Stopping a daemon always keeps
 the claim.
+
+Coordinators' daemons need `delete`: a coordinator whose daemon is lost starts over in a new one, so
+a kept claim would only pile up. With `keep` no coordinator daemon is made and the coordinator is
+`failed` with the cause `coordinator.pod.retention_keep`.
 
 ## Watching it
 

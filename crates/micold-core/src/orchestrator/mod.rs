@@ -6,10 +6,14 @@ pub mod announce;
 pub mod audit;
 pub mod auth;
 pub mod backend;
+pub mod briefing;
 pub mod ca;
 pub mod cert_identity;
+pub mod coordinator;
+pub mod coordinator_pod;
 pub mod dial;
 pub mod enroll;
+pub mod facts;
 pub mod flow;
 pub mod limits;
 pub mod list_merge;
@@ -41,8 +45,13 @@ pub use auth::{
     RevokedCert, Role, TokenHash, UnlinkError, User, UserId,
 };
 pub use backend::{choose_store, BindScope, MissingDatabase, StoreChoice};
+pub use briefing::{ledger_mirror, Briefing};
 pub use cert_identity::{
     check_link_certificate, identity_of, CertIdentity, CertificateRefusal, IdentityError,
+};
+pub use coordinator::{
+    unix_now, validate_projects, validate_set, CoordinatorError, CoordinatorRecord, NewCoordinator,
+    ProjectChange, MAX_NAME_BYTES, MAX_PROJECTS,
 };
 pub use dial::{jittered, LinkStatus, RetryPolicy, TlsFailure};
 pub use liveness::Heartbeat;
@@ -57,8 +66,8 @@ pub use resume::{
 };
 pub use revocation::{NoRevocations, RevocationSource};
 pub use store::{
-    JsonRegistryStore, MemoryRegistryStore, MemoryUnitStore, RegistrySaver, RegistryStore,
-    SchemaError, StoreError, UnitStore,
+    CoordinatorStore, JsonRegistryStore, MemoryCoordinatorStore, MemoryRegistryStore,
+    MemoryUnitStore, RegistrySaver, RegistryStore, SchemaError, StoreError, UnitStore,
 };
 pub use unit::{
     CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState,

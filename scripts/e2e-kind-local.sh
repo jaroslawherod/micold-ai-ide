@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Shard `local` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack.sh) on the production chart, the daemons as pods micold-daemon-<i> and the database as CloudNativePG.
-# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L16 the live
+# Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L17 the live
 # run, B1..B3 seeded breakage that must make the state assertions fail. Each prints `check: <ID> ok|skip|FAILED`; the end
 # compares them with the registry.
 #   1. up on a new cluster (L01, SC-004 within 300 s), probe, daemons, sign-in lines, resources, session probe (L02..L06)
@@ -128,8 +128,8 @@ resources() {
 }
 run_check L05 resources || note_rc 1
 run_check L06 phase session-probe env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-session-probe.sh" || note_rc 1
-# L16 (#2689, FR-020, SC-007): the listener is Ready, and a daemon added through the owner's client API
-# gets its DaemonInstance Ready; then it is removed.
+# L16 (#2689, FR-020, SC-007; #2722): the listener is Ready, and a daemon added through the owner's client
+# API gets its DaemonInstance Ready, enrols and runs a structured session in its pod; then it is removed.
 provisioned_ready() {
   local added pid i phase=""
   [ "$(k -n "$NS" get deployment micold-listener -o jsonpath='{.status.readyReplicas}')" = 1 ] || { say "the daemon listener is not Ready" >&2; return 1; }
@@ -144,11 +144,56 @@ provisioned_ready() {
     sleep 2
   done
   [ "$phase" = Ready ] || k -n "$NS" get daemoninstances -o yaml >&2 || true
+  # #2722: Ready is only a Running pod. The daemon in it must enrol and run a session: a project from
+  # the fake GitHub cloned in the pod (the template's env carries local-fakes' git rewrite) and a
+  # structured Claude session there that answers.
+  local session=1
+  if [ "$phase" = Ready ]; then
+    node "$ROOT/scripts/e2e-provisioned-session.mjs" "$ROOT/scripts/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" 180 local-prov || session=0
+    [ "$session" = 1 ] || k -n "$NS" logs "pod/micold-$pid" -c daemon --tail 60 >&2 || true
+  fi
   e2e_client_call "{\"id\": 3, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$pid\", \"confirm\": true}" >/dev/null || true
   kill "$E2E_PF_PID" 2>/dev/null || true
   [ "$phase" = Ready ] || { say "the provisioned daemon's instance is $phase, not Ready in 120 s" >&2; return 1; }
+  [ "$session" = 1 ] || { say "the provisioned daemon did not enrol and run a session" >&2; return 1; }
 }
 run_check L16 provisioned_ready || note_rc 1
+# L17 (#2460, #2722): a coordinator created through the owner's client API gets its own daemon pod
+# (DaemonInstance role coordinator), which enrols, and the coordinator is `running` with a session
+# within 240 s; then it is removed and its instance released (#2460 M3).
+coordinator_runs() {
+  local reply c d="" state="" i inst
+  e2e_owner_signin "$NS" || { say "owner sign-in for the coordinator check failed" >&2; return 1; }
+  reply="$(e2e_client_call '{"id": 1, "type": "create_coordinator", "name": "local-c1", "projects": []}')"
+  c="$(jq -r '.coordinator.id // empty' <<<"$reply")"
+  [ -n "$c" ] || { say "create_coordinator answered: $reply" >&2; kill "$E2E_PF_PID" 2>/dev/null; return 1; }
+  for i in $(seq 1 48); do
+    state="$(e2e_client_call "{\"id\": 2, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c\"}" | jq -r '.runtime.state // empty')"
+    [ "$state" = running ] && break
+    sleep 2
+  done
+  d="$(e2e_client_call '{"id": 3, "type": "list_provisioned_daemons"}' | jq -r --arg c "$c" '[.rows[]? | select(.coordinator.id == $c) | .id][0] // empty')"
+  inst="micold-$d"
+  local role session
+  role="$(k -n "$NS" get daemoninstance "$inst" -o jsonpath='{.spec.role}' 2>/dev/null)"
+  session="$(e2e_client_call "{\"id\": 4, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c\"}" | jq -r '.runtime.session // empty')"
+  [ "$state" = running ] || { k -n "$NS" get daemoninstances -o yaml >&2 || true; [ -z "$d" ] || k -n "$NS" logs "pod/$inst" -c daemon --tail 60 >&2 || true; }
+  e2e_client_call "{\"id\": 5, \"type\": \"remove_coordinator\", \"coordinator\": \"$c\"}" >/dev/null || true
+  kill "$E2E_PF_PID" 2>/dev/null || true
+  # #2460 M3: removing the coordinator releases its pod.
+  local released=0
+  if [ -n "$d" ]; then
+    for i in $(seq 1 60); do
+      k -n "$NS" get daemoninstance "$inst" >/dev/null 2>&1 || { released=1; break; }
+      sleep 2
+    done
+    [ "$released" = 1 ] || { say "coordinator local-c1's instance $inst is still there 120 s after remove_coordinator" >&2; return 1; }
+  fi
+  [ "$state" = running ] || { say "coordinator local-c1 is '$state', not running within 240 s" >&2; return 1; }
+  [ -n "$d" ] && [ "$role" = coordinator ] || { say "coordinator local-c1 has no own pod (daemon '$d', instance role '$role')" >&2; return 1; }
+  [ -n "$session" ] || { say "coordinator local-c1 runs no session" >&2; return 1; }
+}
+run_check L17 coordinator_runs || note_rc 1
 
 # L13: on failure the pods, `describe` and every container log are collected (here: collected now and found non-empty).
 logs_collected() { collect_logs && [ -s "$LOG_DIR/pods.txt" ] && [ -s "$LOG_DIR/describe.txt" ] && [ -s "$LOG_DIR/logs.txt" ]; }

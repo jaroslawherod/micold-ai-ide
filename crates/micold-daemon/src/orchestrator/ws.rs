@@ -35,6 +35,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
+use super::coordinator_runtime;
 use super::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
@@ -114,6 +115,11 @@ pub struct ApiOptions {
     /// The drain: on the first stop signal the listener stops accepting and each connection
     /// finishes the frame in hand, sends `going_away` and closes 1012 (#1742, FR-007, FR-008).
     pub shutdown: super::shutdown::Shutdown,
+    /// Attached to the orchestrator when it starts, so a test or M18 reads the daemons' facts
+    /// in process (#2452); none leaves them unread.
+    pub facts: Option<super::facts::FactsProbe>,
+    /// How often a starting coordinator's dedicated pod is looked at (#2460 M2); tests shorten it.
+    pub pod_poll: Duration,
 }
 
 impl Default for ApiOptions {
@@ -134,6 +140,8 @@ impl Default for ApiOptions {
             limits: super::config::LimitSettings::default(),
             trusted_proxies: Vec::new(),
             shutdown: super::shutdown::Shutdown::default(),
+            facts: None,
+            pod_poll: super::coordinator_hooks::POLL,
         }
     }
 }
@@ -1683,6 +1691,65 @@ impl Connection {
                 })
                 .await?
             }
+            // User-only coordinator requests (#2451): the role check is `classify`'s above; the
+            // registry check and the audit entry are the service's.
+            RequestBody::CreateCoordinator { name, projects, .. } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.create_coordinator(&actor, &name, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetCoordinatorProjects {
+                coordinator,
+                projects,
+            } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_coordinator_projects(&actor, &coordinator, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            // The coordinator runtime (#2460 M1): user-only as `classify` says; the start's daemon
+            // passed `refuse_drive`.
+            RequestBody::StartCoordinatorSession {
+                coordinator,
+                daemon,
+            } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let started = coordinator_runtime::start_session(
+                    &*self.directory,
+                    tokens,
+                    self.actor(),
+                    coordinator,
+                    daemon,
+                )
+                .await;
+                runtime_answer(id, started)?
+            }
+            RequestBody::StartCoordinator { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let restarted =
+                    coordinator_runtime::restart(tokens, self.actor(), coordinator).await;
+                runtime_answer(id, restarted)?
+            }
+            RequestBody::RemoveCoordinator { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let removed = coordinator_runtime::remove(
+                    &*self.directory,
+                    tokens,
+                    self.actor(),
+                    coordinator,
+                )
+                .await;
+                runtime_answer(id, removed)?
+            }
+            RequestBody::GetCoordinatorRuntime { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                runtime_answer(id, coordinator_runtime::get(tokens, coordinator).await)?
+            }
             RequestBody::DismissTrackerNotice { project } => {
                 self.token_store(id, move |s| {
                     s.dismiss_tracker_notice(&project).map(|()| ServerBody::Ok)
@@ -2191,6 +2258,17 @@ impl Connection {
         Ok(body)
     }
 
+    /// The store the coordinator runtime lives on (#2460), or the refusal where there is none.
+    fn coordinator_tokens(&self, id: u64) -> Result<Arc<TokenService>, Box<ServerMessage>> {
+        self.directory.github_token_store().ok_or_else(|| {
+            Box::new(ServerMessage::refused(
+                id,
+                "unsupported",
+                "this orchestrator keeps no coordinators",
+            ))
+        })
+    }
+
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.
     async fn token_store(
         &self,
@@ -2279,6 +2357,16 @@ impl Connection {
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.
+/// A coordinator runtime answer to request `id`, or its typed error (#2460).
+fn runtime_answer(
+    id: u64,
+    result: Result<micold_core::client_api::messages::CoordinatorRuntimeView, ApiError>,
+) -> Result<ServerBody, Box<ServerMessage>> {
+    result
+        .map(|runtime| ServerBody::CoordinatorRuntime { runtime })
+        .map_err(|error| Box::new(error.to_message(id)))
+}
+
 fn session_key(session: &str) -> Option<SessionId> {
     session.parse().ok().map(SessionId)
 }

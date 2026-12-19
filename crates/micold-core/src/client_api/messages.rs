@@ -812,6 +812,57 @@ pub enum RequestBody {
         /// The token; `null` (or blank) removes the stored one.
         token: Option<crate::protocol::messages::SecretText>,
     },
+    /// Create a coordinator with its project selection in one step; answered `coordinator` with
+    /// its id (#2451, FR-003). User-only (owner or operator): no tool or link message carries it.
+    /// Refused `unknown_project`, `duplicate_name`, `reserved_name`, `invalid_name`,
+    /// `invalid_project` or `too_many_projects`.
+    CreateCoordinator {
+        /// The coordinator's name, unique per tenant; `implicit` is reserved.
+        name: String,
+        /// The projects it may use: registry identities, each once.
+        projects: Vec<String>,
+        /// A template (M16): accepted and not interpreted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        template: Option<String>,
+    },
+    /// Replace a coordinator's project selection in one step; answered `coordinator`. The same set
+    /// succeeds and is not audited (#2451, FR-004). User-only, as `create_coordinator`; an unknown
+    /// coordinator is `not_found`.
+    SetCoordinatorProjects {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The projects it may use: registry identities, each once.
+        projects: Vec<String>,
+    },
+    /// Start a coordinator's session in its state area on `daemon`, creating the area there when
+    /// it is not (#2460 M1, FR-017, FR-021); answered `coordinator_runtime`. For a coordinator
+    /// with no dedicated pod. User-only; refused `implicit_coordinator`, `removed`,
+    /// `dedicated_pod`, `daemon_offline`, `daemon_too_old` or `occupied`.
+    StartCoordinatorSession {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The daemon to start it on.
+        daemon: String,
+    },
+    /// Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,
+    /// FR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,
+    /// `no_dedicated_pod`, `pods_unavailable`, `implicit_coordinator` or `removed`.
+    StartCoordinator {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// Remove a coordinator: stop its session and remove its state areas, now on an online daemon
+    /// and when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.
+    /// Every later request on it is refused `removed`. User-only.
+    RemoveCoordinator {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// A coordinator's runtime: where its session stands (#2460); answered `coordinator_runtime`.
+    GetCoordinatorRuntime {
+        /// The coordinator's id.
+        coordinator: String,
+    },
     /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
     /// is none (#2341). Owner only, as `update_project`.
     DismissTrackerNotice {
@@ -1666,7 +1717,8 @@ impl RequestBody {
             | Self::RunSetup { daemon, .. }
             | Self::StopSetup { daemon, .. }
             | Self::OpenSetup { daemon, .. }
-            | Self::CreateWorktree { daemon, .. } => Some(daemon),
+            | Self::CreateWorktree { daemon, .. }
+            | Self::StartCoordinatorSession { daemon, .. } => Some(daemon),
             Self::ReportView { daemon, .. } => daemon.as_deref(),
             Self::ListUpstreamCredentials
             | Self::AddUpstreamCredential { .. }
@@ -1684,6 +1736,11 @@ impl RequestBody {
             | Self::DeleteProject { .. }
             | Self::SetProjectJiraToken { .. }
             | Self::DismissTrackerNotice { .. }
+            | Self::CreateCoordinator { .. }
+            | Self::SetCoordinatorProjects { .. }
+            | Self::StartCoordinator { .. }
+            | Self::RemoveCoordinator { .. }
+            | Self::GetCoordinatorRuntime { .. }
             | Self::CreateEnrollmentToken { .. }
             | Self::ListProvisioners
             | Self::ListProvisionedDaemons
@@ -2208,6 +2265,17 @@ pub enum ServerBody {
         /// The names, sorted.
         names: Vec<String>,
     },
+    /// The answer to `create_coordinator` and `set_coordinator_projects` (#2451).
+    Coordinator {
+        /// The coordinator as stored.
+        coordinator: CoordinatorRow,
+    },
+    /// The answer to `start_coordinator_session`, `remove_coordinator` and
+    /// `get_coordinator_runtime` (#2460).
+    CoordinatorRuntime {
+        /// The coordinator's runtime.
+        runtime: CoordinatorRuntimeView,
+    },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {
         /// A token is stored for the project.
@@ -2417,6 +2485,45 @@ pub struct UpstreamCredentialRow {
     pub saved: bool,
     /// The identities of the projects mapped to it.
     pub mapped_projects: Vec<String>,
+}
+
+/// A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRow {
+    /// Its id.
+    pub id: String,
+    /// Its name, unique per tenant.
+    pub name: String,
+    /// The projects it may use, sorted.
+    pub projects: Vec<String>,
+}
+
+/// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
+/// and no instance, so no answer names where the coordinator runs (SC-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRuntimeView {
+    /// The coordinator's id.
+    pub coordinator: String,
+    /// Its name.
+    pub name: String,
+    /// `dedicated` (a pod of its own) or `none`.
+    pub placement: String,
+    /// `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+    pub state: String,
+    /// The last failure's cause, an i18n key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// The cause in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause_detail: Option<String>,
+    /// Failed attempts in the current series.
+    pub attempts: u32,
+    /// Its session, once started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The first prompt of its last started session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub briefing: Option<String>,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
@@ -2629,6 +2736,23 @@ pub struct ProvisionedSummary {
     /// The versions this orchestrator supports, when a mismatch is shown.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub supported_versions: Vec<String>,
+    /// The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<ProvisionedCoordinator>,
+}
+
+/// The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionedCoordinator {
+    /// The coordinator's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its runtime state (`starting`, `running`, `failed`, ...).
+    pub state: String,
+    /// The last failure's cause, an i18n key (`coordinator.pod.*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 /// A daemon.
@@ -4218,5 +4342,126 @@ mod tests {
         let value = serde_json::to_value(&msg).unwrap();
         assert!(value.get("commands").is_none(), "{value}");
         assert!(value.get("commands_seq").is_none(), "{value}");
+    }
+}
+
+/// #2451 (contracts/coordinator-api.md): the two coordinator requests and their answer.
+#[cfg(test)]
+mod coordinator_wire_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn request(value: serde_json::Value) -> ClientRequest {
+        serde_json::from_value(value).expect("a request")
+    }
+
+    #[test]
+    fn create_coordinator_is_the_contract_request() {
+        let create = request(json!({"id": 1, "type": "create_coordinator", "name": "api",
+            "projects": ["a", "b"]}));
+        assert_eq!(
+            create.body,
+            RequestBody::CreateCoordinator {
+                name: "api".into(),
+                projects: vec!["a".into(), "b".into()],
+                template: None
+            }
+        );
+        assert_eq!(create.body.daemon(), None);
+    }
+
+    #[test]
+    fn a_create_coordinator_with_a_template_is_accepted() {
+        let create = request(json!({"id": 1, "type": "create_coordinator", "name": "api",
+            "projects": [], "template": "default"}));
+        assert!(matches!(
+            create.body,
+            RequestBody::CreateCoordinator { template: Some(ref t), .. } if t == "default"
+        ));
+    }
+
+    #[test]
+    fn set_coordinator_projects_is_the_contract_request() {
+        let set = request(json!({"id": 2, "type": "set_coordinator_projects",
+            "coordinator": "c1", "projects": ["a"]}));
+        assert_eq!(
+            set.body,
+            RequestBody::SetCoordinatorProjects {
+                coordinator: "c1".into(),
+                projects: vec!["a".into()]
+            }
+        );
+        assert_eq!(set.body.daemon(), None);
+    }
+
+    #[test]
+    fn the_answer_is_a_coordinator_frame_with_id_name_and_projects() {
+        let answer = ServerMessage::reply(
+            1,
+            ServerBody::Coordinator {
+                coordinator: CoordinatorRow {
+                    id: "c1".into(),
+                    name: "api".into(),
+                    projects: vec!["a".into(), "b".into()],
+                },
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(&answer).unwrap(),
+            json!({"id": 1, "type": "coordinator",
+                "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"]}})
+        );
+    }
+
+    /// #2460 (contracts/coordinator-api.md): the three runtime requests and their answer, which
+    /// names no daemon (SC-006).
+    #[test]
+    fn the_runtime_requests_and_answer_are_the_contract_frames() {
+        assert_eq!(
+            request(
+                json!({"id": 3, "type": "start_coordinator_session", "coordinator": "c1",
+                "daemon": "d1"})
+            )
+            .body,
+            RequestBody::StartCoordinatorSession {
+                coordinator: "c1".into(),
+                daemon: "d1".into()
+            }
+        );
+        assert_eq!(
+            request(json!({"id": 4, "type": "remove_coordinator", "coordinator": "c1"})).body,
+            RequestBody::RemoveCoordinator {
+                coordinator: "c1".into()
+            }
+        );
+        assert_eq!(
+            request(json!({"id": 5, "type": "get_coordinator_runtime", "coordinator": "c1"})).body,
+            RequestBody::GetCoordinatorRuntime {
+                coordinator: "c1".into()
+            }
+        );
+        let answer = ServerMessage::reply(
+            3,
+            ServerBody::CoordinatorRuntime {
+                runtime: CoordinatorRuntimeView {
+                    coordinator: "c1".into(),
+                    name: "api".into(),
+                    placement: "none".into(),
+                    state: "running".into(),
+                    cause: None,
+                    cause_detail: None,
+                    attempts: 0,
+                    session: Some("s1".into()),
+                    briefing: Some("You are".into()),
+                },
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(&answer).unwrap(),
+            json!({"id": 3, "type": "coordinator_runtime", "runtime": {"coordinator": "c1",
+                "name": "api", "placement": "none", "state": "running", "attempts": 0,
+                "session": "s1", "briefing": "You are"}})
+        );
     }
 }

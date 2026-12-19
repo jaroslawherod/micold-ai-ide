@@ -286,3 +286,48 @@ async fn an_api_that_stays_down_while_waiting_is_internal_not_listener_not_runni
     rig.instances.set_down(true);
     assert_eq!(cause(start.await.unwrap()), FailureCause::Internal);
 }
+
+/// The coordinator template as the chart installs it, with storage `retention`.
+fn coordinator_template(retention: &str) -> micold_core::daemon_instance::DaemonTemplateSpec {
+    serde_json::from_value(serde_json::json!({
+        "image": "micold-daemon:1",
+        "roles": {
+            "coordinator": {"cpuMilli": 500, "memoryBytes": 536870912},
+            "worker": {"cpuMilli": 100, "memoryBytes": 134217728}
+        },
+        "storage": {"size": "1Gi", "retention": retention},
+    }))
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_coordinator_start_reads_the_template_retention_and_refusal() {
+    use micold_core::orchestrator::coordinator_pod::TemplateSeen;
+    use micold_daemon::orchestrator::provisioning::crd::read_template;
+    use micold_daemon::orchestrator::provisioning::fake_instances::FakeTemplates;
+
+    let templates = FakeTemplates::new();
+    assert_eq!(
+        read_template(&templates, "default").await,
+        TemplateSeen::Missing
+    );
+    templates.put("default", coordinator_template("delete"));
+    assert_eq!(
+        read_template(&templates, "default").await,
+        TemplateSeen::Ready
+    );
+    templates.put("keep", coordinator_template("keep"));
+    assert_eq!(read_template(&templates, "keep").await, TemplateSeen::Keep);
+    let mut tiny = coordinator_template("delete");
+    tiny.roles.coordinator.cpu_milli = 1;
+    templates.put("tiny", tiny);
+    assert_eq!(
+        read_template(&templates, "tiny").await,
+        TemplateSeen::Missing
+    );
+    templates.set_down(true);
+    assert_eq!(
+        read_template(&templates, "default").await,
+        TemplateSeen::NotRead
+    );
+}

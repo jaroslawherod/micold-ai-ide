@@ -108,3 +108,53 @@ fn a_cleared_session_restarted_before_a_new_message_resumes_its_earlier_conversa
         "resumes the conversation from before the clear"
     );
 }
+
+/// #2460 FR-018: a coordinator's session in its state area keeps its location, its standing and
+/// its area's tag across a `/clear` and a restart, so the area stays bound to it.
+#[test]
+fn a_cleared_coordinator_session_keeps_its_area_binding_across_a_restart() {
+    let store = tempfile::tempdir().unwrap();
+    let repo = tempfile::tempdir().unwrap();
+    let repo = repo.path().to_path_buf();
+    let (session_id, cleared) = (id(11), id(12));
+    let mut session = Session::restored(
+        session_id,
+        SessionLocation::Worktree("state".into()),
+        SessionLabel::Named("Planner".into()),
+        TerminalMode::AiCli,
+        AiCli::ClaudeCode,
+    );
+    session.standing = Some(micold_core::depth::Standing::coordinator_area());
+    session.conversation = Some(cleared.0);
+    let mut project = Project::new(repo.clone(), true, Availability::Available);
+    project.area = Some(micold_core::project::CoordinatorAreaTag {
+        coordinator: "c-1".into(),
+        name: "Planner".into(),
+    });
+    JsonFileStore::at(store.path().join("projects.json"))
+        .save(&Workspace {
+            projects: vec![project],
+            sessions: BTreeMap::from([(repo.clone(), vec![session])]),
+            ..Default::default()
+        })
+        .unwrap();
+
+    let state = boot(store.path());
+    let row = state
+        .sessions_for(&repo)
+        .into_iter()
+        .find(|s| s.id == session_id)
+        .expect("listed");
+    assert_eq!(row.worktree_dir.as_deref(), Some("state"));
+    let standing = state.session_standings(&repo)[&session_id];
+    assert_eq!(standing.role(), micold_core::depth::Role::Coordinator);
+    assert_eq!(standing.depth(), micold_core::depth::Depth(0));
+    assert_eq!(
+        state.area_of(&repo).map(|t| t.coordinator),
+        Some("c-1".into())
+    );
+    assert!(matches!(
+        state.occupancy(&repo, "state"),
+        micold_core::occupancy::Occupancy::Taken(_)
+    ));
+}

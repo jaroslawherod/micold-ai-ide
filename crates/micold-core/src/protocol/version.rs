@@ -359,7 +359,13 @@
 /// And 115 → 116 for #1727's MCP tools across daemons: `ClientMsg::{PeerCall, PeerServe}`,
 /// `DaemonMsg::{PeerAnswer, PeerServed, PeerHidden}` (sent only on a link with `mcp-peer/1`) and
 /// `DaemonMsg::ConfirmationRequested.target_daemon` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 116;
+/// And 116 → 117 for #2452's daemon facts: `ClientMsg::DaemonFacts`, sent only on a link whose
+/// verdict listed `daemon-facts/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 117 → 118 for #2460's coordinator state area (Refs #2453): `ClientMsg::{CoordinatorSessionStart,
+/// CoordinatorLedgerWrite, CoordinatorAreaRemove}` (sent only to a daemon announcing
+/// `coordinator-area/1`), `OperationResult::CoordinatorSessionStarted` and `ProjectSnapshot.area`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 118;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

@@ -64,6 +64,29 @@
                     },
                     "type": "array"
                   },
+                  "env": {
+                    "description": "Extra environment of the daemon container of every pod (#2722).",
+                    "items": {
+                      "description": "One environment variable every pod of a template gets (#2722). Set by whoever installs the\ntemplate, never by an instance (FR-005).",
+                      "properties": {
+                        "name": {
+                          "description": "The variable's name.",
+                          "minLength": 1,
+                          "type": "string"
+                        },
+                        "value": {
+                          "default": "",
+                          "description": "Its value.",
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "name"
+                      ],
+                      "type": "object"
+                    },
+                    "type": "array"
+                  },
                   "image": {
                     "description": "The daemon image.",
                     "minLength": 1,

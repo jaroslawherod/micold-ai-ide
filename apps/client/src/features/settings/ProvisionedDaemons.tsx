@@ -15,6 +15,7 @@ import { SettingsCard } from "../../components/SettingsCard";
 import { StepProgress } from "../../components/StepProgress";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
+import en from "../../i18n/en.json";
 import { spacing } from "../../theme/tokens.generated";
 import { errorKeyOf } from "../session/errors";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -119,6 +120,18 @@ function stateKey(state: string): MessageId | undefined {
   return STATE_KEYS[state];
 }
 
+/** The catalog key of a coordinator's cause, when the catalog has it: the server's `coordinator.pod.not_enrolled` is `coordinator.pod.notEnrolled`. */
+function causeKey(cause: string): MessageId | undefined {
+  const key = cause.replace(/_([a-z])/g, (_, c: string) => c.toUpperCase());
+  return key in en ? (key as MessageId) : undefined;
+}
+
+/** The catalog key of a coordinator's runtime state. */
+function coordinatorStateKey(state: string): MessageId | undefined {
+  const key = `coordinator.state.${state}`;
+  return key in en ? (key as MessageId) : undefined;
+}
+
 function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: ProvisionedSummary; owner: boolean; kindOffered: boolean; onEdit(): void; onRemoved(leftovers: string[]): void }) {
   const t = useT();
   const { orchestrator } = useApi();
@@ -127,6 +140,9 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
   const [pending, setPending] = useChangingState<Pending | null>(null);
   const starting = row.state === "starting";
   const failed = row.state === "failed" && row.failure;
+  // A coordinator's dedicated daemon is the coordinator's, not the owner's (#2460, FR-015).
+  const coordinator = row.coordinator;
+  const actions = owner && !coordinator;
   const stepLabel = (id: string) => t(STEP_KEYS[id] ?? "provisioned.step.createSecrets");
   const stop = (confirmed?: string[]) =>
     run(
@@ -152,7 +168,7 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
         <Text variant="labelMedium" testID={`provisioned-state-${row.id}`}>
           {stateKey(row.state) ? t(stateKey(row.state)!) : row.state}
         </Text>
-        {owner ? (
+        {actions ? (
           <>
             {row.state === "stopped" || row.state === "failed" ? (
               <Button compact disabled={busy || !kindOffered} onPress={() => run(() => orchestrator.startProvisionedDaemon(row.id), () => undefined)} accessibilityLabel={t("provisioned.startNamed", { name: row.name })}>
@@ -176,6 +192,13 @@ function ProvisionedRow({ row, owner, kindOffered, onEdit, onRemoved }: { row: P
           </>
         ) : null}
       </View>
+      {coordinator ? (
+        <Text variant="bodySmall" testID={`provisioned-coordinator-${row.id}`}>
+          {t("coordinator.pod.ownedBy", { name: coordinator.name, state: coordinatorStateKey(coordinator.state) ? t(coordinatorStateKey(coordinator.state)!) : coordinator.state })}
+          {coordinator.cause ? ` ${causeKey(coordinator.cause) ? t(causeKey(coordinator.cause)!) : coordinator.cause}` : ""}
+          {owner ? ` ${t("coordinator.pod.owned")}` : ""}
+        </Text>
+      ) : null}
       {starting || failed ? (
         <StepProgress steps={STEPS.map((id) => ({ id, label: stepLabel(id) }))} {...(failed ? { failed: row.failure!.step } : row.step ? { current: row.step } : {})} />
       ) : null}

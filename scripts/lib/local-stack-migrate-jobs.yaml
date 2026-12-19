@@ -64,7 +64,11 @@ spec:
             - |
               cd /old
               need=$(du -sk __PATHS__ | awk '{ s += $1 } END { print s + 0 }')
-              have=$(df -k /new/migration | awk 'NR == 2 { print $4 }')
+              have=$(df -kP /new/migration | awk 'NR == 2 { print $4 }')
+              # A partial copy of ours is resumed, not redone, so what it holds is not needed again.
+              for d in /old/daemon-pvc-* /old/orchestrator-pvc; do
+                if [ -e "$d/.carrying" ]; then have=$((have + $(du -sk "$d" | awk '{ print $1 }'))); fi
+              done
               echo "SPACE need_kb=$need have_kb=$have"
           volumeMounts:
             - {name: data, mountPath: /old, readOnly: true}
@@ -73,8 +77,8 @@ spec:
         - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
 ---
 # job: copy
-# A .carrying sentinel marks a partial copy of ours, the only thing a rerun clears. A destination
-# without it and not empty is a finished copy: only compared.
+# A .carrying sentinel marks a partial copy of ours, the only thing a rerun resumes (rsync) or clears
+# (cp). A destination without it and not empty is a finished copy: only compared.
 apiVersion: batch/v1
 kind: Job
 metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: copy}}
@@ -99,14 +103,19 @@ spec:
               # a file its owner cannot read is one the old stack could not read either.
               bad="$(find "$src" ! -type l ! -perm -u=r | head -5)"
               [ -z "$bad" ] || { printf '%s\n' "$bad" | sed 's/^/UNREADABLE /'; exit 4; }
-              if [ -e "$dst/.carrying" ]; then find "$dst" -mindepth 1 -delete; fi
-              if [ -z "$(ls -A "$dst")" ]; then
+              # rsync resumes a partial copy of ours (a stopped run); -c compares contents, as a crash can leave
+              # files of the right size and mtime with unflushed data. Without rsync the partial copy is
+              # cleared and copied again with cp.
+              command -v rsync >/dev/null || apk add -q --no-cache rsync >/dev/null 2>&1 || true
+              if [ -e "$dst/.carrying" ] && ! command -v rsync >/dev/null; then find "$dst" -mindepth 1 -delete; fi
+              if [ -z "$(ls -A "$dst")" ] || [ -e "$dst/.carrying" ]; then
                 touch "$dst/.carrying"
-                cp -a "$src/." "$dst/"
+                if command -v rsync >/dev/null; then rsync -aHAXc --delete --exclude=/.carrying "$src/" "$dst/"
+                else cp -a "$src/." "$dst/"; fi
                 [ __SRC__ != orchestrator ] || rm -rf "$dst/ca"
                 touch "$dst/.carrying"
               fi
-              list() { (cd "$1" && find . ! -name .carrying ! -path './ca' ! -path './ca/*' -exec stat -c '%n %s %a %u' {} + | sort
+              list() { (cd "$1" && find . ! -name .carrying ! -path './ca' ! -path './ca/*' -exec stat -c '%n %a %u' {} + | sort
                         find . -type f ! -name .carrying ! -path './ca/*' -exec sha256sum {} + | sort -k2); }
               list "$src" >/tmp/src || { echo "UNREADABLE $src"; exit 4; }
               list "$dst" >/tmp/dst

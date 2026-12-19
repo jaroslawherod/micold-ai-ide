@@ -22,6 +22,8 @@ const UID: u64 = 65532;
 /// The longest repository slug in a clone directory name.
 const CLONE_SLUG_MAX: usize = 40;
 const SIGN_IN_DIR: &str = "/etc/micold/signin";
+/// The allowed sign-in (`micold-signin-claude`) that carries Claude Code's token (#2722).
+pub const CLAUDE_SIGN_IN: &str = "claude";
 const GIT_CLI: &str = "git";
 
 /// The names of one daemon's objects.
@@ -136,7 +138,7 @@ fn toml_string(text: &str) -> String {
 
 /// The daemon's `daemon.toml`: the same keys `seed-catalog.sh` writes for a kubernetes daemon.
 pub fn config_toml(inputs: &PodInputs<'_>) -> String {
-    format!(
+    let mut text = format!(
         "schema = 1\n\n[daemon]\nname = {name}\nid = {id}\nkind = \"kubernetes\"\ndata_dir = \"{DATA_DIR}/daemon\"\n\n\
          [storage]\nclone_root = \"{DATA_DIR}/repos\"\n\n[orchestrator]\nurl = {url}\n\
          ca_file = \"{DATA_DIR}/enrollment/ca.crt\"\ncert_file = \"{DATA_DIR}/enrollment/daemon.crt\"\n\
@@ -144,7 +146,20 @@ pub fn config_toml(inputs: &PodInputs<'_>) -> String {
         name = toml_string(inputs.daemon_name),
         id = toml_string(inputs.daemon_id),
         url = toml_string(inputs.advertise_url),
-    )
+    );
+    // #2722: the Claude sign-in Secret holds a long-lived token (`claude setup-token`, key
+    // `token`), which the daemon reads into CLAUDE_CODE_OAUTH_TOKEN at each session start.
+    let claude = inputs
+        .settings
+        .allowed_secrets
+        .iter()
+        .any(|s| matches!(s, AllowedSecret::SignIn { cli } if cli == CLAUDE_SIGN_IN));
+    if claude {
+        text.push_str(&format!(
+            "\n[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"{SIGN_IN_DIR}/{CLAUDE_SIGN_IN}/token\"\n"
+        ));
+    }
+    text
 }
 
 /// Where the clone of `repo` goes: `<data>/repos/<slug(repo)>-<hash8(url)>`, the same directory
@@ -203,7 +218,9 @@ fn seed_container(inputs: &PodInputs<'_>) -> Value {
     json!({
         "name": "seed", "image": inputs.helper_image, "imagePullPolicy": "IfNotPresent",
         "command": ["sh", "-ec",
-            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
+            // The copy a first start left is read-only (the Secret's 0400): replace it, as a start
+            // after a stop runs the seed again on the kept volume.
+            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && rm -f \"$1/daemon.toml\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
             "seed", DATA_DIR],
         "env": [{"name": "HOME", "value": "/tmp"}],
         "securityContext": container_security(),
@@ -413,6 +430,32 @@ mod tests {
             .collect()
     }
 
+    /// #2722: an allowed Claude sign-in Secret is Claude Code's long-lived token (`claude
+    /// setup-token`), read from the mount into `CLAUDE_CODE_OAUTH_TOKEN`; none without it.
+    #[test]
+    fn an_allowed_claude_sign_in_is_claude_codes_token_file() {
+        let plain = config_toml_of(&settings());
+        assert!(!plain.contains("[[ai.cli]]"), "{plain}");
+        let mut s = settings();
+        s.allowed_secrets = vec![AllowedSecret::SignIn {
+            cli: "claude".into(),
+        }];
+        let text = config_toml_of(&s);
+        assert!(
+            text.contains("[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"/etc/micold/signin/claude/token\"\n"),
+            "{text}"
+        );
+        crate::daemon_config::parse(&text, "daemon.toml").expect("a valid config");
+    }
+
+    fn config_toml_of(settings: &KubernetesSettings) -> String {
+        let m = manifest(settings, true);
+        m.config_secret["stringData"]["daemon.toml"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
     #[test]
     fn every_container_is_non_root_with_a_read_only_root() {
         let m = manifest(&settings(), true);
@@ -477,6 +520,46 @@ mod tests {
             "the volume the seed writes is writable"
         );
         assert_eq!(writable["mountPath"], DATA_DIR);
+    }
+
+    /// A start after a stop runs the seed again on the kept volume (#2460 C2): the copy the first
+    /// run left is read-only (the Secret's 0400), so the seed must replace it, not write into it.
+    #[cfg(unix)]
+    #[test]
+    fn the_seed_runs_again_over_the_read_only_config_a_first_start_left() {
+        use std::os::unix::fs::PermissionsExt;
+        let m = manifest(&settings(), true);
+        let script = m.pod["spec"]["initContainers"][0]["command"][2]
+            .as_str()
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("config");
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let source = config.join("daemon.toml");
+        let script = script.replace("/etc/micold/config/daemon.toml", source.to_str().unwrap());
+        let seed = |content: &str| {
+            let _ = std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600));
+            std::fs::write(&source, content).unwrap();
+            std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o400)).unwrap();
+            std::process::Command::new("sh")
+                .args(["-ec", &script, "seed"])
+                .arg(&data)
+                .output()
+                .unwrap()
+        };
+        assert!(seed("first").status.success());
+        let again = seed("second");
+        assert!(
+            again.status.success(),
+            "the second seed failed: {}",
+            String::from_utf8_lossy(&again.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.join("daemon.toml")).unwrap(),
+            "second"
+        );
     }
 
     #[test]

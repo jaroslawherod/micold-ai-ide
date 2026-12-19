@@ -12,11 +12,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use futures_util::future::BoxFuture;
-use micold_core::daemon_instance::crd::{GROUP, INSTANCE_KIND, INSTANCE_PLURAL, VERSION};
+use micold_core::daemon_instance::crd::{
+    GROUP, INSTANCE_KIND, INSTANCE_PLURAL, TEMPLATE_KIND, TEMPLATE_PLURAL, VERSION,
+};
 use micold_core::daemon_instance::names::instance_name;
 use micold_core::daemon_instance::{
-    DaemonInstanceSpec, DaemonInstanceStatus, Phase, Reason, Role, TemplateRef,
+    DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason, Retention, Role,
+    TemplateRef,
 };
+use micold_core::orchestrator::coordinator_pod::TemplateSeen;
 use micold_core::orchestrator::provisioning::{
     FailureCause, FieldError, KindSettings, ProvisionEvent, ProvisionFailure, ProvisionKind, Step,
 };
@@ -184,6 +188,61 @@ impl InstanceApi for KubeInstances {
                 .iter()
                 .filter_map(|o| Some((o.metadata.name.clone()?, view_of(o)?)))
                 .collect())
+        })
+    }
+}
+
+/// The orchestrator's right on `DaemonTemplate`s: get (#2460, FR-003, FR-007).
+pub trait TemplateApi: Send + Sync {
+    /// The template `name`: `None` when there is none or its spec does not parse.
+    fn get<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<DaemonTemplateSpec>, String>>;
+}
+
+/// What a coordinator start makes of the template `name`: [`TemplateSeen::Keep`] for storage
+/// retention `keep` (FR-007), `Missing` for none or one that cannot make pods, `NotRead` when the
+/// API failed (the start waits rather than spend an attempt).
+pub async fn read_template(api: &dyn TemplateApi, name: &str) -> TemplateSeen {
+    match api.get(name).await {
+        Err(error) => {
+            tracing::warn!(%error, template = name, "coordinator pod: the template was not read");
+            TemplateSeen::NotRead
+        }
+        Ok(None) => TemplateSeen::Missing,
+        Ok(Some(spec)) if spec.refusal().is_some() => TemplateSeen::Missing,
+        Ok(Some(spec)) if spec.storage.retention == Retention::Keep => TemplateSeen::Keep,
+        Ok(Some(_)) => TemplateSeen::Ready,
+    }
+}
+
+/// [`TemplateApi`] over `kube`.
+pub struct KubeTemplates {
+    api: kube::Api<kube::api::DynamicObject>,
+}
+
+impl KubeTemplates {
+    /// The templates of `namespace`.
+    pub fn new(client: kube::Client, namespace: &str) -> Self {
+        let gvk = kube::api::GroupVersionKind::gvk(GROUP, VERSION, TEMPLATE_KIND);
+        let resource = kube::api::ApiResource::from_gvk_with_plural(&gvk, TEMPLATE_PLURAL);
+        Self {
+            api: kube::Api::namespaced_with(client, namespace, &resource),
+        }
+    }
+}
+
+impl TemplateApi for KubeTemplates {
+    fn get<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<DaemonTemplateSpec>, String>> {
+        Box::pin(async move {
+            let object = self.api.get_opt(name).await.map_err(|e| e.to_string())?;
+            Ok(object
+                .and_then(|o| o.data.get("spec").cloned())
+                .and_then(|spec| serde_json::from_value(spec).ok()))
         })
     }
 }

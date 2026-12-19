@@ -32,6 +32,9 @@ pub mod authz;
 pub mod ca_files;
 pub mod client;
 pub mod config;
+pub mod coordinator_hooks;
+pub mod coordinator_pods;
+pub mod coordinator_runtime;
 pub mod db;
 pub mod directory;
 pub mod edge_controller;
@@ -39,6 +42,7 @@ pub mod edge_proxy;
 pub mod edge_registry;
 pub mod enroll_api;
 pub mod enroll_http;
+pub mod facts;
 pub mod feed;
 pub mod github_api;
 pub mod handovers;
@@ -154,6 +158,8 @@ pub struct Shared {
     metrics: Arc<Metrics>,
     /// The drain every listener and connection task follows (#1742, FR-007).
     shutdown: shutdown::Shutdown,
+    /// What each daemon last reported of its headroom (#2452), in memory only.
+    facts: facts::FactsBook,
 }
 
 impl Shared {
@@ -181,6 +187,7 @@ impl Shared {
             edges: Arc::default(),
             metrics,
             shutdown: shutdown::Shutdown::default(),
+            facts: facts::FactsBook::default(),
         }
     }
 
@@ -198,6 +205,11 @@ impl Shared {
     /// The `Edge` resources and their links (#2051).
     pub(crate) fn edges(&self) -> &Arc<edge_registry::EdgeRegistry> {
         &self.edges
+    }
+
+    /// What each daemon last reported of its headroom (#2452).
+    pub(crate) fn facts(&self) -> &facts::FactsBook {
+        &self.facts
     }
 
     /// The figures `/metrics` reports (#1742).
@@ -666,17 +678,29 @@ async fn build_provisioning(
             .await
             .into_iter()
             .collect();
+    let crd = settings.backend == config::Backend::Crd && !provisioners.is_empty();
     if settings.backend == config::Backend::Crd {
         attach_listener_api(settings, listener_slot, &rows, enrollment, &minter);
     }
-    Some(Arc::new(provisioning::ProvisioningService::new(
+    let service = Arc::new(provisioning::ProvisioningService::new(
         rows,
         provisioners,
         minter,
         links,
         Arc::new(db::SqlAuditStore::new(Arc::clone(handle), tenant)),
         clock,
-    )))
+    ));
+    // Created coordinators get a daemon of their own from the template (#2460, FR-001, R7).
+    if let (true, Some(namespace)) = (crd, settings.pod_namespace.as_deref()) {
+        if let Ok(client) = kube::Client::try_default().await {
+            service.set_coordinator_template(provisioning::CoordinatorTemplate {
+                api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
+                name: settings.crd_template.clone(),
+                relink_secs: settings.coordinator_relink_secs,
+            });
+        }
+    }
+    Some(service)
 }
 
 /// Serve `/listener/v1` on the enrollment listener when the chart mounted the listener
@@ -739,7 +763,10 @@ async fn crd_provisioner(
         Arc::new(KubeInstances::new(client, namespace)),
         Arc::new(lease),
         &settings.crd_template,
-        CrdBounds::default(),
+        CrdBounds {
+            enrol: std::time::Duration::from_secs(settings.crd_enrol_secs),
+            ..CrdBounds::default()
+        },
         clock,
     )))
 }
@@ -1023,6 +1050,36 @@ struct Opened {
 /// The file under the data directory whose exclusive lock fences a terminating orchestrator
 /// from its replacement (#2309).
 pub const DATA_LOCK_FILE: &str = "orchestrator.lock";
+
+/// [`run_configured_with_api`] on the SQLite store in `data_dir`, provisioning daemons with the
+/// service `provisioning` makes over the open store (#2460 M2): tests stand fakes in for the
+/// cluster, so tokens, provisioning and coordinators' dedicated pods run together.
+pub async fn run_configured_with_provisioning(
+    socket: PathBuf,
+    clock: Arc<dyn Clock>,
+    data_dir: PathBuf,
+    api: ApiListener,
+    provisioning: impl FnOnce(&Arc<db::StoreHandle>) -> Arc<provisioning::ProvisioningService>,
+) -> io::Result<()> {
+    let opened = open_store(None, data_dir, Arc::clone(&clock), None).await?;
+    let service = provisioning(&opened.handle);
+    let shutdown = api.options.shutdown.clone();
+    let served = serve_all(
+        config::endpoint_at(socket),
+        clock,
+        opened.store,
+        None,
+        Some(api),
+        Some(opened.tokens),
+        None,
+        Some(service),
+        None,
+        shutdown.clone(),
+    )
+    .await;
+    shutdown.finished();
+    served
+}
 
 /// Run the orchestrator on `socket` with `clock`, on the store `database` and `data_dir` name, as
 /// [`run`] does after reading the configuration (tests pass their own).
@@ -1384,6 +1441,9 @@ async fn serve_all(
         metrics,
         shutdown.clone(),
     )?;
+    if let Some(probe) = api.as_ref().and_then(|api| api.options.facts.as_ref()) {
+        probe.attach(&shared);
+    }
     if let Some(api) = &api {
         // Each daemon link is held to this many bytes a second in each direction (FR-005).
         shared
@@ -1393,6 +1453,7 @@ async fn serve_all(
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
     }
+    let pods = provisioning.clone();
     if let Some(service) = provisioning {
         shared.attach_provisioning(Arc::clone(&service));
         service.set_probe(Arc::new(SessionProbe(Arc::downgrade(&shared))));
@@ -1445,6 +1506,7 @@ async fn serve_all(
     // Served until this future ends.
     let mut _api = api.map(|api| {
         let has_tokens = tokens.is_some();
+        let (hooked, pod_poll) = (tokens.clone(), api.options.pod_poll);
         let directory =
             Arc::new(
                 directory::InProcess::new(Arc::clone(&shared))
@@ -1455,9 +1517,26 @@ async fn serve_all(
                     .with_github_api(api.options.github_api.clone())
                     .with_jira(api.options.jira.clone()),
             );
+        // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
+        if let (Some(tokens), Some(service)) = (&hooked, &pods) {
+            let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
+            let enrollment = shared.enrollment().cloned();
+            coordinator_hooks::DedicatedPods::install(
+                tokens,
+                weak,
+                service,
+                enrollment.as_ref(),
+                pod_poll,
+            );
+        }
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
-        let migrating =
-            has_tokens.then(|| AbortOnDrop(tokio::spawn(Arc::clone(&directory).migrate_linked())));
+        // #2460 (FR-020): a coordinator area removal waiting for a daemon is sent when it links.
+        let migrating = has_tokens.then(|| {
+            let (migrate, areas) = (Arc::clone(&directory), Arc::clone(&directory));
+            AbortOnDrop(tokio::spawn(async move {
+                tokio::join!(migrate.migrate_linked(), areas.remove_areas_linked());
+            }))
+        });
         let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
@@ -1547,7 +1626,8 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a) and
+/// whether a coordinator's session still runs (#2460 FR-009): a coordinator's own session counts.
 struct SessionProbe(std::sync::Weak<Shared>);
 
 impl provisioning::DaemonProbe for SessionProbe {
@@ -1555,32 +1635,35 @@ impl provisioning::DaemonProbe for SessionProbe {
         &'a self,
         daemon: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(async move {
-            let shared = self.0.upgrade()?;
-            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            let asked = tokio::time::timeout(
-                list::LIST_DEADLINE,
-                list::ask(
-                    &shared,
-                    &id,
-                    micold_core::protocol::routing::ListKind::Sessions,
-                ),
-            )
-            .await;
-            match asked {
-                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
-                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
-                }
-                // A daemon that is not linked (offline, or refused for its version) has no
-                // route to ask: it is not known to run a session.
-                Ok(Err(
-                    micold_core::protocol::routing::MissingReason::Offline
-                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
-                )) => Some(Vec::new()),
-                // Linked but silent, or an unexpected answer: cannot be told.
-                _ => None,
-            }
-        })
+        Box::pin(self.probe(daemon, list::Probed::Every))
+    }
+
+    fn live_sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(self.probe(daemon, list::Probed::Live))
+    }
+}
+
+impl SessionProbe {
+    async fn probe(&self, daemon: &str, probed: list::Probed) -> Option<Vec<String>> {
+        let shared = self.0.upgrade()?;
+        let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+        let asked =
+            tokio::time::timeout(list::LIST_DEADLINE, list::session_ids(&shared, &id, probed))
+                .await;
+        match asked {
+            Ok(Ok(sessions)) => Some(sessions),
+            // A daemon that is not linked (offline, or refused for its version) has no
+            // route to ask: it is not known to run a session.
+            Ok(Err(
+                micold_core::protocol::routing::MissingReason::Offline
+                | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+            )) => Some(Vec::new()),
+            // Linked but silent, or an unexpected answer: cannot be told.
+            _ => None,
+        }
     }
 }
 

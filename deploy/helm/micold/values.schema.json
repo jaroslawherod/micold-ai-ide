@@ -227,6 +227,14 @@
           "properties": {
             "template": {
               "type": "string"
+            },
+            "enrolSeconds": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "relinkSeconds": {
+              "type": "integer",
+              "minimum": 1
             }
           }
         }
@@ -1069,6 +1077,29 @@
                   "type": "string"
                 }
               }
+            }
+          },
+          "env": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "name"
+              ],
+              "properties": {
+                "name": {
+                  "type": "string",
+                  "minLength": 1,
+                  "not": {
+                    "enum": [
+                      "HOME",
+                      "MICOLD_LOG_STDERR"
+                    ]
+                  }
+                },
+                "value": {}
+              },
+              "additionalProperties": false
             }
           },
           "maxInstances": {

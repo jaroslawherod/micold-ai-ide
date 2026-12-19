@@ -1,0 +1,3 @@
+step one
+something odd happened
+Process completed with exit code 1.

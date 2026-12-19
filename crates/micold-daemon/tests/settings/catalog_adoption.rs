@@ -314,6 +314,7 @@ fn catalog_with_one_session() -> (tempfile::TempDir, Catalog, PathBuf, SessionId
         display_name: "repo".into(),
         is_git_repo: true,
         availability: Availability::Available,
+        area: None,
     });
     let session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
     let id = session.id;

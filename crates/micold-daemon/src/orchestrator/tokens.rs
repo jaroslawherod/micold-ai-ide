@@ -9,11 +9,14 @@ use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
 
-use micold_core::client_api::messages::{ErrorCode, GithubTokenRow, ServerMessage};
+use micold_core::client_api::messages::{CoordinatorRow, ErrorCode, GithubTokenRow, ServerMessage};
 use micold_core::github_token_store::{
     self, parse_value, TokenId, TokenName, TokenOwner, TokenRefusal, ValueFiles,
 };
-use micold_core::orchestrator::{AuditStore, NewAuditEntry, StoreError, TenantId};
+use micold_core::orchestrator::{
+    validate_set, AuditStore, CoordinatorError, CoordinatorId, CoordinatorStore, NewAuditEntry,
+    NewCoordinator, StoreError, TenantId, MAX_DETAIL_BYTES,
+};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::project_registry::{choose_project_token, ProjectTokenChoice, TokenCandidate};
 use micold_core::protocol::messages::SecretText;
@@ -37,6 +40,11 @@ pub const REPLACED: &str = "token.replaced";
 pub const REMOVED: &str = "token.removed";
 /// See [`ADDED`].
 pub const MAPPED: &str = "token.mapped";
+
+/// Audit actions of the coordinator requests (#2451, FR-007).
+pub const COORDINATOR_CREATED: &str = "coordinator.created";
+/// See [`COORDINATOR_CREATED`].
+pub const COORDINATOR_PROJECTS_SET: &str = "coordinator.projects_set";
 
 /// Why a token request was not done.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -65,6 +73,8 @@ pub enum TokenFailure {
     UnknownUpstream,
     /// A project's default prompt is refused (#2277, FR-016, FR-018); nothing was stored.
     Prompt(micold_core::prompt_template::ProjectPromptRefusal),
+    /// No such coordinator (#2451).
+    UnknownCoordinator,
     /// A project request refused for `reason` (#2277: `unknown_project`, `still_placed`,
     /// `credentials_changed`); `names` are the credentials it concerns, never a value.
     ProjectRefused {
@@ -82,6 +92,7 @@ impl fmt::Display for TokenFailure {
             Self::Duplicate => f.write_str("a GitHub token of this name exists"),
             Self::UnknownToken => f.write_str("no such GitHub token"),
             Self::UnknownProject => f.write_str("not a project identity"),
+            Self::UnknownCoordinator => f.write_str("no such coordinator"),
             Self::Invalid(what) => f.write_str(what),
             Self::ConfirmRequired(_) => f.write_str("projects use this token; confirm first"),
             Self::Store(reason) => write!(f, "the token store failed: {reason}"),
@@ -110,9 +121,10 @@ impl TokenFailure {
             Self::Refused(TokenRefusal::InvalidOwner) => ErrorCode::InvalidOwner,
             Self::Refused(TokenRefusal::InvalidToken) => ErrorCode::InvalidToken,
             Self::Duplicate => ErrorCode::DuplicateName,
-            Self::UnknownToken | Self::UnknownProject | Self::UnknownUpstream => {
-                ErrorCode::NotFound
-            }
+            Self::UnknownToken
+            | Self::UnknownProject
+            | Self::UnknownUpstream
+            | Self::UnknownCoordinator => ErrorCode::NotFound,
             Self::Upstream(refusal) => {
                 use micold_core::upstream_credentials::UpstreamRefusal as R;
                 match refusal {
@@ -140,6 +152,22 @@ impl TokenFailure {
 impl From<StoreError> for TokenFailure {
     fn from(error: StoreError) -> Self {
         Self::Store(error.to_string())
+    }
+}
+
+impl From<CoordinatorError> for TokenFailure {
+    fn from(error: CoordinatorError) -> Self {
+        let refused = |reason| Self::ProjectRefused {
+            reason,
+            names: Vec::new(),
+        };
+        match error {
+            CoordinatorError::Invalid(reason) => refused(reason),
+            CoordinatorError::ReservedName => refused("reserved_name"),
+            CoordinatorError::DuplicateName => refused("duplicate_name"),
+            CoordinatorError::NotFound => Self::UnknownCoordinator,
+            CoordinatorError::Store(error) => Self::Store(error.to_string()),
+        }
     }
 }
 
@@ -185,11 +213,17 @@ pub struct TokenService {
     pub(super) handover_notes: Arc<SqlHandoverStore>,
     /// The units of started structured sessions (#2450, migration 0017), on the same store.
     pub(super) units: Arc<super::db::units::SqlUnitStore>,
+    /// The coordinators and their project selections (#2451, migration 0018), on the same store.
+    pub(super) coordinators: Arc<super::db::coordinators::SqlCoordinatorStore>,
+    /// The coordinators' runtime and state areas (#2460, migration 0019), on the same store.
+    pub(super) coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
     /// Each project's Jira API token (#2341, research R2), under `<data_dir>/jira-tokens`.
     pub(super) jira_tokens: super::jira_tokens::JiraTokenStore,
+    /// What a created coordinator starts (#2460 M2, research R1); none without provisioning.
+    coordinator_hooks: std::sync::OnceLock<Arc<dyn super::coordinator_hooks::CoordinatorHooks>>,
     audit: SqlAuditStore,
     clock: Arc<dyn Clock>,
 }
@@ -219,6 +253,14 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            coordinators: Arc::new(super::db::coordinators::SqlCoordinatorStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            )),
+            coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            ),
             files: ValueFiles::new(github_token_store::dir_in(data_dir)),
             upstreams: super::upstreams::UpstreamService::open(
                 Arc::clone(&db),
@@ -226,6 +268,7 @@ impl TokenService {
                 Arc::clone(&clock),
             )?,
             jira_tokens: super::jira_tokens::JiraTokenStore::new(data_dir),
+            coordinator_hooks: std::sync::OnceLock::new(),
             audit: SqlAuditStore::new(db, tenant),
             clock,
         };
@@ -450,6 +493,102 @@ impl TokenService {
             .ok_or(TokenFailure::UnknownToken)
     }
 
+    /// Create a coordinator named `name` selecting `projects` (#2451, FR-003, FR-005): the input
+    /// is validated, every project must be in the registry, the store writes both in one step and
+    /// one audit entry follows the commit (FR-007).
+    pub fn create_coordinator(
+        &self,
+        actor: &str,
+        name: &str,
+        projects: Vec<String>,
+    ) -> Result<CoordinatorRow, TokenFailure> {
+        let new = NewCoordinator::new(name, projects)?;
+        self.require_registered(new.projects())?;
+        let record = self.coordinators.create(new, actor)?;
+        self.audit(
+            actor,
+            COORDINATOR_CREATED,
+            record.id.as_str(),
+            &change_detail(&record.projects, &[]),
+        );
+        // Its dedicated pod starts after the commit, in the background (#2460, FR-001).
+        if let Some(hooks) = self.coordinator_hooks.get() {
+            hooks.created(record.id.as_str());
+        }
+        Ok(record.into())
+    }
+
+    /// Install what a created coordinator starts (#2460 M2); set once, at wiring.
+    pub fn set_coordinator_hooks(
+        &self,
+        hooks: Arc<dyn super::coordinator_hooks::CoordinatorHooks>,
+    ) {
+        let _ = self.coordinator_hooks.set(hooks);
+    }
+
+    /// What a created coordinator starts, when provisioning makes dedicated pods.
+    pub(super) fn coordinator_hooks(
+        &self,
+    ) -> Option<&Arc<dyn super::coordinator_hooks::CoordinatorHooks>> {
+        self.coordinator_hooks.get()
+    }
+
+    /// Replace coordinator `coordinator`'s selection with `projects` (#2451, FR-004, FR-005). A
+    /// changed set appends one audit entry after the commit; the same set appends none.
+    pub fn set_coordinator_projects(
+        &self,
+        actor: &str,
+        coordinator: &str,
+        projects: Vec<String>,
+    ) -> Result<CoordinatorRow, TokenFailure> {
+        let id = CoordinatorId::new(coordinator);
+        let projects = validate_set(&id, projects)?;
+        self.require_registered(&projects)?;
+        let change = self.coordinators.set_projects(&id, projects)?;
+        if change.changed() {
+            self.audit(
+                actor,
+                COORDINATOR_PROJECTS_SET,
+                id.as_str(),
+                &change_detail(&change.added(), &change.removed()),
+            );
+        }
+        Ok(CoordinatorRow {
+            id: id.to_string(),
+            name: change.name,
+            projects: change.after,
+        })
+    }
+
+    /// Every id in `projects` is in the tenant's project registry (FR-005), else the whole request
+    /// is refused `unknown_project` naming the ids not found.
+    fn require_registered(&self, projects: &[String]) -> Result<(), TokenFailure> {
+        let known: std::collections::BTreeSet<String> = self
+            .projects
+            .list()?
+            .into_iter()
+            .map(|row| row.identity)
+            .collect();
+        let unknown: Vec<String> = projects
+            .iter()
+            .filter(|p| !known.contains(*p))
+            .cloned()
+            .collect();
+        if unknown.is_empty() {
+            Ok(())
+        } else {
+            Err(TokenFailure::ProjectRefused {
+                reason: "unknown_project",
+                names: unknown,
+            })
+        }
+    }
+
+    /// The service clock's wall time, unix seconds.
+    pub(super) fn now(&self) -> i64 {
+        i64::try_from(self.clock.wall_secs()).unwrap_or(i64::MAX)
+    }
+
     /// One audit row naming the token and project, never a value (FR-016). A failed append is
     /// logged and does not undo the change.
     pub(super) fn audit(&self, actor: &str, action: &str, token: &str, detail: &str) {
@@ -459,6 +598,51 @@ impl TokenService {
             tracing::warn!(action, token, error = %error, "token audit row not written");
         }
     }
+}
+
+/// The audit detail of a selection change: `added=[…] removed=[…]`, each list cut to half of
+/// [`MAX_DETAIL_BYTES`] so neither is lost (FR-007).
+fn change_detail(added: &[String], removed: &[String]) -> String {
+    const FRAME: &str = "added=[] removed=[]";
+    let half = (MAX_DETAIL_BYTES - FRAME.len()) / 2;
+    format!(
+        "added=[{}] removed=[{}]",
+        bounded_list(added, half),
+        bounded_list(removed, half)
+    )
+}
+
+/// `ids` space separated within `budget` bytes; a longer list keeps its leading ids and ends with
+/// `… +N`, N the ids dropped. Cut on a char boundary.
+fn bounded_list(ids: &[String], budget: usize) -> String {
+    let full = ids.join(" ");
+    if full.len() <= budget {
+        return full;
+    }
+    // Room for ` … +N` with N up to 99999.
+    let room = budget.saturating_sub(" … +99999".len());
+    let mut kept = String::new();
+    let mut shown = 0;
+    for id in ids {
+        let sep = usize::from(!kept.is_empty());
+        if kept.len() + sep + id.len() > room {
+            break;
+        }
+        if sep == 1 {
+            kept.push(' ');
+        }
+        kept.push_str(id);
+        shown += 1;
+    }
+    if shown == 0 {
+        let mut end = room.min(ids[0].len());
+        while !ids[0].is_char_boundary(end) {
+            end -= 1;
+        }
+        kept.push_str(&ids[0][..end]);
+        shown = 1;
+    }
+    format!("{kept} … +{}", ids.len() - shown)
 }
 
 /// Whether a stored update moved the mapping to `new` (`UnknownToken` when the token vanished
@@ -695,5 +879,230 @@ mod tests {
         let db = StoreHandle::open_sqlite(tmp.path()).unwrap();
         TokenService::open(db, tmp.path(), Arc::new(Wall)).unwrap();
         assert!(!temporary.exists());
+    }
+
+    const A: &str = "remote:github.com/acme/a";
+    const B: &str = "remote:github.com/acme/b";
+    const C: &str = "remote:github.com/acme/c";
+
+    /// A service with `registered` projects in its registry, and the audit trail it appends to.
+    fn coordinator_service(
+        tmp: &Path,
+        registered: &[&str],
+    ) -> (Arc<StoreHandle>, TokenService, SqlAuditStore) {
+        use micold_core::client_api::messages::ProjectPatch;
+        let db = StoreHandle::open_sqlite(tmp).unwrap();
+        let service = TokenService::open(Arc::clone(&db), tmp, Arc::new(Wall)).unwrap();
+        for project in registered {
+            service
+                .update_project("t", project, &ProjectPatch::default())
+                .unwrap();
+        }
+        let trail = SqlAuditStore::new(Arc::clone(&db), TenantId::default());
+        (db, service, trail)
+    }
+
+    fn actions(trail: &SqlAuditStore) -> Vec<(String, String, String)> {
+        let mut entries = trail.recent(50, None).unwrap();
+        entries.retain(|e| e.action.starts_with("coordinator."));
+        entries.reverse();
+        entries
+            .into_iter()
+            .map(|e| (e.action, e.target, e.detail))
+            .collect()
+    }
+
+    fn exec(db: &StoreHandle, sql: &'static str) {
+        db.run(async { sqlx::query(sql).execute(db.pool()).await.map(|_| ()) })
+            .unwrap();
+    }
+
+    fn strings(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    /// #2451 (FR-005, FR-007): a creation stores the coordinator and appends one audit entry, an
+    /// unknown project is refused with nothing stored and no entry.
+    #[test]
+    fn a_creation_is_audited_once_and_an_unknown_project_stores_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B]);
+        let row = service
+            .create_coordinator("client:owner", "api", strings(&[B, A]))
+            .unwrap();
+        assert_eq!(
+            (row.name.as_str(), row.projects.clone()),
+            ("api", strings(&[A, B]))
+        );
+        assert_eq!(
+            actions(&trail),
+            vec![(
+                COORDINATOR_CREATED.to_owned(),
+                row.id.clone(),
+                format!("added=[{A} {B}] removed=[]")
+            )]
+        );
+        let refused = service.create_coordinator(
+            "client:owner",
+            "other",
+            strings(&[A, "remote:github.com/acme/unknown"]),
+        );
+        assert_eq!(
+            refused.unwrap_err(),
+            TokenFailure::ProjectRefused {
+                reason: "unknown_project",
+                names: strings(&["remote:github.com/acme/unknown"])
+            }
+        );
+        assert_eq!(
+            service.coordinators.list().unwrap().len(),
+            1,
+            "only api is stored"
+        );
+        assert_eq!(actions(&trail).len(), 1, "a refusal appends no entry");
+    }
+
+    #[test]
+    fn a_refused_creation_maps_each_store_rule_to_its_reason() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_db, service, trail) = coordinator_service(tmp.path(), &[A]);
+        service
+            .create_coordinator("client:owner", "api", vec![])
+            .unwrap();
+        let reason = |name: &str, projects: Vec<String>| match service
+            .create_coordinator("client:owner", name, projects)
+            .unwrap_err()
+        {
+            TokenFailure::ProjectRefused { reason, .. } => reason,
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(reason("api", vec![]), "duplicate_name");
+        assert_eq!(reason("implicit", vec![]), "reserved_name");
+        assert_eq!(reason(" ", vec![]), "invalid_name");
+        assert_eq!(reason("x", vec![String::new()]), "invalid_project");
+        let many: Vec<String> = (0..257).map(|i| format!("p{i}")).collect();
+        assert_eq!(reason("x", many), "too_many_projects");
+        assert_eq!(actions(&trail).len(), 1);
+    }
+
+    /// #2451 (US3, SC-003): a changed selection appends one entry with the ids added and removed,
+    /// an unchanged one none, an unknown coordinator or project refuses and changes nothing.
+    #[test]
+    fn a_changed_selection_is_audited_once_and_an_unchanged_one_not_at_all() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (_db, service, trail) = coordinator_service(tmp.path(), &[A, B, C]);
+        let made = service
+            .create_coordinator("client:owner", "api", strings(&[A]))
+            .unwrap();
+        service
+            .set_coordinator_projects("client:operator", &made.id, strings(&[B, A]))
+            .unwrap();
+        service
+            .set_coordinator_projects("client:operator", &made.id, strings(&[A, B]))
+            .unwrap();
+        let swapped = service
+            .set_coordinator_projects("client:operator", &made.id, strings(&[C]))
+            .unwrap();
+        assert_eq!(swapped.projects, strings(&[C]));
+        let trail_rows = actions(&trail);
+        assert_eq!(
+            trail_rows[1..],
+            [
+                (
+                    COORDINATOR_PROJECTS_SET.to_owned(),
+                    made.id.clone(),
+                    format!("added=[{B}] removed=[]")
+                ),
+                (
+                    COORDINATOR_PROJECTS_SET.to_owned(),
+                    made.id.clone(),
+                    format!("added=[{C}] removed=[{A} {B}]")
+                ),
+            ]
+        );
+        assert_eq!(
+            service
+                .set_coordinator_projects("client:owner", "ghost", vec![])
+                .unwrap_err(),
+            TokenFailure::UnknownCoordinator
+        );
+        assert!(matches!(
+            service.set_coordinator_projects(
+                "client:owner",
+                &made.id,
+                strings(&["remote:github.com/acme/zz"])
+            ),
+            Err(TokenFailure::ProjectRefused {
+                reason: "unknown_project",
+                ..
+            })
+        ));
+        assert_eq!(
+            service
+                .coordinators
+                .get(&CoordinatorId::new(made.id))
+                .unwrap()
+                .unwrap()
+                .projects,
+            [C]
+        );
+        assert_eq!(actions(&trail).len(), 3);
+    }
+
+    /// FR-007: a failed audit append does not fail the request; a failing store gives the
+    /// store-failure variant and appends no entry.
+    #[test]
+    fn a_failed_audit_append_keeps_the_request_and_a_failing_store_audits_nothing() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (db, service, trail) = coordinator_service(tmp.path(), &[A]);
+        exec(&db, "ALTER TABLE audit_log RENAME TO audit_log_gone");
+        let made = service
+            .create_coordinator("client:owner", "api", strings(&[A]))
+            .expect("the audit failure does not fail the request");
+        assert_eq!(service.coordinators.list().unwrap().len(), 1);
+        exec(&db, "ALTER TABLE audit_log_gone RENAME TO audit_log");
+        exec(
+            &db,
+            "ALTER TABLE coordinator_projects RENAME TO coordinator_projects_gone",
+        );
+        let failed = service.set_coordinator_projects("client:owner", &made.id, vec![]);
+        assert!(matches!(failed, Err(TokenFailure::Store(_))), "{failed:?}");
+        let created = service.create_coordinator("client:owner", "two", strings(&[A]));
+        assert!(
+            matches!(created, Err(TokenFailure::Store(_))),
+            "{created:?}"
+        );
+        assert!(actions(&trail).is_empty(), "{:?}", actions(&trail));
+    }
+
+    /// FR-007: 256 long ids in one change keep `added` and `removed` within the 2048-byte detail,
+    /// each with a `… +N` tail, cut on a char boundary.
+    #[test]
+    fn the_audit_detail_of_a_large_change_stays_within_its_budget() {
+        let long = |prefix: &str, n: usize| -> Vec<String> {
+            (0..n)
+                .map(|i| format!("{prefix}{i:03}-é{}", "x".repeat(60)))
+                .collect()
+        };
+        let (added, removed) = (long("a", 256), long("r", 256));
+        let detail = change_detail(&added, &removed);
+        assert!(
+            detail.len() <= micold_core::orchestrator::MAX_DETAIL_BYTES,
+            "{}",
+            detail.len()
+        );
+        let (first, second) = detail.split_once("] removed=[").unwrap();
+        assert!(first.starts_with("added=[a000-é"), "{first}");
+        assert!(
+            first.contains(" … +") && second.contains(" … +"),
+            "{detail}"
+        );
+        NewAuditEntry::new(0, "client:owner", COORDINATOR_PROJECTS_SET, "c", &detail).unwrap();
+        let few = change_detail(&strings(&["x", "y"]), &[]);
+        assert_eq!(few, "added=[x y] removed=[]");
+        // One id longer than the budget is cut on a char boundary.
+        let huge = vec!["é".repeat(2000)];
+        let cut = bounded_list(&huge, 1000);
+        assert!(cut.len() <= 1000 && cut.ends_with(" … +0"), "{}", cut.len());
     }
 }

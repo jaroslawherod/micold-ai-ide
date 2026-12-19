@@ -57,6 +57,12 @@ provisioner:
   crd:
     # The DaemonTemplate the orchestrator's daemons use.
     template: default
+    # Seconds from an instance's first status until its daemon must be online; past it the
+    # instance is deleted and the start fails (a coordinator's pod is then replaced, #2460).
+    enrolSeconds: 120
+    # Seconds a coordinator's daemon may stay unlinked before its pod is lost; past it the pod is
+    # replaced and the coordinator's session briefed from the orchestrator's records (#2460).
+    relinkSeconds: 180
 
 # The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
 # combination fails the render.
@@ -82,7 +88,11 @@ daemonTemplates:
       coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}
       worker: {cpuMilli: 4000, memoryBytes: 6442450944}
     storage: {size: 5Gi, className: "", retention: delete}
+    # Sign-in Secrets micold-signin-<cli> a pod mounts, e.g. [{signIn: claude}]: its `token` key is
+    # Claude Code's long-lived token (`claude setup-token`), handed over as CLAUDE_CODE_OAUTH_TOKEN (#2722).
     allowedSecrets: []
+    # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
+    env: []
     maxInstances: 4
 
 orchestrator:

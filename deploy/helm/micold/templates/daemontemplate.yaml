@@ -29,6 +29,17 @@ spec:
   allowedSecrets:
     {{- toYaml . | nindent 4 }}
   {{- end }}
+  {{- /* #2722: the template's own env, else every daemon's (daemons.env): a provisioned pod gets what the others get. */}}
+  {{- with (default $.Values.daemons.env $t.env) }}
+  env:
+    {{- range . }}
+    {{- if has .name (list "HOME" "MICOLD_LOG_STDERR") }}
+    {{- fail (printf "daemonTemplates.%s env (or daemons.env it inherits) must not set %s: the pod sets it" $name .name) }}
+    {{- end }}
+    - name: {{ .name | quote }}
+      value: {{ .value | default "" | toString | quote }}
+    {{- end }}
+  {{- end }}
   {{- if $t.maxInstances }}
   maxInstances: {{ int64 $t.maxInstances }}
   {{- end }}

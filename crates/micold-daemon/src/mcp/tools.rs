@@ -1045,57 +1045,25 @@ fn cross_session_policy(
     ))
 }
 
-/// The CPUs this process may run on, as the script's `nproc` counted them. `/proc/loadavg` is the
-/// host's load, so a cgroup CPU quota (which `available_parallelism` also honours) must not shrink
-/// the bar it is compared with.
-fn affinity_cores() -> u64 {
-    #[cfg(target_os = "linux")]
-    {
-        // SAFETY: `set` is a zeroed `cpu_set_t` of the size passed; the call only writes into it.
-        let counted = unsafe {
-            let mut set: libc::cpu_set_t = std::mem::zeroed();
-            (libc::sched_getaffinity(0, std::mem::size_of::<libc::cpu_set_t>(), &mut set) == 0)
-                .then(|| u64::from(libc::CPU_COUNT(&set).unsigned_abs()))
-        };
-        if let Some(n) = counted.filter(|n| *n > 0) {
-            return n;
-        }
-    }
-    std::thread::available_parallelism().map_or(1, |n| n.get() as u64)
-}
-
-/// The gate's settings and what it reads (spec 2449): the daemon's own cgroup through the
-/// sampler's last figures, the load and the live sessions, on every call. [`check_start_gate`] and
-/// `start_capacity` both read through this, so the refusal and the view cannot disagree.
+/// The gate's settings and what it reads (spec 2449), the one pair [`check_start_gate`] and
+/// `start_capacity` both take, from the daemon's own readings (#2452).
 fn start_gate_inputs(
     state: &DaemonState,
 ) -> (
     micold_core::start_gate::StartGate,
     micold_core::start_gate::Readings,
 ) {
-    use micold_core::start_gate as gate;
-    let settings = state
-        .config_current()
-        .map(|config| config.session.start_gate)
-        .unwrap_or_default();
-    let (live_workers, live_coordinators) = state.live_session_counts();
-    let readings = gate::Readings {
-        memory: state.memory().snapshot().map(|m| gate::MemoryFigures {
-            limit_mib: m.limit_mib,
-            available_mib: m.available_mib,
-        }),
-        load1: std::fs::read_to_string("/proc/loadavg")
-            .ok()
-            .and_then(|text| text.split_whitespace().next()?.parse().ok()),
-        cores: affinity_cores(),
-        live_workers,
-        live_coordinators,
-    };
-    (settings, readings)
+    (
+        crate::facts_readings::gate(state),
+        crate::facts_readings::readings(state),
+    )
 }
 
 /// The start gate and cap (spec 2449): refuse `no_capacity` when this daemon cannot hold one more
-/// worker, or its memory or load is short; in `warn` mode only log it.
+/// worker, or its memory or load is short; in `warn` mode only log it. Reads the daemon's own
+/// cgroup through the sampler's last figures, the load and the live sessions, on every call.
+/// `start_capacity` reads through the same [`start_gate_inputs`], so the refusal and the view
+/// cannot disagree.
 fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
     use micold_core::start_gate as gate;
     let (settings, readings) = start_gate_inputs(state);

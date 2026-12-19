@@ -1,0 +1,3 @@
+flakes:
+  - id: pty-resize
+    signature: 'resize_is_applied'

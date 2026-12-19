@@ -4,11 +4,10 @@
 
 use std::future::Future;
 use std::sync::Arc;
-use std::time::{SystemTime, UNIX_EPOCH};
 
 use micold_core::orchestrator::{
-    CoordinatorId, NewUnit, StoredUnit, TenantId, UnitError, UnitId, UnitRecord, UnitState,
-    UnitStore, IMPLICIT_COORDINATOR,
+    unix_now, CoordinatorId, NewUnit, StoredUnit, TenantId, UnitError, UnitId, UnitRecord,
+    UnitState, UnitStore, IMPLICIT_COORDINATOR,
 };
 use sqlx::any::AnyRow;
 use sqlx::Row as _;
@@ -85,11 +84,15 @@ impl SqlUnitStore {
         &self,
         tx: &mut sqlx::Transaction<'static, sqlx::Any>,
     ) -> Result<(), sqlx::Error> {
+        // #2451 (FR-008): the record is named `implicit`, with no creator.
         sqlx::query(
-            "INSERT INTO coordinators (tenant_id, id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+            "INSERT INTO coordinators (tenant_id, id, name, created_at) VALUES ($1, $2, $3, $4) \
+             ON CONFLICT DO NOTHING",
         )
         .bind(self.tenant())
         .bind(IMPLICIT_COORDINATOR.to_owned())
+        .bind(IMPLICIT_COORDINATOR.to_owned())
+        .bind(unix_now())
         .execute(&mut **tx)
         .await?;
         Ok(())
@@ -108,9 +111,7 @@ impl UnitStore for SqlUnitStore {
 
     fn start_unit(&self, new: NewUnit) -> Result<StoredUnit, UnitError> {
         let id = uuid::Uuid::new_v4().to_string();
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_or(0, |d| d.as_secs());
+        let now = micold_core::startup_result::now_secs();
         self.run(async {
             let mut tx = self.db.begin_write().await?;
             self.insert_coordinator(&mut tx).await?;
@@ -122,7 +123,7 @@ impl UnitStore for SqlUnitStore {
             .bind(id.clone())
             .bind(new.project().to_owned())
             .bind(new.worktree().to_owned())
-            .bind(IMPLICIT_COORDINATOR.to_owned())
+            .bind(new.coordinator().as_str().to_owned())
             .bind(new.daemon().to_owned())
             .bind(to_i64(now))
             .execute(&mut *tx)
@@ -134,7 +135,7 @@ impl UnitStore for SqlUnitStore {
                 id: UnitId::new(id),
                 project: new.project().to_owned(),
                 worktree: new.worktree().to_owned(),
-                coordinator: CoordinatorId::implicit(),
+                coordinator: new.coordinator(),
                 attempt: 1,
                 state: UnitState::Running,
                 pr: None,

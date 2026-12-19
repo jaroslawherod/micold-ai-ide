@@ -11,5 +11,5 @@ pub mod spec;
 pub use spec::{
     settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
     DaemonTemplateStatus, ParentRef, Phase, Reason, Resources, Retention, Role, Roles, Storage,
-    TemplateRef, TemplateSecret,
+    TemplateEnv, TemplateRef, TemplateSecret,
 };

@@ -33,6 +33,9 @@
 #            stop, remove and the kube-system refusal below. Without the variable the block prints a skip line.
 #   listener #2689: with MICOLD_E2E_LISTENER=1, after the other suites: CRDs applied, ci/listener.yaml
 #            installed, the listener's steps A1..A10 and the leak check (scripts/e2e-kind-listener.sh)
+#   coordinator  #2460: with MICOLD_E2E_COORDINATOR=1, after the other suites: CRDs applied,
+#            ci/listener.yaml + ci/coordinator.yaml installed, coordinators' dedicated pods, steps C4..C6
+#            (scripts/e2e-kind-coordinator.sh)
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
 #            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
@@ -167,9 +170,10 @@ if [ "$want_prov" = 1 ]; then
   command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_PROVISIONER=1: the CA and link certificate)" >&2; exit 1; }
 fi
 want_lis=0
-if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]; then
+# The coordinator shard runs on the listener's release: the same images and the CA.
+if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ] || [ "${MICOLD_E2E_COORDINATOR:-0}" = 1 ]; then
   want_lis=1
-  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_LISTENER=1: the CA and link certificate)" >&2; exit 1; }
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_LISTENER=1 or MICOLD_E2E_COORDINATOR=1: the CA and link certificate)" >&2; exit 1; }
 fi
 want_auth=0
 case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
@@ -458,6 +462,8 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
         sleep 2
       done
       say "provisioner: after the restart the daemon is ${st:-unlisted}, or not online" >&2
+      # The row names the failed step and its cause: the only trace of a start that failed.
+      prov_call "{\"id\": 3, \"type\": \"list_provisioned_daemons\"}" | jq -c --arg d "$did" '.rows[]? | select(.id == $d)' >&2 || true
       return 1
     }
     if ! prov_online; then
@@ -480,6 +486,10 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
           prov_fail "the restart touched the target: pod uid $uid_before became ${uid_after:-none}"
       fi
     fi
+
+    # #2460 M1 steps C1 to C3: a coordinator's state area on this daemon (quickstart.md).
+    # shellcheck source=e2e-kind-coordinator-area.sh
+    . "$ROOT/scripts/e2e-kind-coordinator-area.sh"
 
     say "provisioner: the daemon $did is online; stopping it"
     prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "stop request failed"
@@ -517,6 +527,14 @@ if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]; then
   . "$ROOT/scripts/e2e-kind-listener.sh"
 else
   say "listener e2e skipped (MICOLD_E2E_LISTENER not set)"
+fi
+
+# #2460: coordinators' dedicated pods on the crd backend (the `coordinator` shard).
+if [ "${MICOLD_E2E_COORDINATOR:-0}" = 1 ]; then
+  # shellcheck source=e2e-kind-coordinator.sh
+  . "$ROOT/scripts/e2e-kind-coordinator.sh"
+else
+  say "coordinator e2e skipped (MICOLD_E2E_COORDINATOR not set)"
 fi
 
 case " ${suites[*]} " in

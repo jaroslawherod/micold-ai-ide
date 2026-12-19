@@ -208,6 +208,7 @@ impl Provisioner for FakeProvisioner {
 #[derive(Default)]
 pub struct FakeMinter {
     revoked: Mutex<Vec<String>>,
+    enrolled: Mutex<Vec<String>>,
 }
 
 impl FakeMinter {
@@ -220,14 +221,19 @@ impl FakeMinter {
     pub fn revoked(&self) -> Vec<String> {
         self.revoked.lock().unwrap().clone()
     }
+
+    /// `daemon_id` has enrolled: a further mint for it is refused [`MintError::Enrolled`].
+    pub fn enrolled(&self, daemon_id: &str) {
+        self.enrolled.lock().unwrap().push(daemon_id.to_owned());
+    }
 }
 
 impl EnrollmentMinter for FakeMinter {
-    fn mint<'a>(
-        &'a self,
-        _daemon_id: &'a str,
-    ) -> BoxFuture<'a, Result<EnrollmentGrant, MintError>> {
-        Box::pin(async {
+    fn mint<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, Result<EnrollmentGrant, MintError>> {
+        Box::pin(async move {
+            if self.enrolled.lock().unwrap().iter().any(|d| d == daemon_id) {
+                return Err(MintError::Enrolled);
+            }
             Ok(EnrollmentGrant {
                 url: "https://orchestrator.test".into(),
                 enroll_url: "https://orchestrator.test/v1/enroll".into(),

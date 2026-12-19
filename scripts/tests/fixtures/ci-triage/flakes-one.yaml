@@ -1,0 +1,4 @@
+flakes:
+  - id: pty-resize
+    issue: https://github.com/example/repo/issues/42
+    signature: 'FAIL \[.*pty resize_is_applied'

@@ -11,11 +11,14 @@ model: sonnet
 supervised: false
 worktree_branch: claude/project-thread-7i7ocp
 started: 2026-12-18
-phase: tasks
-next_step: tasks review round 2 (sonnet, fix diff) by the orchestrator, then M1
-prs: []
+phase: done
+next_step: handoff
+prs:
+  - {number: 2723, kind: design, state: merged, merge_sha: 6d4da4ea1a8a05a5b54bf1c5e306d7f7754c6bd7}
+  - {number: 2734, kind: milestone, state: merged, merge_sha: 82c0d8e306ae092af25cc01346ae844473b5061d}
+  - {kind: close, state: pending, note: "number set by the orchestrator when the PR opens"}
 milestones:
-  - {id: M1, tasks: "T001-T018", tier: full, state: pending, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
+  - {id: M1, tasks: "T001-T018", tier: full, state: merged, deliverable: "a real daemon pushes DaemonFacts over its link; the orchestrator keeps them per daemon with freshness and reads a placeable view"}
 tasks:
   - {id: CP, unit: "Clarify+Plan (merged with spec-fix by the orchestrator to save cost)", model: sonnet, effort: high, executes: self, state: done, note: "spec fixed per Review A round 1; clarify: no open doubt, none for jaro, nothing escalated; plan.md, research.md, data-model.md, contracts/daemon-facts.md, quickstart.md written; plan review pending"}
   - id: S
@@ -26,6 +29,20 @@ tasks:
     state: done
     gates:
       - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
+  - id: M1
+    unit: milestone M1 (T001-T018)
+    model: sonnet
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "cargo fmt --all --check", status: run, result: green}
+      - {gate: "cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings", status: run, result: green}
+      - {gate: "core targeted tests: orchestrator::facts, work_order, protocol::messages, start_gate, orchestrator::registry", status: run, result: green}
+      - {gate: "daemon --lib: orchestrator::facts, orchestrator::link, facts_readings, orchestrator_link", status: run, result: green}
+      - {gate: "daemon --test orchestrator (whole binary, 608 passed) and --test orchestrator_dial (28 passed)", status: run, result: green}
+      - {gate: "cargo test --workspace, mise run gate", status: excluded, reason: "CI runs them; units run cheap checks only"}
+      - {gate: "visual pass", status: excluded, reason: "no UI change"}
 decisions:
   - {id: D1, phase: spec, question: "Persist the facts?", answer: "No: held in orchestrator memory with reported_at; a daemon pushes at link; db/registry.rs untouched", by: agent-resolved, evidence: "stale facts across a restart would mislead placement; memory snapshot and Claude state are held the same way"}
   - {id: D2, phase: spec, question: "Who reports health?", answer: "The registry link health plus fact age; no wire field", by: agent-resolved, evidence: "a dead daemon cannot report; liveness.rs already flips Health"}
@@ -37,13 +54,25 @@ reviews:
   - {review: "A (spec)", round: 1, model: opus, verdict: CHANGES, findings: "F1-F5 MAJOR, F6-F8 MINOR", fixed: "all (F1 link-control ClientMsg + capability gate, F2 link_live, F3 real-daemon e2e + FactsProbe, F4 floor and load limit in facts, F5 projects dropped, F6 clear at confirm, F7 values 1/10/30 s, F8 touches)", note: "the fix changes behaviour claims; round 2 (sonnet, fix diff) is the orchestrator's"}
   - {review: "B (plan)", round: 1, model: opus, verdict: CHANGES, findings: "MAJOR-1..4, MINOR-1..8", fixed: "all (M1 new readings fn, check_start_gate/state.rs untouched, cores as #2713 affinity_cores; M2 worker_cap Option; M3 structural change key; M4 stale e2e steps below PING_INTERVAL with FakeDaemon pongs; MINOR-1..8 in plan/spec/research/data-model/contracts/quickstart)", note: "spec round 1 fixes are covered by this round; re-review of the fix diff is the orchestrator's"}
   - {review: "B (plan)", round: 2, model: sonnet, verdict: PASS, findings: "none", fixed: "n/a", note: "fix diff of round 1"}
+  - {review: "C (tasks)", round: 2, model: sonnet, verdict: CHANGES, findings: "M-A..M-D", fixed: "all (M-A Verify runs for work_order, protocol::messages, daemon --lib orchestrator::facts, orchestrator::link, facts_readings, orchestrator_link::facts; M-B red wording excepts guards and already-green cases; M-C T010 adds mod facts in orchestrator_link, T016 and T018 after T010; M-D corrected in M1: protocol_roundtrip.rs:1676 and schema_hash.rs FEATURE_026_PROTOCOL_VERSION DO pin PROTOCOL_VERSION; the earlier note was false)", note: "fix is tasks wording; re-review is the orchestrator's"}
   - {review: "C (tasks)", round: 1, model: sonnet, verdict: CHANGES, findings: "F1-F4 MAJOR, F5-F7 MINOR", fixed: "all (F1/F2 compile-level stubs and test-support in Phase 2 before the e2e; F3 one filter per run; F4 wire stubs in T001, capability red tests T004 then impl T008; F5 paths, lib.rs mod, T012 file named, link and readings split red/green; F6 spec FR-009; F7 polish tasks stay with the close unit; ApiOptions at orchestrator/ws.rs:78); tasks renumbered T001-T021", note: "round 2 on the fix diff is the orchestrator's"}
+  - {review: "M1 A (code-review)", round: 1, model: opus, verdict: PASS, findings: "A1-A3 MINOR", fixed: "all (A1 SendRule peek/sent, sent only on Ok try_send; A2 Inbound::Facts stored only when confirmed_link == link; A3 real-daemon test interval 60s so confirm and the structural trigger are the only sources, weighted_thirds uses start_gate::weight)"}
+  - {review: "M1 B (conformance)", round: 1, model: sonnet, verdict: CHANGES, findings: "F1-F2 BLOCKER, F3 MAJOR, F4-F6 MINOR", fixed: "all (F1/F2 pins at 117, history comment; F3 check_start_gate calls facts_readings::gate/readings, tools.rs affinity_cores deleted; F4 MemoryFigures is start_gate's, re-exported by orchestrator::facts; F5 decide calls memory_floor_mib/load_limit; F6 load1 asserted on Linux)", note: "round 2 is the orchestrator's (sonnet, fix diff)"}
 declined: []
 
 handover: None.
 escalation: None.
 followups:
-  - "Orchestrator: tasks review (rubrics/tasks.md) and speckit-analyze not yet run (no Agent tool); then open the design PR from /tmp/ap2452/pr-title-design.md and pr-body-design.md"
-  - "After #2713 merges: check_start_gate calls the new facts_readings function (one affinity_cores); decide calls memory_floor_mib and load_limit"
-  - "Orchestrator: review A round 2 (sonnet, fix diff of spec.md) and plan review (opus, rubrics/plan.md) not yet run; the unit had no Agent tool"
-  - "After #2713 merges: make start_gate::decide call memory_floor_mib and load_limit"
+  - "After #2713 merges: start_gate::decide calls memory_floor_mib/load_limit and check_start_gate calls the facts_readings function (one affinity_cores); the M1 review fixes already wired both, so verify against #2713 and drop any duplicate (T021)"
+  - "speckit-tdd-verify not run in the close unit: no Agent tool, and a cold-context audit with mutation testing is too costly at low effort; M1 had review A PASS and review B conformance (round 2 is the orchestrator's)"
+  - "M18 (daemon selection) reads the placeable views; not part of this spec"
+red_runs:
+  - {task: T001, command: "cargo test -p micold-core --lib orchestrator::facts", failing: "a_report_carries_the_gates_figures, without_cgroup_files_the_memory_figures_are_absent_and_the_rest_kept, available_is_clamped_to_the_limit_and_a_non_finite_load_is_dropped, the_structural_key_ignores_available_memory_and_load_and_sees_the_rest", reason: "assertion failures against the default-bodied stubs (zeros, None, constant key); the serde round trip test was already green on the stub"}
+  - {task: T002, command: "cargo test -p micold-core --lib start_gate::tests", failing: "the_floor_and_the_load_limit_are_the_ones_decide_uses, decide_refuses_on_memory_or_load_exactly_when_the_facts_do", reason: "stub memory_floor_mib returned 0 and load_limit 0.0"}
+  - {task: T003, command: "cargo test -p micold-core --lib orchestrator::registry::tests::a_link_is_live", failing: "a_link_is_live_only_while_confirmed_and_not_ended", reason: "stub link_live returned false, so the confirmed case failed"}
+  - {task: T004, command: "cargo test -p micold-core --lib work_order::tests::the_facts", failing: "the_facts_capability_is_listed_and_read", reason: "ORCHESTRATOR_CAPABILITIES lacked the capability and takes_daemon_facts returned false; the ClientMsg::DaemonFacts encode/decode test (protocol::messages::daemon_facts_wire_tests) was already green on the T001 variant stub, as the task predicted"}
+  - {task: T009, command: "cargo test -p micold-daemon --lib orchestrator::facts", failing: "all 5 FactsBook tests", reason: "stub store and clear did nothing and views was empty"}
+  - {task: T011, command: "cargo test -p micold-daemon --test orchestrator ws_facts", failing: "all 7 tests (a_real_daemons_facts_arrive_at_link_and_follow_a_session_start, each_daemon_keeps_its_own_facts_and_a_later_report_replaces_them, an_ended_transport_is_not_placeable_at_once_and_goes_offline_at_the_deadline, a_silent_reporter_on_a_live_link_turns_stale, a_daemon_without_the_capability_reads_unknown_and_stays_linked, a_forgotten_daemon_holds_no_facts, a_relink_clears_the_old_facts_until_the_first_report_of_the_new_link)", reason: "the stub probe returned no views, so each waits on a view and times out (within: nothing within 20s). Red on a missing view, not on every case's own assertion: the no-capability, forget and transport-end cases would only have been red on an assertion of absence once a view existed, so their strength is shown by the first wait (the daemon never appears in a view). All went green with T013-T018."}
+  - {task: T012, command: "cargo test -p micold-daemon --test orchestrator_dial facts", failing: "none on the stubs (a guard, green: the daemon sent nothing)", reason: "strength check after T018: with the capability gate bypassed (takes_daemon_facts(&listed).then_some(timing) replaced by Some(timing)) the test is RED (panicked: a facts frame to an orchestrator that did not list the capability); gate restored, green"}
+  - {task: T014, command: "cargo test -p micold-daemon --lib orchestrator::link", failing: "a_facts_frame_is_kept_only_from_a_daemon_that_announced_the_capability", reason: "stub inbound returned Handled for DaemonFacts. The steady() store, confirm clear and forget clear are exercised end to end by ws_facts (relink and forget tests), not by a unit test of steady()."}
+  - {task: T016, command: "cargo test -p micold-daemon --lib facts_readings and orchestrator_link::facts", failing: "facts_readings: all 3; orchestrator_link::facts: the_first_report_goes_at_confirm, a_role_count_change_goes_after_the_minimum_interval_and_not_before, a_change_of_available_memory_or_load_alone_does_not_send (red at its first assertion), a_report_goes_at_least_every_interval_with_the_new_figures", reason: "stubs: parse_loadavg None, affinity_cores 0, readings zeros, SendRule::due false; the default-timing test was already green"}

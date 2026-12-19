@@ -438,6 +438,27 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
     (header.kind == Kind::Control && header.encoding == Encoding::Json).then_some(body)
 }
 
+/// The requests only the orchestrator itself sends a daemon: a coordinator's state area (#2460
+/// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
+/// its link.
+pub const ORCHESTRATOR_ONLY: [&str; 3] = [
+    "CoordinatorSessionStart",
+    "CoordinatorLedgerWrite",
+    "CoordinatorAreaRemove",
+];
+
+/// Whether `inner`, a client's routed frame, is a control request in [`ORCHESTRATOR_ONLY`].
+pub fn is_orchestrator_only(inner: &[u8]) -> bool {
+    let Some(body) = control_body(inner) else {
+        return false;
+    };
+    // A request is an externally tagged enum: one key, the variant's name.
+    serde_json::from_slice::<serde_json::Map<String, serde_json::Value>>(body).is_ok_and(|msg| {
+        msg.keys()
+            .any(|tag| ORCHESTRATOR_ONLY.contains(&tag.as_str()))
+    })
+}
+
 /// Which rows a list asks for.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -566,6 +587,42 @@ impl RouteRefusal {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_state_area_requests_are_orchestrator_only_and_nothing_else_is() {
+        use crate::protocol::messages::ClientMsg;
+        let area = [
+            ClientMsg::CoordinatorLedgerWrite {
+                req: 1,
+                coordinator: "c-1".into(),
+                content: String::new(),
+            },
+            ClientMsg::CoordinatorAreaRemove {
+                req: 2,
+                coordinator: "c-1".into(),
+            },
+            ClientMsg::CoordinatorSessionStart {
+                req: 3,
+                coordinator: "c-1".into(),
+                name: "P".into(),
+                provider: crate::session::AiCli::ClaudeCode,
+                first_prompt: String::new(),
+                require_existing_area: false,
+            },
+        ];
+        for msg in &area {
+            assert!(
+                is_orchestrator_only(&control_payload(msg).unwrap()),
+                "{msg:?}"
+            );
+        }
+        let other = ClientMsg::ProjectRemove {
+            req: 4,
+            path: "/p".into(),
+        };
+        assert!(!is_orchestrator_only(&control_payload(&other).unwrap()));
+        assert!(!is_orchestrator_only(b"not a frame"));
+    }
 
     #[test]
     fn valid_ids_are_accepted() {
