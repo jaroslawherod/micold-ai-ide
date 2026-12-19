@@ -282,6 +282,20 @@ issue link is rejected with exit 2. A change to `ci/**` runs only `scripts/tests
 (`ci-plan.sh` places it; `.gitattributes` marks it `micold-rust`). The suite drives the script with a
 stand-in `gh` and the logs under `scripts/tests/fixtures/ci-triage/`.
 
+## Hunting a flaky test (`flake-hunt.sh`)
+
+`scripts/flake-hunt.sh <crate> <test> --profile cpu|io|single|order [--iterations N]` (#2718) builds the
+crate's test binaries once, then loops only that test (default 500) under one stress profile and stops at
+the first failure: that iteration's whole output is saved under `flake-hunt-logs/` and the profile, seed
+and iteration are printed. Exit 0 all green, 1 a failure, 2 usage, a missing load tool or a build failure
+(a profile never runs unloaded). `cpu` is stress-ng (busy loops without it), `io` a write-and-fsync loop,
+`single` one pinned core with one test and one tokio worker thread, `order` a per-iteration seed passed to
+libtest's shuffle. The `Flake hunt` workflow (`workflow_dispatch`: `crate`, `test`, `iterations`) runs the
+four profiles as parallel jobs with stress-ng and uploads the failing log as `flake-hunt-<profile>`. Run one
+profile at a time on a host (8 GiB); all four at once only in CI. The procedure a unit follows, with both
+endings (fix after 200 loaded green iterations, or a `ci/flakes.yaml` entry), is
+`.claude/skills/speckit-autopilot/tasks/flake-hunt.md`. Suite: `scripts/tests/flake-hunt.test.sh`.
+
 ## Main runs the planned scope
 
 A push to `main` (#2578) uses the same plan as a pull request: the crates and their dependents, the
