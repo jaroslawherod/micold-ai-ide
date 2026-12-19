@@ -19,7 +19,8 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
 3. **Red first**, on `origin/main`:
    - A flaky test: make it fail on demand (run it in a loop under `scripts/build-lock.sh`, with
      `--test-threads=1` or a shorter timeout) and note the failure rate. It never fails: escalate
-     (category 5) with what you tried.
+     (category 5) with what you tried. An issue labelled `area:flaky-test` is a hunt: follow
+     [flake-hunt.md](flake-hunt.md) (`scripts/flake-hunt.sh`) instead.
    - Another code or script change: a test that fails for the reason of the change.
    - Docs-only (the set in [../flows/cost.md](../flows/cost.md)): no test, no TDD artifact.
    - Config only: no test.
