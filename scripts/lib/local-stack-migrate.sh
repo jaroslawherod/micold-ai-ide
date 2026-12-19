@@ -9,6 +9,10 @@
 # renamed or removed here. Any failure from `quiesced` on deletes the new cluster (migrate_on_exit), so
 # the previous script can start the old stack again.
 
+# Left out of the copy and of its checks (rsync patterns, anchored at a daemon directory): build
+# artifacts and worktrees of the clones, toolchains and caches in HOME, and Claude Code session
+# history (its settings, skills and plugins stay). Clones, config and credentials are carried.
+MIG_EXCLUDES="/repos/*/*/target-shared /repos/*/*/target /repos/*/*/.claude/worktrees /home/.rustup /home/.cargo /home/.cache /home/.npm /home/.local /home/.claude/projects /home/.claude/sessions /home/.claude/cache /home/.claude/backups /home/.claude/shell-snapshots /home/.claude/session-env /home/.claude/usage-data"
 MIG_PHASES="preflight quiesced copied dumped restored enrolled verified"
 MIG_NS=micold-migrate
 MIG_ARMED=0
@@ -183,7 +187,7 @@ migrate_cluster_phases() {
   # it by digest itself, as it does for the database.
   if ! mig_done quiesced; then
     MIG_PHASE=quiesced
-    mig_job digest "$MIG_NS" OUT=old.digest || mig_fail quiesced "digest of the old paths" "$(printf '%s' "$MIG_LOG" | tail -n 1)" "nothing was changed in the old directories; rerun, or fix the permissions of the path named above"
+    mig_job digest "$MIG_NS" OUT=old.digest EXCL="$MIG_EXCLUDES" || mig_fail quiesced "digest of the old paths" "$(printf '%s' "$MIG_LOG" | tail -n 1)" "nothing was changed in the old directories; rerun, or fix the permissions of the path named above"
     mig_record quiesced
   fi
   if ! mig_done copied; then
@@ -192,7 +196,7 @@ migrate_cluster_phases() {
     for i in $(seq 0 $((DAEMONS - 1))); do [ -d "$DATA/daemon-$i" ] && paths="$paths daemon-$i"; done
     [ -d "$DATA/orchestrator" ] && paths="$paths orchestrator"
     paths="$paths $(migrate_pgdata "$DATA")"
-    mig_job space "$MIG_NS" PATHS="$paths" || mig_fail copied "space" "$(printf '%s' "$MIG_LOG" | tail -n 1)" "rerun, or open an issue with the output above"
+    mig_job space "$MIG_NS" PATHS="$paths" EXCL="$MIG_EXCLUDES" || mig_fail copied "space" "$(printf '%s' "$MIG_LOG" | tail -n 1)" "rerun, or open an issue with the output above"
     need="$(printf '%s\n' "$MIG_LOG" | sed -n 's/.*need_kb=\([0-9]*\).*/\1/p' | tail -1)"
     have="$(printf '%s\n' "$MIG_LOG" | sed -n 's/.*have_kb=\([0-9]*\).*/\1/p' | tail -1)"
     want_mib=$(( (${need:-0} * 5 / 4 + 1023) / 1024 + 256 )); have_mib=$(( ${have:-0} / 1024 ))
@@ -202,11 +206,11 @@ migrate_cluster_phases() {
     fi
     for i in $(seq 0 $((DAEMONS - 1))); do
       [ -d "$DATA/daemon-$i" ] || continue
-      mig_job copy "$MIG_NS" SRC="daemon-$i" DST="daemon-pvc-$i" || mig_fail copied "copy of daemon-$i" "$(printf '%s' "$MIG_LOG" | grep -E 'MISMATCH|UNREADABLE' | head -1)" "nothing was changed in the old directories; an unreadable path: fix its permissions or run the previous commit's script; a digest mismatch: rerun, or open an issue with the digests above"
+      mig_job copy "$MIG_NS" SRC="daemon-$i" DST="daemon-pvc-$i" EXCL="$MIG_EXCLUDES" || mig_fail copied "copy of daemon-$i" "$(printf '%s' "$MIG_LOG" | grep -E 'MISMATCH|UNREADABLE' | head -1)" "nothing was changed in the old directories; an unreadable path: fix its permissions or run the previous commit's script; a digest mismatch: rerun, or open an issue with the digests above"
       echo "$i" >>"$DATA/migration/carried"
     done
     if [ -d "$DATA/orchestrator" ]; then
-      mig_job copy "$MIG_NS" SRC=orchestrator DST=orchestrator-pvc || mig_fail copied "copy of orchestrator" "$(printf '%s' "$MIG_LOG" | grep -E 'MISMATCH|UNREADABLE' | head -1)" "nothing was changed in the old directories; rerun, or open an issue with the digests above"
+      mig_job copy "$MIG_NS" SRC=orchestrator DST=orchestrator-pvc EXCL="" || mig_fail copied "copy of orchestrator" "$(printf '%s' "$MIG_LOG" | grep -E 'MISMATCH|UNREADABLE' | head -1)" "nothing was changed in the old directories; rerun, or open an issue with the digests above"
     fi
     mig_record copied
   fi
@@ -270,7 +274,7 @@ migrate_verified() {
   online="$(sed 's/^/local-/' "$DATA/migration/carried" 2>/dev/null | tr '\n' ',' | sed 's/,$//')"
   out="$(with_api node "$ROOT/scripts/local-stack-verify.mjs" --api "$API_PORT" --expected "$DATA/migration/expected.json" --online "$online" 2>&1)" \
     || { printf '%s\n' "$out" >&2; mig_fail verified "the project, session and daemon lists" "$(printf '%s' "$out" | head -1)" "nothing was changed in the old directories; rerun, or open an issue with the lines above"; }
-  mig_job digest "$MIG_NS" OUT=verify.digest || mig_fail verified "the old paths" "$(printf '%s' "$MIG_LOG" | head -1)" "open an issue with the digests above; the previous script still starts the old stack"
+  mig_job digest "$MIG_NS" OUT=verify.digest EXCL="$MIG_EXCLUDES" || mig_fail verified "the old paths" "$(printf '%s' "$MIG_LOG" | head -1)" "open an issue with the digests above; the previous script still starts the old stack"
   kubectl --context "$CONTEXT" -n "$NS" delete job -l micold.dev/migrate --ignore-not-found 9>&- >/dev/null || true
   kubectl --context "$CONTEXT" delete namespace "$MIG_NS" --ignore-not-found --wait=false 9>&- >/dev/null || true
   mig_record verified
@@ -290,7 +294,7 @@ migrate_late_daemons() {
   kubectl --context "$CONTEXT" create namespace "$MIG_NS" --dry-run=client -o yaml 9>&- | kubectl --context "$CONTEXT" apply -f - 9>&- >/dev/null
   for i in $todo; do
     say "migration: carrying daemon-$i over (MICOLD_LOCAL_DAEMONS=$DAEMONS)"
-    mig_job copy "$MIG_NS" SRC="daemon-$i" DST="daemon-pvc-$i" || { say "migration: daemon-$i could not be carried over: $(printf '%s' "$MIG_LOG" | tail -n 1); its old directory is unchanged; rerun" >&2; exit 1; }
+    mig_job copy "$MIG_NS" SRC="daemon-$i" DST="daemon-pvc-$i" EXCL="$MIG_EXCLUDES" || { say "migration: daemon-$i could not be carried over: $(printf '%s' "$MIG_LOG" | tail -n 1); its old directory is unchanged; rerun" >&2; exit 1; }
     echo "$i" >>"$DATA/migration/carried"
   done
   kubectl --context "$CONTEXT" delete namespace "$MIG_NS" --ignore-not-found --wait=false 9>&- >/dev/null || true
