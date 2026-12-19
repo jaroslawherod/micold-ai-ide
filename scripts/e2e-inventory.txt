@@ -22,7 +22,7 @@ L13|local|on failure pods, describe and container logs are printed
 L14|local|each phase prints its duration
 L15|local|the secret scan against the local release
 L16|local|the provisioner (backend crd): the listener Ready, an added daemon's DaemonInstance Ready, enrolled, a project cloned and a structured session answered in its pod (#2689, #2722)
-L17|local|a coordinator created through the client API: its own DaemonInstance (role coordinator) and pod, enrolled, running with a session, then removed (#2460, #2722)
+L17|local|a coordinator created through the client API: its own DaemonInstance (role coordinator) and pod, enrolled, running with a session, then removed and its instance released (#2460, #2722)
 B1|local|negative control: daemon-pvc-0 emptied, the daemon-state assertion fails
 B2|local|negative control: secrets/ca.* regenerated, the no-new-enrollment assertion fails
 B3|local|negative control: cluster without the data mount, up refuses naming local-stack-down

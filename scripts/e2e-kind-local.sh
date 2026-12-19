@@ -160,7 +160,7 @@ provisioned_ready() {
 run_check L16 provisioned_ready || note_rc 1
 # L17 (#2460, #2722): a coordinator created through the owner's client API gets its own daemon pod
 # (DaemonInstance role coordinator), which enrols, and the coordinator is `running` with a session
-# within 240 s; then it is removed.
+# within 240 s; then it is removed and its instance released (#2460 M3).
 coordinator_runs() {
   local reply c d="" state="" i inst
   e2e_owner_signin "$NS" || { say "owner sign-in for the coordinator check failed" >&2; return 1; }
@@ -180,6 +180,15 @@ coordinator_runs() {
   [ "$state" = running ] || { k -n "$NS" get daemoninstances -o yaml >&2 || true; [ -z "$d" ] || k -n "$NS" logs "pod/$inst" -c daemon --tail 60 >&2 || true; }
   e2e_client_call "{\"id\": 5, \"type\": \"remove_coordinator\", \"coordinator\": \"$c\"}" >/dev/null || true
   kill "$E2E_PF_PID" 2>/dev/null || true
+  # #2460 M3: removing the coordinator releases its pod.
+  local released=0
+  if [ -n "$d" ]; then
+    for i in $(seq 1 60); do
+      k -n "$NS" get daemoninstance "$inst" >/dev/null 2>&1 || { released=1; break; }
+      sleep 2
+    done
+    [ "$released" = 1 ] || { say "coordinator local-c1's instance $inst is still there 120 s after remove_coordinator" >&2; return 1; }
+  fi
   [ "$state" = running ] || { say "coordinator local-c1 is '$state', not running within 240 s" >&2; return 1; }
   [ -n "$d" ] && [ "$role" = coordinator ] || { say "coordinator local-c1 has no own pod (daemon '$d', instance role '$role')" >&2; return 1; }
   [ -n "$session" ] || { say "coordinator local-c1 runs no session" >&2; return 1; }
