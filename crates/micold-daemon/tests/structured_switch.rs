@@ -695,6 +695,24 @@ async fn a_failed_resume_keeps_the_new_kind_and_the_session_switches_back() {
     assert_eq!(rig.kind(0), SessionKind::Structured);
 }
 
+/// #2740 FR-011: a structured Antigravity session is not switched to a terminal one, which would
+/// persist the kind and spawn `agy` in a PTY; the stored kind stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn an_antigravity_session_is_not_switched_to_the_terminal() {
+    let rig = Rig::new(
+        1,
+        AiCli::Antigravity,
+        SessionKind::Structured,
+        PermissionMode::Default,
+    );
+    let mut window = Window::connect(&rig.state).await;
+    let answer = window
+        .request(switch(1, rig.ids[0], SessionKind::Terminal, None), 1)
+        .await;
+    assert_eq!(refused_as(&answer), ErrorKind::Refused, "{answer:?}");
+    assert_eq!(rig.kind(0), SessionKind::Structured);
+}
+
 /// FR-019, contracts/wire.md: another CLI's session is refused; a command with a switch to
 /// structured, one that is not terminal-only, or one for a session already terminal is invalid; a
 /// switch to the kind the session has is answered with nothing restarted.
