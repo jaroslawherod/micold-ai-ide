@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-20qzqf
 started: 2026-12-18
 phase: milestones
-next_step: "M1 red CI round 2 fixed (kind provisioner C2: a start after a stop failed at create_secrets, internal: the minter refused a token for the already enrolled daemon (CreateRefusal::DaemonEnrolled); MintError::Enrolled now starts the pod with no enrollment from the kept volume; test a_start_after_a_stop_runs_the_enrolled_daemon_again_without_a_token); wait for CI on PR #2737, then merge on green"
+next_step: "M1 merged (PR #2737, squash b81502e69). Next: milestone M2 (dedicated pod start, T015-T023, kind e2e C4-C6) in a fresh thread via /speckit-autopilot resume; then M3 (T024-T032, C7-C9); then M4 per D15 (state-area bundle backup: spec/plan amendment of FR-019, review, tasks, kind e2e)."
 prs:
   - pr: 2732
     purpose: design
@@ -365,6 +365,7 @@ reviews:
     head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
     verdict: CLEAN
 declined: []
-handover: None.
+handover: |
+  M1 merged 2026-12-19 (PR #2737 -> b81502e69). It also fixed two main bugs in restarting a stopped provisioned daemon (seed cp over 0400 daemon.toml; re-enrolment refused for an enrolled daemon, now MintError::Enrolled -> pod without enroll Secret). Next unit: Milestone M2 per tasks.md, branch claude/project-thread-20qzqf restarted from main. Merge on green is approved by jaro (card 2026-12-18) for all #2460 PRs. Local-stack thread "Make coordinator pods work on local stack" wants a message when pod start (M2) merges. Known not-ours red: production path (upgrade) shard was red on main 2026-12-18 (Docker Hub 502).
 escalation: None.
 followups: []
