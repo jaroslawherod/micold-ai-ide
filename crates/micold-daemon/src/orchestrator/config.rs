@@ -86,6 +86,8 @@ pub struct ProvisioningSettings {
     pub listener_credential_file: Option<std::path::PathBuf>,
     /// The listener's Lease, read for its liveness (FR-019).
     pub listener_lease: String,
+    /// Seconds from an instance's first status until its daemon must have linked (#2460, 120).
+    pub crd_enrol_secs: u64,
 }
 
 impl Default for ProvisioningSettings {
@@ -99,6 +101,7 @@ impl Default for ProvisioningSettings {
             crd_template: DEFAULT_CRD_TEMPLATE.to_owned(),
             listener_credential_file: None,
             listener_lease: DEFAULT_LISTENER_LEASE.to_owned(),
+            crd_enrol_secs: DEFAULT_CRD_ENROL_SECS,
         }
     }
 }
@@ -123,6 +126,10 @@ pub const PROVISION_BACKEND_ENV: &str = "MICOLD_PROVISION_BACKEND";
 pub const PROVISION_CRD_TEMPLATE_ENV: &str = "MICOLD_PROVISION_CRD_TEMPLATE";
 /// The listener credential file the orchestrator checks the bearer against.
 pub const PROVISION_LISTENER_CREDENTIAL_ENV: &str = "MICOLD_PROVISION_LISTENER_CREDENTIAL_FILE";
+/// The `crd` enrol bound when none is configured: 120 s (#2689, #2460 US2).
+pub const DEFAULT_CRD_ENROL_SECS: u64 = 120;
+/// The `crd` enrol bound, seconds (the chart's `provisioner.crd.enrolSeconds`).
+pub const PROVISION_CRD_ENROL_ENV: &str = "MICOLD_PROVISION_CRD_ENROL_SECS";
 /// The listener Lease name.
 pub const PROVISION_LISTENER_LEASE_ENV: &str = "MICOLD_PROVISION_LISTENER_LEASE";
 
@@ -160,6 +167,13 @@ impl ProvisioningSettings {
         }
         if let Some(lease) = set(PROVISION_LISTENER_LEASE_ENV) {
             self.listener_lease = lease;
+        }
+        match set(PROVISION_CRD_ENROL_ENV).map(|v| v.parse::<u64>()) {
+            Some(Ok(secs)) if secs > 0 => self.crd_enrol_secs = secs,
+            Some(_) => {
+                tracing::warn!("{PROVISION_CRD_ENROL_ENV} is not a positive number, using 120")
+            }
+            None => {}
         }
         self
     }
@@ -1598,6 +1612,20 @@ mod tests {
             set.listener_credential_file,
             Some(std::path::PathBuf::from("/run/listener/token"))
         );
+    }
+
+    #[test]
+    fn the_chart_sets_the_crd_enrol_bound_and_a_bad_value_keeps_the_default() {
+        assert_eq!(ProvisioningSettings::default().crd_enrol_secs, 120);
+        let env = |value: &'static str| {
+            move |name: &str| (name == PROVISION_CRD_ENROL_ENV).then(|| value.to_owned())
+        };
+        let set = ProvisioningSettings::default().with_env(env("30"));
+        assert_eq!(set.crd_enrol_secs, 30);
+        for bad in ["0", "soon"] {
+            let kept = ProvisioningSettings::default().with_env(env(bad));
+            assert_eq!(kept.crd_enrol_secs, 120, "{bad}");
+        }
     }
 
     #[test]

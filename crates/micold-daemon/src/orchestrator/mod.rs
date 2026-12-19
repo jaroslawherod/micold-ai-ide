@@ -749,7 +749,10 @@ async fn crd_provisioner(
         Arc::new(KubeInstances::new(client, namespace)),
         Arc::new(lease),
         &settings.crd_template,
-        CrdBounds::default(),
+        CrdBounds {
+            enrol: std::time::Duration::from_secs(settings.crd_enrol_secs),
+            ..CrdBounds::default()
+        },
         clock,
     )))
 }

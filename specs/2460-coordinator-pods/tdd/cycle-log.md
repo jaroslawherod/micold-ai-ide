@@ -64,3 +64,16 @@ pass. Where the red was shown by mutation (the code was written with the test), 
 - red: against `step` = `todo!()`: 14 failed, 4 passed (the type-only tests).
 - green: `cargo test -p micold-core --lib coordinator_pod`: 18 passed. `RuntimeRow` is now core's `PodRecord`
   (one type, re-exported by `db/coordinator_runtime.rs`).
+
+## Cycle 9 — M2 T017 (template read, enrol bound)
+
+- test: `micold-daemon` `crd_provisioner::a_coordinator_start_reads_the_template_retention_and_refusal`
+  (none is `Missing`, `delete` is `Ready`, `keep` is `Keep`, a refused coordinator entry is `Missing`, API down is
+  `NotRead`) over the new `FakeTemplates`; `config::tests::the_chart_sets_the_crd_enrol_bound_and_a_bad_value_keeps_the_default`.
+- red: `cargo test -p micold-daemon --test crd_provisioner a_coordinator_start_reads` against `read_template` =
+  `todo!()`: "panicked at crates/micold-daemon/src/orchestrator/provisioning/crd.rs:205:5: not yet implemented".
+  Config test before the env was parsed: "assertion `left == right` failed left: 120 right: 30".
+- green: `read_template` maps the `TemplateApi` answer; `KubeTemplates` beside `KubeInstances`;
+  `MICOLD_PROVISION_CRD_ENROL_SECS` parsed into `crd_enrol_secs` and passed as `CrdBounds::enrol`; chart
+  `provisioner.crd.enrolSeconds` (values, schema, deployment env). `crd_provisioner` 11 passed, `orchestrator::config`
+  30 passed. Refactor: none needed.

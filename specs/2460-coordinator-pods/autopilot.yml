@@ -163,7 +163,7 @@ tasks:
     gates:
       - gate: cargo fmt --check; cargo check -p micold-daemon --all-targets
         status: run
-        result: "part 1: pass"
+        result: "part 1: pass; part 2: T017 pass"
       - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
         status: run
         result: "part 1: micold-core --lib --tests pass; daemon pending"

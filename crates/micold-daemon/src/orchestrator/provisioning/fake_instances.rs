@@ -7,7 +7,9 @@ use std::sync::Mutex;
 use futures_util::future::BoxFuture;
 use micold_core::daemon_instance::{DaemonInstanceSpec, DaemonInstanceStatus};
 
-use super::crd::{InstanceApi, InstanceError, InstanceView};
+use micold_core::daemon_instance::DaemonTemplateSpec;
+
+use super::crd::{InstanceApi, InstanceError, InstanceView, TemplateApi};
 
 /// `DaemonInstance`s in memory.
 #[derive(Default)]
@@ -127,5 +129,43 @@ impl InstanceApi for FakeInstances {
                 .map(|(k, v)| (k.clone(), v.clone()))
                 .collect())
         })
+    }
+}
+
+/// `DaemonTemplate`s in memory (#2460, T017).
+#[derive(Default)]
+pub struct FakeTemplates {
+    templates: Mutex<BTreeMap<String, DaemonTemplateSpec>>,
+    down: Mutex<bool>,
+}
+
+impl FakeTemplates {
+    /// No template.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Install `spec` as `name`.
+    pub fn put(&self, name: &str, spec: DaemonTemplateSpec) {
+        self.templates.lock().unwrap().insert(name.to_owned(), spec);
+    }
+
+    /// Make every call fail, as an unreachable API server would.
+    pub fn set_down(&self, down: bool) {
+        *self.down.lock().unwrap() = down;
+    }
+}
+
+impl TemplateApi for FakeTemplates {
+    fn get<'a>(
+        &'a self,
+        name: &'a str,
+    ) -> BoxFuture<'a, Result<Option<DaemonTemplateSpec>, String>> {
+        let got = if *self.down.lock().unwrap() {
+            Err("the API server is down".to_owned())
+        } else {
+            Ok(self.templates.lock().unwrap().get(name).cloned())
+        };
+        Box::pin(async move { got })
     }
 }
