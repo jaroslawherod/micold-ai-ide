@@ -169,6 +169,7 @@ mod store_roundtrip;
 mod store_terminal_mode;
 mod streaming_child;
 mod structured_commands;
+mod structured_golden;
 mod structured_input;
 mod structured_insights;
 mod structured_parse;

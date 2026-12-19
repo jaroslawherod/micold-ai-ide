@@ -1,0 +1,6 @@
+plain: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"hello"}]}}
+multiline: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"line one\nline two\n"}]}}
+quotes-and-unicode: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"say \"hi\" \\ π 😀"}]}}
+slash: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"/compact now"}]}}
+blank: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"   "}]}}
+image: {"type":"user","message":{"role":"user","content":[{"type":"text","text":"look"},{"type":"image","source":{"type":"base64","media_type":"image/png","data":"iVBORw0KGgot"}}]}}
