@@ -67,17 +67,22 @@ The orchestrator watches a running coordinator's daemon. Its pod counts as lost 
 A lost pod is retired: its daemon is removed from the provisioned daemons and its id revoked, so it
 is refused if it ever links again, and the coordinator's units that were running on it read
 `stopped` (they keep the daemon they ran on). The coordinator reads `recovering` while a new daemon
-is made from the template; once it links, a new session starts in a new state area and the
+is made from the template; once it links, the orchestrator restores the state area there from its
+latest backup (see *The backup to the orchestrator*), then starts a new session in it, and the
 coordinator is `running` again.
 
-The new session's first prompt says that the previous session and its state area are gone, and
-names the coordinator, its projects and each unit that was interrupted (project, worktree, attempt,
-PR). It is written from the orchestrator's records alone and names no daemon. It is kept with the
-coordinator, so an orchestrator restarted during the recovery sends the same one.
+The new session's first prompt says that the previous session was lost, and names the coordinator,
+its projects and each unit that was interrupted (project, worktree, attempt, PR). It ends with what
+became of the state area: restored from its last backup (naming the backup's commit, and that
+changes made after it may be missing), or gone, starting empty. It is written from the
+orchestrator's records alone and names no daemon. It is kept with the coordinator, so an
+orchestrator restarted during the recovery sends the same one.
 
-What is lost with a pod: the session's conversation, and the state area's `memory.md`,
-`decisions.md` and `notes/`. What is not: the coordinator, its projects, its units and their pull
-requests, which the orchestrator keeps.
+What is lost with a pod: the session's conversation, and whatever the state area held after its
+last backup; with no backup, the whole of `memory.md`, `decisions.md` and `notes/`. What is not: the
+coordinator, its projects, its units and their pull requests, which the orchestrator keeps. The
+coordinator's volume holds nothing a recovery needs: deleting the pod and its claim together loses
+only what the backup does not hold.
 
 When only the session ends and the daemon stays linked, the session is started again in the same
 state area, whose notes are kept; its prompt lists the coordinator's live units. A daemon that
@@ -137,10 +142,10 @@ orchestrator asks a daemon to create, write or remove an area.
 |---|---|
 | the daemon restarts (same data directory) | kept, with its history |
 | the session's context is reset (`/clear`) or resumed | kept; the session stays bound to it |
-| the daemon's data directory is lost (a pod's volume deleted) | gone; the coordinator starts over |
+| the daemon's data directory is lost (a pod's volume deleted) | restored from the orchestrator's backup on the new daemon; with no usable backup, gone and the coordinator starts over |
 
 The orchestrator's records (the coordinator, its selection, its units) are never kept on the daemon,
-so losing a daemon loses only the area's notes.
+so losing a daemon loses at most the area's notes made since its last backup.
 
 ### The backup to the orchestrator
 
@@ -159,8 +164,23 @@ orchestrator keeps the previous backup and marks it out of date, cause
 `get_coordinator_runtime {coordinator}` shows the stored backup as `backup`: its `head` (the area's
 last backed-up commit), its `size` in bytes, `received_at` (unix seconds) and, when it is out of
 date, its `cause`. It never carries the backup itself. The backup survives a restart of the
-orchestrator and is deleted when the coordinator is removed. In this version a new pod after a loss
-still starts in a new state area; restoring the backup there is not described yet.
+orchestrator and is deleted when the coordinator is removed.
+
+### Restoring the backup
+
+When a coordinator with a backup gets a new daemon (after a loss, or when you start a `failed`
+coordinator again), the orchestrator sends the backup to that daemon before the session starts. The
+daemon rebuilds the area from it: the same files, the same `state` branch and history. A backup
+marked `coordinator.backup.over_cap` is still restored; it holds the area as it was at its `head`.
+An area the daemon already holds is left as it is.
+
+When the backup cannot be restored (it does not verify, or the daemon is too old to restore one),
+the session starts in a new, empty area, its first prompt says the area is gone, and the backup is
+marked `coordinator.backup.restore_failed`. The coordinator's state and attempts are not changed by
+that. The new area's next backup replaces the stored one, and the cause stays on it.
+
+A restore that gets no answer in time does not hold the session back: the session starts, and its
+prompt says restored when the daemon's area turns out to be there, gone when it does not.
 
 ## Removing a coordinator
 

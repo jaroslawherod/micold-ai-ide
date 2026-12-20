@@ -441,6 +441,23 @@ pub trait LinkDirectory: Send + Sync {
         }
         .boxed()
     }
+    /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
+    /// bundle in parts on one conversation, the last part's answer handed back. Refused
+    /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
+    /// `bundle_invalid` when the daemon could not verify it. A test double holds no areas.
+    fn restore_coordinator_area<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _restore: super::coordinator_hooks::AreaRestore,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        async {
+            Err(ApiError::refused(
+                "unsupported",
+                "no daemon holds a state area here",
+            ))
+        }
+        .boxed()
+    }
     /// The time the enrollment rules read, Unix seconds.
     fn enrollment_now(&self) -> u64 {
         std::time::SystemTime::now()
@@ -3295,6 +3312,48 @@ impl InProcess {
         .await
     }
 
+    /// [`LinkDirectory::restore_coordinator_area`]: each part is a request of its own on one
+    /// conversation, so no frame holds the link past its deadline (review A M4 F1); an answer other
+    /// than the part's acknowledgement ends it.
+    async fn restore_area_of(
+        &self,
+        daemon: &str,
+        restore: super::coordinator_hooks::AreaRestore,
+    ) -> Result<OperationResult, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(
+            daemon,
+            micold_core::work_order::CAP_COORDINATOR_AREA_RESTORE,
+        ) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to restore a coordinator's state area",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let mut last = None;
+        for part in restore.into_messages(REQ, crate::orchestrator_link::area_backup::PART) {
+            let answer = Self::operation_with(
+                &mut conversation,
+                &part,
+                COORDINATOR_AREA_DEADLINE,
+                |kind, _| match kind {
+                    ErrorKind::InvalidInput => "bundle_invalid".into(),
+                    other => refusal_reason(other),
+                },
+            )
+            .await?;
+            if matches!(answer, OperationResult::CoordinatorAreaRestored { .. }) {
+                return Ok(answer);
+            }
+            last = Some(answer);
+        }
+        Err(ApiError::new(
+            ErrorCode::Internal,
+            format!("the daemon did not restore the area: {last:?}"),
+        ))
+    }
+
     /// Run `daemon`'s Claude sign-in check now and return its report (#1952, FR-011). A daemon
     /// that does not announce `claude-state/1` is refused: it would not decode the request.
     async fn claude_state_of(
@@ -4449,6 +4508,14 @@ impl LinkDirectory for InProcess {
         ask: super::coordinator_runtime::AreaAsk,
     ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
         self.coordinator_area_of(daemon, ask).boxed()
+    }
+
+    fn restore_coordinator_area<'a>(
+        &'a self,
+        daemon: &'a str,
+        restore: super::coordinator_hooks::AreaRestore,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        self.restore_area_of(daemon, restore).boxed()
     }
 
     fn enrollment_now(&self) -> u64 {

@@ -17,8 +17,9 @@
 #       back; stop and remove of c2's daemon refused `coordinator_owned`.
 #   C7  c2's pod and claim deleted together: within the relink bound (150 s, ci/coordinator.yaml)
 #       plus a start, c2 `running` on a new instance, the old one gone, one instance; the briefing
-#       names P and the C5 unit and no daemon; the new area has no notes/old.md and only the commits
-#       of a new area (the root, the layout, ledger mirror writes).
+#       names P and the C5 unit and no daemon, and says the area was restored; from M5 the area is
+#       restored from C4's backup: notes/old.md and its commit are there, `state` at or after the
+#       backup head.
 #   C8  the orchestrator restarted while c2 runs, c2's instances counted every 2 s: never more
 #       than one; `running` again.
 #   C9  remove_coordinator c2: within 60 s no instance, pod, Secret or claim of c2; `removed`.
@@ -72,13 +73,6 @@ co_instances() {
     jq -r --arg n "coordinator $1 " '.items[] | select(.spec.displayName | startswith($n)) | .metadata.name'
 }
 
-# co_fresh_area <subjects>: whether an area's commit subjects, oldest first, are those of a new area:
-# the empty root, the layout, then only ledger mirror writes (state_area.rs).
-co_fresh_area() {
-  [ "$(head -n2 <<<"$1")" = $'Create the repository\nCreate the state area' ] &&
-    ! sed 1,2d <<<"$1" | grep -qvx 'Update ledger.md'
-}
-
 # co_in_area <pod> <coordinator> <shell>: run <shell> in the coordinator's area in the daemon pod,
 # with the area's directory in $a; fails when the area is not there.
 co_in_area() {
@@ -118,7 +112,7 @@ co_create() {
 
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
-  local d7 briefing area most count head backup committed
+  local d7 briefing most count head backup committed note
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -164,6 +158,8 @@ coordinator_steps() {
   elif [ "$backup" != "$head" ] || [ $(($(date +%s) - committed)) -gt 30 ]; then
     coord_fail "C4 backup head '$backup' is not the area's state head $head within 30 s of the commit"
   fi
+  # The note's commit, looked for again in the restored area (C7).
+  note="$(co_in_area "$pod" "$c2" 'git -C "$a" log -1 --format=%H -- notes/old.md' 2>/dev/null)" || note=""
   say "coordinator: C4 done (c2=$c2 on $d2, backup $backup)"
 
   say "coordinator: C5 a structured session on c2's daemon is c2's unit"
@@ -242,13 +238,15 @@ coordinator_steps() {
     grep -q 'e2e-unit' <<<"$briefing" || coord_fail "C7 the briefing does not name the C5 unit: $briefing"
     ! grep -qF "$d2" <<<"$briefing" || coord_fail "C7 the briefing names the lost daemon: $briefing"
     ! grep -qF "$d7" <<<"$briefing" || coord_fail "C7 the briefing names the new daemon: $briefing"
+    # From M5 (FR-024, SC-008): the area is restored from C4's backup, so notes/old.md and its
+    # commit are there and `state` is at or after the backup's head.
+    grep -q 'restored from its last backup' <<<"$briefing" || coord_fail "C7 the briefing does not say the area was restored: $briefing"
     pod="$(cok get pods -l "micold.dev/daemon=$d7" -o name | head -n1)"
-    # A new area's history is the empty root and the layout, then only the runtime's ledger
-    # mirror of c2's unit rows (FR-017; the C5 unit makes one): no commit of the old area.
-    area="$(cok exec "$pod" -c daemon -- sh -c \
-      "a=\$(find / \\( -path /proc -o -path /sys \\) -prune -o -type d -path '*/coordinator-areas/$c2/.claude/worktrees/state' -print 2>/dev/null | head -n1); [ -n \"\$a\" ] && { [ -e \"\$a/notes/old.md\" ] && echo old; git -C \"\$a\" log --reverse --format=%s; }")" ||
-      coord_fail "C7 no area of c2 on $d7"
-    co_fresh_area "$area" || coord_fail "C7 the new area is not the initial layout and its ledger: '$area'"
+    co_in_area "$pod" "$c2" '[ -e "$a/notes/old.md" ]' || coord_fail "C7 no notes/old.md in c2's area on $d7"
+    [ -n "$note" ] && co_in_area "$pod" "$c2" "git -C \"\$a\" merge-base --is-ancestor $note state" ||
+      coord_fail "C7 the commit of notes/old.md '$note' is not in the restored area's git log"
+    [ -n "$backup" ] && co_in_area "$pod" "$c2" "git -C \"\$a\" merge-base --is-ancestor $backup state" ||
+      coord_fail "C7 the restored area's state is not at or after the backup head '$backup'"
   fi
   say "coordinator: C7 done (c2 on ${d7:-none})"
 

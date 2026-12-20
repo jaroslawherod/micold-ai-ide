@@ -69,6 +69,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_COORDINATOR_AREA,
     // It backs its state areas up to an orchestrator that lists the capability (#2460 M4).
     micold_core::work_order::CAP_COORDINATOR_AREA_BACKUP,
+    // It restores a state area from the orchestrator's backup (#2460 M5).
+    micold_core::work_order::CAP_COORDINATOR_AREA_RESTORE,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -713,6 +715,16 @@ mod tests {
     fn the_announced_capabilities_include_permission_auto() {
         assert!(
             CAPABILITIES.contains(&"permission-auto/1"),
+            "{CAPABILITIES:?}"
+        );
+    }
+
+    /// #2460 M5: the link announces `coordinator-area-restore/1`, the one thing that lets the
+    /// orchestrator send it a restore.
+    #[test]
+    fn the_announced_capabilities_include_the_area_restore() {
+        assert!(
+            CAPABILITIES.contains(&"coordinator-area-restore/1"),
             "{CAPABILITIES:?}"
         );
     }

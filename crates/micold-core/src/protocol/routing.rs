@@ -440,11 +440,12 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
 
 /// The requests only the orchestrator itself sends a daemon: a coordinator's state area (#2460
 /// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
-/// its link.
-pub const ORCHESTRATOR_ONLY: [&str; 3] = [
+/// its link. M5 adds the area restore.
+pub const ORCHESTRATOR_ONLY: [&str; 4] = [
     "CoordinatorSessionStart",
     "CoordinatorLedgerWrite",
     "CoordinatorAreaRemove",
+    "CoordinatorAreaRestore",
 ];
 
 /// Whether `inner`, a client's routed frame, is a control request in [`ORCHESTRATOR_ONLY`].
@@ -608,6 +609,16 @@ mod tests {
                 provider: crate::session::AiCli::ClaudeCode,
                 first_prompt: String::new(),
                 require_existing_area: false,
+            },
+            // #2460 M5: the restore, too.
+            ClientMsg::CoordinatorAreaRestore {
+                req: 5,
+                coordinator: "c-1".into(),
+                name: "P".into(),
+                head: "h".into(),
+                size: 1,
+                offset: 0,
+                bundle: vec![1],
             },
         ];
         for msg in &area {

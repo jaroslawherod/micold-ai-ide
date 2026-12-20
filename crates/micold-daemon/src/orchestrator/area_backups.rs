@@ -112,6 +112,13 @@ impl Joining {
             std::cmp::Ordering::Greater => None,
         }
     }
+
+    /// Whether a bundle is part way joined: after a [`Self::part`] that gave `None`, the part
+    /// was taken and more are awaited; else it did not fit and was dropped (#2460 M5).
+    #[must_use]
+    pub fn is_joining(&self) -> bool {
+        self.current.is_some()
+    }
 }
 
 impl Part {

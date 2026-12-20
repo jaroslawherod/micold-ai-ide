@@ -47,6 +47,21 @@ static COMMITTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 /// must not remove each other's half-made repository.
 static SHAPING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+/// What [`StateArea::restore`] did (#2460 M5, contracts/link-protocol.md *Milestone 5*).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Restore {
+    /// The area was made from the bundle; `head` is its `state` commit.
+    Restored {
+        /// The restored `state` commit.
+        head: String,
+    },
+    /// An area was there and is left as it is; `head` is its `state` commit.
+    Existing {
+        /// The existing area's `state` commit.
+        head: String,
+    },
+}
+
 /// The ids of the coordinators that have an area under `data_dir`, sorted. Read at boot so each
 /// gets its watcher again.
 pub fn existing(data_dir: &Path) -> Vec<String> {
@@ -109,6 +124,13 @@ impl StateArea {
     /// Whether the area is there: its repository and its worktree.
     pub fn exists(&self) -> bool {
         self.repo.join(".git").is_dir() && self.worktree().join(".git").exists()
+    }
+
+    /// [`Self::exists`] once no creation, restore or removal of an area runs on this daemon
+    /// (#2460 M5): a start that needs the area waits for a restore still running. **Blocking**.
+    pub fn exists_once_shaped(&self) -> bool {
+        let _one = SHAPING.lock().unwrap_or_else(|e| e.into_inner());
+        self.exists()
     }
 
     /// Create the area if it is not there (FR-017) and answer whether it was created. One that
@@ -239,9 +261,7 @@ impl StateArea {
     /// over-cap notice. **Blocking**; one bundle or commit at a time on this daemon.
     pub fn bundle(&self, cap: u64) -> io::Result<AreaBundle> {
         let _one = COMMITTING.lock().unwrap_or_else(|e| e.into_inner());
-        let head = git(&self.repo, &["rev-parse", "--verify", "refs/heads/state"])?
-            .trim()
-            .to_owned();
+        let head = self.state_head()?;
         let bytes = git_bytes(&self.repo, &["bundle", "create", "-", "--branches"])?;
         let size = bytes.len() as u64;
         Ok(AreaBundle {
@@ -249,6 +269,70 @@ impl StateArea {
             size,
             bytes: (size <= cap).then_some(bytes),
         })
+    }
+
+    /// Restore the area from `bundle`, the orchestrator's backup (#2460 M5, FR-024): every branch
+    /// with its history, then the `state` worktree on its branch. An area that is there (or whose
+    /// lost worktree [`Self::ensure`] would add again) is left as it is and named by its head. A
+    /// bundle that does not verify or fetch is `InvalidData`, and nothing is left. **Blocking**;
+    /// holds [`SHAPING`] for the whole restore, so a session start waits for it.
+    pub fn restore(&self, bundle: &[u8]) -> io::Result<Restore> {
+        let _one = SHAPING.lock().unwrap_or_else(|e| e.into_inner());
+        if self.exists() || self.has_history() {
+            if !self.exists() {
+                self.repair()?;
+            }
+            return Ok(Restore::Existing {
+                head: self.state_head()?,
+            });
+        }
+        self.remove_unshaped()?;
+        let head = self.restore_unshaped(bundle).inspect_err(|_| {
+            let _ = self.remove_unshaped();
+        })?;
+        Ok(Restore::Restored { head })
+    }
+
+    /// [`Self::restore`] into no repository, [`SHAPING`] held by the caller.
+    fn restore_unshaped(&self, bundle: &[u8]) -> io::Result<String> {
+        std::fs::create_dir_all(&self.repo)?;
+        git(&self.repo, &["init", "-q", "-b", "main"])?;
+        let info = self.repo.join(".git/info");
+        std::fs::create_dir_all(&info)?;
+        std::fs::write(info.join("exclude"), ".claude/\n")?;
+        let file = self.repo.join(".git/restore.bundle");
+        std::fs::write(&file, bundle)?;
+        let invalid = |e: io::Error| io::Error::new(io::ErrorKind::InvalidData, e.to_string());
+        git(&self.repo, &["bundle", "verify", "-q", utf8(&file)?]).map_err(invalid)?;
+        git(
+            &self.repo,
+            &[
+                "fetch",
+                "-q",
+                "--update-head-ok",
+                utf8(&file)?,
+                "refs/heads/*:refs/heads/*",
+            ],
+        )
+        .map_err(invalid)?;
+        std::fs::remove_file(&file)?;
+        if !self.has_history() {
+            return Err(invalid(io::Error::other(
+                "the bundle holds no branch state",
+            )));
+        }
+        git(&self.repo, &["reset", "-q", "--hard", "main"])?;
+        self.repair()?;
+        self.state_head()
+    }
+
+    /// The commit of branch `state`.
+    fn state_head(&self) -> io::Result<String> {
+        Ok(
+            git(&self.repo, &["rev-parse", "--verify", "refs/heads/state"])?
+                .trim()
+                .to_owned(),
+        )
     }
 
     /// Delete the area: its worktree and its repository (FR-020). An absent area is a success.
