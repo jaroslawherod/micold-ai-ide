@@ -70,6 +70,30 @@ struct Holding {
     lease_until: Instant,
     sock: PathBuf,
     stop: Arc<std::sync::atomic::AtomicBool>,
+    /// The stamp of the last `TokenUpdate`/`TokenRevoke` or order that set this holding's token; 0
+    /// for none.
+    changed: u64,
+}
+
+std::thread_local! {
+    /// The stamp of the work order whose holding this thread applies ([`as_of`]); `None` outside one.
+    static ORDER_ARRIVED: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Run `f` as the application of a work order that reached the daemon at `arrived`
+/// ([`TaskTokens::stamp`]): a [`TaskTokens::refresh`] in it leaves a token changed after that
+/// alone. An order is checked off the message loop, so a `TokenUpdate` read after it can be
+/// applied first; the order must not then put the old value back (#2780).
+pub fn as_of<R>(arrived: u64, f: impl FnOnce() -> R) -> R {
+    /// Puts the thread's earlier stamp back, also when `f` panics: the thread is pooled.
+    struct Restore(Option<u64>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ORDER_ARRIVED.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(ORDER_ARRIVED.with(|cell| cell.replace(Some(arrived))));
+    f()
 }
 
 impl Holding {
@@ -112,6 +136,8 @@ pub struct TaskTokens {
     /// How many `TokenUpdate`/`TokenRevoke` messages this daemon took: what a test reads to see
     /// that a daemon without work is told nothing (FR-008).
     messages: AtomicU64,
+    /// The order in which work orders and token changes reached the daemon ([`Self::stamp`]).
+    stamps: AtomicU64,
     /// The next socket directory's number: names are short, and no two tasks ever share one.
     next: AtomicU64,
 }
@@ -124,8 +150,15 @@ impl TaskTokens {
             holdings: Holdings::default(),
             upstreams: Arc::default(),
             messages: AtomicU64::new(0),
+            stamps: AtomicU64::new(0),
             next: AtomicU64::new(0),
         }
+    }
+
+    /// A stamp later than every one before it: taken when a work order is read, so its holding
+    /// can be told apart from a token change that came after it ([`as_of`]).
+    pub fn stamp(&self) -> u64 {
+        self.stamps.fetch_add(1, Ordering::SeqCst) + 1
     }
 
     /// This daemon's own socket directory: one directory per task while it lives, none after.
@@ -170,12 +203,19 @@ impl TaskTokens {
         project: &str,
         token: Option<&HandedToken>,
     ) -> Option<TaskEnv> {
+        let arrived = ORDER_ARRIVED.with(std::cell::Cell::get);
         let mut held = locked(&self.holdings);
         let h = held.get_mut(task)?;
         h.project = project.to_owned();
-        h.name = token.map(|t| t.name.clone());
-        h.value = token.map(|t| t.value.clone());
-        h.lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
+        // An order read before the same token's last change, or before a later order, carries the
+        // value from before it (#2780). One naming another token maps the project anew.
+        let renamed = token.map(|t| &t.name) != h.name.as_ref();
+        if renamed || arrived.is_none_or(|arrived| arrived > h.changed) {
+            h.name = token.map(|t| t.name.clone());
+            h.value = token.map(|t| t.value.clone());
+            h.lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
+            h.changed = h.changed.max(arrived.unwrap_or(0));
+        }
         h.lease_until = Instant::now() + h.lease;
         Some(TaskEnv {
             id: task.to_string(),
@@ -225,6 +265,7 @@ impl TaskTokens {
                 lease_until: Instant::now() + lease,
                 sock: sock.clone(),
                 stop,
+                changed: 0,
             },
         );
         Ok(TaskEnv {
@@ -258,6 +299,7 @@ impl TaskTokens {
     /// answer uses it. A task that holds another token is left alone.
     pub fn update(&self, name: &str, value: &SecretToken, tasks: &[TaskId]) {
         self.messages.fetch_add(1, Ordering::SeqCst);
+        let changed = self.stamp();
         let mut held = locked(&self.holdings);
         for task in tasks {
             if let Some(h) = held
@@ -266,6 +308,7 @@ impl TaskTokens {
             {
                 h.value = Some(value.clone());
                 h.lease_until = Instant::now() + h.lease;
+                h.changed = changed;
             }
         }
     }
@@ -273,6 +316,7 @@ impl TaskTokens {
     /// Drop the value of token `name` for each of `tasks`: the socket then answers naming it.
     pub fn revoke(&self, name: &str, tasks: &[TaskId]) {
         self.messages.fetch_add(1, Ordering::SeqCst);
+        let changed = self.stamp();
         let mut held = locked(&self.holdings);
         for task in tasks {
             if let Some(h) = held
@@ -280,6 +324,7 @@ impl TaskTokens {
                 .filter(|h| h.name.as_deref() == Some(name))
             {
                 h.value = None;
+                h.changed = changed;
             }
         }
     }
@@ -613,6 +658,60 @@ mod tests {
         tokens.revoke("a", &[task]);
         let why = served(&env).unwrap_err();
         assert!(why.contains("token a") && !why.contains(SECRET_B), "{why}");
+    }
+
+    /// #2780: a work order read before a token change and applied after it does not put the old
+    /// value back; one read after the change is applied.
+    #[test]
+    fn an_order_read_before_a_token_change_does_not_undo_it() {
+        let (_dir, tokens) = tokens();
+        let task = TaskId::new("location:d1:p#");
+        let env = tokens
+            .hold(&task, "p", Some(&handed("a", SECRET_A)))
+            .unwrap();
+        let arrived = tokens.stamp();
+        tokens.update(
+            "a",
+            &SecretToken::new(SECRET_B),
+            std::slice::from_ref(&task),
+        );
+        as_of(arrived, || {
+            tokens.refresh(&task, "p", Some(&handed("a", SECRET_A)))
+        })
+        .unwrap();
+        assert_eq!(served(&env).as_deref(), Ok(SECRET_B), "the update stands");
+
+        let stale = tokens.stamp();
+        tokens.revoke("a", std::slice::from_ref(&task));
+        as_of(stale, || {
+            tokens.refresh(&task, "p", Some(&handed("a", SECRET_A)))
+        })
+        .unwrap();
+        assert!(served(&env).is_err(), "the revoke stands");
+
+        let later = tokens.stamp();
+        as_of(later, || {
+            tokens.refresh(&task, "p", Some(&handed("c", SECRET_A)))
+        })
+        .unwrap();
+        assert_eq!(served(&env).as_deref(), Ok(SECRET_A));
+        assert_eq!(tokens.held()[0].token_name, "c");
+
+        // Of two orders, the one read first never undoes the later one (a retried order).
+        let (first, second) = (tokens.stamp(), tokens.stamp());
+        as_of(second, || {
+            tokens.refresh(&task, "p", Some(&handed("c", SECRET_B)))
+        })
+        .unwrap();
+        as_of(first, || {
+            tokens.refresh(&task, "p", Some(&handed("c", SECRET_A)))
+        })
+        .unwrap();
+        assert_eq!(
+            served(&env).as_deref(),
+            Ok(SECRET_B),
+            "the later order stands"
+        );
     }
 
     #[test]

@@ -1267,7 +1267,17 @@ where
                 req,
                 project,
                 order,
-            } => match crate::work_orders::accept(state, id, req, &project, *order).await {
+            } => match crate::work_orders::accept(
+                state,
+                id,
+                req,
+                &project,
+                *order,
+                // Read now: a token change read after it wins over its token (#2780).
+                state.task_tokens().stamp(),
+            )
+            .await
+            {
                 Some(accepted) => accepted,
                 None => continue,
             },

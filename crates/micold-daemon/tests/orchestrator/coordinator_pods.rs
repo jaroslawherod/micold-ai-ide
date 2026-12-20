@@ -1006,7 +1006,16 @@ async fn removal_during_recovery_makes_no_new_instance_and_deletes_the_areas() {
     let mut ws = api.client().await;
     let (c1, d1, cloning) = running_with_a_unit(&api, &mut ws, &service).await;
     cloning.linked.drop_link();
-    replaced(&api, &service, &d1).await;
+    let d2 = replaced(&api, &service, &d1).await;
+    // The new instance's row is written before its start runs, so `made` read at the row alone
+    // missed that start and counted it as one made after the removal (#2779).
+    let start = format!("start {d2}");
+    within("the new instance's start", async {
+        while !fake.calls().contains(&start) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await;
     let made = fake.start_count();
 
     let removed = remove_coordinator(&mut ws, 3, &c1).await;

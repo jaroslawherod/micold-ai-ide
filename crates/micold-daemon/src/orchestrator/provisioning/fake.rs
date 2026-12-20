@@ -129,8 +129,9 @@ impl Provisioner for FakeProvisioner {
 
     fn start(&self, run: StartRun) -> BoxFuture<'_, Result<Started, ProvisionFailure>> {
         Box::pin(async move {
-            self.note("start", &run.daemon);
+            // Counted before it is noted: a test that saw the note reads the count with it.
             self.starts.fetch_add(1, Ordering::SeqCst);
+            self.note("start", &run.daemon);
             let id = run.daemon.id.clone();
             let behavior = self
                 .per_daemon

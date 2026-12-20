@@ -1047,6 +1047,10 @@ pub struct InProcess {
     /// One lock per daemon and project, held while its setup command is changed, sent to the
     /// daemon or forgotten with the project, so those never interleave.
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
+    /// Held shared while a location order reads its token and is delivered, and exclusively while a
+    /// token change is told to its holders: an order that read the old value reaches the daemon
+    /// before the change does, never after it (#2780).
+    token_changes: tokio::sync::RwLock<()>,
     /// One watch per online daemon, the feed's source of rows (BUG-2213).
     watches: super::watch::Watches,
     /// Where a structured session the orchestrator started is recorded as a unit (#2450); `None`
@@ -1067,6 +1071,7 @@ impl InProcess {
             jira: super::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
+            token_changes: tokio::sync::RwLock::new(()),
             units: None,
         }
     }
@@ -1667,6 +1672,9 @@ impl InProcess {
         };
         // The capability gap is refused before any token is handed over (review A F5).
         self.require_relay(daemon, found.identity.as_str()).await?;
+        // Held from reading the token to noting the hand-over: a replacement waits for this order,
+        // so its update lands after the old value, and finds the note (#2780).
+        let _no_change = self.token_changes.read().await;
         let task = TaskId::for_location(&location_id(project, Some(dir)));
         let (identity, asked, dir_name) = (found.identity.clone(), task.clone(), dir.to_owned());
         let handed = tokio::task::spawn_blocking(move || {
@@ -2602,6 +2610,10 @@ impl InProcess {
 
     /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
     async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
+        // Exclusive only while the change is sent: the daemons' answers are awaited after, so a
+        // slow daemon holds no location order back for long (#2780).
+        let changing = self.token_changes.write().await;
+        let mut sent = Vec::new();
         for (daemon, name, tasks) in self.shared.handovers().holders(token) {
             let msg = match &value {
                 Some(value) => ClientMsg::TokenUpdate {
@@ -2614,22 +2626,36 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            self.tell_daemon(&daemon, &msg).await;
+            sent.extend(self.send_to_daemon(&daemon, &msg).await);
         }
         if value.is_none() {
             self.shared.handovers().forget_token(token);
+        }
+        drop(changing);
+        for conversation in sent {
+            Self::read_by_daemon(conversation).await;
         }
     }
 
     /// Send `msg` to `daemon` and wait until it has read it (it answers a later ping).
     async fn tell_daemon(&self, daemon: &str, msg: &ClientMsg) {
-        let Ok((mut conversation, _)) = self.welcome(daemon).await else {
-            return;
-        };
-        if conversation.send(msg).is_err() {
-            return;
+        if let Some(conversation) = self.send_to_daemon(daemon, msg).await {
+            Self::read_by_daemon(conversation).await;
         }
+    }
+
+    /// Send `msg` and a ping after it to `daemon`: the conversation to await the answer on.
+    async fn send_to_daemon(&self, daemon: &str, msg: &ClientMsg) -> Option<Conversation> {
+        let Ok((mut conversation, _)) = self.welcome(daemon).await else {
+            return None;
+        };
+        conversation.send(msg).ok()?;
         let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+        Some(conversation)
+    }
+
+    /// Wait until the daemon has read what was sent on `conversation` (it answers the ping).
+    async fn read_by_daemon(mut conversation: Conversation) {
         let _ = within(
             LIST_DEADLINE,
             answer(&mut conversation, |m| {
@@ -2642,6 +2668,8 @@ impl InProcess {
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
     /// (#2175 M16, FR-042).
     async fn tell_upstream_holders(&self, name: &str, value: Option<SecretToken>) {
+        let changing = self.token_changes.write().await;
+        let mut sent = Vec::new();
         for (daemon, tasks) in self.shared.handovers().upstream_holders(name) {
             let msg = match &value {
                 Some(value) => ClientMsg::UpstreamUpdate {
@@ -2654,10 +2682,14 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            self.tell_daemon(&daemon, &msg).await;
+            sent.extend(self.send_to_daemon(&daemon, &msg).await);
         }
         if value.is_none() {
             self.shared.handovers().forget_upstream(name);
+        }
+        drop(changing);
+        for conversation in sent {
+            Self::read_by_daemon(conversation).await;
         }
     }
 
