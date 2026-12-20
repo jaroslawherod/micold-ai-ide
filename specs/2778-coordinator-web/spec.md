@@ -857,7 +857,8 @@ two-repository project starts a worker whose workspace holds two worktrees.
   URL and unique within its project (a clash gets a numeric suffix). The project keeps what it has
   today and it applies to all its repositories: name, token mapping, git author, environment
   allowlist, issue tracker and Jira settings, default prompt. A repository belongs to at most one
-  project. Placements (where a daemon holds a clone) are per repository.
+  project when it is added (`repository_in_use`); two existing projects that already share one URL
+  (an `override:` identity) keep it on migration, and each stays a one-repository project (FR-081). Placements (where a daemon holds a clone) are per repository.
 - **FR-081**: Every existing project becomes a one-repository project on upgrade, with no change a user
   or an agent can observe: its identity, name, token mapping, settings, placements, selections, units,
   tasks and PR records stay, and its URL and default branch become its one repository; a PR record that
