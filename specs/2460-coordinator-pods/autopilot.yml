@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
-phase: milestones
-next_step: "M5 round 1 (A, B: CHANGES) fixed in 8eaf1bf0d; round-2 re-reviews pending (sonnet), prompts /tmp/scratch-2460/m5-review-prompt-A2.txt and -B2.txt, fix diff /tmp/scratch-2460/m5-fix-diff-r1.txt; then record verdicts, update the PR #2771 body Agent review lines, mark the PR ready."
+phase: done
+next_step: handoff
 prs:
   - pr: 2732
     purpose: design
@@ -43,6 +43,9 @@ prs:
     sha: 521f5ddd6714a523f224761cc3d57eeccf0fcb64
   - pr: 2771
     purpose: M5
+    state: open # orchestrator: merged, sha <fill>
+  - pr: 0 # close PR: orchestrator fills the number after it opens it
+    purpose: close
     state: open
 milestones:
   - id: M1
@@ -74,7 +77,7 @@ milestones:
     tier: full
     pr: 2771
     deliverable: "area restored from the orchestrator's backup on the new pod after a pod+volume loss, briefing area sentence; kind C7: coordinator pod and claim deleted, notes/old.md and its commit restored (D15, split D17)"
-    state: running
+    state: merged # once #2771 merges; the close PR stacks on it
 tasks:
   - id: spec
     unit: spec unit
@@ -327,6 +330,31 @@ tasks:
       - gate: "kind e2e C7 (coordinator shard)"
         status: excluded
         reason: "no cluster in the cloud container; CI runs it on the run-e2e label"
+  - id: close
+    unit: "close (worktree /home/user/wt-close, branch close-2460, stacked on M5 #2771 head a3b78fa42); converge skipped: every milestone has a CLEAN or MINOR-ONLY (fixed) review B"
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "plan-drift.sh M4 (521f5ddd6^..521f5ddd6, the squash parent: 26665b315..521f5ddd6 also spans main's merges) and M5 (521f5ddd6..a3b78fa42)"
+        status: run
+        result: "M4 six brace-form paths spelled out in drift-M4.md, then no drift; M5 no drift"
+      - gate: "speckit-tdd-verify (forked skill, M4/M5 diffs; M1-M3 acceptance coverage)"
+        status: run
+        result: "FAIL on strict TEST_AFTER (7, M4 squash; accepted), 1 surviving mutant killed by V1; tdd/verification.md"
+      - gate: "daemon --test main state_area:: (V1 test, green 17; red by mutation)"
+        status: run
+        result: green
+      - gate: "cargo fmt --check; scripts/check-doc-set-complete.sh origin/main HEAD; scripts/check-criteria-observables.sh spec.md"
+        status: run
+        result: "fmt clean; doc set complete; criteria check passes (spec has no observables table)"
+      - gate: "cargo-mutants"
+        status: excluded
+        reason: "not installed in the cloud container; 2 deliberate mutants instead"
+      - gate: "full workspace tests, kind e2e"
+        status: excluded
+        reason: "unit rule: CI is the gate"
 decisions:
   - id: D17
     phase: plan
@@ -769,4 +797,9 @@ declined:
 handover: None.
 escalation: None.
 followups:
+  - "2460 close V2: take reds by mutation for the 7 TEST_AFTER behaviours (core CoordinatorAreaBundle serde and picture_bytes::option, StateArea::bundle, dirty marks, backup SQL store and view, set_restore_failed, restore capability announcement); evidence only (tdd/verification.md)."
+  - "2460 close V4: split the state_area race test (a_start_racing_a_restore_...) into one deterministic test per outcome."
+  - "2460 close V5: test that an unreadable backup on a Running pod leaves state and attempts unchanged and is retried next tick."
+  - "2460 close V6: write tdd/test-list.md mapping T033-T048 and US6.1-6.6 to their tests."
+  - "2460: kind e2e C4 (backup) and C7 (restore) run only on the run-e2e label; confirm both green once on main."
   - "M5: CoordinatorAreaRestore carries the whole bundle orchestrator to daemon in one frame; give it the same parts (or a size-scaled write budget) as M4's backup (review A M4 F1). DONE in M5 unit 1: 256 KiB parts, one request each."
