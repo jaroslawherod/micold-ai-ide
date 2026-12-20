@@ -107,6 +107,12 @@ reviews:
     head: 7981ec65c594c48c90c6324b498dca732424eddc
     snapshot: "41b607fd5a13002188aa20d72b5f8de05139a6a4:7981ec65c594c48c90c6324b498dca732424eddc"
     verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 2 MINOR (both folded into plan.md and data-model.md in the tasks unit)"
+  - review: Tasks review
+    round: 1
+    scope: tasks.md milestones
+    head: 28acb394621826d51a9ca75703f35c9e41ce4332
+    snapshot: "5d3812b0d502b3cb17c8700facd7a9bbb51011e4:28acb394621826d51a9ca75703f35c9e41ce4332"
+    verdict: pending (orchestrator dispatches the reviewer, model opus; prompt /tmp/scratch-2778/tasks-review-r1-prompt.txt)
 
 declined: []
 handover: None.
