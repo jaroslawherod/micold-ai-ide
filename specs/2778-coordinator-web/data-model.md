@@ -18,7 +18,7 @@ depend on each other).
 |---|---|---|
 | `tenant_id`, `project`, `id` | TEXT, PK `(tenant_id, project, id)` | `project` FK `project_registry.identity`; `id` runtime-set |
 | `label` | TEXT | `repository_label`, unique per project, never renumbered |
-| `url` | TEXT NULL | NULL only for a migrated project that had no URL; `AddProjectRepository` requires one (`invalid_repository_url`) |
+| `url` | TEXT NULL | NULL only for a migrated project that had no URL (deviation, R16: reachable only through an existing placement, resolves no token); `AddProjectRepository` requires one (`invalid_repository_url`) |
 | `default_branch` | TEXT NULL | unset: the repository's own default |
 | `added_seq` | BIGINT | order of adding; the first added is the default harness |
 | `harness` | BOOLEAN | exactly one true per project (checked in the transaction of every change) |

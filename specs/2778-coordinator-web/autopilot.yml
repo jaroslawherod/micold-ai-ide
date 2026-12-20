@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: plan
-next_step: "handover step 3: plan review round 4 (opus, full round) with /tmp/plan-review-prompt.md over the plan amendment commit; then tasks unit, tasks review, design artifact, design PR"
+next_step: "handover step 4: tasks unit (plan review round 4 fixes committed; scoped re-review r5 pending)"
 prs: []
 milestones:
   - id: M1
@@ -207,6 +207,11 @@ reviews:
     scope: "spec.md full round (repositories, one project per task, start_task, harness repository)"
     head: 9f37e6a88981d0b186c48030be1163aaad71ea04
     verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 1 MINOR (14:41 Clarifications quote marked superseded by the 14:49 harness answer; applied in the plan amendment commit)"
+  - review: Plan review
+    round: 4
+    scope: "plan.md research.md data-model.md contracts quickstart.md (full round over the plan amendment 75b1270)"
+    head: 75b1270f7
+    verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
 declined: []
 handover: |

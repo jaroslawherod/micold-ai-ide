@@ -362,7 +362,8 @@ one repository or none, and two projects may already hold one URL (an `override:
 **Decision.** New table `project_repositories` (migration 0021, data-model.md); placements gain a
 `repository` column. The migration copies the URL and branch into one repository per project, harness
 true; a project with no URL gets one repository with no URL, labelled by its identity, so FR-080's
-"never zero" holds and its placements keep working. Shared URLs are copied per project; uniqueness
+"never zero" holds and its placements keep working. Recorded deviation: that repository is reachable
+only through an existing placement (nothing to clone) and resolves no token (no owner to match). Shared URLs are copied per project; uniqueness
 across projects is enforced only on `AddProjectRepository` (`repository_in_use`). The old columns stay
 (never edit a shipped table destructively) and are not read after 0021; `RowChange` of a URL edits the
 harness repository's row for compatibility with the built project settings form. Second run: every
