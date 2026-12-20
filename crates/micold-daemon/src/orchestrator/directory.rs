@@ -2341,18 +2341,20 @@ impl InProcess {
     /// until the caller drops it, which it does once the project is listed and its sessions are
     /// restored (a session in the catalog keeps the task).
     pub(crate) async fn rehold_locations(&self, daemon: &str) -> Reheld {
-        let rows: Vec<_> = self
+        let mut rows: Vec<_> = self
             .shared
             .tasks()
             .interrupted(Some(daemon))
             .into_iter()
             .filter(|row| row.task.is_location())
+            .map(|row| (row.project, row.identity, row.path, row.dir))
             .collect();
+        rows.extend(self.carried_locations(daemon, &rows).await);
         let mut held = Reheld::default();
-        for row in rows {
+        for (project, identity, path, dir) in rows {
             let found = Placed {
-                identity: &row.identity,
-                path: &row.path,
+                identity: &identity,
+                path: &path,
             };
             for attempt in 0..5 {
                 let sent = async {
@@ -2360,9 +2362,9 @@ impl InProcess {
                     self.hold_location(
                         &mut conversation,
                         daemon,
-                        &row.project,
+                        &project,
                         &found,
-                        &row.dir,
+                        &dir,
                         Hold::Restore,
                     )
                     .await?;
@@ -2371,7 +2373,7 @@ impl InProcess {
                 .await;
                 match sent {
                     Ok(conversation) => {
-                        held.ordered.push(row.path.to_string_lossy().into_owned());
+                        held.ordered.push(path.to_string_lossy().into_owned());
                         held.open.push(conversation);
                         break;
                     }
@@ -2382,13 +2384,50 @@ impl InProcess {
                         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                     }
                     Err(err) => {
-                        tracing::warn!(daemon, project = %row.project, error = %err.message, "a location's token was not handed to the restarted daemon");
+                        tracing::warn!(daemon, project, error = %err.message, "a location's token was not handed to the restarted daemon");
                         break;
                     }
                 }
             }
         }
         held
+    }
+
+    /// BUG-2657-T036: the own checkout of each project the registry places on `daemon` that
+    /// `known` does not name. A session carried over from the sidecar stack (or any session record
+    /// on the daemon's volume the task book never saw) has no row, yet the daemon resumes it once
+    /// its project is listed, so it needs the project's token like a session with a row. A project
+    /// with nothing to hand over sends no order ([`Self::hold_location`]), and a location left
+    /// with no session ends with the conversation.
+    async fn carried_locations(
+        &self,
+        daemon: &str,
+        known: &[(String, ProjectIdentity, std::path::PathBuf, String)],
+    ) -> Vec<(String, ProjectIdentity, std::path::PathBuf, String)> {
+        let Some(store) = self.shared.token_store().cloned() else {
+            return Vec::new();
+        };
+        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || store.projects.list()).await else {
+            return Vec::new();
+        };
+        let mut found = Vec::new();
+        for row in rows {
+            let Ok(identity) = ProjectIdentity::new(row.identity) else {
+                continue;
+            };
+            let project = format!("{daemon}:{identity}");
+            for (placed_on, path) in row.placements {
+                let path = std::path::PathBuf::from(path);
+                if placed_on == daemon
+                    && !known
+                        .iter()
+                        .any(|(p, _, k, dir)| *p == project && dir.is_empty() && *k == path)
+                {
+                    found.push((project.clone(), identity.clone(), path, String::new()));
+                }
+            }
+        }
+        found
     }
 
     /// Project `identity`'s settings changed (#2614): each location task of it (running, pending or

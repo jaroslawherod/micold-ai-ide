@@ -466,12 +466,36 @@ fn leave_running_session(data: &std::path::Path, project: &std::path::Path, id: 
     .unwrap();
 }
 
+/// The session the restarted daemon resumed by itself recorded its environment (the stand-in
+/// CLI): it names a task whose socket serves the project's token, never the value itself.
+async fn resumed_session_serves_the_token(home: &std::path::Path) {
+    use micold_daemon::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
+    let env_record = home.join("env-record");
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !std::fs::read_to_string(&env_record).is_ok_and(|e| e.ends_with('\n')) {
+        assert!(Instant::now() < deadline, "the session was never resumed");
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    let env = std::fs::read_to_string(&env_record).unwrap();
+    let var = |key: &str| {
+        env.lines()
+            .find_map(|l| l.strip_prefix(&format!("{key}=")))
+            .map(str::to_owned)
+    };
+    assert!(
+        var(TASK_ID_ENV).is_some(),
+        "no task in its environment: {env}"
+    );
+    let sock = std::path::PathBuf::from(var(TASK_SOCK_ENV).expect("a task socket"));
+    assert_eq!(ask(&sock).unwrap().expose(), ORG_TOKEN);
+    assert!(!env.contains(ORG_TOKEN), "no value in the environment");
+}
+
 /// #2614: a session the restarted daemon resumes on its own, once its project is listed again,
 /// starts with its project's token: the orchestrator hands the location's token before the project
 /// is listed, so the session's environment names the task socket, which serves the token.
 #[tokio::test(flavor = "multi_thread")]
 async fn a_session_resumed_after_a_restart_gets_its_projects_token() {
-    use micold_daemon::task_tokens::{ask, TASK_ID_ENV, TASK_SOCK_ENV};
     let _quiet = crate::support::children_quiet().await;
     fake_stream_cli();
     let s = stand();
@@ -524,26 +548,7 @@ async fn a_session_resumed_after_a_restart_gets_its_projects_token() {
     });
     again.listed_online(&api.orchestrator).await;
 
-    // The daemon resumes the restored session by itself; its CLI records its environment.
-    let env_record = s.home.path().join("env-record");
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while !std::fs::read_to_string(&env_record).is_ok_and(|e| e.ends_with('\n')) {
-        assert!(Instant::now() < deadline, "the session was never resumed");
-        tokio::time::sleep(Duration::from_millis(100)).await;
-    }
-    let env = std::fs::read_to_string(&env_record).unwrap();
-    let var = |key: &str| {
-        env.lines()
-            .find_map(|l| l.strip_prefix(&format!("{key}=")))
-            .map(str::to_owned)
-    };
-    assert!(
-        var(TASK_ID_ENV).is_some(),
-        "no task in its environment: {env}"
-    );
-    let sock = std::path::PathBuf::from(var(TASK_SOCK_ENV).expect("a task socket"));
-    assert_eq!(ask(&sock).unwrap().expose(), ORG_TOKEN);
-    assert!(!env.contains(ORG_TOKEN), "no value in the environment");
+    resumed_session_serves_the_token(s.home.path()).await;
     // The restart's listing is unchanged: the task still waits for the user's Restart.
     assert_eq!(interrupted(&mut ws, 7).await.len(), 1);
 
@@ -565,4 +570,52 @@ async fn a_session_resumed_after_a_restart_gets_its_projects_token() {
         );
         tokio::time::sleep(Duration::from_millis(50)).await;
     }
+}
+
+/// BUG-2657 (T036): a session carried over from the sidecar stack was never ordered through this
+/// orchestrator, so its task book has no row for the location; the daemon still resumes it from
+/// its record once the project is listed. It starts with the project's token like a restored one:
+/// the orchestrator hands the token of each location the registry places on the restarted daemon.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed() {
+    let _quiet = crate::support::children_quiet().await;
+    fake_stream_cli();
+    let s = stand();
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    project(&mut ws).await;
+    let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let placed = ws
+        .ask(
+            json!({"id":2,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
+            "patch":{"token":org,"placements":[{"daemon":"d1","path":s.home.path().to_str().unwrap()}]}}),
+        )
+        .await;
+    assert_eq!(placed["type"], "project_registry", "{placed}");
+
+    d.drop_link();
+    let data = tempfile::tempdir().unwrap();
+    leave_running_session(data.path(), s.home.path(), uuid::Uuid::from_u128(0x2657));
+    let state = Arc::new(micold_daemon::state::DaemonState::new(
+        micold_daemon::catalog::Catalog::ephemeral(),
+    ));
+    state.go_stateless(data.path());
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", state, |a| {
+        a.boot_id = Some("boot-2".to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+
+    resumed_session_serves_the_token(s.home.path()).await;
+    // No session was ordered through the orchestrator, so no task row was ever booked.
+    assert!(interrupted(&mut ws, 7).await.is_empty());
 }

@@ -1,0 +1,33 @@
+flow: bugfix
+issue: 2657
+slug: t036-carried-session-token
+input: "Bugfix 2657 T036"
+labels:
+  - "flow:feature"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-dxxprd
+started: 2026-12-20
+phase: review
+next_step: Round 1 bug-rubric review (prompt in /tmp/scratch-2657/review-prompt.txt), then the PR
+prs: []
+milestones:
+  - id: M1
+    tasks: T036a-T036c
+    tier: light
+    deliverable: a carried session is resumed with its task env; M4 asserts it
+    state: done
+tasks: []
+decisions:
+  - id: D1
+    phase: fix
+    question: not resume carried sessions, or give them the token
+    answer: give them the token (rehold of registry placements); FR-021 amended
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Decision"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []

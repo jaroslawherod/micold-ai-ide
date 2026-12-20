@@ -169,11 +169,31 @@ m4() {
   old_ids="$(sudo ls "$DATA/orchestrator/github-tokens" 2>/dev/null | sort)"
   new_ids="$(sudo ls "$DATA/orchestrator-pvc/github-tokens" 2>/dev/null | sort)"
   [ -n "$old_ids" ] && [ "$old_ids" = "$new_ids" ] || { say "token value files: old [$old_ids], new [$new_ids]" >&2; m4_diag; return 1; }
+  # #2657 T036: the old probe's session, carried over and resumed by the new daemon pod, got its project's task
+  # (MICOLD_TASK_*), as a session restored by any restart does: its gh and git read the token from the task socket.
+  m4_carried_session_has_task || { say "the carried session was resumed without its task env (MICOLD_TASK_*)" >&2; m4_diag; return 1; }
   # The probe ran once on the old stack (M2): its MCP worktree from issue #7 has a fixed branch, so that one
   # is removed here, after the carried state was checked above, for the probe to create it again.
   k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'r=/var/lib/micold-daemon/repos/octo/repo; w="$(git -C "$r" worktree list --porcelain | awk "/^worktree /{p=substr(\$0,10)} /^branch refs\/heads\/fix\/7_slow-start\$/{print p}")"
     [ -z "$w" ] || git -C "$r" worktree remove --force "$w"; git -C "$r" branch -D fix/7_slow-start >/dev/null 2>&1 || true' || { say "cannot remove the old probe's fix/7_slow-start worktree" >&2; return 1; }
   env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the carried stack" >&2; m4_diag; return 1; }
+}
+# m4_carried_session_has_task: within 120 s a resumed session process (stream-json with --resume) runs in daemon-0 and
+# its environment names the task socket. The carried stack runs only the old probe's session, resumed by the daemon.
+m4_carried_session_has_task() {
+  local i
+  for i in $(seq 1 60); do
+    k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'for p in /proc/[0-9]*; do
+      tr "\0" "\n" <$p/cmdline 2>/dev/null | grep -qx -e stream-json || continue
+      tr "\0" "\n" <$p/cmdline | grep -qx -e --resume || continue
+      tr "\0" "\n" <$p/environ 2>/dev/null | grep -q "^MICOLD_TASK_SOCK=." && exit 0
+      echo "pid ${p#/proc/}: resumed with no MICOLD_TASK_SOCK" >&2; exit 3
+    done; exit 1' && return 0
+    [ $? -ne 3 ] || return 1
+    sleep 2
+  done
+  say "no resumed session process in local-0 within 120 s" >&2
+  return 1
 }
 # What M4 needs to name a token gap in the job log (the uploaded logs are not always reachable).
 m4_diag() {
