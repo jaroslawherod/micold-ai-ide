@@ -32,6 +32,12 @@ decisions:
     answer: reconcile the probe (#2309 amended FR-023; sessions are restored from their records on every restart); a carried session and an ordinary one are indistinguishable
     by: agent-resolved
     evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Follow-up: the M2 probe's expectation (CI, `upgrade` shard)"
+  - id: D3
+    phase: ci
+    question: M4 found no resumed carried session; assert it another way or drop the e2e assertion
+    answer: drop it; the old probe's session is in a clone worktree with no Claude history carried, both excluded from the copy on purpose (#2759); the in-process test is the regression
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Follow-up: M4 cannot assert it (CI, `upgrade` shard)"
 reviews:
   - review: Review bug patch
     round: 1

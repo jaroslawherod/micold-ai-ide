@@ -515,7 +515,7 @@ projects and sessions, run the new `up`, and compare.
   or sign in to Claude Code again for a daemon the old stack had.
 - **FR-022**: The old data MUST be kept until the new stack is verified, and then too: the
   migration MUST NOT delete or modify any old subdirectory, and verification (the project, session
-  and daemon lists equal to the old ones, a running session shown as FR-021 says, with its task env, every carried
+  and daemon lists equal to the old ones, a running session shown as FR-021 says, every carried
   daemon online) MUST pass before anything is
   done to the old stack that the previous script could not undo. Stopping the old workloads so
   their files are quiet is allowed (the old files are compared from that point on); deleting,

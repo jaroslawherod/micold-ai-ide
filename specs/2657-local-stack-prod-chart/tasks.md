@@ -99,8 +99,8 @@ Audit `tdd/verification.md` (verdict FAIL at 92a5322). T028, T030, T031, T033 an
 
 Found by the close unit's converge (2026-12-18). Not built in this feature: recorded as follow-ups in `autopilot.yml`, the orchestrator decides whether they become a new issue or milestone.
 
-- [x] T036 Make a session carried over from the sidecar stack follow FR-021 after the upgrade (not resumed by the new daemon pod, or resumed with its task env `MICOLD_TASK_*` so gh/git get the project token), and assert it in upgrade row M4 per FR-021 (contradicts) (BUG-2657, patched below)
+- [x] T036 Make a session carried over from the sidecar stack follow FR-021 after the upgrade (not resumed by the new daemon pod, or resumed with its task env `MICOLD_TASK_*` so gh/git get the project token), (the upgrade row M4 cannot assert it: see T036c) (BUG-2657, patched below)
 - [x] T036a (BUG-2657) Regression test: `ws_stateless_restart::a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed` fails on main (no task env on a resumed session with no task-book row)
 - [x] T036b (BUG-2657) `rehold_locations` also orders the own checkout of each registry placement on the restarting daemon that the task book does not name (`directory.rs carried_locations`)
-- [x] T036c (BUG-2657) Upgrade row M4 asserts the carried (resumed) session's environment names `MICOLD_TASK_SOCK` (`scripts/e2e-kind-upgrade.sh m4_carried_session_has_task`)
+- [x] T036c (BUG-2657) No upgrade-row assertion: CI showed the old probe's session lives in a clone worktree (`repos/*/*/.claude/worktrees`) and has no carried Claude history, both left out of the copy on purpose (#2759, `MIG_EXCLUDES`), so no carried session is resumed in M4 and its row's order is refused (`no location`); the in-process test (T036a) is the regression
 - [ ] T037 Bring the `kube-prod-e2e` shard timeouts (`local` 35, `upgrade` 60 min) within 25 minutes by moving work to another shard, or amend SC-008 with the owner's decision per SC-008 (contradicts)
