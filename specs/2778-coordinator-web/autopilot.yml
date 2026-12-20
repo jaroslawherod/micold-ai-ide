@@ -89,6 +89,12 @@ reviews:
     snapshot: "10de741964d7bebabd754a652aba1c9b3b2e4974:9cf20fad47f42047cf7d3bc8c7058022072d8321"
     verdict: "CHANGES: 0 BLOCKER, 6 MAJOR, 2 MINOR (all fixed in the round 4 commit; re-review prompt /tmp/scratch-2778/spec-review-r4-prompt.txt, model sonnet)"
   - review: Spec review
+    round: 4
+    scope: spec.md fix diff of round 3
+    head: 0aa329b
+    snapshot: "6d9c4d9473283e2f4b5d16790821b24f95226597:0aa329b64f1471161a258765df6e9f9edac57fb1"
+    verdict: pending (orchestrator dispatches the reviewer, model sonnet; prompt /tmp/scratch-2778/spec-review-r4-prompt.txt)
+  - review: Spec review
     round: 1
     scope: spec.md
     head: 134a7ea1b92fab5c3707050ef43276c587dad9d8
