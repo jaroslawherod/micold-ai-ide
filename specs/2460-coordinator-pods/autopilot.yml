@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
 phase: milestones
-next_step: "M5 T041-T048 done and pushed; reviews A (code-review high, opus) and B (conformance, sonnet) pending with prompts /tmp/scratch-2460/m5-review-prompt-A.txt and -B.txt; then fix, record verdicts, update the PR body Agent review lines, mark the PR ready."
+next_step: "M5 T041-T048 done, draft PR #2771 open (run-e2e); reviews A (code-review high, opus) and B (conformance, sonnet) pending with prompts /tmp/scratch-2460/m5-review-prompt-A.txt and -B.txt; then fix, record verdicts, update the PR body Agent review lines, mark the PR ready."
 prs:
   - pr: 2732
     purpose: design
@@ -41,6 +41,9 @@ prs:
     purpose: "M4 (with the M4/M5 spec amendment)"
     state: merged
     sha: 521f5ddd6714a523f224761cc3d57eeccf0fcb64
+  - pr: 2771
+    purpose: M5
+    state: open
 milestones:
   - id: M1
     pr: 2737
@@ -69,6 +72,7 @@ milestones:
   - id: M5
     tasks: "T041–T048"
     tier: full
+    pr: 2771
     deliverable: "area restored from the orchestrator's backup on the new pod after a pod+volume loss, briefing area sentence; kind C7: coordinator pod and claim deleted, notes/old.md and its commit restored (D15, split D17)"
     state: running
 tasks:
