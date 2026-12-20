@@ -189,3 +189,32 @@ fn each_repository_resolves_its_token_by_mapping_then_owner() {
         "a mapping does not reach a repository without a URL"
     );
 }
+
+/// FR-095: a workspace's warnings are recorded at creation, one row per distinct warning, and
+/// listed newest first.
+#[test]
+fn workspace_warnings_are_recorded_once_each_and_listed_newest_first() {
+    use micold_core::orchestrator::workspace::Warning;
+    use micold_daemon::orchestrator::workspace_warnings::WorkspaceWarnings;
+    for (dialect, handle, _keep) in handles() {
+        let store = WorkspaceWarnings::new(Arc::clone(&handle), TenantId::default());
+        let clash = Warning::SkillClash {
+            skill: "lint".into(),
+            harness: "api".into(),
+            other: "web".into(),
+        };
+        let hooks = Warning::Ignored {
+            repository: "web".into(),
+            item: "hooks".into(),
+        };
+        store.record("p", &[clash.clone(), hooks], 10).unwrap();
+        store.record("p", &[clash], 20).unwrap();
+        let list = store.list("p").unwrap();
+        assert_eq!(list.len(), 2, "{dialect}: {list:?}");
+        assert_eq!(list[0].kind, "skill_clash", "{dialect}");
+        assert_eq!(list[0].args["skill"], "lint");
+        assert_eq!(list[0].last_seen, 20);
+        assert_eq!(list[1].kind, "ignored_item");
+        assert!(store.list("other").unwrap().is_empty());
+    }
+}

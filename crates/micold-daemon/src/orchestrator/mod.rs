@@ -74,6 +74,7 @@ pub mod upstreams;
 pub mod user_ops;
 pub mod view;
 pub mod watch;
+pub mod workspace_warnings;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};
