@@ -567,7 +567,8 @@ impl Ports {
             )
             .await
         } else {
-            // An unreadable backup fails the start, retried on the next tick (review A M5 F1).
+            // An unreadable backup fails the start (review A M5 F1): a Running pod's restart is
+            // retried next tick; a pod not yet Running counts a failed attempt.
             let restoring = self.restore(&*directory, &tokens, &record, daemon).await?;
             start_after_restore(
                 &restoring,

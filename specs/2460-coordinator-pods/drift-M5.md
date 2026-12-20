@@ -39,8 +39,10 @@
 - **Kind C7**: the briefing check is the restored sentence's text (`restored from its last
   backup`); `state` at or after C4's backup head is checked with `git merge-base --is-ancestor`.
 - **Unreadable backup** (review A M5 F1): a failed read of the stored backup (store error, join
-  error) is not "no backup". `Ports::restore` returns an error, the session start fails and the
-  next tick retries it, so a new empty area never replaces the only good backup. Unit test
+  error) is not "no backup". `Ports::restore` returns an error and the session start fails, so a
+  new empty area never replaces the only good backup. A Running pod's restart is retried on the
+  next tick with nothing counted; a pod not yet Running takes the failed-attempt path, which
+  replaces the instance and counts an FR-005 attempt (review A M5 round 2). Unit test
   `coordinator_hooks::an_unreadable_backup_fails_the_start_and_none_stored_does_not`.
 - **Files outside the plan's list** (review B M5 F1), each changed for the reason given:
   - `crates/micold-core/src/orchestrator/mod.rs`: re-exports `AreaFate` for the daemon.
@@ -52,3 +54,5 @@
   - `crates/micold-daemon/tests/one_session_per_worktree.rs`: the link tests of T044's server arm.
   - `crates/micold-daemon/tests/orchestrator/coordinator_runtime_store.rs`: the
     `set_restore_failed` store test.
+- **`notes/old.md`** (plan-drift MISSING): test content written inside the coordinator's area by
+  kind C7 (T047), not a repository path.
