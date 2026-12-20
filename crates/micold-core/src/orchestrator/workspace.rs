@@ -64,21 +64,121 @@ pub struct WorkspacePlan {
 
 /// Rewrite deny rule `rule` of repository `label` under `./<label>/` (`Read(./secrets/**)` of
 /// `web` is `Read(./web/secrets/**)`); `None` for a rule with no path, which then does not apply.
+/// Only the file tools carry a path; an absolute path or one leaving the repository has no anchor.
 pub fn anchor_deny(label: &str, rule: &str) -> Option<String> {
-    let _ = (label, rule);
-    None
+    let (tool, rest) = rule.split_once('(')?;
+    let path = rest.strip_suffix(')')?;
+    if !matches!(
+        tool,
+        "Read" | "Edit" | "Write" | "MultiEdit" | "NotebookEdit" | "Glob" | "Grep"
+    ) {
+        return None;
+    }
+    let path = path.strip_prefix("./").unwrap_or(path);
+    if path.is_empty()
+        || path.starts_with('/')
+        || path.starts_with('~')
+        || path.split('/').any(|s| s == "..")
+    {
+        return None;
+    }
+    Some(format!("{tool}(./{label}/{path})"))
+}
+
+fn single_quoted(text: &str) -> String {
+    format!("'{}'", text.replace('\'', r"'\''"))
 }
 
 /// The command a harness hook runs: in the harness worktree, with `$CLAUDE_PROJECT_DIR` set to it.
 pub fn wrap_hook(harness_worktree: &str, command: &str) -> String {
-    let _ = harness_worktree;
-    command.to_owned()
+    let dir = single_quoted(harness_worktree);
+    format!("cd {dir} && CLAUDE_PROJECT_DIR={dir} {command}")
 }
 
 /// The plan for a workspace of `harness` and `others`, under the `managed` deny rules (FR-096).
-pub fn workspace_layers(harness: &RepoFiles, others: &[RepoFiles], managed: &[String]) -> WorkspacePlan {
-    let _ = (harness, others, managed);
-    WorkspacePlan::default()
+pub fn workspace_layers(
+    harness: &RepoFiles,
+    others: &[RepoFiles],
+    managed: &[String],
+) -> WorkspacePlan {
+    if others.is_empty() {
+        return WorkspacePlan::default();
+    }
+    let mut plan = WorkspacePlan {
+        harness: Some(harness.label.clone()),
+        deny: managed.to_vec(),
+        skills: harness
+            .skills
+            .iter()
+            .map(|s| (s.clone(), harness.label.clone()))
+            .collect(),
+        warnings: Vec::new(),
+    };
+    for other in others {
+        let ignore = |item: &str| Warning::Ignored {
+            repository: other.label.clone(),
+            item: item.to_owned(),
+        };
+        let unparseable = |file: &str| Warning::Unparseable {
+            repository: other.label.clone(),
+            file: file.to_owned(),
+        };
+        match &other.settings {
+            FileState::Absent => {}
+            FileState::Unparseable => plan.warnings.push(unparseable(".claude/settings.json")),
+            FileState::Parsed(settings) => {
+                let permissions = settings.get("permissions");
+                let rules = |key: &str| -> Vec<String> {
+                    permissions
+                        .and_then(|p| p.get(key))
+                        .and_then(Value::as_array)
+                        .map(|a| {
+                            a.iter()
+                                .filter_map(Value::as_str)
+                                .map(str::to_owned)
+                                .collect()
+                        })
+                        .unwrap_or_default()
+                };
+                for rule in rules("deny") {
+                    match anchor_deny(&other.label, &rule) {
+                        Some(anchored) => plan.deny.push(anchored),
+                        None => plan.warnings.push(ignore(&format!("deny {rule}"))),
+                    }
+                }
+                for key in ["allow", "ask"] {
+                    if !rules(key).is_empty() {
+                        plan.warnings.push(ignore(key));
+                    }
+                }
+                for key in ["env", "hooks"] {
+                    if settings.get(key).is_some() {
+                        plan.warnings.push(ignore(key));
+                    }
+                }
+            }
+        }
+        match &other.mcp {
+            FileState::Absent => {}
+            FileState::Unparseable => plan.warnings.push(unparseable(".mcp.json")),
+            FileState::Parsed(_) => plan.warnings.push(ignore("mcp")),
+        }
+        // Only the harness's copy shadows: two other repositories' skills both stay nested.
+        for skill in &other.skills {
+            if harness.skills.contains(skill) {
+                plan.warnings.push(Warning::SkillClash {
+                    skill: skill.clone(),
+                    harness: harness.label.clone(),
+                    other: other.label.clone(),
+                });
+            } else {
+                plan.skills.push((skill.clone(), other.label.clone()));
+            }
+        }
+    }
+    plan.skills.sort();
+    plan.warnings.sort();
+    plan
 }
 
 #[cfg(test)]
@@ -149,7 +249,9 @@ mod tests {
         assert_eq!(anchor_deny("web", "Read(../x)"), None);
         let web = repo(
             "web",
-            FileState::Parsed(json!({"permissions": {"deny": ["Read(./secrets/**)", "Bash(curl:*)"]}})),
+            FileState::Parsed(
+                json!({"permissions": {"deny": ["Read(./secrets/**)", "Bash(curl:*)"]}}),
+            ),
             FileState::Absent,
             &[],
         );
@@ -162,8 +264,10 @@ mod tests {
     fn a_harness_allow_does_not_remove_an_anchored_or_managed_deny() {
         let api = repo(
             "api",
-            FileState::Parsed(json!({"permissions": {"allow": ["Read(./web/secrets/**)", "Bash(rm:*)"]},
-                                     "hooks": {"PreToolUse": []}})),
+            FileState::Parsed(
+                json!({"permissions": {"allow": ["Read(./web/secrets/**)", "Bash(rm:*)"]},
+                                     "hooks": {"PreToolUse": []}}),
+            ),
             FileState::Absent,
             &[],
         );
@@ -181,8 +285,10 @@ mod tests {
     fn everything_else_of_another_repository_is_ignored_and_warned() {
         let web = repo(
             "web",
-            FileState::Parsed(json!({"permissions": {"allow": ["Bash(ls)"], "ask": ["Bash(git push:*)"]},
-                                     "hooks": {"PostToolUse": []}, "env": {"X": "1"}})),
+            FileState::Parsed(
+                json!({"permissions": {"allow": ["Bash(ls)"], "ask": ["Bash(git push:*)"]},
+                                     "hooks": {"PostToolUse": []}, "env": {"X": "1"}}),
+            ),
             FileState::Parsed(json!({"mcpServers": {"web-db": {}}})),
             &[],
         );
@@ -203,8 +309,18 @@ mod tests {
     #[test]
     fn a_skill_clash_lists_the_harness_copy_and_names_both_repositories() {
         let plan = workspace_layers(
-            &repo("api", FileState::Absent, FileState::Absent, &["deploy", "lint"]),
-            &[repo("web", FileState::Absent, FileState::Absent, &["deploy", "storybook"])],
+            &repo(
+                "api",
+                FileState::Absent,
+                FileState::Absent,
+                &["deploy", "lint"],
+            ),
+            &[repo(
+                "web",
+                FileState::Absent,
+                FileState::Absent,
+                &["deploy", "storybook"],
+            )],
             &[],
         );
         assert_eq!(
@@ -260,7 +376,10 @@ mod tests {
             &[],
         );
         let first = workspace_layers(&api, std::slice::from_ref(&web), &[]);
-        assert_eq!((first.harness.as_deref(), first.deny.as_slice()), (Some("api"), &["Read(./web/secrets/**)".to_owned()][..]));
+        assert_eq!(
+            (first.harness.as_deref(), first.deny.as_slice()),
+            (Some("api"), &["Read(./web/secrets/**)".to_owned()][..])
+        );
         let second = workspace_layers(&web, std::slice::from_ref(&api), &[]);
         assert_eq!(second.harness.as_deref(), Some("web"));
         assert_eq!(second.deny, ["Read(./api/keys/**)"]);

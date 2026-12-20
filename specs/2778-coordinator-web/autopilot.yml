@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M2 (T019-T033) on branch claude/project-thread-9f072k"
+next_step: "M2: continue from handover (T027 unit.rs fields, then T019/T020/T022-T024/T026, T028-T033)"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -107,6 +107,18 @@ tasks:
       - gate: "Playwright e2e/stack coordinators.spec.ts, project-repositories.spec.ts; e2e pseudo/rtl/screenshots additions (T001, T002, T016, T018 three engines)"
         status: run
         result: "green in CI run-e2e on a06cdd322 (run 50668062200): real stack chromium https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968104, firefox https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968371, webkit https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968080; mock chromium/firefox/webkit green; kind e2e and PostgreSQL+SQLite tests green. T018 left unticked: quickstart section B visual pass is a person's step, not done"
+  - id: M2-followup,T021,T025
+    unit: milestone unit M2 part 1
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator -- project_re migration; cargo test -p micold-core --lib orchestrator::workspace; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; bash scripts/tests/e2e-kind.test.sh"
+        status: run
+        result: "pass on SQLite (PostgreSQL skipped locally, CI runs it); 9 workspace table tests green; clippy clean; e2e-kind 59 cases"
+      - gate: "kind e2e, Playwright stack"
+        status: excluded
+        reason: "not runnable in the cloud container; CI is the gate"
   - id: S
     unit: spec unit
     model: opus
@@ -314,13 +326,29 @@ reviews:
     verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
 declined: []
-handover: None.
+handover: |
+  M2 part 1 done (commits 600d0e4c5..HEAD on claude/project-thread-9f072k, pushed, no PR yet):
+  - Followup fixed (repository ids, placements on removed id, PLACEMENT_INSERT): migration
+    0022_units_workspace_reservations.sql (both dialects) now holds only project_registry.repository_seq
+    (high-water); T028 appends units.session_id, units.workspace, placement_reservations,
+    project_settings_warnings to the same file (unshipped, so editable). Reported placements file under
+    the repository whose URL is the registry row's, else the earliest added. Test
+    project_repositories.rs repository_ids_are_never_reused_and_placements_follow_their_repository.
+    The e2e gate for this bug (US12 add/remove/re-add then stale confirm) must still be added to T022
+    tools.rs or project-repositories.spec.ts.
+  - T021 done: kind suite `coordinator` registered (Cargo.toml, tests/coordinator/main.rs, KNOWN_SUITES,
+    runs in the generic loop of e2e-kind.sh); tools.rs holds only its doc, T022 writes the cases and may
+    need its own chart values (two daemons) and an e2e-kind.sh step like tokens.
+  - T025 done and workspace.rs of T027 done (crates/micold-core/src/orchestrator/workspace.rs: RepoFiles,
+    FileState, Warning, WorkspacePlan, anchor_deny, wrap_hook, workspace_layers); T027's unit.rs
+    `workspace` and `session_id` fields still open, so T027 stays unticked.
+  Next: T027 unit.rs; T019 probes; T020, T022, T023, T024, T026 red; T028-T033. tasks.md not ticked yet
+  (tick T021 and T025 there).
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
   - "M1 review A: LinkDirectory::list() now reads coordinator_views and project_repository_views on every call; cache them and refresh on their Notify (crates/micold-daemon/src/orchestrator/directory.rs)."
   - "M1 review A: update_project's repository_url writes the harness row without check_repository_url or duplicate/in-use checks; a UNIQUE clash answers internal (db/projects.rs update)."
-  - "M1 review A: repository ids r{max+1} are reused after removing the newest, remove_repository leaves placements on the removed id, and PLACEMENT_INSERT files a reported placement under the current harness; fix before M2 placement reads them."
   - "M1 review A: add_project_repository with default_branch is two writes; make it one transaction."
   - "M1 review A: change_repositories on PostgreSQL reads then writes without a row lock; lock the project (FOR UPDATE) and map constraint conflicts to typed refusals."
 
