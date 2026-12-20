@@ -485,6 +485,15 @@ pub fn serve_tool(
             )?;
             let snapshot = handle.block_on(env.directory.list());
             let (session, _, _) = session_place(&snapshot, &unit)?;
+            if let Some(model) = args
+                .get("model")
+                .and_then(serde_json::Value::as_str)
+                .filter(|_| tool == "create_session")
+            {
+                handle
+                    .block_on(env.directory.set_model(&unit.daemon, &session, Some(model)))
+                    .map_err(api)?;
+            }
             handle
                 .block_on(
                     env.directory

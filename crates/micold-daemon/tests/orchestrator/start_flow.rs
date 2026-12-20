@@ -672,6 +672,22 @@ mod calls {
                 .push(format!("prompt {daemon} {session} {text}"));
             async { Ok(()) }.boxed()
         }
+        fn set_model<'a>(
+            &'a self,
+            daemon: &'a str,
+            session: &'a str,
+            model: Option<&'a str>,
+        ) -> futures_util::future::BoxFuture<
+            'a,
+            Result<(), micold_daemon::orchestrator::directory::ApiError>,
+        > {
+            use futures_util::FutureExt;
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("model {daemon} {session} {}", model.unwrap_or("")));
+            async { Ok(()) }.boxed()
+        }
         fn end_session<'a>(
             &'a self,
             daemon: &'a str,
@@ -769,7 +785,7 @@ mod calls {
         call(
             mine.clone(),
             "create_session",
-            r#"{"ref":"a / feat","prompt":"build"}"#,
+            r#"{"ref":"a / feat","prompt":"build","model":"opus"}"#,
         )
         .unwrap();
         for result in [&hood, &listed] {
@@ -815,7 +831,7 @@ mod calls {
         let log = directory.calls.lock().unwrap().join("|");
         assert_eq!(
             log,
-            "prompt d1 s1 go|prompt d1 s1 build|end d1 s1|rm d1 p1 /d1/api/feat"
+            "prompt d1 s1 go|model d1 s1 opus|prompt d1 s1 build|end d1 s1|rm d1 p1 /d1/api/feat"
         );
     }
 }
