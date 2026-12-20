@@ -218,3 +218,231 @@ fn workspace_warnings_are_recorded_once_each_and_listed_newest_first() {
         assert!(store.list("other").unwrap().is_empty());
     }
 }
+
+mod service {
+    use std::collections::BTreeSet;
+    use std::sync::Mutex;
+
+    use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
+    use micold_daemon::orchestrator::start_flow::{start_unit, StartOps, StartRefusal};
+
+    use super::*;
+
+    /// Daemons that fail the repositories or starts named, and record every call.
+    #[derive(Default)]
+    struct Fake {
+        fail_worktree: Vec<(&'static str, &'static str)>,
+        fail_start: Vec<&'static str>,
+        calls: Mutex<Vec<String>>,
+    }
+
+    impl StartOps for Fake {
+        fn create_worktree(
+            &self,
+            daemon: &str,
+            repository: &PlacedRepository,
+            branch: &str,
+        ) -> Result<String, String> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("make {daemon} {}", repository.label));
+            if self
+                .fail_worktree
+                .iter()
+                .any(|(d, r)| *d == daemon && *r == repository.label)
+            {
+                return Err("clone failed".into());
+            }
+            Ok(format!("/{daemon}/{}/{branch}", repository.label))
+        }
+        fn remove_worktree(&self, daemon: &str, path: &str) {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("remove {daemon} {path}"));
+        }
+        fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String> {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("start {daemon} {}", worktrees.len()));
+            if self.fail_start.contains(&daemon) {
+                return Err("start failed".into());
+            }
+            Ok(format!("s-{daemon}"))
+        }
+    }
+
+    fn repos(labels: &[&str]) -> Vec<PlacedRepository> {
+        labels
+            .iter()
+            .map(|l| PlacedRepository {
+                id: (*l).into(),
+                label: (*l).into(),
+                url: Some(format!("https://github.com/o/{l}")),
+            })
+            .collect()
+    }
+
+    fn daemon(id: &str, load: u64, clonable: &[&str]) -> Candidate {
+        Candidate {
+            daemon: id.into(),
+            healthy: true,
+            current_version: true,
+            headroom: true,
+            load,
+            placements: BTreeSet::new(),
+            clonable: clonable.iter().map(|s| (*s).to_string()).collect(),
+        }
+    }
+
+    fn store() -> (SqlReservationStore, tempfile::TempDir) {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+        (reservations(&handle), dir)
+    }
+
+    /// SC-013: three repositories, one workspace of three worktrees in label order, one session.
+    #[test]
+    fn a_three_repository_project_starts_one_session_over_three_worktrees() {
+        let (res, _dir) = store();
+        let fake = Fake::default();
+        let all = ["web", "api", "docs"];
+        let started = start_unit(
+            &res,
+            &fake,
+            &[daemon("d1", 0, &all)],
+            &repos(&all),
+            "c/a/x",
+            "x",
+            1,
+        )
+        .unwrap();
+        assert_eq!(started.worktrees, ["/d1/api/x", "/d1/docs/x", "/d1/web/x"]);
+        assert_eq!(started.session, "s-d1");
+        assert_eq!(res.held("d1", 1).unwrap(), 0, "confirmed: released");
+    }
+
+    /// FR-012, FR-016: the first failing worktree deletes the ones made, releases the
+    /// reservation and the next candidate starts it.
+    #[test]
+    fn a_failing_worktree_leaves_nothing_and_the_next_daemon_starts_it() {
+        let (res, _dir) = store();
+        let fake = Fake {
+            fail_worktree: vec![("d1", "web")],
+            ..Fake::default()
+        };
+        let all = ["api", "web"];
+        let started = start_unit(
+            &res,
+            &fake,
+            &[daemon("d1", 0, &all), daemon("d2", 1, &all)],
+            &repos(&all),
+            "c/a/x",
+            "x",
+            1,
+        )
+        .unwrap();
+        assert_eq!(started.daemon, "d2");
+        let calls = fake.calls.lock().unwrap().clone();
+        assert_eq!(
+            calls,
+            [
+                "make d1 api",
+                "make d1 web",
+                "remove d1 /d1/api/x",
+                "make d2 api",
+                "make d2 web",
+                "start d2 2",
+            ]
+        );
+        assert_eq!(res.held("d1", 1).unwrap() + res.held("d2", 1).unwrap(), 0);
+    }
+
+    /// SC-006: a failing session start retries on the next daemon.
+    #[test]
+    fn a_failing_start_retries_on_the_next_daemon() {
+        let (res, _dir) = store();
+        let fake = Fake {
+            fail_start: vec!["d1"],
+            ..Fake::default()
+        };
+        let started = start_unit(
+            &res,
+            &fake,
+            &[daemon("d1", 0, &["api"]), daemon("d2", 0, &["api"])],
+            &repos(&["api"]),
+            "c/a/x",
+            "x",
+            1,
+        )
+        .unwrap();
+        assert_eq!(started.daemon, "d2");
+        assert!(fake
+            .calls
+            .lock()
+            .unwrap()
+            .contains(&"remove d1 /d1/api/x".to_owned()));
+    }
+
+    /// FR-012: no candidate is `no_capacity`; an unreachable repository is named, never a daemon.
+    #[test]
+    fn no_candidate_is_no_capacity_naming_the_repository() {
+        let (res, _dir) = store();
+        let fake = Fake::default();
+        let none = start_unit(&res, &fake, &[], &repos(&["api"]), "k", "x", 1).unwrap_err();
+        assert_eq!(none.code(), "no_capacity");
+        let unreachable = start_unit(
+            &res,
+            &fake,
+            &[daemon("d1", 0, &["api"])],
+            &repos(&["api", "web"]),
+            "k",
+            "x",
+            1,
+        )
+        .unwrap_err();
+        assert_eq!(
+            unreachable,
+            StartRefusal::NoCapacity {
+                repository: Some("web".into())
+            }
+        );
+        assert!(unreachable.cause().contains("web") && !unreachable.cause().contains("d1"));
+        let failing = Fake {
+            fail_worktree: vec![("d1", "web")],
+            ..Fake::default()
+        };
+        let all_failed = start_unit(
+            &res,
+            &failing,
+            &[daemon("d1", 0, &["api", "web"])],
+            &repos(&["api", "web"]),
+            "k",
+            "x",
+            1,
+        )
+        .unwrap_err();
+        assert!(all_failed.cause().contains("web"), "{}", all_failed.cause());
+        assert!(fake.calls.lock().unwrap().is_empty(), "nothing made");
+    }
+
+    /// One start per unit at a time.
+    #[test]
+    fn a_second_start_of_the_same_unit_is_refused_while_one_is_in_flight() {
+        let (res, _dir) = store();
+        res.reserve("d1", "k", 1).unwrap();
+        let refusal = start_unit(
+            &res,
+            &Fake::default(),
+            &[daemon("d1", 0, &["api"])],
+            &repos(&["api"]),
+            "k",
+            "x",
+            2,
+        )
+        .unwrap_err();
+        assert_eq!(refusal, StartRefusal::InFlight);
+    }
+}
