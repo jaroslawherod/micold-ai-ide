@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: spec
-next_step: Dispatch the round-1 spec review (prompt /tmp/scratch-2778/spec-review-r1-prompt.txt, snapshot 0c2027834c694c9debf0139a0442b9a0a534ed6d:3ad2e55bbecacf714cca348b2571b25c6e2c8891), fix findings, then clarify, plan.md and the milestone plan.
+next_step: Dispatch the round-2 spec review (prompt /tmp/scratch-2778/spec-review-r2-prompt.txt, model sonnet), act on it, then clarify (three NEEDS CLARIFICATION markers), plan.md and the milestone plan.
 prs: []
 milestones: []
 tasks:
@@ -24,7 +24,7 @@ tasks:
     gates:
       - gate: spec-review
         status: run
-        result: round 1 not yet run
+        result: round 1 CHANGES, fixed in af6faf4; round 2 (sonnet, re-review) pending, snapshot a28cac17a6a3f2a24c6e1d83fc19f8ebdf351de3:af6faf4ad8a2d69eb884a0a5deae115c20ba90aa
 decisions:
   - id: D1
     phase: spec
@@ -38,7 +38,14 @@ decisions:
     answer: No preflight, no branch-start.sh, no PR, no builds; reviewer prompt written to /tmp/scratch-2778 for the orchestrator to dispatch.
     by: supervisor
     evidence: unit prompt.
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec.md
+    head: 134a7ea1b92fab5c3707050ef43276c587dad9d8
+    snapshot: "0c2027834c694c9debf0139a0442b9a0a534ed6d:3ad2e55bbecacf714cca348b2571b25c6e2c8891"
+    verdict: "CHANGES: 1 BLOCKER, 5 MAJOR, 2 MINOR (all fixed in af6faf4)"
+
 declined: []
 handover: None.
 escalation: None.
