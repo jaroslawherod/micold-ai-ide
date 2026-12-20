@@ -9,10 +9,12 @@
 # renamed or removed here. Any failure from `quiesced` on deletes the new cluster (migrate_on_exit), so
 # the previous script can start the old stack again.
 
-# Left out of the copy and of its checks (rsync patterns, anchored at a daemon directory): build
-# artifacts and worktrees of the clones, toolchains and caches in HOME, and Claude Code session
-# history (its settings, skills and plugins stay). Clones, config and credentials are carried.
-MIG_EXCLUDES="/repos/*/*/target-shared /repos/*/*/target /repos/*/*/.claude/worktrees /home/.rustup /home/.cargo /home/.cache /home/.npm /home/.local /home/.claude/projects /home/.claude/sessions /home/.claude/cache /home/.claude/backups /home/.claude/shell-snapshots /home/.claude/session-env /home/.claude/usage-data"
+# Left out of the copy and of its checks (rsync patterns, anchored at a daemon directory; `*` stops at a
+# `/` for rsync): build artifacts of the clones and of the worktrees under their .claude/worktrees,
+# toolchains and caches in HOME, and Claude Code's pure caches (its settings, skills, plugins, and the
+# history a session resumes from, projects/ and sessions/, are carried). Clones, their worktrees with
+# uncommitted work, config and credentials are carried (FR-021, SC-005; the owner's decision on #2657 T036).
+MIG_EXCLUDES="/repos/*/*/target-shared /repos/*/*/target /repos/*/*/.claude/worktrees/*/target-shared /repos/*/*/.claude/worktrees/*/target /home/.rustup /home/.cargo /home/.cache /home/.npm /home/.local /home/.claude/cache /home/.claude/backups /home/.claude/shell-snapshots /home/.claude/session-env /home/.claude/usage-data"
 MIG_PHASES="preflight quiesced copied dumped restored enrolled verified"
 MIG_NS=micold-migrate
 MIG_ARMED=0

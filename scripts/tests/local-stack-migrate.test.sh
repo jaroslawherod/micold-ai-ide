@@ -250,6 +250,35 @@ run "$tmp/one.log" "$d"; rc=$?
 check "fewer old directories than the count: local-1 starts new and the summary says so" \
   bash -c '[ "$1" = 0 ] && grep -q "local-1 has no old directory: it starts as a new daemon" "$2.out" && ! grep -q "subPath: daemon-pvc-1" "$2".m.*' _ "$rc" "$tmp/one.log"
 
+# --- What the copy leaves out (FR-021, SC-005; #2657 T036) ---------------------------------------------
+# A clone's worktree (with its uncommitted file) and Claude's session history are carried; build dirs
+# inside the clone and its worktrees are not. The list is run through the same `find -prune` the Jobs
+# use for the digests and the copy's check, and through rsync when it is installed.
+x="$tmp/excl"; rm -rf "$x"
+for f in repos/octo/repo/.git/HEAD repos/octo/repo/src/lib.rs repos/octo/repo/.claude/worktrees/issue-1/e2e-uncommitted.txt \
+  repos/octo/repo/.claude/worktrees/issue-1/.git repos/octo/repo/.claude/worktrees/issue-1/src/main.rs \
+  home/.claude/projects/-repos-octo-repo/s.jsonl home/.claude/sessions/s.json home/.claude/settings.json \
+  repos/octo/repo/target/x.o repos/octo/repo/target-shared/x.o repos/octo/repo/.claude/worktrees/issue-1/target/x.o \
+  repos/octo/repo/.claude/worktrees/issue-1/target-shared/x.o home/.cache/c home/.claude/cache/c home/.claude/usage-data/u; do
+  mkdir -p "$x/daemon-0/$(dirname "$f")"; echo "$f" >"$x/daemon-0/$f"
+done
+mig_kept_by_find() { local e pr=""; set -f; for e in $MIG_EXCLUDES; do pr="$pr -path */${e#/} -o"; done
+  (cd "$1" && find daemon-0 \( $pr -false \) -prune -o -type f -print | sort); set +f; }
+kept="$(mig_kept_by_find "$x")"
+carried_ok=1; for f in repos/octo/repo/.claude/worktrees/issue-1/e2e-uncommitted.txt repos/octo/repo/.claude/worktrees/issue-1/.git \
+  repos/octo/repo/src/lib.rs home/.claude/projects/-repos-octo-repo/s.jsonl home/.claude/sessions/s.json home/.claude/settings.json; do
+  printf '%s\n' "$kept" | grep -qxF "daemon-0/$f" || { carried_ok=0; echo "not carried: $f"; }
+done
+check "the digests and the copy's check cover a worktree's files and the session history" [ "$carried_ok" = 1 ]
+check "the digests and the copy's check skip build dirs of the clone and of its worktrees, and caches" bash -c '! grep -qE "/(target|target-shared|\.cache|cache|usage-data)/" <<<"$1"' _ "$kept"
+if command -v rsync >/dev/null; then
+  rm -rf "$tmp/excl-dst"; mkdir "$tmp/excl-dst"; ex=""; set -f; for e in $MIG_EXCLUDES; do ex="$ex --exclude=$e"; done
+  rsync -aHc $ex "$x/daemon-0/" "$tmp/excl-dst/"; set +f
+  check "rsync carries a worktree's files and the session history, and leaves build dirs and caches" bash -c 'cd "$1" && [ -s repos/octo/repo/.claude/worktrees/issue-1/e2e-uncommitted.txt ] && [ -s home/.claude/projects/-repos-octo-repo/s.jsonl ] && [ -s home/.claude/sessions/s.json ] && [ -z "$(find . -type d \( -name target -o -name target-shared -o -name cache -o -name usage-data -o -name .cache \))" ]' _ "$tmp/excl-dst"
+else
+  echo "skip  rsync is not installed: the copy's patterns are checked through find only"
+fi
+
 # --- remove-old-layout (T024, FR-027) -----------------------------------------------------------------------
 d="$tmp/rm-unverified"; mk_old "$d"; mkdir -p "$d/migration"; echo copied >"$d/migration/state"; before="$(snapshot_old "$d")"
 RUN_ARGS=remove-old-layout run "$tmp/rm1.log" "$d"; rc=$?
