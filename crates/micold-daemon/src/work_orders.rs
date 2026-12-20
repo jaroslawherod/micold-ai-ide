@@ -64,6 +64,7 @@ pub async fn accept(
     req: u64,
     project: &Path,
     order: WorkOrder,
+    arrived: u64,
 ) -> Option<(ClientMsg, TaskEnd)> {
     if order.kind == WorkOrderKind::Clone {
         clone(state, id, req, order).await;
@@ -93,7 +94,7 @@ pub async fn accept(
     // The project's author, for the sessions it starts with no order of their own (#2248).
     state.remember_project_identity(project, order.git_identity.as_ref());
     if order.kind == WorkOrderKind::Location {
-        hold_location(state, id, req, project, &order, listed).await;
+        hold_location(state, id, req, project, &order, listed, arrived).await;
         return None;
     }
     let create = match order.worktree_create(req, project.to_path_buf()) {
@@ -170,6 +171,7 @@ async fn hold_location(
     project: &Path,
     order: &WorkOrder,
     listed: bool,
+    arrived: u64,
 ) {
     let dir = match order.location_dir() {
         Ok(dir) => dir,
@@ -201,16 +203,18 @@ async fn hold_location(
     let held = {
         let (state, order) = (Arc::clone(state), order.clone());
         tokio::task::spawn_blocking(move || {
-            state.begin_location_task(
-                id,
-                &order.task_id,
-                &order.project_identity,
-                order.token.as_ref(),
-                &order.env_allowlist,
-                &order.upstreams,
-                order.git_identity.as_ref(),
-                &cwd,
-            )
+            crate::task_tokens::as_of(arrived, || {
+                state.begin_location_task(
+                    id,
+                    &order.task_id,
+                    &order.project_identity,
+                    order.token.as_ref(),
+                    &order.env_allowlist,
+                    &order.upstreams,
+                    order.git_identity.as_ref(),
+                    &cwd,
+                )
+            })
         })
         .await
         .unwrap_or_else(|e| Err(std::io::Error::other(e)))

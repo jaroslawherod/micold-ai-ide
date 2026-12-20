@@ -1047,6 +1047,10 @@ pub struct InProcess {
     /// One lock per daemon and project, held while its setup command is changed, sent to the
     /// daemon or forgotten with the project, so those never interleave.
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
+    /// Held shared while a location order reads its token and is delivered, and exclusively while a
+    /// token change is told to its holders: an order that read the old value reaches the daemon
+    /// before the change does, never after it (#2780).
+    token_changes: tokio::sync::RwLock<()>,
     /// One watch per online daemon, the feed's source of rows (BUG-2213).
     watches: super::watch::Watches,
     /// Where a structured session the orchestrator started is recorded as a unit (#2450); `None`
@@ -1067,6 +1071,7 @@ impl InProcess {
             jira: super::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
+            token_changes: tokio::sync::RwLock::new(()),
             units: None,
         }
     }
@@ -1667,6 +1672,9 @@ impl InProcess {
         };
         // The capability gap is refused before any token is handed over (review A F5).
         self.require_relay(daemon, found.identity.as_str()).await?;
+        // Held from reading the token to noting the hand-over: a replacement waits for this order,
+        // so its update lands after the old value, and finds the note (#2780).
+        let _no_change = self.token_changes.read().await;
         let task = TaskId::for_location(&location_id(project, Some(dir)));
         let (identity, asked, dir_name) = (found.identity.clone(), task.clone(), dir.to_owned());
         let handed = tokio::task::spawn_blocking(move || {
@@ -2536,6 +2544,7 @@ impl InProcess {
 
     /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
     async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
+        let _changing = self.token_changes.write().await;
         for (daemon, name, tasks) in self.shared.handovers().holders(token) {
             let msg = match &value {
                 Some(value) => ClientMsg::TokenUpdate {
@@ -2576,6 +2585,7 @@ impl InProcess {
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
     /// (#2175 M16, FR-042).
     async fn tell_upstream_holders(&self, name: &str, value: Option<SecretToken>) {
+        let _changing = self.token_changes.write().await;
         for (daemon, tasks) in self.shared.handovers().upstream_holders(name) {
             let msg = match &value {
                 Some(value) => ClientMsg::UpstreamUpdate {
