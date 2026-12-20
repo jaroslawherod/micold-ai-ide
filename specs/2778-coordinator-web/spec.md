@@ -101,18 +101,21 @@ prompts stay on the existing attention path (M7 event and M11 record are out of 
   record, the child session's state and the question records (FR-025); the unit's stored four-value
   state is not widened.
 
-### Open questions (each becomes a clarify question)
+### Clarify round 1 (2026-12-20)
 
-- [NEEDS CLARIFICATION: visibility] Does every user of the tenant see every coordinator, or only the
-  creator and owners? Recommended: every owner, operator and viewer sees all coordinators of the
-  tenant (as projects are shared today); only owner and operator change them.
-- [NEEDS CLARIFICATION: unit done] What moves a unit to `done` (FR-026)? A worker's `done` message
-  leaves the unit `running`, so the child shows "ready for review". Without M8 the orchestrator does
-  not read GitHub and cannot see a merge. Recommended: only the coordinator's `close_unit` (or
-  removing the coordinator) moves the unit to `done`; merge detection is M8's, listed in Out of
-  scope.
-- [NEEDS CLARIFICATION: who may answer] May an operator answer a question, or only an owner?
-  Recommended: owner and operator, as for starting a coordinator.
+- Q: Does every user of the tenant see every coordinator? -> A: Yes. Every owner, operator and viewer
+  sees all coordinators of the tenant (as projects are shared today); only owner and operator change
+  them (the user-only controls decision above). _(provisional (jaro to confirm at design review); the install has
+  a single user today, so the choice does not change the goal.)_
+- Q: What moves a unit to `done` (FR-026)? -> A: Only the coordinator's `close_unit`, or removing the
+  coordinator. A worker's `done` leaves the unit `running`. Merge detection needs GitHub events (M8)
+  and stays in Out of scope. _(provisional (jaro to confirm at design review))_
+- Q: May an operator answer a question, or only an owner? -> A: Owner and operator, as for starting a
+  coordinator; a viewer cannot answer. _(provisional (jaro to confirm at design review))_
+- Q: What does a worker `done` with outcome `failed` show? -> A: The child shows `failed`; the unit
+  stays `running` until the coordinator calls `close_unit` (or retries by asking the worker again,
+  which sends a newer `done`; the latest `done` governs). _(agent-resolved: review round 2 finding F1,
+  FR-025/FR-026)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -189,6 +192,9 @@ real tools); assert two rows and their states move as the children change.
 6. **Given** no children, **Then** an empty state tells the user to give the coordinator a goal.
 7. **Given** a coordinator with many children, **Then** the list is ordered with the ones that need
    the user first, then by last activity, and scrolls.
+8. **Given** a child showing `ready for review`, **When** the coordinator calls `close_unit` for it
+   (or the coordinator is removed), **Then** the row shows `done`, greyed and collapsible (FR-024,
+   FR-026).
 
 ---
 
@@ -221,6 +227,9 @@ same request id.
    goes to the user directly (FR-032).
 6. **Given** the asker was stopped, **When** the user opens the question, **Then** it shows as
    `asker gone` and can be dismissed; no answer is delivered.
+7. **Given** the coordinator escalated a question, **When** the coordinator answers it before the
+   user does, **Then** the answer is accepted and delivered, the question leaves "Needs you", and the
+   user's later submit is refused `already_answered` naming the coordinator (FR-031, FR-033).
 
 ---
 
@@ -415,13 +424,15 @@ and the badge.
 - **FR-025**: A child's state is one of six values, shown in this order of precedence: a pending
   question escalated to the user, or a session at a permission prompt (the existing attention state,
   answered in the child's own transcript as today, not an inbox item): `waiting_on_user`; the unit
-  `failed`: `failed`; the unit `stopped`: `stopped`; a `done` report with outcome `succeeded` and a
+  `failed`, or the latest `done` report has outcome `failed`: `failed`; the unit `stopped`: `stopped`; a `done` report with outcome `succeeded` and a
   pull request, unit not `done`: `ready_for_review`; the unit `done`: `done`; otherwise `working`. The
   six values are an enum on the wire, translated by the client. The derivation is one pure function
   (placement in the plan).
 - **FR-026**: A worker's `done` message does not by itself make the unit `done`: the unit stays
   `running` and the child shows `ready_for_review` (or `working` without a pull request). The unit
   becomes `done` when the coordinator calls `close_unit` for it or the coordinator is removed. A
+  `done` with outcome `failed` makes the child show `failed` (FR-025) while the unit stays `running`;
+  the latest `done` governs, and `close_unit` moves the unit to `done` whatever the outcome. A
   session that ends after it sent `done` does not turn the unit `stopped` or `failed`.
 
 **Runtime: durable messages and inbox (M6 minimal)**
