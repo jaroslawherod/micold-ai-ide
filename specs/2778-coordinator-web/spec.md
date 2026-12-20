@@ -145,7 +145,8 @@ notified about failure to not create hundreds of polling monitorings".
   the project on one daemon).
 - **New scope: a runtime task queue per coordinator, shown in the UI** (US10, FR-060 to FR-069). It was
   out of scope (M5 queue). Cut to the smallest useful part: ordered tasks, each for one selected
-  project, with an optional ordering edge, started by the runtime when capacity frees, managed by the coordinator
+  project, with an optional ordering edge, started by the coordinator with `start_task` (the runtime enforces
+  capacity and sends `capacity_free`, 14:41 below), managed by the coordinator
   through tools and by the user (reorder, cancel) in the page. Staying out of M5: the `Touches:`
   overlap hold, decision gates, epics, and epic-level state (Out of scope).
 - **New scope: PR monitors** (US11, FR-070 to FR-079). It was out of scope (M8 PR events). Cut to:
@@ -175,17 +176,11 @@ notified about failure to not create hundreds of polling monitorings".
   the project's repository count; the owner can split a project to narrow it.
 
 - **Question (jaro, 2026-12-20 13:26): how are repository-level skills and settings enforced?** jaro's
-  words: "but how to enforce the project (repository ) level skills and settings". Answer adopted:
-  the worker session starts in the **workspace root**, the directory holding one worktree per repository of
-  its project (FR-090). Each repository's `CLAUDE.md` and `.claude/skills` load on demand when the worker
-  works in that repository (Claude Code's nested discovery; source code.claude.com/docs/en/large-codebases,
-  FR-091). A repository's `.claude/settings.json` is not read from a subdirectory, so the runtime generates
-  the workspace root's `.claude/settings.json` and `.mcp.json` by merging each repository's: deny and ask
-  rules unioned (deny wins), allow rules re-anchored to that repository's absolute path, hooks unioned and
-  each scoped to files in its own repository, MCP server configurations merged, a name clash a typed refusal
-  at workspace creation (FR-092, FR-093). Rules Micold enforces and no repository may bypass go into the
-  session's managed settings (FR-094). Trade-off: the merge is runtime code to build and test (SC-015), and
-  a rule without a path cannot be tied to one repository (FR-093).
+  words: "but how to enforce the project (repository ) level skills and settings". **Superseded by the
+  14:44 and 14:49 answer below.** The first answer (the worker starts at the workspace root, each
+  repository's `CLAUDE.md` and skills load on demand, and the runtime generates the root settings by
+  merging every repository's deny, allow, hook and MCP settings, FR-092 and FR-093 of the earlier text) is
+  withdrawn: no merge of repositories' settings is built.
 - **Decision (jaro, 2026-12-20 14:41, decision card "One project per task"): a task and a worker name
   exactly one project.** The option jaro chose: "A task names one project, which may hold several repos.
   That project's Micold settings apply unchanged; the runtime merges only the repos' own .claude
@@ -194,9 +189,40 @@ notified about failure to not create hundreds of polling monitorings".
   repository of that project. Removed with it: the set of projects in a task, a worker, an enqueue, a PR
   report and a tool ref, the `empty_projects` refusal, and any rule for tokens or settings across projects.
   The project's Micold settings (default prompt, permission mode, environment allowlist, MCP relay, git
-  author, token mapping) apply as for any session of that project (FR-096). Kept: multi-repository projects,
+  author, token mapping) apply as for any session of that project (FR-096). The "merges only the repos' own
+  .claude settings" part of that option is replaced by the 14:49 choice below. Kept: multi-repository projects,
   one PR per repository, the queue and the PR monitors. A change across two projects is two tasks, ordered
-  with `after` when needed.
+  with `after` when needed. jaro, 14:42: "And task is bound to project". **Confirmed, already the rule**
+  (no change): every task, worker and queue row is bound to exactly one project (FR-060, FR-016).
+- **Owner input (jaro, 2026-12-20 14:41): the coordinator assigns the tasks to workers.** jaro's words:
+  "Coordinator assigns the tasks to workers". Adopted: the coordinator, not the runtime, decides which
+  queued task starts and when, with a new tool `start_task {task}` (FR-062). The runtime stores the queue,
+  enforces capacity, placement and the project selection, refuses a start with `no_capacity` when there is
+  no slot, and sends the coordinator a `capacity_free` event when capacity frees, so nothing polls. The
+  runtime no longer starts the task of lowest position by itself (the earlier FR-062 and the scheduler it
+  implied are removed); the queue order is a priority hint of the coordinator and the user, shown in the UI,
+  which the coordinator reads from `list_queue` and from the event. The user can still reorder and cancel.
+  Trade-off: a coordinator that is stopped, failed or slow leaves capacity unused (queued tasks wait for it)
+  where the runtime scheduler would have used it; against that, the coordinator can hold a task back for a
+  reason the runtime cannot see (a decision, a review, a dependency it knows of), and the runtime keeps no
+  scheduling policy.
+- **Question and choice (jaro, 2026-12-20 14:44 and 14:49): which `.claude` harness applies in a
+  multi-repository project, and where do skills come from?** jaro's words (14:44): "Please clarify how to
+  ensure or select project harness for multi repo setup. Source of sills" (sic: skills). He chose on a
+  decision card (14:49) the option "One repo of the project is the harness": "You mark one repo (default:
+  the first) as the harness. Its .claude settings, hooks, MCP and skills apply at the workspace root. Other
+  repos add only CLAUDE.md, skills and deny rules." Adopted (FR-090 to FR-097): the worker's session
+  starts at the workspace root; the **harness repository**, picked by the user in the project settings,
+  supplies the session's `.claude/settings.json`, hooks, `.mcp.json`, root `CLAUDE.md` and skills, applied
+  at the workspace root; every other repository adds only its `CLAUDE.md` and `.claude/skills` (loaded on
+  demand when the worker works there) and its permission deny rules (anchored to its path), and all its
+  other settings, hooks and MCP servers are ignored. Precedence: Micold managed settings, then the harness
+  repository, then the other repositories. A skill name used by the harness and another repository: the
+  harness wins and the runtime records a warning visible in the project settings. Source of skills: the
+  harness repository's `.claude/skills` and each repository's own, never a Micold-owned copy. Trade-offs:
+  there is no merge to build, test or explain, and the user knows which repository governs; against that,
+  a hook, MCP server or allow rule that matters only in a non-harness repository does not run, and the user
+  must move it to the harness repository (or make that one the harness).
 
 ### Clarify round 1 (2026-12-20)
 
@@ -370,13 +396,18 @@ project is refused `project_not_assigned`.
    `a`, **Then** one session runs in one workspace root holding a worktree of `api` and one of `web`, the worker
    holds GitHub tokens for those two repositories only (an attempt on a repository of selected project `d`
    fails), and no result names a daemon (FR-016).
-7. **Given** the worker was started at the workspace root, repository `web`'s `.claude/settings.json` denies
-   `Read(./secrets/**)` and `api` has no such rule, **When** the worker reads `web/secrets/key`, **Then** the read is
-   blocked by the generated root settings; reading `api/secrets/key` is not blocked by that rule; and when it
-   works in `api`, `api`'s own skill is listed and `web`'s is not (FR-091 to FR-093).
-8. **Given** `api` and `web` both define an MCP server named `lint` with different configurations, **When**
-   the coordinator creates a worker for `a`, **Then** the call is refused `mcp_server_conflict` naming the
-   server and both repositories, and nothing is created (FR-093).
+7. **Given** project `a` has repositories `api` (the harness) and `web`, `web`'s `.claude/settings.json` denies
+   `Read(./secrets/**)` and `api` has no such rule, **When** the worker, started at the workspace root, reads
+   `web/secrets/key`, **Then** the read is blocked by `web`'s deny rule anchored to `web`; reading
+   `api/secrets/key` is not blocked by that rule (FR-093).
+8. **Given** the same project, `api` defines a hook and an MCP server and `web` defines a different hook, an
+   MCP server and an allow rule, **When** the worker edits a file in either repository, **Then** `api`'s hook
+   runs, `web`'s hook does not run, `api`'s MCP server is available, `web`'s is not, and `web`'s allow rule
+   grants nothing; and when the worker works in `api` its own skill is listed and when it works in `web` its
+   skill is listed (FR-091 to FR-093).
+9. **Given** `api` (the harness) and `web` both have a skill named `lint`, **When** a workspace is created,
+   **Then** `api`'s `lint` is the one listed, `web`'s is not, and the project settings show a warning naming
+   the skill and both repositories (FR-095).
 
 ---
 
@@ -450,50 +481,59 @@ and the badge.
 
 ---
 
-### User Story 10 - A task queue the runtime runs and the user can reorder (Priority: P2)
+### User Story 10 - A task queue the coordinator starts from, and the user can reorder (Priority: P2)
 
-The coordinator puts tasks in a queue, each for one selected project, optionally
-after another task.
-The runtime starts the next one when capacity frees; nobody keeps the list in a session's head. The
-coordinator's page shows the queue (queued, running, done) and the user can reorder or cancel queued
-tasks.
+The coordinator puts tasks in a queue, each for one selected project, optionally after another task.
+The runtime stores the queue and enforces capacity; the coordinator decides which task starts and when,
+and the runtime tells it when capacity frees, so nobody polls and nobody keeps the list in a session's
+head. The coordinator's page shows the queue (queued, running, done) in the order that is the
+coordinator's and the user's priority hint, and the user can reorder or cancel queued tasks.
 
 **Why this priority**: it turns "many issues" from a conversation into a durable plan, but a single
 goal and a few workers (US1 to US5) already work without it.
 
 **Independent Test**: Playwright with a fake-CLI coordinator that enqueues three tasks (the third
-after the first) with capacity for one worker; assert the first starts, the others show `queued`, the
-next starts when the first is closed, and the user reorder and cancel change what starts.
+after the first) with capacity for one worker; assert nothing starts until the coordinator calls
+`start_task`, the first then starts, a second `start_task` is refused `no_capacity` and that task stays
+`queued`, the coordinator receives `capacity_free` when the first is closed, and the user's reorder and
+cancel change the order the coordinator reads and what it can start.
 
 **Acceptance Scenarios**:
 
-1. **Given** the coordinator enqueues a task for selected project `a`, **When** capacity is free,
-   **Then** the runtime starts a worker for it in `a` and the task shows `running` with a link to
-   that child.
-2. **Given** no capacity (start gate full or no candidate), **When** a task is enqueued, **Then** it
-   shows `queued` and starts when capacity frees, without any polling by the coordinator.
-3. **Given** task B depends on task A, **When** A is not `done`, **Then** B stays `queued` ("waiting
-   for A") however free the capacity; when A is `done`, B becomes startable.
-4. **Given** the user drags a queued task above another, **Then** the order changes for every open
-   window and the runtime starts in the new order.
+1. **Given** the coordinator enqueues a task for selected project `a` and capacity is free, **Then** the task
+   stays `queued` and nothing starts; **When** the coordinator calls `start_task` for it, **Then** the runtime
+   starts a worker for it in `a` and the task shows `running` with a link to that child.
+2. **Given** no capacity (start gate full or no candidate), **When** the coordinator calls `start_task`, **Then**
+   it is refused `no_capacity` and the task stays `queued`; **When** capacity frees, **Then** the coordinator
+   receives one `capacity_free` event naming the tasks it can start, without any polling.
+3. **Given** task B depends on task A, **When** A is not `done`, **Then** `start_task` for B is refused
+   `task_waiting` naming A however free the capacity, and the row shows "waiting for A"; when A is `done`, B can
+   be started.
+4. **Given** the user drags a queued task above another, **Then** the order changes for every open window,
+   `list_queue` and the next `capacity_free` event return the new order, and nothing starts by itself.
 5. **Given** a queued task, **When** the user (or the coordinator) cancels it, **Then** it shows
-   `cancelled` and never starts; a running task cannot be cancelled from the queue (the coordinator
-   ends its worker with `close_unit`).
+   `cancelled` and `start_task` for it is refused `task_finished`; a running task cannot be cancelled from the
+   queue (the coordinator ends its worker with `close_unit`).
 6. **Given** task A failed, **Then** task B that depends on it shows `blocked` and the coordinator
    gets a notice; it may change B's edge with `set_task_after` (which turns B back to `queued`) or cancel B.
 7. **Given** a task naming a project outside the selection, **Then** the
-   enqueue is refused `project_not_assigned` naming it (FR-010).
-8. **Given** an orchestrator restart, **Then** the queue, its order and the running links are intact
-   and no task starts twice.
+   enqueue is refused `project_not_assigned` naming it (FR-010), and so is a `start_task` for a task whose
+   project has left the selection.
+8. **Given** an orchestrator restart, **Then** the queue, its order and the running links are intact, a
+   `capacity_free` event not yet delivered is delivered after it, and a second `start_task` for a task that
+   already started is refused `task_running` (no task starts twice).
 9. **Given** no tasks, **Then** an empty state says the coordinator has not queued any.
 10. **Given** a worker's latest `done` has outcome `failed` and the coordinator calls `close_unit`,
     **Then** the task ends `failed` (not `done`) and a task that depends on it becomes `blocked`; with
     outcome `succeeded` the task ends `done` and the dependent becomes startable (FR-063).
 11. **Given** a task `blocked` because its project left the selection, **When** the project is
-    selected again, **Then** the task goes back to `queued` (FR-062).
-12. **Given** a task naming project `a` with repositories `api` and `web`, **When** it starts, **Then** one
+    selected again, **Then** the task goes back to `queued` and can be started (FR-062).
+12. **Given** a task naming project `a` with repositories `api` and `web`, **When** the coordinator starts it, **Then** one
     worker runs in one workspace with a worktree of each, the task shows one project chip and one child, and no second
     task or `after` edge is needed for a change that spans both repositories (FR-060, FR-062).
+13. **Given** two coordinators and one free slot, **When** both call `start_task` for a task of their own,
+    **Then** one starts and the other is refused `no_capacity`, and each is sent `capacity_free` when the next
+    slot frees (FR-062).
 
 ---
 
@@ -548,16 +588,19 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 
 ### User Story 12 - Manage a project's repositories (Priority: P2)
 
-In the project settings a user sees which repositories make up a project, adds one or removes one. A
-project that was one repository stays one repository until the user adds another; a coordinator task
-for the project then gets a worktree of each repository in one workspace.
+In the project settings a user sees which repositories make up a project, adds one or removes one, and
+picks which one is the harness (the repository whose `.claude` settings, hooks, MCP servers and skills
+apply to a worker's session; the default is the first repository added). A project that was one
+repository stays one repository until the user adds another; a coordinator task for the project then gets
+a worktree of each repository in one workspace.
 
 **Why this priority**: it is what lets one project stand for a product made of several repositories, but
 every earlier story works with one-repository projects.
 
 **Independent Test**: Playwright on the local stack: open the settings of a project, add a second
-repository, reload and assert both are listed, remove it and assert one; plus an e2e where a task for the
-two-repository project starts a worker whose workspace holds two worktrees.
+repository, reload and assert both are listed and the first is marked harness, make the second the harness,
+remove the first, assert one; plus an e2e where a task for the two-repository project starts a worker whose
+workspace holds two worktrees and whose session uses the harness repository's settings.
 
 **Acceptance Scenarios**:
 
@@ -574,9 +617,20 @@ two-repository project starts a worker whose workspace holds two worktrees.
 5. **Given** `a` has repositories on two different owners and no token mapping, **When** a worker
    starts, **Then** each repository gets the token that matches its owner; with a mapping, the mapped
    token serves both (FR-082).
-6. **Given** a viewer, **Then** the repositories are listed and no add or remove control shows.
+6. **Given** a viewer, **Then** the repositories are listed with the harness marked and no add, remove or
+   make-harness control shows.
 7. **Given** a task for `a` is queued and the user adds a repository to `a`, **When** the task starts,
    **Then** its workspace holds the new repository too (FR-084).
+8. **Given** a project `a` of one repository, **Then** that repository is its harness; **When** the user adds a
+   second, **Then** the first stays the harness (the default is the first repository added) and the list marks it.
+9. **Given** `a` of two repositories, **When** the user makes the second the harness, **Then** it is marked in
+   every open window and a worker started afterwards uses its settings, hooks, MCP servers and skills at the
+   workspace root; a worker already running keeps the harness it started with (FR-097, FR-084).
+10. **Given** the harness repository of `a`, **When** the user removes it, **Then** the removal is refused
+    `harness_repository` ("pick another harness first") and nothing changes; after the user picks another
+    harness the removal succeeds; removing the only repository stays `last_repository` (FR-097).
+11. **Given** a workspace was created for `a` and `web`'s skill `lint` clashed with the harness's, **Then** the
+    project settings list a warning naming the skill and both repositories (FR-095).
 
 ---
 
@@ -620,20 +674,29 @@ two-repository project starts a worker whose workspace holds two worktrees.
   repositories need two tokens, one missing (that repository is unreachable, the others unchanged);
   a PR closed unmerged and replaced by a new one for the same repository (the new one governs
   readiness, FR-076); a PR for a repository the unit never held (`not_in_unit`).
-- **Repository settings in a workspace (FR-090 to FR-096)**: two repositories with conflicting rules (an
-  allow in one, a deny in the other: the deny applies in its own repository for path rules and
-  workspace-wide for rules without a path, and no allow loosens it); the same hook defined in two
-  repositories (both kept, each scoped to its own files, so an edit in one repository runs one); the same
-  MCP server name in two repositories (identical configurations collapse to one, different ones are
-  refused `mcp_server_conflict` at workspace creation, nothing created); a repository with no `.claude`
-  (contributes nothing); a settings file that does not parse (`invalid_repository_settings`); a repository's
-  settings edited while a worker runs (not applied until the next workspace); a project of one repository
-  (nothing generated, FR-090); managed settings and a repository that tries to allow the same thing (managed
-  wins).
+- **Harness and repository settings in a workspace (FR-090 to FR-097)**: a repository that is not the
+  harness with a hook, an MCP server, an allow or ask rule or an environment setting (all ignored, only its
+  deny rules, `CLAUDE.md` and skills count); a deny rule of a non-harness repository without a path (a
+  command or a whole tool: ignored, and listed in the project settings with the other ignored items, since
+  it cannot be anchored); the harness and a non-harness repository with opposing rules (a harness allow
+  never loosens a non-harness deny anchored to that repository's path; a managed rule outranks both); a
+  skill name used by the harness and another repository (harness wins, warning, FR-095); the same skill name
+  in two non-harness repositories (each loads where the worker works, no clash, no warning); a repository
+  with no `.claude` (contributes nothing); a harness repository with no `.claude` (the session has only the
+  managed settings and the project's Micold settings); a settings file that does not parse (the repository
+  contributes no settings and the workspace is still created; a warning names the file); the harness changed
+  or a repository's `.claude` edited while a worker runs (not applied until the next workspace, FR-084); a
+  harness change racing a start (the start uses the harness it read once, FR-016); a project of one
+  repository (its repository is the harness; nothing else to choose); the harness repository removed from a
+  project (refused `harness_repository`); managed settings and a repository that tries to allow the same
+  thing (managed wins).
 - **Queue and PRs**: an empty queue; a task whose project was removed from the registry while queued
-  (`blocked`); a dependency on a task that is cancelled while the dependent waits; two orchestrator
-  events freeing the same slot at once (one task starts); the user reorders while the runtime starts
-  the task (it starts once, in whichever order the orchestrator handled first, and the other window
+  (`blocked`); a dependency on a task that is cancelled while the dependent waits; two `start_task` calls
+  for the one free slot, from two coordinators or twice from one (one starts, the other `no_capacity` or
+  `task_running`); a free slot and a coordinator that never calls `start_task` (the task waits and the
+  slot stays free, the coordinator is told once per transition); a `capacity_free` event for a coordinator
+  that is stopped (not sent, the next one after it runs again); the user reorders while the coordinator
+  starts a task (the start is the call, whichever the orchestrator handled first, and the other window
   sees the result); the user cancels a task the instant it starts (`task_running`); a PR closed and
   reopened (the monitor restarts as a new registration); a PR rebased after a CI failure (new head
   commit, new event); the same PR named by two units (one monitor, linked to both units: each live worker gets one copy of an event and the coordinator one, FR-073; the monitor ends only when both units are `done`, FR-075); a worker session that was reset when the failure
@@ -793,19 +856,30 @@ two-repository project starts a worker whose workspace holds two worktrees.
   16 KiB), a position, an optional `after` (one task id of the same queue, for ordering only: a change that spans the repositories of one project is one task, not several; a change across projects is one task per project, ordered with `after`), a state `queued`,
   `running`, `done`, `failed`, `cancelled` or `blocked`, and, once started, the unit it became. A queue
   holds at most 200 tasks that are not finished; the next enqueue is refused `queue_full`.
-- **FR-061**: A task with `after` is not startable until that task is `done`. An edge to a task of
+- **FR-061**: A task with `after` is not startable until that task is `done`: `start_task` for it is refused
+  `task_waiting`, naming the task it waits for. An edge to a task of
   another queue or to a missing task is refused `unknown_task`; an edge that would make a cycle is
   refused `dependency_cycle`. When the task it waits for ends `failed` or `cancelled`, the dependent
   becomes `blocked` and the coordinator gets a notice (FR-037 rule); it stays blocked until the
   coordinator clears or changes the edge (`set_task_after`, FR-064) or cancels it.
-- **FR-062**: The runtime starts tasks without any caller polling: when a task becomes startable and
-  whenever capacity may have freed (a unit ends, the start gate or a daemon changes), it takes the
-  startable task of lowest position that can be placed (FR-012; a task that gets `no_capacity` stays
-  `queued` and does not stop a later one that fits), creates the workspace with a worktree of each
-  repository of its project and one session (FR-016) and links the unit. A task starts at most once, also across restarts and two orchestrator events at
-  once. The task's project is judged against the selection when it starts; a project removed from the
-  selection leaves it `blocked` with that cause (naming the project), and it goes back to `queued`
-  when the project is selected again.
+- **FR-062**: The coordinator, not the runtime, decides which queued task starts and when: the runtime never
+  starts a task by itself, and the queue position is a priority hint (FR-064, FR-065) that decides nothing at
+  the runtime. A coordinator has the tool `start_task {task}`, authorized against its own queue. The runtime:
+  (1) refuses a task that is not `queued` (`task_running`, `task_finished`, `task_blocked`, `unknown_task`)
+  and one that waits for another task (`task_waiting`, FR-061); (2) judges the task's project against the
+  selection when the call is handled, and a project outside it is refused `project_not_assigned`, leaving the
+  task `blocked` with that cause (naming the project), back to `queued` when the project is selected again;
+  (3) places it (FR-012) and, when placed, creates the workspace with a worktree of each repository of its
+  project and one session (FR-016) and links the unit, and when there is no slot or no candidate refuses
+  `no_capacity` and leaves the task `queued` (its cause text names a repository, never a daemon). A task
+  starts at most once, also across restarts and two calls at once (the later is `task_running`). The
+  runtime tells the coordinator when it can try again: it sends a `capacity_free` event, a durable message
+  (FR-030, FR-037), when capacity frees (a unit ends, the start gate or a daemon changes) and the
+  coordinator is `running` and has a `queued` task that is not waiting for another; the event lists those
+  tasks in queue order (id, title, project) and names no daemon. It is sent once per transition (a second
+  one is not added while one is undelivered), so no coordinator polls. Capacity is shared: two
+  coordinators may be told of the same slot and the first `start_task` takes it, the other is refused
+  `no_capacity`.
 - **FR-063**: The task is `running` while its unit is. Its final state follows how the unit ends: on
   `close_unit` it is `done` when the unit's latest `done` report has outcome `succeeded` and `failed`
   when that outcome is `failed` or the unit sent no `done`; it is `failed` when the unit ends `failed`
@@ -813,7 +887,8 @@ two-repository project starts a worker whose workspace holds two worktrees.
   task follows the same latest-`done`-outcome rule. A dependent task therefore starts only after a succeeded one
   (FR-061).
 - **FR-064**: A coordinator has tools `enqueue_task {project, title, brief, after?}`, `list_queue`,
-  `reorder_task {task, position}`, `set_task_after {task, after?}` and `cancel_task {task}`, authorized
+  `start_task {task}` (FR-062), `reorder_task {task, position}`, `set_task_after {task, after?}` and
+  `cancel_task {task}`, authorized
   against its own queue and selection (`project_not_assigned`, FR-010); a worker has none of them.
   `set_task_after` sets or clears the edge of a `queued` or `blocked` task, runs the `unknown_task`
   and `dependency_cycle` checks of FR-061, and turns a `blocked` task whose cause is gone back to
@@ -822,9 +897,10 @@ two-repository project starts a worker whose workspace holds two worktrees.
   for any coordinator's queue, owner and operator only. `cancel` applies to `queued` and `blocked`
   tasks only (a `running` one is refused `task_running`); the user cannot enqueue (the coordinator
   does, from the goal). A reorder moves one task, and a position past the end means last; it does not
-  change a running task.
-- **FR-066**: The queue region lists the coordinator's tasks, `running` and `queued` first in start
-  order, then finished ones collapsed; each row shows title, its project (one chip), state, what a task waits for
+  change a running task, and it starts nothing: the order is a priority hint that the coordinator reads
+  (`list_queue`, `capacity_free`) and the user sees.
+- **FR-066**: The queue region lists the coordinator's tasks, `running` and `queued` first in queue order
+  (the priority hint, FR-062), then finished ones collapsed; each row shows title, its project (one chip), state, what a task waits for
   and, when running or finished, a link to its child. Changes arrive by the live feed (FR-041), for
   every open window.
 - **FR-067**: An enqueue is refused with its own typed code when the project is outside the selection
@@ -832,9 +908,9 @@ two-repository project starts a worker whose workspace holds two worktrees.
   is full (`queue_full`).
 - **FR-068**: Removing a coordinator cancels its queued and blocked tasks and ends its running units as
   `done` (FR-026); a coordinator that is not `running` still keeps its queue, but no task starts until
-  it is.
+  it is, and that coordinator is sent no `capacity_free` event until then.
 - **FR-069**: No per-coordinator limit on running workers is added here (budgets are M25); the start
-  gate of M4 alone bounds how many tasks run.
+  gate of M4 alone bounds how many tasks run, and `start_task` is refused `no_capacity` beyond it.
 
 **Runtime: PR monitors (M8 PR events, minimal)**
 
@@ -913,13 +989,16 @@ two-repository project starts a worker whose workspace holds two worktrees.
   (FR-016). A repository whose token does not give access is unreachable for placement (FR-012). A
   token mapping per repository is Out of scope.
 - **FR-083**: The project settings page of the web client lists a project's repositories (label, URL,
-  default branch) and has "Add repository" (URL, optional default branch) and a remove action with a
-  confirm dialog on each row, through new user requests `AddProjectRepository {project, url,
-  default_branch?}` and `RemoveProjectRepository {project, repository}`. Both need the permission that
+  default branch, harness mark) and has "Add repository" (URL, optional default branch), a "Make harness"
+  action (FR-097) and a remove action with a confirm dialog on each row, through new user requests
+  `AddProjectRepository {project, url, default_branch?}`, `RemoveProjectRepository {project, repository}`
+  and `SetProjectHarness {project, repository}`. The page also lists the project's settings warnings
+  (FR-095). All three need the permission that
   changes project settings today, a viewer sees the list and no control, and each change shows in every
   open window without a reload (FR-041). Typed refusals, each with its own text: `invalid_repository_url`,
   `duplicate_repository` (the URL is already in this project), `repository_in_use` (it belongs to another
-  project), `unknown_repository`, `last_repository` (a project keeps at least one), `unknown_project`.
+  project), `unknown_repository`, `last_repository` (a project keeps at least one), `harness_repository` (the harness cannot be removed,
+  FR-097), `unknown_project`.
   Adding stores the repository and clones nothing; reachability is judged when a worker starts (FR-012).
 - **FR-084**: A change of a project's repositories applies to workspaces created after it. A running
   worker keeps its workspace, its tokens, its stored repository set and its PR monitors until it ends;
@@ -935,54 +1014,58 @@ two-repository project starts a worker whose workspace holds two worktrees.
   project chip of a project with several repositories shows their count.
 - **FR-087**: A repository an install cannot reach (no daemon holds it, no token gives access) leaves a
   task that names its project `queued` with the `no_capacity` cause (FR-012), the repository named in the
-  cause text (a repository name, never a daemon); other tasks that can be placed still start (FR-062).
+  cause text (a repository name, never a daemon); a `start_task` for another task that can be placed
+  still succeeds (FR-062).
 
-**Runtime: repository-level skills and settings in the workspace (owner question, 13:26)**
+**Runtime: the harness repository, skills and settings in the workspace (owner choice, 14:49)**
 
 - **FR-090**: A worker's session starts in the workspace root: the directory that holds one worktree per
-  repository of its project (FR-016), not inside any one of them. For a project of one repository the
-  workspace is that single worktree, the repository's own `.claude` is the session's own and the runtime
-  generates nothing (FR-094).
-- **FR-091**: Each repository's `CLAUDE.md` and `.claude/skills` apply when the worker works in that
-  repository: Claude Code loads them on demand from the directory the worker reads or edits (nested
-  discovery). The runtime copies, generates and mirrors nothing for them, and the root holds no
-  `CLAUDE.md` of any repository.
-- **FR-092**: A repository's `.claude/settings.json` and `.mcp.json` are not read from a subdirectory of
-  the working directory. So, for a project of several repositories, the runtime generates the workspace
-  root's `.claude/settings.json` and `.mcp.json` when it creates the workspace (FR-016), by merging those
-  of every repository of the project (FR-093). The files are runtime-owned and generated again for each
-  workspace; they are never written into a repository's worktree, never committed and never read back.
-- **FR-093**: The merge is a pure function of the repositories' files and follows these rules, for the
-  keys `permissions`, `hooks` and `mcpServers`; no other key of a repository's settings is carried (the
-  project's Micold settings own permission mode, environment allowlist and the rest, FR-096):
-  1. **Deny and ask rules** are unioned and a deny wins over an allow and an ask over an allow, across
-     the whole union. A rule that names a path is anchored to its repository's absolute path so it still
-     names the same files (a deny of `web` blocks `web/secrets`, not `api/secrets`); a rule without a
-     path (a command or a whole tool) applies to the whole workspace.
-  2. **Allow rules** are re-anchored to their repository's absolute path, so an allow of one repository
-     never grants anything in another. An allow rule with no path (a bare command) is kept only when every
-     repository of the project has the same rule, otherwise it is left out.
-  3. **Hooks** are unioned and each is scoped to files in its own repository: it runs for a tool call
-     whose target is under that repository's worktree, with that repository as its working directory. The
-     same hook (event, matcher and command) in two repositories is kept twice, once per repository, and
-     is not deduplicated.
-  4. **MCP servers** are merged by name. The same name with the same configuration is one server; the
-     same name with different configurations is refused with the typed code `mcp_server_conflict`,
-     naming the server and both repositories, and nothing is created (the workspace is all or nothing,
-     FR-012). A repository's `.mcp.json` that cannot be parsed, or a settings file that cannot be, is
-     refused `invalid_repository_settings`, naming the repository and the file.
-- **FR-094**: Rules Micold enforces and no repository may bypass (role policy, project policy) go into the
-  session's managed settings, which outrank every project and generated file: no repository setting, allow
-  rule or hook loosens them, and the generated root file never contains them. A project of one repository
-  uses that repository's own settings and managed settings as they are.
-- **FR-095**: The merged result is stored on the unit with the repository set (FR-016): a later change to
-  a repository's `.claude` files does not change a running worker (as FR-084) and applies to workspaces
-  created after it. The generated files and every refusal name repositories, never a daemon or a path
-  outside the workspace.
+  repository of its project (FR-016), not inside any one of them. A project has exactly one **harness
+  repository** (FR-097). For a project of one repository the workspace is that single worktree and that
+  repository is the harness, so its own `.claude` is the session's own and the runtime adds nothing.
+- **FR-091**: What applies to a worker's session, from the strongest source to the weakest: (1) **Micold
+  managed settings** (the project's permission mode, the environment allowlist, the MCP relay and the rules
+  of role and project policy), which no repository setting, allow rule or hook can loosen or replace;
+  (2) the **harness repository**: its `.claude/settings.json`, hooks, `.mcp.json`, root `CLAUDE.md` and
+  `.claude/skills`; (3) every **other repository**: only what FR-093 says. A rule or setting of a weaker
+  source never overrides a stronger one.
+- **FR-092**: The harness repository's `.claude/settings.json` (permissions, hooks, environment keys that
+  managed settings do not own), `.mcp.json`, root `CLAUDE.md` and `.claude/skills` apply at the workspace
+  root, as they would had the session started inside that repository: its hooks run for the session's tool
+  calls wherever the worker works, with the harness worktree as their working directory, its MCP servers are
+  available and its skills and root `CLAUDE.md` are loaded. The runtime provides them at the workspace
+  root itself (the plan decides how: a runtime-owned copy or link, never written into a worktree, never
+  committed, never read back); it merges nothing.
+- **FR-093**: Every repository that is not the harness contributes only: its `CLAUDE.md` and
+  `.claude/skills`, which load on demand when the worker works in that repository (nested discovery), and its
+  permission **deny** rules, which are kept and anchored to that repository's path (a deny of `web` blocks
+  `web/secrets`, not `api/secrets`). All its other settings, its hooks, its `.mcp.json` servers, its allow
+  and ask rules and its environment keys are ignored, and a deny rule without a path (a command or a whole
+  tool) is ignored too, because it cannot be anchored; ignored items are listed in the project settings
+  (FR-095). A deny rule of a non-harness repository is never loosened by the harness's allow rules.
+- **FR-094**: Rules Micold enforces and no repository may bypass go into the session's managed settings,
+  which outrank the harness and every other repository (FR-091): no repository setting, allow rule or hook
+  loosens them.
+- **FR-095**: The runtime records warnings when it creates a workspace and shows them, newest first, in the
+  project settings (FR-083), one entry per distinct warning with the time of the latest workspace that
+  produced it: a **skill name clash** (a skill name used by the harness repository and
+  another repository: the harness's skill is the one listed and the other repository's of that name is not,
+  naming the skill and both repositories); a settings or `.mcp.json` file that does not parse (the file
+  is ignored and named); and the ignored items of FR-093. Warnings name repositories, never a daemon or a path
+  outside the workspace, and do not stop the workspace from being created.
 - **FR-096**: The project's Micold settings (default prompt, permission mode, environment allowlist, MCP
   relay, git author, token mapping, FR-080) apply to the worker as to any session of that project,
-  unchanged. A worker has one project, so the runtime merges nothing across projects and a repository's
-  own `.claude` files cannot replace those settings.
+  unchanged (they are the managed layer of FR-091). A worker has one project, so the runtime combines
+  nothing across projects.
+- **FR-097**: A project's harness repository is chosen by the user in the project settings with the request
+  `SetProjectHarness {project, repository}` (owner and operator, as FR-083; `unknown_repository`,
+  `unknown_project`). The default is the first repository added to the project, and a project of one
+  repository has that repository as its harness. Removing the harness repository is refused
+  `harness_repository` until the user picks another (the sole repository is `last_repository`). A change of
+  harness, like any change of a project's repositories, applies to workspaces created after it (FR-084);
+  the harness, and which repository supplied what, are read once when the start is handled and stored on
+  the unit (FR-016), so a later edit of a repository's `.claude` files or a later harness change does not
+  change a running worker. Migration (FR-081): every existing project's one repository is its harness.
 
 **Shell integration, i18n, theme**
 
@@ -1019,14 +1102,18 @@ two-repository project starts a worker whose workspace holds two worktrees.
 - **Child**: a unit of a coordinator as the user sees it: session, project, workspace label, derived
   state, last activity, PRs (one per repository), pending question. No daemon.
 - **Question / Answer / Done**: the durable messages of FR-030, keyed by request id.
-- **Task**: a queued unit of work of one coordinator: one project, brief, position, optional `after`,
-  state, linked unit (FR-060).
+- **Task**: a queued unit of work of one coordinator: one project, brief, position (a priority hint),
+  optional `after`, state, linked unit (FR-060); the coordinator starts it (FR-062).
 - **PR monitor / PR record**: one per pull request (project, repository and number), with state, CI,
   review and the sent-event marks (FR-070, FR-071); a multi-repository unit links several.
 - **Workspace**: the directory of one worker: one worktree per repository of the project its task names,
-  the repository set stored on the unit (FR-016), and the generated settings files (FR-092).
-- **Merged settings**: the `.claude/settings.json` and `.mcp.json` the runtime generates at the workspace
-  root from its repositories' own files (FR-092, FR-093), beside the session's managed settings (FR-094).
+  the repository set and the harness stored on the unit (FR-016, FR-097), and the harness files the runtime
+  provides at its root (FR-092).
+- **Harness repository**: the one repository of a project whose `.claude` settings, hooks, MCP servers,
+  root `CLAUDE.md` and skills apply at the workspace root; chosen in the project settings, default the first
+  added (FR-097).
+- **Settings warning**: a recorded skill name clash, unparsable settings file or ignored item of a
+  non-harness repository, shown in the project settings (FR-095).
 - **Inbox**: the pending questions of one coordinator (or of all, in the shell), "needs you" first.
 
 ## Success Criteria *(mandatory)*
@@ -1051,9 +1138,12 @@ two-repository project starts a worker whose workspace holds two worktrees.
 - **SC-008**: The new pages pass the existing axe, pseudo-locale, RTL and screenshot checks in both
   themes on Chromium, Firefox and WebKit.
 
-- **SC-009**: With capacity for N workers and more than N tasks enqueued, at most N run, the rest are
-  `queued`, and each starts, in queue order among the tasks that can be placed (FR-062), within 5 seconds of capacity freeing, exactly once,
-  including across an orchestrator restart (queue e2e, one project, so every task can be placed).
+- **SC-009**: With capacity for N workers and more than N tasks enqueued, no task starts without a
+  `start_task` call (0 starts by the runtime, 100%); at most N run, a start beyond N is refused
+  `no_capacity` and the task stays `queued`; the coordinator receives one `capacity_free` event within
+  5 seconds of capacity freeing, with no polling by it; a task started by `start_task` starts exactly once,
+  including across an orchestrator restart and two calls at once (queue e2e, one project, so every task can
+  be placed).
 - **SC-010**: A task `after` another never starts before it is `done` (100% in the queue e2e,
   including after a restart); a cycle and a foreign edge are refused.
 - **SC-011**: For one PR that fails CI once, referred to by two units of one coordinator, there is 1
@@ -1074,16 +1164,19 @@ two-repository project starts a worker whose workspace holds two worktrees.
   project settings, the list is right after a reload and in a second window within 5 seconds, 100% of
   the invalid, duplicate, in-use and last-repository changes are refused with their typed code and
   change nothing, and an upgraded install shows every existing project with its one repository and
-  starts workers in it exactly as before (project settings e2e plus a migration test on both
+  starts workers in it exactly as before, with its one repository as the harness; a project of two
+  repositories keeps the first added as harness, `SetProjectHarness` changes it in every open window and
+  removing the harness is refused `harness_repository` (project settings e2e plus a migration test on both
   databases).
-- **SC-015**: A worker for a project of two repositories `api` and `web`, started at the workspace root
-  with the generated settings (FR-090 to FR-094): a deny rule of `web` blocks a read of the matching path
-  in `web` and does not block the same path in `api` (100%, scripted tool calls against the real permission
-  check); `api`'s skill is listed when the worker works in `api` and `web`'s when it works in `web`; a hook
-  of `web` runs for an edit in `web` and not for one in `api`; two repositories defining one MCP server
-  name with different configs are refused `mcp_server_conflict` with 0 worktrees left; a managed-settings
-  rule is not loosened by any repository's allow rule (settings-merge e2e on the local stack plus a pure
-  unit test of the merge).
+- **SC-015**: A worker for a project of two repositories, `api` the harness and `web` not, started at the
+  workspace root (FR-090 to FR-094), 100% of the scripted checks against the real permission, hook and
+  skill machinery: `web`'s deny rule blocks a read of the matching path in `web` and not in `api`; `api`'s
+  hook runs for an edit and `web`'s hook does not run; `api`'s MCP server is available and `web`'s is not;
+  `api`'s skill is listed when the worker works in `api` and `web`'s when it works in `web`; a skill name
+  used by both lists the harness's and the project settings show a warning naming it; making `web` the
+  harness (for a worker started afterwards) reverses which hook runs; a managed-settings rule is not
+  loosened by any repository's allow rule; removing the harness repository is refused `harness_repository`
+  (harness e2e on the local stack plus table tests of the precedence).
 
 ## Assumptions
 
@@ -1108,8 +1201,11 @@ two-repository project starts a worker whose workspace holds two worktrees.
 - Claude Code loads a repository's `CLAUDE.md` and `.claude/skills` on demand when the session works under
   that repository's directory, and does not read a `.claude/settings.json` or `.mcp.json` from a
   subdirectory of the working directory (source: code.claude.com/docs/en/large-codebases, the nested
-  discovery section). The plan checks both against the CLI version the install pins and adds a test for
-  each (FR-091, FR-092).
+  discovery section); that is why one repository is the harness and its files are provided at the workspace
+  root (FR-092). The plan checks both against the CLI version the install pins, and that a deny rule can be
+  anchored to a path, and adds a test for each (FR-092, FR-093).
+- The coordinator's session can call `start_task` and receive the `capacity_free` event as a durable message
+  like the other notices (FR-030, FR-037); the fake CLI can be scripted to do both.
 
 ## Out of scope
 
@@ -1132,10 +1228,14 @@ two-repository project starts a worker whose workspace holds two worktrees.
   control to rename a repository label.
 - One pull request spanning several repositories (a multi-repository change is one PR per repository),
   and per-project cost accounting inside one multi-repository worker.
-- Merging `.claude` settings across projects (a worker has one project); per-repository Micold settings;
-  reloading merged settings into a running worker; a repository's user-level or local settings
-  (`settings.local.json`) in the merge; merging the session's managed settings with a repository's (managed
-  settings always win, FR-094).
+- Merging the `.claude` settings of several repositories or of several projects (the earlier merge design is
+  withdrawn: the harness repository supplies the settings and the others only `CLAUDE.md`, skills and deny
+  rules); a settings source other than the harness (a per-project settings file in Micold, a template);
+  per-repository Micold settings; reloading harness settings into a running worker; a repository's
+  user-level or local settings (`settings.local.json`); a hook, MCP server or allow rule of a non-harness
+  repository; a resolver that renames clashing skills (the harness wins, FR-095).
+- A scheduler in the runtime that starts queued tasks by itself (the coordinator starts them, FR-062);
+  per-coordinator limits and fair sharing of capacity between coordinators (M25).
 - Per-user project access, a coordinator-owned project list, and operator override of placement.
 - The old desktop client and the MCP confirmation dialogs (#2284, closed; split off from M21).
 - Showing or choosing daemons.
