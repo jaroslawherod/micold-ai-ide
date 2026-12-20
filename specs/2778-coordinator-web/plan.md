@@ -188,7 +188,7 @@ runs on kind; M2 and M4 have both gates because they change behaviour in both la
 | FR-007 | M1 `coordinatorCauseKey` mapping and scan test; the scan grows each milestone |
 | FR-010, 011, 012, 013, 014 | M2 `coordinator_calls.rs`, `placement.rs`, `start_flow.rs`, redaction |
 | FR-015 | M3 delivery over the link, kind two-daemon test |
-| FR-020..024 | M4 `ListChildren`, `child` kind, `ChildrenPane`, session view breadcrumb |
+| FR-020..024 | M4 `ListChildren`, `Entity::Child` feed rows, `ChildrenPane`, session view breadcrumb |
 | FR-025, 026, 037 | M3 `child_state.rs` and unit rule; shown in M4 |
 | FR-030..039 | M3 migration, services, tools, `AnswerQuestion`, classes |
 | FR-040 | M5 `questionsToNotify`, triage, status bar |

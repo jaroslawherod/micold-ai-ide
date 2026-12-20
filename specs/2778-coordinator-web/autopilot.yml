@@ -10,10 +10,35 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
-phase: plan
-next_step: plan review round 2 (sonnet) from /tmp/scratch-2778/plan-review-r2-prompt.txt, then act on it (review-rounds.md), then tasks unit.
+phase: tasks
+next_step: tasks review round 1 (opus) from /tmp/scratch-2778/tasks-review-r1-prompt.txt, act on it, then open the design PR (orchestrator opens it; no build until jaro reviews).
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T015
+    tier: full
+    deliverable: "Coordinators in the web client: create, list, chat, edit, restart, remove"
+    state: queued
+  - id: M2
+    tasks: T016-T026
+    tier: full
+    deliverable: "The coordinator works in selected projects: project-less tools, placement, reservation"
+    state: queued
+  - id: M3
+    tasks: T027-T037
+    tier: full
+    deliverable: "Durable messages: questions, answers, done, first answer wins, restart-safe"
+    state: queued
+  - id: M4
+    tasks: T038-T048
+    tier: full
+    deliverable: "Children and Needs-you inbox in the web client"
+    state: queued
+  - id: M5
+    tasks: T049-T056
+    tier: full
+    deliverable: "Shell badge, status bar, notifications, several coordinators, journey, polish matrix"
+    state: queued
 tasks:
   - id: S
     unit: spec unit
@@ -81,7 +106,7 @@ reviews:
     scope: plan.md research.md data-model.md contracts quickstart.md
     head: 7981ec65c594c48c90c6324b498dca732424eddc
     snapshot: "41b607fd5a13002188aa20d72b5f8de05139a6a4:7981ec65c594c48c90c6324b498dca732424eddc"
-    verdict: pending (orchestrator dispatches the reviewer, model sonnet; prompt /tmp/scratch-2778/plan-review-r2-prompt.txt)
+    verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 2 MINOR (both folded into plan.md and data-model.md in the tasks unit)"
 
 declined: []
 handover: None.

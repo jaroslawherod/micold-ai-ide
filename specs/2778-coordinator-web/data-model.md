@@ -157,7 +157,9 @@ All in `crates/micold-core/src/client_api/messages.rs`; none has a daemon field 
 The feature adds rows to the two row enums in `messages.rs`:
 
 - `Entity` gains `Coordinator(CoordinatorView)`, `Child(ChildRow)`, `Question(QuestionRow)`;
-- `EntityRef` gains `Coordinator { id }`, `Child { unit }`, `Question { request_id }`.
+- `EntityRef` gains tuple variants holding a `String`, as the built ones do (`Daemon(String)`):
+  `Coordinator(String)` (the id), `Child(String)` (the unit), `Question(String)` (the request id).
+  `order.ts` `LIST` and the `value.id` key need a per-entity key (id, unit, request_id).
 
 A coordinator create, selection change, runtime change or `needs_you` change is an `Upsert` of
 `Entity::Coordinator`; its removal is `Remove { Coordinator }`, and it also removes that
