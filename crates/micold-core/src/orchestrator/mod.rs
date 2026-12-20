@@ -34,6 +34,7 @@ pub mod store;
 pub mod token;
 pub mod unit;
 pub mod users;
+pub mod workspace;
 
 pub use announce::{
     decode_first_frame, encode_announcement, refusal_message, FirstFrame, LinkAnnouncement,
