@@ -77,7 +77,8 @@ async fn answer(
             Rows::Held(rows) => return Ok(ListRows::Projects(rows)),
             // The watch is reopening: nothing to ask, the previous rows stay.
             Rows::Reopening => return Err(MissingReason::Error("watch reopening".to_owned())),
-            Rows::Ask => {}
+            // The snapshot keeps a coordinator's state area, as the watch does (#2778 D18).
+            Rows::Ask => return ask_rows(shared, daemon, kind, Areas::Keep).await,
         }
     }
     ask(shared, daemon, kind).await
@@ -104,8 +105,27 @@ pub(crate) async fn ask(
     daemon: &WireDaemonId,
     kind: ListKind,
 ) -> Result<ListRows, MissingReason> {
+    ask_rows(shared, daemon, kind, Areas::Drop).await
+}
+
+/// Whether a coordinator's state area stays in a daemon's rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Areas {
+    /// The client snapshot: the area's own session reaches the client, tagged (#2778 D18).
+    Keep,
+    /// Every other list: the area is no project the user lists (#2460 FR-018).
+    Drop,
+}
+
+/// [`ask`], keeping or dropping the state areas as `areas` says.
+async fn ask_rows(
+    shared: &Arc<Shared>,
+    daemon: &WireDaemonId,
+    kind: ListKind,
+    areas: Areas,
+) -> Result<ListRows, MissingReason> {
     converse(shared, daemon, None, |msg| match msg {
-        DaemonMsg::Welcome { catalog, .. } => Some(rows_of(kind, catalog)),
+        DaemonMsg::Welcome { catalog, .. } => Some(rows_of(kind, catalog, areas)),
         _ => None,
     })
     .await
@@ -449,12 +469,12 @@ impl Drop for Conversation {
 }
 
 /// The `kind` rows of a daemon's catalogue.
-fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
+fn rows_of(kind: ListKind, catalog: CatalogSnapshot, areas: Areas) -> ListRows {
     // A coordinator's state area is no project the user lists (#2460 FR-018).
     let projects: Vec<_> = catalog
         .projects
         .into_iter()
-        .filter(|p| p.area.is_none())
+        .filter(|p| areas == Areas::Keep || p.area.is_none())
         .collect();
     match kind {
         ListKind::Projects => ListRows::Projects(projects),
@@ -470,6 +490,53 @@ fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
 #[cfg(test)]
 mod hosts_tests {
     use super::*;
+
+    /// #2778 D18, #2460 FR-018: the client snapshot keeps a coordinator's state area and its
+    /// session; every other list drops it.
+    #[test]
+    fn only_the_snapshot_keeps_a_state_area() {
+        use micold_core::project::CoordinatorAreaTag;
+        use micold_core::protocol::messages::ProjectSnapshot;
+        let catalog = || {
+            let mut user = ProjectSnapshot {
+                daemon: WireDaemonId::local(),
+                identity: Default::default(),
+                path: "/repo".into(),
+                display_name: "repo".into(),
+                is_git_repo: true,
+                available: true,
+                worktrees: vec![],
+                sessions: vec![],
+                github_repo: None,
+                clone: None,
+                area: None,
+                pane_layout: None,
+            };
+            let mut area = user.clone();
+            area.path = "/areas/c1".into();
+            area.area = Some(CoordinatorAreaTag {
+                coordinator: "c1".into(),
+                name: "Ops".into(),
+            });
+            user.display_name = "user".into();
+            CatalogSnapshot {
+                projects: vec![user, area],
+                ..Default::default()
+            }
+        };
+        let names = |rows: ListRows| match rows {
+            ListRows::Projects(p) => p.into_iter().map(|p| p.path).collect::<Vec<_>>(),
+            _ => panic!("projects expected"),
+        };
+        assert_eq!(
+            names(rows_of(ListKind::Projects, catalog(), Areas::Keep)).len(),
+            2
+        );
+        assert_eq!(
+            names(rows_of(ListKind::Projects, catalog(), Areas::Drop)),
+            vec![std::path::PathBuf::from("/repo")]
+        );
+    }
 
     /// Review A2 M3 F1: a replace or a stop (#1957, FR-007a) must see an interrupted-resumable,
     /// failed or idle session too; only the coordinator watch (FR-009) keeps the live ones.

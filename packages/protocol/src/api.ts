@@ -2,6 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
+import type { CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -229,6 +230,26 @@ export interface OrchestratorApi {
   dismissTrackerNotice(project: string): Promise<void>;
   /** Deletes a registry project placed nowhere with its mappings and `removeCredentials`, which must be exactly the upstream credentials only it uses (#2277, FR-003). Refused `still_placed`, `unknown_project`, `credentials_changed`; `forbidden` for a non-owner. */
   deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]>;
+  /** Adds a repository to a registry project (#2778, FR-083); clones nothing. Refused `invalid_repository_url`, `duplicate_repository`, `repository_in_use`, `unknown_project`; `forbidden` for a viewer. */
+  addProjectRepository(project: string, url: string, defaultBranch?: string): Promise<RegistryProjectEntry[]>;
+  /** Removes one of a project's repositories (#2778). Refused `unknown_repository`, `last_repository`, `harness_repository`, `unknown_project`. */
+  removeProjectRepository(project: string, repository: string): Promise<RegistryProjectEntry[]>;
+  /** Makes one of a project's repositories its harness (#2778, FR-090). Refused `unknown_repository`, `unknown_project`. */
+  setProjectHarness(project: string, repository: string): Promise<RegistryProjectEntry[]>;
+  /** A project's harness warnings, newest first (#2778, FR-095); empty until workspaces record them. */
+  listProjectWarnings(project: string): Promise<ProjectWarning[]>;
+  /** Every coordinator but `implicit`, by name, with its runtime and no daemon (#2778, FR-001). The feed keeps the snapshot's list current. */
+  listCoordinators(): Promise<CoordinatorView[]>;
+  /** Creates a coordinator (#2451). Refused `duplicate_name`, `reserved_name`, `invalid_name`, `unknown_project`, `too_many_projects`; `forbidden` for a viewer. */
+  createCoordinator(name: string, projects: string[]): Promise<CoordinatorRow>;
+  /** Replaces a coordinator's project selection (#2451). */
+  setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow>;
+  /** Starts a coordinator's session (its state arrives by the feed); with no daemon the orchestrator chooses one, refused `no_capacity` when none is eligible (#2778, R5). */
+  startCoordinatorSession(coordinator: string, daemon?: string): Promise<void>;
+  /** Starts a `failed` coordinator again (#2460). */
+  startCoordinator(coordinator: string): Promise<void>;
+  /** Removes a coordinator (#2460). */
+  removeCoordinator(coordinator: string): Promise<void>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
@@ -337,7 +358,22 @@ export interface RegistryProjectEntry {
   /** A Jira API token is saved for it (#2341, FR-006); never the value. */
   jiraTokenSaved: boolean;
   placements: RegistryPlacement[];
+  /** Its repositories in the order they were added; exactly one is the harness (#2778, FR-080). */
+  repositories: RepositoryEntry[];
 }
+
+/** One repository of a registry project (#2778, FR-080). */
+export interface RepositoryEntry {
+  id: string;
+  /** Unique in the project: the URL's last segment, `-2`, `-3` on a clash. */
+  label: string;
+  /** Null for a migrated project that had no URL. */
+  url: string | null;
+  defaultBranch: string | null;
+  harness: boolean;
+}
+
+export type { CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning };
 
 /** How `deleteProject` names a project's saved Jira API token among the credentials it removes (#2341, FR-015); the orchestrator's `jira_tokens::CREDENTIAL_NAME`. */
 export const JIRA_TOKEN_CREDENTIAL = "Jira API token";

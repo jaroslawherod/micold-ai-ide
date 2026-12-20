@@ -5,7 +5,9 @@
 //!
 //! Every method blocks on the store: call it from `spawn_blocking`.
 
-use micold_core::client_api::messages::{ProjectPatch, RegistryProject};
+use micold_core::client_api::messages::{
+    ProjectPatch, ProjectRepositories, RegistryProject, RepositoryView,
+};
 use micold_core::github::{split_remote, GithubRepo, RepoEntryProblem};
 use micold_core::github_token_store::{TokenId, TokenOwner};
 use micold_core::project_identity::ProjectIdentity;
@@ -69,6 +71,25 @@ pub struct Handed {
 }
 
 impl TokenService {
+    /// Wakes the client feed after a registry change (#2778, SC-014): its next list re-reads
+    /// [`TokenService::project_repository_views`].
+    fn feed_changed(&self) {
+        self.coordinator_runtime.changes().notify_waiters();
+    }
+
+    /// Each registry project's repositories, by identity, for the client feed (#2778, SC-014).
+    pub fn project_repository_views(&self) -> Result<Vec<ProjectRepositories>, TokenFailure> {
+        Ok(self
+            .projects
+            .list()?
+            .into_iter()
+            .map(|row| ProjectRepositories {
+                id: row.identity.clone(),
+                repositories: row.repositories.into_iter().map(repository_view).collect(),
+            })
+            .collect())
+    }
+
     /// Every registry project, in identity order, with the token it would use (FR-006).
     pub fn registry(&self) -> Result<Vec<RegistryProject>, TokenFailure> {
         let parsed = self.parsed_tokens()?;
@@ -269,6 +290,53 @@ impl TokenService {
             }
         }
         self.audit(actor, PROJECT_DELETED, identity, &sole.join(" "));
+        self.feed_changed();
+        self.registry()
+    }
+
+    /// Add, remove or make harness one of project `identity`'s repositories (#2778, FR-083,
+    /// FR-084, FR-097), audited; the registry after it, or the typed refusal (nothing changed).
+    pub fn change_repository(
+        &self,
+        actor: &str,
+        identity: &str,
+        change: RepositoryRequest,
+    ) -> Result<Vec<RegistryProject>, TokenFailure> {
+        use super::db::projects::RepositoryChange;
+        let identity = identity.trim();
+        let (done, action, detail) = match &change {
+            RepositoryRequest::Add {
+                url,
+                default_branch,
+            } => {
+                let done = self.projects.add_repository(identity, url.trim())?;
+                if let (RepositoryChange::Done(after), Some(branch)) = (&done, default_branch) {
+                    if let Some(added) = after.last() {
+                        self.projects
+                            .set_repository_branch(identity, &added.id, branch)?;
+                    }
+                }
+                (done, PROJECT_REPOSITORY_ADDED, url.trim().to_owned())
+            }
+            RepositoryRequest::Remove { repository } => (
+                self.projects.remove_repository(identity, repository)?,
+                PROJECT_REPOSITORY_REMOVED,
+                repository.clone(),
+            ),
+            RepositoryRequest::Harness { repository } => (
+                self.projects.set_harness(identity, repository)?,
+                PROJECT_HARNESS_SET,
+                repository.clone(),
+            ),
+        };
+        if let Some(reason) = done.code() {
+            return Err(TokenFailure::ProjectRefused {
+                reason,
+                names: Vec::new(),
+            });
+        }
+        self.audit(actor, action, identity, &detail);
+        self.feed_changed();
         self.registry()
     }
 
@@ -390,6 +458,7 @@ impl TokenService {
         if !fields.is_empty() {
             self.audit(actor, PROJECT_UPDATED, identity.as_str(), &fields.join(","));
         }
+        self.feed_changed();
         self.registry()
     }
 
@@ -633,6 +702,44 @@ fn candidates(parsed: &[(TokenId, Option<TokenOwner>)]) -> Vec<TokenCandidate<'_
         .collect()
 }
 
+/// One change [`TokenService::change_repository`] makes (#2778).
+#[derive(Debug, Clone)]
+pub enum RepositoryRequest {
+    /// `add_project_repository`.
+    Add {
+        /// The URL.
+        url: String,
+        /// Its default branch.
+        default_branch: Option<String>,
+    },
+    /// `remove_project_repository`.
+    Remove {
+        /// The repository id.
+        repository: String,
+    },
+    /// `set_project_harness`.
+    Harness {
+        /// The repository id.
+        repository: String,
+    },
+}
+
+/// Audit actions of a project's repositories (#2778).
+const PROJECT_REPOSITORY_ADDED: &str = "project.repository_added";
+const PROJECT_REPOSITORY_REMOVED: &str = "project.repository_removed";
+const PROJECT_HARNESS_SET: &str = "project.harness_set";
+
+/// A stored repository as the client sees it (#2778, FR-080).
+fn repository_view(r: micold_core::orchestrator::repository::Repository) -> RepositoryView {
+    RepositoryView {
+        id: r.id,
+        label: r.label,
+        url: r.url,
+        default_branch: r.default_branch,
+        harness: r.harness,
+    }
+}
+
 /// A row as the client sees it; a row whose identity no longer parses is left out.
 fn to_wire(
     row: ProjectRow,
@@ -673,5 +780,6 @@ fn to_wire(
             .into_iter()
             .map(|(daemon, path)| Placement { daemon, path })
             .collect(),
+        repositories: row.repositories.into_iter().map(repository_view).collect(),
     })
 }

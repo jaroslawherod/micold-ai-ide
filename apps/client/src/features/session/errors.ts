@@ -138,6 +138,20 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   tracker_other: "refusal.tracker.trackerOther",
   no_github_repository: "refusal.tracker.noGithubRepository",
   github_repository_forbidden: "refusal.tracker.githubRepositoryForbidden",
+  // Coordinators (#2451, #2778 FR-002) and a project's repositories (#2778 FR-083).
+  duplicate_name: "refusal.coordinator.duplicateName",
+  reserved_name: "refusal.coordinator.reservedName",
+  invalid_name: "refusal.coordinator.invalidName",
+  invalid_project: "refusal.coordinator.invalidProject",
+  too_many_projects: "refusal.coordinator.tooManyProjects",
+  no_capacity: "refusal.coordinator.noCapacity",
+  unknown_project: "refusal.coordinator.unknownProject",
+  invalid_repository_url: "refusal.repository.invalidUrl",
+  duplicate_repository: "refusal.repository.duplicate",
+  repository_in_use: "refusal.repository.inUse",
+  unknown_repository: "refusal.repository.unknown",
+  last_repository: "refusal.repository.last",
+  harness_repository: "refusal.repository.harness",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

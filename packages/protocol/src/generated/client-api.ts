@@ -1080,6 +1080,53 @@ export type ClientRequest1 =
       type: "list_project_registry";
     }
   | {
+      type: "list_coordinators";
+    }
+  | {
+      /**
+       * Its default branch; absent: the repository's own.
+       */
+      default_branch?: string | null;
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "add_project_repository";
+      /**
+       * The repository URL.
+       */
+      url: string;
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The repository's id.
+       */
+      repository: string;
+      type: "remove_project_repository";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The repository's id.
+       */
+      repository: string;
+      type: "set_project_harness";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "list_project_warnings";
+    }
+  | {
       /**
        * What changes; an absent field is kept.
        */
@@ -1144,9 +1191,10 @@ export type ClientRequest1 =
        */
       coordinator: string;
       /**
-       * The daemon to start it on.
+       * The daemon to start it on; absent: the orchestrator chooses one (#2778, R5), refused
+       * `no_capacity` when none is eligible.
        */
-      daemon: string;
+      daemon?: string | null;
       type: "start_coordinator_session";
     }
   | {
@@ -2138,6 +2186,20 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The coordinators.
+       */
+      coordinators: CoordinatorView[];
+      type: "coordinators";
+    }
+  | {
+      type: "project_warnings";
+      /**
+       * The warnings.
+       */
+      warnings: ProjectWarning[];
+    }
+  | {
+      /**
        * The coordinator's runtime.
        */
       runtime: CoordinatorRuntimeView;
@@ -2382,6 +2444,12 @@ export type EntryKind = "text" | "tool_call" | "tool_result" | "status" | "think
  */
 export type Role = "user" | "assistant" | "system";
 /**
+ * Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause
+ * strings*); the raw `coordinator.pod.*` key never reaches a client.
+ */
+export type CoordinatorCause =
+  "start_failed" | "lost" | "waiting" | "owned" | "session_ended" | "unavailable" | "unknown";
+/**
  * A worktree's state on disk (#2061 M4a).
  */
 export type LocationStatus = "clean" | "missing" | "locked" | "prunable";
@@ -2484,6 +2552,14 @@ export type Entity =
   | {
       type: "provisioned";
       value: ProvisionedSummary;
+    }
+  | {
+      type: "coordinator";
+      value: CoordinatorView;
+    }
+  | {
+      type: "project_repositories";
+      value: ProjectRepositories;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2508,6 +2584,14 @@ export type EntityRef =
   | {
       id: string;
       type: "provisioned";
+    }
+  | {
+      id: string;
+      type: "coordinator";
+    }
+  | {
+      id: string;
+      type: "project_repositories";
     };
 /**
  * Why a resume cannot be served.
@@ -3611,6 +3695,10 @@ export interface TurnUsage {
  */
 export interface Snapshot {
   /**
+   * Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+   */
+  coordinators?: CoordinatorView[];
+  /**
    * Daemons.
    */
   daemons: Daemon[];
@@ -3622,6 +3710,10 @@ export interface Snapshot {
    * Locations (the project root and its worktrees).
    */
   locations: Location[];
+  /**
+   * Each registry project's repositories, by identity (#2778, SC-014).
+   */
+  project_repositories?: ProjectRepositories[];
   /**
    * Projects.
    */
@@ -3638,6 +3730,51 @@ export interface Snapshot {
    * Sessions.
    */
   sessions: Session[];
+}
+/**
+ * A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
+ * daemon.
+ */
+export interface CoordinatorView {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The projects it may use, sorted.
+   */
+  projects: string[];
+  /**
+   * Its runtime, daemon-free.
+   */
+  runtime: CoordinatorRuntime;
+}
+/**
+ * A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
+ * [`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a
+ * daemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.
+ */
+export interface CoordinatorRuntime {
+  /**
+   * Failed attempts in the current series.
+   */
+  attempts: number;
+  /**
+   * Why it is not running, when it says.
+   */
+  cause?: CoordinatorCause | null;
+  /**
+   * Its session's id, when one is up.
+   */
+  session?: string | null;
+  /**
+   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+   */
+  state: string;
 }
 /**
  * A place sessions run in: the project root or a worktree.
@@ -3674,6 +3811,45 @@ export interface Location {
   status?: LocationStatus;
 }
 /**
+ * A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by
+ * the project's identity, so a repository change in one window reaches every other.
+ */
+export interface ProjectRepositories {
+  /**
+   * The project's identity in the registry.
+   */
+  id: string;
+  /**
+   * Its repositories in the order they were added; exactly one is the harness.
+   */
+  repositories: RepositoryView[];
+}
+/**
+ * One repository of a registry project (#2778, FR-080).
+ */
+export interface RepositoryView {
+  /**
+   * Its default branch; absent: the repository's own.
+   */
+  default_branch?: string | null;
+  /**
+   * It is the project's harness (FR-090).
+   */
+  harness: boolean;
+  /**
+   * Its id within the project.
+   */
+  id: string;
+  /**
+   * Its label, unique in the project.
+   */
+  label: string;
+  /**
+   * Its URL; absent for a migrated project that had none.
+   */
+  url?: string | null;
+}
+/**
  * A project on a daemon.
  */
 export interface Project {
@@ -3681,6 +3857,12 @@ export interface Project {
    * Its clone by URL while not ready; absent once ready or for a project added by path (#2081).
    */
   clone?: CloneState | null;
+  /**
+   * The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own
+   * session reaches the client, which never shows the project in its project tree or Settings.
+   * Absent for a user project.
+   */
+  coordinator?: string | null;
   /**
    * The daemon holding it.
    */
@@ -4296,6 +4478,24 @@ export interface CoordinatorRow {
   projects: string[];
 }
 /**
+ * A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an
+ * ignored item. Names repositories by label, never a daemon or a path outside the workspace.
+ */
+export interface ProjectWarning {
+  /**
+   * The repository labels, skill or file names it concerns.
+   */
+  args: string[];
+  /**
+   * `skill_clash`, `unparsed_file` or `ignored_item`.
+   */
+  kind: string;
+  /**
+   * When a workspace last produced it, in Unix seconds.
+   */
+  last_seen: number;
+}
+/**
  * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
  * and no instance, so no answer names where the coordinator runs (SC-006).
  */
@@ -4498,6 +4698,11 @@ export interface RegistryProject {
    * The daemons that may run it, in daemon order.
    */
   placements: Placement[];
+  /**
+   * Its repositories in the order they were added; exactly one is the harness (#2778,
+   * FR-080). Empty from an orchestrator that predates it.
+   */
+  repositories?: RepositoryView[];
   /**
    * The repository URL to clone.
    */

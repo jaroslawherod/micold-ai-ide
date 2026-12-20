@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ClientPermissionMode, ProvisionedSummary, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ClientPermissionMode, CoordinatorView, ProjectRepositories, ProvisionedSummary, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -40,6 +40,8 @@ export interface Project {
   clone?: ProjectClone;
   /** Its identity on the daemon, the key of the orchestrator's registry (#2277, FR-007); absent from an older orchestrator. */
   identity?: string;
+  /** The coordinator whose state area it is (#2778 D18): its own session's project, never shown in the project tree or Settings (#2460 FR-018); absent for a user project. */
+  coordinator?: string;
 }
 /** A worktree. */
 export interface Location {
@@ -127,6 +129,10 @@ export interface Snapshot {
   sessions: Session[];
   /** Provisioned daemons (#1957); absent from an orchestrator that offers none. */
   provisioned?: ProvisionedSummary[];
+  /** Coordinators but `implicit`, by name (#2778, FR-001); never a daemon. */
+  coordinators?: CoordinatorView[];
+  /** Each registry project's repositories, keyed by identity (#2778, SC-014). */
+  projectRepositories?: ProjectRepositories[];
 }
 
 export type Entity =
@@ -134,14 +140,18 @@ export type Entity =
   | { type: "project"; value: Project }
   | { type: "location"; value: Location }
   | { type: "session"; value: Session }
-  | { type: "provisioned"; value: ProvisionedSummary };
+  | { type: "provisioned"; value: ProvisionedSummary }
+  | { type: "coordinator"; value: CoordinatorView }
+  | { type: "project-repositories"; value: ProjectRepositories };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
   | { type: "project"; id: ProjectId }
   | { type: "location"; id: LocationId }
   | { type: "session"; id: SessionId }
-  | { type: "provisioned"; id: string };
+  | { type: "provisioned"; id: string }
+  | { type: "coordinator"; id: string }
+  | { type: "project-repositories"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

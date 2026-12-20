@@ -15,15 +15,19 @@ classes in `classify.rs`. Generated TypeScript in `packages/protocol/src/generat
 | `ListQueue { coordinator }` (M5) | `queue { tasks: [TaskRow] }` | Read | `not_found` |
 | `ReorderQueueTask { task, position }` (M5) | `task { task: TaskRow }` | Write (owner, operator) | `not_found`, `task_running`, `task_finished` (a position past the end means last) |
 | `CancelQueueTask { task }` (M5) | `task` | Write (owner, operator) | `not_found`, `task_running`, `task_finished` |
-| `AddProjectRepository { project, url, default_branch? }` (M1) | `project { project: ProjectRow }` | Write (project-settings permission) | `invalid_repository_url`, `duplicate_repository`, `repository_in_use`, `unknown_project` |
-| `RemoveProjectRepository { project, repository }` (M1) | `project` | Write | `unknown_repository`, `last_repository`, `harness_repository`, `unknown_project` |
-| `SetProjectHarness { project, repository }` (M1) | `project` | Write | `unknown_repository`, `unknown_project` |
+| `AddProjectRepository { project, url, default_branch? }` (M1) | `project_registry { projects }` | Write (project-settings permission) | `invalid_repository_url`, `duplicate_repository`, `repository_in_use`, `unknown_project` |
+| `RemoveProjectRepository { project, repository }` (M1) | `project_registry` | Write | `unknown_repository`, `last_repository`, `harness_repository`, `unknown_project` |
+| `SetProjectHarness { project, repository }` (M1) | `project_registry` | Write | `unknown_repository`, `unknown_project` |
 | `ListProjectWarnings { project }` (M1; filled from M2) | `project_warnings { warnings: [ProjectWarning] }` newest first | Read | `unknown_project` |
 | `ListPrs { coordinator }` (M6) | `prs { prs: [PrRow] }` | Read | `not_found` |
 | `StartCoordinatorSession { coordinator, daemon? }` (changed) | `coordinator_runtime` | Write | built codes plus `no_capacity`; `daemon` absent means the orchestrator chooses (R5) |
 
-A repository change is an `Upsert` of the built project row (now with `repositories`), so every open
-window sees it without a reload (FR-041, SC-014). Adding a repository clones nothing.
+A repository change answers the whole registry (`project_registry`, as `UpdateProject` does) and
+is an `Upsert` of a `ProjectRepositories { id: <identity>, repositories }` row in the feed
+(snapshot list `project_repositories`), so every open window sees it without a reload (FR-041,
+SC-014). Adding a repository clones nothing. **Recorded deviation (M1):** the feed's `Project` row
+is one per daemon placement and a registry project may have no placement, so the repositories ride
+their own row keyed by identity instead of the project row.
 
 Built and reused unchanged: `CreateCoordinator`, `SetCoordinatorProjects`, `StartCoordinator`,
 `RemoveCoordinator`, `GetCoordinatorRuntime`.

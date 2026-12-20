@@ -11,6 +11,7 @@ import type {
   Session,
   Snapshot,
 } from "@micold/protocol";
+import { userProjects } from "@micold/protocol";
 
 interface RowBase {
   key: RowKey;
@@ -100,7 +101,7 @@ export function buildTree(snapshot: Snapshot): DaemonTreeRow[] {
       children: [],
     });
   const projects = new Map<string, ProjectTreeRow>();
-  for (const project of snapshot.projects) {
+  for (const project of userProjects(snapshot.projects)) {
     const d = daemons.get(project.daemonId);
     if (!d) continue;
     const row: ProjectTreeRow = {

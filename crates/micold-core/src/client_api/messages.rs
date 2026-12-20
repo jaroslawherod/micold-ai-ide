@@ -784,6 +784,43 @@ pub enum RequestBody {
     /// The orchestrator's project registry, in identity order; answered `project_registry`
     /// (#2126 M4, FR-023).
     ListProjectRegistry,
+    /// Every coordinator of the tenant but `implicit`, with its runtime and no daemon; answered
+    /// `coordinators` (#2778, FR-001, FR-007).
+    ListCoordinators,
+    /// Add a repository to a registry project; answered `project_registry` (#2778, FR-083). As
+    /// `update_project`; refused `invalid_repository_url`, `duplicate_repository`,
+    /// `repository_in_use` or `unknown_project`. Clones nothing.
+    AddProjectRepository {
+        /// The project's identity.
+        project: String,
+        /// The repository URL.
+        url: String,
+        /// Its default branch; absent: the repository's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_branch: Option<String>,
+    },
+    /// Remove a repository from a registry project; answered `project_registry` (#2778, FR-084).
+    /// Refused `unknown_repository`, `last_repository`, `harness_repository` or `unknown_project`.
+    RemoveProjectRepository {
+        /// The project's identity.
+        project: String,
+        /// The repository's id.
+        repository: String,
+    },
+    /// Make a repository the project's harness; answered `project_registry` (#2778, FR-097).
+    /// Refused `unknown_repository` or `unknown_project`.
+    SetProjectHarness {
+        /// The project's identity.
+        project: String,
+        /// The repository's id.
+        repository: String,
+    },
+    /// A project's settings warnings, newest first; answered `project_warnings` (#2778, FR-095).
+    /// Empty until workspaces record them. Refused `unknown_project`.
+    ListProjectWarnings {
+        /// The project's identity.
+        project: String,
+    },
     /// Change one registry project, adding it when its identity is new; answered
     /// `project_registry` (#2126 M4, FR-005). Owner only (FR-004).
     UpdateProject {
@@ -841,8 +878,10 @@ pub enum RequestBody {
     StartCoordinatorSession {
         /// The coordinator's id.
         coordinator: String,
-        /// The daemon to start it on.
-        daemon: String,
+        /// The daemon to start it on; absent: the orchestrator chooses one (#2778, R5), refused
+        /// `no_capacity` when none is eligible.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        daemon: Option<String>,
     },
     /// Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,
     /// FR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,
@@ -1717,9 +1756,10 @@ impl RequestBody {
             | Self::RunSetup { daemon, .. }
             | Self::StopSetup { daemon, .. }
             | Self::OpenSetup { daemon, .. }
-            | Self::CreateWorktree { daemon, .. }
-            | Self::StartCoordinatorSession { daemon, .. } => Some(daemon),
-            Self::ReportView { daemon, .. } => daemon.as_deref(),
+            | Self::CreateWorktree { daemon, .. } => Some(daemon),
+            Self::ReportView { daemon, .. } | Self::StartCoordinatorSession { daemon, .. } => {
+                daemon.as_deref()
+            }
             Self::ListUpstreamCredentials
             | Self::AddUpstreamCredential { .. }
             | Self::ReplaceUpstreamCredential { .. }
@@ -1731,6 +1771,11 @@ impl RequestBody {
             | Self::RemoveGithubToken { .. }
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
+            | Self::ListCoordinators
+            | Self::AddProjectRepository { .. }
+            | Self::RemoveProjectRepository { .. }
+            | Self::SetProjectHarness { .. }
+            | Self::ListProjectWarnings { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
             | Self::DeleteProject { .. }
@@ -2270,6 +2315,17 @@ pub enum ServerBody {
         /// The coordinator as stored.
         coordinator: CoordinatorRow,
     },
+    /// The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit`, by
+    /// name.
+    Coordinators {
+        /// The coordinators.
+        coordinators: Vec<CoordinatorView>,
+    },
+    /// The answer to `list_project_warnings` (#2778, FR-095), newest first.
+    ProjectWarnings {
+        /// The warnings.
+        warnings: Vec<ProjectWarning>,
+    },
     /// The answer to `start_coordinator_session`, `remove_coordinator` and
     /// `get_coordinator_runtime` (#2460).
     CoordinatorRuntime {
@@ -2498,6 +2554,128 @@ pub struct CoordinatorRow {
     pub projects: Vec<String>,
 }
 
+/// A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
+/// daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorView {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The projects it may use, sorted.
+    pub projects: Vec<String>,
+    /// Its runtime, daemon-free.
+    pub runtime: CoordinatorRuntime,
+}
+
+/// A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
+/// [`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a
+/// daemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRuntime {
+    /// `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+    pub state: String,
+    /// Why it is not running, when it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<CoordinatorCause>,
+    /// Failed attempts in the current series.
+    pub attempts: u32,
+    /// Its session's id, when one is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+impl CoordinatorRuntime {
+    /// The daemon-free projection of `view` (#2778, FR-007).
+    pub fn of(view: &CoordinatorRuntimeView) -> Self {
+        Self {
+            state: view.state.clone(),
+            cause: view.cause.as_deref().map(CoordinatorCause::of),
+            attempts: view.attempts,
+            session: view.session.clone(),
+        }
+    }
+}
+
+/// Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause
+/// strings*); the raw `coordinator.pod.*` key never reaches a client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CoordinatorCause {
+    /// It could not start.
+    StartFailed,
+    /// It was lost and is recovering.
+    Lost,
+    /// Its start is waiting.
+    Waiting,
+    /// It runs under another owner.
+    Owned,
+    /// Its session ended.
+    SessionEnded,
+    /// It cannot start right now.
+    Unavailable,
+    /// A key this build does not know.
+    Unknown,
+}
+
+impl CoordinatorCause {
+    /// The cause of runtime key `key`.
+    pub fn of(key: &str) -> Self {
+        match key {
+            "coordinator.pod.not_enrolled"
+            | "coordinator.pod.unschedulable"
+            | "coordinator.pod.quota_exceeded"
+            | "coordinator.pod.failed"
+            | "coordinator.pod.no_template" => Self::StartFailed,
+            "coordinator.pod.lost" => Self::Lost,
+            "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.owned" => Self::Owned,
+            "coordinator.pod.session_ended" => Self::SessionEnded,
+            "coordinator.pod.retention_keep" => Self::Unavailable,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an
+/// ignored item. Names repositories by label, never a daemon or a path outside the workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectWarning {
+    /// `skill_clash`, `unparsed_file` or `ignored_item`.
+    pub kind: String,
+    /// The repository labels, skill or file names it concerns.
+    pub args: Vec<String>,
+    /// When a workspace last produced it, in Unix seconds.
+    pub last_seen: u64,
+}
+
+/// One repository of a registry project (#2778, FR-080).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RepositoryView {
+    /// Its id within the project.
+    pub id: String,
+    /// Its label, unique in the project.
+    pub label: String,
+    /// Its URL; absent for a migrated project that had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Its default branch; absent: the repository's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_branch: Option<String>,
+    /// It is the project's harness (FR-090).
+    pub harness: bool,
+}
+
+/// A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by
+/// the project's identity, so a repository change in one window reaches every other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectRepositories {
+    /// The project's identity in the registry.
+    pub id: String,
+    /// Its repositories in the order they were added; exactly one is the harness.
+    pub repositories: Vec<RepositoryView>,
+}
+
 /// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
 /// and no instance, so no answer names where the coordinator runs (SC-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2620,6 +2798,10 @@ pub struct RegistryProject {
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
     pub placements: Vec<crate::project_registry::Placement>,
+    /// Its repositories in the order they were added; exactly one is the harness (#2778,
+    /// FR-080). Empty from an orchestrator that predates it.
+    #[serde(default)]
+    pub repositories: Vec<RepositoryView>,
 }
 
 /// A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`
@@ -2704,6 +2886,12 @@ pub struct Snapshot {
     /// Provisioned daemons (#1957).
     #[serde(default)]
     pub provisioned: Vec<ProvisionedSummary>,
+    /// Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+    #[serde(default)]
+    pub coordinators: Vec<CoordinatorView>,
+    /// Each registry project's repositories, by identity (#2778, SC-014).
+    #[serde(default)]
+    pub project_repositories: Vec<ProjectRepositories>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -2984,6 +3172,11 @@ pub struct Project {
     /// (#2277, FR-007); empty from an orchestrator that predates it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub identity: String,
+    /// The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own
+    /// session reaches the client, which never shows the project in its project tree or Settings.
+    /// Absent for a user project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<String>,
 }
 
 /// A project's clone that is not ready yet (#2081, contracts/add-project-url-ws.md).
@@ -3368,6 +3561,10 @@ pub enum Entity {
     Session(Session),
     /// A provisioned daemon.
     Provisioned(ProvisionedSummary),
+    /// A coordinator (#2778, FR-001).
+    Coordinator(CoordinatorView),
+    /// A registry project's repositories (#2778, SC-014).
+    ProjectRepositories(ProjectRepositories),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3384,6 +3581,10 @@ pub enum EntityRef {
     Session(String),
     /// A provisioned daemon.
     Provisioned(String),
+    /// A coordinator, by id (#2778).
+    Coordinator(String),
+    /// A registry project's repositories, by the project's identity (#2778).
+    ProjectRepositories(String),
 }
 
 /// Who wrote a [`ContentEntry`].
@@ -3491,6 +3692,43 @@ impl ContentEntry {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    /// #2778 data-model.md *Cause strings*: every runtime cause key has its own row, none falls
+    /// back to `unknown`, and the projection drops what can name a daemon.
+    #[test]
+    fn every_pod_cause_maps_to_its_daemon_free_cause() {
+        use crate::orchestrator::coordinator_pod::{PodCause, OWNED_KEY};
+        let table = [
+            (PodCause::Failed.key(), CoordinatorCause::StartFailed),
+            (PodCause::NotEnrolled.key(), CoordinatorCause::StartFailed),
+            (PodCause::Unschedulable.key(), CoordinatorCause::StartFailed),
+            (PodCause::QuotaExceeded.key(), CoordinatorCause::StartFailed),
+            (PodCause::NoTemplate.key(), CoordinatorCause::StartFailed),
+            (PodCause::Lost.key(), CoordinatorCause::Lost),
+            (
+                PodCause::ListenerNotRunning.key(),
+                CoordinatorCause::Waiting,
+            ),
+            (PodCause::SessionEnded.key(), CoordinatorCause::SessionEnded),
+            (PodCause::RetentionKeep.key(), CoordinatorCause::Unavailable),
+            (OWNED_KEY, CoordinatorCause::Owned),
+        ];
+        for (key, cause) in table {
+            assert_eq!(CoordinatorCause::of(key), cause, "{key}");
+        }
+        assert_eq!(
+            CoordinatorCause::of("coordinator.pod.new"),
+            CoordinatorCause::Unknown
+        );
+        let view: CoordinatorRuntimeView = serde_json::from_value(json!({
+            "attempts": 2, "coordinator": "c", "name": "n", "placement": "pod-7 on daemon-x",
+            "state": "failed", "cause": "coordinator.pod.lost",
+            "cause_detail": "the session did not start: daemon-x refused"
+        }))
+        .unwrap();
+        let shown = serde_json::to_string(&CoordinatorRuntime::of(&view)).unwrap();
+        assert_eq!(shown, r#"{"state":"failed","cause":"lost","attempts":2}"#);
+    }
 
     fn request(text: &str) -> ClientRequest {
         serde_json::from_str(text).expect("a request")
@@ -4444,7 +4682,7 @@ mod coordinator_wire_tests {
             .body,
             RequestBody::StartCoordinatorSession {
                 coordinator: "c1".into(),
-                daemon: "d1".into()
+                daemon: Some("d1".into())
             }
         );
         assert_eq!(

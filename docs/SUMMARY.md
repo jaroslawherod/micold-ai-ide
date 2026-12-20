@@ -22,6 +22,7 @@
 - [Provisioned daemons: the orchestrator creates the daemon for you](user-guide/provisioned-daemons.md)
 - [Daemon templates and the daemon listener](user-guide/daemon-templates.md)
 - [Coordinators and their state area](user-guide/coordinators.md)
+- [Projects and their repositories](user-guide/projects.md)
 - [A customer edge: read-only Grafana and Kubernetes tools in a remote cluster](user-guide/edge.md)
 
 # The session service

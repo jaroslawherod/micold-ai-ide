@@ -4,7 +4,7 @@
 // phone's modal drawer opens on the right.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { openSeeded, signIn } from "./helpers";
+import { createCoordinator, openSeeded, signIn } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -162,4 +162,17 @@ test("the subagent group line and permission card mirror and pass axe", async ({
     .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
     .analyze();
   expect(result.violations).toEqual([]);
+});
+
+// #2778 T016: a coordinator's page under right to left keeps its regions and passes axe.
+test("the coordinator page mirrors and passes axe", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  await createCoordinator(page, "rtl-c");
+  await expect(page.getByTestId("coordinator-children")).toBeVisible();
+  const result = await new AxeBuilder({ page })
+    .include('[data-testid="coordinator-page"]')
+    .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
+    .analyze();
+  expect(result.violations.map((v) => v.id)).toEqual([]);
 });

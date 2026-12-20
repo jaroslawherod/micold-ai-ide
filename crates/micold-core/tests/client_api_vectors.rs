@@ -29,6 +29,7 @@ fn project(id: &str, daemon_id: &str) -> Project {
         name: format!("{id} repo"),
         clone: None,
         identity: String::new(),
+        coordinator: None,
     }
 }
 

@@ -1,6 +1,7 @@
 // The sidebar (FR-010, FR-011, FR-013): every daemon's projects, worktrees and sessions, grouped
 // by daemon and project in the orchestrator's order. An offline daemon stays listed, marked stale.
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { CoordinatorsSection } from "../coordinators/CoordinatorsSection";
 import { View } from "react-native";
 import { Button, Text, TextInput, useTheme } from "react-native-paper";
 import { type CloneReason, type DaemonStatus, type LocationId, type Project, type RowKey, type SessionId } from "@micold/protocol";
@@ -407,6 +408,7 @@ export function Sidebar({
   return (
     <View testID="sidebar" accessibilityLabel={t("sidebar.label")} role="navigation" style={{ gap: spacing.md, padding: spacing.md }}>
       <AttentionList open={open} onOpenSession={onOpenSession} />
+      {snapshot ? <CoordinatorsSection /> : null}
       {snapshot
         ? tree.flatMap((d) =>
             d.children.map((p) =>

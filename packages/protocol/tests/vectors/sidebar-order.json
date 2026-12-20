@@ -141,6 +141,7 @@
       },
       "name": "grouping and nesting with new rows",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -191,6 +192,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -376,6 +378,7 @@
       },
       "name": "a daemon goes offline",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -426,6 +429,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -677,6 +681,7 @@
       },
       "name": "a daemon goes offline and comes back",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -727,6 +732,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -870,6 +876,7 @@
       },
       "name": "remove then upsert one key",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -920,6 +927,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",

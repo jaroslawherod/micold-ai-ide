@@ -93,10 +93,26 @@ the third in a row the coordinator is `failed`, cause `coordinator.pod.lost` (or
 `coordinator.pod.session_ended`). A restart of the orchestrator takes over the coordinator where
 it was: a start or recovery under way goes on with the same daemon, and no second daemon is made.
 
+## In the web client
+
+The sidebar's **Coordinators** section lists every coordinator by name with its state in words.
+**New coordinator** asks for a name and the projects it may use; each project shows how many
+repositories it holds. An empty name, no project ticked, or a name already in use is refused in
+words, and nothing is created. A row opens the coordinator's page: its state and projects, the
+actions **Start** (never started), **Start again** (after a failure), **Edit projects** and
+**Remove**, and its chat. The chat is the coordinator's own session; while the coordinator is not
+running, the chat is closed and says the state and its cause, for example *failed: it could not
+start*. After a recovery the chat notes that the earlier conversation is not restored. The page
+never names the daemon the coordinator runs on. A viewer sees the same page with no action. The
+list, the states and the chat follow the orchestrator's live feed; nothing on these pages polls.
+
 ## Starting a coordinator's session
 
 `start_coordinator_session {coordinator, daemon}` starts the coordinator's session on a daemon you
-can reach. The answer, and `get_coordinator_runtime {coordinator}` afterwards, give the
+can reach. Without `daemon`, the orchestrator chooses one: an online daemon at the current version,
+with room for a session, that holds or can clone every repository of the coordinator's projects
+([Projects and their repositories](projects.md)); when none qualifies the start is refused
+`no_capacity`. The answer, and `get_coordinator_runtime {coordinator}` afterwards, give the
 coordinator's runtime: its state (`not_started`, `running`, `removed`), its session and the
 briefing it started with. Neither names the daemon.
 

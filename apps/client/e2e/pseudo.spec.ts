@@ -2,7 +2,7 @@
 // bracketed by the pseudo-locale), the text grows by about 40 percent, and no state indicator is
 // clipped by the growth.
 import { expect, test, type Page } from "@playwright/test";
-import { openSettings, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
+import { createCoordinator, openSettings, pickFromComposerMenu, pickLocale, signIn, startInLocale } from "./helpers";
 
 /** The texts under `testId` that look like an untransformed English sentence. */
 function plainTextIn(page: Page, testId: string): Promise<string[]> {
@@ -286,4 +286,18 @@ test("the pseudo-locale transforms the sidebar tree and its filter, the rail and
   await expect(page.getByTestId("shortcut-sheet")).toBeVisible();
   expect(await plainTextIn(page, "shortcut-sheet")).toEqual([]);
   await expect(page.getByTestId("shortcut-row-newSession")).not.toContainText("New session");
+});
+
+// #2778 T016: the Coordinators section, the New coordinator dialog and a coordinator's page show no
+// untransformed string.
+test("the pseudo-locale transforms the coordinators section, its dialog and the coordinator page", async ({ page }) => {
+  await startInLocale(page, "pseudo");
+  await signIn(page);
+  expect(await plainTextIn(page, "sidebar-coordinators")).toEqual([]);
+  await page.getByTestId("new-coordinator-action").click();
+  await expect(page.getByTestId("new-coordinator-projects")).toBeVisible();
+  expect(await plainTextIn(page, "new-coordinator-dialog")).toEqual([]);
+  await page.keyboard.press("Escape");
+  await createCoordinator(page, "pseudo-c");
+  expect(await plainTextIn(page, "coordinator-page")).toEqual([]);
 });

@@ -81,3 +81,15 @@ type ProvisionMock = {
 export async function provisionMock<K extends keyof ProvisionMock>(page: Page, hook: K, ...args: Parameters<ProvisionMock[K]>): Promise<void> {
   await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
 }
+
+/** Creates coordinator `name` over the mock's seeded project from the sidebar and lands on its page (#2778). */
+export async function createCoordinator(page: Page, name: string): Promise<void> {
+  await page.getByTestId("new-coordinator-action").click();
+  const dialog = page.getByTestId("new-coordinator-dialog");
+  await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);
+  await dialog.getByRole("checkbox").first().click();
+  await dialog.getByTestId("new-coordinator-submit").click();
+  await expect(page.getByTestId("coordinator-page")).toBeVisible();
+  // The dialog's fade-out over the page would read as low contrast to axe.
+  await expect(dialog).toHaveCount(0);
+}
