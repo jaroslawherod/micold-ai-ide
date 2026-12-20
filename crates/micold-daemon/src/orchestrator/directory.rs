@@ -750,6 +750,17 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, branch, from);
         async { Err(unsupported()) }.boxed()
     }
+    /// Delete the worktree at `location` of `project` with its branch, stopping its sessions
+    /// (#2778 M2: a start that failed deletes what it made).
+    fn remove_worktree<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, project, location);
+        async { Err(unsupported()) }.boxed()
+    }
     /// `project`'s setup command, after replacing it when `change` is given: `Some(None)` clears
     /// it (#2061 M6a2).
     fn project_setup<'a>(
@@ -4253,6 +4264,36 @@ impl InProcess {
         Ok(location_id(project, Some(&dir_name)))
     }
 
+    /// Delete the worktree `location` of `project` and its branch, stopping its sessions.
+    async fn delete_worktree_at(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+    ) -> Result<(), ApiError> {
+        let dir_name = location
+            .strip_prefix(project)
+            .and_then(|rest| rest.strip_prefix('#'))
+            .filter(|dir| !dir.is_empty())
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?
+            .to_owned();
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = catalog
+            .projects
+            .iter()
+            .find(|p| project_id(p) == project)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        let request = ClientMsg::WorktreeDelete {
+            req: REQ,
+            project: found.path.clone(),
+            dir_name,
+            stop_sessions: true,
+            delete_branch: true,
+        };
+        Self::operation(&mut conversation, &request, WORKTREE_DEADLINE).await?;
+        Ok(())
+    }
+
     /// Wait up to [`RESTART_WAIT`] for `daemon` to come back as a new process while `task`'s
     /// order was pending, and open a conversation with it; `None` when it does not (#2126 M9).
     async fn await_restart(&self, daemon: &str, task: &TaskId) -> Option<Conversation> {
@@ -5033,6 +5074,15 @@ impl LinkDirectory for InProcess {
         from: &'a BranchSource,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         self.worktree(daemon, project, branch, from).boxed()
+    }
+
+    fn remove_worktree<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.delete_worktree_at(daemon, project, location).boxed()
     }
 
     fn project_setup<'a>(

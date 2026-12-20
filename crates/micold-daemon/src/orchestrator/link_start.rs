@@ -93,13 +93,18 @@ impl StartOps for LinkStartOps {
     }
 
     fn remove_worktree(&self, daemon: &str, path: &str) {
-        // The daemon deletes a worktree it made through the session-less removal of its
-        // location; a failure here leaves a worktree the user can remove from the project.
-        tracing::warn!(%daemon, location = %path, "start failed; worktree left for removal");
-        self.made
+        let project = self
+            .made
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(path);
+        let Some(project) = project else { return };
+        if let Err(error) = self
+            .handle
+            .block_on(self.directory.remove_worktree(daemon, &project, path))
+        {
+            tracing::warn!(%daemon, location = %path, error = %error.message, "worktree of a failed start not removed");
+        }
     }
 
     fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String> {
