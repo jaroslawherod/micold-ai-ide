@@ -346,9 +346,19 @@ handover: |
   with_workspace_deny in the settings file), orchestrator LinkDirectory::provision_workspace,
   LinkStartOps start over >1 worktrees, StartOps prepare_workspace/take_workspace_plan, CallEnv.warnings
   records plan warnings. Tests: one_session_per_worktree (provision), hooks_receiver, start_flow, protocol.
-  Remaining: T019/T020 Playwright (apps/client/e2e/stack/coordinator-harness.spec.ts), T022 kind e2e
-  (crates/micold-e2e/tests/coordinator/tools.rs, stub only), T023 stays [~], US12 stale-confirm and
-  repository-id e2es, T033, PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt).
+  T019 probe result (real CLI 2.1.353 against a local scripted Messages API, no model; spec
+  apps/client/e2e/stack/coordinator-harness.spec.ts, written, not runnable here: no client node_modules):
+  (a) nested .claude/skills found on demand through the link; nested CLAUDE.md NOT loaded through a
+  link (CLI resolves it outside cwd); FALLBACK verified: --add-dir <worktree> per repository plus env
+  CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 delivers it, deny still holds. (b) subdirectory
+  settings.json deny not applied. (c) root skill shadows nested, --settings deny under ./web blocks only
+  there. Project-level hooks do not load headless in this sandbox even with persisted trust (env
+  CLAUDE_CODE_IGNORE_PERSISTED_TRUST), so the hook case is unverified; hooks in --settings do run.
+  NEXT: (1) daemon: pass --add-dir per worktree and the env for a workspace session (state.rs
+  start_workspace_session records the worktrees; launch args where the claude command is built), test it;
+  (2) T020 stays [~] until the hook/harness-switch/skills-clash cases run in CI; (3) T022 kind e2e
+  (crates/micold-e2e/tests/coordinator/tools.rs, stub only); (4) US12 stale-confirm and repository-id
+  e2es; (5) T033; (6) PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt). T023 stays [~].
   Other gaps: Candidate headroom/load, LinkStartOps provider "claude" and no prompt, worker neighbourhood caller.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
