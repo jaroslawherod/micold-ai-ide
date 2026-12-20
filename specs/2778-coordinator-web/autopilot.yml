@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: tasks
-next_step: "handover step 5: tasks review round 1 again (opus, full) with /tmp/review-r5.md, which also carries the sonnet-scope re-review of the plan r4 fix diff (9ae8b7c); tasks.md regenerated for six milestones, F2-F6 and F8 folded in"
+next_step: "Design PR open; wait for jaro review. No implementation until approved."
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs: []
 milestones:
@@ -250,5 +250,6 @@ handover: |
   7. DESIGN PR, opened by the orchestrator with `gh api` REST (`POST /repos/{owner}/{repo}/pulls`, `draft: true`, head claude/project-thread-j4m55k, base main), title exactly "#2778: Coordinator in the web client: one session that coordinates other sessions", design only (spec, plan, research, data model, contracts, quickstart, tasks, checklist, ledger; no code). Body: what the design decides (web client for coordinators, children, Needs-you inbox, task queue, PR monitors, multi-repository projects with workspace and merged settings, one project per task), the milestone table with each e2e gate, the provisional decisions jaro must confirm (visibility of all coordinators to all roles, only `close_unit` or removal makes a unit done, owner and operator may answer), the design artifact link, "Design only; no build until reviewed", `Closes`-free (do not close #2778), then the PR attribution lines of the session reminder. Then STOP and wait for jaro's review; do not start implementation or the milestone units.
 
   Open owner confirmations to carry into the PR body (provisional): D3 (visibility, unit done transition, who may answer). Choices the 14:41-14:49 amendment made on its own, for jaro to see in review: a deny rule of a non-harness repository with no path is ignored and listed (it cannot be anchored); a non-harness repository's ask rules are ignored (only deny kept); the skill-clash and ignored-item warnings are recorded when a workspace is created (nothing is cloned when a repository is added) and listed per distinct warning; `capacity_free` is sent once per transition to a running coordinator with a startable queued task, and capacity shared by two coordinators is first-come; removing the harness is refused `harness_repository` until another is picked; the harness hooks run workspace-wide with the harness worktree as working directory.
+design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups: []
