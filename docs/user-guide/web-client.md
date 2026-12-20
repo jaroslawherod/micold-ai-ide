@@ -920,6 +920,13 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
   has to report it first. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
   its reset is left out.
 
+## Coordinators
+
+The navigation drawer's **Coordinators** section lists your coordinators and offers **New
+coordinator**; a coordinator's page has its own address (`/coordinator?id=…`). See [Coordinators
+and their state area](coordinators.md#in-the-web-client). A project's repositories are in Settings
+› Projects ([Projects and their repositories](projects.md)).
+
 ## Settings
 
 **Settings** in the top app bar opens the Settings page. It fills the whole window: the navigation
