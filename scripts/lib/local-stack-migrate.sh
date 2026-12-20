@@ -14,6 +14,10 @@
 # toolchains and caches in HOME, and Claude Code's pure caches (its settings, skills, plugins, and the
 # history a session resumes from, projects/ and sessions/, are carried). Clones, their worktrees with
 # uncommitted work, config and credentials are carried (FR-021, SC-005; the owner's decision on #2657 T036).
+# The checks use these as `find -path`, where `*` crosses `/`: they prune a superset of what rsync leaves
+# out, the same way on both sides, so a deeper dir named target or target-shared is copied but not verified.
+# Carried worktrees and Claude's projects/ hold absolute paths: they stay valid only because the old
+# sidecar and the new daemon pod both mount the daemon directory at /var/lib/micold-daemon.
 MIG_EXCLUDES="/repos/*/*/target-shared /repos/*/*/target /repos/*/*/.claude/worktrees/*/target-shared /repos/*/*/.claude/worktrees/*/target /home/.rustup /home/.cargo /home/.cache /home/.npm /home/.local /home/.claude/cache /home/.claude/backups /home/.claude/shell-snapshots /home/.claude/session-env /home/.claude/usage-data"
 MIG_PHASES="preflight quiesced copied dumped restored enrolled verified"
 MIG_NS=micold-migrate

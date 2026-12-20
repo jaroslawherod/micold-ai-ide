@@ -217,9 +217,12 @@ const ws = new WebSocket(`ws://127.0.0.1:${api}/api/ws`);
 const waiting = new Map(); let next = 1;
 await new Promise((res, rej) => { ws.onerror = () => rej(new Error("no websocket")); ws.onmessage = (m) => { const x = JSON.parse(m.data); const w = x.id !== undefined ? waiting.get(x.id) : undefined; if (w) { waiting.delete(x.id); w(x); } }; ws.onopen = async () => { ws.send(authFrame(await signIn(api))); res(); }; });
 const ask = (body) => new Promise((res, rej) => { const id = next++; const t = setTimeout(() => rej(new Error(`no answer to ${body.type}`)), 30000); waiting.set(id, (m) => { clearTimeout(t); res(m); }); ws.send(JSON.stringify({ id, ...body })); });
-for (const r of (await ask({ type: "list_sessions" })).rows ?? []) {
-  const a = await ask({ type: "send_prompt", daemon: r.daemon, session: r.id, text: "Reply with the single word OK." }).catch((e) => ({ type: "error", message: e.message }));
-  console.error(`e2e-kind-upgrade: prompt to ${r.id}: ${a.type}`);
+// Session rows carry no daemon: the carried sessions are local-0's (daemon-0's volume).
+const daemon = ((await ask({ type: "list_daemons" })).rows ?? []).find((d) => (d.name ?? d.id) === "local-0")?.id;
+if (!daemon) console.error("e2e-kind-upgrade: no daemon local-0 to prompt the carried sessions on");
+for (const r of daemon ? (await ask({ type: "list_sessions" })).rows ?? [] : []) {
+  const a = await ask({ type: "send_prompt", daemon, session: r.id, text: "Reply with the single word OK." }).catch((e) => ({ type: "error", message: e.message }));
+  console.error(`e2e-kind-upgrade: prompt to ${r.id}: ${a.type}${a.type === "error" ? ` ${a.code ?? ""} ${a.message ?? ""}` : ""}`);
 }
 ws.close();
 JS
