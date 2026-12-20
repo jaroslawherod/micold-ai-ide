@@ -339,26 +339,23 @@ reviews:
 
 declined: []
 handover: |
-  M2 parts 1-3 done (commits 600d0e4c5..HEAD on claude/project-thread-9f072k, pushed, no PR yet).
-  Ticked in tasks.md: T021, T024, T025, T026, T027, T028.
-  Part 3 added (all with tests, green on SQLite; clippy -D warnings clean on micold-core, micold-daemon):
-  - db/reservations.rs SqlReservationStore (reserve/release/held/clear_all, 120 s); TokenService::open
-    clears every row at start; TokenService::resolve_for_repository (tokens.rs).
-  - orchestrator/start_flow.rs start_unit over a StartOps trait (reserve, worktrees in label order all
-    or nothing, start, release, retry next, no_capacity naming a repository, InFlight).
-  - orchestrator/workspace_warnings.rs WorkspaceWarnings (record, list newest first).
-  - orchestrator/coordinator_calls.rs authorize_create / resolve_unit (CallerRole, CallRefusal codes).
-  - micold-core mcp/peer.rs project_ref, split_project_ref, project_assigned, coordinator_parent,
-    redact_daemons; errors.rs project_not_assigned row now live (next: ask the user to add the project).
-  - micold-daemon src/workspace_root.rs provision_root + wrap_hooks; hooks.rs with_workspace_deny.
-  Tests: tests/orchestrator/start_flow.rs (12), lib workspace_root (2), hooks (1 new), core mcp peer (4 new).
-  Next (not wired yet): T029 rest (store harness and WorkspacePlan on the unit at start, FR-097; record
-  warnings at creation); a StartOps impl over the daemon link; T030 wiring (call provision_root and
-  with_workspace_deny from the session start when a workspace has >1 repository); T031 wiring
-  (CoordinatorCall link request, daemon mcp tools.rs/server.rs role routing, neighbourhood parent via
-  coordinator_parent, redact_daemons on answers; route coordinator_runtime/directory starts through
-  start_flow); T019/T020/T023 Playwright, T022 kind e2e (+ US12 add/remove/re-add stale-confirm e2e);
-  T032 docs; T033 runs.
+  M2 part 4 (claude/project-thread-9f072k, pushed, no PR yet). Ticked: T021, T024-T028, T032.
+  Part 4 added: orchestrator/link_start.rs LinkStartOps (StartOps over LinkDirectory: worktree via
+  directory.create_worktree on the daemon's project found by ProjectIdentity::from_remote_url, one
+  worktree session via directory.create_session; sync trait driven by Handle::block_on, so call
+  start_unit from spawn_blocking; >1 worktree returns an error until the workspace-root link
+  message exists); docs T032 (projects, coordinators, agent-tools); fake CLI `@tool <name> <json>`;
+  apps/client/e2e/stack/coordinator-worker.spec.ts (T023, written, not run, no stack here).
+  Next, in order: (1) T029 rest: store harness + WorkspacePlan on the unit at start (FR-097), record
+  warnings at creation; call start_unit from coordinator-call handling; remove_worktree in LinkStartOps
+  is a no-op (log only), needs a directory method. (2) T030 wiring: a link message (new ClientMsg,
+  capability, version bump, routing.rs entry) so the daemon lays out the workspace root with
+  workspace_root::provision_root and with_workspace_deny when a start has >1 worktree.
+  (3) T031 wiring: CoordinatorCall link request daemon->orchestrator, daemon mcp tools.rs/server.rs
+  role routing (create_worktree/create_session by a coordinator session call the orchestrator),
+  neighbourhood parent via coordinator_parent, redact_daemons on answers. (4) T019/T020 Playwright
+  harness probes (apps/client/e2e/stack/coordinator-harness.spec.ts, not started), T022 kind e2e
+  tools.rs (not started), US12 stale-confirm e2e + repository-id fix e2e. (5) T033 runs, PR text.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

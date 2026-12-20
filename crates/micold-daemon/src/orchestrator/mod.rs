@@ -55,6 +55,7 @@ pub mod jira_api;
 pub mod jira_tokens;
 pub mod link;
 pub mod link_listener;
+pub mod link_start;
 pub mod list;
 pub mod listener_api;
 pub mod migrate_daemon;
