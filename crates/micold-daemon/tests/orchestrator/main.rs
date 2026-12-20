@@ -35,6 +35,7 @@ mod netns;
 mod no_outbound;
 mod one_link_per_id;
 mod project_registry;
+mod project_repositories;
 mod read_structured_events;
 mod restart;
 mod shutdown;

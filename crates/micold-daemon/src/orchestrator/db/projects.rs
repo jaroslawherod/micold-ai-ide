@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 
+use micold_core::orchestrator::repository::{
+    check_repository_url, identity_label, repository_label, Repository,
+};
 use micold_core::orchestrator::{StoreError, TenantId, UNOWNED};
 use micold_core::project_registry::{ProjectJira, ProjectTracker};
 use sqlx::Row as _;
@@ -35,6 +38,8 @@ pub struct ProjectRow {
     pub tracker: Option<ProjectTracker>,
     /// `(daemon, path)` pairs, in daemon then path order.
     pub placements: Vec<(String, String)>,
+    /// Its repositories in the order they were added (#2778, FR-080); exactly one is the harness.
+    pub repositories: Vec<Repository>,
 }
 
 /// A change to one row; `None` keeps a field.
@@ -114,11 +119,14 @@ impl SqlProjectStore {
         self.db.run(async {
             let pool = self.db.pool();
             let rows = sqlx::query(
-                "SELECT r.identity, r.name, r.repository_url, r.default_branch, \
+                "SELECT r.identity, r.name, coalesce(h.url, r.repository_url) AS repository_url, \
+                 coalesce(h.default_branch, r.default_branch) AS default_branch, \
                  r.git_author_name, r.git_author_email, r.env_allowlist, r.jira_settings, r.issue_tracker, r.default_prompt, m.token_id \
                  FROM project_registry r \
                  LEFT JOIN project_tokens m \
                  ON m.tenant_id = r.tenant_id AND m.project_identity = r.identity \
+                 LEFT JOIN project_repositories h \
+                 ON h.tenant_id = r.tenant_id AND h.project = r.identity AND h.harness = TRUE \
                  WHERE r.tenant_id = $1 ORDER BY r.identity",
             )
             .bind(self.tenant())
@@ -128,6 +136,13 @@ impl SqlProjectStore {
                 "SELECT identity, daemon_id, path FROM project_placements WHERE tenant_id = $1 \
                  ORDER BY identity, daemon_id, path",
             )
+            .bind(self.tenant())
+            .fetch_all(pool)
+            .await?;
+            let repositories = sqlx::query(&format!(
+                "SELECT project, {REPOSITORY_COLUMNS} FROM project_repositories \
+                 WHERE tenant_id = $1 ORDER BY project, added_seq"
+            ))
             .bind(self.tenant())
             .fetch_all(pool)
             .await?;
@@ -144,7 +159,14 @@ impl SqlProjectStore {
                         placed.push((p.try_get("daemon_id")?, p.try_get("path")?));
                     }
                 }
+                let mut repos = Vec::new();
+                for r in &repositories {
+                    if r.try_get::<String, _>("project")? == identity {
+                        repos.push(repository_of(r)?);
+                    }
+                }
                 out.push(ProjectRow {
+                    repositories: repos,
                     name: row.try_get("name")?,
                     repository_url: row.try_get("repository_url")?,
                     default_branch: row.try_get("default_branch")?,
@@ -207,6 +229,24 @@ impl SqlProjectStore {
                          WHERE tenant_id = $2 AND identity = $3"
                     ))
                     .bind(value.clone())
+                    .bind(tenant.clone())
+                    .bind(identity.clone())
+                    .execute(&mut *tx)
+                    .await?;
+                }
+            }
+            ensure_repository_in(&mut tx, &tenant, &identity).await?;
+            // #2778 R16: the built settings form's URL and branch edit the harness repository.
+            for (column, value) in [
+                ("url", &change.repository_url),
+                ("default_branch", &change.default_branch),
+            ] {
+                if let Some(value) = value {
+                    sqlx::query(&format!(
+                        "UPDATE project_repositories SET {column} = $1 \
+                         WHERE tenant_id = $2 AND project = $3 AND harness = TRUE"
+                    ))
+                    .bind(Some(value.clone()).filter(|v| !v.is_empty()))
                     .bind(tenant.clone())
                     .bind(identity.clone())
                     .execute(&mut *tx)
@@ -309,11 +349,7 @@ impl SqlProjectStore {
                 .execute(&mut *tx)
                 .await?;
                 for (daemon, path) in placements {
-                    sqlx::query(
-                        "INSERT INTO project_placements \
-                         (tenant_id, identity, daemon_id, path, owner_user_id) \
-                         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
-                    )
+                    sqlx::query(PLACEMENT_INSERT)
                     .bind(tenant.clone())
                     .bind(identity.clone())
                     .bind(daemon.clone())
@@ -361,7 +397,9 @@ const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND NOT EXISTS (SELECT 1 FROM project_tokens t \
        WHERE t.tenant_id = r.tenant_id AND t.project_identity = r.identity) \
      AND NOT EXISTS (SELECT 1 FROM project_upstreams u \
-       WHERE u.tenant_id = r.tenant_id AND u.project_identity = r.identity)";
+       WHERE u.tenant_id = r.tenant_id AND u.project_identity = r.identity) \
+     AND NOT EXISTS (SELECT 1 FROM project_repositories x \
+       WHERE x.tenant_id = r.tenant_id AND x.project = r.identity AND x.url IS NOT NULL)";
 
 /// No placement of the row.
 const UNPLACED: &str = "NOT EXISTS (SELECT 1 FROM project_placements p \
@@ -495,6 +533,7 @@ impl SqlProjectStore {
             for statement in [
                 "DELETE FROM project_tokens WHERE tenant_id = $1 AND project_identity = $2",
                 "DELETE FROM project_upstreams WHERE tenant_id = $1 AND project_identity = $2",
+                "DELETE FROM project_repositories WHERE tenant_id = $1 AND project = $2",
                 "DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2",
             ] {
                 sqlx::query(statement)
@@ -532,18 +571,15 @@ async fn ensure_in(
     .await?
     .rows_affected()
         > 0;
-    sqlx::query(
-        "INSERT INTO project_placements \
-         (tenant_id, identity, daemon_id, path, owner_user_id) \
-         VALUES ($1, $2, $3, $4, $5) ON CONFLICT DO NOTHING",
-    )
-    .bind(tenant.to_owned())
-    .bind(identity.to_owned())
-    .bind(daemon.to_owned())
-    .bind(path.to_owned())
-    .bind(UNOWNED.to_owned())
-    .execute(&mut **tx)
-    .await?;
+    ensure_repository_in(tx, tenant, identity).await?;
+    sqlx::query(PLACEMENT_INSERT)
+        .bind(tenant.to_owned())
+        .bind(identity.to_owned())
+        .bind(daemon.to_owned())
+        .bind(path.to_owned())
+        .bind(UNOWNED.to_owned())
+        .execute(&mut **tx)
+        .await?;
     Ok(created)
 }
 
@@ -583,6 +619,11 @@ async fn drop_in(
 
 /// Delete row `identity` of `tenant`; how many went (0 or 1).
 async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u64, sqlx::Error> {
+    sqlx::query("DELETE FROM project_repositories WHERE tenant_id = $1 AND project = $2")
+        .bind(tenant.to_owned())
+        .bind(identity.to_owned())
+        .execute(&mut **tx)
+        .await?;
     Ok(
         sqlx::query("DELETE FROM project_registry WHERE tenant_id = $1 AND identity = $2")
             .bind(tenant.to_owned())
@@ -591,6 +632,296 @@ async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u6
             .await?
             .rows_affected(),
     )
+}
+
+/// A placement, filed under the project's harness repository (#2778, migration 0021).
+const PLACEMENT_INSERT: &str = "INSERT INTO project_placements \
+     (tenant_id, identity, daemon_id, path, owner_user_id, repository) \
+     VALUES ($1, $2, $3, $4, $5, (SELECT h.id FROM project_repositories h \
+       WHERE h.tenant_id = $1 AND h.project = $2 AND h.harness = TRUE)) ON CONFLICT DO NOTHING";
+
+/// The columns [`repository_of`] reads.
+const REPOSITORY_COLUMNS: &str =
+    "id, label, url, default_branch, CAST(CASE WHEN harness THEN 1 ELSE 0 END AS BIGINT) AS harness";
+
+fn repository_of(row: &sqlx::any::AnyRow) -> Result<Repository, sqlx::Error> {
+    Ok(Repository {
+        id: row.try_get("id")?,
+        label: row.try_get("label")?,
+        url: row.try_get("url")?,
+        default_branch: row.try_get("default_branch")?,
+        harness: row.try_get::<i64, _>("harness")? != 0,
+    })
+}
+
+/// Give project `identity` its one repository when it has none (FR-080: never zero), from the
+/// registry row's URL and branch, as migration 0021 does for the rows it found.
+async fn ensure_repository_in(
+    tx: &mut WriteTx,
+    tenant: &str,
+    identity: &str,
+) -> Result<(), sqlx::Error> {
+    let has: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM project_repositories WHERE tenant_id = $1 AND project = $2",
+    )
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .fetch_one(&mut **tx)
+    .await?;
+    if has > 0 {
+        return Ok(());
+    }
+    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT repository_url, default_branch FROM project_registry \
+         WHERE tenant_id = $1 AND identity = $2",
+    )
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .fetch_optional(&mut **tx)
+    .await?;
+    let Some((url, branch)) = row else {
+        return Ok(());
+    };
+    let url = url.filter(|u| !u.is_empty());
+    let label = match &url {
+        Some(url) => repository_label(url, &[]),
+        None => identity_label(identity),
+    };
+    sqlx::query(
+        "INSERT INTO project_repositories \
+         (tenant_id, project, id, label, url, default_branch, added_seq, harness) \
+         VALUES ($1, $2, 'r1', $3, $4, $5, 1, TRUE)",
+    )
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .bind(label)
+    .bind(url)
+    .bind(branch.filter(|b| !b.is_empty()))
+    .execute(&mut **tx)
+    .await?;
+    sqlx::query(
+        "UPDATE project_placements SET repository = 'r1' \
+         WHERE tenant_id = $1 AND identity = $2 AND repository IS NULL",
+    )
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
+}
+
+/// What a change to a project's repositories did (#2778, contracts/client-api.md); every refusal
+/// changed nothing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RepositoryChange {
+    /// Stored; the project's repositories after it.
+    Done(Vec<Repository>),
+    /// `unknown_project`.
+    UnknownProject,
+    /// `invalid_repository_url`.
+    InvalidUrl,
+    /// `duplicate_repository`: the URL is already one of this project's.
+    Duplicate,
+    /// `repository_in_use`: the URL belongs to another project.
+    InUse,
+    /// `unknown_repository`.
+    UnknownRepository,
+    /// `last_repository`.
+    Last,
+    /// `harness_repository`: pick another harness first (FR-097).
+    Harness,
+}
+
+impl RepositoryChange {
+    /// The typed refusal code, `None` for [`Self::Done`].
+    pub fn code(&self) -> Option<&'static str> {
+        Some(match self {
+            Self::Done(_) => return None,
+            Self::UnknownProject => "unknown_project",
+            Self::InvalidUrl => "invalid_repository_url",
+            Self::Duplicate => "duplicate_repository",
+            Self::InUse => "repository_in_use",
+            Self::UnknownRepository => "unknown_repository",
+            Self::Last => "last_repository",
+            Self::Harness => "harness_repository",
+        })
+    }
+}
+
+async fn repositories_in(
+    tx: &mut WriteTx,
+    tenant: &str,
+    identity: &str,
+) -> Result<Vec<Repository>, sqlx::Error> {
+    let rows = sqlx::query(&format!(
+        "SELECT {REPOSITORY_COLUMNS} FROM project_repositories \
+         WHERE tenant_id = $1 AND project = $2 ORDER BY added_seq"
+    ))
+    .bind(tenant.to_owned())
+    .bind(identity.to_owned())
+    .fetch_all(&mut **tx)
+    .await?;
+    rows.iter().map(repository_of).collect()
+}
+
+impl SqlProjectStore {
+    /// Run `change` on the repositories of the existing project `identity` in one write
+    /// transaction; a refusal rolls back.
+    fn change_repositories<F>(
+        &self,
+        identity: &str,
+        change: F,
+    ) -> Result<RepositoryChange, StoreError>
+    where
+        F: for<'t> FnOnce(
+            &'t mut WriteTx,
+            String,
+            Vec<Repository>,
+        ) -> std::pin::Pin<
+            Box<
+                dyn std::future::Future<Output = Result<Option<RepositoryChange>, sqlx::Error>>
+                    + Send
+                    + 't,
+            >,
+        >,
+    {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let (tenant, identity) = (self.tenant(), identity.to_owned());
+            let found: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM project_registry WHERE tenant_id = $1 AND identity = $2",
+            )
+            .bind(tenant.clone())
+            .bind(identity.clone())
+            .fetch_one(&mut *tx)
+            .await?;
+            if found == 0 {
+                return Ok(RepositoryChange::UnknownProject);
+            }
+            ensure_repository_in(&mut tx, &tenant, &identity).await?;
+            let before = repositories_in(&mut tx, &tenant, &identity).await?;
+            if let Some(refused) = change(&mut tx, identity.clone(), before).await? {
+                return Ok(refused);
+            }
+            let after = repositories_in(&mut tx, &tenant, &identity).await?;
+            debug_assert_eq!(after.iter().filter(|r| r.harness).count(), 1);
+            tx.commit().await?;
+            Ok(RepositoryChange::Done(after))
+        })
+    }
+
+    /// Add `url` to project `identity` (FR-083); clones nothing.
+    pub fn add_repository(
+        &self,
+        identity: &str,
+        url: &str,
+    ) -> Result<RepositoryChange, StoreError> {
+        if check_repository_url(url).is_err() {
+            return Ok(RepositoryChange::InvalidUrl);
+        }
+        let (tenant, url) = (self.tenant(), url.to_owned());
+        self.change_repositories(identity, move |tx, identity, before| {
+            Box::pin(async move {
+                if before
+                    .iter()
+                    .any(|r| r.url.as_deref() == Some(url.as_str()))
+                {
+                    return Ok(Some(RepositoryChange::Duplicate));
+                }
+                let elsewhere: i64 = sqlx::query_scalar(
+                    "SELECT count(*) FROM project_repositories \
+                     WHERE tenant_id = $1 AND project <> $2 AND url = $3",
+                )
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .bind(url.clone())
+                .fetch_one(&mut **tx)
+                .await?;
+                if elsewhere > 0 {
+                    return Ok(Some(RepositoryChange::InUse));
+                }
+                let seq: i64 = sqlx::query_scalar(
+                    "SELECT coalesce(max(added_seq), 0) FROM project_repositories \
+                     WHERE tenant_id = $1 AND project = $2",
+                )
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .fetch_one(&mut **tx)
+                .await?;
+                let taken: Vec<&str> = before.iter().map(|r| r.label.as_str()).collect();
+                let label = repository_label(&url, &taken);
+                sqlx::query(
+                    "INSERT INTO project_repositories \
+                     (tenant_id, project, id, label, url, default_branch, added_seq, harness) \
+                     VALUES ($1, $2, $3, $4, $5, NULL, $6, FALSE)",
+                )
+                .bind(tenant)
+                .bind(identity)
+                .bind(format!("r{}", seq + 1))
+                .bind(label)
+                .bind(url)
+                .bind(seq + 1)
+                .execute(&mut **tx)
+                .await?;
+                Ok(None)
+            })
+        })
+    }
+
+    /// Remove repository `id` from project `identity` (FR-084): never the last, never the harness.
+    pub fn remove_repository(
+        &self,
+        identity: &str,
+        id: &str,
+    ) -> Result<RepositoryChange, StoreError> {
+        let (tenant, id) = (self.tenant(), id.to_owned());
+        self.change_repositories(identity, move |tx, identity, before| {
+            Box::pin(async move {
+                let Some(target) = before.iter().find(|r| r.id == id) else {
+                    return Ok(Some(RepositoryChange::UnknownRepository));
+                };
+                if before.len() == 1 {
+                    return Ok(Some(RepositoryChange::Last));
+                }
+                if target.harness {
+                    return Ok(Some(RepositoryChange::Harness));
+                }
+                sqlx::query(
+                    "DELETE FROM project_repositories \
+                     WHERE tenant_id = $1 AND project = $2 AND id = $3",
+                )
+                .bind(tenant)
+                .bind(identity)
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+                Ok(None)
+            })
+        })
+    }
+
+    /// Make repository `id` the harness of project `identity` (FR-097): one clear and one set in
+    /// the same transaction.
+    pub fn set_harness(&self, identity: &str, id: &str) -> Result<RepositoryChange, StoreError> {
+        let (tenant, id) = (self.tenant(), id.to_owned());
+        self.change_repositories(identity, move |tx, identity, before| {
+            Box::pin(async move {
+                if !before.iter().any(|r| r.id == id) {
+                    return Ok(Some(RepositoryChange::UnknownRepository));
+                }
+                sqlx::query(
+                    "UPDATE project_repositories SET harness = (id = $3) \
+                     WHERE tenant_id = $1 AND project = $2",
+                )
+                .bind(tenant)
+                .bind(identity)
+                .bind(id)
+                .execute(&mut **tx)
+                .await?;
+                Ok(None)
+            })
+        })
+    }
 }
 
 fn allowlist_of(project: &str, kept: &str) -> Vec<String> {
