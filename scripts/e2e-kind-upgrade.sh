@@ -148,6 +148,12 @@ m2() {
      [ -n "$w" ] || { echo "e2e-kind-upgrade: no writable git worktree under $v in daemon-0" >&2; exit 1; }
      echo uncommitted >"$w/e2e-uncommitted.txt" || { echo "e2e-kind-upgrade: cannot write in $w" >&2; exit 1; }
      printf %s "${w#"$v"/}" >"$HOME/.e2e-worktree" && echo "e2e-kind-upgrade: uncommitted change in $w"' || return 1
+  # An uncommitted file in the old probe's session worktree, under the clone's .claude/worktrees (FR-021: the worktrees
+  # of the clones are carried, not only the daemon's own; #2657 T036). Its name is kept for M4.
+  k -n "$NS" exec "deployment/$NS-orchestrator" -c daemon-0 -- sh -c \
+    'v="$(dirname "$HOME")"; w="$(find "$v/repos/octo/repo/.claude/worktrees" -maxdepth 1 -name "issue-probe-*" 2>/dev/null | head -n 1)"
+     [ -n "$w" ] || { echo "e2e-kind-upgrade: no issue-probe-* worktree under $v/repos/octo/repo/.claude/worktrees" >&2; exit 1; }
+     echo uncommitted >"$w/e2e-uncommitted-claude-worktree.txt" && basename "$w" >"$HOME/.e2e-probe-worktree"' || { say "cannot write in the old probe's .claude/worktrees worktree" >&2; return 1; }
   oldpsql "CREATE TABLE IF NOT EXISTS e2e_marker (v text); INSERT INTO e2e_marker VALUES ('kept')" >/dev/null || { say "cannot write the marker row in the old database" >&2; return 1; }
   oldpsql "$LISTS" >"$REC" || { say "cannot read the lists from the old database" >&2; return 1; }
   out="$(oldpsql "$REGISTRY")" || { say "cannot read project_registry from the old database" >&2; return 1; }
@@ -183,6 +189,7 @@ m4() {
   carried local-0,local-1 || return 1
   for i in 0 1; do k -n "$NS" exec "micold-daemon-$i" -c daemon -- sh -c 'test -s "$HOME/.e2e-signin"' || { say "no sign-in marker in local-$i" >&2; return 1; }; done
   k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'w="$(dirname "$HOME")/$(cat "$HOME/.e2e-worktree")"; test -s "$w/e2e-uncommitted.txt" || { echo "e2e-kind-upgrade: no e2e-uncommitted.txt in $w" >&2; exit 1; }' || { say "the uncommitted change is gone" >&2; return 1; }
+  k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'w="$(dirname "$HOME")/repos/octo/repo/.claude/worktrees/$(cat "$HOME/.e2e-probe-worktree")"; test -s "$w/e2e-uncommitted-claude-worktree.txt" || { echo "e2e-kind-upgrade: no uncommitted file in $w" >&2; exit 1; }' || { say "the uncommitted file of the old probe's .claude/worktrees worktree is gone" >&2; return 1; }
   [ "$(newpsql "$REGISTRY")" = "$(cat "$WORK/registry")" ] || { say "the new project_registry is [$(newpsql "$REGISTRY")], not the old [$(cat "$WORK/registry")]" >&2; return 1; }
   # The old orchestrator's token value files are all in the new one (a start on the empty database
   # before the restore deleted them, #2657 M4).
@@ -190,31 +197,56 @@ m4() {
   old_ids="$(sudo ls "$DATA/orchestrator/github-tokens" 2>/dev/null | sort)"
   new_ids="$(sudo ls "$DATA/orchestrator-pvc/github-tokens" 2>/dev/null | sort)"
   [ -n "$old_ids" ] && [ "$old_ids" = "$new_ids" ] || { say "token value files: old [$old_ids], new [$new_ids]" >&2; m4_diag; return 1; }
-  # #2657 T036: the old probe's session, carried over and resumed by the new daemon pod, got its project's task
-  # (MICOLD_TASK_*), as a session restored by any restart does: its gh and git read the token from the task socket.
-  m4_carried_session_has_task || { say "the carried session was resumed without its task env (MICOLD_TASK_*)" >&2; m4_diag; return 1; }
+  # #2657 T036: the old probe's session, carried over (its worktree and Claude history are, FR-021) and resumed by the new
+  # daemon pod, got its project's task (MICOLD_TASK_*), as a session restored by any restart does: its gh and git read the
+  # token from the task socket.
+  m4_carried_session_has_task || { say "the carried session was not resumed with its task env (MICOLD_TASK_*)" >&2; m4_diag; return 1; }
   # The probe ran once on the old stack (M2): its MCP worktree from issue #7 has a fixed branch, so that one
   # is removed here, after the carried state was checked above, for the probe to create it again.
   k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'r=/var/lib/micold-daemon/repos/octo/repo; w="$(git -C "$r" worktree list --porcelain | awk "/^worktree /{p=substr(\$0,10)} /^branch refs\/heads\/fix\/7_slow-start\$/{print p}")"
     [ -z "$w" ] || git -C "$r" worktree remove --force "$w"; git -C "$r" branch -D fix/7_slow-start >/dev/null 2>&1 || true' || { say "cannot remove the old probe's fix/7_slow-start worktree" >&2; return 1; }
   env MICOLD_PROBE_TIMEOUT=180 "$ROOT/scripts/local-stack-session-probe.sh" || { say "the session probe failed on the carried stack" >&2; m4_diag; return 1; }
 }
-# m4_carried_session_has_task: within 120 s a resumed session process (stream-json with --resume) runs in daemon-0 and
-# its environment names the task socket. The carried stack runs only the old probe's session, resumed by the daemon.
+# m4_carried_session_has_task: a resumed session process (stream-json with --resume) runs in the old probe's worktree of daemon-0
+# and its environment names the task socket. The daemon resumes a running carried session by itself; one it left idle gets a
+# prompt through the client API, as the probe does (BUG-2216), which resumes it the same way.
 m4_carried_session_has_task() {
-  local i
-  for i in $(seq 1 60); do
-    k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'for p in /proc/[0-9]*; do
-      tr "\0" "\n" <$p/cmdline 2>/dev/null | grep -qx -e stream-json || continue
-      tr "\0" "\n" <$p/cmdline | grep -qx -e --resume || continue
-      tr "\0" "\n" <$p/environ 2>/dev/null | grep -q "^MICOLD_TASK_SOCK=." && exit 0
-      echo "pid ${p#/proc/}: resumed with no MICOLD_TASK_SOCK" >&2; exit 3
-    done; exit 1' && return 0
-    [ $? -ne 3 ] || return 1
-    sleep 2
+  local round i
+  for round in 1 2; do
+    for i in $(seq 1 30); do
+      k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'for p in /proc/[0-9]*; do
+        case "$(readlink $p/cwd 2>/dev/null)" in */.claude/worktrees/issue-probe-*) ;; *) continue ;; esac
+        tr "\0" "\n" <$p/cmdline 2>/dev/null | grep -qx -e stream-json || continue
+        tr "\0" "\n" <$p/cmdline | grep -qx -e --resume || continue
+        tr "\0" "\n" <$p/environ 2>/dev/null | grep -q "^MICOLD_TASK_SOCK=." && exit 0
+        echo "pid ${p#/proc/}: resumed with no MICOLD_TASK_SOCK" >&2; exit 3
+      done; exit 1' && return 0
+      [ $? -ne 3 ] || return 1
+      sleep 2
+    done
+    [ "$round" = 1 ] && m4_prompt_carried_sessions
   done
-  say "no resumed session process in local-0 within 120 s" >&2
+  say "no resumed session process in the old probe's worktree within 120 s" >&2
   return 1
+}
+# m4_prompt_carried_sessions: a prompt to every carried structured session (the others refuse it).
+m4_prompt_carried_sessions() {
+  node --input-type=module - "$ROOT/scripts/local-stack-signin.mjs" "$API_PORT" <<'JS' || true
+const [file, api] = process.argv.slice(2);
+const { signIn, authFrame } = await import(file);
+const ws = new WebSocket(`ws://127.0.0.1:${api}/api/ws`);
+const waiting = new Map(); let next = 1;
+await new Promise((res, rej) => { ws.onerror = () => rej(new Error("no websocket")); ws.onmessage = (m) => { const x = JSON.parse(m.data); const w = x.id !== undefined ? waiting.get(x.id) : undefined; if (w) { waiting.delete(x.id); w(x); } }; ws.onopen = async () => { ws.send(authFrame(await signIn(api))); res(); }; });
+const ask = (body) => new Promise((res, rej) => { const id = next++; const t = setTimeout(() => rej(new Error(`no answer to ${body.type}`)), 30000); waiting.set(id, (m) => { clearTimeout(t); res(m); }); ws.send(JSON.stringify({ id, ...body })); });
+// Session rows carry no daemon: the carried sessions are local-0's (daemon-0's volume).
+const daemon = ((await ask({ type: "list_daemons" })).rows ?? []).find((d) => (d.name ?? d.id) === "local-0")?.id;
+if (!daemon) console.error("e2e-kind-upgrade: no daemon local-0 to prompt the carried sessions on");
+for (const r of daemon ? (await ask({ type: "list_sessions" })).rows ?? [] : []) {
+  const a = await ask({ type: "send_prompt", daemon, session: r.id, text: "Reply with the single word OK." }).catch((e) => ({ type: "error", message: e.message }));
+  console.error(`e2e-kind-upgrade: prompt to ${r.id}: ${a.type}${a.type === "error" ? ` ${a.code ?? ""} ${a.message ?? ""}` : ""}`);
+}
+ws.close();
+JS
 }
 # What M4 needs to name a token gap in the job log (the uploaded logs are not always reachable).
 m4_diag() {

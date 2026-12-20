@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-dxxprd
 started: 2026-12-20
 phase: pr
-next_step: push the branch; the orchestrator opens the PR (PR body /tmp/scratch-2657/pr-body.md)
+next_step: review of part 5 (/tmp/scratch-2657/review-p5-prompt.txt), then push the branch; the orchestrator opens the PR (PR body /tmp/scratch-2657/pr-body.md)
 prs: []
 milestones:
   - id: M1
@@ -26,6 +26,24 @@ decisions:
     answer: give them the token (rehold of registry placements); FR-021 amended
     by: agent-resolved
     evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Decision"
+  - id: D2
+    phase: ci
+    question: the M2 probe says a stateless daemon forgets its session after a restart; narrow the carried re-hold or reconcile the probe
+    answer: reconcile the probe (#2309 amended FR-023; sessions are restored from their records on every restart); a carried session and an ordinary one are indistinguishable
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Follow-up: the M2 probe's expectation (CI, `upgrade` shard)"
+  - id: D3
+    phase: ci
+    question: M4 found no resumed carried session; assert it another way or drop the e2e assertion
+    answer: dropped it (superseded by D4)
+    by: agent-resolved
+    evidence: "superseded by D4"
+  - id: D4
+    phase: ci
+    question: Should the local-stack upgrade carry clone worktrees and Claude session history?
+    answer: "Carry them (skip build dirs): the migration copies .claude/worktrees (minus target dirs) and Claude's session history, so uncommitted work and resumable sessions survive; T036 ships with its e2e check"
+    by: jaro
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Follow-up: M4 found no carried session (CI, `upgrade` shard)"
 reviews:
   - review: Review bug patch
     round: 1

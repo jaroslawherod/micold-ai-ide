@@ -616,6 +616,14 @@ async fn a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed
     again.listed_online(&api.orchestrator).await;
 
     resumed_session_serves_the_token(s.home.path()).await;
+    // The session is the restarted daemon's own again (#2309 FR-008), not only a process: the e2e
+    // probe (`scripts/local-stack-session-probe.sh`) opens its transcript after a restart.
+    assert!(
+        sessions_of(&again)
+            .iter()
+            .any(|s| s.id.0 == uuid::Uuid::from_u128(0x2657)),
+        "the carried session is not in the restarted daemon's catalog"
+    );
     // No session was ordered through the orchestrator, so no task row was ever booked.
     assert!(interrupted(&mut ws, 7).await.is_empty());
 }
