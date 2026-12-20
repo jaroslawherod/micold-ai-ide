@@ -164,13 +164,13 @@ for (const scheme of ["light", "dark"] as const) {
     await page.screenshot({ path: `e2e/screenshots-out/coordinator-1280-${scheme}.png` });
     const rules = ["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"];
     const onPage = await new AxeBuilder({ page }).include('[data-testid="coordinator-page"]').withRules(rules).analyze();
-    expect(onPage.violations.map((v) => v.id)).toEqual([]);
+    expect(onPage.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
     await page.getByRole("button", { name: "Back" }).click();
     await openSettings(page, "projects");
     const group = page.getByTestId("project-group-repositories-remote:github.com/acme-org/app");
     await expect(group).toBeVisible();
     await page.screenshot({ path: `e2e/screenshots-out/repositories-1280-${scheme}.png` });
     const onSettings = await new AxeBuilder({ page }).include('[data-testid^="project-repositories-"]').withRules(rules).analyze();
-    expect(onSettings.violations.map((v) => v.id)).toEqual([]);
+    expect(onSettings.violations.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(", ")}`)).toEqual([]);
   });
 }

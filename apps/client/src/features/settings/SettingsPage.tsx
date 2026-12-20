@@ -4,6 +4,7 @@
 // cards. Wide, the index is a column beside the cards; below 600 px it is a row of chips under the
 // bar. Both stay while the cards scroll. `?section=` scrolls to its card; the index marks the card
 // in view. Each online daemon's settings are read once for the page, whichever sections show them.
+import { userProjects } from "@micold/protocol";
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Button, Divider, Text, useTheme } from "react-native-paper";
@@ -235,7 +236,7 @@ function SectionBody({ id }: { id: SettingsSectionId }) {
         <>
           {noDaemon}
           {online.map((d) => (
-            <IntegrationsSettings key={d.id} daemon={d} projects={(snapshot?.projects ?? []).filter((p) => p.daemonId === d.id && !p.clone)} />
+            <IntegrationsSettings key={d.id} daemon={d} projects={userProjects(snapshot?.projects ?? []).filter((p) => p.daemonId === d.id && !p.clone)} />
           ))}
         </>
       );

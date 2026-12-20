@@ -4,6 +4,7 @@
 import { createStore, type StoreApi } from "zustand/vanilla";
 import {
   applyChanges,
+  userProjects,
   type Api,
   type ConnectionState,
   type Daemon,
@@ -126,7 +127,7 @@ export function sidebarTree(snapshot: Snapshot): DaemonGroup[] {
   const daemons = new Map<string, DaemonGroup>();
   for (const daemon of snapshot.daemons) daemons.set(daemon.id, { key: daemon.id, daemon, projects: [] });
   const projects = new Map<string, ProjectGroup>();
-  for (const project of snapshot.projects) {
+  for (const project of userProjects(snapshot.projects)) {
     const parent = daemons.get(project.daemonId);
     if (!parent) continue;
     const group: ProjectGroup = { key: `${parent.key}/${project.id}`, project, locations: [] };

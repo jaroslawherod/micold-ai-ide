@@ -69,6 +69,15 @@ export function applyChanges(snap: Snapshot, changes: readonly Change[]): Snapsh
     .reduce((acc, c) => (c.seq > acc.seq ? applyOne(acc, c) : acc), snap);
 }
 
+/**
+ * The projects the user owns: a coordinator's state area is left out (#2460 FR-018). It stays in the
+ * snapshot so the coordinator's page finds its session (#2778 D18), but no project tree, list or
+ * Settings shows it.
+ */
+export function userProjects<P extends { coordinator?: string }>(projects: readonly P[]): P[] {
+  return projects.filter((p) => !p.coordinator);
+}
+
 function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, T[]> {
   const out = new Map<string, T[]>();
   for (const item of items) out.set(key(item), [...(out.get(key(item)) ?? []), item]);
@@ -81,7 +90,7 @@ function groupBy<T>(items: readonly T[], key: (item: T) => string): Map<string, 
  * absent are not displayed and get no key. The client's sidebar tree follows the same order.
  */
 export function rowKeys(snap: Snapshot): RowKey[] {
-  const projectsOf = groupBy(snap.projects, (p) => p.daemonId);
+  const projectsOf = groupBy(userProjects(snap.projects), (p) => p.daemonId);
   const locationsOf = groupBy(snap.locations, (l) => l.projectId);
   const sessionsOf = groupBy(snap.sessions, (s) => s.locationId);
   const keys: RowKey[] = [];

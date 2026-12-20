@@ -9,7 +9,7 @@
 import React, { useCallback, useEffect, useRef, useState } from "react";
 import { View } from "react-native";
 import { Button, Text, TextInput } from "react-native-paper";
-import type { GithubTokenEntry, RegistryProjectEntry, Snapshot } from "@micold/protocol";
+import { userProjects, type GithubTokenEntry, type RegistryProjectEntry, type Snapshot } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { SettingsCard } from "../../components/SettingsCard";
 import { useT } from "../../i18n/IntlProvider";
@@ -25,7 +25,7 @@ export const REGISTRY_POLL_MS = 5_000;
 
 /** The sidebar's project set, as one string that changes when a project is added or forgotten. */
 const projectSet = (snapshot: Snapshot | null) =>
-  (snapshot?.projects ?? [])
+  userProjects(snapshot?.projects ?? [])
     .map((p) => `${p.id}\u0000${p.identity ?? ""}`)
     .sort()
     .join("\n");

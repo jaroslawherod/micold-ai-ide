@@ -16,6 +16,7 @@ import {
   worktreesInOrder,
   type TreeRow,
 } from "../../src/features/sidebar/tree";
+import { sidebarTree } from "../../src/features/sidebar/store";
 
 const D = daemonId("d");
 const P = projectId("p");
@@ -235,3 +236,18 @@ describe("ancestorKeys", () => {
   });
 });
 
+
+// #2778 D18, #2460 FR-018: a coordinator's state area stays in the snapshot, so the coordinator
+// page finds its session, but neither the project tree nor the sidebar groups show it.
+describe("a coordinator's state area", () => {
+  it("is in neither the tree nor the sidebar groups", () => {
+    const snap = buildFixture();
+    const area = { ...snap.projects[0]!, id: projectId("area"), name: "Ops area", coordinator: "c1" };
+    const l = { ...snap.locations[0]!, id: locationId("area-l"), projectId: area.id };
+    const s = { ...snap.sessions[0]!, id: sessionId("area-s"), locationId: l.id };
+    const withArea: Snapshot = { ...snap, projects: [...snap.projects, area], locations: [...snap.locations, l], sessions: [...snap.sessions, s] };
+    expect(buildTree(withArea)).toEqual(buildTree(snap));
+    const groups = sidebarTree(withArea).flatMap((d) => d.projects.map((p) => p.project.id));
+    expect(groups).toEqual(sidebarTree(snap).flatMap((d) => d.projects.map((p) => p.project.id)));
+  });
+});

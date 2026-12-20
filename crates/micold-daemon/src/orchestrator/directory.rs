@@ -5585,6 +5585,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         name: project.display_name.clone(),
         clone: project.clone.as_ref().map(Into::into),
         identity: project.identity.as_str().to_owned(),
+        coordinator: project.area.as_ref().map(|a| a.coordinator.clone()),
     });
     out.locations.push(Location {
         id: location_id(&id, None),
@@ -5868,6 +5869,22 @@ mod tests {
         assert!(!out.sessions[0].waiting_for_memory);
         assert!(!out.sessions[1].waiting_for_memory);
         assert!(out.sessions[2].waiting_for_memory);
+    }
+
+    /// #2778 D18: a coordinator's state area reaches the client tagged with its coordinator, so
+    /// the client hides it from its project tree; a user project carries no tag.
+    #[test]
+    fn a_state_area_project_carries_its_coordinator_to_the_client() {
+        let mut area = project_with(vec![]);
+        area.area = Some(micold_core::project::CoordinatorAreaTag {
+            coordinator: "c1".into(),
+            name: "Ops".into(),
+        });
+        let mut out = Snapshot::default();
+        add_project(&mut out, &area, "d1");
+        add_project(&mut out, &project_with(vec![]), "d1");
+        assert_eq!(out.projects[0].coordinator.as_deref(), Some("c1"));
+        assert_eq!(out.projects[1].coordinator, None);
     }
 
     /// #2174 T038 (FR-022, contracts/location-parent.md Hop 2): one location per Hop 1 row; only a

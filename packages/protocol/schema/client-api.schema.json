@@ -6188,6 +6188,13 @@
           ],
           "description": "Its clone by URL while not ready; absent once ready or for a project added by path (#2081)."
         },
+        "coordinator": {
+          "description": "The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own\nsession reaches the client, which never shows the project in its project tree or Settings.\nAbsent for a user project.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "daemon_id": {
           "description": "The daemon holding it.",
           "type": "string"

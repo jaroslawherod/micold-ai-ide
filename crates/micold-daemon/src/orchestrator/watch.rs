@@ -402,12 +402,10 @@ async fn read(mut conversation: Conversation, seen: &watch::Sender<Seen>, change
         }
         let differs = match msg {
             DaemonMsg::Welcome { catalog, .. } | DaemonMsg::CatalogChanged { catalog } => {
-                // A coordinator's state area is no project of the registry (#2460 FR-018).
-                let rows: Vec<_> = catalog
-                    .projects
-                    .into_iter()
-                    .filter(|p| p.area.is_none())
-                    .collect();
+                // A coordinator's state area stays in the rows, tagged by `area`, so its own session
+                // reaches the client snapshot (#2778 D18); the registry and the lists drop it
+                // (#2460 FR-018, list.rs).
+                let rows = catalog.projects;
                 let differs = seen.borrow().rows.as_ref() != Some(&rows);
                 seen.send_modify(|s| {
                     s.phase = Phase::Live;

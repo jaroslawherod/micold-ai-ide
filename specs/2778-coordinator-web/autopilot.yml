@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-q3if46
 started: 2026-12-20
 phase: milestones
-next_step: "M1: review B fixes pushed to PR 2786; T018 open until CI run-e2e is green on chromium, firefox, webkit and the migration test on sqlite and postgres; quickstart B visual pass not run (no local browser); then merge; M2 next."
+next_step: "M1: D18 (state area session in the client snapshot) and dark coordinator page background pushed to PR 2786; wait for CI; T018 open until run-e2e is green on chromium, firefox, webkit and the migration test on sqlite and postgres; then merge; M2 next."
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -220,6 +220,12 @@ decisions:
     answer: "One repo of the project is the harness (default the first added; a one-repo project's repo; user picks in project settings with SetProjectHarness; removing it refused harness_repository until another is picked). Precedence: Micold managed settings > harness repo (.claude/settings.json, hooks, .mcp.json, root CLAUDE.md, skills, applied at the workspace root) > other repos (CLAUDE.md and skills on demand; deny rules kept, anchored to their path; all other settings, hooks, MCP ignored). Skill clash: harness wins, warning in project settings. Supersedes D11 (the settings merge) entirely. FR-090 to FR-097, SC-015."
     by: user
     evidence: "jaro 2026-12-20 14:44 'Please clarify how to ensure or select project harness for multi repo setup. Source of sills'; decision card 14:49 'One repo of the project is the harness'."
+  - id: D18
+    phase: implement
+    question: "A coordinator's session lives in its state area, which watch.rs/list.rs drop (#2460 FR-018), so CoordinatorPage found no session in the snapshot"
+    answer: "Keep the state area in the client snapshot only: the watch keeps area rows, a snapshot ask keeps them (list.rs Areas::Keep), every other list and the registry identities still drop them; the feed Project carries `coordinator` (the area tag's id); the client's userProjects() leaves it out of the sidebar tree, row keys, sidebar groups and Settings; CoordinatorPage reads its session from the snapshot."
+    by: orchestrator
+    evidence: "coordinators.spec.ts:209 stack failure on 02253298a; tests: list.rs only_the_snapshot_keeps_a_state_area, directory.rs a_state_area_project_carries_its_coordinator_to_the_client, protocol order/wire tests, tests/sidebar/tree.test.ts, tests/coordinators/coordinatorPage.test.tsx (transcript of its session)."
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1
@@ -296,13 +302,7 @@ reviews:
     verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
 declined: []
-handover: |
-  Done (part 3): all 12 review B points addressed (commits 92d7be0fc, 1e2a5f3c8, 02253298a, next); client diff coverage fixed (96% locally); lint fixed.
-  CI on 02253298a: unit, lint, coverage green; mock e2e firefox and webkit green; mock chromium red on axe color-contrast in the dark coordinator screenshot (helpers.ts createCoordinator now waits for the dialog to leave, unverified) and a flaky settings-sync retry.
-  Stack e2e red (chromium, firefox), two causes:
-  1. project-repositories.spec.ts: `orchestrator-project-*` also matched nested group cards; now counts the repositories groups and picks the local project by `local:<daemon>:<path>` identity (unverified until CI).
-  2. coordinators.spec.ts:209 transcript-view never shows after `State: running`: PRODUCT GAP, not a test fault. A coordinator's session lives in its state area, and orchestrator/watch.rs:409, list.rs:356 and list.rs:457 drop every catalogue project with `area` set (#2460 FR-018), so the session never reaches the client snapshot and CoordinatorPage (`useSnapshot` sessions lookup) renders no chat. Fix needs a design decision: keep area sessions in the client snapshot (hidden from the sidebar and Settings) or give the page another session source. Session-model Rust work; next unit on opus.
-  Next: decide and fix gap 2, push, wait for run-e2e on three engines; then record T018 run links and tick it.
+handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

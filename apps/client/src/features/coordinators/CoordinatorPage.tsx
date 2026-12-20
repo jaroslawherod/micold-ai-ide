@@ -4,7 +4,7 @@
 // "Needs you" regions, empty until M4. Everything comes from the snapshot and its feed (FR-041).
 import React, { useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Text } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import type { CoordinatorView, SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useMayChange } from "../../api/useMayChange";
@@ -21,8 +21,11 @@ export function CoordinatorPage({ id, onBack }: { id: string; onBack(): void }) 
   const t = useT();
   const coordinator = useSnapshot((s) => s.snapshot?.coordinators?.find((c) => c.id === id));
   const loaded = useSnapshot((s) => s.snapshot !== null);
+  const theme = useTheme();
+  // The route has no surface of its own: the page paints the theme's background, as the Settings
+  // page does, so its text keeps its contrast in the dark scheme.
   return (
-    <ScrollView testID="coordinator-page" contentContainerStyle={{ gap: spacing.md, padding: spacing.md }}>
+    <ScrollView testID="coordinator-page" style={{ flex: 1, backgroundColor: theme.colors.background }} contentContainerStyle={{ gap: spacing.md, padding: spacing.md }}>
       <View style={{ flexDirection: "row" }}>
         <Button icon="arrow-left" onPress={onBack} accessibilityLabel={t("coordinator.page.back")}>
           {t("coordinator.page.back")}

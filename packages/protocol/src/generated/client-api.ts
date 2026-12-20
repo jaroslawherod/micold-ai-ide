@@ -3858,6 +3858,12 @@ export interface Project {
    */
   clone?: CloneState | null;
   /**
+   * The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own
+   * session reaches the client, which never shows the project in its project tree or Settings.
+   * Absent for a user project.
+   */
+  coordinator?: string | null;
+  /**
    * The daemon holding it.
    */
   daemon_id: string;

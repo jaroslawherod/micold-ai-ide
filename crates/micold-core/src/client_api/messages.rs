@@ -3172,6 +3172,11 @@ pub struct Project {
     /// (#2277, FR-007); empty from an orchestrator that predates it.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub identity: String,
+    /// The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own
+    /// session reaches the client, which never shows the project in its project tree or Settings.
+    /// Absent for a user project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<String>,
 }
 
 /// A project's clone that is not ready yet (#2081, contracts/add-project-url-ws.md).

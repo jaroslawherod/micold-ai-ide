@@ -40,6 +40,8 @@ export interface Project {
   clone?: ProjectClone;
   /** Its identity on the daemon, the key of the orchestrator's registry (#2277, FR-007); absent from an older orchestrator. */
   identity?: string;
+  /** The coordinator whose state area it is (#2778 D18): its own session's project, never shown in the project tree or Settings (#2460 FR-018); absent for a user project. */
+  coordinator?: string;
 }
 /** A worktree. */
 export interface Location {
