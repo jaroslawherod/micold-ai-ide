@@ -195,3 +195,132 @@ M12a and #2460) with the list request and the pure placement function; the proje
 the journey (W5). Rejected: splitting M18 from M24 (placement without cross-project tools has no
 caller and no e2e); merging M6 into the UI milestone (a PR touching store, tools, wire and three
 views; review and CI cost grow faster than the saved overhead).
+
+**Amendment (queue US10, PR monitors US11): six milestones.** The two new features each need a
+store, a runtime loop, tools, wire and a view, so each is its own milestone (M5 queue, M6 PR
+monitors). To stay at six the shell part of W5 (badge, status bar, Overview group, notification,
+several coordinators; it reads only M3's questions) moves into M4, and the journey stays with the
+last milestone (M6). The polish matrix is extended by each milestone for its own pages, which also
+makes FR-043 true from M1 (an earlier finding: the axe and screenshot claim sat in the last
+milestone). Rejected: one "queue and PR" milestone (two stores, two loops and two views in one PR;
+the PR monitor needs nothing from the queue); seven milestones (the cap is six; the shell was the
+only piece that moved without loss).
+
+### R14. The task queue: where it lives and what starts a task (FR-060..069)
+
+**State.** Table `queue_tasks` (migration 0023, data-model.md) in the orchestrator store beside
+`units`, same store-trait pattern as R6; one row per task, `position` per coordinator, `after_task`
+the single optional edge, `unit_id` set when started. Rejected: keeping the queue in the
+coordinator's state area as a file (two writers, no first-claim guarantee, the user's reorder would
+need the agent to cooperate), or in memory (lost on restart, FR-060).
+
+**What starts a task, with no polling (FR-062).** One scheduler task in the orchestrator awaits a
+coalescing wake channel (a `tokio::sync::Notify`: many wakes while it works become one more sweep).
+The wakes are the events that can make a task startable: enqueue, reorder, cancel, `set_task_after`;
+a unit ending (the unit-state transition in `directory.rs`); a daemon status change (the feed's
+`DaemonStatus`, which covers capacity and a daemon coming back); a coordinator runtime turning
+`running`; a selection change; a reservation released (`start_flow.rs`); and the orchestrator
+start (one sweep, after the boot reset below). A reservation that is still in flight blocks capacity
+until it expires, so the scheduler sleeps until the earliest `placement_reservations.expires_at`
+(one `sleep_until`, armed only while a row exists): a deadline, not a poll. A sweep loads the
+coordinator's tasks, asks the pure `next_startable(tasks, selection, running)` for the ordered
+candidates, and for each tries to place it through `start_flow.rs` (the same function a direct
+`create_worktree` plus `create_session` uses, so there is one start path); a `no_capacity` leaves
+the task `queued` and the sweep continues with the next candidate (FR-062). Rejected: a timer that
+retries every few seconds (the spec forbids the caller polling; a server timer would also fire
+with nothing to do); the coordinator asking again (it is what the queue replaces).
+
+**At most once.** The claim is a conditional update `UPDATE queue_tasks SET state='running' WHERE
+id=$1 AND state='queued'` before the worktree is created; one affected row wins, so two sweeps or
+two events cannot both start it. A failed start before the unit exists reverts the claim
+(`running` back to `queued` where `unit_id IS NULL`); a crash between claim and link leaves
+`running` with no unit, which the boot step (run before the first sweep, like the reservation
+delete in R5) resolves by looking up the unit by the task's worktree key (the worktree name is
+derived from the task id, so the key is the same on a retry) and linking it, else resetting the
+task to `queued`. Two replicas of the orchestrator are not supported by the built stores either.
+
+**Final state and blocked.** `task_final_state(unit_end, latest_done_outcome)` is pure (FR-063,
+including removal). A dependent's `blocked` is stored with a `cause` (`dependency`,
+`project_unselected`, `project_removed`) so FR-062's return to `queued` and FR-064's
+`set_task_after` clear exactly their own causes; the coordinator's notice is an `event` message of
+type `task_blocked` (M3 introduces the kind, R15 the PR types).
+
+**Capacity.** `max running = the start gate` of the daemons (M4 of the backlog); the queue adds no
+limit (FR-069). For the Playwright gate the local stack's single daemon is given a gate of 1 or 2
+through its existing setting; the first M5 task confirms which setting and records it (kind uses
+two daemons with a gate of 1 each).
+
+**User actions.** `ReorderQueueTask` and `CancelQueueTask` are client requests in class `Write`
+(viewer `forbidden`, the owner or operator allowed, D3), never an MCP tool and never in the daemon
+link (the FR-039 enumeration test is extended). A reorder rewrites the dense positions of that
+queue in one transaction (at most 200 rows) and emits an `Upsert` for each changed row; the client
+sorts by `position` (the feed never moves a row, data-model.md, *Feed shape*).
+
+### R15. PR monitors: what GitHub access exists, webhook or poller (FR-070..079)
+
+**What exists (checked in the code).** The orchestrator already reads GitHub itself, with the
+project's token (feature 2126, `crates/micold-daemon/src/orchestrator/github_api.rs`): `HttpGh`
+sends `gh api`-shaped REST and GraphQL requests to `MICOLD_GITHUB_API_URL` (feature 1542; the kind
+and local stacks point it at the fake GitHub, `crates/micold-e2e/src/fake_github.rs`, which serves
+issues, pulls, check runs and `POST /graphql`), `TokenService` chooses the token (mapping, else the
+owner's token, else none) and refuses with `token_refused`, `no_access`, `rate_limited`;
+feature 040 (`specs/040-worktree-pr-ci-status`) built the pull request reading and the pure
+reductions `CheckStatus` (`none`, `pending`, `passing`, `failing`) and `ReviewState` in
+`crates/micold-core/src/pull_request.rs`, and the batched, aliased GraphQL request of its R2.
+That reading is by branch and returns counts, not names, and it runs for the web client on demand.
+
+**Decision: one shared poller, not a webhook.** A new orchestrator task (`pr_watch.rs`) reads each
+distinct open monitored PR once per cycle, in batched GraphQL requests (aliases `pr0..pr49`, one
+request per at most 50 PRs per project token), with the token the project already has. Per PR it
+asks `state`, `merged`, `headRefOid`, `url`, `reviewDecision` and the head commit's check contexts
+(name and conclusion), and the `rateLimit` block. The pure reductions of 040 give `ci` and
+`review`; the failing check names come from the contexts. The cycle interval is 20 seconds (so a
+merge shows within the 30 of SC-012), overridable by environment for tests, and the task runs only
+while at least one monitor is open (it is started by the first registration and by the restore at
+boot, and ends when the last monitor ends). GitHub reads therefore depend on the number of distinct
+PRs (and tokens), never on agents, sessions or coordinators (FR-072); an unchanged PR costs one
+GraphQL point per request of up to 50 PRs.
+
+Why not a webhook: it needs a public URL for the orchestrator that GitHub can reach, a per-repository
+registration and secret (a new write permission for the token, where #2126 gives read), signature
+checks and a replay of deliveries missed while down; kind and the local stack have no inbound path
+from the fake, so the e2e would test a stand-in; and the reconcile read of FR-077 needs the polling
+read path anyway. A webhook stays a later optimisation of the same record (it would only wake the
+poller early). Why not REST with conditional requests (`If-None-Match`): a check run finishing does
+not change the pull request's ETag, so one PR costs three or more requests per cycle (pull, check
+runs of the head, reviews), and the batched GraphQL read costs one request for fifty PRs and reuses
+the readers of 040. Reads still depend on PR count only, which is the outcome FR-072 requires.
+
+**Failure and limits (FR-078).** A read that cannot be made maps to the reason classes of the
+existing refusals: `no_token`, `no_access`, `token_refused`, `rate_limited`, `unavailable`. The
+monitor's `ci` becomes `unknown` with that class, no failure event is sent, and the coordinator gets
+one `event` of type `pr_unreadable` per change of class (a transition rule like the others, covered
+by `pr_transitions`). On `rate_limited` the poller waits for the reset time from the answer
+(`rateLimit.resetAt`) before the next read of that token's PRs. No secret and no token name is stored
+in the record or an event.
+
+**Events and ready to close.** `pr_transitions(previous_record, read) -> Vec<PrEvent>` is pure: the
+edge is a change of `(ci == failing, head)` for `ci_failed`, of `review == changes_requested` for
+`review_changes`, of `state` for `pr_merged` and `pr_closed`, of the reason class for
+`pr_unreadable`. Events are `event` messages (kind added in M3; `event_type` column), stored with the
+monitor's new record in one transaction, with the message key `<type>:<project>#<number>:<head or
+state>:<recipient>`, so a crash and replay finds its row (the first-answer rule of FR-033 applies the
+same unique key). Delivery is the FR-034 path: one pointer per stored message, edge triggered, the
+worker reads `read_inbox`. A merged PR sets no unit state: `ready_to_close = unit != done and pr
+record state == merged`, derived in `child_state`'s caller and carried on `ChildRow` (FR-076).
+
+**Linking.** A unit is linked to a monitor by `report_pr {number}` (a worker tool, the unit comes
+from the caller's session, never from an argument), by the `pr` of a `done` report, and (when a task
+unit's worktree branch has a PR the poller finds) not at all: no inference. `watch_pr {project,
+number}` by a coordinator registers a monitor with no linked unit. A PR already monitored for
+another coordinator is refused `pr_watched_elsewhere` (the spec keys a monitor by project and
+number; two coordinators on one PR is the one case it does not define, and refusing is safer than
+two copies of an event). `list_prs`/`get_pr` read the record, never GitHub.
+
+**Fake GitHub.** `fake_github.rs` gains one `POST /__pr` control (set a PR's state, ci, review,
+head, merged) and answers the by-number aliased GraphQL document from that scripted state; its
+`/__requests` log (built) counts reads for SC-011. The same binary runs in the local stack's kind mode
+(`scripts/local-stack-kind.sh` starts it as Service `fake-github:8080`), so the Playwright journey
+scripts the PR through the control; the first M6 task checks that the process mode of
+`scripts/local-stack.sh` also has it, and if not the journey's PR step runs in kind mode only (the
+kind suite `prs` is the hard gate for SC-011 and SC-012 either way). Rejected: a second fake (two sources of truth).

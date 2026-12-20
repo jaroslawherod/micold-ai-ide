@@ -9,8 +9,9 @@ Use `mise run` tasks; do not call `cargo` directly (`mise tasks` lists them).
 | M1 | `mise run check`; `mise run test-core`; `pnpm --filter @micold/client test` | `mise run client-e2e-stack` (picks `coordinators.spec.ts`; all three engines in CI) |
 | M2 | `mise run test-core` | `MICOLD_E2E_SUITES=coordinator mise run e2e-kind`; `mise run client-e2e-stack` |
 | M3 | `mise run test-core`; targeted `scripts/build-lock.sh cargo test -p micold-daemon <name>` for the store | `MICOLD_E2E_SUITES=coordinator mise run e2e-kind` |
-| M4 | client jest | `mise run client-e2e-stack` |
-| M5 | client jest, axe, pseudo, RTL, screenshot specs | `mise run client-e2e-stack` (journey and matrix) |
+| M4 | client jest | `mise run client-e2e-stack` (`coordinator-children.spec.ts`, two windows) |
+| M5 | `mise run test-core` (`queue.rs` tables); client jest | `MICOLD_E2E_SUITES=coordinator mise run e2e-kind` (mod `queue`); `mise run client-e2e-stack` (`coordinator-queue.spec.ts`) |
+| M6 | `mise run test-core` (`pr_monitor.rs` tables); client jest, axe, pseudo, RTL, screenshot specs | `MICOLD_E2E_SUITES=coordinator mise run e2e-kind` (mod `prs`, the fake GitHub counts reads); `mise run client-e2e-stack` (journey and matrix) |
 
 The whole-workspace test run and `mise run gate` are CI's; run a single targeted test locally.
 
@@ -26,7 +27,14 @@ The whole-workspace test run and `mise run gate` are CI's; run a single targeted
 6. From M4: ask the coordinator (fake CLI: `@tool create_worktree {...}` as the prompt) to create a
    child, see its row and state; from a child session `@tool ask_coordinator {...}`; escalate from
    the coordinator; answer in "Needs you"; the child's transcript shows the answer.
-7. Search the visible page text for `daemon`, `pod`, `node`, a daemon's name: none.
+7. From M5: ask the coordinator (`@tool enqueue_task {...}` three times, with a gate of 1 or 2 free slots)
+   and watch the Queue tab: running and queued rows, `after` shown as "waiting for ...", drag or
+   move a queued row, cancel one, fail a worker so its dependent shows blocked; a second window shows
+   the same order.
+8. From M6: from a child `@tool report_pr {"number": 12}`, script the fake GitHub PR (`POST
+   /__pr` on the fake, state `failing`), see the chip and one message in the child's inbox; set it
+   `merged` and see "ready to close" on the row within 30 s.
+9. Search the visible page text for `daemon`, `pod`, `node`, a daemon's name: none.
 
 ## C. Docs
 
