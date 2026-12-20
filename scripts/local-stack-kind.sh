@@ -125,7 +125,7 @@ reset_data() {
 
 # dump_db <data dir> [down]: the database of the running cluster into <data>/dumps/app-<UTC>-host.dump (pg_dump -Fc
 # from the primary pod; written as .tmp, then renamed, so a failed dump leaves no file). The name has its own
-# `-host` suffix: the CronJob writes app-<UTC>.dump(.tmp) there as another user, and a dump of the same second
+# `-host` suffix: the CronJob writes app-<UTC>.dump(.tmp) there as root (the postgres image run with sh, no entrypoint), and a dump of the same second
 # would find its .tmp owned by that user in the sticky dumps/ ("Permission denied", #2657 L10). With `down` the
 # file's name is also written to dumps/LAST_DOWN, so the next `up` can tell a dump taken at down from a
 # periodic snapshot. Returns 0 only with a dump or with truly nothing to dump (no data directory, or
