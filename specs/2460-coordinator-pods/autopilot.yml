@@ -789,6 +789,12 @@ reviews:
     snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
     head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
     verdict: "MINOR-ONLY: F1 notes/old.md drift line; fixed in 6549f5fe9"
+  - review: "Review close (fresh, sonnet)"
+    round: 1
+    scope: close
+    snapshot: "a0321325840c9b06a66678255ba41e4ac1d50f93:e0d8acf21fa5386caa44d9863551f8448d288be1"
+    head: e0d8acf21fa5386caa44d9863551f8448d288be1
+    verdict: pending # orchestrator dispatches /tmp/scratch-2460/close-review-prompt.txt
 declined:
   - review: "Review A M4 round 1"
     milestone: M4
