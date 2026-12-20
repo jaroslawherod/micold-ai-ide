@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-q3if46
 started: 2026-12-20
 phase: milestones
-next_step: "M1: PR open (draft); wait for CI, then merge; M2 next."
+next_step: "M1: review B fixes pushed to PR 2786; T018 open until CI run-e2e is green on chromium, firefox, webkit and the migration test on sqlite and postgres; quickstart B visual pass not run (no local browser); then merge; M2 next."
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -226,9 +226,9 @@ reviews:
     scope: "origin/main...HEAD (M1 parts 1 and 2)"
     verdict: "12 findings: fixed 6 (start without daemon keeps the recorded instance and refuses unknown first; repositories group numbers its save when sent; Edit projects drops ticks no longer in the registry; `removing` state worded; https userinfo refused in repository URLs; removing doc); declined 1 (missed Notify wake: the feed also polls every 1 s, feed.rs POLL, within SC-014's 5 s); 5 to followups (list() cost, update() URL bypass, repository id reuse and placements filed under the harness, add with branch not atomic, PostgreSQL repository race)"
   - review: "Review B M1 2778 (conformance)"
-    round: 0
-    scope: "not dispatched"
-    verdict: "NOT RUN: this unit has no Agent tool to start a fresh reviewer; the orchestrator should dispatch it on the PR head"
+    round: 1
+    scope: "PR 2786 head c8485119c against spec, plan, tasks T001-T018"
+    verdict: "FAIL: 12 points, all fixed in part 3: daemon-name scan reads the sidebar daemon headers (non-empty); coordinators e2e adds a second local project, edits a tick, saves, reloads; reload compares selection and state; start progression recorded; viewer composer closed; starting/recovering/failed+cause, Start again and recovered note in tests/coordinators/coordinatorPage.test.tsx (stack has no dedicated pod, recorded in T001); repositories e2e checks repository_in_use (second local project), unknown_repository (stale confirm), last_repository exactly, harness after reload in both windows, single seeded project asserted, viewer non-vacuous; plan.md and tasks T009/T011/T013 name the ProjectRepositories feed row deviation; T018 unticked until the CI run is green"
   - review: Spec review
     round: 3
     scope: "spec.md (owner clarifications amendment, queue US10/FR-060..069, PR monitors US11/FR-070..079)"

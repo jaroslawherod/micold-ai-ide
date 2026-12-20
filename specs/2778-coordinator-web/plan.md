@@ -206,8 +206,11 @@ projects on migration; `repository_in_use` is checked only by `AddProjectReposit
 both dialects. Requests `AddProjectRepository`, `RemoveProjectRepository`, `SetProjectHarness` are
 class `Write` with the permission of the built project-settings change (viewer `forbidden`); refusals
 `invalid_repository_url`, `duplicate_repository`, `repository_in_use`, `unknown_repository`,
-`last_repository`, `harness_repository`, `unknown_project`. Each change is an `Upsert` of the built
-project row (now carrying `repositories`), so every window sees it (FR-041). Adding clones nothing.
+`last_repository`, `harness_repository`, `unknown_project`. Each change answers the whole registry
+(`project_registry`) and is an `Upsert` of a `ProjectRepositories { id: <identity>, repositories }`
+feed row (snapshot list `project_repositories`), so every window sees it (FR-041). Recorded deviation
+(M1, contracts/client-api.md): not the built project row, which is one per daemon placement while a
+registry project may have none. Adding clones nothing.
 
 **Placement and tokens per repository (FR-012, FR-082, FR-087).** `choose_daemon(candidates,
 project_repositories, reach)` is pure: a daemon is eligible when healthy, at current version, with
