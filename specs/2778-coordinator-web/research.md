@@ -397,7 +397,7 @@ the harness (FR-093) without any merge of the harness file.
 reach a running worker) the harness worktree's `.claude/settings.json`, `.claude/skills/`, `.mcp.json`
 and `CLAUDE.md` into the workspace root, which is not a git repository and holds only the worktree
 directories and these runtime-owned files; nothing is written into a worktree, committed, or read back.
-Hook commands in the copy are wrapped `cd <harness worktree> && <cmd>` so they run there (FR-092).
+Hook commands in the copy are wrapped `cd <harness worktree> && CLAUDE_PROJECT_DIR=<harness worktree> <cmd>`, so relative paths and `$CLAUDE_PROJECT_DIR` resolve against the harness worktree; the hook's input still carries the workspace root as `cwd`, so they run there (FR-092).
 Rejected: symlinks (a later edit would leak into a running worker); starting the session in the harness
 worktree (the other repositories would be outside its project, and their nested `CLAUDE.md` would not
 load); a generated merged file (D11).
