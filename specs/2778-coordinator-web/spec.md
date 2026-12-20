@@ -21,7 +21,7 @@ with the minimal slices of M6, M12b, M18 and M24 that M21 depends on, and (owner
 2026-12-20, below) a minimal slice of M5's queue and of M8's PR events. Deviations from M21 as
 planned: (1) M16 (templates) is not needed, the template stays accepted and ignored; (2) M21 "fixes
 #2284", but #2284 (MCP confirmations that never reach the web client) is closed and is a separate
-surface, so it is split off and untouched here; (3) the inbox carries questions only, permission
+surface, so it is split off and untouched here; (3) the queue is a separate task entity (a task exists before any unit does) and the coordinator may reorder it with `reorder_task`, where M5 planned a unit queue with user-only reorder ("coordinator cannot reorder"); the coordinator plans the order from the goal and the user overrides it (FR-064, FR-065); (4) the inbox carries questions only, permission
 prompts stay on the existing attention path (M7 event and M11 record are out of scope). Sources: `specs/2286-coordinator/{plan,mvp}.md`,
 `specs/2451-coordinator-creation`, `specs/2460-coordinator-pods`.
 
@@ -96,7 +96,7 @@ prompts stay on the existing attention path (M7 event and M11 record are out of 
 - Decision: **minimal M6.** Only what the inbox needs: durable question, answer and done records with
   ids, routing by request id, first answer wins, replay until acknowledged, one pointer to the
   reader. Not built here: attempt and generation fencing (M22), priority levels, the wake table and
-  batching of M7, PR events (M8), approvals (M11). They stay in plan.md for later.
+  batching of M7, PR events beyond FR-070 to FR-079 (the rest of M8), approvals (M11). They stay in plan.md for later.
 - Decision: **no timers.** The coordinator learns of a record by a pointer typed into its session when
   the record is stored (edge triggered, at most one outstanding pointer); nothing polls. This is the
   existing delivery path of `send_parent_input`, not the M7 event design.
@@ -138,7 +138,7 @@ notified about failure to not create hundreds of polling monitorings".
   the coordinator sees each worker's PR (number, state, CI, review) in its tools and the page; one
   runtime monitor per PR, registered automatically when the runtime learns a unit's PR number or by
   the coordinator; on CI failure or requested changes the runtime notifies the worker through a durable
-  message (M6 records) and the coordinator, and on merge marks the unit ready to close. Staying out of
+  message (M6 records) and the coordinator, and on merge shows the unit as ready to close. Staying out of
   M8: conflicting-state events, auto-merge, and anything the worker did not need to act on.
 
 ### Clarify round 1 (2026-12-20)
@@ -148,8 +148,8 @@ notified about failure to not create hundreds of polling monitorings".
   them (the user-only controls decision above). _(provisional (jaro to confirm at design review); the install has
   a single user today, so the choice does not change the goal.)_
 - Q: What moves a unit to `done` (FR-026)? -> A: Only the coordinator's `close_unit`, or removing the
-  coordinator. A worker's `done` leaves the unit `running`. Merge detection needs GitHub events (M8)
-  and stays in Out of scope. _(provisional (jaro to confirm at design review))_
+  coordinator. A worker's `done` leaves the unit `running`. A merged PR shows the unit as ready to
+  close (FR-076) but does not make it `done`. _(provisional (jaro to confirm at design review))_
 - Q: May an operator answer a question, or only an owner? -> A: Owner and operator, as for starting a
   coordinator; a viewer cannot answer. _(provisional (jaro to confirm at design review))_
 - Q: What does a worker `done` with outcome `failed` show? -> A: The child shows `failed`; the unit
@@ -408,12 +408,17 @@ next starts when the first is closed, and the user reorder and cancel change wha
    `cancelled` and never starts; a running task cannot be cancelled from the queue (the coordinator
    ends its worker with `close_unit`).
 6. **Given** task A failed, **Then** task B that depends on it shows `blocked` and the coordinator
-   gets a notice; it may re-enqueue, remove the edge or cancel B.
+   gets a notice; it may change B's edge with `set_task_after` (which turns B back to `queued`) or cancel B.
 7. **Given** a task naming a project outside the selection, **Then** the enqueue is refused
    `project_not_assigned` (FR-010).
 8. **Given** an orchestrator restart, **Then** the queue, its order and the running links are intact
    and no task starts twice.
 9. **Given** no tasks, **Then** an empty state says the coordinator has not queued any.
+10. **Given** a worker's latest `done` has outcome `failed` and the coordinator calls `close_unit`,
+    **Then** the task ends `failed` (not `done`) and a task that depends on it becomes `blocked`; with
+    outcome `succeeded` the task ends `done` and the dependent becomes startable (FR-063).
+11. **Given** a task `blocked` because its project left the selection, **When** the project is
+    selected again, **Then** the task goes back to `queued` (FR-062).
 
 ---
 
@@ -421,7 +426,7 @@ next starts when the first is closed, and the user reorder and cancel change wha
 
 The coordinator and the user see each worker's pull request with its CI and review state. The runtime
 watches each PR once; when CI fails or a reviewer asks for changes it tells the worker (and the
-coordinator) in a durable message, and when the PR merges it marks the unit ready to close. No agent
+coordinator) in a durable message, and when the PR merges the unit shows as ready to close. No agent
 polls GitHub.
 
 **Why this priority**: it closes the loop the coordinator exists for (work reaches main), and removes
@@ -444,7 +449,7 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
    not per observation).
 5. **Given** a reviewer requests changes, **Then** the worker and the coordinator are notified the
    same way.
-6. **Given** PR 12 merges, **Then** the coordinator is notified, the unit is marked ready to close
+6. **Given** PR 12 merges, **Then** the coordinator is notified, the unit shows as ready to close
    (the row says so), and the monitor ends; the unit becomes `done` on `close_unit` (FR-026).
 7. **Given** the worker's session has ended, **Then** the message is stored `asker gone` (FR-036 rule)
    and the coordinator still gets its notice.
@@ -477,7 +482,7 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   the task (it starts once, in whichever order the orchestrator handled first, and the other window
   sees the result); the user cancels a task the instant it starts (`task_running`); a PR closed and
   reopened (the monitor restarts as a new registration); a PR rebased after a CI failure (new head
-  commit, new event); the same PR named by two units; a worker session that was reset when the failure
+  commit, new event); the same PR named by two units (one monitor, linked to both units: each live worker gets one copy of an event and the coordinator one, FR-073); a worker session that was reset when the failure
   event arrives (the event waits in its inbox); GitHub unreachable (FR-078); a force-pushed PR that
   never reaches CI (`ci: none`, no event).
 - **Limits**: a question body or answer over 16 KiB is refused `too_large`, text longer than that is a
@@ -568,7 +573,7 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   `done` with outcome `failed` makes the child show `failed` (FR-025) while the unit stays `running`;
   the latest `done` governs, and `close_unit` moves the unit to `done` whatever the outcome. A
   session that ends after it sent `done` does not turn the unit `stopped` or `failed`. A merged pull
-  request does not make the unit `done` either: it marks the unit ready to close (FR-076) and the
+  request does not make the unit `done` either: it shows the unit as ready to close (FR-076) and the
   coordinator still calls `close_unit`.
 
 **Runtime: durable messages and inbox (M6 minimal)**
@@ -619,19 +624,26 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   another queue or to a missing task is refused `unknown_task`; an edge that would make a cycle is
   refused `dependency_cycle`. When the task it waits for ends `failed` or `cancelled`, the dependent
   becomes `blocked` and the coordinator gets a notice (FR-037 rule); it stays blocked until the
-  coordinator removes or changes the edge, or cancels it.
+  coordinator clears or changes the edge (`set_task_after`, FR-064) or cancels it.
 - **FR-062**: The runtime starts tasks without any caller polling: when a task becomes startable and
   whenever capacity may have freed (a unit ends, the start gate or a daemon changes), it takes the
   startable task of lowest position that can be placed (FR-012; a task that gets `no_capacity` stays
   `queued` and does not stop a later one that fits), creates the worktree and session in its project
   and links the unit. A task starts at most once, also across restarts and two orchestrator events at
   once. The task's project is judged against the selection when it starts; a project removed from the
-  selection leaves it `blocked` with that cause.
-- **FR-063**: The task is `running` while its unit is, and becomes `done` when its unit is `done`
-  (FR-026), `failed` when its unit ends `failed` or `stopped` without `close_unit`.
+  selection leaves it `blocked` with that cause, and it goes back to `queued` when the project is
+  selected again.
+- **FR-063**: The task is `running` while its unit is. Its final state follows how the unit ends: on
+  `close_unit` it is `done` when the unit's latest `done` report has outcome `succeeded` and `failed`
+  when that outcome is `failed` or the unit sent no `done`; it is `failed` when the unit ends `failed`
+  or `stopped` without `close_unit`. A dependent task therefore starts only after a succeeded one
+  (FR-061).
 - **FR-064**: A coordinator has tools `enqueue_task {project, title, brief, after?}`, `list_queue`,
-  `reorder_task {task, position}` and `cancel_task {task}`, authorized against its own queue and
-  selection (`project_not_assigned`, FR-010); a worker has none of them.
+  `reorder_task {task, position}`, `set_task_after {task, after?}` and `cancel_task {task}`, authorized
+  against its own queue and selection (`project_not_assigned`, FR-010); a worker has none of them.
+  `set_task_after` sets or clears the edge of a `queued` or `blocked` task, runs the `unknown_task`
+  and `dependency_cycle` checks of FR-061, and turns a `blocked` task whose cause is gone back to
+  `queued`; on a `running` or finished task it is refused `task_running` or `task_finished`.
 - **FR-065**: The user has requests `ReorderQueueTask {task, position}` and `CancelQueueTask {task}`
   for any coordinator's queue, owner and operator only. `cancel` applies to `queued` and `blocked`
   tasks only (a `running` one is refused `task_running`); the user cannot enqueue (the coordinator
@@ -658,7 +670,7 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   `watch_pr {project, number}`. Registering the same PR again changes nothing. No agent tool reads
   GitHub for a PR's state; the agent-side polling this replaces is not offered.
 - **FR-071**: A monitored PR has a record the runtime keeps current: `state` (`open`, `merged`,
-  `closed`), `ci` (`none`, `pending`, `passing`, `failing`, with the names of the failing checks), `review`
+  `closed`), `ci` (`none`, `pending`, `passing`, `failing` with the names of the failing checks, or `unknown` with a reason class, FR-078), `review`
   (`none`, `approved`, `changes_requested`) and the head commit it describes. The coordinator reads
   these through `list_prs` and `get_pr`; the client reads them in the child row (FR-020).
 - **FR-072**: How the runtime learns of changes is a plan decision (a GitHub webhook, or one shared
@@ -669,17 +681,22 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
 - **FR-073**: On a transition of a monitored PR the runtime stores an `event` message with `type`:
   `ci_failed` (CI turns `failing` for a head commit), `review_changes` (review turns
   `changes_requested`), `pr_merged`, or `pr_closed` (closed unmerged). It is sent once per transition
-  and head commit: observing the same failing state again sends nothing. `ci_failed` and
-  `review_changes` go to the unit's worker and to its coordinator; `pr_merged` and `pr_closed` go to
-  the coordinator. The worker's copy follows FR-034 (durable, read through `read_inbox` until
+  and head commit: observing the same failing state again sends nothing. A monitor has a set of linked units (every unit that reported or was named for the PR). `ci_failed`
+  and `review_changes` go to the live worker of each linked unit (one copy each) and once to the
+  coordinator; `pr_merged` and `pr_closed` go to the coordinator. A monitor registered by `watch_pr`
+  with no linked unit notifies the coordinator only. The worker's copy follows FR-034 (durable, read through `read_inbox` until
   acknowledged, one pointer typed per stored message, edge triggered); it carries the failing check
   names and the PR number, nothing that names a daemon.
 - **FR-074**: A worker whose session has ended gets no delivery: the event is stored `asker gone`
   (FR-036) and the coordinator's copy is unaffected.
 - **FR-075**: A monitor ends when its PR is `merged` or `closed`, its unit is `done`, or its
   coordinator is removed; its record and events stay readable until the coordinator is removed.
-- **FR-076**: When a monitored PR is `merged`, the runtime marks the unit `ready_to_close`: the child row
-  says so and the coordinator is notified (FR-073); it does not move the unit to `done` (FR-026).
+- **FR-076**: Ready to close is a derived flag, not a stored unit state: a unit is ready to close when
+  it is not `done` and its linked PR record is `merged`. It is computed with the child state
+  (FR-025) and is independent of it (a merged PR after an earlier `ci_failed` shows `working`, plus
+  ready to close). The child row shows it and the coordinator is notified (FR-073, `pr_merged`); it
+  does not move the unit to `done` (FR-026). Because the PR record survives a restart (FR-077), the
+  flag does too.
 - **FR-077**: Monitors, PR records and sent-event marks survive an orchestrator restart (FR-038);
   on restart each live PR is read once to reconcile, and an event already sent is not sent again.
 - **FR-078**: A PR that GitHub cannot be read for (no token, no access, rate limit) shows `ci:
@@ -748,15 +765,16 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   themes on Chromium, Firefox and WebKit.
 
 - **SC-009**: With capacity for N workers and more than N tasks enqueued, at most N run, the rest are
-  `queued`, and each starts, in queue order, within 5 seconds of capacity freeing, exactly once,
-  including across an orchestrator restart (queue e2e).
+  `queued`, and each starts, in queue order among the tasks that can be placed (FR-062), within 5 seconds of capacity freeing, exactly once,
+  including across an orchestrator restart (queue e2e, one project, so every task can be placed).
 - **SC-010**: A task `after` another never starts before it is `done` (100% in the queue e2e,
   including after a restart); a cycle and a foreign edge are refused.
-- **SC-011**: For one PR that fails CI once, referred to by two agents, there is 1 monitor, 1 message
-  to the worker and 1 to the coordinator, and across a 10-minute run with the PR unchanged 0 further
+- **SC-011**: For one PR that fails CI once, referred to by two units of one coordinator, there is 1
+  monitor, 1 message to each of the two workers and 1 to the coordinator (a PR named only by
+  `watch_pr`: 1 to the coordinator), and across a 10-minute run with the PR unchanged 0 further
   messages; GitHub reads for the run depend on the number of PRs only (PR e2e with a recorded GitHub
   fake counting reads).
-- **SC-012**: A merged PR marks its unit ready to close within 30 seconds of GitHub reporting the merge,
+- **SC-012**: A merged PR shows its unit as ready to close within 30 seconds of GitHub reporting the merge,
   and the unit is not `done` until `close_unit`.
 
 ## Assumptions
@@ -788,7 +806,7 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   (M19); role preambles and skill shrink (M20); attempt and reader fencing (M22); budgets (M25).
 - Permission prompts as durable records and who may answer them (M7 event, M11 record); the existing
   attention path for a session at a permission prompt is unchanged.
-- A merged pull request does not close its unit: it marks it ready to close and the coordinator calls
+- A merged pull request does not close its unit: it shows it as ready to close and the coordinator calls
   `close_unit` (FR-076); automatic closing is a later choice.
 - A worker spanning more than one project (the owner's decision: one project per worker).
 - Per-user project access, a coordinator-owned project list, and operator override of placement.
