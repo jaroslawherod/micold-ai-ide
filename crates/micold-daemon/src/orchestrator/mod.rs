@@ -33,6 +33,7 @@ pub mod authz;
 pub mod ca_files;
 pub mod client;
 pub mod config;
+pub mod coordinator_calls;
 pub mod coordinator_hooks;
 pub mod coordinator_pods;
 pub mod coordinator_runtime;

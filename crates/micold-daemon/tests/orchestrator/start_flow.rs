@@ -446,3 +446,69 @@ mod service {
         assert_eq!(refusal, StartRefusal::InFlight);
     }
 }
+
+/// FR-010, FR-014: a `CoordinatorCall` made as a worker or naming another coordinator's unit is
+/// refused; a project outside the selection is `project_not_assigned`.
+mod calls {
+    use micold_core::orchestrator::{CoordinatorStore, NewCoordinator, NewUnit, UnitStore};
+    use micold_daemon::orchestrator::coordinator_calls::{
+        authorize_create, resolve_unit, CallRefusal, CallerRole,
+    };
+    use micold_daemon::orchestrator::db::coordinators::SqlCoordinatorStore;
+    use micold_daemon::orchestrator::db::units::SqlUnitStore;
+
+    use super::*;
+
+    #[test]
+    fn only_the_owning_coordinator_reaches_its_units_and_selected_projects() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let coords = SqlCoordinatorStore::new(Arc::clone(&handle), TenantId::default());
+        let units = SqlUnitStore::new(Arc::clone(&handle), TenantId::default());
+        let mine = coords
+            .create(NewCoordinator::new("mine", vec!["a".into()]).unwrap(), "t")
+            .unwrap();
+        let theirs = coords
+            .create(
+                NewCoordinator::new("theirs", vec!["a".into()]).unwrap(),
+                "t",
+            )
+            .unwrap();
+        units
+            .start_unit(
+                NewUnit::new("a", "feat", "d1")
+                    .unwrap()
+                    .for_coordinator(mine.id.clone()),
+            )
+            .unwrap();
+        let me = CallerRole::Coordinator(mine.id.clone());
+        let other = CallerRole::Coordinator(theirs.id.clone());
+
+        assert_eq!(authorize_create(&coords, &me, "a").unwrap().id, mine.id);
+        assert_eq!(
+            authorize_create(&coords, &me, "c").unwrap_err(),
+            CallRefusal::ProjectNotAssigned("c".into())
+        );
+        let worker = authorize_create(&coords, &CallerRole::Worker, "a").unwrap_err();
+        assert_eq!(worker.code(), "worker_create_worktree");
+
+        let unit = resolve_unit(&units, &me, "read_session_output", "a / feat").unwrap();
+        assert_eq!(unit.record.worktree, "feat");
+        assert_eq!(
+            resolve_unit(&units, &other, "read_session_output", "a / feat").unwrap_err(),
+            CallRefusal::NotFound,
+            "another coordinator's unit is unreachable"
+        );
+        assert_eq!(
+            resolve_unit(&units, &CallerRole::Worker, "create_session", "a / feat")
+                .unwrap_err()
+                .code(),
+            "worker_create_session"
+        );
+        assert_eq!(
+            resolve_unit(&units, &me, "get_session", "d1:feat").unwrap_err(),
+            CallRefusal::NotFound,
+            "a daemon-qualified ref names no unit"
+        );
+    }
+}
