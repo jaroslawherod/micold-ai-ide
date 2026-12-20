@@ -705,6 +705,33 @@ async fn recovered_with_backup(
     (c1, new, view)
 }
 
+/// The area of `coordinator` on `new` is the one [`area_bundle`] made, with the commit `head` in
+/// its history, and `view`'s briefing says it was restored from the backup at `head`.
+fn assert_restored(new: &Cloning, coordinator: &str, head: &str, view: &Value) {
+    let area = StateArea::at(&new.data(), coordinator).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(area.worktree().join("notes/old.md")).unwrap(),
+        "kept"
+    );
+    let log = std::process::Command::new("git")
+        .arg("-C")
+        .arg(area.worktree())
+        .args(["log", "--format=%H"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&log.stdout).contains(head),
+        "its commit is in the history"
+    );
+    let briefing = view["briefing"].as_str().unwrap();
+    assert!(
+        briefing.contains("restored from its last backup"),
+        "{briefing}"
+    );
+    assert!(briefing.contains(head), "{briefing}");
+    assert!(!briefing.contains("is gone"), "{briefing}");
+}
+
 /// US6.2, US6.3, FR-024, SC-008 in-process: a pod lost with a backup (one marked over the cap,
 /// its bytes kept) comes back with the backed-up area, history and all, on the new daemon before
 /// its session starts there; the briefing says restored with the backup's head; the cause stays
@@ -723,28 +750,7 @@ async fn a_lost_pod_with_a_backup_comes_back_with_its_area_restored() {
     let (c1, new, view) =
         recovered_with_backup(&dir, &api, &mut ws, &service, bundle, &head, true).await;
 
-    let area = StateArea::at(&new.data(), &c1).unwrap();
-    assert_eq!(
-        std::fs::read_to_string(area.worktree().join("notes/old.md")).unwrap(),
-        "kept"
-    );
-    let log = std::process::Command::new("git")
-        .arg("-C")
-        .arg(area.worktree())
-        .args(["log", "--format=%H"])
-        .output()
-        .unwrap();
-    assert!(
-        String::from_utf8_lossy(&log.stdout).contains(&head),
-        "its commit is in the history"
-    );
-    let briefing = view["briefing"].as_str().unwrap();
-    assert!(
-        briefing.contains("restored from its last backup"),
-        "{briefing}"
-    );
-    assert!(briefing.contains(&head), "{briefing}");
-    assert!(!briefing.contains("is gone"), "{briefing}");
+    assert_restored(&new, &c1, &head, &view);
     assert_eq!(
         view["backup"]["cause"],
         json!("coordinator.backup.over_cap"),
@@ -792,6 +798,83 @@ async fn a_backup_that_does_not_verify_gives_a_new_area_and_the_restore_failed_c
     assert_eq!(view["state"], "running", "{view}");
     let area = StateArea::at(&new.data(), &c1).unwrap();
     assert!(area.exists() && !area.worktree().join("notes/old.md").exists());
+}
+
+/// US6.2, FR-024: a `failed` coordinator with a backup, started again by the user, gets its area
+/// restored on the new instance, and its first briefing ends with the restored sentence.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_coordinator_started_again_gets_its_backup_restored() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let made = tempfile::tempdir().unwrap();
+    let (bundle, head) = area_bundle(made.path(), "any");
+    let (c1, d1, cloning) = running_with_a_unit(&api, &mut ws, &service).await;
+    cloning.linked.drop_link();
+    store_backup(dir.path(), &c1, &d1, bundle, &head, false).await;
+    // The instances made after the loss never enrol: the coordinator ends `failed`.
+    fake.default_behavior(Behavior::Fail(ProvisionFailure::new(
+        Step::AwaitLink,
+        FailureCause::LinkTimeout,
+    )));
+    within("the coordinator failed", async {
+        while runtime(&mut ws, 3, &c1).await["state"] != "failed" {
+            api.orchestrator
+                .clock
+                .advance(Duration::from_secs(RELINK_SECS + 20));
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await;
+    let before = ids(&service).await;
+
+    fake.default_behavior(Behavior::Succeed);
+    let restarted = start_coordinator(&mut ws, 4, &c1).await;
+    assert_eq!(restarted["type"], "coordinator_runtime", "{restarted}");
+    let d2 = within("a new instance", async {
+        loop {
+            if let Some(id) = ids(&service)
+                .await
+                .into_iter()
+                .find(|id| !before.contains(id))
+            {
+                return id;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
+    let new = link_cloning(&api, &d2).await;
+    let view = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    assert_restored(&new, &c1, &head, &view);
+    assert_eq!(view["backup"]["cause"], Value::Null, "{view}");
+}
+
+/// FR-024, FR-013: a backup stored before an orchestrator restart is restored after it, on the
+/// instance made for the loss the restarted orchestrator finds.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_stored_before_an_orchestrator_restart_is_restored_after_it() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let made = tempfile::tempdir().unwrap();
+    let (bundle, head) = area_bundle(made.path(), "any");
+    let (c1, d1, cloning) = running_with_a_unit(&api, &mut ws, &service).await;
+    cloning.linked.drop_link();
+    store_backup(dir.path(), &c1, &d1, bundle, &head, false).await;
+    drop(ws);
+    let dir = api.stop().await;
+
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let d2 = replaced(&api, &service, &d1).await;
+    let new = link_cloning(&api, &d2).await;
+    let view = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
+    assert_restored(&new, &c1, &head, &view);
 }
 
 /// FR-013, FR-014, SC-004: an orchestrator restarted mid-start takes over the interrupted start on

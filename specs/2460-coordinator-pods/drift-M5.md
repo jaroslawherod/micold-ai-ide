@@ -28,6 +28,11 @@
   Covered there: loss with a backup marked over-cap (US6.2, US6.3), an unverifiable backup
   (restore_failed), no backup (US6.4). Covered by unit tests in `coordinator_hooks.rs`: the no-answer
   rule, `restored: false` with the backup's head or another, a daemon without the capability
-  (`daemon_too_old` → unusable), the first-start sentence. Not covered in-process yet (open for
-  the continuing unit): a user start of a `failed` coordinator with a backup, and a backup stored
-  before an orchestrator restart restored after it.
+  (`daemon_too_old` → unusable), the first-start sentence. Covered in unit 2: a user start of a `failed` coordinator with a backup
+  (`a_failed_coordinator_started_again_gets_its_backup_restored`) and a backup stored before an
+  orchestrator restart restored after it
+  (`a_backup_stored_before_an_orchestrator_restart_is_restored_after_it`).
+- **Contract amended**: contracts/link-protocol.md *Milestone 5* now gives the parts, the
+  `InvalidInput` kind, `git init` + `fetch`, and the no-answer rule (unit 2).
+- **Kind C7**: the briefing check is the restored sentence's text (`restored from its last
+  backup`); `state` at or after C4's backup head is checked with `git merge-base --is-ancestor`.

@@ -250,7 +250,7 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   tests that fail as root only (chmod, unrelated); fmt and clippy `-p micold-core -p micold-daemon
   --all-targets -D warnings` clean.
 
-## M5 — area restore (T041–T046; T047, T048 open)
+## M5 — area restore (T041–T048)
 
 - red, each run before its code (or against a stub of it):
   - core `briefing`: `a_restored_area_is_named_with_its_backup_head_and_what_may_be_missing`,
@@ -275,3 +275,14 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   restore` 3; daemon lib `coordinator_hooks` 7; `--test orchestrator` coordinator_pods,
   coordinator_runtime_store, coordinator_area_backup, ws_coordinator 45 (+2 ignored); fmt and
   clippy `-p micold-core -p micold-daemon --all-targets -D warnings` clean.
+
+- unit 2 (T045 rest, T047, T048):
+  - red: `--test orchestrator coordinator_pods::a_failed_coordinator_started_again_gets_its_backup
+    _restored` and `…a_backup_stored_before_an_orchestrator_restart_is_restored_after_it` FAILED
+    (no `notes/old.md` in the new area, coordinator_pods.rs:713) with the restore skipped in
+    `Ports::session` (`Restoring::NoBackup` forced); the two earlier restore tests failed with them.
+  - green: `--test orchestrator coordinator_pods` 16 passed with `Ports::session` as committed;
+    the shared assertions of the restored area moved into `assert_restored` (refactor, green).
+  - T047 kind C7 (scripts/e2e-kind-coordinator.sh): shell, no in-process red; `bash
+    scripts/tests/e2e-kind.test.sh` and `e2e-kind-common.test.sh` pass. The cluster run is CI's
+    (run-e2e). T048 docs: no test.

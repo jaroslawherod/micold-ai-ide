@@ -88,20 +88,34 @@ is never asked. `bundle` uses the existing `picture_bytes` helper as is (`Vec<u8
 
 ### `ClientMsg::CoordinatorAreaRestore` (orchestrator to daemon, on the orchestrator's own conversation)
 
-`{req, coordinator: String, name: String, head: String, bundle: Vec<u8>}`. Orchestrator-only, like the three M1
-messages (refused with `OperationError {kind: Refused}` elsewhere; in `routing::ORCHESTRATOR_ONLY`).
+`{req, coordinator: String, name: String, head: String, size: u64, offset: u64 (default 0), bundle: Vec<u8>}`.
+Orchestrator-only, like the three M1 messages (refused with `OperationError {kind: Refused}` elsewhere; in
+`routing::ORCHESTRATOR_ONLY`).
+
+**In parts** (amended in M5, ledger followup of review A M4 F1): a backup goes in parts of at most 256 KiB
+(`orchestrator_link::area_backup::PART`) on one conversation, each a request of its own carrying the whole
+bundle's `size` and its own `offset`. The daemon joins them per connection with M4's `area_backups::Joining`
+(cap 4 MiB). A part that leaves bytes missing is answered `OperationOk {Ack}`; the part that completes the bundle
+runs the steps below and gets the answer they give.
 
 1. An area of `coordinator` is there: nothing changes. Answer `CoordinatorAreaRestored {restored: false, head}`,
    `head` the existing area's `state` commit (the orchestrator compares it with the backup's head, FR-024).
-2. Else: write `bundle` to a temp file, `git bundle verify`, `git clone` it into the area's repository path, create
-   local `main` and `state` from the clone's refs, remove the `origin` remote, add the `state` worktree on the restored
+2. Else: write `bundle` to a temp file, `git init` the area's repository path, `git bundle verify`, `git fetch
+   <bundle> refs/heads/*:refs/heads/*` (no `origin` remote is ever made), add the `state` worktree on the restored
    branch (M1 rule 2's existing-branch path, history kept), write `.git/info/exclude` with `.claude/` as a creation
-   does (a clone does not carry it), register the tagged catalog project, start the watcher.
+   does (a bundle does not carry it), register the tagged catalog project, start the watcher.
    Answer `CoordinatorAreaRestored {restored: true, head}`, `head` the restored `state` commit.
-3. Verify or clone fails: remove what step 2 made; `OperationError {kind: Invalid, message: "bundle_invalid"}`.
+3. Verify or clone fails: remove what step 2 made; `OperationError {kind: InvalidInput, message: "bundle_invalid"}`
+   (`ErrorKind::InvalidInput`; there is no `Invalid` kind).
 
 Creations, restores and removals of areas run one at a time on a daemon (the M1 `SHAPING` lock in
 `state_area.rs`, which `restore()` takes too), so a `CoordinatorSessionStart` sent after a restore
 whose answer the orchestrator never got waits until that restore has finished (plan Design 8).
+
+**No answer** (amended in M5): the briefing goes with the session start, so the start's `area_created` cannot pick
+the area sentence. The start after an unanswered restore is sent with `require_existing_area: true` and the restored
+sentence; the daemon checks the area only once no creation or restore runs (under `SHAPING`). `area_missing` means
+it was not restored: the orchestrator sends a second start with `require_existing_area: false` and the gone
+sentence. Neither case sets a backup cause.
 
 Answer: `OperationResult::CoordinatorAreaRestored {restored: bool, head: String}`.

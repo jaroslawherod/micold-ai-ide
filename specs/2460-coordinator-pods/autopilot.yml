@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
 phase: milestones
-next_step: "M4 round-1 reviews (A, B: CHANGES) fixed at 2016bb7a6, verdicts recorded. Next: round-2 re-reviews (sonnet) with prompts /tmp/scratch-2460/m4-review-prompt-A2.txt and -B2.txt, snapshot 1d2fb4b6:2016bb7a; then record verdicts, update the PR body Agent review lines, mark PR #2756 ready."
+next_step: "M5 T041-T048 done and pushed; reviews A (code-review high, opus) and B (conformance, sonnet) pending with prompts /tmp/scratch-2460/m5-review-prompt-A.txt and -B.txt; then fix, record verdicts, update the PR body Agent review lines, mark the PR ready."
 prs:
   - pr: 2732
     purpose: design
@@ -39,7 +39,8 @@ prs:
     sha: 26665b315
   - pr: 2756
     purpose: "M4 (with the M4/M5 spec amendment)"
-    state: open
+    state: merged
+    sha: 521f5ddd6714a523f224761cc3d57eeccf0fcb64
 milestones:
   - id: M1
     pr: 2737
@@ -63,8 +64,9 @@ milestones:
     tasks: "T033–T040"
     tier: full
     deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap), latest per coordinator, shown by get_coordinator_runtime.backup, deleted on removal; kind C4 backup wait (D15, split D17)"
-    state: running
+    state: merged
     pr: 2756
+    sha: 521f5ddd6714a523f224761cc3d57eeccf0fcb64
   - id: M5
     tasks: "T041–T048"
     tier: full
@@ -274,7 +276,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: "cargo check --workspace --all-targets"
         status: run
@@ -297,6 +299,31 @@ tasks:
       - gate: "scripts/gate.sh / full workspace tests"
         status: excluded
         reason: "unit rule: CI is the gate; cloud override (no mise, no nextest)"
+  - id: M5
+    unit: "milestone M5 T041-T048 (worktree /home/user/wt-m5, branch m5-2460 pushed to claude/project-thread-8brp6o; previous PR #2756 merged 521f5ddd6, merged in with -s ours); two units (part 1 T041-T046, part 2 T045 rest, T047, T048, contract)"
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "part 1: fmt; clippy -p micold-core -p micold-daemon --all-targets -D warnings; core lib + main; daemon --test main state_area, one_session_per_worktree restore, lib coordinator_hooks, --test orchestrator coordinator_*"
+        status: run
+        result: "green (tdd/cycle-log.md M5)"
+      - gate: "part 2: --test orchestrator coordinator_pods"
+        status: run
+        result: "green, 16 passed (2 new tests red first with the restore skipped)"
+      - gate: "part 2: scripts/autopilot/scoped-gate.sh (scope workspace: fmt, clippy core + workspace -D warnings, cargo test --workspace)"
+        status: run
+        result: "fmt and both clippy runs green; tests stopped at core --test main: 2143 passed, 2 failed (settings_refuses_save_over_failed_read, settings_write_is_logged: chmod tests fail as root only, unrelated, as at M4)"
+      - gate: "bash scripts/tests/e2e-kind.test.sh, e2e-kind-common.test.sh"
+        status: run
+        result: green
+      - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
+        status: run
+        result: complete
+      - gate: "kind e2e C7 (coordinator shard)"
+        status: excluded
+        reason: "no cluster in the cloud container; CI runs it on the run-e2e label"
 decisions:
   - id: D17
     phase: plan
@@ -685,18 +712,10 @@ reviews:
     verdict: "CLEAN: one MINOR (64 MiB PENDING_BUDGET only in drift-M4.md), accepted"
 declined:
   - review: "Review A M4 round 1"
+    milestone: M4
     finding: "F1, the part of its fix that would skip areas the orchestrator will not keep"
-    reason: "A daemon cannot know whether it is a coordinator's current dedicated instance; the orchestrator's SQL statement decides it (drift-M4.md), and the new pending budget and one joining bundle per link bound what a non-current sender costs."
-handover: |
-  M5 unit 1 (worktree /home/user/wt-m5, branch m5-2460, stacked on M4 head 4e2400c75; local commits only, no push, no PR).
-  Done (committed): T041-T046 code and tests, red/green in tdd/cycle-log.md *M5*, drift in drift-M5.md. Restore goes in
-  256 KiB parts (ledger followup closed in code). fmt + clippy -p micold-core -p micold-daemon -D warnings clean.
-  Next: (1) T047 kind C7 in scripts/e2e-kind-coordinator.sh (delete pod + claim, check notes/old.md, its C4 commit in git log,
-  briefing says restored) + quickstart C7 row; run bash scripts/tests/e2e-kind*.test.sh. (2) T048 docs/user-guide/coordinators.md.
-  (3) amend contracts/link-protocol.md *Milestone 5* (parts, InvalidInput, no-answer rule) per drift-M5.md. (4) optional in-process
-  tests listed open in drift-M5.md. (5) tick T041-T048 in tasks.md, M5 tasks rows, drift check, PR body
-  /tmp/scratch-2460/m5-pr-body.md, review prompts /tmp/scratch-2460/m5-review-prompt-A.txt and -B.txt over 4e2400c75...HEAD,
-  return REVIEW-NEEDED.
+    why: "A daemon cannot know whether it is a coordinator's current dedicated instance; the orchestrator's SQL statement decides it (drift-M4.md), and the new pending budget and one joining bundle per link bound what a non-current sender costs."
+handover: None.
 escalation: None.
 followups:
   - "M5: CoordinatorAreaRestore carries the whole bundle orchestrator to daemon in one frame; give it the same parts (or a size-scaled write budget) as M4's backup (review A M4 F1). DONE in M5 unit 1: 256 KiB parts, one request each."
