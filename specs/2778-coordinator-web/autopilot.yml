@@ -339,24 +339,24 @@ reviews:
 
 declined: []
 handover: |
-  M2 part 8 (claude/project-thread-9f072k, pushed, no PR yet). Ticked so far: T021, T024-T028, T032.
-  Part 8 added (clippy -D warnings, fmt clean on micold-daemon; orchestrator start_flow tests green):
-  create_session takes an optional `model` (set_model on the unit's session before the prompt; test
-  the_other_coordinator_tools_serve_own_units_and_refuse_the_rest); create_worktree stores a
-  UnitWorkspace (sorted labels, harness read via CallEnv.harness, label->worktree sources) on a
-  >1-repository start (test create_worktree_places_records_and_refuses_without_naming_a_daemon).
-  Not done / known gaps: workspace_warnings recording (needs the WorkspacePlan from T030 provision,
-  nothing produces warnings yet); Candidate headroom=true and load=0 (use facts), clonable empty;
-  LinkStartOps provider "claude", no prompt and >1 worktree refused; worker caller of neighbourhood
-  (parent coordinator, redaction); server.rs role routing. T029 and T031 not ticked.
-  Next, in order: (1) T030 wiring: a link message (WorkspaceProvision) so the daemon runs
-  workspace_root::provision_root + hooks::with_workspace_deny when a start has >1 worktree,
-  returning RepoFiles for workspace_layers; orchestrator stores the plan, records warnings via
-  WorkspaceWarnings::record; LinkStartOps::start_session for >1 worktree; (2) server.rs role
-  routing; (3) T019/T020 Playwright probes apps/client/e2e/stack/coordinator-harness.spec.ts (not
-  started), T022 kind e2e crates/micold-e2e/tests/coordinator/tools.rs (placeholder only), US12
-  stale-confirm e2e and repository-id fix e2e; (4) T033 runs, PR text (/tmp/scratch-2778/pr-title.txt,
-  pr-body.txt).
+  M2 part 9 (claude/project-thread-9f072k, pushed, no PR yet). Ticked so far: T021, T024-T028, T032.
+  Part 9 added workspace_root::provision_workspace(root, worktrees[(label,path)], harness, managed)
+  -> WorkspacePlan (links <root>/<label>, read_repo_files, provision_root, workspace_layers; 2 tests
+  green). Not yet wired anywhere.
+  Wiring design (not started; follows CoordinatorSessionStart): ClientMsg::WorkspaceProvision{req,
+  root, worktrees, harness} + OperationResult::WorkspaceProvisioned{plan} behind a capability
+  (work_order.rs CAP_*), version 121->122 (version.rs doc, tests/schema_hash.rs anchors and
+  FEATURE_026_PROTOCOL_VERSION), routing.rs ORCHESTRATOR_ONLY, server.rs handler refused unless
+  Origin::Link; plan must be serialisable (derive Serialize/Deserialize on WorkspacePlan/Warning in
+  micold-core orchestrator/workspace.rs). Then the session start at the root needs
+  hooks::with_workspace_deny on the per-session settings (hooks.rs write_settings) and cwd = root.
+  Orchestrator: LinkStartOps::start_session for >1 worktree sends it, stores the plan on the unit,
+  WorkspaceWarnings::record(project, plan.warnings, now).
+  Remaining after that: server.rs role routing; tick T029/T030/T031; T019/T020 Playwright
+  (apps/client/e2e/stack/coordinator-harness.spec.ts), T022 kind e2e
+  (crates/micold-e2e/tests/coordinator/tools.rs), US12 stale-confirm and repository-id e2es, T033,
+  PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt). Other gaps: Candidate headroom/load,
+  LinkStartOps provider "claude" and no prompt, worker neighbourhood caller.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

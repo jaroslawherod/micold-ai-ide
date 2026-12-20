@@ -9,8 +9,69 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
-use micold_core::orchestrator::workspace::wrap_hook;
+use micold_core::orchestrator::workspace::{
+    workspace_layers, wrap_hook, FileState, RepoFiles, WorkspacePlan,
+};
 use serde_json::Value;
+
+/// Lay out a several-repository workspace at `root` (FR-090 to FR-096): `<root>/<label>` links to
+/// each worktree in `worktrees` (label, path), the harness (`harness` is a label among them) is
+/// copied to the root with its hooks wrapped, and the plan says which deny rules, skills and
+/// warnings apply. `managed` are the managed deny rules the plan starts from.
+pub fn provision_workspace(
+    root: &Path,
+    worktrees: &[(String, std::path::PathBuf)],
+    harness: &str,
+    managed: &[String],
+) -> io::Result<WorkspacePlan> {
+    fs::create_dir_all(root)?;
+    let mut files = Vec::new();
+    let mut harness_files = None;
+    let mut harness_path = None;
+    for (label, path) in worktrees {
+        let link = root.join(label);
+        if link.symlink_metadata().is_err() {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(path, &link)?;
+        }
+        let read = read_repo_files(label, path);
+        if label == harness {
+            harness_files = Some(read);
+            harness_path = Some(path.clone());
+        } else {
+            files.push(read);
+        }
+    }
+    let (Some(harness_files), Some(harness_path)) = (harness_files, harness_path) else {
+        return Err(io::Error::other(
+            "the harness repository is not in the workspace",
+        ));
+    };
+    provision_root(root, &harness_path)?;
+    Ok(workspace_layers(&harness_files, &files, managed))
+}
+
+/// What `worktree` holds of the harness files, as `workspace_layers` reads them.
+pub fn read_repo_files(label: &str, worktree: &Path) -> RepoFiles {
+    let state = |file: &Path| match fs::read_to_string(file) {
+        Err(_) => FileState::Absent,
+        Ok(text) => serde_json::from_str(&text).map_or(FileState::Unparseable, FileState::Parsed),
+    };
+    let mut skills: Vec<String> = fs::read_dir(worktree.join(".claude/skills"))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter(|e| e.path().is_dir())
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect();
+    skills.sort();
+    RepoFiles {
+        label: label.to_owned(),
+        settings: state(&worktree.join(".claude/settings.json")),
+        mcp: state(&worktree.join(".mcp.json")),
+        skills,
+    }
+}
 
 /// Copy the harness worktree `harness`'s files into `root` and wrap its hooks. A one-repository
 /// workspace is that repository's worktree and needs none of this (FR-090).
@@ -122,5 +183,48 @@ mod tests {
         fs::create_dir_all(root.join("api")).unwrap();
         provision_root(&root, &root.join("api")).unwrap();
         assert!(!root.join(".claude").exists() && !root.join(".mcp.json").exists());
+    }
+
+    #[test]
+    fn a_workspace_links_its_worktrees_and_plans_the_other_repositories_denies() {
+        let tmp = tempfile::tempdir().unwrap();
+        let (api, web) = (tmp.path().join("a"), tmp.path().join("w"));
+        fs::create_dir_all(api.join(".claude/skills/lint")).unwrap();
+        fs::create_dir_all(web.join(".claude/skills/lint")).unwrap();
+        fs::write(
+            web.join(".claude/settings.json"),
+            r#"{"permissions":{"deny":["Read(./secrets/**)"]},"hooks":{}}"#,
+        )
+        .unwrap();
+        let root = tmp.path().join("ws");
+        let plan = provision_workspace(
+            &root,
+            &[("api".into(), api.clone()), ("web".into(), web.clone())],
+            "api",
+            &[],
+        )
+        .unwrap();
+        assert!(root.join("web/.claude").is_dir() && root.join("api").is_dir());
+        assert_eq!(plan.harness.as_deref(), Some("api"));
+        assert_eq!(plan.deny, vec!["Read(./web/secrets/**)".to_owned()]);
+        assert!(
+            !plan.warnings.is_empty(),
+            "the lint clash and hooks are warned"
+        );
+        // Provisioning again is harmless.
+        provision_workspace(
+            &root,
+            &[("api".into(), api), ("web".into(), web)],
+            "api",
+            &[],
+        )
+        .unwrap();
+    }
+
+    #[test]
+    fn a_harness_outside_the_workspace_is_refused() {
+        let tmp = tempfile::tempdir().unwrap();
+        let err = provision_workspace(&tmp.path().join("ws"), &[], "api", &[]).unwrap_err();
+        assert!(err.to_string().contains("harness"));
     }
 }
