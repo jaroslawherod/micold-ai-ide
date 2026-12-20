@@ -10,8 +10,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
-phase: clarify
-next_step: plan unit - plan.md and the milestone plan.
+phase: plan
+next_step: plan review round 1 (opus) from /tmp/scratch-2778/plan-review-r1-prompt.txt, then act on it (review-rounds.md), then tasks unit.
 prs: []
 milestones: []
 tasks:
@@ -26,8 +26,20 @@ tasks:
         status: run
         result: round 1 CHANGES, fixed in af6faf4; round 2 CLEAN (2 MINOR, folded in by the clarify unit)
 decisions:
+  - id: D4
+    phase: plan
+    question: Milestone grouping
+    answer: Five milestones (M1 coordinators in web, M2 project-less tools and placement, M3 durable messages, M4 children and inbox UI, M5 shell and journey); each with its e2e gate.
+    by: agent
+    evidence: plan.md Milestones; research R13.
+  - id: D5
+    phase: plan
+    question: Does the web client reach a session by id alone?
+    answer: No; it addresses (daemon, session) from the snapshot. New answers carry session ids only; client joins to the snapshot; spec clarified that invisible means not rendered and not in new answers.
+    by: agent
+    evidence: research R1 (SessionContent.tsx, route.rs ClientKey, Project.daemon_id).
   - id: D3
-    phase: clarify
+    phase: plan
     question: Visibility, unit done transition, who may answer
     answer: All roles see all coordinators; only close_unit or coordinator removal makes a unit done; owner and operator may answer.
     by: agent
@@ -57,6 +69,13 @@ reviews:
     head: af6faf4ad8a2d69eb884a0a5deae115c20ba90aa
     snapshot: "a28cac17a6a3f2a24c6e1d83fc19f8ebdf351de3:af6faf4ad8a2d69eb884a0a5deae115c20ba90aa"
     verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 2 MINOR (folded in by clarify round 1)"
+
+  - review: Plan review
+    round: 1
+    scope: plan.md research.md data-model.md contracts quickstart.md
+    head: pending
+    snapshot: "8bef1e2253aa9c0c7506213f19abe4d0eab123b2:3644a9e5f08cdc0b24da1e37b67a2471068d4680"
+    verdict: pending (orchestrator dispatches the reviewer, model opus; prompt /tmp/scratch-2778/plan-review-r1-prompt.txt)
 
 declined: []
 handover: None.

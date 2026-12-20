@@ -117,6 +117,15 @@ prompts stay on the existing attention path (M7 event and M11 record are out of 
   which sends a newer `done`; the latest `done` governs). _(agent-resolved: review round 2 finding F1,
   FR-025/FR-026)_
 
+### Plan research (2026-12-20)
+
+- Clarification: "invisible" in FR-007, FR-013 and FR-023 means never rendered and never present in
+  an answer, message, error or tool result that this feature adds. The existing snapshot keeps the
+  routing ids it carries today (a session's project names its daemon, `Project.daemon_id`), because
+  the client opens a transcript through them (`research.md` R1); the client joins by session id and
+  never shows them. The scan test (SC-004) covers rendered text and the new answers, not the
+  snapshot's routing fields. _(agent-resolved from the plan's research R1)_
+
 ## User Scenarios & Testing *(mandatory)*
 
 ### User Story 1 - Create a coordinator and select its projects (Priority: P1)
