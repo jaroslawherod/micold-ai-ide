@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: tasks
-next_step: tasks review round 1 (opus) from /tmp/scratch-2778/tasks-review-r1-prompt.txt, act on it, then open the design PR (orchestrator opens it; no build until jaro reviews).
+next_step: spec review round 3 (amendment, opus) from /tmp/scratch-2778/spec-review-r3-prompt.txt; then plan.md and tasks.md need the queue and PR-monitor scope (plan decision webhook vs shared poller; tasks regenerate), then tasks review round 1 (was: tasks review round 1 (opus) from /tmp/scratch-2778/tasks-review-r1-prompt.txt, act on it, then open the design PR (orchestrator opens it; no build until jaro reviews)).
 prs: []
 milestones:
   - id: M1
@@ -82,6 +82,12 @@ decisions:
     by: supervisor
     evidence: unit prompt.
 reviews:
+  - review: Spec review
+    round: 3
+    scope: spec.md (owner clarifications amendment: queue US10/FR-060..069, PR monitors US11/FR-070..079)
+    head: pending
+    snapshot: "10de741964d7bebabd754a652aba1c9b3b2e4974:9cf20fad47f42047cf7d3bc8c7058022072d8321"
+    verdict: pending (opus, new scope; prompt /tmp/scratch-2778/spec-review-r3-prompt.txt)
   - review: Spec review
     round: 1
     scope: spec.md
