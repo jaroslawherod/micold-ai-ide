@@ -29,6 +29,7 @@ import { DaemonConnections } from "./DaemonConnections";
 import { ProvisionedDaemons } from "./ProvisionedDaemons";
 import { DaemonSettingsProvider, DaemonTokens, DaemonsSettings, IntegrationsSettings } from "./DaemonSettingsSection";
 import { OrchestratorGithubTokens, OrchestratorProjectsSection, OrchestratorTokensProvider } from "./OrchestratorGithubTokens";
+import { ViewerProjectRepositories } from "./OrchestratorProjects";
 import { OrchestratorUpstreams } from "./OrchestratorUpstreams";
 import { Users } from "./Users";
 import { useUsers } from "./useUsers";
@@ -148,7 +149,7 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
   // Users is for owners (#1953 FR-011): its entry shows once the orchestrator has let the read through,
   // and its card also for an address that names it, so a non-owner sees the not-allowed state there.
   const owner = useUsers().status === "ready";
-  // A viewer gets the notice in place of every section: nearly each one writes (#1736 D3). A caller whose role is not known yet gets neither until it is (FR-002).
+  // A viewer gets the notice in place of every section, nearly each one writes (#1736 D3), and Projects read only, its repositories alone (#2778 D20). A caller whose role is not known yet gets neither until it is (FR-002).
   const mayChange = useMayChange();
   const viewer = useCallerRole() === "viewer";
   const shown = SETTINGS_SECTIONS.filter((id) => id !== "users" || owner || section === "users");
@@ -181,10 +182,23 @@ export function SettingsPage({ section, onSection, onBack }: SettingsPageProps) 
           scrollEventThrottle={64}
           contentContainerStyle={{ padding, gap: spacing.lg, width: "100%", maxWidth: COLUMN_MAX + 2 * spacing.lg }}
         >
-          {mayChange ? <SettingsSections sections={shown} onLayout={onLayout} /> : viewer ? <ReadOnlyNotice reason="settings" /> : null}
+          {mayChange ? <SettingsSections sections={shown} onLayout={onLayout} /> : viewer ? <ViewerSettings /> : null}
         </ScrollView>
       </View>
     </View>
+  );
+}
+
+/** A viewer's page: the read-only notice, then Projects read only, its repositories groups alone (#2778 US12 s6, D20). */
+function ViewerSettings() {
+  const t = useT();
+  return (
+    <>
+      <ReadOnlyNotice reason="settings" />
+      <SettingsCard level="section" testID="settings-viewer-body-projects" title={t(TITLES.projects)}>
+        <ViewerProjectRepositories />
+      </SettingsCard>
+    </>
   );
 }
 

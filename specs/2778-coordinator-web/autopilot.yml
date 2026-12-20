@@ -232,6 +232,12 @@ decisions:
     answer: "The page names each project by the user project's name, else a local identity's path (projectLabel); the SC-004 scan leaves out the transcript, the agent's own conversation, whose prompt keeps identities for the agent's tools."
     by: agent
     evidence: "run-e2e real stack chromium/firefox/webkit on 6b2293b71: coordinators.spec.ts:223; tests/coordinators/coordinatorCauseKey.test.ts projectLabel. Also project-repositories.spec.ts:173 clicked the sidebar's add action from Settings: the test now goes home first. Mock chromium axe green on 6b2293b71 (coordinator page paints the theme background)."
+  - id: D20
+    phase: implement
+    question: "Viewer gap in Settings > Projects (project-repositories.spec.ts:256 red)"
+    answer: "Follow spec US12 s6 (approved by jaro): a viewer sees the read-only notice and then Settings > Projects read only, each registry project's repositories group alone with the harness marked and no control (SettingsPage ViewerSettings, OrchestratorProjects ViewerProjectRepositories); jest tests/sidebar/readOnly.test.tsx."
+    by: orchestrator
+    evidence: "spec.md US12 s6; PR 2786 CI run 50666281107"
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1
@@ -308,11 +314,7 @@ reviews:
     verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
 declined: []
-handover: |
-  Done (part 4): D18 (state area kept in the client snapshot, tagged `coordinator`, hidden by userProjects()), D19 (page names projects without their daemon), dark coordinator page background (mock chromium axe green), stack e2e selector fixes. Commits 6b2293b71, 481bcd19b, fa5861d8c.
-  CI on fa5861d8c (run 50666281107): mock e2e green on chromium, firefox, webkit; real stack: coordinators.spec.ts and the US12 owner test green on all three; only `US12: a viewer reads the repositories and has no control` (project-repositories.spec.ts:256) red on all three. Kind e2e jobs were still running at handover.
-  Cause: PRODUCT GAP, not a test fault. SettingsPage.tsx:184 shows a viewer only ReadOnlyNotice in place of every section (#1736 D3), so a viewer never sees Settings > Projects; spec US12 s6 says a viewer sees the repositories with the harness marked and no control. Needs a decision: (Recommended) render the projects section read only for a viewer, the repositories group only (ProjectRepositories already hides controls with useMayChange), or amend US12 s6 to the read-only notice and drop the viewer e2e.
-  Next: decide the viewer gap, fix, push, wait for CI; then record the three-engine run-e2e links in ledger and PR, tick T018.
+handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

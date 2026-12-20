@@ -19,6 +19,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { ProjectCard } from "./ProjectCard";
+import { ProjectRepositories } from "./ProjectRepositories";
 
 /** How often the open list reloads (FR-005: a change shows within 5 s). */
 export const REGISTRY_POLL_MS = 5_000;
@@ -142,6 +143,38 @@ export function OrchestratorProjects({ tokens, onTokens }: Props) {
           </Text>
         ) : null}
       </SettingsCard>
+    </View>
+  );
+}
+
+/**
+ * A viewer's Settings › Projects (#2778 US12 s6, D20): each registry project's repositories group
+ * only, the harness marked and no control (`ProjectRepositories` hides them for a viewer).
+ */
+export function ViewerProjectRepositories() {
+  const t = useT();
+  const { orchestrator } = useApi();
+  const [projects, setProjects] = useState<RegistryProjectEntry[]>([]);
+  const sidebar = useSnapshot((s) => projectSet(s.snapshot));
+  useEffect(() => {
+    let current = true;
+    orchestrator.listProjectRegistry().then(
+      (list) => current && setProjects(byIdentity(list)),
+      () => undefined,
+    );
+    return () => {
+      current = false;
+    };
+  }, [orchestrator, sidebar]);
+  // A viewer saves nothing: the group offers no control that would number a save.
+  const beginSave = useCallback(() => () => undefined, []);
+  return (
+    <View testID="settings-viewer-projects" style={{ gap: spacing.md }}>
+      {projects.map((p) => (
+        <SettingsCard key={p.identity} testID={`project-group-repositories-${p.identity}`} title={p.name} subtitle={p.identity} description={t("settings.project.repositories.title")}>
+          <ProjectRepositories project={p} beginSave={beginSave} />
+        </SettingsCard>
+      ))}
     </View>
   );
 }

@@ -282,6 +282,17 @@ describe("a viewer's Settings page", () => {
     expect(screen.queryByTestId("settings-index")).toBeNull();
   });
 
+  it("shows a viewer Projects read only: the repositories with the harness marked and no control (#2778 US12 s6)", async () => {
+    await mount(page, mockAs("viewer"));
+    const body = await screen.findByTestId("settings-viewer-projects");
+    const groups = await within(body).findAllByTestId(/^project-repositories-/);
+    expect(groups.length).toBeGreaterThan(0);
+    expect(within(body).getAllByTestId(/^project-repository-harness-/).length).toBe(groups.length);
+    expect(within(body).queryAllByRole("button")).toHaveLength(0);
+    expect(within(body).queryAllByRole("textbox")).toHaveLength(0);
+    expect(within(body).queryByTestId(/^project-group-(token|git|jira|prompt|mcp|env|placements)-/)).toBeNull();
+  });
+
   it.each(CHANGERS)("shows the sections, not the notice, for %s", async (role) => {
     await mount(page, mockAs(role));
     expect(screen.queryByTestId("read-only-notice")).toBeNull();
