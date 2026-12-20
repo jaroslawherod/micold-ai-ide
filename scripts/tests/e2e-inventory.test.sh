@@ -2,7 +2,8 @@
 # The registry of the one kind e2e (scripts/e2e-inventory.txt, #2657 FR-014..FR-017, contracts/e2e-inventory.md) against the
 # shard scripts, the CI matrix and the spec's inventory. No cluster. `verify <root>` prints one line per breach and returns
 # non-zero on any; the cases run it on the repository and on temporary copies with one breakage each, which must fail.
-# A row left in the shard `pending-M2` (M2 of #2657 is built) is a breach.
+# A row left in the shard `pending-M2` (M2 of #2657 is built) is a breach. T037: the `local` and `upgrade` scripts each run as
+# parts, one matrix shard per part (`local-a`, `upgrade-b`, ...); the job's timeout is 25 minutes for every shard (SC-008).
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -11,8 +12,8 @@ failures=0
 fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
 
-# shard_script <shard>: the script that runs it.
-shard_script() { case "$1" in prod) echo scripts/e2e-kind-prod.sh ;; local) echo scripts/e2e-kind-local.sh ;; *) echo "scripts/e2e-kind-$1.sh" ;; esac; }
+# shard_script <shard>: the script that runs it (a part shard `<script>-<letter>` runs part <letter> of <script>).
+shard_script() { case "$1" in prod) echo scripts/e2e-kind-prod.sh ;; local-[a-z]) echo scripts/e2e-kind-local.sh ;; upgrade-[a-z]) echo scripts/e2e-kind-upgrade.sh ;; *) echo "scripts/e2e-kind-$1.sh" ;; esac; }
 
 # spec_rows <root>: the IDs of the spec's inventory rows.
 spec_rows() {
@@ -22,7 +23,7 @@ spec_rows() {
 }
 
 verify() {
-  local root="$1" reg="$1/scripts/e2e-inventory.txt" bad=0 id shard desc script matrix s
+  local root="$1" reg="$1/scripts/e2e-inventory.txt" bad=0 id shard desc script matrix s timeout
   [ -f "$reg" ] || { echo "no registry $reg"; return 1; }
   # A row is in one shard and the shard is written once.
   while IFS='|' read -r id shard desc; do
@@ -32,16 +33,19 @@ verify() {
     case "$shard" in pending-M2) echo "row $id is still pending M2"; bad=1; continue ;; esac
     script="$(shard_script "$shard")"
     [ -f "$root/$script" ] || { echo "row $id: shard $shard has no script $script"; bad=1; continue; }
-    grep -qE "(run_check|check_ok|check_skip|check_fail|check_row)[[:space:]]+\"?$id\\b" "$root/$script" || { echo "row $id has no check call in $script"; bad=1; }
+    grep -qE "(run_check|check_ok|check_skip|check_fail|check_row|row[[:space:]]+[a-z])[[:space:]]+\"?$id\\b" "$root/$script" || { echo "row $id has no check call in $script"; bad=1; }
   done < <(grep -v '^#' "$reg")
   # The matrix and the registry list the same shards (pending rows aside).
   matrix="$(awk '/^  kube-prod-e2e:/ {f=1; next} f && /^  [a-z]/ {f=0} f' "$root/.github/workflows/ci.yml" | grep -oE 'shard: \[[^]]*\]' | head -n 1 | sed 's/shard: \[//; s/\]//; s/,/ /g')"
   for s in $matrix; do
-    grep -qE "^[A-Z][0-9]+\|$s\|" "$reg" || { echo "matrix shard $s has no registry row"; bad=1; }
+    grep -qE "^[A-Z][0-9]+[a-z]?\|$s\|" "$reg" || { echo "matrix shard $s has no registry row"; bad=1; }
   done
   for s in $(grep -v '^#' "$reg" | cut -d'|' -f2 | sort -u | grep -v '^pending-M2$' || true); do
     case " $matrix " in *" $s "*) ;; *) echo "registry shard $s is not in the matrix"; bad=1 ;; esac
   done
+  # SC-008: every shard has the one literal timeout of 25 minutes, never an expression that allows a longer one.
+  timeout="$(awk '/^  kube-prod-e2e:/ {f=1; next} f && /^  [a-z]/ {f=0} f' "$root/.github/workflows/ci.yml" | grep -E '^    timeout-minutes:' | sed 's/^    timeout-minutes: *//')"
+  [ "$timeout" = 25 ] || { echo "kube-prod-e2e timeout-minutes is '$timeout', not 25 (SC-008)"; bad=1; }
   # The old job and its script are gone.
   grep -q '^  local-stack-kind:' "$root/.github/workflows/ci.yml" && { echo "local-stack-kind is still a job of ci.yml"; bad=1; }
   [ ! -e "$root/scripts/local-stack-kind-live.sh" ] || { echo "scripts/local-stack-kind-live.sh still exists"; bad=1; }
@@ -74,25 +78,32 @@ expect_breach() {
 }
 mk() { mkdir "$tmp/t"; copy_tree "$tmp/t"; }
 
-mk; sed -i '0,/^\(L03\)|/s//\1|/; s/check_ok L03\b/check_ok X03/; s/run_check L03\b/run_check X03/; s/check_row L03\b/check_row X03/' "$tmp/t/scripts/e2e-kind-local.sh"
+mk; sed -i 's/check_ok L03\b/check_ok X03/; s/run_check L03\b/run_check X03/; s/check_row L03\b/check_row X03/; s/row a L03\b/row a X03/' "$tmp/t/scripts/e2e-kind-local.sh"
 expect_breach "a row without a check call fails" "row L03 has no check call"
 mk; printf 'L03|prod|duplicate\n' >>"$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a row in two shards fails" "row L03 is registered more than once"
-mk; sed -i 's/^L03|local|/L03||/' "$tmp/t/scripts/e2e-inventory.txt"
+mk; sed -i 's/^L03|local-a|/L03||/' "$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a row in no shard fails" "row L03 has no shard"
-mk; sed -i 's/shard: \[prod, local, upgrade\]/shard: [prod, local, upgrade, extra]/' "$tmp/t/.github/workflows/ci.yml"
+mk; sed -i 's/shard: \[[^]]*\]/shard: [prod, local-a, local-b, upgrade-a, upgrade-b, upgrade-c, extra]/' "$tmp/t/.github/workflows/ci.yml"
 expect_breach "a matrix shard without rows fails" "matrix shard extra has no registry row"
-mk; sed -i 's/shard: \[prod, local, upgrade\]/shard: [prod, upgrade]/' "$tmp/t/.github/workflows/ci.yml"
-expect_breach "a registry shard missing from the matrix fails" "registry shard local is not in the matrix"
+mk; sed -i 's/shard: \[[^]]*\]/shard: [prod, local-b, upgrade-a, upgrade-b, upgrade-c]/' "$tmp/t/.github/workflows/ci.yml"
+expect_breach "a registry shard missing from the matrix fails" "registry shard local-a is not in the matrix"
 mk; printf '  local-stack-kind:\n    runs-on: x\n' >>"$tmp/t/.github/workflows/ci.yml"
 expect_breach "local-stack-kind still a job fails" "local-stack-kind is still a job"
 mk; sed -i '/^P4|/d' "$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a spec row missing from the registry fails" "spec row P4 is missing"
 mk; sed -i '/^M5|/d' "$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a spec row M5 missing from the registry fails" "spec row M5 is missing"
-mk; sed -i 's/^M7|upgrade|/M7|pending-M2|/' "$tmp/t/scripts/e2e-inventory.txt"
+mk; sed -i 's/^M7|upgrade-a|/M7|pending-M2|/' "$tmp/t/scripts/e2e-inventory.txt"
 expect_breach "a row still pending M2 fails" "row M7 is still pending M2"
-mk; sed -i 's/run_check M4 /run_check X4 /' "$tmp/t/scripts/e2e-kind-upgrade.sh"
+mk; sed -i 's/row a M4 /row a X4 /' "$tmp/t/scripts/e2e-kind-upgrade.sh"
 expect_breach "an upgrade row without a check call fails" "row M4 has no check call"
+
+mk; sed -i '/^  kube-prod-e2e:/,/^  kube-policy:/ s/^    timeout-minutes: .*/    timeout-minutes: ${{ matrix.shard == '"'"'upgrade-a'"'"' \&\& 35 || 25 }}/' "$tmp/t/.github/workflows/ci.yml"
+expect_breach "a shard timeout longer than 25 minutes fails" "timeout-minutes is .*not 25"
+mk; sed -i 's/^M3b|upgrade-b|/M3b|upgrade-d|/' "$tmp/t/scripts/e2e-inventory.txt"
+expect_breach "a registry shard with no matrix leg fails" "registry shard upgrade-d is not in the matrix"
+mk; sed -i 's/row b M3b /row b X3b /' "$tmp/t/scripts/e2e-kind-upgrade.sh"
+expect_breach "a part's row without a check call fails" "row M3b has no check call"
 
 exit "$failures"
