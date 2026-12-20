@@ -355,6 +355,28 @@ fn an_existing_area_is_left_as_it_is_and_named_by_its_head() {
     assert_eq!(git(area.repo(), &["rev-parse", "state"]).trim(), head);
 }
 
+/// An area whose worktree is lost but whose history is kept counts as existing: the restore adds
+/// the worktree again on its own `state` branch and leaves the backup unused.
+#[test]
+fn an_area_with_a_lost_worktree_and_its_history_is_repaired_not_restored() {
+    let (old, new) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let (bytes, backup) = backed_up(old.path());
+    let area = StateArea::at(new.path(), "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    let head = git(area.repo(), &["rev-parse", "state"]).trim().to_owned();
+    assert_ne!(head, backup);
+    std::fs::remove_dir_all(area.worktree()).unwrap();
+    assert!(!area.exists());
+
+    assert_eq!(
+        area.restore(&bytes).unwrap(),
+        state_area::Restore::Existing { head: head.clone() }
+    );
+    assert!(area.exists());
+    assert_eq!(git(&area.worktree(), &["rev-parse", "HEAD"]).trim(), head);
+    assert!(!area.worktree().join("notes/old.md").exists());
+}
+
 /// FR-024, plan Design 8 *No answer*: a session start's `ensure` and a restore take one area in
 /// turn, so whichever runs second finds the first's whole area and makes nothing of its own.
 #[test]

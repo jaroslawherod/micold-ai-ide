@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-18
 
-**Status**: Draft
+**Status**: Closed 2026-12-20 — shipped in PRs #2732, #2737, #2749, #2752, #2756, #2771 and the close PR
 
 **Input**: Issue #2460 (Pods 5, epic #2286), cut to coordinator pods, with the local cut of M14
 (#2453, coordinator state area) folded in as its first milestone (jaro, 2026-12-18). jaro, 2026-12-18: "start the

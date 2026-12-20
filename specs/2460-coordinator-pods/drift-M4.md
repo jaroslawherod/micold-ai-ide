@@ -54,6 +54,12 @@ Where the M4 code differs from plan.md (*Design* 8) and tasks.md, and why each i
   `packages/protocol/{schema/..,src/generated/client-api.ts}` and `tests/orchestrator/main.rs` in
   brace or short form, and `contracts/link-protocol.md`, `facts.rs` and `notes/old.md` are named as
   references, not as files M4 changes.
+  Spelled out for the script (close unit): `crates/micold-daemon/migrations/postgres/0020_coordinator_area_backups.sql`,
+  `crates/micold-daemon/migrations/sqlite/0020_coordinator_area_backups.sql`,
+  `crates/micold-daemon/tests/fixtures/orchestrator/postgres/v0020.sql`,
+  `crates/micold-daemon/tests/fixtures/orchestrator/sqlite/v0020.sql`,
+  `crates/micold-daemon/tests/orchestrator/main.rs` (the `mod coordinator_area_backup;` line) and
+  `packages/protocol/src/generated/client-api.ts` (generated from the schema T033 changes).
 - **TDD red evidence** (review B F1): cycle 17 wrote each layer's tests before its code, but took no
   separate red run. Red was re-taken afterwards against stubs for the daemon's timing, capability and
   link-guard behaviours (cycle 18); the core serde, `StateArea::bundle`, dirty marks and SQL store
