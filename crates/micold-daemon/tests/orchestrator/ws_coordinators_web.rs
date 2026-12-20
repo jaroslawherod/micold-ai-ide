@@ -202,3 +202,29 @@ fn no_daemon_link_message_or_peer_relay_kind_carries_a_repository_request() {
         }
     }
 }
+
+/// SC-014: a repository change reaches a second window by the feed, without a request there.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_repository_change_reaches_another_window_by_the_feed() {
+    let api = start(Role::Owner).await;
+    let mut ws = api.client().await;
+    register(&mut ws, &[A]).await;
+    let mut other = api.client().await;
+    other.ask(json!({"id":1,"type":"subscribe"})).await;
+    ws.ask(json!({"id":9,"type":"add_project_repository","project":A,"url":"https://example.invalid/a-web"}))
+        .await;
+    loop {
+        let changes = other.changes().await;
+        let seen = changes.iter().find(|c| {
+            c["entity"]["type"] == "project_repositories" && c["entity"]["value"]["id"] == A
+        });
+        if let Some(change) = seen {
+            let rows = change["entity"]["value"]["repositories"].as_array().unwrap();
+            if rows.len() == 2 {
+                assert_eq!(rows[1]["label"], "a-web", "{change}");
+                assert_eq!(rows[0]["harness"], true, "{change}");
+                break;
+            }
+        }
+    }
+}

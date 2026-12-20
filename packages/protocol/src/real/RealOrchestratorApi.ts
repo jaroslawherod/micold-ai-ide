@@ -8,6 +8,10 @@ import {
   callerRoleOf,
   type ApiErrorCode,
   type BranchRow,
+  type CoordinatorRow,
+  type CoordinatorRuntimeView,
+  type CoordinatorView,
+  type ProjectWarning,
   type PendingConfirmation,
   type ChangeList,
   type PrChangeList,
@@ -1050,6 +1054,62 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.registry({ type: "delete_project", project, remove_credentials: [...removeCredentials] });
   }
 
+  async addProjectRepository(project: string, url: string, defaultBranch?: string): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "add_project_repository", project, url, ...(defaultBranch ? { default_branch: defaultBranch } : {}) });
+  }
+
+  async removeProjectRepository(project: string, repository: string): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "remove_project_repository", project, repository });
+  }
+
+  async setProjectHarness(project: string, repository: string): Promise<RegistryProjectEntry[]> {
+    return this.registry({ type: "set_project_harness", project, repository });
+  }
+
+  async listProjectWarnings(project: string): Promise<ProjectWarning[]> {
+    const reply = await this.request({ type: "list_project_warnings", project });
+    if (reply.type !== "project_warnings") throw new ApiError("internal");
+    return reply.warnings;
+  }
+
+  async listCoordinators(): Promise<CoordinatorView[]> {
+    const reply = await this.request({ type: "list_coordinators" });
+    if (reply.type !== "coordinators") throw new ApiError("internal");
+    return reply.coordinators;
+  }
+
+  async createCoordinator(name: string, projects: string[]): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "create_coordinator", name, projects: [...projects] });
+  }
+
+  async setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow> {
+    return this.coordinatorRow({ type: "set_coordinator_projects", coordinator, projects: [...projects] });
+  }
+
+  async startCoordinatorSession(coordinator: string, daemon?: string): Promise<CoordinatorRuntimeView> {
+    return this.coordinatorRuntime({ type: "start_coordinator_session", coordinator, ...(daemon ? { daemon } : {}) });
+  }
+
+  async startCoordinator(coordinator: string): Promise<CoordinatorRuntimeView> {
+    return this.coordinatorRuntime({ type: "start_coordinator", coordinator });
+  }
+
+  async removeCoordinator(coordinator: string): Promise<CoordinatorRuntimeView> {
+    return this.coordinatorRuntime({ type: "remove_coordinator", coordinator });
+  }
+
+  private async coordinatorRow(ask: Record<string, unknown>): Promise<CoordinatorRow> {
+    const reply = await this.request(ask);
+    if (reply.type !== "coordinator") throw new ApiError("internal");
+    return reply.coordinator;
+  }
+
+  private async coordinatorRuntime(ask: Record<string, unknown>): Promise<CoordinatorRuntimeView> {
+    const reply = await this.request(ask);
+    if (reply.type !== "coordinator_runtime") throw new ApiError("internal");
+    return reply.runtime;
+  }
+
   private async registry(ask: Record<string, unknown>): Promise<RegistryProjectEntry[]> {
     const reply = await this.request(ask);
     if (reply.type !== "project_registry") throw new ApiError("internal");
@@ -1528,6 +1588,7 @@ function registryEntry(row: Wire.RegistryProject): RegistryProjectEntry {
     tracker: row.tracker ?? null,
     jiraTokenSaved: row.jira_token_saved ?? false,
     placements: row.placements.map((p) => ({ daemon: p.daemon, path: p.path })),
+    repositories: (row.repositories ?? []).map((r) => ({ id: r.id, label: r.label, url: r.url ?? null, defaultBranch: r.default_branch ?? null, harness: r.harness })),
   };
 }
 

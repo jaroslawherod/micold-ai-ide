@@ -4733,6 +4733,16 @@ impl LinkDirectory for InProcess {
                 }
                 None => Some(Vec::new()),
             };
+            // #2778 SC-014: each registry project's repositories; `None` keeps the last.
+            let project_repositories = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => {
+                    tokio::task::spawn_blocking(move || tokens.project_repository_views().ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
@@ -4740,6 +4750,8 @@ impl LinkDirectory for InProcess {
             let mut next = snapshot_of(&records, &answered, &last);
             next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
             next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
+            next.project_repositories =
+                project_repositories.unwrap_or_else(|| last.project_repositories.clone());
             *last = next;
             last.clone()
         }

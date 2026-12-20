@@ -2597,6 +2597,16 @@ pub struct RepositoryView {
     pub harness: bool,
 }
 
+/// A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by
+/// the project's identity, so a repository change in one window reaches every other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectRepositories {
+    /// The project's identity in the registry.
+    pub id: String,
+    /// Its repositories in the order they were added; exactly one is the harness.
+    pub repositories: Vec<RepositoryView>,
+}
+
 /// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
 /// and no instance, so no answer names where the coordinator runs (SC-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2810,6 +2820,9 @@ pub struct Snapshot {
     /// Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
     #[serde(default)]
     pub coordinators: Vec<CoordinatorView>,
+    /// Each registry project's repositories, by identity (#2778, SC-014).
+    #[serde(default)]
+    pub project_repositories: Vec<ProjectRepositories>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -3476,6 +3489,8 @@ pub enum Entity {
     Provisioned(ProvisionedSummary),
     /// A coordinator (#2778, FR-001).
     Coordinator(CoordinatorView),
+    /// A registry project's repositories (#2778, SC-014).
+    ProjectRepositories(ProjectRepositories),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3494,6 +3509,8 @@ pub enum EntityRef {
     Provisioned(String),
     /// A coordinator, by id (#2778).
     Coordinator(String),
+    /// A registry project's repositories, by the project's identity (#2778).
+    ProjectRepositories(String),
 }
 
 /// Who wrote a [`ContentEntry`].

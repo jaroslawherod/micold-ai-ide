@@ -5,7 +5,9 @@
 //!
 //! Every method blocks on the store: call it from `spawn_blocking`.
 
-use micold_core::client_api::messages::{ProjectPatch, RegistryProject, RepositoryView};
+use micold_core::client_api::messages::{
+    ProjectPatch, ProjectRepositories, RegistryProject, RepositoryView,
+};
 use micold_core::github::{split_remote, GithubRepo, RepoEntryProblem};
 use micold_core::github_token_store::{TokenId, TokenOwner};
 use micold_core::project_identity::ProjectIdentity;
@@ -69,6 +71,25 @@ pub struct Handed {
 }
 
 impl TokenService {
+    /// Wakes the client feed after a registry change (#2778, SC-014): its next list re-reads
+    /// [`TokenService::project_repository_views`].
+    fn feed_changed(&self) {
+        self.coordinator_runtime.changes().notify_waiters();
+    }
+
+    /// Each registry project's repositories, by identity, for the client feed (#2778, SC-014).
+    pub fn project_repository_views(&self) -> Result<Vec<ProjectRepositories>, TokenFailure> {
+        Ok(self
+            .projects
+            .list()?
+            .into_iter()
+            .map(|row| ProjectRepositories {
+                id: row.identity.clone(),
+                repositories: row.repositories.into_iter().map(repository_view).collect(),
+            })
+            .collect())
+    }
+
     /// Every registry project, in identity order, with the token it would use (FR-006).
     pub fn registry(&self) -> Result<Vec<RegistryProject>, TokenFailure> {
         let parsed = self.parsed_tokens()?;
@@ -269,6 +290,7 @@ impl TokenService {
             }
         }
         self.audit(actor, PROJECT_DELETED, identity, &sole.join(" "));
+        self.feed_changed();
         self.registry()
     }
 
@@ -314,6 +336,7 @@ impl TokenService {
             });
         }
         self.audit(actor, action, identity, &detail);
+        self.feed_changed();
         self.registry()
     }
 
@@ -435,6 +458,7 @@ impl TokenService {
         if !fields.is_empty() {
             self.audit(actor, PROJECT_UPDATED, identity.as_str(), &fields.join(","));
         }
+        self.feed_changed();
         self.registry()
     }
 
@@ -705,6 +729,17 @@ const PROJECT_REPOSITORY_ADDED: &str = "project.repository_added";
 const PROJECT_REPOSITORY_REMOVED: &str = "project.repository_removed";
 const PROJECT_HARNESS_SET: &str = "project.harness_set";
 
+/// A stored repository as the client sees it (#2778, FR-080).
+fn repository_view(r: micold_core::orchestrator::repository::Repository) -> RepositoryView {
+    RepositoryView {
+        id: r.id,
+        label: r.label,
+        url: r.url,
+        default_branch: r.default_branch,
+        harness: r.harness,
+    }
+}
+
 /// A row as the client sees it; a row whose identity no longer parses is left out.
 fn to_wire(
     row: ProjectRow,
@@ -748,13 +783,7 @@ fn to_wire(
         repositories: row
             .repositories
             .into_iter()
-            .map(|r| RepositoryView {
-                id: r.id,
-                label: r.label,
-                url: r.url,
-                default_branch: r.default_branch,
-                harness: r.harness,
-            })
+            .map(repository_view)
             .collect(),
     })
 }

@@ -4516,6 +4516,23 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "description": "A registry project's repositories (#2778, SC-014).",
+          "properties": {
+            "type": {
+              "const": "project_repositories",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/ProjectRepositories"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4615,6 +4632,23 @@
             },
             "type": {
               "const": "coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A registry project's repositories, by the project's identity (#2778).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "project_repositories",
               "type": "string"
             }
           },
@@ -6209,6 +6243,27 @@
           "description": "The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored\nwith `origin` `user` and no notice whatever is sent; refused `refused` with the reason\n`invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or\n`other_host`, and nothing is saved."
         }
       },
+      "type": "object"
+    },
+    "ProjectRepositories": {
+      "description": "A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by\nthe project's identity, so a repository change in one window reaches every other.",
+      "properties": {
+        "id": {
+          "description": "The project's identity in the registry.",
+          "type": "string"
+        },
+        "repositories": {
+          "description": "Its repositories in the order they were added; exactly one is the harness.",
+          "items": {
+            "$ref": "#/definitions/RepositoryView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "repositories"
+      ],
       "type": "object"
     },
     "ProjectTracker": {
@@ -9714,6 +9769,14 @@
           "description": "Locations (the project root and its worktrees).",
           "items": {
             "$ref": "#/definitions/Location"
+          },
+          "type": "array"
+        },
+        "project_repositories": {
+          "default": [],
+          "description": "Each registry project's repositories, by identity (#2778, SC-014).",
+          "items": {
+            "$ref": "#/definitions/ProjectRepositories"
           },
           "type": "array"
         },

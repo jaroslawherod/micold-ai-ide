@@ -2550,6 +2550,10 @@ export type Entity =
   | {
       type: "coordinator";
       value: CoordinatorView;
+    }
+  | {
+      type: "project_repositories";
+      value: ProjectRepositories;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2578,6 +2582,10 @@ export type EntityRef =
   | {
       id: string;
       type: "coordinator";
+    }
+  | {
+      id: string;
+      type: "project_repositories";
     };
 /**
  * Why a resume cannot be served.
@@ -3697,6 +3705,10 @@ export interface Snapshot {
    */
   locations: Location[];
   /**
+   * Each registry project's repositories, by identity (#2778, SC-014).
+   */
+  project_repositories?: ProjectRepositories[];
+  /**
    * Projects.
    */
   projects: Project[];
@@ -3836,6 +3848,45 @@ export interface Location {
    * The worktree's state on disk; absent when clean (#2061 M4a, FR-021).
    */
   status?: LocationStatus;
+}
+/**
+ * A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by
+ * the project's identity, so a repository change in one window reaches every other.
+ */
+export interface ProjectRepositories {
+  /**
+   * The project's identity in the registry.
+   */
+  id: string;
+  /**
+   * Its repositories in the order they were added; exactly one is the harness.
+   */
+  repositories: RepositoryView[];
+}
+/**
+ * One repository of a registry project (#2778, FR-080).
+ */
+export interface RepositoryView {
+  /**
+   * Its default branch; absent: the repository's own.
+   */
+  default_branch?: string | null;
+  /**
+   * It is the project's harness (FR-090).
+   */
+  harness: boolean;
+  /**
+   * Its id within the project.
+   */
+  id: string;
+  /**
+   * Its label, unique in the project.
+   */
+  label: string;
+  /**
+   * Its URL; absent for a migrated project that had none.
+   */
+  url?: string | null;
 }
 /**
  * A project on a daemon.
@@ -4638,31 +4689,6 @@ export interface RegistryProject {
    * follow its `tracker` and keep their own switches. Empty while no tracker is set.
    */
   tracker_lagging?: string[];
-}
-/**
- * One repository of a registry project (#2778, FR-080).
- */
-export interface RepositoryView {
-  /**
-   * Its default branch; absent: the repository's own.
-   */
-  default_branch?: string | null;
-  /**
-   * It is the project's harness (FR-090).
-   */
-  harness: boolean;
-  /**
-   * Its id within the project.
-   */
-  id: string;
-  /**
-   * Its label, unique in the project.
-   */
-  label: string;
-  /**
-   * Its URL; absent for a migrated project that had none.
-   */
-  url?: string | null;
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).
