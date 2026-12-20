@@ -749,6 +749,18 @@ reviews:
     snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
     head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
     verdict: pending
+  - review: "Review A M5 (code-review high)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "MINOR-ONLY: F1 failed-start wording (attempt counted for a not-Running pod); fixed in 6549f5fe9"
+  - review: "Review B M5 (conformance)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "MINOR-ONLY: F1 notes/old.md drift line; fixed in 6549f5fe9"
 declined:
   - review: "Review A M4 round 1"
     milestone: M4
