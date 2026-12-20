@@ -288,6 +288,20 @@ sub down-nodump down STUB_CLUSTERS=micold-local STUB_NO_DB=1
 all "down on a running cluster that has no database release yet deletes it" '[ $? = 0 ]' 'has "$tmp/down-nodump" "kind delete cluster --name micold-local"'
 run_stack "$tmp/eph-nodump" MICOLD_LOCAL_EPHEMERAL=1 STUB_NO_PRIMARY=1
 all "an ephemeral stop that cannot dump keeps the cluster" '! has "$tmp/eph-nodump" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/eph-nodump.out"'
+# #2657 L10: the CronJob's pod writes app-<UTC>.dump.tmp in dumps/ as another user; a down in the same second must not open that
+# name. A read-only file stands for the other user's (a non-root user cannot open it for writing, as the runner could not).
+if [ "$(id -u)" != 0 ]; then
+  mkdir "$tmp/datebin"
+  printf '#!/usr/bin/env bash\ncase "$*" in "-u +%%Y%%m%%dT%%H%%M%%SZ") echo 20260101T120000Z ;; *) exec /usr/bin/env -i /bin/date "$@" ;; esac\n' >"$tmp/datebin/date"
+  chmod +x "$tmp/datebin/date"
+  printf CRON >"$data/dumps/app-20260101T120000Z.dump.tmp"; chmod 444 "$data/dumps/app-20260101T120000Z.dump.tmp"
+  SUB_PATH="$tmp/datebin:$tmp/bin:$base" sub down-samesec down STUB_CLUSTERS=micold-local
+  rc=$?
+  all "down in the second the CronJob's pod writes its dump still dumps (distinct file names), then deletes the cluster" '[ "$rc" = 0 ]' \
+    '[ "$(cat "$data/dumps/app-20260101T120000Z-host.dump")" = DUMPDATA ]' '[ "$(cat "$data/dumps/LAST_DOWN")" = app-20260101T120000Z-host.dump ]' \
+    '[ "$(cat "$data/dumps/app-20260101T120000Z.dump.tmp")" = CRON ]' 'has "$tmp/down-samesec" "kind delete cluster --name micold-local"'
+  rm -f "$data"/dumps/app-*.dump* "$data/dumps/LAST_DOWN"
+fi
 # F3: a failed pg_restore leaves the orchestrator stopped, marks the cluster, refuses a rerun and a dump; down deletes it.
 printf OLD >"$data/dumps/app-20260101T000000Z.dump"
 run_fg "$tmp/restore-fail" STUB_RESTORE_FAIL=1

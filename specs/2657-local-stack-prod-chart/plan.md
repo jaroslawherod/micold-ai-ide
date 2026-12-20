@@ -339,7 +339,7 @@ Order:
   diagnose-and-retry (P-write ok with the directory pre-created writable by UID 26; P-recreate (c): the new Cluster renames the kept
   `pgdata` to `pgdata_<time>` and runs `initdb`; P-adopt: an owned, labelled, annotated claim re-attaches and the pod runs but the Cluster
   never gets a primary; logs `/tmp/scratch-2657/proof2.log`, `proof3.log`). Built: the database claim is NOT bound to the host (kind's
-  default class; it persists while the cluster does); `down` writes `<data>/dumps/app-<UTC time>.dump` (`pg_dump -Fc` through `kubectl exec`
+  default class; it persists while the cluster does); `down` writes `<data>/dumps/app-<UTC time>-host.dump` (`pg_dump -Fc` through `kubectl exec`
   on the primary, written to a temp name and renamed) before deleting the cluster, and so does the INT/TERM path; a chart CronJob
   `hostData.dump.enabled` (default off, on in the overlay) writes the same every 10 minutes and keeps the newest 6; `up` on a cluster it
   just created restores the newest dump: install with `daemons.count=0`, scale the orchestrator to 0, `pg_restore --clean --if-exists

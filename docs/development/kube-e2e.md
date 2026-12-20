@@ -140,9 +140,9 @@ complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`,
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
 install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
 
-- `kube-prod-e2e` is a matrix of three shards (#2657): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local`
-  runs `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L15, B1..B3, below) and `upgrade` runs
-  `scripts/e2e-kind-upgrade.sh` (rows S5, M1..M9): it starts a real sidecar-layout stack with the previous release's script
+- `kube-prod-e2e` is a matrix of six shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a` and `local-b`
+  run parts a and b (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L17, B1..B3, below; L10, L15, B1, B2 in part b) and `upgrade-a`, `upgrade-b` and
+  `upgrade-c` run parts of `scripts/e2e-kind-upgrade.sh` (rows S5, M1..M9; M3 (b) and (c) are row M3b in `upgrade-b`, M8 is `upgrade-c`; b and c redo M1, M2 as their start): it starts a real sidecar-layout stack with the previous release's script
   (`deploy/e2e/previous-local-stack/`, pinned; the shard checks out with `fetch-depth: 0` so S5 can diff it against the pin),
   gives it state, and runs the new `up` on it with the cluster running (stopped after each migration phase with
   `MICOLD_LOCAL_MIGRATE_STOP_AFTER` and rerun), its node stopped and no cluster; then three seeded verification failures
@@ -201,7 +201,7 @@ container gets them (#2317). `chart-local.test.sh` renders the production values
 any difference outside the five allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local` shard of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`), which requires `local-0` and
+the `local-a` and `local-b` shards of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`), which requires `local-0` and
 `local-1` registered and online after the first up and again after each restart, and also runs the black-box
 session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCAL_FAKES=1`
 (`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
