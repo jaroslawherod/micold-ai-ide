@@ -75,8 +75,8 @@ coordinator because:
    `crates/micold-core/src/mcp/errors.rs`, line 135).
 
 **Decision (M24 minimal).** Reuse the transport and the `PeerOp` vocabulary; add a coordinator
-gateway on the orchestrator side. The coordinator's tools are served by the orchestrator, not by a
-daemon's tool server: a `CoordinatorOp` resolves `project / worktree` to a unit record (the unit's
+gateway on the orchestrator side. The coordinator's tools enter at the daemon's tool server, which forwards them
+over the link (R4) to the orchestrator, which serves them: a `CoordinatorCall` resolves `project / worktree` to a unit record (the unit's
 `daemon_id` is the placement), authorizes the project against the selection, and forwards the
 unchanged `PeerOp` to that daemon's link, then strips every daemon name from the answer (a pure
 `redact` step with a table test). Creation goes through the placement flow (R5). See
@@ -108,7 +108,7 @@ A pure function `choose_daemon(facts, request) -> Vec<DaemonId>` (ordered candid
 facts: health, load, repos). Eligible = healthy, current version, project reachable (any daemon may
 clone a project, `plan.md` M18), start-gate headroom; then least loaded, ties by id for
 determinism. The flow in `crates/micold-daemon/src/orchestrator/ops.rs`-style module `start_flow.rs`
-(new): reserve (120 s, in memory plus a row so a restart releases it), create worktree, start,
+(new): reserve (120 s: a `placement_reservations` row, data-model.md; a restart deletes every row, so it releases them), create worktree, start,
 confirm, release and retry on the next candidate; no candidate is `no_capacity`. A coordinator's
 own start without a dedicated pod uses it too: `StartCoordinatorSession.daemon` becomes optional and
 absent means "choose" (needed because the local stack has no `crd` backend, so a created coordinator
@@ -118,7 +118,7 @@ daemons to the user).
 
 ### R6. Where the new records live
 
-Migration `0021_coordinator_messages.sql` in `crates/micold-daemon/migrations/{sqlite,postgres}`
+Two migrations: `0021_units_session_reservations.sql` (M2: `units.session_id`, `placement_reservations`) and `0022_coordinator_messages.sql` (M3) in `crates/micold-daemon/migrations/{sqlite,postgres}`
 (0020 is the last), tables `messages` and `message_state` (data-model.md). Same `StoreHandle` and
 store-trait pattern as `db/units.rs` (a core trait, `MemoryUnitStore`-style in-memory impl for unit
 tests, an `Sql…Store`). Rejected: files on the volume (two stores to keep consistent, and
@@ -130,7 +130,7 @@ PostgreSQL install has no volume per orchestrator replica); extending `units` wi
 `units` has `project, worktree, daemon_id, state, pr`, no session id. The child's session is found
 by the unit's worktree: the live structured session in that worktree at the unit's daemon. A
 worker restarted in the same worktree (new session id, `attempt` bump) stays one unit. **Decision:**
-add nullable `session_id` to `units` in the same migration, set by `record_unit`
+add nullable `session_id` to `units` in migration 0021 (M2), set by `record_unit`
 (`crates/micold-daemon/src/orchestrator/directory.rs`, line 1084) when the session is accepted and
 on restart, so `ChildRow.session` needs no join through locations. The six states are one pure
 function `child_state(unit, session_state, latest_done, pending_question)` in new
@@ -142,8 +142,8 @@ every reader).
 
 The client feed is `Change {kind, ...}` with `applyChanges` in `packages/protocol`
 (`crates/micold-core/src/client_api/messages.rs`, `ChangeKind`; `crates/micold-daemon/src/orchestrator/feed.rs`).
-**Decision:** three new `ChangeKind`s (`coordinator`, `child`, `question`) upserting rows into
-three new `Snapshot` collections (`coordinators`, `children`, `questions`), so the web client needs
+**Decision:** `ChangeKind` is not widened; three new `Entity` variants (`Coordinator`, `Child`,
+`Question`) and matching `EntityRef` variants ride the built `Upsert` and `Remove`, into three new `Snapshot` collections (`coordinators`, `children`, `questions`), so the web client needs
 no request for the list after the first snapshot, and no timer (FR-041, SC-002). The explicit list
 requests (`ListCoordinators`, `ListChildren`, `ListQuestions`) remain for the first load and for
 clients that do not hold a snapshot (FR-001, FR-020). Rejected: polling `GetCoordinatorRuntime`

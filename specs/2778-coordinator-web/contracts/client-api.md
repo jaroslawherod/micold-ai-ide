@@ -23,7 +23,13 @@ both lists and fails if one appears.
 
 ## Feed
 
-`Change { kind: coordinator | child | question, id, row | deleted }`, ordered in the existing `seq`.
-A `child` change fires when `child_state` output, last activity or PR changes; a `question` change
-on store, escalate, answer, ack, asker-gone, dismiss; a `coordinator` change on create, selection
+`ChangeKind` is unchanged (`Upsert { entity, after_key }`, `Remove { entity }`, ordered in the
+existing `seq`). The rows are three new `Entity` variants (`Coordinator(CoordinatorView)`,
+`Child(ChildRow)`, `Question(QuestionRow)`) and three `EntityRef` variants (`Coordinator { id }`,
+`Child { unit }`, `Question { request_id }`); removing a coordinator removes its child and question
+rows too. The feed never moves an existing row (`order.ts`): `after_key` fixes only the first
+position; children (by last activity, FR-021) and the inbox ("needs you" first, FR-032) are sorted
+on the client. See data-model.md, *Feed shape*.
+A `Child` upsert fires when `child_state` output, last activity or PR changes; a `Question` upsert
+on store, escalate, answer, ack, asker-gone, dismiss; a `Coordinator` upsert on create, selection
 change, runtime state change, removal, and when `needs_you` changes.

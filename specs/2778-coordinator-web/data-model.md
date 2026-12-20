@@ -2,15 +2,38 @@
 
 Feature 2778. New and changed records. Built ones are marked (built) and not repeated.
 
-## Stored (orchestrator, SQLite and PostgreSQL, migration `0021_coordinator_messages.sql`)
+## Stored (orchestrator, SQLite and PostgreSQL, two migrations)
 
-### `units` (built, 0017): one nullable column added
+Migration `0021_units_session_reservations.sql` (M2) holds `units.session_id` and
+`placement_reservations`; migration `0022_coordinator_messages.sql` (M3) holds `messages` and
+`message_state`. Each exists in `migrations/{sqlite,postgres}`; M2 depends on nothing from M3.
+
+### `units` (built, 0017): one nullable column added (0021, M2)
 
 | column | type | note |
 |---|---|---|
 | `session_id` | TEXT NULL | the unit's current session; set when `record_unit` accepts a session and again on restart in the same worktree (R7). Never sent to the client with a daemon. |
 
-### `messages`
+### `placement_reservations` (0021, M2)
+
+A claim on a daemon's start-gate headroom while a start is in flight (FR-012).
+
+| column | type | note |
+|---|---|---|
+| `tenant_id`, `id` | TEXT, PK | `id` runtime-set (UUID) |
+| `daemon_id` | TEXT | the candidate holding the claim; never sent to a client |
+| `unit_key` | TEXT | the coordinator and `project / worktree` the start is for; one open reservation per key |
+| `created_at` | BIGINT | unix seconds |
+| `expires_at` | BIGINT | `created_at + 120`; a reservation past it counts for nothing |
+
+Lifecycle: inserted before the worktree is created; deleted when the start is confirmed, when it
+fails (before the retry on the next candidate), or when it expires. The start flow also holds the
+claim in memory for the fast path; the row is the source of truth. On orchestrator start, every row
+is deleted (a restart releases all reservations; the interrupted start is retried by its caller or
+refused as `no_capacity`, never left holding headroom). Headroom for a daemon is its start-gate
+capacity minus its unexpired rows.
+
+### `messages` (0022, M3)
 
 | column | type | note |
 |---|---|---|
@@ -33,7 +56,7 @@ Feature 2778. New and changed records. Built ones are marked (built) and not rep
 Unique `(tenant_id, coordinator_id, from_session, request_id, kind)`: a replayed mutation finds its
 row (FR-033). Index `(tenant_id, coordinator_id, seq)`.
 
-### `message_state`: mutable facts beside the immutable `messages`
+### `message_state` (0022, M3): mutable facts beside the immutable `messages`
 
 | column | type | note |
 |---|---|---|
@@ -59,6 +82,20 @@ Question:  pending --escalate--> pending(escalated)      (flag only, never a loc
 Answer:    stored --pointer typed--> pointed --read_inbox ack--> acked   (replayed while not acked)
 Done:      stored --pointer typed--> pointed --read_inbox ack--> acked   (the latest done governs the child)
 ```
+
+### An answer after `done` (FR-037)
+
+A `done` is delivered once: its pointer goes to the coordinator's session (`to_session` NULL) and
+`read_inbox` with `ack` ends it. When an answer is stored for a question whose asking unit already
+has a `done` message (latest `done.seq` greater than the question's `seq`), the answer is still
+stored, `answered_by` is set as usual (the question closes, FR-033), but it is **not** pointed at
+the asker: no pointer is typed for the asker (`pointer_pending` stays false for it). The coordinator's pointer line counts it as
+"answered after done" and `read_inbox` lists it under `notices` with the question, the answer and
+who answered; `ack` clears it (the same `acked_at`). The finished worker's `read_inbox` never
+returns it (the reader of an answer is `to_session`, and the rule rewrites it to the coordinator
+session only for this case). A table test covers: answer before done (worker reads it), answer
+after done (coordinator reads it, worker does not), answer after done and after a coordinator
+restart (still one notice), and a second answer (`already_answered`).
 
 Pointer rule (FR-034/035): when a message is stored for a session and `pointer_pending` is false
 for that reader, type one pointer and set it; `read_inbox` with `ack` clears it. Edge triggered; no
@@ -90,9 +127,20 @@ runtime is not `running` (FR-032).
 
 All in `crates/micold-core/src/client_api/messages.rs`; none has a daemon field (FR-013, FR-023).
 
-- `CoordinatorView { id, name, projects: Vec<ProjectSelection>, runtime: CoordinatorRuntimeView,
+- `CoordinatorView { id, name, projects: Vec<ProjectSelection>, runtime: CoordinatorRuntime,
   needs_you: u32 }` where `ProjectSelection { identity, available: bool }` (`available` false =
   removed from the registry, spec Data edge case). The `implicit` coordinator is never listed.
+- `CoordinatorRuntime { state, cause: Option<CoordinatorCause>, attempts: u32, session:
+  Option<String> }`: a daemon-free projection of the built `CoordinatorRuntimeView`, built on the
+  server (a pure `project_runtime` function with a table test). **Dropped fields:** `cause_detail`
+  (free text such as `the session did not start: {error}` can name a daemon), `placement` and
+  `backup` (they say a pod is dedicated or which one backs it up). `state` is the built state enum.
+  `CoordinatorCause` is an enum, `start_failed | lost | session_ended | unavailable | waiting |
+  owned | unknown`, mapped on the server from the `coordinator.pod.*` key (see *Cause strings*); the
+  raw key never reaches the client. The built `GetCoordinatorRuntime` answer is not changed and is
+  not used by the new views. The SC-004 scan serializes every `CoordinatorView` and fails on a
+  daemon, pod or node identifier, on `cause_detail`, `placement`, `backup`, and on any
+  `coordinator.pod.` string.
 - `ChildRow { unit, session, project: String (identity), worktree: String (label), state:
   ChildState, last_activity: u64, pr: Option<u64>, question: Option<String> (request id) }`.
 - `ChildState`: `working | waiting_on_user | ready_for_review | done | failed | stopped`.
@@ -101,8 +149,32 @@ All in `crates/micold-core/src/client_api/messages.rs`; none has a daemon field 
   Option<Answerer>, answer: Option<String> }`; `Answerer { kind: coordinator | user, name:
   Option<String> }`.
 - Snapshot gains `coordinators: Vec<CoordinatorView>`, `children: Vec<ChildRow>`, `questions:
-  Vec<QuestionRow>`; `ChangeKind` gains `coordinator`, `child`, `question` (upsert, and delete for
-  a removed coordinator).
+  Vec<QuestionRow>`.
+
+### Feed shape (the built `ChangeKind` is not widened)
+
+`ChangeKind` stays `SessionState | DaemonStatus | Upsert { entity, after_key } | Remove { entity }`.
+The feature adds rows to the two row enums in `messages.rs`:
+
+- `Entity` gains `Coordinator(CoordinatorView)`, `Child(ChildRow)`, `Question(QuestionRow)`;
+- `EntityRef` gains `Coordinator { id }`, `Child { unit }`, `Question { request_id }`.
+
+A coordinator create, selection change, runtime change or `needs_you` change is an `Upsert` of
+`Entity::Coordinator`; its removal is `Remove { Coordinator }`, and it also removes that
+coordinator's `Child` and `Question` rows (one `Remove` each, in the same `seq` run). A child or
+question that changes is an `Upsert` of its entity; a child is removed only when its unit is
+deleted. `Upsert` of an unknown row appends it (`after_key` absent); a known row is replaced in
+place.
+
+**Ordering.** The reducer's rule that a change never moves an existing row stands
+(`packages/protocol/src/order.ts`, `applyChanges`): the feed gives each list its first position
+(`after_key` = the previous row's id for a new row, last when absent) and never reorders. The
+orders the spec asks for are applied by the client when it selects: children by last activity
+(FR-021) and the inbox, "needs you" first (FR-032), are sorted in `child.ts` and
+`needsYouQuestions`, not by feed position; coordinators in the sidebar by name. `order.ts` and
+`applyChanges` get a case each for the three entities (keyed by `id`, `unit`, `request_id`), with
+the same reducer tests as the built entities, plus a test that a changed `last_activity` does not
+move a row in the store and does move it in the sorted selector.
 
 Refusal codes added to the client API: `already_answered` (names `answered_by` and `answer` in the
 refusal's detail), `request_mismatch`, `too_large`, `not_found`, `forbidden` (built),
@@ -110,16 +182,21 @@ refusal's detail), `request_mismatch`, `too_large`, `not_found`, `forbidden` (bu
 
 ## Cause strings (FR-007)
 
-`CoordinatorRuntimeView.cause` is today a `coordinator.pod.*` key. A pure mapping in the client,
-`causeKey(cause) -> coordinator.cause.*`, with a test that every `coordinator.pod.*` key the
-orchestrator can emit maps to a daemon-free string:
+The built runtime's `cause` is a `coordinator.pod.*` key. The server maps it to the
+`CoordinatorCause` enum (above) with a pure `cause_of(key)`; the client maps the enum to a string
+key with `coordinatorCauseKey(cause) -> coordinator.cause.*` (not `causeKey`: that name is taken by
+`apps/client/src/features/settings/ProvisionedDaemons.tsx`, which maps provisioning causes). A test
+enumerates the core `PodCause` keys (`crates/micold-core/src/orchestrator/coordinator_pod.rs`), not
+the fallback, and fails when a key has no explicit row:
 
 | runtime cause | daemon-free key | English text |
 |---|---|---|
 | `coordinator.pod.not_enrolled`, `.unschedulable`, `.quota_exceeded`, `.failed`, `.no_template` | `coordinator.cause.start_failed` | could not start |
 | `coordinator.pod.lost` | `coordinator.cause.lost` | lost, recovering |
+| `coordinator.pod.listener_not_running` (a start that is waiting) | `coordinator.cause.waiting` | waiting to start |
+| `coordinator.pod.owned` | `coordinator.cause.owned` | running under another owner |
 | `coordinator.pod.session_ended` | `coordinator.cause.session_ended` | its session ended |
 | `coordinator.pod.retention_keep` | `coordinator.cause.unavailable` | cannot start right now |
-| any other / none | `coordinator.cause.unknown` | stopped for an unknown reason |
+| any other / none (only a key the enumerating test does not know) | `coordinator.cause.unknown` | stopped for an unknown reason |
 
-`cause_detail` is never rendered (it can name a daemon); it stays in the orchestrator log.
+`cause_detail` is never in a new answer or rendered (it can name a daemon); it stays in the orchestrator log.
