@@ -5,8 +5,8 @@
 //! session's state or a daemon's status alone is sent as the small kind.
 
 use super::messages::{
-    ChangeKind, CoordinatorView, ProjectRepositories, Daemon, Entity, EntityRef, Location, Project, ProvisionedSummary,
-    Session, Snapshot,
+    ChangeKind, CoordinatorView, Daemon, Entity, EntityRef, Location, Project, ProjectRepositories,
+    ProvisionedSummary, Session, Snapshot,
 };
 
 /// A row of one of the snapshot's lists.

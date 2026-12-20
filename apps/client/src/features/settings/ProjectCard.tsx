@@ -57,7 +57,7 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
         <RepositoryGroup project={p} part="repository" beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("repositories")} {...named(t("settings.project.repositories.title"))} description={t("settings.project.repositories.hint")}>
-        <ProjectRepositories project={p} onList={(list) => beginSave()(list)} />
+        <ProjectRepositories project={p} beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("token")} {...named(t("settings.project.token.title"))} description={t("settings.orchestratorProjects.hint")}>
         <TokenGroup project={p} tokens={tokens} onTokens={onTokens} beginSave={beginSave} />

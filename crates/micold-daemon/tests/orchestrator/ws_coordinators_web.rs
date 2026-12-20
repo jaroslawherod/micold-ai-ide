@@ -219,7 +219,9 @@ async fn a_repository_change_reaches_another_window_by_the_feed() {
             c["entity"]["type"] == "project_repositories" && c["entity"]["value"]["id"] == A
         });
         if let Some(change) = seen {
-            let rows = change["entity"]["value"]["repositories"].as_array().unwrap();
+            let rows = change["entity"]["value"]["repositories"]
+                .as_array()
+                .unwrap();
             if rows.len() == 2 {
                 assert_eq!(rows[1]["label"], "a-web", "{change}");
                 assert_eq!(rows[0]["harness"], true, "{change}");

@@ -15,7 +15,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 
-export function ProjectRepositories({ project, onList }: { project: RegistryProjectEntry; onList(list: RegistryProjectEntry[]): void }) {
+export function ProjectRepositories({ project, beginSave }: { project: RegistryProjectEntry; /** Numbers a change when it is sent; its answer is applied unless a later one's was (as the other groups). */ beginSave(): (list: RegistryProjectEntry[]) => void }) {
   const t = useT();
   const { orchestrator } = useApi();
   const mayChange = useMayChange();
@@ -26,6 +26,14 @@ export function ProjectRepositories({ project, onList }: { project: RegistryProj
   const [removing, setRemoving] = useState<RepositoryEntry | null>(null);
   const [warnings, setWarnings] = useState<ProjectWarning[]>([]);
   const { busy, failure, run, clear } = useRequest();
+  /** Sends `request` numbered now, and applies its answer through that number. */
+  const change = (request: () => Promise<RegistryProjectEntry[]>, after?: () => void) => {
+    const apply = beginSave();
+    run(request, (list) => {
+      after?.();
+      apply(list);
+    });
+  };
   useEffect(() => {
     let current = true;
     orchestrator.listProjectWarnings(id).then(
@@ -48,7 +56,7 @@ export function ProjectRepositories({ project, onList }: { project: RegistryProj
             </Text>
           ) : null}
           {mayChange && !r.harness ? (
-            <Button compact disabled={busy} onPress={() => run(() => orchestrator.setProjectHarness(id, r.id), onList)} accessibilityLabel={t("settings.project.repositories.makeHarness", { label: r.label })}>
+            <Button compact disabled={busy} onPress={() => change(() => orchestrator.setProjectHarness(id, r.id))} accessibilityLabel={t("settings.project.repositories.makeHarness", { label: r.label })}>
               {t("settings.project.repositories.makeHarness", { label: r.label })}
             </Button>
           ) : null}
@@ -78,12 +86,9 @@ export function ProjectRepositories({ project, onList }: { project: RegistryProj
             compact
             disabled={busy || url.trim() === ""}
             onPress={() =>
-              run(
+              change(
                 () => orchestrator.addProjectRepository(id, url.trim()),
-                (list) => {
-                  setUrl("");
-                  onList(list);
-                },
+                () => setUrl(""),
               )
             }
           >
@@ -116,12 +121,9 @@ export function ProjectRepositories({ project, onList }: { project: RegistryProj
           testID="repository-remove-dialog"
           onDismiss={() => setRemoving(null)}
           onConfirm={() =>
-            run(
+            change(
               () => orchestrator.removeProjectRepository(id, removing.id),
-              (list) => {
-                setRemoving(null);
-                onList(list);
-              },
+              () => setRemoving(null),
             )
           }
         />

@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-q3if46
 started: 2026-12-20
 phase: milestones
-next_step: "M1: continue from handover (T013 onward)."
+next_step: "M1: PR open (draft); wait for CI, then merge; M2 next."
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -87,6 +87,21 @@ tasks:
       - gate: "pnpm --filter @micold/client test --selectProjects protocol; tsc --noEmit (protocol, client); cargo test -p micold-daemon --test orchestrator ws_coordinators_web"
         status: run
         result: "387 passed; 5 passed (a_repository_change_reaches_another_window_by_the_feed new)"
+  - id: T001,T002,T005,T014,T015,T016,T017,T018
+    unit: milestone unit M1 part 2
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "pnpm --filter @micold/client test (all 3 projects); lint; typecheck (client, protocol); web:export:mock"
+        status: run
+        result: "2208 tests pass; lint, typecheck, export clean"
+      - gate: "cargo fmt --check; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; cargo test -p micold-core --lib client_api orchestrator::repository; cargo test -p micold-daemon --test orchestrator coordinator"
+        status: run
+        result: "pass (a_removal_reaches_an_offline_daemon_when_it_links_again flaked once under load, passes alone and on main)"
+      - gate: "Playwright e2e/stack coordinators.spec.ts, project-repositories.spec.ts; e2e pseudo/rtl/screenshots additions (T001, T002, T016, T018 three engines)"
+        status: excluded
+        result: "not runnable here: Playwright browser download host refused by the session proxy; CI runs them (label run-e2e)"
   - id: S
     unit: spec unit
     model: opus
@@ -201,6 +216,14 @@ decisions:
     by: user
     evidence: "jaro 2026-12-20 14:44 'Please clarify how to ensure or select project harness for multi repo setup. Source of sills'; decision card 14:49 'One repo of the project is the harness'."
 reviews:
+  - review: "Review A M1 2778 (code-review high)"
+    round: 1
+    scope: "origin/main...HEAD (M1 parts 1 and 2)"
+    verdict: "12 findings: fixed 6 (start without daemon keeps the recorded instance and refuses unknown first; repositories group numbers its save when sent; Edit projects drops ticks no longer in the registry; `removing` state worded; https userinfo refused in repository URLs; removing doc); declined 1 (missed Notify wake: the feed also polls every 1 s, feed.rs POLL, within SC-014's 5 s); 5 to followups (list() cost, update() URL bypass, repository id reuse and placements filed under the harness, add with branch not atomic, PostgreSQL repository race)"
+  - review: "Review B M1 2778 (conformance)"
+    round: 0
+    scope: "not dispatched"
+    verdict: "NOT RUN: this unit has no Agent tool to start a fresh reviewer; the orchestrator should dispatch it on the PR head"
   - review: Spec review
     round: 3
     scope: "spec.md (owner clarifications amendment, queue US10/FR-060..069, PR monitors US11/FR-070..079)"
@@ -271,4 +294,10 @@ declined: []
 handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
-followups: []
+followups:
+  - "M1 review A: LinkDirectory::list() now reads coordinator_views and project_repository_views on every call; cache them and refresh on their Notify (crates/micold-daemon/src/orchestrator/directory.rs)."
+  - "M1 review A: update_project's repository_url writes the harness row without check_repository_url or duplicate/in-use checks; a UNIQUE clash answers internal (db/projects.rs update)."
+  - "M1 review A: repository ids r{max+1} are reused after removing the newest, remove_repository leaves placements on the removed id, and PLACEMENT_INSERT files a reported placement under the current harness; fix before M2 placement reads them."
+  - "M1 review A: add_project_repository with default_branch is two writes; make it one transaction."
+  - "M1 review A: change_repositories on PostgreSQL reads then writes without a row lock; lock the project (FOR UPDATE) and map constraint conflicts to typed refusals."
+

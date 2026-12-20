@@ -27,6 +27,7 @@ const STATES: Readonly<Record<string, MessageId>> = {
   starting: "coordinator.state.starting",
   running: "coordinator.state.running",
   recovering: "coordinator.state.recovering",
+  removing: "coordinator.state.removing",
   failed: "coordinator.state.failed",
   removed: "coordinator.state.removed",
 };

@@ -780,10 +780,6 @@ fn to_wire(
             .into_iter()
             .map(|(daemon, path)| Placement { daemon, path })
             .collect(),
-        repositories: row
-            .repositories
-            .into_iter()
-            .map(repository_view)
-            .collect(),
+        repositories: row.repositories.into_iter().map(repository_view).collect(),
     })
 }

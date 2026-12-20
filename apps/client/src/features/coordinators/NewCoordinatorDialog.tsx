@@ -32,7 +32,12 @@ export function NewCoordinatorDialog({ editing, onDismiss, onDone }: NewCoordina
   useEffect(() => {
     let current = true;
     orchestrator.listProjectRegistry().then(
-      (list) => current && setProjects(list),
+      (list) => {
+        if (!current) return;
+        setProjects(list);
+        // A project removed from the registry since cannot be shown, so it is not kept ticked (it would refuse every save).
+        setTicked((old) => new Set([...old].filter((p) => list.some((e) => e.identity === p))));
+      },
       () => current && setProjects([]),
     );
     return () => {

@@ -4025,7 +4025,7 @@
           ]
         },
         "state": {
-          "description": "`not_started`, `starting`, `running`, `recovering`, `failed` or `removed`.",
+          "description": "`not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.",
           "type": "string"
         }
       },

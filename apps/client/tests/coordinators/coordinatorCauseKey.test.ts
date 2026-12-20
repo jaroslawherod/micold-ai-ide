@@ -39,7 +39,7 @@ describe("composerState", () => {
     expect(composerState({ state: "running", attempts: 0 }).enabled).toBe(false);
   });
 
-  it.each(["not_started", "starting", "recovering", "failed", "removed"])("is closed while %s, saying the state", (state) => {
+  it.each(["not_started", "starting", "recovering", "failed", "removing", "removed"])("is closed while %s, saying the state", (state) => {
     const shown = composerState({ state, attempts: 1 });
     expect(shown.enabled).toBe(false);
     expect(shown.reason).toEqual({ id: "coordinator.composer.disabled", state: coordinatorStateKey(state) });

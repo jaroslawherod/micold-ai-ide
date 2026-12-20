@@ -3772,7 +3772,7 @@ export interface CoordinatorRuntime {
    */
   session?: string | null;
   /**
-   * `not_started`, `starting`, `running`, `recovering`, `failed` or `removed`.
+   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
    */
   state: string;
 }

@@ -2573,7 +2573,7 @@ pub struct CoordinatorView {
 /// daemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct CoordinatorRuntime {
-    /// `not_started`, `starting`, `running`, `recovering`, `failed` or `removed`.
+    /// `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
     pub state: String,
     /// Why it is not running, when it says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3700,7 +3700,10 @@ mod tests {
             (PodCause::QuotaExceeded.key(), CoordinatorCause::StartFailed),
             (PodCause::NoTemplate.key(), CoordinatorCause::StartFailed),
             (PodCause::Lost.key(), CoordinatorCause::Lost),
-            (PodCause::ListenerNotRunning.key(), CoordinatorCause::Waiting),
+            (
+                PodCause::ListenerNotRunning.key(),
+                CoordinatorCause::Waiting,
+            ),
             (PodCause::SessionEnded.key(), CoordinatorCause::SessionEnded),
             (PodCause::RetentionKeep.key(), CoordinatorCause::Unavailable),
             (OWNED_KEY, CoordinatorCause::Owned),
@@ -3708,7 +3711,10 @@ mod tests {
         for (key, cause) in table {
             assert_eq!(CoordinatorCause::of(key), cause, "{key}");
         }
-        assert_eq!(CoordinatorCause::of("coordinator.pod.new"), CoordinatorCause::Unknown);
+        assert_eq!(
+            CoordinatorCause::of("coordinator.pod.new"),
+            CoordinatorCause::Unknown
+        );
         let view: CoordinatorRuntimeView = serde_json::from_value(json!({
             "attempts": 2, "coordinator": "c", "name": "n", "placement": "pod-7 on daemon-x",
             "state": "failed", "cause": "coordinator.pod.lost",

@@ -66,7 +66,14 @@ pub fn check_repository_url(url: &str) -> Result<(), InvalidRepositoryUrl> {
     } else {
         return Err(InvalidRepositoryUrl);
     };
-    let host = host.rsplit('@').next().unwrap_or(host);
+    // Only the transport's user name may precede the host (`git@`, `ssh://git@`): an https URL
+    // with userinfo would carry a credential into the audit log and every client's feed.
+    let host = match host.rsplit_once('@') {
+        Some(_) if url.starts_with("https://") => return Err(InvalidRepositoryUrl),
+        Some((user, _)) if user.contains(':') => return Err(InvalidRepositoryUrl),
+        Some((_, host)) => host,
+        None => host,
+    };
     if host.is_empty() || last_segment(path).is_none() {
         return Err(InvalidRepositoryUrl);
     }
@@ -129,6 +136,10 @@ mod tests {
             "https://example.invalid/a b",
             "git@example.invalid",
             "file:///tmp/a",
+            // A credential before the host never passes (it would reach the audit log and the feed).
+            "https://x-access-token:ghp_secret@github.com/acme/web.git",
+            "https://user@github.com/acme/web.git",
+            "ssh://git:secret@example.invalid/acme/a",
         ] {
             assert_eq!(
                 check_repository_url(url),

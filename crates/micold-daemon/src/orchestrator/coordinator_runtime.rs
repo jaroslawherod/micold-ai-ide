@@ -96,9 +96,22 @@ pub async fn start_session(
     coordinator: String,
     daemon: Option<String>,
 ) -> Result<CoordinatorRuntimeView, ApiError> {
+    // #2778 R5: with no daemon named, the coordinator stays where its runtime row says it ran (its
+    // session and state area are there); only one that never ran gets a daemon chosen for it. An
+    // unknown or removed coordinator is refused as such, never `no_capacity`.
     let daemon = match daemon {
         Some(daemon) => daemon,
-        None => choose(directory).await?,
+        None => {
+            let recorded = blocking({
+                let (tokens, coordinator) = (Arc::clone(&tokens), coordinator.clone());
+                move || live(&tokens, &coordinator).map(|(_, row)| row.and_then(|r| r.instance))
+            })
+            .await?;
+            match recorded {
+                Some(daemon) => daemon,
+                None => choose(directory).await?,
+            }
+        }
     };
     let (record, previous) = blocking({
         let (tokens, coordinator, daemon) =
