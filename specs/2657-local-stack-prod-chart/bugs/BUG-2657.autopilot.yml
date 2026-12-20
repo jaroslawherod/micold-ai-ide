@@ -26,6 +26,12 @@ decisions:
     answer: give them the token (rehold of registry placements); FR-021 amended
     by: agent-resolved
     evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Decision"
+  - id: D2
+    phase: ci
+    question: the M2 probe says a stateless daemon forgets its session after a restart; narrow the carried re-hold or reconcile the probe
+    answer: reconcile the probe (#2309 amended FR-023; sessions are restored from their records on every restart); a carried session and an ordinary one are indistinguishable
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Follow-up: the M2 probe's expectation (CI, `upgrade` shard)"
 reviews:
   - review: Review bug patch
     round: 1
