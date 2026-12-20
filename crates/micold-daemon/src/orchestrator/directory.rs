@@ -2544,7 +2544,10 @@ impl InProcess {
 
     /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
     async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
-        let _changing = self.token_changes.write().await;
+        // Exclusive only while the change is sent: the daemons' answers are awaited after, so a
+        // slow daemon holds no location order back for long (#2780).
+        let changing = self.token_changes.write().await;
+        let mut sent = Vec::new();
         for (daemon, name, tasks) in self.shared.handovers().holders(token) {
             let msg = match &value {
                 Some(value) => ClientMsg::TokenUpdate {
@@ -2557,22 +2560,36 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            self.tell_daemon(&daemon, &msg).await;
+            sent.extend(self.send_to_daemon(&daemon, &msg).await);
         }
         if value.is_none() {
             self.shared.handovers().forget_token(token);
+        }
+        drop(changing);
+        for conversation in sent {
+            Self::read_by_daemon(conversation).await;
         }
     }
 
     /// Send `msg` to `daemon` and wait until it has read it (it answers a later ping).
     async fn tell_daemon(&self, daemon: &str, msg: &ClientMsg) {
-        let Ok((mut conversation, _)) = self.welcome(daemon).await else {
-            return;
-        };
-        if conversation.send(msg).is_err() {
-            return;
+        if let Some(conversation) = self.send_to_daemon(daemon, msg).await {
+            Self::read_by_daemon(conversation).await;
         }
+    }
+
+    /// Send `msg` and a ping after it to `daemon`: the conversation to await the answer on.
+    async fn send_to_daemon(&self, daemon: &str, msg: &ClientMsg) -> Option<Conversation> {
+        let Ok((mut conversation, _)) = self.welcome(daemon).await else {
+            return None;
+        };
+        conversation.send(msg).ok()?;
         let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+        Some(conversation)
+    }
+
+    /// Wait until the daemon has read what was sent on `conversation` (it answers the ping).
+    async fn read_by_daemon(mut conversation: Conversation) {
         let _ = within(
             LIST_DEADLINE,
             answer(&mut conversation, |m| {
@@ -2585,7 +2602,8 @@ impl InProcess {
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
     /// (#2175 M16, FR-042).
     async fn tell_upstream_holders(&self, name: &str, value: Option<SecretToken>) {
-        let _changing = self.token_changes.write().await;
+        let changing = self.token_changes.write().await;
+        let mut sent = Vec::new();
         for (daemon, tasks) in self.shared.handovers().upstream_holders(name) {
             let msg = match &value {
                 Some(value) => ClientMsg::UpstreamUpdate {
@@ -2598,10 +2616,14 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            self.tell_daemon(&daemon, &msg).await;
+            sent.extend(self.send_to_daemon(&daemon, &msg).await);
         }
         if value.is_none() {
             self.shared.handovers().forget_upstream(name);
+        }
+        drop(changing);
+        for conversation in sent {
+            Self::read_by_daemon(conversation).await;
         }
     }
 

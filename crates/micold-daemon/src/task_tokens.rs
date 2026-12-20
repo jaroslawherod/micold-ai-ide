@@ -70,7 +70,8 @@ struct Holding {
     lease_until: Instant,
     sock: PathBuf,
     stop: Arc<std::sync::atomic::AtomicBool>,
-    /// The stamp of the last `TokenUpdate`/`TokenRevoke` that reached this holding; 0 for none.
+    /// The stamp of the last `TokenUpdate`/`TokenRevoke` or order that set this holding's token; 0
+    /// for none.
     changed: u64,
 }
 
@@ -84,10 +85,15 @@ std::thread_local! {
 /// alone. An order is checked off the message loop, so a `TokenUpdate` read after it can be
 /// applied first; the order must not then put the old value back (#2780).
 pub fn as_of<R>(arrived: u64, f: impl FnOnce() -> R) -> R {
-    let before = ORDER_ARRIVED.with(|cell| cell.replace(Some(arrived)));
-    let out = f();
-    ORDER_ARRIVED.with(|cell| cell.set(before));
-    out
+    /// Puts the thread's earlier stamp back, also when `f` panics: the thread is pooled.
+    struct Restore(Option<u64>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            ORDER_ARRIVED.with(|cell| cell.set(self.0));
+        }
+    }
+    let _restore = Restore(ORDER_ARRIVED.with(|cell| cell.replace(Some(arrived))));
+    f()
 }
 
 impl Holding {
@@ -201,11 +207,14 @@ impl TaskTokens {
         let mut held = locked(&self.holdings);
         let h = held.get_mut(task)?;
         h.project = project.to_owned();
-        // An order read before the token's last change carries the value from before it (#2780).
-        if arrived.is_none_or(|arrived| arrived > h.changed) {
+        // An order read before the same token's last change, or before a later order, carries the
+        // value from before it (#2780). One naming another token maps the project anew.
+        let renamed = token.map(|t| &t.name) != h.name.as_ref();
+        if renamed || arrived.is_none_or(|arrived| arrived > h.changed) {
             h.name = token.map(|t| t.name.clone());
             h.value = token.map(|t| t.value.clone());
             h.lease = Duration::from_secs(token.map_or(0, |t| t.lease_secs));
+            h.changed = h.changed.max(arrived.unwrap_or(0));
         }
         h.lease_until = Instant::now() + h.lease;
         Some(TaskEnv {
@@ -687,6 +696,22 @@ mod tests {
         .unwrap();
         assert_eq!(served(&env).as_deref(), Ok(SECRET_A));
         assert_eq!(tokens.held()[0].token_name, "c");
+
+        // Of two orders, the one read first never undoes the later one (a retried order).
+        let (first, second) = (tokens.stamp(), tokens.stamp());
+        as_of(second, || {
+            tokens.refresh(&task, "p", Some(&handed("c", SECRET_B)))
+        })
+        .unwrap();
+        as_of(first, || {
+            tokens.refresh(&task, "p", Some(&handed("c", SECRET_A)))
+        })
+        .unwrap();
+        assert_eq!(
+            served(&env).as_deref(),
+            Ok(SECRET_B),
+            "the later order stands"
+        );
     }
 
     #[test]
