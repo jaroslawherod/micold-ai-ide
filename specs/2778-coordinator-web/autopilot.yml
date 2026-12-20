@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: plan
-next_step: "spec review round 5 (opus, new scope: worker per task over a multi-repo workspace) from /tmp/scratch-2778/spec-review-r5-prompt.txt; then fold the amendment into the plan (decision 3 deviation, workspace, FR-016 tokens, multi-PR units) in the next plan unit with plan review round 4; then plan review round 4 (sonnet, fix diff of round 3) from /tmp/scratch-2778/plan-review-r4-prompt.txt; then the tasks unit regenerates tasks.md for six milestones and applies the open tasks-review r1 findings (F2-F6, F8; F1 and F7 are applied in the plan); then tasks review round 1 again"
+next_step: "spec review round 6 (opus, full round of the fixes of round 5 and the repositories amendment) from /tmp/scratch-2778/spec-review-r6-prompt.txt; then fold both amendments into the plan (decisions 1 and 3 deviation, workspace, repositories in the project model, FR-080 to FR-087, tokens per repository, multi-PR units) in the next plan unit with plan review round 4; then the tasks unit regenerates tasks.md for six milestones and applies the open tasks-review r1 findings; then tasks review round 1 again"
 prs: []
 milestones:
   - id: M1
@@ -110,6 +110,12 @@ decisions:
     answer: "Worker per task, multi-repo workspace: a task names one or more projects; its one worker gets a worktree of each in one workspace, and tokens for those projects only. One PR per repo."
     by: user
     evidence: "jaro 2026-12-20 13:20 'is there a way to simplify the approach to not have worker per repo suggest that'; decision card 13:22."
+  - id: D10
+    phase: spec
+    question: May a project consist of several repositories
+    answer: "Yes (jaro 13:25): a project is a named set of one or more repositories; tasks and workers still name projects; workspace holds one worktree per repository; one PR per repository keyed by project, repository and number. Tokens stay one mapping per project (#2126 maps per project), owner rule per repository without a mapping. Out: repository subsets per task, per-repository tokens, in-place edit, a repository in two projects."
+    by: user
+    evidence: "jaro 2026-12-20 13:25 'then adapt that project may consist from multiple repositories'; db/projects.rs (one repository_url per row), specs/2126-orchestrator-github-tokens FR-006."
 reviews:
   - review: Spec review
     round: 3
@@ -160,6 +166,12 @@ reviews:
     head: 28acb394621826d51a9ca75703f35c9e41ce4332
     snapshot: "5d3812b0d502b3cb17c8700facd7a9bbb51011e4:28acb394621826d51a9ca75703f35c9e41ce4332"
     verdict: "CHANGES: 0 BLOCKER, 6 MAJOR, 2 MINOR (findings /tmp/scratch-2778/tasks-review-r1-findings.md; F1 and F7 fixed in the plan amendment; F2-F6, F8 wait for the tasks regeneration)"
+  - review: Spec review
+    round: 5
+    scope: "spec.md (worker per task over a multi-repo workspace)"
+    snapshot: "77f52532d667f8d8891eee0453709c007a8255a0:661079ebf53e94276eef781f1a59cd3e95854775"
+    head: 8ab1ddad5c03b926d67c0809a9358579fb194b25
+    verdict: "CHANGES: 0 BLOCKER, 3 MAJOR, 2 MINOR (findings /tmp/scratch-2778/spec-review-r5-findings.md; all fixed in 8ab1ddad5c03b926d67c0809a9358579fb194b25 together with the repositories amendment, so round 6 is a full round on opus)"
 
 declined: []
 handover: None.
