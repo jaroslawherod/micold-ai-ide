@@ -6,7 +6,7 @@
 use micold_core::mcp::peer::split_project_ref;
 use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
 use micold_core::orchestrator::{
-    CoordinatorId, CoordinatorRecord, CoordinatorStore, NewUnit, StoredUnit, UnitStore,
+    CoordinatorId, CoordinatorRecord, CoordinatorStore, NewUnit, StoredUnit, UnitState, UnitStore,
 };
 use micold_core::protocol::messages::CoordinatorCallError;
 
@@ -170,7 +170,8 @@ pub fn create_worktree(
     .map_err(|e| refusal(e.code(), e.cause()))?;
     let new = NewUnit::new(project, branch, started.daemon.clone())
         .map_err(|e| refusal("internal", e.to_string()))?
-        .for_coordinator(record.id);
+        .for_coordinator(record.id)
+        .with_session(started.session.clone());
     if let Err(error) = env.units.start_unit(new) {
         for path in started.worktrees.iter().rev() {
             env.ops.remove_worktree(&started.daemon, path);
@@ -216,16 +217,36 @@ pub async fn answer(
         return Err(refusal("internal", "the orchestrator keeps no store"));
     };
     let caller = role_of(&tokens, &session);
-    if tool != "create_worktree" {
-        return Err(match caller {
-            CallerRole::Worker => CallRefusal::NotFound.into(),
-            CallerRole::Coordinator(_) => refusal("not_found", format!("{tool} is not served yet")),
-        });
-    }
     let directory: std::sync::Arc<dyn LinkDirectory> =
         std::sync::Arc::new(InProcess::new(std::sync::Arc::clone(shared)));
-    let projects = directory.list().await.projects;
     let rows = tokens.projects.list().map_err(store_error)?;
+    if tool != "create_worktree" {
+        let projects: Vec<ProjectFacts> = rows
+            .iter()
+            .map(|r| ProjectFacts {
+                name: r.name.clone(),
+                identity: r.identity.clone(),
+                repositories: r
+                    .repositories
+                    .iter()
+                    .map(|repo| (repo.label.clone(), repo.url.clone()))
+                    .collect(),
+            })
+            .collect();
+        let handle = tokio::runtime::Handle::current();
+        return tokio::task::spawn_blocking(move || {
+            let env = ToolEnv {
+                coordinators: &*tokens.coordinators,
+                units: &*tokens.units,
+                directory: &*directory,
+                projects: &projects,
+            };
+            serve_tool(&env, &handle, &caller, &tool, &args)
+        })
+        .await
+        .map_err(|e| refusal("internal", e.to_string()))?;
+    }
+    let projects = directory.list().await.projects;
     let candidates: Vec<Candidate> = shared
         .registry()
         .list()
@@ -295,4 +316,224 @@ pub async fn answer(
     })
     .await
     .map_err(|e| refusal("internal", e.to_string()))?
+}
+
+/// A project as `neighbourhood` lists it: no daemon, no path (FR-085).
+pub struct ProjectFacts {
+    pub name: String,
+    pub identity: String,
+    /// Each repository's label and URL.
+    pub repositories: Vec<(String, Option<String>)>,
+}
+
+/// What the tools after `create_worktree` are served over.
+pub struct ToolEnv<'a> {
+    pub coordinators: &'a dyn CoordinatorStore,
+    pub units: &'a dyn UnitStore,
+    pub directory: &'a dyn super::directory::LinkDirectory,
+    pub projects: &'a [ProjectFacts],
+}
+
+fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
+    serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))
+}
+
+fn text_arg<'a>(args: &'a serde_json::Value, name: &str) -> Result<&'a str, CoordinatorCallError> {
+    args.get(name)
+        .and_then(serde_json::Value::as_str)
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| {
+            refusal(
+                "invalid_argument",
+                format!("{name} must be one non-empty string"),
+            )
+        })
+}
+
+fn api(error: super::directory::ApiError) -> CoordinatorCallError {
+    refusal("internal", error.message)
+}
+
+/// The session of `unit` and where it is: `(project id, location id)` from the snapshot, so a
+/// result never names a daemon.
+fn session_place(
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    unit: &StoredUnit,
+) -> Result<(String, String, String), CoordinatorCallError> {
+    let session_id = unit.session_id.clone().ok_or(CallRefusal::NotFound)?;
+    let session = snapshot
+        .sessions
+        .iter()
+        .find(|s| s.id == session_id)
+        .ok_or(CallRefusal::NotFound)?;
+    let project = snapshot
+        .locations
+        .iter()
+        .find(|l| l.id == session.location_id)
+        .map(|l| l.project_id.clone())
+        .ok_or(CallRefusal::NotFound)?;
+    Ok((session_id, project, session.location_id.clone()))
+}
+
+fn unit_row(
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    unit: &StoredUnit,
+) -> serde_json::Value {
+    let session = unit
+        .session_id
+        .as_deref()
+        .and_then(|id| snapshot.sessions.iter().find(|s| s.id == id));
+    serde_json::json!({
+        "ref": format!("{} / {}", unit.record.project, unit.record.worktree),
+        "state": unit.record.state.as_str(),
+        "session": unit.session_id,
+        "running": session.is_some_and(|s| s.exit_status.is_none()),
+        "model": session.and_then(|s| s.model.clone()),
+    })
+}
+
+/// Serve `create_session`, `get_session`, `list_sessions`, `read_session_output`,
+/// `send_session_input`, `delete_worktree` and `neighbourhood` for the caller's own units, over
+/// the same authorization as `create_worktree` (contracts/mcp-tools.md).
+pub fn serve_tool(
+    env: &ToolEnv<'_>,
+    handle: &tokio::runtime::Handle,
+    caller: &CallerRole,
+    tool: &str,
+    args: &str,
+) -> Result<String, CoordinatorCallError> {
+    let args = args_of(args)?;
+    let id = coordinator_of(caller, tool)?.clone();
+    let ref_of = |args: &serde_json::Value| -> Result<StoredUnit, CoordinatorCallError> {
+        Ok(resolve_unit(
+            env.units,
+            caller,
+            tool,
+            text_arg(args, "ref")?,
+        )?)
+    };
+    let result = match tool {
+        "neighbourhood" => {
+            let record = env
+                .coordinators
+                .get(&id)
+                .map_err(store_error)?
+                .ok_or(CallRefusal::NotFound)?;
+            let projects: Vec<_> = env
+                .projects
+                .iter()
+                .filter(|p| {
+                    record
+                        .projects
+                        .iter()
+                        .any(|n| n == &p.identity || n == &p.name)
+                })
+                .map(|p| {
+                    serde_json::json!({
+                        "project": p.name,
+                        "repositories": p.repositories.iter()
+                            .map(|(label, url)| serde_json::json!({"label": label, "url": url}))
+                            .collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            serde_json::json!({"role": "coordinator", "name": record.name, "project": null, "projects": projects})
+        }
+        "list_sessions" => {
+            let snapshot = handle.block_on(env.directory.list());
+            let rows: Vec<_> = env
+                .units
+                .units()
+                .map_err(|e| refusal("internal", e.to_string()))?
+                .iter()
+                .filter(|u| u.record.coordinator == id && u.record.state == UnitState::Running)
+                .map(|u| unit_row(&snapshot, u))
+                .collect();
+            serde_json::json!({ "sessions": rows })
+        }
+        "get_session" => {
+            let unit = ref_of(&args)?;
+            unit_row(&handle.block_on(env.directory.list()), &unit)
+        }
+        "read_session_output" => {
+            let unit = ref_of(&args)?;
+            let lines = args
+                .get("lines")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(50);
+            let lines = usize::try_from(lines.clamp(1, 500)).unwrap_or(50);
+            let snapshot = handle.block_on(env.directory.list());
+            let (session, project, _) = session_place(&snapshot, &unit)?;
+            let entries = handle
+                .block_on(
+                    env.directory
+                        .read_session(&unit.daemon, &project, &session, false),
+                )
+                .map_err(api)?;
+            let from = entries.len().saturating_sub(lines);
+            serde_json::json!({ "output": &entries[from..] })
+        }
+        "send_session_input" | "create_session" => {
+            let unit = ref_of(&args)?;
+            let text = text_arg(
+                &args,
+                if tool == "create_session" {
+                    "prompt"
+                } else {
+                    "text"
+                },
+            )?;
+            let snapshot = handle.block_on(env.directory.list());
+            let (session, _, _) = session_place(&snapshot, &unit)?;
+            handle
+                .block_on(
+                    env.directory
+                        .send_prompt(&unit.daemon, &session, text, Vec::new()),
+                )
+                .map_err(api)?;
+            serde_json::json!({
+                "ref": format!("{} / {}", unit.record.project, unit.record.worktree),
+                "session": session,
+            })
+        }
+        "delete_worktree" => {
+            let unit = ref_of(&args)?;
+            let snapshot = handle.block_on(env.directory.list());
+            let (session, project, location) = session_place(&snapshot, &unit)?;
+            handle
+                .block_on(env.directory.end_session(&unit.daemon, &session))
+                .map_err(api)?;
+            let mut locations = vec![(project, location)];
+            if let Some(workspace) = &unit.workspace {
+                locations = workspace
+                    .sources
+                    .iter()
+                    .filter_map(|(_, path)| {
+                        snapshot
+                            .locations
+                            .iter()
+                            .find(|l| &l.id == path)
+                            .map(|l| (l.project_id.clone(), l.id.clone()))
+                    })
+                    .collect();
+            }
+            for (project, location) in locations {
+                handle
+                    .block_on(
+                        env.directory
+                            .remove_worktree(&unit.daemon, &project, &location),
+                    )
+                    .map_err(api)?;
+            }
+            env.units
+                .set_state(&unit.record.id, UnitState::Stopped)
+                .map_err(|e| refusal("internal", e.to_string()))?;
+            serde_json::json!({
+                "ref": format!("{} / {}", unit.record.project, unit.record.worktree),
+                "deleted": true,
+            })
+        }
+        _ => return Err(CallRefusal::NotFound.into()),
+    };
+    Ok(result.to_string())
 }

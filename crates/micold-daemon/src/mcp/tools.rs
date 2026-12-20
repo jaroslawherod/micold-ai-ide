@@ -325,7 +325,16 @@ async fn peer_read(
 }
 
 /// The tools a coordinator's session makes against the orchestrator (#2778 M2, research R3).
-const COORDINATOR_TOOLS: &[&str] = &["create_worktree"];
+const COORDINATOR_TOOLS: &[&str] = &[
+    "create_worktree",
+    "create_session",
+    "get_session",
+    "list_sessions",
+    "read_session_output",
+    "send_session_input",
+    "delete_worktree",
+    "neighbourhood",
+];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a
 /// `CoordinatorCall`; its refusal row becomes the MCP error. `None`: not a coordinator's call.

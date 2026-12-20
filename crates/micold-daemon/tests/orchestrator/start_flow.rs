@@ -613,4 +613,209 @@ mod calls {
         );
         assert!(ops.0.lock().unwrap().iter().any(|l| l.starts_with("rm d1")));
     }
+
+    /// A directory with one session in one worktree; records what it is asked.
+    struct Dir {
+        calls: std::sync::Mutex<Vec<String>>,
+    }
+
+    impl micold_daemon::orchestrator::directory::LinkDirectory for Dir {
+        fn list(
+            &self,
+        ) -> futures_util::future::BoxFuture<'_, micold_core::client_api::messages::Snapshot>
+        {
+            use futures_util::FutureExt;
+            let snapshot = serde_json::from_value(serde_json::json!({
+                "epoch": 1, "seq": 1, "daemons": [], "projects": [],
+                "locations": [{"id": "/d1/api/feat", "project_id": "p1", "name": "feat",
+                               "branch": "feat", "is_default": false}],
+                "sessions": [{"id": "s1", "location_id": "/d1/api/feat", "name": "w",
+                              "kind": "structured", "state": "idle", "reachable": true}],
+            }))
+            .unwrap();
+            async move { snapshot }.boxed()
+        }
+        fn read_session<'a>(
+            &'a self,
+            _: &'a str,
+            _: &'a str,
+            _: &'a str,
+            _: bool,
+        ) -> futures_util::future::BoxFuture<
+            'a,
+            Result<
+                Vec<micold_core::client_api::messages::ContentEntry>,
+                micold_daemon::orchestrator::directory::ApiError,
+            >,
+        > {
+            use futures_util::FutureExt;
+            async { Ok(Vec::new()) }.boxed()
+        }
+        fn changed(&self) -> futures_util::future::BoxFuture<'_, ()> {
+            use futures_util::FutureExt;
+            std::future::pending().boxed()
+        }
+        fn send_prompt<'a>(
+            &'a self,
+            daemon: &'a str,
+            session: &'a str,
+            text: &'a str,
+            _: Vec<micold_core::structured::attachment::ImageAttachment>,
+        ) -> futures_util::future::BoxFuture<
+            'a,
+            Result<(), micold_daemon::orchestrator::directory::ApiError>,
+        > {
+            use futures_util::FutureExt;
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("prompt {daemon} {session} {text}"));
+            async { Ok(()) }.boxed()
+        }
+        fn end_session<'a>(
+            &'a self,
+            daemon: &'a str,
+            session: &'a str,
+        ) -> futures_util::future::BoxFuture<
+            'a,
+            Result<(), micold_daemon::orchestrator::directory::ApiError>,
+        > {
+            use futures_util::FutureExt;
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("end {daemon} {session}"));
+            async { Ok(()) }.boxed()
+        }
+        fn remove_worktree<'a>(
+            &'a self,
+            daemon: &'a str,
+            project: &'a str,
+            location: &'a str,
+        ) -> futures_util::future::BoxFuture<
+            'a,
+            Result<(), micold_daemon::orchestrator::directory::ApiError>,
+        > {
+            use futures_util::FutureExt;
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("rm {daemon} {project} {location}"));
+            async { Ok(()) }.boxed()
+        }
+    }
+
+    /// FR-010, FR-011, FR-013: the tools after `create_worktree` serve the caller's own units by
+    /// ref over the directory, `neighbourhood` is project-less and lists selected repositories,
+    /// another coordinator's unit and a worker are refused, and no result names a daemon.
+    #[test]
+    fn the_other_coordinator_tools_serve_own_units_and_refuse_the_rest() {
+        use micold_daemon::orchestrator::coordinator_calls::{serve_tool, ProjectFacts, ToolEnv};
+        let dir = tempfile::tempdir().unwrap();
+        let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let coords = SqlCoordinatorStore::new(Arc::clone(&handle), TenantId::default());
+        let units = SqlUnitStore::new(Arc::clone(&handle), TenantId::default());
+        let me = coords
+            .create(NewCoordinator::new("me", vec!["a".into()]).unwrap(), "t")
+            .unwrap();
+        let other = coords
+            .create(NewCoordinator::new("other", vec!["a".into()]).unwrap(), "t")
+            .unwrap();
+        units
+            .start_unit(
+                NewUnit::new("a", "feat", "d1")
+                    .unwrap()
+                    .for_coordinator(me.id.clone())
+                    .with_session("s1"),
+            )
+            .unwrap();
+        let stored = units.live_unit("a", "feat").unwrap().unwrap();
+        assert_eq!(
+            stored.session_id.as_deref(),
+            Some("s1"),
+            "session persisted"
+        );
+        let directory = Dir {
+            calls: std::sync::Mutex::default(),
+        };
+        let projects = [ProjectFacts {
+            name: "a".into(),
+            identity: "a".into(),
+            repositories: vec![("api".into(), Some("https://github.com/o/api".into()))],
+        }];
+        let env = ToolEnv {
+            coordinators: &coords,
+            units: &units,
+            directory: &directory,
+            projects: &projects,
+        };
+        let mine = CallerRole::Coordinator(me.id.clone());
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let call = |caller: CallerRole, tool: &'static str, args: &'static str| {
+            serve_tool(&env, runtime.handle(), &caller, tool, args)
+        };
+        let hood = call(mine.clone(), "neighbourhood", "{}").unwrap();
+        assert!(hood.contains(r#""project":null"#) && hood.contains("https://github.com/o/api"));
+        let listed = call(mine.clone(), "list_sessions", "{}").unwrap();
+        assert!(listed.contains(r#""ref":"a / feat""#) && listed.contains(r#""running":true"#));
+        assert!(call(mine.clone(), "get_session", r#"{"ref":"a / feat"}"#).is_ok());
+        assert!(call(mine.clone(), "read_session_output", r#"{"ref":"a / feat"}"#).is_ok());
+        call(
+            mine.clone(),
+            "send_session_input",
+            r#"{"ref":"a / feat","text":"go"}"#,
+        )
+        .unwrap();
+        call(
+            mine.clone(),
+            "create_session",
+            r#"{"ref":"a / feat","prompt":"build"}"#,
+        )
+        .unwrap();
+        for result in [&hood, &listed] {
+            assert!(!result.contains("d1"), "no daemon in {result}");
+        }
+        assert_eq!(
+            call(
+                CallerRole::Coordinator(other.id),
+                "get_session",
+                r#"{"ref":"a / feat"}"#
+            )
+            .unwrap_err()
+            .code,
+            "not_found"
+        );
+        assert_eq!(
+            call(CallerRole::Worker, "get_session", r#"{"ref":"a / feat"}"#)
+                .unwrap_err()
+                .code,
+            "not_found"
+        );
+        assert_eq!(
+            call(
+                CallerRole::Worker,
+                "create_session",
+                r#"{"ref":"a / feat"}"#
+            )
+            .unwrap_err()
+            .code,
+            "worker_create_session"
+        );
+        assert_eq!(
+            call(mine.clone(), "send_session_input", r#"{"ref":"a / feat"}"#)
+                .unwrap_err()
+                .code,
+            "invalid_argument"
+        );
+        call(mine, "delete_worktree", r#"{"ref":"a / feat"}"#).unwrap();
+        assert!(
+            units.live_unit("a", "feat").unwrap().is_none(),
+            "the unit ended"
+        );
+        let log = directory.calls.lock().unwrap().join("|");
+        assert_eq!(
+            log,
+            "prompt d1 s1 go|prompt d1 s1 build|end d1 s1|rm d1 p1 /d1/api/feat"
+        );
+    }
 }

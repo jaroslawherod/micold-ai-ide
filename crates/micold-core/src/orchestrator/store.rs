@@ -538,8 +538,8 @@ impl UnitStore for MemoryUnitStore {
                 pr: None,
             },
             daemon: new.daemon().to_owned(),
-            session_id: None,
-            workspace: None,
+            session_id: new.session_id().map(str::to_owned),
+            workspace: new.workspace().cloned(),
         };
         state.units.push(unit.clone());
         Ok(unit)

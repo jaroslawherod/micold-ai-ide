@@ -14,7 +14,8 @@ use sqlx::Row as _;
 
 use super::{to_i64, to_u64, StoreHandle};
 
-const COLUMNS: &str = "id, project, worktree, coordinator_id, attempt, state, pr, daemon_id";
+const COLUMNS: &str =
+    "id, project, worktree, coordinator_id, attempt, state, pr, daemon_id, session_id, workspace";
 
 /// The unit rows of one tenant.
 pub struct SqlUnitStore {
@@ -67,8 +68,10 @@ impl SqlUnitStore {
                 pr: pr.map(to_u64),
             },
             daemon: row.try_get("daemon_id")?,
-            session_id: None,
-            workspace: None,
+            session_id: row.try_get("session_id")?,
+            workspace: row
+                .try_get::<Option<String>, _>("workspace")?
+                .and_then(|text| serde_json::from_str(&text).ok()),
         }))
     }
 
@@ -119,7 +122,7 @@ impl UnitStore for SqlUnitStore {
             self.insert_coordinator(&mut tx).await?;
             sqlx::query(&format!(
                 "INSERT INTO units (tenant_id, {COLUMNS}, created_at) \
-                 VALUES ($1, $2, $3, $4, $5, 1, 'running', NULL, $6, $7)"
+                 VALUES ($1, $2, $3, $4, $5, 1, 'running', NULL, $6, $7, $8, $9)"
             ))
             .bind(self.tenant())
             .bind(id.clone())
@@ -127,6 +130,8 @@ impl UnitStore for SqlUnitStore {
             .bind(new.worktree().to_owned())
             .bind(new.coordinator().as_str().to_owned())
             .bind(new.daemon().to_owned())
+            .bind(new.session_id().map(str::to_owned))
+            .bind(new.workspace().and_then(|w| serde_json::to_string(w).ok()))
             .bind(to_i64(now))
             .execute(&mut *tx)
             .await?;
@@ -143,8 +148,8 @@ impl UnitStore for SqlUnitStore {
                 pr: None,
             },
             daemon: new.daemon().to_owned(),
-            session_id: None,
-            workspace: None,
+            session_id: new.session_id().map(str::to_owned),
+            workspace: new.workspace().cloned(),
         })
     }
 
