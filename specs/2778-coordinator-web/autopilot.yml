@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M2: continue from handover (T026 rest, T024, T019/T020/T022/T023, T029-T033)"
+next_step: "M2: continue from handover (wiring of T029-T031, T019/T020/T022/T023, T032, T033)"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -116,6 +116,18 @@ tasks:
       - gate: "cargo test -p micold-daemon --test orchestrator -- project_re migration; cargo test -p micold-core --lib orchestrator::workspace; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; bash scripts/tests/e2e-kind.test.sh"
         status: run
         result: "pass on SQLite (PostgreSQL skipped locally, CI runs it); 9 workspace table tests green; clippy clean; e2e-kind 59 cases"
+      - gate: "kind e2e, Playwright stack"
+        status: excluded
+        reason: "not runnable in the cloud container; CI is the gate"
+  - id: T024,T026,T029-part,T030-part,T031-part
+    unit: milestone unit M2 part 3
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator start_flow; cargo test -p micold-daemon --lib workspace_root hooks::; cargo test -p micold-core --lib mcp::; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "pass on SQLite (PostgreSQL skipped locally, CI runs it); clippy clean"
       - gate: "kind e2e, Playwright stack"
         status: excluded
         reason: "not runnable in the cloud container; CI is the gate"
@@ -327,19 +339,26 @@ reviews:
 
 declined: []
 handover: |
-  M2 parts 1-2 done (commits 600d0e4c5..HEAD on claude/project-thread-9f072k, pushed, no PR yet).
-  Ticked in tasks.md: T021, T025, T027, T028.
-  - T027: StoredUnit.session_id and StoredUnit.workspace (UnitWorkspace: repositories, harness,
-    sources) in crates/micold-core/src/orchestrator/unit.rs; db/units.rs still writes/reads them as
-    None (T029 stores them; columns exist).
-  - T028: migration 0022 (both dialects) now also holds units.session_id, units.workspace (JSON TEXT),
-    placement_reservations (unique per tenant+unit_key), project_settings_warnings; fixtures v0022.sql
-    both dialects; chain test green on SQLite.
-  - T026 started: crates/micold-daemon/tests/orchestrator/start_flow.rs holds the migration case
-    (green); its service cases (no_capacity, 120 s reservation retry, restart deletes reservations,
-    workspace all or nothing, CoordinatorCall refusals, resolve_for_repository) are still to write.
-  Next: T026 rest (red), T024 table tests, T019/T020/T023 Playwright probes, T022 kind e2e (plus the
-  US12 add/remove/re-add stale-confirm e2e for the repository-id fix), then T029-T033.
+  M2 parts 1-3 done (commits 600d0e4c5..HEAD on claude/project-thread-9f072k, pushed, no PR yet).
+  Ticked in tasks.md: T021, T024, T025, T026, T027, T028.
+  Part 3 added (all with tests, green on SQLite; clippy -D warnings clean on micold-core, micold-daemon):
+  - db/reservations.rs SqlReservationStore (reserve/release/held/clear_all, 120 s); TokenService::open
+    clears every row at start; TokenService::resolve_for_repository (tokens.rs).
+  - orchestrator/start_flow.rs start_unit over a StartOps trait (reserve, worktrees in label order all
+    or nothing, start, release, retry next, no_capacity naming a repository, InFlight).
+  - orchestrator/workspace_warnings.rs WorkspaceWarnings (record, list newest first).
+  - orchestrator/coordinator_calls.rs authorize_create / resolve_unit (CallerRole, CallRefusal codes).
+  - micold-core mcp/peer.rs project_ref, split_project_ref, project_assigned, coordinator_parent,
+    redact_daemons; errors.rs project_not_assigned row now live (next: ask the user to add the project).
+  - micold-daemon src/workspace_root.rs provision_root + wrap_hooks; hooks.rs with_workspace_deny.
+  Tests: tests/orchestrator/start_flow.rs (12), lib workspace_root (2), hooks (1 new), core mcp peer (4 new).
+  Next (not wired yet): T029 rest (store harness and WorkspacePlan on the unit at start, FR-097; record
+  warnings at creation); a StartOps impl over the daemon link; T030 wiring (call provision_root and
+  with_workspace_deny from the session start when a workspace has >1 repository); T031 wiring
+  (CoordinatorCall link request, daemon mcp tools.rs/server.rs role routing, neighbourhood parent via
+  coordinator_parent, redact_daemons on answers; route coordinator_runtime/directory starts through
+  start_flow); T019/T020/T023 Playwright, T022 kind e2e (+ US12 add/remove/re-add stale-confirm e2e);
+  T032 docs; T033 runs.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
