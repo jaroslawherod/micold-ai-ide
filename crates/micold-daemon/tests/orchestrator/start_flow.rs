@@ -511,4 +511,106 @@ mod calls {
             "a daemon-qualified ref names no unit"
         );
     }
+
+    struct Ops(std::sync::Mutex<Vec<String>>);
+    impl micold_daemon::orchestrator::start_flow::StartOps for Ops {
+        fn create_worktree(
+            &self,
+            daemon: &str,
+            repository: &micold_core::orchestrator::placement::PlacedRepository,
+            branch: &str,
+        ) -> Result<String, String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("wt {daemon} {} {branch}", repository.label));
+            Ok(format!("{daemon}#{branch}"))
+        }
+        fn remove_worktree(&self, daemon: &str, path: &str) {
+            self.0.lock().unwrap().push(format!("rm {daemon} {path}"));
+        }
+        fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String> {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("session {daemon} {}", worktrees.len()));
+            Ok("s1".into())
+        }
+    }
+
+    /// FR-012, FR-014: `create_worktree` by a coordinator places the unit, records it as the
+    /// coordinator's and names no daemon; a worker, an unselected project and a missing argument
+    /// are refused with their codes and start nothing.
+    #[test]
+    fn create_worktree_places_records_and_refuses_without_naming_a_daemon() {
+        use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
+        use micold_daemon::orchestrator::coordinator_calls::{create_worktree, CallEnv};
+        let dir = tempfile::tempdir().unwrap();
+        let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let coords = SqlCoordinatorStore::new(Arc::clone(&handle), TenantId::default());
+        let units = SqlUnitStore::new(Arc::clone(&handle), TenantId::default());
+        let rs = reservations(&handle);
+        let me = coords
+            .create(NewCoordinator::new("me", vec!["a".into()]).unwrap(), "t")
+            .unwrap();
+        let candidate = Candidate {
+            daemon: "d1".into(),
+            healthy: true,
+            current_version: true,
+            headroom: true,
+            load: 0,
+            placements: ["r1".to_owned()].into(),
+            clonable: Default::default(),
+        };
+        let ops = Ops(Default::default());
+        let repos = |_: &str| {
+            vec![PlacedRepository {
+                id: "r1".into(),
+                label: "api".into(),
+                url: None,
+            }]
+        };
+        let env = CallEnv {
+            coordinators: &coords,
+            units: &units,
+            reservations: &rs,
+            ops: &ops,
+            candidates: &[candidate],
+            repositories: &repos,
+            now: 10,
+        };
+        let caller = CallerRole::Coordinator(me.id.clone());
+        let ok = create_worktree(&env, &caller, r#"{"project":"a","branch":"feat"}"#).unwrap();
+        assert_eq!(ok, r#"{"ref":"a / feat"}"#);
+        let unit = units.live_unit("a", "feat").unwrap().unwrap();
+        assert_eq!(unit.record.coordinator, me.id);
+        assert!(!ok.contains("d1"), "no daemon in the result");
+
+        let refused =
+            |caller: &CallerRole, args: &str| create_worktree(&env, caller, args).unwrap_err().code;
+        assert_eq!(
+            refused(&caller, r#"{"project":"c","branch":"x"}"#),
+            "project_not_assigned"
+        );
+        assert_eq!(
+            refused(&CallerRole::Worker, r#"{"project":"a","branch":"x"}"#),
+            "worker_create_worktree"
+        );
+        assert_eq!(refused(&caller, r#"{"project":"a"}"#), "invalid_argument");
+        assert_eq!(
+            refused(&caller, r#"{"project":"a","branch":"feat"}"#),
+            "internal"
+        );
+        assert_eq!(
+            ops.0
+                .lock()
+                .unwrap()
+                .iter()
+                .filter(|l| l.starts_with("session"))
+                .count(),
+            2,
+            "the duplicate started a session, then rolled its worktree back"
+        );
+        assert!(ops.0.lock().unwrap().iter().any(|l| l.starts_with("rm d1")));
+    }
 }

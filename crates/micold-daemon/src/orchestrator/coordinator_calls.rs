@@ -4,9 +4,14 @@
 //! call is handled; any other call names one of its own units by `project / worktree`.
 
 use micold_core::mcp::peer::split_project_ref;
+use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
 use micold_core::orchestrator::{
-    CoordinatorId, CoordinatorRecord, CoordinatorStore, StoredUnit, UnitStore,
+    CoordinatorId, CoordinatorRecord, CoordinatorStore, NewUnit, StoredUnit, UnitStore,
 };
+use micold_core::protocol::messages::CoordinatorCallError;
+
+use super::db::reservations::SqlReservationStore;
+use super::start_flow::{start_unit, StartOps};
 
 /// Who made the call, as the daemon's tool server identified the caller session.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -91,4 +96,86 @@ pub fn resolve_unit(
         return Err(CallRefusal::NotFound);
     }
     Ok(unit)
+}
+
+/// What a call is served over; the link side supplies the daemons' view, tests supply doubles.
+pub struct CallEnv<'a> {
+    pub coordinators: &'a dyn CoordinatorStore,
+    pub units: &'a dyn UnitStore,
+    pub reservations: &'a SqlReservationStore,
+    pub ops: &'a dyn StartOps,
+    pub candidates: &'a [Candidate],
+    /// The repositories of a project, by the name the call gave.
+    pub repositories: &'a dyn Fn(&str) -> Vec<PlacedRepository>,
+    pub now: i64,
+}
+
+fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
+    CoordinatorCallError {
+        code: code.to_owned(),
+        message: message.into(),
+    }
+}
+
+impl From<CallRefusal> for CoordinatorCallError {
+    fn from(r: CallRefusal) -> Self {
+        let message = match &r {
+            CallRefusal::ProjectNotAssigned(p) => {
+                format!("project {p} is not in your selection; ask the user to add it")
+            }
+            CallRefusal::NotFound => "no such unit".to_owned(),
+            CallRefusal::Role(_) => "a worker cannot make this call".to_owned(),
+            CallRefusal::Store(e) => e.clone(),
+        };
+        refusal(r.code(), message)
+    }
+}
+
+/// `create_worktree {project, branch}` (contracts/mcp-tools.md): authorize, place, create the
+/// workspace of every repository, record the unit; the result is `{"ref": "project / branch"}`.
+/// Blocking: the start flow drives the link; call it from `spawn_blocking`.
+pub fn create_worktree(
+    env: &CallEnv<'_>,
+    caller: &CallerRole,
+    args: &str,
+) -> Result<String, CoordinatorCallError> {
+    let args: serde_json::Value =
+        serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
+    let field = |name: &str| {
+        args.get(name)
+            .and_then(serde_json::Value::as_str)
+            .filter(|v| !v.trim().is_empty())
+            .ok_or_else(|| {
+                refusal(
+                    "invalid_argument",
+                    format!("{name} must be one non-empty string"),
+                )
+            })
+    };
+    let (project, branch) = (field("project")?, field("branch")?);
+    let record = authorize_create(env.coordinators, caller, project)?;
+    let repositories = (env.repositories)(project);
+    if repositories.is_empty() {
+        return Err(CallRefusal::NotFound.into());
+    }
+    let started = start_unit(
+        env.reservations,
+        env.ops,
+        env.candidates,
+        &repositories,
+        &format!("{project} / {branch}"),
+        branch,
+        env.now,
+    )
+    .map_err(|e| refusal(e.code(), e.cause()))?;
+    let new = NewUnit::new(project, branch, started.daemon.clone())
+        .map_err(|e| refusal("internal", e.to_string()))?
+        .for_coordinator(record.id);
+    if let Err(error) = env.units.start_unit(new) {
+        for path in started.worktrees.iter().rev() {
+            env.ops.remove_worktree(&started.daemon, path);
+        }
+        return Err(refusal("internal", error.to_string()));
+    }
+    Ok(serde_json::json!({ "ref": format!("{project} / {branch}") }).to_string())
 }
