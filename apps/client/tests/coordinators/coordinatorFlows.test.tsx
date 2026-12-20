@@ -40,7 +40,7 @@ beforeEach(() => {
 
 describe("CoordinatorsSection and the New dialog", () => {
   it("refuses an empty name and no project, before creating", async () => {
-    const mock = await mount(<CoordinatorsSection />);
+    await mount(<CoordinatorsSection />);
     expect(screen.getByText("No coordinators yet.")).toBeTruthy();
     await press("New coordinator");
     await waitFor(() => expect(screen.getByRole("checkbox")).toBeTruthy());
