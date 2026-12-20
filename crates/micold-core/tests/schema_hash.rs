@@ -385,8 +385,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// `CoordinatorAreaRemove`, `CoordinatorSessionStarted`, `ProjectSnapshot.area`);
 /// 118 → 119 for #2460 M4's area backup (`ClientMsg::CoordinatorAreaBundle`);
 /// 119 → 120 for #2460 M5's area restore (`ClientMsg::CoordinatorAreaRestore`,
-/// `OperationResult::CoordinatorAreaRestored`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 120;
+/// `OperationResult::CoordinatorAreaRestored`);
+/// 120 → 121 for #2778 M2's coordinator calls (`ClientMsg::CoordinatorCall`,
+/// `DaemonMsg::CoordinatorAnswer`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 121;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

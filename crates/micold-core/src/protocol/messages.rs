@@ -1632,6 +1632,21 @@ pub enum ClientMsg {
         /// What to do.
         call: crate::mcp::peer::PeerOp,
     },
+    /// A coordinator's session on this daemon calls one of the seven coordinator tools; the daemon
+    /// forwards it to the orchestrator (#2778 M2, research R3). Sent only to an orchestrator that
+    /// listed `coordinator-call/1`. `session` is the caller's session id on the link's daemon,
+    /// which the orchestrator authorizes by role; `args` is the tool's JSON arguments. Answered
+    /// [`DaemonMsg::CoordinatorAnswer`].
+    CoordinatorCall {
+        /// Correlation id.
+        req: u64,
+        /// The calling session's id.
+        session: String,
+        /// The tool's name (`create_worktree`, `create_session`, ...).
+        tool: String,
+        /// The tool's arguments as JSON text.
+        args: String,
+    },
     /// The orchestrator asks a target daemon to serve `call` for another daemon (#1727). Answered
     /// [`DaemonMsg::PeerServed`] or [`DaemonMsg::PeerHidden`].
     PeerServe {
@@ -2401,6 +2416,14 @@ pub enum DaemonMsg {
         /// The reply or the error the agent sees.
         result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
     },
+    /// The answer to [`ClientMsg::CoordinatorCall`] (#2778 M2): the tool's JSON result, or the
+    /// refusal the agent sees. It names no daemon (FR-013).
+    CoordinatorAnswer {
+        /// Correlation id.
+        req: u64,
+        /// The result as JSON text, or the refusal.
+        result: Result<String, CoordinatorCallError>,
+    },
     /// A target daemon's answer to [`ClientMsg::PeerServe`] (#1727).
     PeerServed {
         /// Correlation id.
@@ -2413,6 +2436,16 @@ pub enum DaemonMsg {
         /// Correlation id.
         req: u64,
     },
+}
+
+/// The refusal of a coordinator call as the agent sees it (#2778 M2): a code of the MCP errors
+/// table (`project_not_assigned`, `no_capacity`, `not_found`, ...) and its cause.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoordinatorCallError {
+    /// The refusal code.
+    pub code: String,
+    /// The cause; it names a repository or project, never a daemon.
+    pub message: String,
 }
 
 // --- Structured session input (feature 941): the wire types. Defined here so the schema hash
