@@ -43,8 +43,9 @@ prs:
     sha: 521f5ddd6714a523f224761cc3d57eeccf0fcb64
   - pr: 2771
     purpose: M5
-    state: open # orchestrator: merged, sha <fill>
-  - pr: 0 # close PR: orchestrator fills the number after it opens it
+    state: merged
+    sha: bab2f501f
+  - pr: 2772
     purpose: close
     state: open
 milestones:
@@ -77,7 +78,7 @@ milestones:
     tier: full
     pr: 2771
     deliverable: "area restored from the orchestrator's backup on the new pod after a pod+volume loss, briefing area sentence; kind C7: coordinator pod and claim deleted, notes/old.md and its commit restored (D15, split D17)"
-    state: merged # once #2771 merges; the close PR stacks on it
+    state: merged
 tasks:
   - id: spec
     unit: spec unit
@@ -795,6 +796,12 @@ reviews:
     snapshot: "a0321325840c9b06a66678255ba41e4ac1d50f93:e0d8acf21fa5386caa44d9863551f8448d288be1"
     head: e0d8acf21fa5386caa44d9863551f8448d288be1
     verdict: pending # orchestrator dispatches /tmp/scratch-2460/close-review-prompt.txt
+  - review: Close review
+    round: 1
+    scope: "2772"
+    snapshot: "a0321325840c9b06a66678255ba41e4ac1d50f93:e0d8acf21fa5386caa44d9863551f8448d288be1"
+    head: ac078e6b3c840a391693bfcdfa874fe326f0e9dd
+    verdict: "CLEAN: 2 MINOR (verification counts fixed; M5 state filled after merge)"
 declined:
   - review: "Review A M4 round 1"
     milestone: M4
