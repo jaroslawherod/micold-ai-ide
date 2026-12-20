@@ -122,3 +122,7 @@ Antigravity discovers them via `.agents/skills.json`.
 
 Claude-only: `LSP` (`rust-analyzer-lsp`), `caveman` plugin, `context: fork`/`model:` skill
 frontmatter, `context-hook.py` token/batching advisories, `scripts/autopilot-tokens.py`.
+
+- Copilot and OpenCode natively discover `AGENTS.md` and `.claude/skills/`; do not duplicate skill files.
+- `.agents/hooks.json` runs with `cwd=.agents/`, must fail open with `{}` on exit `0` (missing `python3` or malformed nested JSON), and denies via `{"decision":"deny","reason":"..."}` on exit `0`.
+- When changing `.claude/*`, `.agents/*`, or `AGENTS.md`, check `scripts/tests/{agy-hooks,settings-hooks,documentation-set,premerge-check,ci-plan,classify-change}.test.sh`.

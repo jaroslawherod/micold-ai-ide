@@ -8,6 +8,10 @@ When: the chore flow starts. The scope is the issue's text. No spec, plan or tas
    never committed. Also write the `model` field and the chore's kind, **docs-only** or **CI or
    scripts** ([../flows/cost.md](../flows/cost.md)), decided from the issue's paths; the bot's
    expected flow is confirmed or overridden here.
+   `schema.sh new ledger` seeds example rows (`pr: 2550`, `milestones[0].id: M1`): overwrite them
+   with real values (`milestones[0].id: C`, valid `state` such as `ci` — not `pr-open`) before
+   calling `link-pr` or `premerge-check.sh`. `schemas/enums.yml` currently restricts `model` to
+   `opus|sonnet|haiku|fable`.
 2. **Check it is a chore**, now and at every later step. **All** of these hold:
    - No behaviour a user sees changes, and no spec requirement is touched.
    - About 5 files and 200 changed lines at most, in one PR (more only at `effort:high`).
