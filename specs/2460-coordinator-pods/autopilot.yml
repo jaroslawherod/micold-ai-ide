@@ -671,6 +671,18 @@ reviews:
     snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
     head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
     verdict: pending
+  - review: "Review A M4 (code-review high)"
+    round: 2
+    scope: "M4 round-1 fix diff (d89dc5d25..2016bb7a6)"
+    snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: CLEAN
+  - review: "Review B M4 (conformance)"
+    round: 2
+    scope: "M4 round-1 fix diff (d89dc5d25..2016bb7a6)"
+    snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: "CLEAN: one MINOR (64 MiB PENDING_BUDGET only in drift-M4.md), accepted"
 declined:
   - review: "Review A M4 round 1"
     finding: "F1, the part of its fix that would skip areas the orchestrator will not keep"
