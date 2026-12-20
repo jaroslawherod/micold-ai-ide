@@ -1267,6 +1267,23 @@ mod tests {
         let _ = s.kill();
     }
 
+    /// #2775 (FR-016): a session's PTY child is the OOM killer's first choice over the daemon, so a
+    /// session that outgrows its memory limit loses its own process, not the daemon.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_session_is_preferred_over_the_daemon_by_the_oom_killer() {
+        use crate::platform::read_oom_score_adj;
+        let s = PtySession::spawn(SessionId::new(), sh("sleep 5"), 100, None).unwrap();
+        let pid = s.pid().expect("a spawned session has a pid").to_string();
+        let session = read_oom_score_adj(&pid).expect("the session's oom_score_adj");
+        let daemon = read_oom_score_adj("self").expect("the daemon's oom_score_adj");
+        let _ = s.kill();
+        assert!(
+            session > daemon || session == 1000,
+            "the session ({session}) must outrank the daemon ({daemon}) for the OOM killer"
+        );
+    }
+
     /// A liveness check that sees the child exited must not reap it: reaping is what frees the pid,
     /// and the pid is the only way teardown can still reach the child's group — the descendants it
     /// left running. Unreaped, the child is a zombie holding that pid, so no other process can be

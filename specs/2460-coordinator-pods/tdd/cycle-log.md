@@ -296,3 +296,10 @@ pass. Where the red was shown by mutation (the code was written with the test), 
     daemon lib `coordinator_hooks` 8 passed.
   - B F2 (doc comment `InvalidInput`), F3 (`is_joining` moved into the one `impl Joining`) and F1
     (drift-M5.md entries, T045's path): no behaviour, no test.
+
+- close unit (verification V1, the surviving `restore()` mutant):
+  - test: `--test main state_area::an_area_with_a_lost_worktree_and_its_history_is_repaired_not_restored`
+    (written after the code, so the red is taken by mutation).
+  - red: with `|| self.has_history()` dropped at `state_area.rs:281` the test FAILED (panicked at
+    tests/state_area.rs:371, `Restore::Existing` expected); source restored.
+  - green: `--test main state_area::` 17 passed.
