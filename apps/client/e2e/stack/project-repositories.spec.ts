@@ -68,14 +68,15 @@ const GROUP =
   '[data-testid^="project-repositories-"]:not([data-testid^="project-repositories-failure-"])';
 
 /** The repositories group of the local project at `path` (identity `local:<daemon>:<path>`), else the stack's
- *  seeded one: the only project the registry holds before this file adds one (asserted in the first test). */
+ *  seeded one: the only project the registry holds before this file adds one at `other` (asserted in the first test). */
 async function repositories(page: Page, path?: string): Promise<Locator> {
   await page.goto(`${WEB}/settings?section=projects`);
   const group = path
     ? page.locator(
         `[data-testid^="project-repositories-local:"][data-testid$=":${path}"]`,
       )
-    : page.locator(GROUP).first();
+    : // Not the project this file adds at `other`, which the registry may list first.
+      page.locator(`${GROUP}:not([data-testid$=":${other}"])`).first();
   await expect(group).toBeVisible({ timeout: 60_000 });
   return group;
 }
