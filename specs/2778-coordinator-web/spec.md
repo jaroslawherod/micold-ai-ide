@@ -434,7 +434,7 @@ the per-agent polling that costs tokens, but the base journey (US1 to US5) works
 
 **Independent Test**: kind or local-stack e2e with a recorded GitHub fake: a worker reports PR 12, CI
 goes failing, then passing, then the PR merges; assert one monitor for PR 12, one failure message to the
-worker, one to the coordinator, and the unit marked ready to close after the merge.
+worker, one to the coordinator, and the unit shows as ready to close after the merge.
 
 **Acceptance Scenarios**:
 
@@ -482,7 +482,7 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   the task (it starts once, in whichever order the orchestrator handled first, and the other window
   sees the result); the user cancels a task the instant it starts (`task_running`); a PR closed and
   reopened (the monitor restarts as a new registration); a PR rebased after a CI failure (new head
-  commit, new event); the same PR named by two units (one monitor, linked to both units: each live worker gets one copy of an event and the coordinator one, FR-073); a worker session that was reset when the failure
+  commit, new event); the same PR named by two units (one monitor, linked to both units: each live worker gets one copy of an event and the coordinator one, FR-073; the monitor ends only when both units are `done`, FR-075); a worker session that was reset when the failure
   event arrives (the event waits in its inbox); GitHub unreachable (FR-078); a force-pushed PR that
   never reaches CI (`ci: none`, no event).
 - **Limits**: a question body or answer over 16 KiB is refused `too_large`, text longer than that is a
@@ -636,7 +636,8 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
 - **FR-063**: The task is `running` while its unit is. Its final state follows how the unit ends: on
   `close_unit` it is `done` when the unit's latest `done` report has outcome `succeeded` and `failed`
   when that outcome is `failed` or the unit sent no `done`; it is `failed` when the unit ends `failed`
-  or `stopped` without `close_unit`. A dependent task therefore starts only after a succeeded one
+  or `stopped` without `close_unit`. When a unit becomes `done` through coordinator removal (FR-068) the
+  task follows the same latest-`done`-outcome rule. A dependent task therefore starts only after a succeeded one
   (FR-061).
 - **FR-064**: A coordinator has tools `enqueue_task {project, title, brief, after?}`, `list_queue`,
   `reorder_task {task, position}`, `set_task_after {task, after?}` and `cancel_task {task}`, authorized
@@ -689,8 +690,8 @@ worker, one to the coordinator, and the unit marked ready to close after the mer
   names and the PR number, nothing that names a daemon.
 - **FR-074**: A worker whose session has ended gets no delivery: the event is stored `asker gone`
   (FR-036) and the coordinator's copy is unaffected.
-- **FR-075**: A monitor ends when its PR is `merged` or `closed`, its unit is `done`, or its
-  coordinator is removed; its record and events stay readable until the coordinator is removed.
+- **FR-075**: A monitor ends when its PR is `merged` or `closed`, when every linked unit is `done` (a
+  `watch_pr`-only monitor never ends this way), or when its coordinator is removed; its record and events stay readable until the coordinator is removed.
 - **FR-076**: Ready to close is a derived flag, not a stored unit state: a unit is ready to close when
   it is not `done` and its linked PR record is `merged`. It is computed with the child state
   (FR-025) and is independent of it (a merged PR after an earlier `ci_failed` shows `working`, plus

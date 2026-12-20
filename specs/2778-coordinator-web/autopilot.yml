@@ -93,7 +93,7 @@ reviews:
     scope: spec.md fix diff of round 3
     head: 0aa329b
     snapshot: "6d9c4d9473283e2f4b5d16790821b24f95226597:0aa329b64f1471161a258765df6e9f9edac57fb1"
-    verdict: pending (orchestrator dispatches the reviewer, model sonnet; prompt /tmp/scratch-2778/spec-review-r4-prompt.txt)
+    verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 monitor end rule over linked units, F2 US11 wording, F3 task state on removal; all fixed in the next commit, prose only, no round 5)"
   - review: Spec review
     round: 1
     scope: spec.md
