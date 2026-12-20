@@ -15,7 +15,13 @@ client. jaro's standing rule: every milestone ships with an end-to-end test.
 ## Background: what exists today (verified in the tree, origin/main 3ad2e55)
 
 The backlog already plans most of the runtime; what is missing is the web client and a few runtime
-pieces that stop a coordinator from doing real work. Sources: `specs/2286-coordinator/{plan,mvp}.md`,
+pieces that stop a coordinator from doing real work. In backlog terms this feature **delivers M21**
+(coordinator registry and question inbox, `specs/2286-coordinator/plan.md` lines 304-308) together
+with the minimal slices of M6, M12b, M18 and M24 that M21 depends on. Deviations from M21 as
+planned: (1) M16 (templates) is not needed, the template stays accepted and ignored; (2) M21 "fixes
+#2284", but #2284 (MCP confirmations that never reach the web client) is closed and is a separate
+surface, so it is split off and untouched here; (3) the inbox carries questions only, permission
+prompts stay on the existing attention path (M7 event and M11 record are out of scope). Sources: `specs/2286-coordinator/{plan,mvp}.md`,
 `specs/2451-coordinator-creation`, `specs/2460-coordinator-pods`.
 
 **Built (merged):**
@@ -47,14 +53,15 @@ pieces that stop a coordinator from doing real work. Sources: `specs/2286-coordi
 - G3. **A coordinator cannot create workers in a selected project** from its project-less session:
   its tools are scoped to the caller's project. Needs M12b (#2447, `project_not_assigned`
   and a project-less parent) and the minimal M24 (#2455, project-qualified refs forwarded by the
-  orchestrator). `grep project_not_assigned` finds no code today.
+  orchestrator). The code `project_not_assigned` is reserved in `crates/micold-core/src/mcp/errors.rs`
+  (M23, category `RefusedByPolicy`) but nothing emits it yet.
 - G4. **A worker's daemon is not chosen by the runtime.** The orchestrator has no placement
   function and start flow (M18, #2454); a start names its daemon today.
 - G5. **Questions from children do not reach the user.** Today a worker types `Q`/`A`/`DONE` text
   into its parent's input (`send_parent_input`, `crates/micold-daemon/src/mcp/tools.rs`): no id, no
   record, lost if the parent session is not there, and nothing is shown in the web client. M6 (durable
-  typed messages) is deferred in the MVP cut; this feature needs a minimal cut of it. The earlier
-  complaint that MCP confirmations never reach the web client (#2284) is closed and is a separate
+  typed messages) is deferred in the MVP cut; this feature needs a minimal cut of it. #2284 (MCP
+  confirmations never reach the web client), which M21 planned to fix, is closed and a separate
   surface; this feature does not touch it.
 - G6. **No way to hand a goal to a coordinator from the web client** other than opening its session
   by hand: the runtime view carries the session id, but no page binds the two.
@@ -74,9 +81,11 @@ pieces that stop a coordinator from doing real work. Sources: `specs/2286-coordi
 - Decision: **a question goes to the coordinator first.** A worker's question is a durable record
   addressed to its coordinator. The coordinator answers it itself, or escalates it to the user. Every
   pending question is visible in the web client either way; "Needs you" is the set the coordinator
-  escalated plus the ones that cannot go to a coordinator (FR-032). The first answer wins, whoever
+  escalated plus the ones that cannot go to a coordinator (FR-032). Escalating flags a question for
+  the user; it does not lock it: the coordinator may still answer any pending question, escalated or
+  not. The first answer wins, whoever
   gives it; a second answer is refused with the typed code `already_answered` (the first-answer-wins
-  rule of plan decision 9, Q2).
+  rule of `plan.md` M6, line 181).
 - Decision: **minimal M6.** Only what the inbox needs: durable question, answer and done records with
   ids, routing by request id, first answer wins, replay until acknowledged, one pointer to the
   reader. Not built here: attempt and generation fencing (M22), priority levels, the wake table and
@@ -84,11 +93,12 @@ pieces that stop a coordinator from doing real work. Sources: `specs/2286-coordi
 - Decision: **no timers.** The coordinator learns of a record by a pointer typed into its session when
   the record is stored (edge triggered, at most one outstanding pointer); nothing polls. This is the
   existing delivery path of `send_parent_input`, not the M7 event design.
-- Decision: **user-only controls.** Creating a coordinator, changing its projects, starting and
-  removing it, and answering a user question are done by users (owner or operator); a viewer sees
-  everything and changes nothing; no agent has a route to any of them (as M12a).
+- Decision: **user-only controls.** Creating a coordinator, changing its projects, and starting and
+  removing it are done by users (owner or operator); a viewer sees everything and changes nothing;
+  no agent has a route to any of them (as M12a). Answering a question is open to both: a user through
+  `AnswerQuestion`, the coordinator through its `answer_question` tool, first answer wins (FR-033).
 - Decision: **the child state is derived, not stored.** The six states are computed from the unit
-  record, the child session's state and the question records (FR-027); the unit's stored four-value
+  record, the child session's state and the question records (FR-025); the unit's stored four-value
   state is not widened.
 
 ### Open questions (each becomes a clarify question)
@@ -96,11 +106,11 @@ pieces that stop a coordinator from doing real work. Sources: `specs/2286-coordi
 - [NEEDS CLARIFICATION: visibility] Does every user of the tenant see every coordinator, or only the
   creator and owners? Recommended: every owner, operator and viewer sees all coordinators of the
   tenant (as projects are shared today); only owner and operator change them.
-- [NEEDS CLARIFICATION: ready for review] A child is "ready for review" when its worker sent `done`
-  with outcome `succeeded` and a pull request number, and that PR is not merged. Without M8 the
-  orchestrator does not read GitHub, so a merged PR stays "ready for review" until the worker or the
-  coordinator reports `done` for the unit. Recommended: accept this and mark the merge detection as
-  M8's, listed in Out of scope.
+- [NEEDS CLARIFICATION: unit done] What moves a unit to `done` (FR-026)? A worker's `done` message
+  leaves the unit `running`, so the child shows "ready for review". Without M8 the orchestrator does
+  not read GitHub and cannot see a merge. Recommended: only the coordinator's `close_unit` (or
+  removing the coordinator) moves the unit to `done`; merge detection is M8's, listed in Out of
+  scope.
 - [NEEDS CLARIFICATION: who may answer] May an operator answer a question, or only an owner?
   Recommended: owner and operator, as for starting a coordinator.
 
@@ -317,8 +327,8 @@ and the badge.
   explains and links to project setup, creation disabled); no children; no pending questions; an
   answer of only whitespace is refused.
 - **Failure**: a refused `create_coordinator` (`duplicate_name`, `reserved_name`, `invalid_name`,
-  `unknown_project`, `too_many_projects`) shows each with its own text; a failed pod shows its cause
-  (existing `coordinator.pod.*` keys); a `daemon_offline` or `no_capacity` start is shown as "no room
+  `unknown_project`, `too_many_projects`) shows each with its own text; a failed or lost coordinator shows its
+  cause through the daemon-free `coordinator.cause.*` strings (FR-007), never `coordinator.pod.*`; a `daemon_offline` or `no_capacity` start is shown as "no room
   now, try later", never with a daemon name; the link or orchestrator down shows the existing
   connection banner and keeps the last data, read-only.
 - **Concurrency (Principle II)**: two users answer at once (first wins, the other sees
@@ -363,26 +373,12 @@ and the badge.
 - **FR-006**: The chat is the coordinator's own session shown with the existing transcript and
   composer components. Its composer is enabled only in the runtime state `running`; otherwise it
   shows why (each runtime state in words).
-- **FR-007**: The page never shows or mentions a daemon, pod, instance or node. A test scans every
-  rendered string of the page and every answer used by it for daemon ids.
-
-**Web client: children**
-
-- **FR-020**: The client reads a coordinator's children from a new read request, and receives pushed
-  changes for them. A child row has: the session id, project, worktree label, state (FR-027), last
-  activity time, the pull request number if known, and whether a question of it is pending.
-- **FR-021**: Rows are ordered: waiting on you first, then by last activity, newest first.
-- **FR-022**: Opening a row opens that session's transcript in the existing session view, with a
-  breadcrumb back to the coordinator.
-- **FR-023**: A row never names a daemon; the request's answer type has no field that could.
-- **FR-024**: A child ends in `done`, `failed` or `stopped` and stays listed (greyed, collapsible)
-  until the coordinator is removed.
-- **FR-027**: The child state is derived by one pure function in `micold-core` from the unit record,
-  the session's facts and the question records, in this order: a pending question escalated to the
-  user, or a session at a permission prompt: `waiting_on_user`; the unit `failed`: `failed`; the unit
-  `stopped`: `stopped`; `done` with outcome `succeeded` and a pull request, unit not `done`:
-  `ready_for_review`; the unit `done`: `done`; otherwise `working`. The six values are an enum on the
-  wire, translated by the client.
+- **FR-007**: The page never shows or mentions a daemon, pod, instance or node. A failed or lost
+  coordinator shows its cause through new daemon-free strings (`coordinator.cause.*`, e.g. "could not
+  start", "lost, recovering"), mapped from the runtime cause codes; the existing `coordinator.pod.*`
+  strings name a daemon or a pod and stay on the daemons settings page only. A test scans every
+  rendered string of the page (cause strings included) and every answer used by it for daemon ids,
+  pods and nodes.
 
 **Runtime: selection, placement, cross-project tools (M12b, M18, M24 minimal)**
 
@@ -405,6 +401,29 @@ and the badge.
 - **FR-015**: A worker's `send_parent_input` and its new question and done calls (FR-030) reach a
   coordinator on another daemon through the orchestrator.
 
+**Web client: children**
+
+- **FR-020**: The client reads a coordinator's children from a new read request, and receives pushed
+  changes for them. A child row has: the session id, project, worktree label, state (FR-025), last
+  activity time, the pull request number if known, and whether a question of it is pending.
+- **FR-021**: Rows are ordered: waiting on you first, then by last activity, newest first.
+- **FR-022**: Opening a row opens that session's transcript in the existing session view, with a
+  breadcrumb back to the coordinator.
+- **FR-023**: A row never names a daemon; the request's answer type has no field that could.
+- **FR-024**: A child ends in `done`, `failed` or `stopped` and stays listed (greyed, collapsible)
+  until the coordinator is removed.
+- **FR-025**: A child's state is one of six values, shown in this order of precedence: a pending
+  question escalated to the user, or a session at a permission prompt (the existing attention state,
+  answered in the child's own transcript as today, not an inbox item): `waiting_on_user`; the unit
+  `failed`: `failed`; the unit `stopped`: `stopped`; a `done` report with outcome `succeeded` and a
+  pull request, unit not `done`: `ready_for_review`; the unit `done`: `done`; otherwise `working`. The
+  six values are an enum on the wire, translated by the client. The derivation is one pure function
+  (placement in the plan).
+- **FR-026**: A worker's `done` message does not by itself make the unit `done`: the unit stays
+  `running` and the child shows `ready_for_review` (or `working` without a pull request). The unit
+  becomes `done` when the coordinator calls `close_unit` for it or the coordinator is removed. A
+  session that ends after it sent `done` does not turn the unit `stopped` or `failed`.
+
 **Runtime: durable messages and inbox (M6 minimal)**
 
 - **FR-030**: The orchestrator stores messages of three kinds: `question` (child to coordinator),
@@ -414,13 +433,16 @@ and the badge.
   `request_id`. Bodies are at most 16 KiB.
 - **FR-031**: A worker has MCP tools to send a `question` (answered with its request id) and a `done`,
   and a tool `read_inbox` with `ack` to read answers addressed to it. A coordinator has `read_inbox`,
-  `answer_question {request_id, text|option}` and `escalate_question {request_id}`. `send_parent_input`
+  `answer_question {request_id, text|option}`, `escalate_question {request_id}` and
+  `close_unit {session}` (FR-026). The coordinator may answer any pending question, escalated or not;
+  the first answer wins, so its answer after an escalation is accepted unless the user answered first. `send_parent_input`
   remains and writes a record.
 - **FR-032**: A question is addressed to the worker's coordinator. It is "needs you" when the
-  coordinator escalated it, when it is a permission request, or when the coordinator is not
-  `running`. The client's inbox lists every pending question of the coordinator, "needs you" first.
+  coordinator escalated it or when the coordinator is not `running`. Permission prompts are not
+  inbox items. The client's inbox lists every pending question of the coordinator, "needs you" first.
 - **FR-033**: `answer` by a user goes through a new user request `AnswerQuestion {request_id,
-  text|option}`; the first answer to a request id wins, a second is refused `already_answered`
+  text|option}` and by the coordinator through `answer_question`; the first answer to a request id
+  wins, whoever gives it, a second is refused `already_answered`
   naming who answered first and what. Same id and same input replays, other input is
   `request_mismatch`.
 - **FR-034**: An answer is routed down by request id to the asking session. It survives the asker's
@@ -450,9 +472,9 @@ and the badge.
   new pages.
 - **FR-043**: Colours, borders and shadows are theme tokens; the page passes the axe check in light
   and dark and has a screenshot test in both.
-- **FR-044**: Components are the shared ones (`TreeView`, `StatusPill`, `AppDialog`, `ConfirmDialog`,
-  `SettingsCard`, `OverviewCard`, `RelativeTime`, `SelectField`, `ChoiceChip`); a new shared component
-  needs a Principle VIII note in the plan.
+- **FR-044**: The new pages use the same dialogs, status pills, relative times and selectors as the
+  existing pages, so a user meets no new control pattern; the list of shared components to reuse, and
+  a Principle VIII note for any new shared component, are in the plan.
 
 **Delivery**
 
@@ -514,8 +536,11 @@ and the badge.
   (M7); PR events and merge detection (M8); restart ladder (M9); cleanup (M10); approvals and runtime
   merge (M11); git server, lease and epoch (M13, M15); templates (M16); restart on another daemon
   (M19); role preambles and skill shrink (M20); attempt and reader fencing (M22); budgets (M25).
+- Permission prompts as durable records and who may answer them (M7 event, M11 record); the existing
+  attention path for a session at a permission prompt is unchanged.
+- Merge detection (M8): a merged pull request stays `ready_for_review` until `close_unit`.
 - Per-user project access, a coordinator-owned project list, and operator override of placement.
-- The old desktop client and the MCP confirmation dialogs (#2284, closed).
+- The old desktop client and the MCP confirmation dialogs (#2284, closed; split off from M21).
 - Showing or choosing daemons.
 - Editing the coordinator's memory or decisions files from the web client (plan decision 3's
   user-edit rule is a later page).
