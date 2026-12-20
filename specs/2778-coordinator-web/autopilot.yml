@@ -1,0 +1,45 @@
+flow: feature
+issue: 2778
+slug: coordinator-web
+input: "Issue #2778: coordinator in the web client plus the runtime gap (M12b #2447, M18 #2454, M24 #2455, minimal M6). Design only: spec, plan, milestone plan; no build, no PR. Never name any source product."
+labels:
+  - "flow:feature"
+  - enhancement
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-j4m55k
+started: 2026-12-20
+phase: spec
+next_step: Dispatch the round-1 spec review (prompt /tmp/scratch-2778/spec-review-r1-prompt.txt, snapshot 0c2027834c694c9debf0139a0442b9a0a534ed6d:3ad2e55bbecacf714cca348b2571b25c6e2c8891), fix findings, then clarify, plan.md and the milestone plan.
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec-review
+        status: run
+        result: round 1 not yet run
+decisions:
+  - id: D1
+    phase: spec
+    question: Which scope does the design cover?
+    answer: Web UX plus the runtime gap (M12b, M18, M24 minimal, M6 minimal).
+    by: user
+    evidence: jaro's choice on the decision card "Web UX plus the runtime gap", 2026-12-20.
+  - id: D2
+    phase: spec
+    question: Cloud thread overrides
+    answer: No preflight, no branch-start.sh, no PR, no builds; reviewer prompt written to /tmp/scratch-2778 for the orchestrator to dispatch.
+    by: supervisor
+    evidence: unit prompt.
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
