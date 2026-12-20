@@ -30,8 +30,8 @@ both lists and fails if one appears.
 ## Feed
 
 `ChangeKind` is unchanged (`Upsert { entity, after_key }`, `Remove { entity }`, ordered in the
-existing `seq`). The rows are three new `Entity` variants (`Coordinator(CoordinatorView)`,
-`Child(ChildRow)`, `Question(QuestionRow)`, then `Task(TaskRow)` in M5 and `Pr(PrRow)` in M6) and the
+existing `seq`). The rows are five new `Entity` variants (`Coordinator(CoordinatorView)` in M1,
+`Question(QuestionRow)` in M3, `Child(ChildRow)` in M4, then `Task(TaskRow)` in M5 and `Pr(PrRow)` in M6) and the
 matching `EntityRef` tuple variants holding a `String`, as the built `Daemon(String)` does:
 `Coordinator(String)` (the id), `Child(String)` (the unit), `Question(String)` (the request id),
 `Task(String)` (the task id), `Pr(String)` (`<project>#<number>`); removing a coordinator removes its

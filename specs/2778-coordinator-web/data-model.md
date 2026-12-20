@@ -61,10 +61,13 @@ row (FR-033). Index `(tenant_id, coordinator_id, seq)`.
 
 An `event` row has `from_session` = `runtime`, `to_session` the recipient (a worker's session, or
 NULL for the coordinator), `subject` the event type and PR (`ci_failed #12`), `body` the failing
-check names or the reason, and `request_id` = `<event_type>:<project>#<number>:<head commit or
-state>:<recipient>` (a `task_blocked` event: `task_blocked:<task id>:<cause>:coordinator`). The
-unique key makes a second store of the same event a no-op, which is the "sent once" rule (FR-073,
-FR-077). Events are never questions: they have no `message_state.answered_by`; they use `acked_at`
+check names or the reason, and `request_id` keys the transition, not its content: `<event_type>:<project>#<number>:v<version>:<recipient>`,
+where `version` is the monitor's `version` after the transition (a `task_blocked` event:
+`task_blocked:<task id>:v<version>:coordinator`, `version` the task's). Two transitions of the same
+type on one head (reason `no_token`, then `rate_limited`, then `no_token`; `changes_requested`,
+`approved`, `changes_requested`; a task blocked, cleared and blocked again by another dependency) differ in
+`version`, so each is stored; a replay of one transition recomputes from the same stored record, finds the
+same `version` and so the same key, and is a no-op, which is the "sent once" rule (FR-073, FR-077). Events are never questions: they have no `message_state.answered_by`; they use `acked_at`
 and `pointer_pending` like an `answer`, and a worker's `read_inbox` lists its copies under `events`.
 `asker gone` (FR-074) is `asker_gone_at` set on the worker's copy when its session has ended.
 
@@ -97,6 +100,7 @@ $2 AND answered_by IS NULL`; zero rows is `already_answered` (the winner is then
 | `after_task` | TEXT NULL | one task id of the same queue (FR-061) |
 | `state` | TEXT | `queued`, `running`, `done`, `failed`, `cancelled`, `blocked` (FR-060) |
 | `cause` | TEXT NULL | when `blocked`: `dependency`, `project_unselected`, `project_removed` |
+| `version` | BIGINT | starts at 1, +1 at every state or `cause` change, in the same transaction; keys a `task_blocked` event |
 | `unit_id` | TEXT NULL | set when the start created the unit; the unit's key `coordinator + project / task-<short id>` is what a boot step finds |
 | `created_at`, `updated_at`, `started_at` | BIGINT | unix seconds |
 
@@ -122,7 +126,8 @@ or finished task is refused `task_running` or `task_finished`. A cancelled depen
 dependents; clearing the edge makes them `queued`.
 
 Pure functions in `crates/micold-core/src/orchestrator/queue.rs` (table-tested):
-`next_startable(tasks, selection, unit_states) -> Vec<TaskId>` (queued tasks whose `after` is `done`
+`next_startable(tasks, selection, coordinator_runtime) -> Vec<TaskId>` (empty unless
+`coordinator_runtime` is `running` (FR-068); else the queued tasks whose `after` is `done`
 and whose project is selected, in position order; the caller tries them in order and a `no_capacity`
 skips to the next); `edge_check(tasks, task, after) -> Result<(), UnknownTask | DependencyCycle>`;
 `task_final_state(unit_end, latest_done_outcome) -> done | failed` (FR-063: `close_unit` with a
@@ -145,11 +150,14 @@ latest `succeeded` is `done`; `failed` or no `done` is `failed`; unit `failed`/`
 | `review` | TEXT | `none`, `approved`, `changes_requested` |
 | `head_sha` | TEXT NULL | the commit the record describes |
 | `url` | TEXT NULL | the pull request page on GitHub as GitHub reports it |
+| `version` | BIGINT | starts at 1, +1 in the transaction of every stored transition (an event is stored with the record that carries it); keys the `event` messages |
 | `ended_at` | BIGINT NULL | set by FR-075; the record stays until the coordinator is removed |
 | `read_at`, `created_at` | BIGINT | |
 
 Unique `(tenant_id, project, number)` where `ended_at IS NULL`: one monitor per PR (FR-070); a
-second registration finds it (same coordinator: no change; another coordinator: `pr_watched_elsewhere`).
+second registration finds it (same coordinator: no change; another coordinator: `pr_watched_elsewhere`, from `watch_pr` and
+from `report_pr`; a `report_done` carrying a PR of another coordinator's monitor is still stored and
+links nothing, its result says `pr_link: not_linked`; R15). FR-070 names the code.
 A closed and reopened PR is a new registration (its monitor ended on close).
 
 `pr_monitor_units` `(tenant_id, monitor_id, unit_id)`, PK of all three: the units linked to the PR
@@ -263,7 +271,7 @@ All in `crates/micold-core/src/client_api/messages.rs`; none has a daemon field 
 `ChangeKind` stays `SessionState | DaemonStatus | Upsert { entity, after_key } | Remove { entity }`.
 The feature adds rows to the two row enums in `messages.rs`:
 
-- `Entity` gains `Coordinator(CoordinatorView)`, `Child(ChildRow)`, `Question(QuestionRow)` (M1, M3, M4),
+- `Entity` gains `Coordinator(CoordinatorView)` (M1), `Question(QuestionRow)` (M3), `Child(ChildRow)` (M4),
   `Task(TaskRow)` (M5) and `Pr(PrRow)` (M6);
 - `EntityRef` gains tuple variants holding a `String`, as the built ones do (`Daemon(String)`):
   `Coordinator(String)` (the id), `Child(String)` (the unit), `Question(String)` (the request id),
@@ -285,7 +293,7 @@ orders the spec asks for are applied by the client when it selects: children by 
 (FR-021) and the inbox, "needs you" first (FR-032), are sorted in `child.ts` and
 `needsYouQuestions`, not by feed position; the queue by `position` (`queue.ts`; a reorder is an
 `Upsert` of each changed task); coordinators in the sidebar by name. `order.ts` and
-`applyChanges` get a case each for the three entities (keyed by `id`, `unit`, `request_id`), with
+`applyChanges` get a case each for the five entities (keyed by `id`, `request_id`, `unit`, `id`, `project#number`), with
 the same reducer tests as the built entities, plus a test that a changed `last_activity` does not
 move a row in the store and does move it in the sorted selector.
 

@@ -65,13 +65,13 @@ worker's first prompt. When a task becomes `blocked` the coordinator's `read_inb
 
 | Tool | Callers | Args | Result and refusals |
 |---|---|---|---|
-| `report_pr` | worker | `{number}` | registers or finds the monitor of the worker's project and `number` and links the worker's unit (the unit comes from the caller's session); `{state, ci, review}`; `invalid_pr` for a number below 1 |
+| `report_pr` | worker | `{number}` | registers or finds the monitor of the worker's project and `number` and links the worker's unit (the unit comes from the caller's session); `{state, ci, review}`; `invalid_pr` for a number below 1; `pr_watched_elsewhere` when another coordinator already monitors that PR |
 | `watch_pr` | coordinator | `{project, number}` | registers or finds a monitor with no linked unit; `project_not_assigned`, `pr_watched_elsewhere` |
 | `list_prs` | coordinator | `{}` | the coordinator's monitors: project, number, state, ci with failing check names, review, head, linked unit refs, ready to close per unit |
 | `get_pr` | coordinator | `{project, number}` | one record; `unknown_pr` |
 
 These read the runtime's record, never GitHub, and there is no tool that reads a PR from GitHub (FR-070).
-`report_done` with a `pr` registers the same monitor. A worker has no PR read tool.
+`report_done` with a `pr` registers the same monitor; when another coordinator already monitors that PR the `done` is still stored, no link is made and the result carries `pr_link: not_linked` (a done never fails for a PR). A worker has no PR read tool.
 
 ## Events (M3 kind; produced in M5 and M6)
 

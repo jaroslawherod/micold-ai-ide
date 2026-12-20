@@ -31,9 +31,11 @@ The whole-workspace test run and `mise run gate` are CI's; run a single targeted
    and watch the Queue tab: running and queued rows, `after` shown as "waiting for ...", drag or
    move a queued row, cancel one, fail a worker so its dependent shows blocked; a second window shows
    the same order.
-8. From M6: from a child `@tool report_pr {"number": 12}`, script the fake GitHub PR (`POST
-   /__pr` on the fake, state `failing`), see the chip and one message in the child's inbox; set it
-   `merged` and see "ready to close" on the row within 30 s.
+8. From M6, process mode (no GitHub): from a child `@tool report_pr {"number": 12}`; the row shows the
+   chip with the number and `unknown`, and the PR view has no control that changes it. Then, on
+   `scripts/local-stack-kind.sh` (the only stack with the fake GitHub): script the PR (`POST /__pr` on
+   the fake, state `failing`), see one message in the child's inbox; set it `merged` and see "ready to
+   close" on the row within 30 s.
 9. Search the visible page text for `daemon`, `pod`, `node`, a daemon's name: none.
 
 ## C. Docs

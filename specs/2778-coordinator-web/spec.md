@@ -668,7 +668,7 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 - **FR-070**: The runtime keeps one monitor per pull request, keyed by project and number, not per
   agent and not per unit. It is registered automatically when the runtime learns a unit's PR number
   (a worker's `report_pr {number}` tool, or the PR number in its `done`), or by the coordinator's
-  `watch_pr {project, number}`. Registering the same PR again changes nothing. No agent tool reads
+  `watch_pr {project, number}`. Registering the same PR again changes nothing; a PR already monitored for another coordinator is refused `pr_watched_elsewhere` (a `done` that carries it is still stored and links nothing). No agent tool reads
   GitHub for a PR's state; the agent-side polling this replaces is not offered.
 - **FR-071**: A monitored PR has a record the runtime keeps current: `state` (`open`, `merged`,
   `closed`), `ci` (`none`, `pending`, `passing`, `failing` with the names of the failing checks, or `unknown` with a reason class, FR-078), `review`

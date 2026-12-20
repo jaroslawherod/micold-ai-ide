@@ -223,8 +223,8 @@ a unit ending (the unit-state transition in `directory.rs`); a daemon status cha
 start (one sweep, after the boot reset below). A reservation that is still in flight blocks capacity
 until it expires, so the scheduler sleeps until the earliest `placement_reservations.expires_at`
 (one `sleep_until`, armed only while a row exists): a deadline, not a poll. A sweep loads the
-coordinator's tasks, asks the pure `next_startable(tasks, selection, running)` for the ordered
-candidates, and for each tries to place it through `start_flow.rs` (the same function a direct
+coordinator's tasks, asks the pure `next_startable(tasks, selection, coordinator_runtime)` for the ordered
+candidates (an empty list unless the coordinator is `running`, FR-068: a `failed` or stopped coordinator keeps its queue and starts nothing, and the wake of it turning `running` starts the sweep), and for each tries to place it through `start_flow.rs` (the same function a direct
 `create_worktree` plus `create_session` uses, so there is one start path); a `no_capacity` leaves
 the task `queued` and the sweep continues with the next candidate (FR-062). Rejected: a timer that
 retries every few seconds (the spec forbids the caller polling; a server timer would also fire
@@ -262,9 +262,9 @@ sorts by `position` (the feed never moves a row, data-model.md, *Feed shape*).
 project's token (feature 2126, `crates/micold-daemon/src/orchestrator/github_api.rs`): `HttpGh`
 sends `gh api`-shaped REST and GraphQL requests to `MICOLD_GITHUB_API_URL` (feature 1542; the kind
 and local stacks point it at the fake GitHub, `crates/micold-e2e/src/fake_github.rs`, which serves
-issues, pulls, check runs and `POST /graphql`), `TokenService` chooses the token (mapping, else the
-owner's token, else none) and refuses with `token_refused`, `no_access`, `rate_limited`;
-feature 040 (`specs/040-worktree-pr-ci-status`) built the pull request reading and the pure
+issues, pulls, check runs and `POST /graphql`), `TokenService` (`orchestrator/tokens.rs`) chooses the token (mapping, else the
+owner's token, else none) and `HttpGh::explain` (`github_api.rs`) maps a refusal to `token_refused`, `no_access`, `rate_limited`;
+feature 040 (`specs/040-worktree-pr-ci-status`) built the pull request reading (the daemon's `github_reads.rs`, which `pr_watch.rs` reuses through `github_api::answer` or extends) and the pure
 reductions `CheckStatus` (`none`, `pending`, `passing`, `failing`) and `ReviewState` in
 `crates/micold-core/src/pull_request.rs`, and the batched, aliased GraphQL request of its R2.
 That reading is by branch and returns counts, not names, and it runs for the web client on demand.
@@ -303,9 +303,10 @@ in the record or an event.
 edge is a change of `(ci == failing, head)` for `ci_failed`, of `review == changes_requested` for
 `review_changes`, of `state` for `pr_merged` and `pr_closed`, of the reason class for
 `pr_unreadable`. Events are `event` messages (kind added in M3; `event_type` column), stored with the
-monitor's new record in one transaction, with the message key `<type>:<project>#<number>:<head or
-state>:<recipient>`, so a crash and replay finds its row (the first-answer rule of FR-033 applies the
-same unique key). Delivery is the FR-034 path: one pointer per stored message, edge triggered, the
+monitor's new record in one transaction, with the message key `<type>:<project>#<number>:v<version>:<recipient>`
+(`version` is the record's counter after the transition, data-model.md), so each transition has its own
+key, a repeated reason or review state on one head is not mistaken for a replay, and a crash and replay
+recomputes the same `version` and finds its row (the first-answer rule of FR-033 applies the same unique key). Delivery is the FR-034 path: one pointer per stored message, edge triggered, the
 worker reads `read_inbox`. A merged PR sets no unit state: `ready_to_close = unit != done and pr
 record state == merged`, derived in `child_state`'s caller and carried on `ChildRow` (FR-076).
 
@@ -313,14 +314,23 @@ record state == merged`, derived in `child_state`'s caller and carried on `Child
 from the caller's session, never from an argument), by the `pr` of a `done` report, and (when a task
 unit's worktree branch has a PR the poller finds) not at all: no inference. `watch_pr {project,
 number}` by a coordinator registers a monitor with no linked unit. A PR already monitored for
-another coordinator is refused `pr_watched_elsewhere` (the spec keys a monitor by project and
-number; two coordinators on one PR is the one case it does not define, and refusing is safer than
-two copies of an event). `list_prs`/`get_pr` read the record, never GitHub.
+another coordinator is refused `pr_watched_elsewhere` by `watch_pr` and by `report_pr`; FR-070 names
+the code. A `report_done {pr}` for such a PR is still stored (a `done` never fails for a PR), links
+nothing and says `pr_link: not_linked`. Chosen over giving each coordinator a copy (a monitor keyed by
+project and number has one registrant, one coordinator copy and one end rule, FR-070, FR-073, FR-075;
+a copy per linked coordinator would need an end rule per coordinator). The case is rare (two
+coordinators assigned the same project and the same PR) and the refusal tells the worker at once. A store
+test registers one PR from two coordinators through `watch_pr`, `report_pr` and `report_done`. `list_prs`/`get_pr` read the record, never GitHub.
 
 **Fake GitHub.** `fake_github.rs` gains one `POST /__pr` control (set a PR's state, ci, review,
 head, merged) and answers the by-number aliased GraphQL document from that scripted state; its
-`/__requests` log (built) counts reads for SC-011. The same binary runs in the local stack's kind mode
-(`scripts/local-stack-kind.sh` starts it as Service `fake-github:8080`), so the Playwright journey
-scripts the PR through the control; the first M6 task checks that the process mode of
-`scripts/local-stack.sh` also has it, and if not the journey's PR step runs in kind mode only (the
-kind suite `prs` is the hard gate for SC-011 and SC-012 either way). Rejected: a second fake (two sources of truth).
+`/__requests` log (built) counts reads for SC-011. The same binary runs only in the kind stack
+(`scripts/local-stack-kind.sh:339-345` deploys it as Service `fake-github:8080`); `scripts/local-stack.sh`
+(process mode, which `mise run client-e2e-stack` uses) starts no fake GitHub. **Decision:** the process-mode
+stack is not extended (a second process, a build of the binary and the orchestrator's
+`MICOLD_GITHUB_API_URL` wiring in a script every Playwright run shares, for a path the kind suite covers
+with real pods). So the kind suite `coordinator` mod `prs` alone gates US11's events, reads and restart
+(SC-011, SC-012); the Playwright journey and quickstart B.8's scripted PR state need no GitHub: in process
+mode a worker's `report_pr` (scripted tool) yields a monitor whose `ci` is `unknown` with reason
+`no_token`, which is enough to gate the chip, the read-only view and `ready_to_close` is covered by core
+tables, kind and the jest of the row. Rejected: a second fake (two sources of truth).
