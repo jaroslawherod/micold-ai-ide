@@ -123,8 +123,10 @@ reset_data() {
   say "removed $data"
 }
 
-# dump_db <data dir> [down]: the database of the running cluster into <data>/dumps/app-<UTC>.dump (pg_dump -Fc
-# from the primary pod; written as .tmp, then renamed, so a failed dump leaves no file). With `down` the
+# dump_db <data dir> [down]: the database of the running cluster into <data>/dumps/app-<UTC>-host.dump (pg_dump -Fc
+# from the primary pod; written as .tmp, then renamed, so a failed dump leaves no file). The name has its own
+# `-host` suffix: the CronJob writes app-<UTC>.dump(.tmp) there as root (the postgres image run with sh, no entrypoint), and a dump of the same second
+# would find its .tmp owned by that user in the sticky dumps/ ("Permission denied", #2657 L10). With `down` the
 # file's name is also written to dumps/LAST_DOWN, so the next `up` can tell a dump taken at down from a
 # periodic snapshot. Returns 0 only with a dump or with truly nothing to dump (no data directory, or
 # the cluster has no database release yet); 1 when the cluster holds a database that could not be
@@ -145,10 +147,10 @@ dump_db() {
   fi
   if [ -z "$why" ]; then
     ts="$(date -u +%Y%m%dT%H%M%SZ)"
-    out="$d/dumps/app-$ts.dump"
+    out="$d/dumps/app-$ts-host.dump"
     if kubectl --context "$CONTEXT" -n "$NS" exec "$pod" -c postgres -- pg_dump -Fc -d app 9>&- >"$out.tmp" 2>/dev/null && [ -s "$out.tmp" ] && mv "$out.tmp" "$out"; then
       say "dumped the database to $out"
-      [ "${2:-}" != down ] || echo "app-$ts.dump" >"$d/dumps/LAST_DOWN"
+      [ "${2:-}" != down ] || echo "app-$ts-host.dump" >"$d/dumps/LAST_DOWN"
       return 0
     fi
     rm -f "$out.tmp"

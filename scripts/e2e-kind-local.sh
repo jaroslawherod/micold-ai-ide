@@ -1,19 +1,33 @@
 #!/usr/bin/env bash
-# Shard `local` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
+# Shards `local-a` and `local-b` of CI's `kube-prod-e2e` (#2657 M1, FR-014..FR-017, contracts/e2e-inventory.md): the kind-mode local stack
 # (scripts/local-stack.sh) on the production chart, the daemons as pods micold-daemon-<i> and the database as CloudNativePG.
 # Ported from scripts/local-stack-kind-live.sh. Rows (scripts/e2e-inventory.txt): S1..S4 the script suites, L01..L17 the live
 # run, B1..B3 seeded breakage that must make the state assertions fail. Each prints `check: <ID> ok|skip|FAILED`; the end
-# compares them with the registry.
-#   1. up on a new cluster (L01, SC-004 within 300 s), probe, daemons, sign-in lines, resources, session probe (L02..L06)
+# compares them with the registry rows of the part that ran. The run is split in two parts, one CI shard each, so that each
+# stays within SC-008's 25 minutes (T037; part a ~15 min, part b ~17 min on the runners of recent main runs):
+#   part a (shard local-a): S1..S4, then on one cluster
+#   1. up on a new cluster (L01, SC-004 within 300 s), probe, daemons, sign-in lines, resources, session probe (L02..L06),
+#      the provisioner and a coordinator (L16, L17), the log collection (L13)
 #   2. a marker row, the orchestrator pod and the stack stopped, the database pod and a daemon pod deleted (L07)
-#   3. a rerun reuses the cluster (L08), a stopped node (L09), `down` and a new cluster over the kept data (L10, B1, B2)
-#   4. down and reset (L11), an ephemeral run with three daemons (L12), a cluster without the data mount (B3)
+#   3. a rerun reuses the cluster (L08), a stopped node (L09)
+#   4. a cluster without the data mount (B3), down and reset (L11), an ephemeral run with three daemons (L12), the
+#      phase durations (L14)
+#   part b (shard local-b): its own new cluster up to the state part a's L07 leaves (no row), then `down` and a new cluster
+#   over the kept data (L10), the secret scan (L15) and the seeded breakage of that recreation (B1, B2). B1 and B2 need
+#   L10's positive control, which is why they travel with it; they take ~11 of part b's minutes.
+# MICOLD_E2E_PART=a|b runs one part (what CI does); unset runs a, then b, each as its own process on a new cluster.
 # Needs docker or podman, kind, kubectl, helm, cargo, node and openssl; Linux amd64 only.
 #   MICOLD_E2E_KEEP=1  keep the cluster afterwards   MICOLD_E2E_LOG_DIR  failure logs (target/e2e-logs/micold-local)
 # Prints each phase's duration (`phase <name> <n>s`, L14) and a table of them at the end.
 
 set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+PART="${MICOLD_E2E_PART:-all}"
+case "$PART" in
+  a | b) ;;
+  all) rc=0; for PART in a b; do MICOLD_E2E_PART="$PART" "$0" || rc=1; done; exit "$rc" ;;
+  *) echo "e2e-kind-local: MICOLD_E2E_PART must be a, b or unset, not '$PART'" >&2; exit 2 ;;
+esac
 SCRIPT_NAME=e2e-kind-local
 CLUSTER=micold-local
 NS=micold
@@ -23,11 +37,14 @@ LOG_DIR="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/$CLUSTER}"
 . "$ROOT/scripts/e2e-kind-common.sh"
 require_environment openssl node
 
+# row <part> <ID> <command...>: run_check when this run is that part; another part's row is not this run's business.
+row() { local p="$1"; shift; [ "$PART" = "$p" ] || return 0; run_check "$@"; }
+
 # S1..S4: the script suites that need no cluster.
-run_check S1 bash "$ROOT/scripts/tests/chart-local.test.sh" || exit 1
-run_check S2 bash "$ROOT/scripts/tests/local-stack-kind.test.sh" || exit 1
-run_check S3 bash "$ROOT/scripts/tests/local-stack-probe.test.sh" || exit 1
-run_check S4 bash "$ROOT/scripts/tests/dockerfile-web.test.sh" || exit 1
+row a S1 bash "$ROOT/scripts/tests/chart-local.test.sh" || exit 1
+row a S2 bash "$ROOT/scripts/tests/local-stack-kind.test.sh" || exit 1
+row a S3 bash "$ROOT/scripts/tests/local-stack-probe.test.sh" || exit 1
+row a S4 bash "$ROOT/scripts/tests/dockerfile-web.test.sh" || exit 1
 
 stack=""
 LOG="$(mktemp)"
@@ -107,16 +124,17 @@ phase warm-cache warm_cache
 
 # L01 and SC-004: the first up with default settings reaches the summary within 300 s.
 first_up() { up && [ "$up_s" -le 300 ] || { say "SC-004: up took ${up_s:-?} s, over 300 s" >&2; return 1; }; }
-run_check L01 first_up || { cat "$LOG"; compare_registry local || true; exit 1; }
-fresh_s=$up_s
+# Part b has no L01 of its own: its new cluster is the baseline below, which is also timed by `phase up`.
+row a L01 first_up || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; }
+[ "$PART" != a ] || fresh_s=$up_s
 
-run_check L02 probe first || note_rc 1
+row a L02 probe first || note_rc 1
 # L03: both daemons registered and online; each went through the enrollment init container once.
 init_ran() { local i; for i in 0 1; do [ "$(k -n "$NS" get pod "micold-daemon-$i" -o jsonpath='{.status.initContainerStatuses[0].state.terminated.exitCode}')" = 0 ] || return 1; done; }
 l03() { both_daemons && init_ran; }
-run_check L03 l03 || note_rc 1
+row a L03 l03 || note_rc 1
 sign_in_lines() { local i; for i in 0 1; do grep -q "local-stack: sign in .*pod/micold-daemon-$i -c daemon -- claude auth login" "$LOG" || { say "no sign-in line for pod/micold-daemon-$i" >&2; return 1; }; done; }
-run_check L04 sign_in_lines || note_rc 1
+row a L04 sign_in_lines || note_rc 1
 resources() {
   local i res
   for i in 0 1; do
@@ -126,8 +144,8 @@ resources() {
   res="$(k -n "$NS" get pod -l app.kubernetes.io/component=orchestrator -o jsonpath='{range .items[0].spec.containers[*]}{.resources.limits.cpu}{.resources.requests.cpu}{end}')"
   [ -z "$res" ] || { say "the orchestrator has resources: '$res'" >&2; return 1; }
 }
-run_check L05 resources || note_rc 1
-run_check L06 phase session-probe env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-session-probe.sh" || note_rc 1
+row a L05 resources || note_rc 1
+row a L06 phase session-probe env MICOLD_PROBE_TIMEOUT=120 "$ROOT/scripts/local-stack-session-probe.sh" || note_rc 1
 # L16 (#2689, FR-020, SC-007; #2722): the listener is Ready, and a daemon added through the owner's client
 # API gets its DaemonInstance Ready, enrols and runs a structured session in its pod; then it is removed.
 provisioned_ready() {
@@ -157,7 +175,7 @@ provisioned_ready() {
   [ "$phase" = Ready ] || { say "the provisioned daemon's instance is $phase, not Ready in 120 s" >&2; return 1; }
   [ "$session" = 1 ] || { say "the provisioned daemon did not enrol and run a session" >&2; return 1; }
 }
-run_check L16 provisioned_ready || note_rc 1
+row a L16 provisioned_ready || note_rc 1
 # L17 (#2460, #2722): a coordinator created through the owner's client API gets its own daemon pod
 # (DaemonInstance role coordinator), which enrols, and the coordinator is `running` with a session
 # within 240 s; then it is removed and its instance released (#2460 M3).
@@ -193,16 +211,18 @@ coordinator_runs() {
   [ -n "$d" ] && [ "$role" = coordinator ] || { say "coordinator local-c1 has no own pod (daemon '$d', instance role '$role')" >&2; return 1; }
   [ -n "$session" ] || { say "coordinator local-c1 runs no session" >&2; return 1; }
 }
-run_check L17 coordinator_runs || note_rc 1
+row a L17 coordinator_runs || note_rc 1
 
 # L13: on failure the pods, `describe` and every container log are collected (here: collected now and found non-empty).
 logs_collected() { collect_logs && [ -s "$LOG_DIR/pods.txt" ] && [ -s "$LOG_DIR/describe.txt" ] && [ -s "$LOG_DIR/logs.txt" ]; }
-run_check L13 logs_collected || note_rc 1
+row a L13 logs_collected || note_rc 1
 
 # L07: state survives the pod deletes and a stopped stack; a deleted daemon pod returns with its volume and no new token.
-psql "CREATE TABLE IF NOT EXISTS local_stack_marker (v text); INSERT INTO local_stack_marker VALUES ('kept')" >/dev/null
-daemons_before="$(psql "SELECT count(*) FROM daemons")"
-tokens_before="$(tokens_hash)"
+if [ "$PART" = a ]; then
+  psql "CREATE TABLE IF NOT EXISTS local_stack_marker (v text); INSERT INTO local_stack_marker VALUES ('kept')" >/dev/null
+  daemons_before="$(psql "SELECT count(*) FROM daemons")"
+  tokens_before="$(tokens_hash)"
+fi
 survive() {
   k -n "$NS" delete pod -l app.kubernetes.io/component=orchestrator --wait=true || return 1
   stop_stack
@@ -227,7 +247,7 @@ survive() {
   [ "$(k -n "$NS" exec micold-daemon-1 -c daemon -- sh -c 'cat "$HOME/.e2e-volume-marker"')" = kept ] || { say "the deleted daemon pod lost its volume content" >&2; return 1; }
   [ "$(tokens_hash)" = "$tokens_before" ] || { say "the daemon tokens changed" >&2; return 1; }
 }
-run_check L07 survive || note_rc 1
+row a L07 survive || note_rc 1
 
 # L08: a rerun reuses the cluster, at most 70 percent of L01's time (SC-006); the data is in the layout directories.
 reuse() {
@@ -241,7 +261,7 @@ reuse() {
     [ -n "$(ls -A "$DATA/$sub" 2>/dev/null)" ] || { say "nothing was written to $DATA/$sub" >&2; return 1; }
   done
 }
-run_check L08 reuse || note_rc 1
+row a L08 reuse || note_rc 1
 stop_stack
 
 # L09: a stopped node (a host reboot).
@@ -251,12 +271,11 @@ stopped_node() {
   grep -q "is stopped; starting it" "$LOG" || { say "the rerun did not start the stopped node" >&2; return 1; }
   probe restarted && both_daemons && marker_kept
 }
-run_check L09 stopped_node || note_rc 1
+row a L09 stopped_node || note_rc 1
 stop_stack
 
 # L10: `down` dumps the database and deletes the cluster; a new cluster over the kept data brings everything back, with no
 # new enrollment token (SC-005). B1 and B2 below break one thing each and the same assertions must fail.
-tokens_before="$(tokens_hash)"
 # enrollment_stamps: for every daemon, the checksums of the certificate files its enrollment init container wrote
 # (`micold-daemon enroll --out-dir <dir>/enrollment`). Enrolling again would write new ones; a daemon that kept its volume keeps them.
 # Fails (and prints nothing) when a daemon cannot be asked or has no certificate, so a kubectl error is never read as "unchanged".
@@ -276,7 +295,21 @@ daemon_state_back() {
     && [ "$(k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'ls -A "$HOME" | head -c 1')" != "" ] \
     && now="$(enrollment_stamps)" && [ -n "$stamps_before" ] && [ "$now" = "$stamps_before" ]
 }
-stamps_before="$(enrollment_stamps)" || say "L10: the daemons have no enrollment files before the recreation" >&2
+# b_baseline (part b only): the state part a's L01..L09 leave before L10: a new cluster up, both daemons online, the marker row
+# and a marker in daemon-0's volume, the daemons and tokens recorded, the enrollment stamps taken, the stack stopped.
+b_baseline() {
+  up || return 1
+  both_daemons || return 1
+  psql "CREATE TABLE IF NOT EXISTS local_stack_marker (v text); INSERT INTO local_stack_marker VALUES ('kept')" >/dev/null || return 1
+  k -n "$NS" exec micold-daemon-0 -c daemon -- sh -c 'echo kept >"$HOME/.e2e-volume-marker"' || return 1
+  daemons_before="$(psql "SELECT count(*) FROM daemons")"
+  tokens_before="$(tokens_hash)"
+  stamps_before="$(enrollment_stamps)" || { say "L10: the daemons have no enrollment files before the recreation" >&2; return 1; }
+  stop_stack
+}
+if [ "$PART" = b ]; then
+  b_baseline || { cat "$LOG"; compare_registry "local-$PART" || true; exit 1; }
+fi
 recreate() {
   "$ROOT/scripts/local-stack.sh" down || return 1
   kind get clusters | grep -qx "$CLUSTER" && { say "down left the cluster" >&2; return 1; }
@@ -287,7 +320,7 @@ recreate() {
   [ "$(psql "SELECT count(*) FROM daemons")" -ge "$daemons_before" ] || { say "registered daemons were lost by recreation" >&2; return 1; }
   no_new_tokens || { say "SC-005: a new enrollment token was minted" >&2; return 1; }
 }
-run_check L10 recreate || note_rc 1
+row b L10 recreate || note_rc 1
 
 # L15: the secret scan of P4 against the local release: what the layout's secrets/ files hold appears in no `helm get values`,
 # pod spec or container log (Secrets hold it, and only Secrets).
@@ -307,7 +340,7 @@ local_secret_scan() {
   done
   [ "$found" -eq 0 ]
 }
-run_check L15 local_secret_scan || note_rc 1
+row b L15 local_secret_scan || note_rc 1
 stop_stack
 
 # B1..B3: seeded breakage. Each breaks one thing and the matching assertion must fail; `ok` means the control failed as required.
@@ -339,7 +372,7 @@ b1() {
   if daemon_state_back; then say "B1: the daemon-state assertion passed on an emptied daemon-pvc-0" >&2; return 1; fi
   return 0
 }
-run_check B1 b1 || note_rc 1
+row b B1 b1 || note_rc 1
 stop_stack
 # B2: the CA regenerated: the daemons must not come back online without a new enrollment.
 b2() {
@@ -353,7 +386,7 @@ b2() {
   fi
   return 0
 }
-run_check B2 b2 || note_rc 1
+row b B2 b2 || note_rc 1
 stop_stack
 # B3: a cluster created without the data mount: up must refuse naming local-stack-down.
 b3() {
@@ -364,7 +397,7 @@ b3() {
   if [ "$r" -eq 0 ]; then say "B3: up accepted a cluster without the data mount" >&2; return 1; fi
   grep -q "local-stack-down" "$LOG"
 }
-run_check B3 b3 || note_rc 1
+row a B3 b3 || note_rc 1
 stop_stack
 
 # L11: down keeps the data directory; reset (no sudo) removes it; reset with nothing there exits 0.
@@ -375,7 +408,7 @@ down_reset() {
   [ ! -e "$DATA" ] || { say "reset left $DATA" >&2; return 1; }
   "$ROOT/scripts/local-stack.sh" reset
 }
-run_check L11 down_reset || note_rc 1
+row a L11 down_reset || note_rc 1
 
 # L12: ephemeral with three daemons: exactly the orchestrator, three daemon pods, the database and the web pod run; TERM deletes the cluster.
 ephemeral() {
@@ -389,7 +422,7 @@ ephemeral() {
   stop_stack
   ! kind get clusters | grep -qx "$CLUSTER" || { say "TERM with MICOLD_LOCAL_EPHEMERAL=1 left the cluster" >&2; return 1; }
 }
-run_check L12 ephemeral || note_rc 1
+row a L12 ephemeral || note_rc 1
 
 # L14: each phase printed its duration: the `phase <name> <n>s` lines above, at least eight, among them the ones the budget is read from.
 phases_timed() {
@@ -400,9 +433,9 @@ phases_timed() {
     grep -qE "^e2e-kind-local: phase $name [0-9]+s$" "$PHASES" || { say "no duration line for phase $name" >&2; return 1; }
   done
 }
-run_check L14 phases_timed || note_rc 1
+row a L14 phases_timed || note_rc 1
 
-compare_registry local || note_rc 1
+compare_registry "local-$PART" || note_rc 1
 say "phase seconds (SC-008: the shard under 25 min):"; sed 's/^e2e-kind-local: /  /' "$PHASES"
 say "ok in $((SECONDS - started)) s"
 exit "$rc"
