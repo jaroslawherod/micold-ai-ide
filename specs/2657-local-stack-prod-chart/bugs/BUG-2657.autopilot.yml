@@ -9,8 +9,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-dxxprd
 started: 2026-12-20
-phase: review
-next_step: Round 1 bug-rubric review (prompt in /tmp/scratch-2657/review-prompt.txt), then the PR
+phase: pr
+next_step: push the branch; the orchestrator opens the PR (PR body /tmp/scratch-2657/pr-body.md)
 prs: []
 milestones:
   - id: M1
@@ -30,10 +30,11 @@ reviews:
   - review: Review bug patch
     round: 1
     scope: M1
-    head: 00559ed275579e17b59c5288d2638c7523529f24
     snapshot: "fe355ba2cc670984762c5cf0f6f51a3fd08b034b:00559ed275579e17b59c5288d2638c7523529f24"
-    verdict: pending
-declined: []
+    head: 0e3096b118c41958a4da3a566f62ce80a17ca956
+    verdict: "MINOR-ONLY F1,F2 fixed (checked by targeted tests)"
+declined:
+  - 'review A F1: not applied as proposed (carried paths stay in ordered: a carried order adopts its project, so the guard would hide it); instead carried orders are sent only when the daemon lists no project of its own (carried_locations), test a_daemon_listing_a_project_of_its_own_is_left_alone_beside_a_carried_placement'
 handover: None.
 escalation: None.
 followups: []
