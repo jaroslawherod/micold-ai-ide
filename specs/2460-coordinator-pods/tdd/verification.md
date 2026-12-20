@@ -4,9 +4,9 @@ verdict: FAIL
 standard: .specify/extensions/tdd/templates/tdd-test-quality-rubric.md # rubric graded against
 verified_at: a3b78fa42 # short SHA audited (branch close-2460)
 scope: M4 diff (521f5ddd6^..521f5ddd6, squashed) and M5 diff (521f5ddd6..a3b78fa42); M1-M3 acceptance coverage only
-behaviors: 24 # derived from tasks.md/cycle-log (no tdd/test-list.md exists): M4 T033-T040 (9), M5 T041-T048 (8) cycle-log entries, see table
+behaviors: 17 # rows of the table below (M4 8, M5 9); 2 are NOT_APPLICABLE (kind e2e and docs)
 proven: 0 # no per-behaviour test-list ids; nothing PROVEN by the rubric's strict definition for M4
-likely: 14
+likely: 8
 test_after: 7 # M4 (5) + M5 (2): no red recorded
 no_test: 0
 high_smells: 0
