@@ -725,6 +725,35 @@ pub fn settings_json(
     serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
 }
 
+/// The per-session settings `json` with a workspace's deny rules appended (#2778, FR-093,
+/// FR-096): the managed rules and every non-harness repository's path rules anchored under
+/// `./<label>/` (`WorkspacePlan::deny`). Only `deny` grows; nothing is allowed, so no harness rule
+/// loosens them. A one-repository workspace passes no rules and the file is unchanged.
+pub fn with_workspace_deny(json: &str, deny: &[String]) -> String {
+    if deny.is_empty() {
+        return json.to_owned();
+    }
+    let mut doc: serde_json::Value =
+        serde_json::from_str(json).expect("the settings file is built by settings_json");
+    let rules = doc
+        .as_object_mut()
+        .expect("settings are an object")
+        .entry("permissions")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .expect("permissions are an object")
+        .entry("deny")
+        .or_insert_with(|| serde_json::json!([]));
+    if let Some(list) = rules.as_array_mut() {
+        for rule in deny {
+            if !list.iter().any(|r| r == rule) {
+                list.push(serde_json::Value::String(rule.clone()));
+            }
+        }
+    }
+    serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
+}
+
 /// The default per-session settings directory under the daemon's data dir. Falls back to the system
 /// temp dir if no data dir resolves (e.g. a headless CI environment).
 pub fn default_settings_dir() -> PathBuf {
@@ -932,6 +961,23 @@ mod tests {
         );
         assert!(!json.contains("mcp__micold__create_worktree"));
         assert!(!json.contains("\"allow\""));
+    }
+
+    #[test]
+    fn a_workspace_appends_its_anchored_denies_and_allows_nothing() {
+        let deny = vec!["Read(./web/secrets/**)".to_owned()];
+        for guarded in [false, true] {
+            let base = settings_json("http://h", "t", None, guarded, None);
+            let parsed: serde_json::Value =
+                serde_json::from_str(&with_workspace_deny(&base, &deny)).unwrap();
+            let rules = parsed["permissions"]["deny"].as_array().unwrap();
+            assert!(
+                rules.iter().any(|r| r == "Read(./web/secrets/**)"),
+                "{parsed}"
+            );
+            assert!(parsed["permissions"].get("allow").is_none());
+            assert_eq!(with_workspace_deny(&base, &[]), base);
+        }
     }
 
     #[test]

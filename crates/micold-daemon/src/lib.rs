@@ -82,5 +82,6 @@ pub mod supervisor;
 pub mod task_tokens;
 pub mod terminal;
 pub mod work_orders;
+pub mod workspace_root;
 
 pub use server::run;
