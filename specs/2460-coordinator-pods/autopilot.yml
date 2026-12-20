@@ -66,7 +66,6 @@ milestones:
     deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap), latest per coordinator, shown by get_coordinator_runtime.backup, deleted on removal; kind C4 backup wait (D15, split D17)"
     state: merged
     pr: 2756
-    sha: 521f5ddd6714a523f224761cc3d57eeccf0fcb64
   - id: M5
     tasks: "T041–T048"
     tier: full
@@ -710,6 +709,18 @@ reviews:
     snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
     head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
     verdict: "CLEAN: one MINOR (64 MiB PENDING_BUDGET only in drift-M4.md), accepted"
+  - review: "Review A M5 (code-review high)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe
+    verdict: pending
+  - review: "Review B M5 (conformance)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe
+    verdict: pending
 declined:
   - review: "Review A M4 round 1"
     milestone: M4
