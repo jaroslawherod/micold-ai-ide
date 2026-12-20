@@ -17,7 +17,7 @@ use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::provisioning::{
     FailureCause, ProvisionFailure, ProvisionKind, Step,
 };
-use micold_core::orchestrator::{TenantId, UnitState, UnitStore as _};
+use micold_core::orchestrator::{AreaFate, TenantId, UnitState, UnitStore as _};
 use micold_daemon::orchestrator::db::coordinator_runtime::{
     RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -630,11 +630,168 @@ async fn a_lost_pod_is_retired_and_replaced_and_its_session_is_briefed_from_the_
 
     let _new = link_cloning(&api, &d2).await;
     let view = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
-    assert_eq!(view["briefing"].as_str(), Some(briefing), "{view}");
+    // #2460 M5 (US5.4, US6.4): no backup was stored, so no restore went out, and the briefing ends
+    // saying the area is gone.
+    let started = view["briefing"].as_str().unwrap();
+    assert!(started.starts_with(briefing), "{view}");
+    assert!(started.contains("state area is gone"), "{started}");
+    assert!(view["backup"].is_null(), "{view}");
+    assert_eq!(view["attempts"], json!(1), "{view}");
     assert_eq!(
         stored(dir.path(), &c1).await.instance.as_deref(),
         Some(d2.as_str())
     );
+}
+
+// --- #2460 M5: the area restored on the new instance (FR-024, US6.2, US6.3) ---------------------
+
+/// A bundle of an area of `coordinator` with `notes/old.md` committed, made under `dir`, and its
+/// `state` head.
+fn area_bundle(dir: &Path, coordinator: &str) -> (Vec<u8>, String) {
+    let area = StateArea::at(dir, coordinator).unwrap();
+    area.ensure("release").unwrap();
+    std::fs::write(area.worktree().join("notes/old.md"), "kept").unwrap();
+    assert!(area.commit_changes().unwrap());
+    let bundle = area.bundle(micold_daemon::state_area::BUNDLE_CAP).unwrap();
+    (bundle.bytes.unwrap(), bundle.head)
+}
+
+/// Store `bundle` as `coordinator`'s backup from `daemon`, its current instance's; with
+/// `over_cap`, then an over-cap notice, which keeps those bytes (US6.3).
+async fn store_backup(
+    data: &Path,
+    coordinator: &str,
+    daemon: &str,
+    bundle: Vec<u8>,
+    head: &str,
+    over_cap: bool,
+) {
+    let (coordinator, daemon, head) = (coordinator.to_owned(), daemon.to_owned(), head.to_owned());
+    read(data, move |db| {
+        let store = SqlCoordinatorRuntimeStore::new(db, TenantId::default());
+        let row = micold_daemon::orchestrator::db::coordinator_runtime::BackupRow {
+            coordinator: coordinator.clone(),
+            head,
+            size: bundle.len() as u64,
+            bundle,
+            received_at: 1,
+        };
+        assert!(store.put_backup_from(&daemon, &row, 1).unwrap());
+        if over_cap {
+            assert!(store.mark_over_cap_from(&daemon, &coordinator, 2).unwrap());
+        }
+    })
+    .await;
+}
+
+/// A coordinator running with a unit whose pod is then lost with `bundle` as its backup, stored
+/// after the old daemon's link dropped (so no bundle of its own replaces it): the coordinator, the
+/// new instance's daemon running it, and its view.
+async fn recovered_with_backup(
+    dir: &Arc<tempfile::TempDir>,
+    api: &Api,
+    ws: &mut Ws,
+    service: &ProvisioningService,
+    bundle: Vec<u8>,
+    head: &str,
+    over_cap: bool,
+) -> (String, Cloning, Value) {
+    let (c1, d1, cloning) = running_with_a_unit(api, ws, service).await;
+    cloning.linked.drop_link();
+    store_backup(dir.path(), &c1, &d1, bundle, head, over_cap).await;
+    let d2 = replaced(api, service, &d1).await;
+    let new = link_cloning(api, &d2).await;
+    let view = runtime_when(ws, &c1, |v| v["state"] == "running").await;
+    (c1, new, view)
+}
+
+/// US6.2, US6.3, FR-024, SC-008 in-process: a pod lost with a backup (one marked over the cap,
+/// its bytes kept) comes back with the backed-up area, history and all, on the new daemon before
+/// its session starts there; the briefing says restored with the backup's head; the cause stays
+/// clear and no attempt is counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_pod_with_a_backup_comes_back_with_its_area_restored() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let made = tempfile::tempdir().unwrap();
+    // The coordinator's id is known only once it is created: the bundle is made for any id and
+    // its directory name does not travel (the bundle holds branches only).
+    let (bundle, head) = area_bundle(made.path(), "any");
+    let (c1, new, view) =
+        recovered_with_backup(&dir, &api, &mut ws, &service, bundle, &head, true).await;
+
+    let area = StateArea::at(&new.data(), &c1).unwrap();
+    assert_eq!(
+        std::fs::read_to_string(area.worktree().join("notes/old.md")).unwrap(),
+        "kept"
+    );
+    let log = std::process::Command::new("git")
+        .arg("-C")
+        .arg(area.worktree())
+        .args(["log", "--format=%H"])
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&log.stdout).contains(&head),
+        "its commit is in the history"
+    );
+    let briefing = view["briefing"].as_str().unwrap();
+    assert!(
+        briefing.contains("restored from its last backup"),
+        "{briefing}"
+    );
+    assert!(briefing.contains(&head), "{briefing}");
+    assert!(!briefing.contains("is gone"), "{briefing}");
+    assert_eq!(
+        view["backup"]["cause"],
+        json!("coordinator.backup.over_cap"),
+        "{view}"
+    );
+    assert_eq!(
+        view["attempts"],
+        json!(1),
+        "the recovery's own, as with no backup: {view}"
+    );
+}
+
+/// FR-024: a backup the new daemon cannot verify gives a new area, briefed as gone, and the
+/// backup's cause `coordinator.backup.restore_failed`; the coordinator runs, no attempt counted.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_backup_that_does_not_verify_gives_a_new_area_and_the_restore_failed_cause() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack(Arc::clone(&dir), Arc::clone(&fake), true).await;
+    let mut ws = api.client().await;
+    let (c1, new, view) = recovered_with_backup(
+        &dir,
+        &api,
+        &mut ws,
+        &service,
+        b"not a bundle".to_vec(),
+        "h1",
+        false,
+    )
+    .await;
+
+    let briefing = view["briefing"].as_str().unwrap();
+    assert!(briefing.contains("state area is gone"), "{briefing}");
+    assert_eq!(view["cause"], Value::Null, "{view}");
+    assert_eq!(
+        view["attempts"],
+        json!(1),
+        "the recovery's own, as with no backup: {view}"
+    );
+    let view = runtime_when(&mut ws, &c1, |v| {
+        v["backup"]["cause"] == "coordinator.backup.restore_failed"
+    })
+    .await;
+    assert_eq!(view["state"], "running", "{view}");
+    let area = StateArea::at(&new.data(), &c1).unwrap();
+    assert!(area.exists() && !area.worktree().join("notes/old.md").exists());
 }
 
 /// FR-013, FR-014, SC-004: an orchestrator restarted mid-start takes over the interrupted start on
@@ -682,7 +839,13 @@ async fn a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_sec
     assert_eq!(ids(&service).await, vec![d2.clone()], "never two instances");
     let _new = link_cloning(&api, &d2).await;
     let running = runtime_when(&mut ws, &c1, |v| v["state"] == "running").await;
-    assert_eq!(running["briefing"], view["briefing"], "{running}");
+    // The prepared briefing is kept across the restart; the start adds the area sentence (M5).
+    let kept = view["briefing"].as_str().unwrap();
+    assert_eq!(
+        running["briefing"].as_str(),
+        Some(AreaFate::Gone.append_to(kept.to_owned()).as_str()),
+        "{running}"
+    );
     let after = stored(dir.path(), &c1).await;
     assert_eq!(
         (after.instance.as_deref(), after.attempts),

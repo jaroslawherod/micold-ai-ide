@@ -1851,7 +1851,7 @@ impl DaemonState {
         use crate::state_area::{StartRefusal, StateArea, WORKTREE};
         let data = self.data_dir().ok_or(StartRefusal::NoDataDir)?;
         let area = StateArea::at(data, coordinator).map_err(StartRefusal::InvalidId)?;
-        if require_existing && !area.exists() {
+        if require_existing && !area.exists_once_shaped() {
             return Err(StartRefusal::AreaMissing);
         }
         let area_created = area.ensure(name).map_err(StartRefusal::Io)?;
@@ -1900,6 +1900,45 @@ impl DaemonState {
             session,
             area_created,
         })
+    }
+
+    /// Whether `coordinator`'s area is on this daemon, its lost worktree aside (#2460 M5).
+    pub fn has_coordinator_area(&self, coordinator: &str) -> bool {
+        self.data_dir()
+            .and_then(|data| crate::state_area::StateArea::at(data, coordinator).ok())
+            .is_some_and(|area| area.exists())
+    }
+
+    /// Restore a coordinator's area from the orchestrator's backup `bundle`
+    /// (`CoordinatorAreaRestore`, #2460 M5, FR-024): a restored area's tagged project is registered
+    /// and the area watched, as a created one's is. An area that is there is left as it is. A bundle
+    /// that does not verify is `InvalidData` and leaves nothing. **Blocking**: it runs `git`.
+    pub fn restore_coordinator_area(
+        &self,
+        coordinator: &str,
+        name: &str,
+        bundle: &[u8],
+    ) -> io::Result<crate::state_area::Restore> {
+        use crate::state_area::{Restore, StateArea};
+        let data = self
+            .data_dir()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data directory"))?;
+        let area = StateArea::at(data, coordinator)?;
+        let restore = area.restore(bundle)?;
+        if matches!(restore, Restore::Restored { .. }) {
+            let tag = micold_core::project::CoordinatorAreaTag {
+                coordinator: coordinator.to_string(),
+                name: name.to_string(),
+            };
+            self.lock().catalog.register_area_project(
+                area.repo(),
+                tag,
+                &micold_core::fs_scan::StdFolderScanner::new(),
+            )?;
+            self.watch_area(&area);
+            self.refresh_worktrees(area.repo());
+        }
+        Ok(restore)
     }
 
     /// Replace the area's `ledger.md` and commit it (`CoordinatorLedgerWrite`). `NotFound` when

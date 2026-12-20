@@ -8,7 +8,7 @@ use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::{CoordinatorStore as _, NewCoordinator, TenantId};
 use micold_daemon::orchestrator::db::coordinator_runtime::{
     AreaRow, AreaState, BackupInfo, BackupRow, RuntimeRow, SqlCoordinatorRuntimeStore,
-    BACKUP_OVER_CAP,
+    BACKUP_OVER_CAP, BACKUP_RESTORE_FAILED,
 };
 use micold_daemon::orchestrator::db::coordinators::SqlCoordinatorStore;
 use micold_daemon::orchestrator::db::StoreHandle;
@@ -344,7 +344,29 @@ fn backups_round_trip(db: Arc<StoreHandle>, reopen: impl FnOnce() -> Arc<StoreHa
         Some(info(&third, None)),
         "a later bundle clears the cause"
     );
+
+    // #2460 M5 (FR-024): a failed restore's cause outlives the next bundle and an over-cap
+    // notice; only a restore that worked clears it.
+    assert!(runtime.set_restore_failed(&c1, true, 240).unwrap());
+    let fourth = backup(&c1, "a4", &[4; 8], 250);
+    assert!(runtime.put_backup_from("pd-1", &fourth, 250).unwrap());
+    assert!(!runtime.mark_over_cap_from("pd-1", &c1, 251).unwrap());
+    assert_eq!(
+        runtime.backup_info(&c1).unwrap(),
+        Some(info(&fourth, Some(BACKUP_RESTORE_FAILED))),
+        "the new area's bundle replaces the bytes, the cause stays"
+    );
+    assert!(runtime.set_restore_failed(&c1, false, 260).unwrap());
+    assert_eq!(runtime.backup_info(&c1).unwrap(), Some(info(&fourth, None)));
+    assert!(
+        !runtime.set_restore_failed(&c1, false, 261).unwrap(),
+        "no cause to clear"
+    );
     runtime.delete_backup(&c1).unwrap();
+    assert!(
+        !runtime.set_restore_failed(&c1, true, 270).unwrap(),
+        "no row"
+    );
     assert_eq!(runtime.backup(&c1).unwrap(), None);
     runtime.delete_backup(&c1).unwrap();
 }

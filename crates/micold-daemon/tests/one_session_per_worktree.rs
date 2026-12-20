@@ -2181,3 +2181,196 @@ async fn an_area_backup_sent_to_a_daemon_is_refused() {
         "no area made"
     );
 }
+
+// --- #2460 M5: an area restored from the orchestrator's backup (FR-024, US6.2) ------------------
+
+/// The bytes and `state` head of a backup of an area `c-1` with `notes/old.md` committed, made under
+/// `data`.
+fn area_backup(data: &Path) -> (Vec<u8>, String) {
+    use micold_daemon::state_area::{StateArea, BUNDLE_CAP};
+    let area = StateArea::at(data, "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    std::fs::write(area.worktree().join("notes/old.md"), "kept").unwrap();
+    assert!(area.commit_changes().unwrap());
+    let bundle = area.bundle(BUNDLE_CAP).unwrap();
+    (bundle.bytes.unwrap(), bundle.head)
+}
+
+/// `bytes` as restore parts of at most `part` bytes, `req` counting up from `first`.
+fn restore_parts(first: u64, head: &str, bytes: &[u8], part: usize) -> Vec<ClientMsg> {
+    bytes
+        .chunks(part)
+        .enumerate()
+        .map(|(i, chunk)| ClientMsg::CoordinatorAreaRestore {
+            req: first + i as u64,
+            coordinator: "c-1".into(),
+            name: "Planner".into(),
+            head: head.into(),
+            size: bytes.len() as u64,
+            offset: (i * part) as u64,
+            bundle: chunk.to_vec(),
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_area_restored_in_parts_holds_the_next_coordinator_session() {
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    stand_in_claude(bin.path());
+    let _path = PathGuard::set(bin.path());
+    let (project, store, data, old) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (bytes, head) = area_backup(old.path());
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect_link(&state).await;
+
+    let parts = restore_parts(1, &head, &bytes, bytes.len() / 3 + 1);
+    assert_eq!(parts.len(), 3);
+    for part in parts {
+        let ClientMsg::CoordinatorAreaRestore { req, .. } = part else {
+            unreachable!()
+        };
+        send(&mut client, part).await;
+        match (req, answer(&mut client, req).await) {
+            (1 | 2, DaemonMsg::OperationOk { .. }) => {}
+            (
+                3,
+                DaemonMsg::OperationOk {
+                    result:
+                        OperationResult::CoordinatorAreaRestored {
+                            restored,
+                            head: made,
+                        },
+                    ..
+                },
+            ) => assert_eq!((restored, made.as_str()), (true, head.as_str())),
+            (req, other) => panic!("part {req}: {other:?}"),
+        }
+    }
+    let repo = area_repo(data.path());
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".claude/worktrees/state/notes/old.md")).unwrap(),
+        "kept"
+    );
+    let tag = state
+        .area_of(&repo)
+        .expect("the restored area's project is tagged");
+    assert_eq!(tag.name, "Planner");
+
+    // The session start that follows is bound to the restored area and creates none (FR-018).
+    send(&mut client, coordinator_start(4, false)).await;
+    let session = match answer(&mut client, 4).await {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::CoordinatorSessionStarted {
+                    session,
+                    area_created,
+                },
+            ..
+        } => {
+            assert!(!area_created, "the restored area is used");
+            session
+        }
+        other => panic!("started: {other:?}"),
+    };
+    let sessions = state.sessions_for(&repo);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session);
+    assert_eq!(sessions[0].worktree_dir.as_deref(), Some("state"));
+
+    // A restore of an area that is there answers at its first part and changes nothing.
+    let again = restore_parts(5, &head, &bytes, bytes.len() / 3 + 1);
+    send(&mut client, again.into_iter().next().unwrap()).await;
+    match answer(&mut client, 5).await {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::CoordinatorAreaRestored {
+                    restored,
+                    head: there,
+                },
+            ..
+        } => assert_eq!((restored, there.as_str()), (false, head.as_str())),
+        other => panic!("left as it is: {other:?}"),
+    }
+    kill_all(&state, &repo);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restore_that_cannot_be_joined_or_verified_is_bundle_invalid_and_makes_nothing() {
+    let (project, store, data, old) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (bytes, head) = area_backup(old.path());
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect_link(&state).await;
+    let invalid = |answer: DaemonMsg| match answer {
+        DaemonMsg::OperationError { kind, message, .. } => {
+            assert_eq!(
+                (kind, message.as_str()),
+                (ErrorKind::InvalidInput, "bundle_invalid")
+            );
+        }
+        other => panic!("bundle_invalid: {other:?}"),
+    };
+
+    // A part out of place: the second part is skipped.
+    let mut parts = restore_parts(1, &head, &bytes, bytes.len() / 2 + 1).into_iter();
+    send(&mut client, parts.next().unwrap()).await;
+    assert!(matches!(
+        answer(&mut client, 1).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    let mut misplaced = restore_parts(2, &head, &bytes, bytes.len() / 3 + 1);
+    send(&mut client, misplaced.remove(2)).await;
+    invalid(answer(&mut client, 4).await);
+
+    // A whole bundle whose bytes are not a bundle.
+    let mut broken = bytes.clone();
+    broken[..8].copy_from_slice(b"notabndl");
+    send(
+        &mut client,
+        restore_parts(10, &head, &broken, broken.len()).remove(0),
+    )
+    .await;
+    invalid(answer(&mut client, 10).await);
+
+    assert!(
+        !data.path().join("coordinator-areas/c-1").exists(),
+        "no area made"
+    );
+}
+
+/// #2460 M5: the restore is the orchestrator's, like the other area requests.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restore_off_the_orchestrator_link_is_refused() {
+    let (project, store, data, old) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (bytes, head) = area_backup(old.path());
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect(&state).await;
+    send(
+        &mut client,
+        restore_parts(1, &head, &bytes, bytes.len()).remove(0),
+    )
+    .await;
+    match answer(&mut client, 1).await {
+        DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::Refused),
+        other => panic!("refused: {other:?}"),
+    }
+    assert!(!data.path().join("coordinator-areas").exists());
+}

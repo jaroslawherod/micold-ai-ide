@@ -1216,6 +1216,8 @@ where
     // #2061: the output log and structured follow streams this connection opened, one per session.
     let mut log_streams: HashMap<micold_core::session::SessionId, tokio::task::JoinHandle<()>> =
         HashMap::new();
+    // #2460 M5: the area restore whose parts this conversation is sending, joined until whole.
+    let mut restore_joining = crate::orchestrator::area_backups::Joining::default();
 
     loop {
         let msg = tokio::select! {
@@ -3534,6 +3536,7 @@ where
             ClientMsg::CoordinatorSessionStart { req, .. }
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
+            | ClientMsg::CoordinatorAreaRestore { req, .. }
                 if origin != Origin::Link =>
             {
                 state.send(
@@ -3623,6 +3626,40 @@ where
                     ),
                     Err(e) => send_io_error(state, id, req, "failed to write the ledger", &e),
                 }
+            }
+            // #2460 M5: the area restored from the orchestrator's backup, its parts joined on this
+            // conversation (contracts/link-protocol.md *Milestone 5*).
+            ClientMsg::CoordinatorAreaRestore {
+                req,
+                coordinator,
+                name,
+                head,
+                size,
+                offset,
+                bundle,
+            } => {
+                let part = crate::orchestrator::area_backups::Part {
+                    coordinator: coordinator.clone(),
+                    head,
+                    size,
+                    offset,
+                    bundle: Some(bundle),
+                };
+                let whole = if offset == 0 && state.has_coordinator_area(&coordinator) {
+                    // An area that is there answers at once, with its head; no bytes are needed.
+                    restore_joining = Default::default();
+                    Some(Vec::new())
+                } else {
+                    match restore_joining.part("", part, 0) {
+                        Some(joined) => Some(joined.bundle.unwrap_or_default()),
+                        None if restore_joining.is_joining() => {
+                            send_ack(state, id, req);
+                            continue;
+                        }
+                        None => None,
+                    }
+                };
+                restore_area(state, id, req, coordinator, name, whole).await;
             }
             ClientMsg::CoordinatorAreaRemove { req, coordinator } => {
                 let removing = Arc::clone(state);
@@ -4430,6 +4467,57 @@ fn refuse_area_project(
         },
     );
     true
+}
+
+/// The reason a restore whose bundle cannot be joined or verified names (#2460 M5).
+const BUNDLE_INVALID: &str = "bundle_invalid";
+
+/// Restore `coordinator`'s area from `bundle`, the whole backup (`None`: its parts did not fit),
+/// and answer `req` (#2460 M5, contracts/link-protocol.md *Milestone 5*).
+async fn restore_area(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    coordinator: String,
+    name: String,
+    bundle: Option<Vec<u8>>,
+) {
+    let invalid = |message: &str| DaemonMsg::OperationError {
+        req,
+        kind: ErrorKind::InvalidInput,
+        message: message.into(),
+        detail: None,
+    };
+    let Some(bundle) = bundle else {
+        state.send(id, invalid(BUNDLE_INVALID));
+        return;
+    };
+    let restoring = Arc::clone(state);
+    let restored = tokio::task::spawn_blocking(move || {
+        restoring.restore_coordinator_area(&coordinator, &name, &bundle)
+    })
+    .await
+    .unwrap_or_else(|e| Err(io::Error::other(e)));
+    let (restored, head) = match restored {
+        Ok(crate::state_area::Restore::Restored { head }) => (true, head),
+        Ok(crate::state_area::Restore::Existing { head }) => (false, head),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            tracing::warn!(error = %e, "a coordinator area's backup did not restore");
+            state.send(id, invalid(BUNDLE_INVALID));
+            return;
+        }
+        Err(e) => return send_io_error(state, id, req, "failed to restore the state area", &e),
+    };
+    if restored {
+        state.broadcast_catalog();
+    }
+    state.send(
+        id,
+        DaemonMsg::OperationOk {
+            req,
+            result: OperationResult::CoordinatorAreaRestored { restored, head },
+        },
+    );
 }
 
 fn send_ack(state: &Arc<DaemonState>, id: crate::state::ClientId, req: u64) {

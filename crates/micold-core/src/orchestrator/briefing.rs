@@ -103,11 +103,43 @@ impl Briefing {
     }
 }
 
-/// What a session after a loss is told first: the area is new (FR-009, SC-007).
-const LOST: &str =
-    "Your previous session was lost with the pod it ran on, and its state area with \
-it: memory.md, decisions.md and notes/ are gone and start empty again. What follows is from the \
-orchestrator's records.\n\n";
+/// What became of the coordinator's state area on a start that tried a restore, or after a loss
+/// (#2460 M5, FR-011, FR-024): the sentence a briefing ends with.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum AreaFate {
+    /// The area was restored from the orchestrator's backup, whose `state` commit is `head`.
+    Restored {
+        /// The backup's `state` commit.
+        head: String,
+    },
+    /// No backup could be restored: the area is new.
+    Gone,
+}
+
+impl AreaFate {
+    /// `text`, a rendered briefing, with this fate's sentence after it.
+    #[must_use]
+    pub fn append_to(&self, mut text: String) -> String {
+        match self {
+            Self::Restored { head } => text.push_str(&format!(
+                "\nYour state area was restored from its last backup (commit {head}): read \
+memory.md, decisions.md and notes/ before you go on. Changes made after that backup may be \
+missing.\n"
+            )),
+            Self::Gone => text.push_str(GONE),
+        }
+        text
+    }
+}
+
+/// The area sentence when no backup could be restored (FR-011, SC-007).
+const GONE: &str = "\nYour previous state area is gone: memory.md, decisions.md and notes/ start \
+empty again.\n";
+
+/// What a session after a loss is told first (FR-009); what became of the state area is the
+/// start's to say ([`AreaFate`]).
+const LOST: &str = "Your previous session was lost with the pod it ran on, and its worktrees \
+with it. What follows is from the orchestrator's records.\n\n";
 
 /// What a session after a session end is told first: the area is kept.
 const ENDED: &str = "Your previous session ended. Your state area is kept: read memory.md, \
@@ -259,8 +291,52 @@ mod tests {
             text.contains("remote:github.com/o/app in worktree fix-1, attempt 2, PR #7"),
             "{text}"
         );
-        assert!(text.contains("gone"), "the area is new: {text}");
         assert!(!text.to_lowercase().contains("daemon"), "{text}");
+    }
+
+    const HEAD: &str = "0123456789abcdef0123456789abcdef01234567";
+
+    #[test]
+    fn the_briefing_after_a_loss_says_nothing_about_the_area_until_its_fate_is_known() {
+        // #2460 M5 (FR-011 amended): the area sentence is the start's to add (AreaFate).
+        let text = Briefing::after_loss("Release", vec![], vec![]).render();
+        assert!(text.contains("previous session was lost"), "{text}");
+        assert!(!text.contains("gone"), "{text}");
+        assert!(!text.contains("restored"), "{text}");
+    }
+
+    #[test]
+    fn a_restored_area_is_named_with_its_backup_head_and_what_may_be_missing() {
+        for base in [
+            Briefing::after_loss("Release", vec!["p".into()], vec![unit("p", "w", None)]),
+            Briefing::first("Release", vec!["p".into()]),
+        ] {
+            let text = AreaFate::Restored { head: HEAD.into() }.append_to(base.render());
+            assert!(text.starts_with(&base.render()), "{text}");
+            assert!(text.contains("restored from its last backup"), "{text}");
+            assert!(text.contains(HEAD), "{text}");
+            assert!(text.contains("may be missing"), "{text}");
+            assert!(!text.contains("gone"), "{text}");
+            assert!(!text.to_lowercase().contains("daemon"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_gone_area_is_named_as_gone_and_starting_empty() {
+        for base in [
+            Briefing::after_loss("Release", vec![], vec![]),
+            Briefing::first("Release", vec![]),
+        ] {
+            let text = AreaFate::Gone.append_to(base.render());
+            assert!(text.starts_with(&base.render()), "{text}");
+            assert!(text.contains("state area is gone"), "{text}");
+            assert!(
+                text.contains("memory.md, decisions.md and notes/"),
+                "{text}"
+            );
+            assert!(!text.contains("restored"), "{text}");
+            assert!(!text.to_lowercase().contains("daemon"), "{text}");
+        }
     }
 
     #[test]

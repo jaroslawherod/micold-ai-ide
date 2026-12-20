@@ -368,7 +368,10 @@
 /// And 118 → 119 for #2460 M4's area backup: `ClientMsg::CoordinatorAreaBundle`, sent only on a
 /// link whose verdict listed `coordinator-area-backup/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays
 /// at 97).
-pub const PROTOCOL_VERSION: u32 = 119;
+/// And 119 → 120 for #2460 M5's area restore: `ClientMsg::CoordinatorAreaRestore` (sent only to a
+/// daemon announcing `coordinator-area-restore/1`) and `OperationResult::CoordinatorAreaRestored`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 120;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

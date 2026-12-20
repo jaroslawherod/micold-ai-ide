@@ -249,3 +249,29 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   state_area` 12; core lib `coordinator_area_bundle` 3; core `--test main` all but two settings
   tests that fail as root only (chmod, unrelated); fmt and clippy `-p micold-core -p micold-daemon
   --all-targets -D warnings` clean.
+
+## M5 — area restore (T041–T046; T047, T048 open)
+
+- red, each run before its code (or against a stub of it):
+  - core `briefing`: `a_restored_area_is_named_with_its_backup_head_and_what_may_be_missing`,
+    `a_gone_area_is_named_as_gone_and_starting_empty`,
+    `the_briefing_after_a_loss_says_nothing_about_the_area_until_its_fate_is_known` FAILED against
+    an `AreaFate::append_to` stub returning the text unchanged and the old `LOST` text;
+    `routing::the_state_area_requests_are_orchestrator_only_and_nothing_else_is` FAILED (restore not
+    in `ORCHESTRATOR_ONLY`); the serde tests red by not compiling (no variant).
+  - daemon `--test main state_area`: the four restore tests red by not compiling (no
+    `state_area::Restore`), then FAILED against a `restore()` stub returning an error.
+  - daemon `--test one_session_per_worktree restore`: the three link tests FAILED, `the request is
+    answered: Elapsed(())` (no server arm).
+  - daemon lib `coordinator_hooks`: 4 of 7 FAILED against stubs (no require-existing start on no
+    answer, `NoBackup` after a loss giving no sentence, one part of any size, `restored: false` with
+    the backup's head giving none).
+  - `--test orchestrator coordinator_pods::a_lost_pod_with_a_backup…` and `…a_backup_that_does_not
+    _verify…` FAILED with the restore skipped in `Ports::session`.
+  - not red first: `set_restore_failed` store test (red by not compiling only),
+    `the_announced_capabilities_include_the_area_restore`; drift-M5.md.
+- green: core lib briefing/restore/orchestrator_only 15; core `--test main` schema_hash and
+  protocol_roundtrip 89; daemon `--test main state_area` 16; `--test one_session_per_worktree
+  restore` 3; daemon lib `coordinator_hooks` 7; `--test orchestrator` coordinator_pods,
+  coordinator_runtime_store, coordinator_area_backup, ws_coordinator 45 (+2 ignored); fmt and
+  clippy `-p micold-core -p micold-daemon --all-targets -D warnings` clean.

@@ -21,14 +21,17 @@ use micold_core::orchestrator::coordinator_pod::{
 };
 use micold_core::orchestrator::enroll::EnrollmentService;
 use micold_core::orchestrator::provisioning::{KindSettings, ProvisionKind, ProvisionState};
-use micold_core::orchestrator::{Briefing, StoredUnit, UnitRecord, UnitState, UnitStore as _};
+use micold_core::orchestrator::{
+    AreaFate, Briefing, StoredUnit, UnitRecord, UnitState, UnitStore as _,
+};
 use micold_core::orchestrator::{CoordinatorId, CoordinatorRecord, CoordinatorStore as _};
 use micold_core::project_identity::ProjectIdentity;
+use micold_core::protocol::messages::{ClientMsg, OperationResult};
 
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
 use super::db::provisioned::{Desired, Insert, ProvisionedRow};
-use super::directory::LinkDirectory;
+use super::directory::{ApiError, LinkDirectory};
 use super::provisioning::crd::read_template;
 use super::provisioning::{
     CoordinatorOwners, CoordinatorTemplate as Template, ProvisioningService, Refusal,
@@ -269,6 +272,137 @@ impl CoordinatorHooks for DedicatedPods {
     }
 }
 
+/// A coordinator's area backup on its way to a daemon (#2460 M5, contracts/link-protocol.md
+/// *Milestone 5*).
+#[derive(Debug, Clone)]
+pub struct AreaRestore {
+    /// The coordinator's id.
+    pub coordinator: String,
+    /// Its name, labelling the restored area's project.
+    pub name: String,
+    /// The backup's `state` commit.
+    pub head: String,
+    /// The backup's bundle.
+    pub bundle: Vec<u8>,
+}
+
+impl AreaRestore {
+    /// The `CoordinatorAreaRestore` requests carrying the bundle as `req`, in order, in parts of
+    /// at most `part` bytes (an empty bundle is one empty part).
+    #[must_use]
+    pub fn into_messages(self, req: u64, part: usize) -> Vec<ClientMsg> {
+        let part = part.max(1);
+        let size = self.bundle.len() as u64;
+        let mut chunks: Vec<&[u8]> = self.bundle.chunks(part).collect();
+        if chunks.is_empty() {
+            chunks.push(&[]);
+        }
+        chunks
+            .into_iter()
+            .enumerate()
+            .map(|(i, chunk)| ClientMsg::CoordinatorAreaRestore {
+                req,
+                coordinator: self.coordinator.clone(),
+                name: self.name.clone(),
+                head: self.head.clone(),
+                size,
+                offset: (i * part) as u64,
+                bundle: chunk.to_vec(),
+            })
+            .collect()
+    }
+}
+
+/// What the restore before a session start came to (#2460 M5, plan *Design* 8).
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Restoring {
+    /// No backup is stored: nothing was sent.
+    NoBackup,
+    /// The daemon could not verify the bundle, or takes no restore: the area is new (FR-024).
+    Unusable,
+    /// The daemon answered; `backup` is the backup's head.
+    Answered {
+        restored: bool,
+        head: String,
+        backup: String,
+    },
+    /// No answer came (the deadline passed, the conversation failed): the session start decides.
+    NoAnswer { backup: String },
+}
+
+impl Restoring {
+    /// The outcome of sending the backup whose head is `backup`.
+    fn of(backup: String, answer: Result<OperationResult, ApiError>) -> Self {
+        match answer {
+            Ok(OperationResult::CoordinatorAreaRestored { restored, head }) => Self::Answered {
+                restored,
+                head,
+                backup,
+            },
+            Err(error)
+                if matches!(
+                    error.reason.as_deref(),
+                    Some("bundle_invalid" | "daemon_too_old")
+                ) =>
+            {
+                Self::Unusable
+            }
+            _ => Self::NoAnswer { backup },
+        }
+    }
+
+    /// The area sentence a briefing ends with, `None` for none (FR-011, FR-024). With no answer it
+    /// is the restored one, given to a start that needs the area the restore made.
+    fn fate(&self, after_loss: bool) -> Option<AreaFate> {
+        match self {
+            Self::NoBackup => after_loss.then_some(AreaFate::Gone),
+            Self::Unusable => Some(AreaFate::Gone),
+            Self::Answered {
+                restored: true,
+                head,
+                ..
+            } => Some(AreaFate::Restored { head: head.clone() }),
+            Self::Answered {
+                restored: false,
+                head,
+                backup,
+            } => (head == backup).then(|| AreaFate::Restored { head: head.clone() }),
+            Self::NoAnswer { backup } => Some(AreaFate::Restored {
+                head: backup.clone(),
+            }),
+        }
+    }
+}
+
+/// Start the session after `restoring` (plan *Design* 8): `start(require_existing_area,
+/// briefing)` once with the briefing `base` (rendered by `first` when there is none) plus the area
+/// sentence. With no answer to the restore, the start first needs the area, which the daemon
+/// checks only once any restore has finished; an area it does not find was not restored, and the
+/// start that follows makes a new one, briefed as gone.
+async fn start_after_restore<T, Fut>(
+    restoring: &Restoring,
+    after_loss: bool,
+    base: Option<String>,
+    first: impl Fn() -> String,
+    mut start: impl FnMut(bool, Option<String>) -> Fut,
+) -> Result<T, ApiError>
+where
+    Fut: Future<Output = Result<T, ApiError>>,
+{
+    let briefing = |fate: Option<AreaFate>| match fate {
+        None => base.clone(),
+        Some(fate) => Some(fate.append_to(base.clone().unwrap_or_else(&first))),
+    };
+    if matches!(restoring, Restoring::NoAnswer { .. }) {
+        match start(true, briefing(restoring.fate(after_loss))).await {
+            Err(error) if error.reason.as_deref() == Some("area_missing") => {}
+            other => return other,
+        }
+        return start(false, briefing(Some(AreaFate::Gone))).await;
+    }
+    start(false, briefing(restoring.fate(after_loss))).await
+}
+
 /// [`PodPorts`] over the orchestrator.
 struct Ports {
     tokens: Weak<TokenService>,
@@ -398,16 +532,38 @@ impl Ports {
                 )
             }
         };
-        let answer = match coordinator_runtime::start_in_area(
-            &*directory,
-            Arc::clone(&tokens),
-            &record,
-            daemon,
-            start.require_existing_area,
-            briefing,
-        )
-        .await
-        {
+        // #2460 M5: a start that may make the area restores it from the backup first (FR-024).
+        let started = if start.require_existing_area {
+            coordinator_runtime::start_in_area(
+                &*directory,
+                Arc::clone(&tokens),
+                &record,
+                daemon,
+                true,
+                briefing,
+            )
+            .await
+        } else {
+            let restoring = self.restore(&*directory, &tokens, &record, daemon).await;
+            start_after_restore(
+                &restoring,
+                matches!(start.briefing, BriefingKind::AfterLoss),
+                briefing,
+                || Briefing::first(record.name.clone(), record.projects.clone()).render(),
+                |require, briefing| {
+                    coordinator_runtime::start_in_area(
+                        &*directory,
+                        Arc::clone(&tokens),
+                        &record,
+                        daemon,
+                        require,
+                        briefing,
+                    )
+                },
+            )
+            .await
+        };
+        let answer = match started {
             Ok(started) => Answered {
                 answer: SessionAnswer::Started(started.session),
                 briefing: started.briefing,
@@ -428,6 +584,65 @@ impl Ports {
         };
         coordinator_runtime::write_mirror(&*directory, tokens, &record, daemon).await;
         Ok(answer)
+    }
+
+    /// Send `record`'s stored backup, if any, to `daemon` (#2460 M5, FR-024), and keep the
+    /// backup's cause: set when the daemon could not use it, cleared when it was restored.
+    async fn restore(
+        &self,
+        directory: &dyn LinkDirectory,
+        tokens: &Arc<TokenService>,
+        record: &CoordinatorRecord,
+        daemon: &str,
+    ) -> Restoring {
+        let coordinator = record.id.to_string();
+        let stored = {
+            let (tokens, coordinator) = (Arc::clone(tokens), coordinator.clone());
+            tokio::task::spawn_blocking(move || tokens.coordinator_runtime.backup(&coordinator))
+                .await
+        };
+        let backup = match stored {
+            Ok(Ok(Some(backup))) => backup,
+            Ok(Ok(None)) => return Restoring::NoBackup,
+            other => {
+                tracing::warn!(
+                    coordinator,
+                    ?other,
+                    "coordinator pod: the backup was not read"
+                );
+                return Restoring::NoBackup;
+            }
+        };
+        let restore = AreaRestore {
+            coordinator: coordinator.clone(),
+            name: record.name.clone(),
+            head: backup.head.clone(),
+            bundle: backup.bundle,
+        };
+        let answer = directory.restore_coordinator_area(daemon, restore).await;
+        let restoring = Restoring::of(backup.head, answer);
+        let failed = match &restoring {
+            Restoring::Unusable => true,
+            Restoring::Answered { restored: true, .. } => false,
+            _ => return restoring,
+        };
+        tracing::info!(
+            coordinator,
+            failed,
+            "coordinator pod: area restore answered"
+        );
+        let tokens = Arc::clone(tokens);
+        let kept = tokio::task::spawn_blocking(move || {
+            let now = tokens.now();
+            tokens
+                .coordinator_runtime
+                .set_restore_failed(&coordinator, failed, now)
+        })
+        .await;
+        if !matches!(kept, Ok(Ok(_))) {
+            tracing::warn!(?kept, "coordinator pod: the backup's cause was not kept");
+        }
+        restoring
     }
 
     /// Remove row `id`, a start in flight on it cancelled first (FR-007, review A M3 F3): whether
@@ -836,6 +1051,163 @@ mod tests {
         assert_eq!(
             ids(units_of(units(), "c1", Some("pod"), UnitState::Stopped)),
             ["u4"]
+        );
+    }
+
+    // --- #2460 M5: the restore before a session start (plan Design 8, FR-011, FR-024) ---
+
+    const BACKUP: &str = "b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0";
+
+    #[test]
+    fn a_restore_goes_in_parts_in_order_each_with_its_offset_and_the_whole_size() {
+        let restore = AreaRestore {
+            coordinator: "c1".into(),
+            name: "Release".into(),
+            head: BACKUP.into(),
+            bundle: (0..10).collect(),
+        };
+        let parts: Vec<(u64, u64, Vec<u8>)> = restore
+            .clone()
+            .into_messages(7, 4)
+            .into_iter()
+            .map(|msg| match msg {
+                ClientMsg::CoordinatorAreaRestore {
+                    req: 7,
+                    size,
+                    offset,
+                    bundle,
+                    ..
+                } => (size, offset, bundle),
+                other => panic!("{other:?}"),
+            })
+            .collect();
+        assert_eq!(
+            parts,
+            vec![
+                (10, 0, vec![0, 1, 2, 3]),
+                (10, 4, vec![4, 5, 6, 7]),
+                (10, 8, vec![8, 9]),
+            ]
+        );
+        let empty = AreaRestore {
+            bundle: Vec::new(),
+            ..restore
+        };
+        assert_eq!(empty.into_messages(7, 4).len(), 1, "one empty part");
+    }
+
+    fn refused(reason: &str) -> Result<OperationResult, ApiError> {
+        Err(ApiError::refused(reason, "no"))
+    }
+
+    fn answered(restored: bool, head: &str) -> Result<OperationResult, ApiError> {
+        Ok(OperationResult::CoordinatorAreaRestored {
+            restored,
+            head: head.into(),
+        })
+    }
+
+    #[test]
+    fn the_answer_to_a_restore_picks_the_area_sentence() {
+        let restored = Some(AreaFate::Restored {
+            head: BACKUP.into(),
+        });
+        let of = |answer| Restoring::of(BACKUP.into(), answer);
+        for after_loss in [true, false] {
+            assert_eq!(of(answered(true, BACKUP)).fate(after_loss), restored);
+            // An area that was there: restored only when it holds the backup's head (FR-024).
+            assert_eq!(of(answered(false, BACKUP)).fate(after_loss), restored);
+            assert_eq!(of(answered(false, "other")).fate(after_loss), None);
+            for unusable in ["bundle_invalid", "daemon_too_old"] {
+                assert_eq!(of(refused(unusable)), Restoring::Unusable);
+                assert_eq!(Restoring::Unusable.fate(after_loss), Some(AreaFate::Gone));
+            }
+            assert_eq!(
+                of(refused("timeout")),
+                Restoring::NoAnswer {
+                    backup: BACKUP.into()
+                },
+                "no answer is not a failed restore"
+            );
+        }
+        assert_eq!(Restoring::NoBackup.fate(true), Some(AreaFate::Gone));
+        assert_eq!(
+            Restoring::NoBackup.fate(false),
+            None,
+            "a first start with no backup says nothing of the area"
+        );
+    }
+
+    /// Each `start(require_existing_area, briefing)` the flow made, answering `area_missing` to a
+    /// start that needs the area when `made` is false.
+    async fn starts(restoring: Restoring, after_loss: bool, made: bool) -> Vec<(bool, String)> {
+        let calls = Mutex::new(Vec::new());
+        let base = after_loss.then(|| "after the loss\n".to_owned());
+        let result: Result<(), ApiError> = start_after_restore(
+            &restoring,
+            after_loss,
+            base,
+            || "first\n".into(),
+            |require, b| {
+                calls.lock().unwrap().push((require, b.unwrap_or_default()));
+                async move {
+                    if require && !made {
+                        Err(ApiError::refused("area_missing", "no area"))
+                    } else {
+                        Ok(())
+                    }
+                }
+            },
+        )
+        .await;
+        result.unwrap();
+        calls.into_inner().unwrap()
+    }
+
+    #[tokio::test]
+    async fn with_no_answer_the_start_that_needs_the_area_decides_restored_or_gone() {
+        let no_answer = Restoring::NoAnswer {
+            backup: BACKUP.into(),
+        };
+        let restored = AreaFate::Restored {
+            head: BACKUP.into(),
+        }
+        .append_to("after the loss\n".into());
+        assert_eq!(
+            starts(no_answer.clone(), true, true).await,
+            vec![(true, restored)],
+            "the restore made the area"
+        );
+        assert_eq!(
+            starts(no_answer, true, false).await,
+            vec![
+                (
+                    true,
+                    AreaFate::Restored {
+                        head: BACKUP.into()
+                    }
+                    .append_to("after the loss\n".into())
+                ),
+                (false, AreaFate::Gone.append_to("after the loss\n".into())),
+            ],
+            "no area: a new one, briefed as gone"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_first_start_that_tried_a_restore_is_briefed_with_the_area_sentence() {
+        assert_eq!(
+            starts(Restoring::Unusable, false, true).await,
+            vec![(false, AreaFate::Gone.append_to("first\n".into()))]
+        );
+        assert_eq!(
+            starts(Restoring::NoBackup, false, true).await,
+            vec![(false, String::new())],
+            "no restore tried: the runtime renders the first briefing as before"
+        );
+        assert_eq!(
+            starts(Restoring::NoBackup, true, true).await,
+            vec![(false, AreaFate::Gone.append_to("after the loss\n".into()))]
         );
     }
 }

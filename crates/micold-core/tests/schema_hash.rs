@@ -383,8 +383,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 116 → 117 for #2452's daemon facts (`ClientMsg::DaemonFacts`);
 /// 117 → 118 for #2460's coordinator state area (`CoordinatorSessionStart`, `CoordinatorLedgerWrite`,
 /// `CoordinatorAreaRemove`, `CoordinatorSessionStarted`, `ProjectSnapshot.area`);
-/// 118 → 119 for #2460 M4's area backup (`ClientMsg::CoordinatorAreaBundle`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 119;
+/// 118 → 119 for #2460 M4's area backup (`ClientMsg::CoordinatorAreaBundle`);
+/// 119 → 120 for #2460 M5's area restore (`ClientMsg::CoordinatorAreaRestore`,
+/// `OperationResult::CoordinatorAreaRestored`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 120;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -649,6 +651,25 @@ fn the_area_backup_frame_is_in_the_hashed_source() {
         assert!(
             messages.contains(anchor),
             "`{anchor}` is not in messages.rs, so version 119's hash does not cover the area backup"
+        );
+    }
+}
+
+#[test]
+fn the_area_restore_messages_are_in_the_hashed_source() {
+    // #2460 M5 (version 120, contracts/link-protocol.md *Milestone 5*): one bump for the request
+    // and its answer.
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "CoordinatorAreaRestore {",
+        "CoordinatorAreaRestored {",
+        "restored: bool,",
+        "bundle: Vec<u8>,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 120's hash does not cover the area restore"
         );
     }
 }

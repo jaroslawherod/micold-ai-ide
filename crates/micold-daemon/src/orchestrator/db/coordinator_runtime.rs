@@ -413,6 +413,37 @@ impl SqlCoordinatorRuntimeStore {
         })
     }
 
+    /// Set or clear the coordinator's failed-restore cause (#2460 M5, FR-024): `failed` sets it
+    /// over any cause; else only that cause is cleared, after a restore that worked. The bytes
+    /// are kept either way. `false` when no row changed.
+    pub fn set_restore_failed(
+        &self,
+        coordinator: &str,
+        failed: bool,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let sql = if failed {
+            format!(
+                "UPDATE coordinator_area_backups SET cause = '{BACKUP_RESTORE_FAILED}', \
+                 updated_at = $3 WHERE tenant_id = $1 AND coordinator_id = $2"
+            )
+        } else {
+            format!(
+                "UPDATE coordinator_area_backups SET cause = NULL, updated_at = $3 \
+                 WHERE tenant_id = $1 AND coordinator_id = $2 AND cause = '{BACKUP_RESTORE_FAILED}'"
+            )
+        };
+        self.db.run(async {
+            sqlx::query(&sql)
+                .bind(self.tenant())
+                .bind(coordinator.to_owned())
+                .bind(now)
+                .execute(self.db.pool())
+                .await
+                .map(|done| done.rows_affected() > 0)
+        })
+    }
+
     /// The coordinator's stored backup with its bytes, if it has one.
     pub fn backup(&self, coordinator: &str) -> Result<Option<BackupRow>, StoreError> {
         let row: Option<(String, i64, Vec<u8>, i64)> = self.db.run(async {

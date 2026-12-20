@@ -1706,6 +1706,32 @@ pub enum ClientMsg {
         )]
         bundle: Option<Vec<u8>>,
     },
+    /// The orchestrator restores a coordinator's state area on this daemon from its backup
+    /// (#2460 M5, contracts/link-protocol.md). Sent only to a daemon announcing
+    /// `coordinator-area-restore/1`, on the orchestrator's own conversation, in parts of at most
+    /// 256 KiB back to back (as `CoordinatorAreaBundle`). A part that leaves bytes missing is
+    /// answered `OperationOk { Ack }`; the last is answered
+    /// [`OperationResult::CoordinatorAreaRestored`], or `OperationError` `Invalid`
+    /// (`bundle_invalid`, nothing made). An area that is there already answers `restored: false`
+    /// with its head at any part, and is left as it is.
+    CoordinatorAreaRestore {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id: the state area's directory name.
+        coordinator: String,
+        /// The coordinator's name, labelling the area's project.
+        name: String,
+        /// The backup's `state` commit.
+        head: String,
+        /// The whole bundle's length in bytes.
+        size: u64,
+        /// Where this part's bytes start in the whole bundle.
+        #[serde(default)]
+        offset: u64,
+        /// This part of the backup's `git bundle`, base64 in JSON.
+        #[serde(with = "crate::structured::attachment::picture_bytes")]
+        bundle: Vec<u8>,
+    },
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -3529,6 +3555,13 @@ pub enum OperationResult {
         /// The area was created by this start; `false` when it was there and reused (FR-017).
         area_created: bool,
     },
+    /// The answer to the last part of [`ClientMsg::CoordinatorAreaRestore`] (#2460 M5).
+    CoordinatorAreaRestored {
+        /// The area was made from the bundle; `false` when one was there and left as it is.
+        restored: bool,
+        /// The area's `state` commit now.
+        head: String,
+    },
 }
 
 /// One changed file's change id (#2061 M5e3).
@@ -4674,5 +4707,59 @@ mod coordinator_area_bundle_tests {
             serde_json::from_value::<ClientMsg>(old).unwrap(),
             ClientMsg::CoordinatorAreaBundle { offset: 0, .. }
         ));
+    }
+}
+
+#[cfg(test)]
+mod coordinator_area_restore_tests {
+    //! #2460 M5 (contracts/link-protocol.md, *Milestone 5*): the restore request, sent in parts on
+    //! the orchestrator's conversation, and its answer.
+    use super::*;
+
+    fn part(offset: u64, bytes: Vec<u8>) -> ClientMsg {
+        ClientMsg::CoordinatorAreaRestore {
+            req: 4,
+            coordinator: "c1".into(),
+            name: "Release".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 6,
+            offset,
+            bundle: bytes,
+        }
+    }
+
+    #[test]
+    fn a_restore_part_survives_both_wires_with_its_bytes_as_base64_in_json() {
+        let first = part(0, vec![1, 2, 3, 4]);
+        let bytes = postcard::to_stdvec(&first).unwrap();
+        assert_eq!(postcard::from_bytes::<ClientMsg>(&bytes).unwrap(), first);
+        let json = serde_json::to_value(&first).unwrap();
+        assert_eq!(
+            json["CoordinatorAreaRestore"]["bundle"], "AQIDBA==",
+            "{json}"
+        );
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), first);
+        let later = part(4, vec![5, 6]);
+        let json = serde_json::to_value(&later).unwrap();
+        assert_eq!(json["CoordinatorAreaRestore"]["offset"], 4, "{json}");
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), later);
+    }
+
+    #[test]
+    fn the_restored_answer_survives_both_wires() {
+        let answer = OperationResult::CoordinatorAreaRestored {
+            restored: true,
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+        };
+        let bytes = postcard::to_stdvec(&answer).unwrap();
+        assert_eq!(
+            postcard::from_bytes::<OperationResult>(&bytes).unwrap(),
+            answer
+        );
+        let json = serde_json::to_string(&answer).unwrap();
+        assert_eq!(
+            serde_json::from_str::<OperationResult>(&json).unwrap(),
+            answer
+        );
     }
 }

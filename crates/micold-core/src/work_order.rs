@@ -89,6 +89,11 @@ pub const CAP_COORDINATOR_AREA: &str = "coordinator-area/1";
 /// them. A daemon sends the frame only to an orchestrator that listed it.
 pub const CAP_COORDINATOR_AREA_BACKUP: &str = "coordinator-area-backup/1";
 
+/// A coordinator's state area restored from the orchestrator's backup (#2460 M5, FR-024): a
+/// daemon announcing it takes `CoordinatorAreaRestore`; the orchestrator sends it to no other, so
+/// an M4 daemon is never asked. Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_COORDINATOR_AREA_RESTORE: &str = "coordinator-area-restore/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_MIGRATION,
