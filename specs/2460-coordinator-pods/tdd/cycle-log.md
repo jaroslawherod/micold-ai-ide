@@ -286,3 +286,13 @@ pass. Where the red was shown by mutation (the code was written with the test), 
   - T047 kind C7 (scripts/e2e-kind-coordinator.sh): shell, no in-process red; `bash
     scripts/tests/e2e-kind.test.sh` and `e2e-kind-common.test.sh` pass. The cluster run is CI's
     (run-e2e). T048 docs: no test.
+
+- review round 1 fixes (review A M5 F1, review B M5 F1-F3):
+  - red: daemon lib `coordinator_hooks::an_unreadable_backup_fails_the_start_and_none_stored_does_not`
+    FAILED (`assertion failed: stored_backup("c1", unreadable).is_err()`) with the read extracted
+    into `stored_backup` keeping the old mapping of a failed read to none.
+  - green: `stored_backup` returns an error on a failed read, `Ports::restore` gives
+    `Result<Restoring, String>` and `Ports::session` fails the start with it (retried next tick);
+    daemon lib `coordinator_hooks` 8 passed.
+  - B F2 (doc comment `InvalidInput`), F3 (`is_joining` moved into the one `impl Joining`) and F1
+    (drift-M5.md entries, T045's path): no behaviour, no test.

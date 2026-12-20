@@ -30,6 +30,7 @@ use micold_core::protocol::messages::{ClientMsg, OperationResult};
 
 use super::coordinator_pods::{self, Answered, InsertFailure, PodPorts, SessionStart};
 use super::coordinator_runtime;
+use super::db::coordinator_runtime::BackupRow;
 use super::db::provisioned::{Desired, Insert, ProvisionedRow};
 use super::directory::{ApiError, LinkDirectory};
 use super::provisioning::crd::read_template;
@@ -403,6 +404,28 @@ where
     start(false, briefing(restoring.fate(after_loss))).await
 }
 
+/// The backup a read of the store gave, `None` for none stored (#2460 M5). A read that failed is
+/// an error, never "none": the start then fails and is retried on the next tick, so a new empty
+/// area never replaces the only good backup (review A M5 F1).
+fn stored_backup<E: std::fmt::Debug>(
+    coordinator: &str,
+    stored: Result<Result<Option<BackupRow>, E>, tokio::task::JoinError>,
+) -> Result<Option<BackupRow>, String> {
+    match stored {
+        Ok(Ok(backup)) => Ok(backup),
+        other => {
+            tracing::warn!(
+                coordinator,
+                ?other,
+                "coordinator pod: the backup was not read"
+            );
+            Err(format!(
+                "the backup of coordinator {coordinator} was not read"
+            ))
+        }
+    }
+}
+
 /// [`PodPorts`] over the orchestrator.
 struct Ports {
     tokens: Weak<TokenService>,
@@ -544,7 +567,8 @@ impl Ports {
             )
             .await
         } else {
-            let restoring = self.restore(&*directory, &tokens, &record, daemon).await;
+            // An unreadable backup fails the start, retried on the next tick (review A M5 F1).
+            let restoring = self.restore(&*directory, &tokens, &record, daemon).await?;
             start_after_restore(
                 &restoring,
                 matches!(start.briefing, BriefingKind::AfterLoss),
@@ -587,31 +611,23 @@ impl Ports {
     }
 
     /// Send `record`'s stored backup, if any, to `daemon` (#2460 M5, FR-024), and keep the
-    /// backup's cause: set when the daemon could not use it, cleared when it was restored.
+    /// backup's cause: set when the daemon could not use it, cleared when it was restored. A backup
+    /// that could not be read is an error.
     async fn restore(
         &self,
         directory: &dyn LinkDirectory,
         tokens: &Arc<TokenService>,
         record: &CoordinatorRecord,
         daemon: &str,
-    ) -> Restoring {
+    ) -> Result<Restoring, String> {
         let coordinator = record.id.to_string();
         let stored = {
             let (tokens, coordinator) = (Arc::clone(tokens), coordinator.clone());
             tokio::task::spawn_blocking(move || tokens.coordinator_runtime.backup(&coordinator))
                 .await
         };
-        let backup = match stored {
-            Ok(Ok(Some(backup))) => backup,
-            Ok(Ok(None)) => return Restoring::NoBackup,
-            other => {
-                tracing::warn!(
-                    coordinator,
-                    ?other,
-                    "coordinator pod: the backup was not read"
-                );
-                return Restoring::NoBackup;
-            }
+        let Some(backup) = stored_backup(&coordinator, stored)? else {
+            return Ok(Restoring::NoBackup);
         };
         let restore = AreaRestore {
             coordinator: coordinator.clone(),
@@ -624,7 +640,7 @@ impl Ports {
         let failed = match &restoring {
             Restoring::Unusable => true,
             Restoring::Answered { restored: true, .. } => false,
-            _ => return restoring,
+            _ => return Ok(restoring),
         };
         tracing::info!(
             coordinator,
@@ -642,7 +658,7 @@ impl Ports {
         if !matches!(kept, Ok(Ok(_))) {
             tracing::warn!(?kept, "coordinator pod: the backup's cause was not kept");
         }
-        restoring
+        Ok(restoring)
     }
 
     /// Remove row `id`, a start in flight on it cancelled first (FR-007, review A M3 F3): whether
@@ -980,6 +996,16 @@ mod tests {
     use std::sync::atomic::{AtomicU32, Ordering};
 
     use super::*;
+
+    /// Review A M5 F1: a store whose backup read errs fails the start, retried on the next tick,
+    /// so a new empty area never replaces the only good backup.
+    #[test]
+    fn an_unreadable_backup_fails_the_start_and_none_stored_does_not() {
+        let unreadable: Result<Result<Option<BackupRow>, &str>, _> = Ok(Err("database down"));
+        assert!(stored_backup("c1", unreadable).is_err());
+        let none: Result<Result<Option<BackupRow>, &str>, _> = Ok(Ok(None));
+        assert_eq!(stored_backup("c1", none).map(|b| b.is_none()), Ok(true));
+    }
 
     #[test]
     fn a_coordinator_is_driven_by_one_task_at_a_time() {

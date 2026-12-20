@@ -1711,7 +1711,7 @@ pub enum ClientMsg {
     /// `coordinator-area-restore/1`, on the orchestrator's own conversation, in parts of at most
     /// 256 KiB back to back (as `CoordinatorAreaBundle`). A part that leaves bytes missing is
     /// answered `OperationOk { Ack }`; the last is answered
-    /// [`OperationResult::CoordinatorAreaRestored`], or `OperationError` `Invalid`
+    /// [`OperationResult::CoordinatorAreaRestored`], or `OperationError` `InvalidInput`
     /// (`bundle_invalid`, nothing made). An area that is there already answers `restored: false`
     /// with its head at any part, and is left as it is.
     CoordinatorAreaRestore {
