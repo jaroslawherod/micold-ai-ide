@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use micold_core::project::{Availability, Project};
@@ -2394,7 +2394,19 @@ fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str
 async fn a_workspace_provision_lays_out_the_root_and_starts_a_worker_there() {
     let _guard = PATH_LOCK.lock().await;
     let bin = tempfile::tempdir().unwrap();
-    stand_in_claude(bin.path());
+    // Records what it was launched with, then reads its input like the plain stand-in.
+    let record = bin.path().join("launch.txt");
+    let script = bin.path().join("claude");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n{{ echo \"CLAUDE_MD=$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD\"; \
+             for a in \"$@\"; do echo \"ARG=$a\"; done; }} > '{}'\nexec cat > /dev/null\n",
+            record.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
     let _path = PathGuard::set(bin.path());
     let (project, store, data, api, web) = (
         tempfile::tempdir().unwrap(),
@@ -2496,6 +2508,26 @@ async fn a_workspace_provision_lays_out_the_root_and_starts_a_worker_there() {
         1,
         "the root's project is not announced"
     );
+
+    // FR-091: the CLI is given each worktree as an extra directory and told to load its CLAUDE.md.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let launched = loop {
+        if let Ok(text) = std::fs::read_to_string(&record) {
+            if text.contains("ARG=--add-dir") || Instant::now() > deadline {
+                break text;
+            }
+        } else if Instant::now() > deadline {
+            break String::new();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(launched.contains("CLAUDE_MD=1"), "{launched}");
+    for dir in [api.path(), web.path()] {
+        assert!(
+            launched.contains(&format!("ARG=--add-dir\nARG={}\n", dir.display())),
+            "{launched}"
+        );
+    }
 
     // A second provision of the same unit while its session runs is refused and names it.
     send(

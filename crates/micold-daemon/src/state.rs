@@ -204,7 +204,7 @@ pub struct DaemonState {
     /// is never held across anything else.
     guards: Mutex<HashMap<SessionId, crate::hooks::GuardState>>,
     /// The sessions at a workspace root (#2778 M2): launched with the guard off.
-    workspace_sessions: Mutex<std::collections::HashSet<SessionId>>,
+    workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<PathBuf>>>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -817,6 +817,9 @@ const PLAN_USAGE_UNCHANGED_SECS: i64 = 60;
 
 /// Build a fresh [`Proc`] around a spawned PTY, with a session-lived framer.
 /// The variable Pi's activity component reads to find its log (feature 029, contracts/pi-cli.md).
+/// Makes the `claude` CLI load the `CLAUDE.md` of its `--add-dir` directories.
+const ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+
 const PI_ACTIVITY_LOG_VAR: &str = "MICOLD_PI_ACTIVITY_LOG";
 
 /// The component itself, compiled into this binary so it travels with the session service
@@ -1509,7 +1512,7 @@ impl DaemonState {
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
             guards: Mutex::new(HashMap::new()),
-            workspace_sessions: Mutex::new(std::collections::HashSet::new()),
+            workspace_sessions: Mutex::new(std::collections::HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
             relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
@@ -1973,7 +1976,10 @@ impl DaemonState {
         self.workspace_sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(session);
+            .insert(
+                session,
+                worktrees.iter().map(|(_, path)| path.clone()).collect(),
+            );
         Ok((session, plan))
     }
 
@@ -2822,6 +2828,7 @@ impl DaemonState {
         kind: SessionKind,
     ) -> Vec<OsString> {
         let mut extra = self.activity_launch_for(id, spec);
+        extra.extend(self.workspace_launch_for(id, spec));
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2843,6 +2850,29 @@ impl DaemonState {
         }
         extra.extend(binding);
         extra
+    }
+
+    /// A workspace session's directory arguments (#2778 M2, FR-091): one `--add-dir <worktree>` per
+    /// repository and the variable that makes the CLI load those directories' `CLAUDE.md` (a
+    /// nested one is not found through the root's links). Nothing for any other session.
+    fn workspace_launch_for(&self, id: SessionId, spec: &mut LaunchSpec) -> Vec<OsString> {
+        let worktrees = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned();
+        let Some(worktrees) = worktrees else {
+            return Vec::new();
+        };
+        spec.env.push((
+            ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR.to_owned(),
+            "1".to_owned(),
+        ));
+        worktrees
+            .into_iter()
+            .flat_map(|path| ["--add-dir".into(), path.into_os_string()])
+            .collect()
     }
 
     /// The arguments that bind an AI-CLI session to the tool server (feature 034, FR-002), appended
@@ -2984,7 +3014,7 @@ impl DaemonState {
             .workspace_sessions
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .contains(&id)
+            .contains_key(&id)
         {
             crate::hooks::GuardState::Off
         } else {
