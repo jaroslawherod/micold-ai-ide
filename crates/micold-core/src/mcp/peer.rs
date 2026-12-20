@@ -218,10 +218,135 @@ pub fn outcome_unknown_message(daemon: &WireDaemonId) -> String {
     format!("daemon {daemon}: outcome unknown")
 }
 
+/// The separator of a coordinator's project-qualified ref, `project / worktree` (#2778, FR-013).
+pub const PROJECT_REF_SEPARATOR: &str = " / ";
+
+/// A coordinator's ref of `worktree` in `project`: no daemon in it (FR-013).
+pub fn project_ref(project: &str, worktree: &str) -> String {
+    format!("{project}{PROJECT_REF_SEPARATOR}{worktree}")
+}
+
+/// The project and worktree of a project-qualified ref; `None` when either part is empty or the
+/// separator is missing.
+pub fn split_project_ref(text: &str) -> Option<(&str, &str)> {
+    let (project, worktree) = text.split_once(PROJECT_REF_SEPARATOR)?;
+    let (project, worktree) = (project.trim(), worktree.trim());
+    (!project.is_empty() && !worktree.is_empty()).then_some((project, worktree))
+}
+
+/// Whether a coordinator may work in `project` (FR-010): it is in the selection read when the
+/// call is handled. A refusal is `project_not_assigned`.
+pub fn project_assigned(selection: &[ProjectIdentity], project: &ProjectIdentity) -> bool {
+    selection.contains(project)
+}
+
+/// The `parent` a worker's `neighbourhood` reports when its parent is a coordinator (FR-011):
+/// role, name and session; never a project or a daemon.
+pub fn coordinator_parent(name: &str, session: &str) -> Value {
+    serde_json::json!({"role": "coordinator", "name": name, "session": session})
+}
+
+/// The keys an answer to a coordinator never carries (FR-013).
+const DAEMON_KEYS: [&str; 3] = ["daemon", "daemon_id", "daemon_name"];
+
+/// Strip every daemon from an answer before it reaches a coordinator (FR-013, research R3): the
+/// daemon keys go, a `<daemon>:` ref prefix of a known daemon goes, and any other mention of a
+/// known daemon's id becomes `a host`.
+pub fn redact_daemons(value: &mut Value, daemons: &[WireDaemonId]) {
+    match value {
+        Value::Object(map) => {
+            for key in DAEMON_KEYS {
+                map.remove(key);
+            }
+            for inner in map.values_mut() {
+                redact_daemons(inner, daemons);
+            }
+        }
+        Value::Array(items) => {
+            for inner in items {
+                redact_daemons(inner, daemons);
+            }
+        }
+        Value::String(text) => {
+            if let (Some(d), rest) = split_ref(text) {
+                if daemons.contains(&d) {
+                    *text = rest.to_owned();
+                }
+            }
+            for daemon in daemons {
+                let name = daemon.to_string();
+                if text.contains(&name) {
+                    *text = text.replace(&name, "a host");
+                }
+            }
+        }
+        _ => {}
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn project_refs_name_no_daemon_and_split_back() {
+        assert_eq!(project_ref("a", "feat-x"), "a / feat-x");
+        assert_eq!(split_project_ref("a / feat-x"), Some(("a", "feat-x")));
+        for bad in ["a", "a / ", " / x", "d1:x", ""] {
+            assert_eq!(split_project_ref(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn a_project_outside_the_selection_is_not_assigned() {
+        let id = |s: &str| ProjectIdentity::new(s.to_owned()).unwrap();
+        let selection = [id("remote:github.com/o/a"), id("remote:github.com/o/b")];
+        assert!(project_assigned(&selection, &id("remote:github.com/o/a")));
+        assert!(!project_assigned(&selection, &id("remote:github.com/o/c")));
+        assert!(!project_assigned(&[], &id("remote:github.com/o/a")));
+    }
+
+    #[test]
+    fn a_coordinator_parent_names_no_project_and_no_daemon() {
+        let parent = coordinator_parent("release", "s-1");
+        assert_eq!(
+            parent,
+            json!({"role":"coordinator","name":"release","session":"s-1"})
+        );
+        let object = parent.as_object().unwrap();
+        assert!(!object.contains_key("project") && !object.contains_key("daemon"));
+    }
+
+    #[test]
+    fn redaction_table() {
+        let known = [daemon("d-east"), daemon("d-west")];
+        let cases = [
+            (
+                json!({"ref":"d-east:feat","daemon":"d-east"}),
+                json!({"ref":"feat"}),
+            ),
+            (
+                json!([{"daemon_id":"d-west","state":"running"}]),
+                json!([{"state":"running"}]),
+            ),
+            (
+                json!({"error":{"message":"daemon d-west unreachable: gone"}}),
+                json!({"error":{"message":"daemon a host unreachable: gone"}}),
+            ),
+            (json!({"ref":"other:feat"}), json!({"ref":"other:feat"})),
+            (json!({"n":3,"ok":true}), json!({"n":3,"ok":true})),
+        ];
+        for (mut input, want) in cases {
+            redact_daemons(&mut input, &known);
+            assert_eq!(input, want);
+            let text = input.to_string();
+            assert!(
+                !text.contains("d-east") && !text.contains("d-west"),
+                "{text}"
+            );
+        }
+    }
 
     fn daemon(id: &str) -> WireDaemonId {
         WireDaemonId::new(id).unwrap()

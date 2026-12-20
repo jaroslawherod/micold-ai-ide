@@ -134,8 +134,8 @@ pub const REFUSALS: &[Refusal] = &[
     row(
         "project_not_assigned",
         ErrorCategory::RefusedByPolicy,
-        "reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names",
-        "use your own project, or ask the user to assign this one",
+        "the project named is not in the coordinator's selection (FR-010); nothing was created",
+        "ask the user to add the project to the coordinator's selection",
     ),
     row(
         "worker_create_session",
