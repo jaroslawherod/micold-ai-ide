@@ -19,6 +19,11 @@ prs:
     state: merged
     merge_sha: 11206f1a51812d3d91e88ac809f80d51c9a11567
     approval: "jaro: Looks good start implementation"
+  - pr: 2786
+    kind: milestone
+    milestone: M1
+    state: open
+    draft: true
 milestones:
   - id: M1
     tasks: T001-T018
