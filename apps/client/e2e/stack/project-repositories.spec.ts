@@ -66,15 +66,16 @@ async function signInAs(
 
 const GROUP =
   '[data-testid^="project-repositories-"]:not([data-testid^="project-repositories-failure-"])';
-const CARD = '[data-testid^="orchestrator-project-"]';
 
-/** The repositories group of the registry project whose card shows `name`, else the stack's seeded
- *  one: the only project the registry holds before this file adds one (asserted in the first test). */
-async function repositories(page: Page, name?: string): Promise<Locator> {
+/** The repositories group of the local project at `path` (identity `local:<daemon>:<path>`), else the stack's
+ *  seeded one: the only project the registry holds before this file adds one (asserted in the first test). */
+async function repositories(page: Page, path?: string): Promise<Locator> {
   await page.goto(`${WEB}/settings?section=projects`);
-  const cards = page.locator(CARD).filter({ has: page.locator(GROUP) });
-  const card = name ? cards.filter({ hasText: name }) : cards.first();
-  const group = card.locator(GROUP);
+  const group = path
+    ? page.locator(
+        `[data-testid^="project-repositories-local:"][data-testid$=":${path}"]`,
+      )
+    : page.locator(GROUP).first();
   await expect(group).toBeVisible({ timeout: 60_000 });
   return group;
 }
@@ -93,9 +94,7 @@ test("US12: add and remove a repository, seen in a second window; refusals chang
   await signInAs(two, OWNER, "owner");
   const a = await repositories(one);
   // The stack seeds exactly one registry project, so `a` is it, with exactly one repository.
-  await expect(
-    one.locator(CARD).filter({ has: one.locator(GROUP) }),
-  ).toHaveCount(1);
+  await expect(one.locator(GROUP)).toHaveCount(1);
   const b = await repositories(two);
   // US12 s1: a one-repository project; its repository is the harness.
   await expect(rows(a)).toHaveCount(1);
@@ -184,7 +183,7 @@ test("US12: add and remove a repository, seen in a second window; refusals chang
   await expect(
     one.getByTestId("project-header").filter({ hasText: basename(other) }),
   ).toBeVisible({ timeout: 70_000 });
-  const c = await repositories(one, basename(other));
+  const c = await repositories(one, other);
   await c.getByRole("textbox").first().fill(SECOND);
   await c.getByRole("button", { name: "Add repository" }).click();
   await expect(

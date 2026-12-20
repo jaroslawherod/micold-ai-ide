@@ -296,7 +296,13 @@ reviews:
     verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
 declined: []
-handover: None.
+handover: |
+  Done (part 3): all 12 review B points addressed (commits 92d7be0fc, 1e2a5f3c8, 02253298a, next); client diff coverage fixed (96% locally); lint fixed.
+  CI on 02253298a: unit, lint, coverage green; mock e2e firefox and webkit green; mock chromium red on axe color-contrast in the dark coordinator screenshot (helpers.ts createCoordinator now waits for the dialog to leave, unverified) and a flaky settings-sync retry.
+  Stack e2e red (chromium, firefox), two causes:
+  1. project-repositories.spec.ts: `orchestrator-project-*` also matched nested group cards; now counts the repositories groups and picks the local project by `local:<daemon>:<path>` identity (unverified until CI).
+  2. coordinators.spec.ts:209 transcript-view never shows after `State: running`: PRODUCT GAP, not a test fault. A coordinator's session lives in its state area, and orchestrator/watch.rs:409, list.rs:356 and list.rs:457 drop every catalogue project with `area` set (#2460 FR-018), so the session never reaches the client snapshot and CoordinatorPage (`useSnapshot` sessions lookup) renders no chat. Fix needs a design decision: keep area sessions in the client snapshot (hidden from the sidebar and Settings) or give the page another session source. Session-model Rust work; next unit on opus.
+  Next: decide and fix gap 2, push, wait for run-e2e on three engines; then record T018 run links and tick it.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

@@ -90,4 +90,6 @@ export async function createCoordinator(page: Page, name: string): Promise<void>
   await dialog.getByRole("checkbox").first().click();
   await dialog.getByTestId("new-coordinator-submit").click();
   await expect(page.getByTestId("coordinator-page")).toBeVisible();
+  // The dialog's fade-out over the page would read as low contrast to axe.
+  await expect(dialog).toHaveCount(0);
 }
