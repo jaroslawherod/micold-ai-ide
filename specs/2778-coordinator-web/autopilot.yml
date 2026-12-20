@@ -10,8 +10,9 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
-phase: plan
-next_step: "handover step 4: tasks unit (plan review round 4 fixes committed; scoped re-review r5 pending)"
+phase: tasks
+next_step: "handover step 5: tasks review round 1 again (opus, full) with /tmp/review-r5.md, which also carries the sonnet-scope re-review of the plan r4 fix diff (9ae8b7c); tasks.md regenerated for six milestones, F2-F6 and F8 folded in"
+milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs: []
 milestones:
   - id: M1
