@@ -449,6 +449,8 @@ rust_case "release-please manifest"       true  .release-please-manifest.json
 rust_case ".dockerignore"                 true  .dockerignore
 rust_case "assets"                        true  assets/icon.svg
 rust_case ".claude/settings.json"         true  .claude/settings.json
+rust_case ".agents/hooks.json"            true  .agents/hooks.json
+rust_case ".agents/skills.json"           true  .agents/skills.json
 rust_case ".claude/agents"                true  .claude/agents/x.md
 rust_case "the attributes file itself"   true  .gitattributes
 rust_case "generated client tokens"      true  apps/client/src/theme/tokens.generated.ts

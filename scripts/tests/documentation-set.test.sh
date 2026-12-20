@@ -36,6 +36,7 @@ expect docs/development/component-library.md      set
 expect specs/023-docs-only-ci-skip/spec.md        set
 expect specs/001-app-shell-about/spec.md          set
 expect README.md                                  set
+expect AGENTS.md                                  set
 expect CLAUDE.md                                  set
 expect LICENSE                                    set
 expect .claude/skills/reclaim-disk/SKILL.md       set
@@ -101,6 +102,8 @@ expect crates/micold-core/README.md               unspecified
 # Only `skills/` under `.claude`; the rest of that directory is the app's runtime state.
 expect .claude/worktrees/feat-x/src/lib.rs        unspecified
 expect .claude/settings.local.json                unspecified
+expect .agents/hooks.json                         unspecified
+expect .agents/skills.json                        unspecified
 # Only the `.specify` prose; scripts and config there are read by tooling.
 expect .specify/scripts/bash/common.sh            unspecified
 expect .specify/extensions.yml                    unspecified

@@ -1,100 +1,26 @@
 # CLAUDE.md
 
-Guidance for Claude Code when working in this repository.
+@AGENTS.md
 
-## Response style: be concise
+Claude Code-specific guidance for this repository (shared rules are in `AGENTS.md`).
 
-Skip greetings, preambles, and recaps. Do not open with phrases like "I'd be happy to help",
-"Great question", or "Sure, I can do that". Do not close with a restatement of what you just did
-unless the user asks for a summary. Answer directly: for a question, give the answer; for a task,
-make the change and report only what changed and any follow-up the user needs to take. Output code
-without wrapping explanation unless the user asks how or why. Prefer one line over a paragraph, and
-a paragraph over a bulleted essay, when either communicates the same information.
+## Context & model pins (Claude Code)
 
-## Follow-ups go to the project chat
-
-Do not reply in a finished cloud thread to ask a follow-up: after more than an hour idle, one reply
-re-writes the whole cache. Ask in the project chat, or start a fresh thread.
-
-## "Start work on issue": worktree and autopilot session
-
-When the user says to start work on an issue (`#<issue>`), do not work on it in the current
-session. Create a worktree for the issue with `create_worktree` (`github_issue: <issue>`), then
-`create_session` in that worktree with the prompt `/speckit-autopilot #<issue>`. Report the
-worktree and session id.
-
-## Keep the context small: read with Read, wait without polling
-
-Every tool call re-reads the whole conversation, so call count and output size are what cost.
-
-- **Read files with the Read tool, not `sed -n`, `cat`, `head`, or `tail`.** There is no Grep tool
-  in this setup: find the lines with `grep -n` in Bash, then Read with `offset`/`limit`. Session
-  history showed ~9,400 `sed -n 'X,Yp'` chunk reads — `main.rs` alone over 300 times — each a
-  separate round-trip that Read would have collapsed.
-- **Never poll with `sleep` loops or repeated `gh pr checks`.** Run the wait as one Bash call with
-  `run_in_background` (an `until …; do sleep 30; done` that exits on the terminal state) or a
-  Monitor, and act when its notification arrives. ~7,000 polling calls each re-read the full
-  context for no new information.
-- **Batch probes into one call.** `git status`, `ls`, a `grep -n` and a `gh pr view` that you would
-  run back to back go in one Bash call, and independent Reads go in one message. At a typical
-  ~120k context, every call saved is ~120k cache-read tokens saved.
-- **One session per unit of work.** Context carried across tasks is re-read on every later call:
-  one refactor session made 5,246 calls and alone accounted for 23% of all cache reads. Start a
-  fresh session (or subagent) per feature phase or milestone, and hand state over in a file — a
-  ledger, `tasks.md`, a commit — not in conversation.
-
-## Put cheap work on a cheaper model, in a fresh context
-
-Session history ran 99% of calls on Opus, subagents included. Move work down a model only where it
-starts a **fresh context**: switching the model mid-conversation re-writes the whole cached context
-for the new model, which costs more than it saves.
-
-- **Explore** agents (locating code, tracing a call path): pinned to Haiku by `.claude/agents/Explore.md`.
-- **Autopilot subagents** run as the `autopilot-unit`, `autopilot-reviewer` and `autopilot-worker`
-  types in `.claude/agents/`. `autopilot-unit` is pinned to Sonnet by its frontmatter (the others inherit the model); all drop the tools they never use: the Artifact
-  schema alone is about 10k tokens on every call of a `general-purpose` subagent.
+- **Read with `Read`, not `sed -n`/`cat`/`head`/`tail`.** There is no Grep tool in this setup: find
+  lines with `grep -n` in Bash, then `Read` with `offset`/`limit`.
+- **Waits:** run `until …; do sleep 30; done` as one Bash call with `run_in_background` or a
+  `Monitor`, and act when its notification arrives.
+- **Explore** agents (locating code, tracing a call path): pinned to Haiku by
+  `.claude/agents/Explore.md`.
+- **Autopilot subagents** run as `autopilot-unit` (pinned to Sonnet), `autopilot-reviewer` and
+  `autopilot-worker` in `.claude/agents/`. They drop unused tools (the Artifact schema alone is
+  ~10k tokens per call on `general-purpose`).
 - **Re-review rounds** (round 2+ of a spec, plan, tasks or diff review) and **conformance checks**:
   `model: "sonnet"`. First-round artifact reviews pass `model: "opus"` explicitly.
-- **Forked skills** already set `context: fork` + `model: sonnet` in their frontmatter:
-  `speckit-analyze`, `speckit-bugfix-verify`, `speckit-tdd-verify`. They see only
-  their arguments, so pass paths and what to check. A spec-kit upgrade regenerates the `speckit-*`
-  files; re-add those three lines afterwards.
-- **Stay on the session model** for writing specs and plans, debugging, architecture, and
-  non-trivial Rust.
-
-## Use `mise` tasks, not raw `cargo` commands
-
-Prefer `mise run <task>` over invoking `cargo` directly — the tasks in `mise.toml` are the
-canonical way to build, test, and run this project, so use them instead of rediscovering the
-right `cargo` invocation each time. `mise tasks` lists every task with its description; the ones
-whose use is not obvious from that:
-
-- `mise run gate` — CI's merge gate locally, in CI's order: `cargo fmt --check`, clippy (core, then
-  workspace, `-D warnings`), `cargo test --workspace`, then `scripts/tests/*.test.sh`. **Optional**:
-  GitHub Actions on the PR is the gate, and nothing blocks a push on a local run. Autopilot units
-  never run it; before pushing they run only cheap checks (`mise run check`, `cargo fmt --check`, a
-  targeted test, the touched crate's tests, the changed scripts' suites).
-- `mise run check` — `cargo check --workspace`: no linking, so it is the fast loop while editing.
-  `mise run test`/`mise run gate` link the test executables of every crate; a
-  whole-workspace test run is heavy on disk and I/O. Iterate with `mise run check` or a single targeted test (`scripts/build-lock.sh cargo test
-  -p <crate> <test_name>`, or `mise run test-core` for the core crate); leave the `--workspace`
-  test run to CI. See `docs/development/shared-build.md`.
-- `mise run test-core` — test only the render-free core (`cargo test -p micold-core
-  --all-targets`); no GUI, so it is much faster for logic-only changes.
-- `mise run image` — build the `:dev` sandbox image from the working tree; `mise run test-sandbox`
-  then runs the real-runtime sandbox suite against it (both crates, release, one at a time). Those
-  tests are off by default, so `mise run test` does not need a container runtime installed.
-- `mise run duplication` — fail when code duplication passes its budget (jscpd, similarity-rs); not
-  in the gate. See `docs/development/duplication.md`.
-
-The first `mise run <task>` in a fresh worktree/clone requires trusting the repo's `mise.toml`
-once via `mise trust` (mise refuses untrusted configs by default).
-
-If `cargo` is "not found" (the autopilot preflight says `missing tools: cargo`), it is installed through
-mise but not on the session's `PATH`. Do not install anything: run
-`export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` in the shell, or prefix the
-command with `mise exec --` (e.g. `mise exec -- cargo --version`). `mise install` is only needed when
-`mise exec -- cargo --version` itself fails. Never unset or replace `PATH`.
+- **Forked skills** set `context: fork` + `model: sonnet` in frontmatter: `speckit-analyze`,
+  `speckit-bugfix-verify`, `speckit-tdd-verify`. They see only their arguments, so pass paths and
+  what to check. A spec-kit upgrade regenerates the `speckit-*` files; re-add those lines
+  afterwards.
 
 ## Navigate Rust with the `LSP` tool before `grep`
 
@@ -120,26 +46,3 @@ Use `grep -n` for strings, log messages, config keys, docs, shell scripts and an
 Rust. If `LSP` reports no server or returns nothing (rust-analyzer still indexing, a file outside
 the workspace), fall back to `grep -n` and do not retry. It does not replace `mise run gate`:
 rust-analyzer's diagnostics are not CI's clippy.
-
-## Search for an existing helper before writing a new one
-
-Before adding a function, type or test fixture, `grep -n` the crates for what it does (a verb, a
-distinctive literal) and reuse or extend a match. Copying a block and editing it is the failure
-`mise run duplication` budgets; extract the shared part instead.
-
-## One target directory, one build at a time
-
-`mise run` builds share `target-shared/` beside the main checkout (`scripts/build-lock.sh
---print-target-dir`); a bare `cargo` in a worktree builds into a private `target-shared/` beside the
-worktree instead. Expect to wait behind another worktree's build (`Blocking waiting for file lock`)
-and leave it that way — never point `CARGO_TARGET_DIR` somewhere private. `MICOLD_NO_BUILD_LOCK=1`
-skips the git-dir lock for a one-off run. When disk is short, use the `reclaim-disk` skill. Why:
-`docs/development/shared-build.md`.
-
-## Merging and shared shells
-
-- Run `scripts/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
-- `gh` unauthenticated: `gh auth status`, retry once. Confirm a merge in `git log origin/main`.
-- Red CI: triage it as code, flaky or infra first; infra goes to the parent as `blocked`.
-- A new `docs/` page needs its `docs/SUMMARY.md` entry; i18n keys are dotted (`signin.title`).
-- Kill by pid, never a broad `pkill`.

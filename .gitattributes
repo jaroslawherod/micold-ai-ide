@@ -266,6 +266,8 @@ ci/**                                 micold-rust
 .github/workflows/**                  micold-rust
 .github/actions/**                    micold-rust
 .claude/settings.json                 micold-rust
+.agents/hooks.json                    micold-rust
+.agents/skills.json                   micold-rust
 .claude/agents/**                     micold-rust
 # Generated from the Rust API types and checked against them (`api-types.test.sh`).
 packages/protocol/**                  micold-rust

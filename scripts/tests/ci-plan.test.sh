@@ -95,7 +95,7 @@ plan "suite file" '.shell == ["beta.test.sh"]' scripts/tests/beta.test.sh
 plan "script without a suite" '.shell == ["alpha.test.sh","beta.test.sh","lib.test.sh"]' scripts/gamma.sh
 # #2463: a path only the shell suites read selects no crate, unless a crate names it.
 plan "script alone builds no crate" '.rust.crates == [] and .rust.shards == 0 and (.full | not)' scripts/alpha.sh
-for f in site/index.html evals/a.yaml .claude/settings.json; do
+for f in site/index.html evals/a.yaml .claude/settings.json .agents/hooks.json .agents/skills.json; do
   plan "shell-only path: $f" '.rust.crates == [] and (.shell | length) == 3 and (.full | not)' "$f"
 done
 # #2716: ci/flakes.yaml is read by scripts/ci-triage.sh only: its suite, no crate, not the full plan.

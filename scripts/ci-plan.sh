@@ -222,7 +222,7 @@ for p in "${paths[@]}"; do
     # #2463: a path the shell suites read builds no crate, unless a file under crates/ names it.
     case "$p" in
       apps/client/* | ci/*) ;;
-      scripts/* | site/* | evals/* | .claude/* | docs/user-guide/*)
+      scripts/* | site/* | evals/* | .claude/* | .agents/* | docs/user-guide/*)
         if crate_reads "$p"; then whole_rust=true; notes+=("a crate names $p"); fi ;;
       *) whole_rust=true ;;
     esac

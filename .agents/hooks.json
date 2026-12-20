@@ -1,0 +1,58 @@
+{
+  "bare-cargo": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 && [ -x ../scripts/hooks/agy-adapter.py ] || { printf '{}\\n'; exit 0; }; exec python3 ../scripts/hooks/agy-adapter.py bare-cargo",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "autopilot-gate": {
+    "PreToolUse": [
+      {
+        "matcher": "run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 && [ -x ../scripts/hooks/agy-adapter.py ] || { printf '{}\\n'; exit 0; }; exec python3 ../scripts/hooks/agy-adapter.py gate",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  },
+  "autopilot-read": {
+    "PreToolUse": [
+      {
+        "matcher": "read_file",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 && [ -x ../scripts/hooks/agy-adapter.py ] || { printf '{}\\n'; exit 0; }; exec python3 ../scripts/hooks/agy-adapter.py read",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  },
+  "autopilot-beat": {
+    "PreToolUse": [
+      {
+        "matcher": "*",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "command -v python3 >/dev/null 2>&1 && [ -x ../scripts/hooks/agy-adapter.py ] || { printf '{}\\n'; exit 0; }; exec python3 ../scripts/hooks/agy-adapter.py beat",
+            "timeout": 10
+          }
+        ]
+      }
+    ]
+  }
+}

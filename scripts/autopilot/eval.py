@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Metrics for past autopilot runs, so a change to the skill, agents or CLAUDE.md can be measured.
+"""Metrics for past autopilot runs, so a change to the skill, agents, AGENTS.md or CLAUDE.md can be measured.
 
   eval.py [run]            print each corpus run's metrics, the totals and the delta to the baseline
   eval.py baseline         write the current totals to evals/autopilot/baseline.json
@@ -20,7 +20,7 @@ import json, os, re, subprocess, sys
 ROOT = subprocess.run(["git", "rev-parse", "--show-toplevel"], capture_output=True, text=True).stdout.strip() or "."
 DIR = os.path.join(ROOT, "evals/autopilot")
 CORPUS, BASELINE = os.path.join(DIR, "corpus.json"), os.path.join(DIR, "baseline.json")
-SHAPING = [".claude/skills/speckit-autopilot", ".claude/agents", "CLAUDE.md"]
+SHAPING = [".claude/skills/speckit-autopilot", ".claude/agents", "AGENTS.md", "CLAUDE.md"]
 # metric -> True when a higher value is worse
 METRICS = {"review_rounds": True, "first_pass": False, "ci_red": True, "tokens": True}
 
