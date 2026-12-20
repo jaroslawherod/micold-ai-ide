@@ -1622,15 +1622,14 @@ fn claude_state_messages_have_the_contract_wire_names() {
 
 #[test]
 fn peer_messages_round_trip_on_the_postcard_wire_and_find_their_req() {
-    for msg in sample_client_msgs()
-        .iter()
-        .filter(|m| matches!(
+    for msg in sample_client_msgs().iter().filter(|m| {
+        matches!(
             m,
             ClientMsg::PeerCall { .. }
                 | ClientMsg::PeerServe { .. }
                 | ClientMsg::CoordinatorCall { .. }
-        ))
-    {
+        )
+    }) {
         postcard_roundtrip(msg);
     }
     for msg in sample_daemon_msgs().iter().filter(|m| {
