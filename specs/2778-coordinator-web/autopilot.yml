@@ -105,8 +105,8 @@ tasks:
         status: run
         result: "pass (a_removal_reaches_an_offline_daemon_when_it_links_again flaked once under load, passes alone and on main)"
       - gate: "Playwright e2e/stack coordinators.spec.ts, project-repositories.spec.ts; e2e pseudo/rtl/screenshots additions (T001, T002, T016, T018 three engines)"
-        status: excluded
-        result: "not runnable here: Playwright browser download host refused by the session proxy; CI runs them (label run-e2e)"
+        status: run
+        result: "green in CI run-e2e on a06cdd322 (run 50668062200): real stack chromium https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968104, firefox https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968371, webkit https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968080; mock chromium/firefox/webkit green; kind e2e and PostgreSQL+SQLite tests green. T018 left unticked: quickstart section B visual pass is a person's step, not done"
   - id: S
     unit: spec unit
     model: opus
