@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: plan
-next_step: plan review round 1 (opus) from /tmp/scratch-2778/plan-review-r1-prompt.txt, then act on it (review-rounds.md), then tasks unit.
+next_step: plan review round 2 (sonnet) from /tmp/scratch-2778/plan-review-r2-prompt.txt, then act on it (review-rounds.md), then tasks unit.
 prs: []
 milestones: []
 tasks:
@@ -73,9 +73,15 @@ reviews:
   - review: Plan review
     round: 1
     scope: plan.md research.md data-model.md contracts quickstart.md
-    head: pending
+    head: 3644a9e5f08cdc0b24da1e37b67a2471068d4680
     snapshot: "8bef1e2253aa9c0c7506213f19abe4d0eab123b2:3644a9e5f08cdc0b24da1e37b67a2471068d4680"
-    verdict: pending (orchestrator dispatches the reviewer, model opus; prompt /tmp/scratch-2778/plan-review-r1-prompt.txt)
+    verdict: "CHANGES: 0 BLOCKER, 3 MAJOR, 3 MINOR (all fixed in 7981ec6)"
+  - review: Plan review
+    round: 2
+    scope: plan.md research.md data-model.md contracts quickstart.md
+    head: 7981ec65c594c48c90c6324b498dca732424eddc
+    snapshot: "41b607fd5a13002188aa20d72b5f8de05139a6a4:7981ec65c594c48c90c6324b498dca732424eddc"
+    verdict: pending (orchestrator dispatches the reviewer, model sonnet; prompt /tmp/scratch-2778/plan-review-r2-prompt.txt)
 
 declined: []
 handover: None.
