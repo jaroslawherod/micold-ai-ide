@@ -415,6 +415,28 @@ impl LinkedDaemon {
     }
 }
 
+/// Daemon `id`, whose link was just dropped, listed offline: the clock passes the liveness
+/// deadline until it is. One advance is not enough for a real link: a frame it sent before the drop
+/// can be read after the advance and count as heard from at the new time (#2783).
+pub async fn offline_after_drop(orchestrator: &Orchestrator, id: &str) {
+    let started = Instant::now();
+    loop {
+        orchestrator
+            .clock
+            .advance(micold_core::protocol::keepalive::LIVENESS_DEADLINE);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let daemons = orchestrator.daemons().await;
+        let record = daemons.iter().find(|d| d["id"] == id);
+        if record.is_some_and(|r| r["health"] == "offline") {
+            return;
+        }
+        assert!(
+            started.elapsed() < WITHIN,
+            "{id} was never listed offline: {record:?}"
+        );
+    }
+}
+
 /// The listed record of `id`, once it is listed and `ready` holds for it; panics after [`WITHIN`].
 pub async fn record_when(
     orchestrator: &Orchestrator,

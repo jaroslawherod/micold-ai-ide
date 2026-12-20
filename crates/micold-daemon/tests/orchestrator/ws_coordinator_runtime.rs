@@ -12,7 +12,6 @@ use std::time::Duration;
 use micold_core::orchestrator::briefing::NO_PROJECTS;
 use micold_core::orchestrator::coordinator_pod::{Placement, PodState};
 use micold_core::orchestrator::TenantId;
-use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
 use micold_daemon::orchestrator::db::coordinator_runtime::{
     AreaRow, AreaState, RuntimeRow, SqlCoordinatorRuntimeStore,
 };
@@ -22,7 +21,7 @@ use serde_json::{json, Value};
 
 use crate::history::catalog;
 use crate::linked_daemon::Daemon as LinkedDaemon;
-use crate::support::record_when;
+use crate::support::offline_after_drop;
 use crate::ws_coordinators::register;
 use crate::ws_support::{fast, Api, Ws};
 
@@ -271,8 +270,7 @@ async fn a_removal_reaches_an_offline_daemon_when_it_links_again() {
     );
 
     d1.drop_link();
-    api.orchestrator.clock.advance(LIVENESS_DEADLINE);
-    record_when(&api.orchestrator, "d1", |r| r["health"] == "offline").await;
+    offline_after_drop(&api.orchestrator, "d1").await;
     refused(&start(&mut ws, 4, &c2, "d1").await, "daemon_offline");
 
     let removed = remove(&mut ws, 5, &c1).await;
