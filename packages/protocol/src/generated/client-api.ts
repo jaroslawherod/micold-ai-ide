@@ -2444,6 +2444,12 @@ export type EntryKind = "text" | "tool_call" | "tool_result" | "status" | "think
  */
 export type Role = "user" | "assistant" | "system";
 /**
+ * Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause
+ * strings*); the raw `coordinator.pod.*` key never reaches a client.
+ */
+export type CoordinatorCause =
+  "start_failed" | "lost" | "waiting" | "owned" | "session_ended" | "unavailable" | "unknown";
+/**
  * A worktree's state on disk (#2061 M4a).
  */
 export type LocationStatus = "clean" | "missing" | "locked" | "prunable";
@@ -3743,77 +3749,32 @@ export interface CoordinatorView {
    */
   projects: string[];
   /**
-   * Its runtime.
+   * Its runtime, daemon-free.
    */
-  runtime: CoordinatorRuntimeView;
+  runtime: CoordinatorRuntime;
 }
 /**
- * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
- * and no instance, so no answer names where the coordinator runs (SC-006).
+ * A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
+ * [`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a
+ * daemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.
  */
-export interface CoordinatorRuntimeView {
+export interface CoordinatorRuntime {
   /**
    * Failed attempts in the current series.
    */
   attempts: number;
   /**
-   * The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
-   * the bundle's bytes.
+   * Why it is not running, when it says.
    */
-  backup?: CoordinatorBackupView | null;
+  cause?: CoordinatorCause | null;
   /**
-   * The first prompt of its last started session.
-   */
-  briefing?: string | null;
-  /**
-   * The last failure's cause, an i18n key.
-   */
-  cause?: string | null;
-  /**
-   * The cause in plain words.
-   */
-  cause_detail?: string | null;
-  /**
-   * The coordinator's id.
-   */
-  coordinator: string;
-  /**
-   * Its name.
-   */
-  name: string;
-  /**
-   * `dedicated` (a pod of its own) or `none`.
-   */
-  placement: string;
-  /**
-   * Its session, once started.
+   * Its session's id, when one is up.
    */
   session?: string | null;
   /**
-   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+   * `not_started`, `starting`, `running`, `recovering`, `failed` or `removed`.
    */
   state: string;
-}
-/**
- * A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
- */
-export interface CoordinatorBackupView {
-  /**
-   * Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
-   */
-  cause?: string | null;
-  /**
-   * The `state` commit the backup holds.
-   */
-  head: string;
-  /**
-   * When the stored bundle arrived, unix seconds.
-   */
-  received_at: number;
-  /**
-   * The stored bundle's size in bytes.
-   */
-  size: number;
 }
 /**
  * A place sessions run in: the project root or a worktree.
@@ -4527,6 +4488,74 @@ export interface ProjectWarning {
    * When a workspace last produced it, in Unix seconds.
    */
   last_seen: number;
+}
+/**
+ * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
+ * and no instance, so no answer names where the coordinator runs (SC-006).
+ */
+export interface CoordinatorRuntimeView {
+  /**
+   * Failed attempts in the current series.
+   */
+  attempts: number;
+  /**
+   * The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
+   * the bundle's bytes.
+   */
+  backup?: CoordinatorBackupView | null;
+  /**
+   * The first prompt of its last started session.
+   */
+  briefing?: string | null;
+  /**
+   * The last failure's cause, an i18n key.
+   */
+  cause?: string | null;
+  /**
+   * The cause in plain words.
+   */
+  cause_detail?: string | null;
+  /**
+   * The coordinator's id.
+   */
+  coordinator: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * `dedicated` (a pod of its own) or `none`.
+   */
+  placement: string;
+  /**
+   * Its session, once started.
+   */
+  session?: string | null;
+  /**
+   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+   */
+  state: string;
+}
+/**
+ * A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
+ */
+export interface CoordinatorBackupView {
+  /**
+   * Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
+   */
+  cause?: string | null;
+  /**
+   * The `state` commit the backup holds.
+   */
+  head: string;
+  /**
+   * When the stored bundle arrived, unix seconds.
+   */
+  received_at: number;
+  /**
+   * The stored bundle's size in bytes.
+   */
+  size: number;
 }
 /**
  * One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a

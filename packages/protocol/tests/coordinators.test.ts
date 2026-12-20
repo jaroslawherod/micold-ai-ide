@@ -11,7 +11,7 @@ const view = (id: string, name: string, state = "not_started"): CoordinatorView 
   id,
   name,
   projects: ["remote:github.com/acme/a"],
-  runtime: { attempts: 0, coordinator: id, name, placement: "", state },
+  runtime: { attempts: 0, state },
 });
 
 describe("the reducer over coordinators and repositories (#2778, T006)", () => {

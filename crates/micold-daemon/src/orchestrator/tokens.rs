@@ -581,7 +581,9 @@ impl TokenService {
                 id: record.id.to_string(),
                 name: record.name.clone(),
                 projects: record.projects.clone(),
-                runtime: super::coordinator_runtime::view(&record, row.as_ref()),
+                runtime: micold_core::client_api::messages::CoordinatorRuntime::of(
+                    &super::coordinator_runtime::view(&record, row.as_ref()),
+                ),
             });
         }
         out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));

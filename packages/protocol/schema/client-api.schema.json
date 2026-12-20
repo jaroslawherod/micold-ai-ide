@@ -3931,6 +3931,46 @@
       ],
       "type": "object"
     },
+    "CoordinatorCause": {
+      "description": "Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause\nstrings*); the raw `coordinator.pod.*` key never reaches a client.",
+      "oneOf": [
+        {
+          "const": "start_failed",
+          "description": "It could not start.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "It was lost and is recovering.",
+          "type": "string"
+        },
+        {
+          "const": "waiting",
+          "description": "Its start is waiting.",
+          "type": "string"
+        },
+        {
+          "const": "owned",
+          "description": "It runs under another owner.",
+          "type": "string"
+        },
+        {
+          "const": "session_ended",
+          "description": "Its session ended.",
+          "type": "string"
+        },
+        {
+          "const": "unavailable",
+          "description": "It cannot start right now.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "A key this build does not know.",
+          "type": "string"
+        }
+      ]
+    },
     "CoordinatorRow": {
       "description": "A coordinator as a client sees it (#2451, contracts/coordinator-api.md).",
       "properties": {
@@ -3954,6 +3994,44 @@
         "id",
         "name",
         "projects"
+      ],
+      "type": "object"
+    },
+    "CoordinatorRuntime": {
+      "description": "A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built\n[`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a\ndaemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.",
+      "properties": {
+        "attempts": {
+          "description": "Failed attempts in the current series.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoordinatorCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it is not running, when it says."
+        },
+        "session": {
+          "description": "Its session's id, when one is up.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`not_started`, `starting`, `running`, `recovering`, `failed` or `removed`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "attempts"
       ],
       "type": "object"
     },
@@ -4052,10 +4130,10 @@
         "runtime": {
           "allOf": [
             {
-              "$ref": "#/definitions/CoordinatorRuntimeView"
+              "$ref": "#/definitions/CoordinatorRuntime"
             }
           ],
-          "description": "Its runtime."
+          "description": "Its runtime, daemon-free."
         }
       },
       "required": [

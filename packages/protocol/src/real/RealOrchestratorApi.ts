@@ -9,7 +9,6 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type CoordinatorRow,
-  type CoordinatorRuntimeView,
   type CoordinatorView,
   type ProjectWarning,
   type PendingConfirmation,
@@ -1086,15 +1085,15 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return this.coordinatorRow({ type: "set_coordinator_projects", coordinator, projects: [...projects] });
   }
 
-  async startCoordinatorSession(coordinator: string, daemon?: string): Promise<CoordinatorRuntimeView> {
+  async startCoordinatorSession(coordinator: string, daemon?: string): Promise<void> {
     return this.coordinatorRuntime({ type: "start_coordinator_session", coordinator, ...(daemon ? { daemon } : {}) });
   }
 
-  async startCoordinator(coordinator: string): Promise<CoordinatorRuntimeView> {
+  async startCoordinator(coordinator: string): Promise<void> {
     return this.coordinatorRuntime({ type: "start_coordinator", coordinator });
   }
 
-  async removeCoordinator(coordinator: string): Promise<CoordinatorRuntimeView> {
+  async removeCoordinator(coordinator: string): Promise<void> {
     return this.coordinatorRuntime({ type: "remove_coordinator", coordinator });
   }
 
@@ -1104,10 +1103,10 @@ export class RealOrchestratorApi implements OrchestratorApi {
     return reply.coordinator;
   }
 
-  private async coordinatorRuntime(ask: Record<string, unknown>): Promise<CoordinatorRuntimeView> {
+  /** A runtime request: its answer is the built runtime view, which can name a pod, so it is dropped; the feed carries the daemon-free state (#2778, FR-007). */
+  private async coordinatorRuntime(ask: Record<string, unknown>): Promise<void> {
     const reply = await this.request(ask);
     if (reply.type !== "coordinator_runtime") throw new ApiError("internal");
-    return reply.runtime;
   }
 
   private async registry(ask: Record<string, unknown>): Promise<RegistryProjectEntry[]> {

@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { CoordinatorRow, CoordinatorRuntimeView, CoordinatorView, ProjectRepositories, ProjectWarning } from "./generated/client-api";
+import type { CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -244,12 +244,12 @@ export interface OrchestratorApi {
   createCoordinator(name: string, projects: string[]): Promise<CoordinatorRow>;
   /** Replaces a coordinator's project selection (#2451). */
   setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow>;
-  /** Starts a coordinator's session; with no daemon the orchestrator chooses one, refused `no_capacity` when none is eligible (#2778, R5). */
-  startCoordinatorSession(coordinator: string, daemon?: string): Promise<CoordinatorRuntimeView>;
+  /** Starts a coordinator's session (its state arrives by the feed); with no daemon the orchestrator chooses one, refused `no_capacity` when none is eligible (#2778, R5). */
+  startCoordinatorSession(coordinator: string, daemon?: string): Promise<void>;
   /** Starts a `failed` coordinator again (#2460). */
-  startCoordinator(coordinator: string): Promise<CoordinatorRuntimeView>;
+  startCoordinator(coordinator: string): Promise<void>;
   /** Removes a coordinator (#2460). */
-  removeCoordinator(coordinator: string): Promise<CoordinatorRuntimeView>;
+  removeCoordinator(coordinator: string): Promise<void>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
@@ -373,7 +373,7 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { CoordinatorRow, CoordinatorRuntimeView, CoordinatorView, ProjectRepositories, ProjectWarning };
+export type { CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning };
 
 /** How `deleteProject` names a project's saved Jira API token among the credentials it removes (#2341, FR-015); the orchestrator's `jira_tokens::CREDENTIAL_NAME`. */
 export const JIRA_TOKEN_CREDENTIAL = "Jira API token";

@@ -517,9 +517,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
   };
   const coordinatorState = (coordinator: string, state: string) => {
     const view = coordinatorOf(coordinator);
-    const next = { ...view, runtime: { ...view.runtime, state, cause: null } };
+    const next: CoordinatorView = { ...view, runtime: { attempts: view.runtime.attempts, state } };
     pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
-    return next.runtime;
   };
 
   const api: Api = {
@@ -1440,7 +1439,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if ((snap.coordinators ?? []).some((c) => c.name === trimmed)) throw new ApiError("refused", "duplicate_name");
         const selection = mockSelection(projects);
         const id = `coord-${++coordinatorSerial}`;
-        const view: CoordinatorView = { id, name: trimmed, projects: selection, runtime: { attempts: 0, coordinator: id, name: trimmed, placement: "", state: "not_started" } };
+        const view: CoordinatorView = { id, name: trimmed, projects: selection, runtime: { attempts: 0, state: "not_started" } };
         const all = [...(snap.coordinators ?? []), view].sort((a, b) => a.name.localeCompare(b.name));
         const at = all.indexOf(view);
         pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: view }, ...(at > 0 ? { afterKey: all[at - 1]!.id } : {}) } as ChangeInput]);
@@ -1455,17 +1454,16 @@ export function createMockApi(): { api: Api; control: MockControl } {
       },
       async startCoordinatorSession(coordinator) {
         if (!isOwner) throw new ApiError("forbidden");
-        return coordinatorState(coordinator, "running");
+        coordinatorState(coordinator, "running");
       },
       async startCoordinator(coordinator) {
         if (!isOwner) throw new ApiError("forbidden");
-        return coordinatorState(coordinator, "running");
+        coordinatorState(coordinator, "running");
       },
       async removeCoordinator(coordinator) {
         if (!isOwner) throw new ApiError("forbidden");
         const view = coordinatorOf(coordinator);
         pushBatch([{ kind: "remove", entity: { type: "coordinator", id: view.id } }]);
-        return { ...view.runtime, state: "removed" };
       },
       async getLabelMapping(daemon) {
         return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));

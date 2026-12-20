@@ -2564,8 +2564,77 @@ pub struct CoordinatorView {
     pub name: String,
     /// The projects it may use, sorted.
     pub projects: Vec<String>,
-    /// Its runtime.
-    pub runtime: CoordinatorRuntimeView,
+    /// Its runtime, daemon-free.
+    pub runtime: CoordinatorRuntime,
+}
+
+/// A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
+/// [`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a
+/// daemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRuntime {
+    /// `not_started`, `starting`, `running`, `recovering`, `failed` or `removed`.
+    pub state: String,
+    /// Why it is not running, when it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<CoordinatorCause>,
+    /// Failed attempts in the current series.
+    pub attempts: u32,
+    /// Its session's id, when one is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+impl CoordinatorRuntime {
+    /// The daemon-free projection of `view` (#2778, FR-007).
+    pub fn of(view: &CoordinatorRuntimeView) -> Self {
+        Self {
+            state: view.state.clone(),
+            cause: view.cause.as_deref().map(CoordinatorCause::of),
+            attempts: view.attempts,
+            session: view.session.clone(),
+        }
+    }
+}
+
+/// Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause
+/// strings*); the raw `coordinator.pod.*` key never reaches a client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CoordinatorCause {
+    /// It could not start.
+    StartFailed,
+    /// It was lost and is recovering.
+    Lost,
+    /// Its start is waiting.
+    Waiting,
+    /// It runs under another owner.
+    Owned,
+    /// Its session ended.
+    SessionEnded,
+    /// It cannot start right now.
+    Unavailable,
+    /// A key this build does not know.
+    Unknown,
+}
+
+impl CoordinatorCause {
+    /// The cause of runtime key `key`.
+    pub fn of(key: &str) -> Self {
+        match key {
+            "coordinator.pod.not_enrolled"
+            | "coordinator.pod.unschedulable"
+            | "coordinator.pod.quota_exceeded"
+            | "coordinator.pod.failed"
+            | "coordinator.pod.no_template" => Self::StartFailed,
+            "coordinator.pod.lost" => Self::Lost,
+            "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.owned" => Self::Owned,
+            "coordinator.pod.session_ended" => Self::SessionEnded,
+            "coordinator.pod.retention_keep" => Self::Unavailable,
+            _ => Self::Unknown,
+        }
+    }
 }
 
 /// A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an
@@ -3618,6 +3687,37 @@ impl ContentEntry {
 mod tests {
     use super::*;
     use serde_json::{json, Value};
+
+    /// #2778 data-model.md *Cause strings*: every runtime cause key has its own row, none falls
+    /// back to `unknown`, and the projection drops what can name a daemon.
+    #[test]
+    fn every_pod_cause_maps_to_its_daemon_free_cause() {
+        use crate::orchestrator::coordinator_pod::{PodCause, OWNED_KEY};
+        let table = [
+            (PodCause::Failed.key(), CoordinatorCause::StartFailed),
+            (PodCause::NotEnrolled.key(), CoordinatorCause::StartFailed),
+            (PodCause::Unschedulable.key(), CoordinatorCause::StartFailed),
+            (PodCause::QuotaExceeded.key(), CoordinatorCause::StartFailed),
+            (PodCause::NoTemplate.key(), CoordinatorCause::StartFailed),
+            (PodCause::Lost.key(), CoordinatorCause::Lost),
+            (PodCause::ListenerNotRunning.key(), CoordinatorCause::Waiting),
+            (PodCause::SessionEnded.key(), CoordinatorCause::SessionEnded),
+            (PodCause::RetentionKeep.key(), CoordinatorCause::Unavailable),
+            (OWNED_KEY, CoordinatorCause::Owned),
+        ];
+        for (key, cause) in table {
+            assert_eq!(CoordinatorCause::of(key), cause, "{key}");
+        }
+        assert_eq!(CoordinatorCause::of("coordinator.pod.new"), CoordinatorCause::Unknown);
+        let view: CoordinatorRuntimeView = serde_json::from_value(json!({
+            "attempts": 2, "coordinator": "c", "name": "n", "placement": "pod-7 on daemon-x",
+            "state": "failed", "cause": "coordinator.pod.lost",
+            "cause_detail": "the session did not start: daemon-x refused"
+        }))
+        .unwrap();
+        let shown = serde_json::to_string(&CoordinatorRuntime::of(&view)).unwrap();
+        assert_eq!(shown, r#"{"state":"failed","cause":"lost","attempts":2}"#);
+    }
 
     fn request(text: &str) -> ClientRequest {
         serde_json::from_str(text).expect("a request")
