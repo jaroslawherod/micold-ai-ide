@@ -177,7 +177,7 @@ The live run, `scripts/local-stack-kind-live.sh`, with `MICOLD_LOCAL_DEMO=1` and
 - **M4** the carried-over state: the same projects, the same session ids, titles and records
   (an ended session keeps its state; the session that was running is shown as a session is after a
   daemon restart today, not resumed, and can be started again: the daemon is stateless,
-  #2126 M9), the same worktrees (same files, the uncommitted change still there), the marker row
+  #2126 M9; the old probe's session in a clone worktree is resumed with its task env), the same worktrees (those under a clone's `.claude/worktrees` too, same files, the uncommitted change still there; build dirs are not carried), the marker row
   and the daemon names `local-<i>` are listed by the client API and on the daemon pods' volumes; the
   sign-in marker is in each daemon's `HOME`; a session starts in a carried-over worktree and pushes.
 - **M5** the old data is kept until verified: the digests of the old `postgres/`, `postgres-password`,
@@ -506,14 +506,16 @@ projects and sessions, run the new `up`, and compare.
 - **FR-021**: After the first `up` the following MUST be present in the production topology:
   every project and session the old stack had, with the same ids, titles and records (an ended
   session keeps its state; a session that was running is shown as a session is after a daemon
-  restart today: not resumed, and it can be started again, because the daemon is stateless, #2126
-  M9); every worktree, with its files, uncommitted changes included; the daemons under the same names `local-<i>`, each with
+  restart today, and the daemon resumes it by itself with its project's GitHub token, as for any
+  restored session (#2479, #2614; BUG-2657): its `gh` and `git` read the token from the task socket
+  named in its environment (`MICOLD_TASK_*`) with no restart by the user, because the daemon is
+  stateless, #2126 M9); every worktree, with its files, uncommitted changes included; the daemons under the same names `local-<i>`, each with
   its previous volume content (clones, worktrees, session records, Claude sign-in in its `HOME`);
   the database content (all tables, marker rows included). A user MUST NOT need to enroll a daemon
   or sign in to Claude Code again for a daemon the old stack had.
 - **FR-022**: The old data MUST be kept until the new stack is verified, and then too: the
   migration MUST NOT delete or modify any old subdirectory, and verification (the project, session
-  and daemon lists equal to the old ones, a running session shown as FR-021 says, every carried
+  and daemon lists equal to the old ones, a running session shown as FR-021 says, with its task env, every carried
   daemon online) MUST pass before anything is
   done to the old stack that the previous script could not undo. Stopping the old workloads so
   their files are quiet is allowed (the old files are compared from that point on); deleting,
