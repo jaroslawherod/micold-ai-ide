@@ -14,7 +14,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { SessionContent } from "../session/SessionContent";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { composerState, coordinatorStateKey } from "./coordinatorCauseKey";
+import { composerState, coordinatorStateKey, projectLabel } from "./coordinatorCauseKey";
 import { NewCoordinatorDialog } from "./NewCoordinatorDialog";
 
 export function CoordinatorPage({ id, onBack }: { id: string; onBack(): void }) {
@@ -43,6 +43,7 @@ function Coordinator({ coordinator: c, onRemoved }: { coordinator: CoordinatorVi
   const { busy, failure, run } = useRequest();
   const [dialog, setDialog] = useState<"edit" | "remove" | null>(null);
   const composer = composerState(c.runtime);
+  const projects = useSnapshot((s) => s.snapshot?.projects);
   const session = useSnapshot((s) => (c.runtime.session ? s.snapshot?.sessions.find((x) => x.id === c.runtime.session) : undefined));
   return (
     <>
@@ -54,7 +55,7 @@ function Coordinator({ coordinator: c, onRemoved }: { coordinator: CoordinatorVi
           {t("coordinator.page.state", { state: t(coordinatorStateKey(c.runtime.state)) })}
         </Text>
         <Text variant="bodySmall" testID="coordinator-projects">
-          {c.projects.join(", ")}
+          {c.projects.map((identity) => projectLabel(identity, projects)).join(", ")}
         </Text>
       </View>
       {mayChange ? (
@@ -129,3 +130,4 @@ function Coordinator({ coordinator: c, onRemoved }: { coordinator: CoordinatorVi
     </>
   );
 }
+

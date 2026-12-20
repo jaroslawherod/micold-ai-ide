@@ -218,8 +218,13 @@ test("US1, US2: create, reload, start, chat, edit, remove; refusals change nothi
     { timeout: 30_000 },
   );
 
-  // FR-007, SC-004: no daemon is named on the page.
-  const text = await page.getByTestId("coordinator-page").innerText();
+  // FR-007, SC-004: no daemon is named on the page. The transcript is left out: it is the agent's
+  // own conversation, whose prompt names the projects by identity (D19).
+  const whole = await page.getByTestId("coordinator-page").innerText();
+  const text = whole.replace(
+    await page.getByTestId("transcript-view").innerText(),
+    "",
+  );
   for (const name of daemons) expect(text).not.toContain(name);
 
   // US7 s1, FR-043: change a tick, save, reload; the new selection is kept.

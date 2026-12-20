@@ -170,6 +170,8 @@ test("US12: add and remove a repository, seen in a second window; refusals chang
   }
 
   // repository_in_use: another project cannot take a repository this one has, and gains nothing.
+  // The sidebar's add action is on the home page, not in Settings.
+  await one.goto(`${WEB}/`);
   await one.getByTestId("add-project-action").click();
   await one
     .getByTestId("add-project-dialog")

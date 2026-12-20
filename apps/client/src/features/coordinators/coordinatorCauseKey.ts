@@ -1,7 +1,7 @@
 // A coordinator's runtime in words (#2778, FR-006, FR-007, data-model.md *Cause strings*): the
 // server sends a daemon-free cause; the client maps it, and the state, to catalog keys. No text
 // here can name a daemon or a pod.
-import type { CoordinatorCause, CoordinatorRuntime } from "@micold/protocol";
+import { userProjects, type CoordinatorCause, type CoordinatorRuntime, type Project } from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 const CAUSES: Readonly<Record<CoordinatorCause, MessageId>> = {
@@ -59,4 +59,16 @@ export function composerState(runtime: CoordinatorRuntime): ComposerState {
     startAgain: runtime.state === "failed",
     start: runtime.state === "not_started",
   };
+}
+
+/**
+ * A coordinator's project as the page names it (FR-007, SC-004): the user project's name, or, for
+ * one the snapshot does not hold, its identity with a local project's daemon left out
+ * (`local:<daemon>:<path>` shows as `<path>`).
+ */
+export function projectLabel(identity: string, projects: readonly Project[] | undefined): string {
+  const named = userProjects(projects ?? []).find((p) => p.identity === identity);
+  if (named) return named.name;
+  const local = /^local:[^:]*:(.*)$/.exec(identity);
+  return local ? local[1]! : identity;
 }

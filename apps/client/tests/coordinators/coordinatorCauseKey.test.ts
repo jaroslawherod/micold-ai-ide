@@ -7,7 +7,8 @@ import { readdirSync, readFileSync } from "fs";
 import path from "path";
 import en from "../../src/i18n/en.json";
 import pl from "../../src/i18n/pl.json";
-import { COORDINATOR_CAUSES, composerState, coordinatorCauseKey, coordinatorStateKey } from "../../src/features/coordinators/coordinatorCauseKey";
+import { daemonId, projectId, type Project } from "@micold/protocol";
+import { COORDINATOR_CAUSES, composerState, coordinatorCauseKey, coordinatorStateKey, projectLabel } from "../../src/features/coordinators/coordinatorCauseKey";
 
 const catalogs = { en: en as Record<string, string>, pl: pl as Record<string, string> };
 // "pod" is also a Polish preposition, so each language has its own words.
@@ -60,5 +61,21 @@ describe("FR-041: the coordinator views poll nothing", () => {
   ];
   it.each(files.map((f) => [path.relative(src, f), f]))("%s has no timer", (_, file) => {
     expect(readFileSync(file, "utf8")).not.toMatch(/\bset(Interval|Timeout)\s*\(/);
+  });
+});
+
+// FR-007, SC-004: the page names a coordinator's projects without their daemon.
+describe("projectLabel", () => {
+  const project = (identity: string, name: string, coordinator?: string) =>
+    ({ id: projectId(name), daemonId: daemonId("d"), name, identity, ...(coordinator ? { coordinator } : {}) }) as Project;
+  it("names a project the snapshot holds by its name", () => {
+    expect(projectLabel("local:d:/srv/app", [project("local:d:/srv/app", "app")])).toBe("app");
+  });
+  it("shows a local project it does not hold by its path, without the daemon", () => {
+    expect(projectLabel("local:d:/srv/app", [])).toBe("/srv/app");
+    expect(projectLabel("local:d:/srv/app", [project("local:d:/srv/app", "area", "c1")])).toBe("/srv/app");
+  });
+  it("shows a remote identity as it is", () => {
+    expect(projectLabel("remote:github.com/acme-org/app", undefined)).toBe("remote:github.com/acme-org/app");
   });
 });

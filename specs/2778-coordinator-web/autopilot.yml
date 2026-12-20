@@ -226,6 +226,12 @@ decisions:
     answer: "Keep the state area in the client snapshot only: the watch keeps area rows, a snapshot ask keeps them (list.rs Areas::Keep), every other list and the registry identities still drop them; the feed Project carries `coordinator` (the area tag's id); the client's userProjects() leaves it out of the sidebar tree, row keys, sidebar groups and Settings; CoordinatorPage reads its session from the snapshot."
     by: orchestrator
     evidence: "coordinators.spec.ts:209 stack failure on 02253298a; tests: list.rs only_the_snapshot_keeps_a_state_area, directory.rs a_state_area_project_carries_its_coordinator_to_the_client, protocol order/wire tests, tests/sidebar/tree.test.ts, tests/coordinators/coordinatorPage.test.tsx (transcript of its session)."
+  - id: D19
+    phase: implement
+    question: "Stack e2e on 6b2293b71: the page's project line showed `local:<daemon>:<path>` identities (SC-004), and the transcript echoes the runtime's prompt, which names projects by identity"
+    answer: "The page names each project by the user project's name, else a local identity's path (projectLabel); the SC-004 scan leaves out the transcript, the agent's own conversation, whose prompt keeps identities for the agent's tools."
+    by: agent
+    evidence: "run-e2e real stack chromium/firefox/webkit on 6b2293b71: coordinators.spec.ts:223; tests/coordinators/coordinatorCauseKey.test.ts projectLabel. Also project-repositories.spec.ts:173 clicked the sidebar's add action from Settings: the test now goes home first. Mock chromium axe green on 6b2293b71 (coordinator page paints the theme background)."
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1
