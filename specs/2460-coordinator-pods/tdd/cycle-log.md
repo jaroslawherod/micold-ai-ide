@@ -202,3 +202,50 @@ pass. Where the red was shown by mutation (the code was written with the test), 
 - green: `--test one_session_per_worktree coordinator` 1; `--test main state_area` 9;
   `scripts/tests/e2e-kind.test.sh`, `e2e-kind-common.test.sh` pass; `bash -n` both kind scripts; fmt
   and clippy `-p micold-daemon --lib --tests -D warnings` clean.
+
+## Cycle 17 — M4 area backup (T033-T040)
+
+- order: tests were written per layer before that layer's code (core T033 before T034, daemon T035
+  before T036, orchestrator T037 before T038), but the red runs were not taken separately: each
+  layer's tests failed to compile against the missing items until the code landed in the same
+  part. Red observed on a run: `protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins`
+  (`left: 119, right: 118`) after the bump, the pin then moved with it.
+- green: core lib `coordinator_area`, `picture_bytes_option`, `a_runtime_view_carries`,
+  `the_orchestrator_announces`, `client_api` 111; core `--test main` `schema_hash client_api_vectors
+  protocol_roundtrip` 91; daemon lib `area_backup orchestrator::link` 10; `--test main state_area` 12;
+  `--test one_session_per_worktree area` 5; `--test orchestrator coordinator_area_backup
+  coordinator_runtime_store store_migrations ws_coordinator_runtime` 54 (+3 Postgres ignored);
+  `scripts/tests/e2e-kind.test.sh` 59, `e2e-kind-common.test.sh` 15; fmt and clippy
+  `-p micold-core -p micold-daemon --all-targets -D warnings` clean.
+
+## Cycle 18 — M4 review fixes (review A F1-F3, review B F1)
+
+- red, taken against stubs before the fix (daemon lib, then `--test orchestrator`):
+  - `area_backup::a_bundle_goes_in_parts_no_larger_than_the_part_size_in_order`: `a part of 10
+    bytes` (stub: the whole bundle in one frame, as before).
+  - `dial::tests::a_backup_part_is_written_only_when_no_other_frame_waits`: `left: [b"part",
+    b"pong", b"ack"]`, `right: [pong, ack, part]` (stub: the backup queue served first).
+  - `area_backups::tests::a_bundles_parts_are_joined_into_one_frame`: `left: Some(Received {..,
+    size: 5, bundle: Some([1, 2]) ..})`, `right: None` (stub: each part passed through).
+  - `a_bundle_over_the_cap_is_dropped`: `left: Some(.. size: 5, bundle: Some([1, 2, 3, 4, 5]))`,
+    `right: None`; `a_part_that_does_not_fit_drops_the_bundle`: `past its size`, `left: Some(..
+    size: 2, bundle: Some([1, 2, 3]))`; `a_notice_is_kept_only_for_a_size_over_the_cap`: `left:
+    Some(.. size: 3, bundle: None)`, `right: None`.
+  - `coordinator_area_backup::pending_backups_never_hold_more_than_their_budget`: `over the
+    budget` (stub: no budget).
+  - core `a_later_part_carries_its_offset_and_a_frame_without_one_starts_at_zero`: red by not
+    compiling (no `offset` field).
+- red re-taken for cycle 17's daemon behaviours, against stubs of the landed code (review B F1):
+  `commits_that_keep_coming_are_sent_thirty_seconds_after_the_first` (stub: no `max_wait`; `left:
+  []`, `right: ["c1"]`), `every_area_is_due_at_once_after_a_link_confirmation` (stub: `now` ignored;
+  `left: []`, `right: ["c1", "c2"]`), `nothing_is_sent_when_the_verdict_lacks_the_capability` (stub:
+  always enabled; `left: Some(BackupTiming ..)`, `right: None`),
+  `an_area_bundle_is_handed_on_only_from_a_daemon_that_announced_the_capability` (stub: the `backup`
+  guard dropped; `assertion failed: matches!(read(false, ..), Inbound::Handled)`). The other cycle 17
+  behaviours (core serde, `StateArea::bundle`, dirty marks, the SQL store) keep no separate red run:
+  drift-M4.md, *TDD red evidence*.
+- green: daemon lib `area_backup dial::tests link::tests` 26; `--test orchestrator
+  coordinator_area_backup` 7; `--test one_session_per_worktree an_area_backup` 1; `--test main
+  state_area` 12; core lib `coordinator_area_bundle` 3; core `--test main` all but two settings
+  tests that fail as root only (chmod, unrelated); fmt and clippy `-p micold-core -p micold-daemon
+  --all-targets -D warnings` clean.

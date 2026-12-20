@@ -126,6 +126,8 @@ pub struct DaemonState {
     /// The commit watcher of each coordinator state area on this daemon, by coordinator id (#2460
     /// FR-019): started when an area is created or found at boot, dropped when it is removed.
     area_watches: Mutex<BTreeMap<String, crate::state_area::AreaWatch>>,
+    /// The areas with a commit not yet backed up to the orchestrator (#2460 M4, FR-022).
+    dirty_areas: Arc<crate::state_area::DirtyAreas>,
     /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
     /// field: a git helper's answer never waits on `inner`.
     task_tokens: crate::task_tokens::TaskTokens,
@@ -1479,6 +1481,7 @@ impl DaemonState {
             next_id: AtomicU64::new(1),
             peer_gateway: Mutex::new(None),
             area_watches: Mutex::new(BTreeMap::new()),
+            dirty_areas: Arc::default(),
             task_tokens: crate::task_tokens::TaskTokens::in_base(
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
@@ -1852,6 +1855,9 @@ impl DaemonState {
             return Err(StartRefusal::AreaMissing);
         }
         let area_created = area.ensure(name).map_err(StartRefusal::Io)?;
+        if area_created {
+            self.dirty_areas.mark(coordinator);
+        }
         let tag = micold_core::project::CoordinatorAreaTag {
             coordinator: coordinator.to_string(),
             name: name.to_string(),
@@ -1902,7 +1908,42 @@ impl DaemonState {
         let data = self
             .data_dir()
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data directory"))?;
-        crate::state_area::StateArea::at(data, coordinator)?.write_ledger(content)
+        crate::state_area::StateArea::at(data, coordinator)?.write_ledger(content)?;
+        self.dirty_areas.mark(coordinator);
+        Ok(())
+    }
+
+    /// The areas with a commit not yet backed up (#2460 M4, FR-022).
+    pub fn dirty_areas(&self) -> &Arc<crate::state_area::DirtyAreas> {
+        &self.dirty_areas
+    }
+
+    /// The ids of the coordinators whose area is on this daemon, sorted. **Blocking**.
+    pub fn area_ids(&self) -> Vec<String> {
+        let Some(data) = self.data_dir() else {
+            return Vec::new();
+        };
+        crate::state_area::existing(data)
+            .into_iter()
+            .filter(|id| crate::state_area::StateArea::at(data, id).is_ok_and(|a| a.exists()))
+            .collect()
+    }
+
+    /// The backup bundle of `coordinator`'s area over `cap` (#2460 M4, FR-022), `None` when the
+    /// area is not here. **Blocking**: it runs `git`.
+    pub fn area_bundle(
+        &self,
+        coordinator: &str,
+        cap: u64,
+    ) -> io::Result<Option<crate::state_area::AreaBundle>> {
+        let Some(data) = self.data_dir() else {
+            return Ok(None);
+        };
+        let area = crate::state_area::StateArea::at(data, coordinator)?;
+        if !area.exists() {
+            return Ok(None);
+        }
+        area.bundle(cap).map(Some)
     }
 
     /// Remove a coordinator's area (`CoordinatorAreaRemove`, FR-020): stop its watcher, forget its
@@ -1951,7 +1992,7 @@ impl DaemonState {
         if watches.contains_key(area.coordinator()) {
             return;
         }
-        match area.watch() {
+        match area.watch(&self.dirty_areas) {
             Ok(watch) => {
                 watches.insert(area.coordinator().to_string(), watch);
             }

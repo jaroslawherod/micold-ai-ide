@@ -9,10 +9,11 @@
 //!
 //! Every function here runs `git` or touches the disk: call it off the async runtime.
 
+use std::collections::BTreeSet;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::mpsc;
+use std::sync::{mpsc, Arc};
 use std::time::Duration;
 
 /// The directory under the data directory that holds every coordinator's repository.
@@ -24,6 +25,10 @@ pub const WORKTREE: &str = "state";
 /// How long the area must be quiet before its changes are committed (R4).
 pub const SETTLE: Duration = Duration::from_secs(2);
 
+/// The largest bundle sent to the orchestrator as a backup (#2460 M4, FR-022): 4 MiB, about
+/// 5.4 MiB as base64 in the link's JSON control frame.
+pub const BUNDLE_CAP: u64 = 4 * 1024 * 1024;
+
 /// The mirror of the coordinator's unit rows, written by the runtime only (FR-017).
 const LEDGER: &str = "ledger.md";
 
@@ -34,7 +39,8 @@ const AUTHOR: [&str; 2] = [
     "user.email=coordinator-runtime@micold.invalid",
 ];
 
-/// One commit at a time on this daemon: the watcher and a ledger write may race for the index.
+/// One commit or bundle at a time on this daemon: the watcher and a ledger write may race for the
+/// index, and a bundle's head must be the one its bytes hold.
 static COMMITTING: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 /// One creation, repair or removal of an area at a time on this daemon: two starts of one area
@@ -228,6 +234,23 @@ impl StateArea {
         Ok(true)
     }
 
+    /// The area's repository as one `git bundle` of every local branch, with history, and the
+    /// `state` head (#2460 M4, FR-022). Over `cap` bytes it keeps only the head and the size: the
+    /// over-cap notice. **Blocking**; one bundle or commit at a time on this daemon.
+    pub fn bundle(&self, cap: u64) -> io::Result<AreaBundle> {
+        let _one = COMMITTING.lock().unwrap_or_else(|e| e.into_inner());
+        let head = git(&self.repo, &["rev-parse", "--verify", "refs/heads/state"])?
+            .trim()
+            .to_owned();
+        let bytes = git_bytes(&self.repo, &["bundle", "create", "-", "--branches"])?;
+        let size = bytes.len() as u64;
+        Ok(AreaBundle {
+            head,
+            size,
+            bytes: (size <= cap).then_some(bytes),
+        })
+    }
+
     /// Delete the area: its worktree and its repository (FR-020). An absent area is a success.
     pub fn remove(&self) -> io::Result<()> {
         let _one = SHAPING.lock().unwrap_or_else(|e| e.into_inner());
@@ -242,8 +265,9 @@ impl StateArea {
         }
     }
 
-    /// Commit each settled change of the area until the returned watch is dropped (FR-019, R4).
-    pub fn watch(&self) -> io::Result<AreaWatch> {
+    /// Commit each settled change of the area until the returned watch is dropped (FR-019, R4);
+    /// each commit marks the area in `dirty`, so its backup is sent (#2460 M4, FR-022).
+    pub fn watch(&self, dirty: &Arc<DirtyAreas>) -> io::Result<AreaWatch> {
         use notify::{RecursiveMode, Watcher};
         let (tx, rx) = mpsc::channel::<()>();
         let worktree = self.worktree();
@@ -258,10 +282,10 @@ impl StateArea {
         watcher
             .watch(&worktree, RecursiveMode::Recursive)
             .map_err(io::Error::other)?;
-        let area = self.clone();
+        let (area, dirty) = (self.clone(), Arc::clone(dirty));
         std::thread::Builder::new()
             .name(format!("state-area-{}", self.coordinator))
-            .spawn(move || settle_and_commit(&area, &rx))?;
+            .spawn(move || settle_and_commit(&area, &rx, &dirty))?;
         Ok(AreaWatch { _watcher: watcher })
     }
 }
@@ -291,6 +315,46 @@ pub struct Started {
     pub area_created: bool,
 }
 
+/// One bundle of an area (#2460 M4, FR-022): what `ClientMsg::CoordinatorAreaBundle` carries.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct AreaBundle {
+    /// The commit of branch `state`.
+    pub head: String,
+    /// The bundle's length in bytes.
+    pub size: u64,
+    /// The bundle, `None` when `size` is over the cap.
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// The areas with a commit not yet backed up (#2460 M4, FR-022): every commit marks its area, and
+/// the link's backup sender takes the marks. One for the whole daemon, no task per area.
+#[derive(Debug, Default)]
+pub struct DirtyAreas {
+    marked: std::sync::Mutex<BTreeSet<String>>,
+    wake: tokio::sync::Notify,
+}
+
+impl DirtyAreas {
+    /// `coordinator`'s area has a new commit.
+    pub fn mark(&self, coordinator: &str) {
+        self.marked
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(coordinator.to_owned());
+        self.wake.notify_one();
+    }
+
+    /// The areas marked since the last take, now unmarked.
+    pub fn take(&self) -> BTreeSet<String> {
+        std::mem::take(&mut *self.marked.lock().unwrap_or_else(|e| e.into_inner()))
+    }
+
+    /// Resolves once an area is marked after the last wake (at once when one already was).
+    pub async fn changed(&self) {
+        self.wake.notified().await;
+    }
+}
+
 /// Watches one area while held; dropping it stops the watcher and ends its commit thread.
 pub struct AreaWatch {
     _watcher: notify::RecommendedWatcher,
@@ -303,7 +367,7 @@ impl std::fmt::Debug for AreaWatch {
 }
 
 /// Wait for a change, then for [`SETTLE`] of quiet, then commit; until the watcher is dropped.
-fn settle_and_commit(area: &StateArea, changes: &mpsc::Receiver<()>) {
+fn settle_and_commit(area: &StateArea, changes: &mpsc::Receiver<()>, dirty: &DirtyAreas) {
     while changes.recv().is_ok() {
         loop {
             match changes.recv_timeout(SETTLE) {
@@ -315,8 +379,12 @@ fn settle_and_commit(area: &StateArea, changes: &mpsc::Receiver<()>) {
         if !area.exists() {
             return;
         }
-        if let Err(e) = area.commit_changes() {
-            tracing::warn!(coordinator = %area.coordinator, error = %e, "the state area change was not committed");
+        match area.commit_changes() {
+            Ok(true) => dirty.mark(&area.coordinator),
+            Ok(false) => {}
+            Err(e) => {
+                tracing::warn!(coordinator = %area.coordinator, error = %e, "the state area change was not committed");
+            }
         }
     }
 }
@@ -358,6 +426,11 @@ fn utf8(path: &Path) -> io::Result<&str> {
 
 /// Run `git` in `dir` as the runtime, with no hook and no signing; its stdout on success.
 fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
+    git_bytes(dir, args).map(|out| String::from_utf8_lossy(&out).into_owned())
+}
+
+/// [`git`], its stdout as bytes.
+fn git_bytes(dir: &Path, args: &[&str]) -> io::Result<Vec<u8>> {
     let mut command = Command::new("git");
     command.arg("-C").arg(dir);
     for setting in AUTHOR
@@ -378,7 +451,7 @@ fn git(dir: &Path, args: &[&str]) -> io::Result<String> {
             String::from_utf8_lossy(&out.stderr).trim()
         )));
     }
-    Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+    Ok(out.stdout)
 }
 
 #[cfg(test)]

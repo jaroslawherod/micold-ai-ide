@@ -5,7 +5,9 @@ use std::path::Path;
 use std::process::Command;
 use std::time::{Duration, Instant};
 
-use micold_daemon::state_area::{self, StateArea};
+use std::sync::Arc;
+
+use micold_daemon::state_area::{self, DirtyAreas, StateArea, BUNDLE_CAP};
 
 /// Longer than the 2 s settle window, so a slow CI host still sees the commit.
 const COMMIT_BOUND: Duration = Duration::from_secs(15);
@@ -109,7 +111,7 @@ fn each_settled_change_is_one_commit() {
     let data = tempfile::tempdir().unwrap();
     let area = StateArea::at(data.path(), "c-1").unwrap();
     area.ensure("Planner").unwrap();
-    let _watch = area.watch().unwrap();
+    let _watch = area.watch(&Arc::new(DirtyAreas::default())).unwrap();
     let before = commits(&area);
 
     std::fs::write(area.worktree().join("notes/first.md"), "one").unwrap();
@@ -172,7 +174,7 @@ fn the_area_survives_a_reopen_of_the_data_dir() {
     {
         let area = StateArea::at(data.path(), "c-1").unwrap();
         area.ensure("Planner").unwrap();
-        let _watch = area.watch().unwrap();
+        let _watch = area.watch(&Arc::new(DirtyAreas::default())).unwrap();
         std::fs::write(area.worktree().join("notes/n.md"), "a note").unwrap();
         std::fs::write(area.worktree().join("decisions.md"), "a decision").unwrap();
         until("committed before the restart", || clean(&area));
@@ -188,4 +190,77 @@ fn the_area_survives_a_reopen_of_the_data_dir() {
     let tracked = git(&area.worktree(), &["ls-files"]);
     assert!(tracked.contains("notes/n.md") && tracked.contains("decisions.md"));
     assert!(clean(&area));
+}
+
+/// #2460 M4 (FR-022, US6.1): the bundle of an area holds both branches with their history, and the
+/// head it names is the `state` branch's.
+#[test]
+fn a_bundle_holds_main_and_state_and_names_the_state_head() {
+    let data = tempfile::tempdir().unwrap();
+    let area = StateArea::at(data.path(), "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    std::fs::write(area.worktree().join("notes/old.md"), "kept").unwrap();
+    assert!(area.commit_changes().unwrap());
+    let state_head = git(area.repo(), &["rev-parse", "refs/heads/state"]);
+
+    let bundle = area.bundle(BUNDLE_CAP).unwrap();
+    assert_eq!(bundle.head, state_head.trim());
+    let bytes = bundle.bytes.expect("under the cap: the bytes");
+    assert_eq!(bundle.size, bytes.len() as u64);
+
+    let file = data.path().join("area.bundle");
+    std::fs::write(&file, &bytes).unwrap();
+    let heads = git(
+        data.path(),
+        &["bundle", "list-heads", file.to_str().unwrap()],
+    );
+    assert!(heads.contains("refs/heads/main"), "{heads}");
+    assert!(
+        heads.contains(&format!("{} refs/heads/state", state_head.trim())),
+        "{heads}"
+    );
+    let clone = data.path().join("clone");
+    git(
+        data.path(),
+        &[
+            "clone",
+            "-q",
+            "-b",
+            "state",
+            file.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    assert_eq!(
+        std::fs::read_to_string(clone.join("notes/old.md")).unwrap(),
+        "kept"
+    );
+}
+
+/// #2460 M4 (FR-022, US6.3): over the cap the bundle is not kept, only its size and head.
+#[test]
+fn a_bundle_over_the_cap_gives_its_size_and_no_bytes() {
+    let data = tempfile::tempdir().unwrap();
+    let area = StateArea::at(data.path(), "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    let whole = area.bundle(BUNDLE_CAP).unwrap();
+    let over = area.bundle(whole.size - 1).unwrap();
+    assert_eq!(over.bytes, None);
+    assert_eq!((over.head, over.size), (whole.head, whole.size));
+}
+
+/// #2460 M4 (FR-022): each commit of the watcher marks the area dirty, so its bundle is sent.
+#[test]
+fn a_watcher_commit_marks_the_area_dirty() {
+    let data = tempfile::tempdir().unwrap();
+    let area = StateArea::at(data.path(), "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    let dirty = Arc::new(DirtyAreas::default());
+    let _watch = area.watch(&dirty).unwrap();
+    assert!(dirty.take().is_empty(), "nothing committed yet");
+
+    std::fs::write(area.worktree().join("notes/n.md"), "a note").unwrap();
+    until("the commit marks the area", || {
+        clean(&area) && dirty.take().contains("c-1")
+    });
 }

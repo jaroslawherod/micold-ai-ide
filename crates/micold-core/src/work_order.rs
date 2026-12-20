@@ -84,13 +84,26 @@ pub const CAP_DAEMON_FACTS: &str = "daemon-facts/1";
 /// `CoordinatorAreaRemove`; the orchestrator sends none of them to any other.
 pub const CAP_COORDINATOR_AREA: &str = "coordinator-area/1";
 
+/// A coordinator's state area backed up to the orchestrator (#2460 M4, FR-022): a daemon
+/// announcing it sends `CoordinatorAreaBundle`, an orchestrator listing it in its verdict keeps
+/// them. A daemon sends the frame only to an orchestrator that listed it.
+pub const CAP_COORDINATOR_AREA_BACKUP: &str = "coordinator-area-backup/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_MIGRATION,
     CAP_MIGRATION_2,
     CAP_MCP_PEER,
     CAP_DAEMON_FACTS,
+    CAP_COORDINATOR_AREA_BACKUP,
 ];
+
+/// Whether `capabilities` list [`CAP_COORDINATOR_AREA_BACKUP`] (#2460 M4).
+pub fn takes_area_backup<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities
+        .into_iter()
+        .any(|c| c == CAP_COORDINATOR_AREA_BACKUP)
+}
 
 /// Whether `capabilities` list [`CAP_DAEMON_FACTS`]: a verdict that does has an orchestrator that
 /// keeps facts, an announcement that does has a daemon that sends them (#2452).
@@ -837,6 +850,11 @@ mod tests {
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&"mcp-peer/1"));
         assert_eq!(CAP_MCP_PEER, "mcp-peer/1");
         assert_eq!(CAP_COORDINATOR_AREA, "coordinator-area/1");
+        assert_eq!(CAP_COORDINATOR_AREA_BACKUP, "coordinator-area-backup/1");
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_AREA_BACKUP));
+        let with = vec![CAP_COORDINATOR_AREA_BACKUP.to_owned()];
+        assert!(takes_area_backup(&with));
+        assert!(!takes_area_backup(&vec![CAP_DAEMON_FACTS.to_owned()]));
     }
 
     #[test]

@@ -24,6 +24,7 @@ use micold_core::protocol::version::PROTOCOL_VERSION;
 use tokio::sync::watch;
 use tokio::task::JoinHandle;
 
+pub mod area_backup;
 pub mod dial;
 pub mod facts;
 pub mod renew;
@@ -66,6 +67,8 @@ const CAPABILITIES: &[&str] = &[
     micold_core::work_order::CAP_DAEMON_FACTS,
     // It starts coordinator sessions in their state areas and keeps those areas (#2460 M1).
     micold_core::work_order::CAP_COORDINATOR_AREA,
+    // It backs its state areas up to an orchestrator that lists the capability (#2460 M4).
+    micold_core::work_order::CAP_COORDINATOR_AREA_BACKUP,
 ];
 
 /// The project identities a link announces: every catalog project's but a coordinator state
@@ -621,6 +624,7 @@ impl Link {
                     .then(|| announced.id.clone());
                 let facts =
                     micold_core::work_order::takes_daemon_facts(&listed).then_some(self.timing);
+                let backup = area_backup::enabled(&listed, area_backup::BackupTiming::default());
                 self.policy.on_linked();
                 self.report.set(LinkStatus::Linked, "");
                 self.parked_since = None;
@@ -631,7 +635,7 @@ impl Link {
                     self.bound,
                     self.cert.clone(),
                     peer,
-                    facts,
+                    dial::Pushes { facts, backup },
                 )
                 .await;
                 if let Err(e) = &ended {
