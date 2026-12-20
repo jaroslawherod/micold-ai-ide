@@ -1047,6 +1047,8 @@ mod tests {
                 pr: None,
             },
             daemon: daemon.to_owned(),
+            session_id: None,
+            workspace: None,
         }
     }
 

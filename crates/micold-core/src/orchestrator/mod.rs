@@ -73,7 +73,7 @@ pub use store::{
     MemoryUnitStore, RegistrySaver, RegistryStore, SchemaError, StoreError, UnitStore,
 };
 pub use unit::{
-    CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState,
+    CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState, UnitWorkspace,
     IMPLICIT_COORDINATOR,
 };
 

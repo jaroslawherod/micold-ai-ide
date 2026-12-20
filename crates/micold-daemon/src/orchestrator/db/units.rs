@@ -67,6 +67,8 @@ impl SqlUnitStore {
                 pr: pr.map(to_u64),
             },
             daemon: row.try_get("daemon_id")?,
+            session_id: None,
+            workspace: None,
         }))
     }
 
@@ -141,6 +143,8 @@ impl UnitStore for SqlUnitStore {
                 pr: None,
             },
             daemon: new.daemon().to_owned(),
+            session_id: None,
+            workspace: None,
         })
     }
 

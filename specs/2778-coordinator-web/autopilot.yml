@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M2: continue from handover (T027 unit.rs fields, then T019/T020/T022-T024/T026, T028-T033)"
+next_step: "M2: continue from handover (T026 rest, T024, T019/T020/T022/T023, T029-T033)"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -327,23 +327,19 @@ reviews:
 
 declined: []
 handover: |
-  M2 part 1 done (commits 600d0e4c5..HEAD on claude/project-thread-9f072k, pushed, no PR yet):
-  - Followup fixed (repository ids, placements on removed id, PLACEMENT_INSERT): migration
-    0022_units_workspace_reservations.sql (both dialects) now holds only project_registry.repository_seq
-    (high-water); T028 appends units.session_id, units.workspace, placement_reservations,
-    project_settings_warnings to the same file (unshipped, so editable). Reported placements file under
-    the repository whose URL is the registry row's, else the earliest added. Test
-    project_repositories.rs repository_ids_are_never_reused_and_placements_follow_their_repository.
-    The e2e gate for this bug (US12 add/remove/re-add then stale confirm) must still be added to T022
-    tools.rs or project-repositories.spec.ts.
-  - T021 done: kind suite `coordinator` registered (Cargo.toml, tests/coordinator/main.rs, KNOWN_SUITES,
-    runs in the generic loop of e2e-kind.sh); tools.rs holds only its doc, T022 writes the cases and may
-    need its own chart values (two daemons) and an e2e-kind.sh step like tokens.
-  - T025 done and workspace.rs of T027 done (crates/micold-core/src/orchestrator/workspace.rs: RepoFiles,
-    FileState, Warning, WorkspacePlan, anchor_deny, wrap_hook, workspace_layers); T027's unit.rs
-    `workspace` and `session_id` fields still open, so T027 stays unticked.
-  Next: T027 unit.rs; T019 probes; T020, T022, T023, T024, T026 red; T028-T033. tasks.md not ticked yet
-  (tick T021 and T025 there).
+  M2 parts 1-2 done (commits 600d0e4c5..HEAD on claude/project-thread-9f072k, pushed, no PR yet).
+  Ticked in tasks.md: T021, T025, T027, T028.
+  - T027: StoredUnit.session_id and StoredUnit.workspace (UnitWorkspace: repositories, harness,
+    sources) in crates/micold-core/src/orchestrator/unit.rs; db/units.rs still writes/reads them as
+    None (T029 stores them; columns exist).
+  - T028: migration 0022 (both dialects) now also holds units.session_id, units.workspace (JSON TEXT),
+    placement_reservations (unique per tenant+unit_key), project_settings_warnings; fixtures v0022.sql
+    both dialects; chain test green on SQLite.
+  - T026 started: crates/micold-daemon/tests/orchestrator/start_flow.rs holds the migration case
+    (green); its service cases (no_capacity, 120 s reservation retry, restart deletes reservations,
+    workspace all or nothing, CoordinatorCall refusals, resolve_for_repository) are still to write.
+  Next: T026 rest (red), T024 table tests, T019/T020/T023 Playwright probes, T022 kind e2e (plus the
+  US12 add/remove/re-add stale-confirm e2e for the repository-id fix), then T029-T033.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
