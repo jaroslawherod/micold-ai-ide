@@ -2334,14 +2334,14 @@ impl InProcess {
     /// credential. The orders go before the project is listed (a work order adopts its project in
     /// the daemon's memory), so a session is never resumed ahead of its token. The task book is
     /// left as the restart made it: the task stays listed interrupted. Returns the project paths
-    /// ordered, which [`Self::relist_placed`] lists even though the orders adopted them.
+    /// ordered (a task row's or a carried one's), which [`Self::relist_placed`] lists even though the orders adopted them.
     ///
     /// The daemon ends a location's task when the conversation that ordered it closes with no
     /// session there, as a create that never followed: the conversations stay open in the result
     /// until the caller drops it, which it does once the project is listed and its sessions are
     /// restored (a session in the catalog keeps the task).
     pub(crate) async fn rehold_locations(&self, daemon: &str) -> Reheld {
-        let mut rows: Vec<_> = self
+        let rows: Vec<_> = self
             .shared
             .tasks()
             .interrupted(Some(daemon))
@@ -2349,14 +2349,21 @@ impl InProcess {
             .filter(|row| row.task.is_location())
             .map(|row| (row.project, row.identity, row.path, row.dir))
             .collect();
-        rows.extend(self.carried_locations(daemon, &rows).await);
+        let carried = self.carried_locations(daemon, &rows).await;
+        let rows = rows
+            .into_iter()
+            .map(|row| (row, true))
+            .chain(carried.into_iter().map(|row| (row, false)));
         let mut held = Reheld::default();
-        for (project, identity, path, dir) in rows {
+        for ((project, identity, path, dir), ordered) in rows {
             let found = Placed {
                 identity: &identity,
                 path: &path,
             };
-            for attempt in 0..5 {
+            // A carried location is told once: the registry lists its project anyway, so a link
+            // that stays cut is no reason to wait for it as for a task the book holds.
+            let tries = if ordered { 5 } else { 1 };
+            for attempt in 0..tries {
                 let sent = async {
                     let (mut conversation, _) = self.welcome(daemon).await?;
                     self.hold_location(
@@ -2373,12 +2380,15 @@ impl InProcess {
                 .await;
                 match sent {
                     Ok(conversation) => {
+                        // A carried location's project is adopted by the order as a row's is, so
+                        // it is `ordered` too: the daemon lists it then, which is not a project of
+                        // its own, and `relist_placed` must still restore its sessions.
                         held.ordered.push(path.to_string_lossy().into_owned());
                         held.open.push(conversation);
                         break;
                     }
                     Err(err)
-                        if attempt < 4
+                        if attempt + 1 < tries
                             && (link_was_cut(&err) || err.code == ErrorCode::Timeout) =>
                     {
                         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
@@ -2410,6 +2420,23 @@ impl InProcess {
         let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || store.projects.list()).await else {
             return Vec::new();
         };
+        // A daemon that lists a project of its own is left as it is ([`Self::relist_placed`]): its
+        // placements are not adopted by orders, which would list them.
+        let placed: Vec<std::path::PathBuf> = rows
+            .iter()
+            .flat_map(|row| &row.placements)
+            .filter(|(on, _)| on == daemon)
+            .map(|(_, path)| std::path::PathBuf::from(path))
+            .collect();
+        let Ok((_, catalog)) = self.welcome(daemon).await else {
+            return Vec::new();
+        };
+        let own = |p: &ProjectSnapshot| {
+            !placed.contains(&p.path) && !known.iter().any(|(_, _, k, _)| *k == p.path)
+        };
+        if catalog.projects.iter().any(own) {
+            return Vec::new();
+        }
         let mut found = Vec::new();
         for row in rows {
             let Ok(identity) = ProjectIdentity::new(row.identity) else {

@@ -619,3 +619,65 @@ async fn a_carried_session_with_no_task_row_gets_its_projects_token_when_resumed
     // No session was ordered through the orchestrator, so no task row was ever booked.
     assert!(interrupted(&mut ws, 7).await.is_empty());
 }
+
+/// BUG-2657 (T036) review A F1: with a carried placement among the orders, a restarted daemon that
+/// lists a project of its own (one no order named) is still left as it is: the registry's other
+/// placement is not added to it.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_daemon_listing_a_project_of_its_own_is_left_alone_beside_a_carried_placement() {
+    let _quiet = crate::support::children_quiet().await;
+    fake_stream_cli();
+    let s = stand();
+    let other = tempfile::tempdir().unwrap();
+    crate::mcp::init_repo(other.path());
+    let own = tempfile::tempdir().unwrap();
+    crate::mcp::init_repo(own.path());
+    crate::mcp::git(
+        s.home.path(),
+        &[
+            "remote",
+            "add",
+            "origin",
+            "https://github.com/max-speed/max-speed.git",
+        ],
+    );
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d = daemon(&api, &s, false).await;
+    let mut ws = api.client().await;
+    project(&mut ws).await;
+    let org = add_org_token(&mut ws, "org", ORG_TOKEN).await;
+    let placed = ws
+        .ask(
+            json!({"id":2,"type":"update_project","project":"remote:github.com/max-speed/max-speed",
+            "patch":{"token":org,"placements":[
+                {"daemon":"d1","path":s.home.path().to_str().unwrap()},
+                {"daemon":"d1","path":other.path().to_str().unwrap()}]}}),
+        )
+        .await;
+    assert_eq!(placed["type"], "project_registry", "{placed}");
+
+    d.drop_link();
+    let data = tempfile::tempdir().unwrap();
+    leave_running_session(data.path(), s.home.path(), uuid::Uuid::from_u128(0x2658));
+    let state = Arc::new(micold_daemon::state::DaemonState::new(
+        micold_daemon::catalog::Catalog::ephemeral(),
+    ));
+    state.go_stateless(data.path());
+    state.add_project(own.path()).unwrap();
+    let again = Daemon::link_announcing(&api.orchestrator, "d1", Arc::clone(&state), |a| {
+        a.boot_id = Some("boot-2".to_owned());
+    });
+    again.listed_online(&api.orchestrator).await;
+
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let snapshot = state.catalog_snapshot();
+    assert!(
+        snapshot.projects.iter().all(|p| p.path != other.path()),
+        "the other placement was listed: {:?}",
+        snapshot
+            .projects
+            .iter()
+            .map(|p| &p.path)
+            .collect::<Vec<_>>()
+    );
+}
