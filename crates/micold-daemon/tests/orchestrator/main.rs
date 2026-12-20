@@ -57,6 +57,7 @@ mod ws_clone_token;
 mod ws_confirmations;
 mod ws_coordinator_runtime;
 mod ws_coordinators;
+mod ws_coordinators_web;
 mod ws_daemons;
 mod ws_drive;
 mod ws_env_notice;

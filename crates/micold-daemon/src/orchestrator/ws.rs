@@ -1657,6 +1657,61 @@ impl Connection {
                 body
             }
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
+            RequestBody::ListCoordinators => {
+                self.token_store(id, |s| {
+                    s.coordinator_views()
+                        .map(|coordinators| ServerBody::Coordinators { coordinators })
+                })
+                .await?
+            }
+            RequestBody::AddProjectRepository {
+                project,
+                url,
+                default_branch,
+            } => {
+                let actor = self.actor();
+                let change = super::projects::RepositoryRequest::Add {
+                    url,
+                    default_branch,
+                };
+                self.registry(id, move |s| s.change_repository(&actor, &project, change))
+                    .await?
+            }
+            RequestBody::RemoveProjectRepository {
+                project,
+                repository,
+            } => {
+                let actor = self.actor();
+                let change = super::projects::RepositoryRequest::Remove { repository };
+                self.registry(id, move |s| s.change_repository(&actor, &project, change))
+                    .await?
+            }
+            RequestBody::SetProjectHarness {
+                project,
+                repository,
+            } => {
+                let actor = self.actor();
+                let change = super::projects::RepositoryRequest::Harness { repository };
+                self.registry(id, move |s| s.change_repository(&actor, &project, change))
+                    .await?
+            }
+            // #2778 FR-095: warnings are recorded from M2's workspaces; until then a known project
+            // has none.
+            RequestBody::ListProjectWarnings { project } => {
+                self.token_store(id, move |s| {
+                    let known = s.registry()?.iter().any(|p| p.identity == project.trim());
+                    if !known {
+                        return Err(TokenFailure::ProjectRefused {
+                            reason: "unknown_project",
+                            names: Vec::new(),
+                        });
+                    }
+                    Ok(ServerBody::ProjectWarnings {
+                        warnings: Vec::new(),
+                    })
+                })
+                .await?
+            }
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
                 let changed = project.trim().to_owned();

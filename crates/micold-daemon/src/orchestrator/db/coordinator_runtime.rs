@@ -43,12 +43,30 @@ pub struct AreaRow {
 pub struct SqlCoordinatorRuntimeStore {
     db: Arc<StoreHandle>,
     tenant: TenantId,
+    /// Woken on every write a client's coordinator list shows (#2778, FR-001): no poll.
+    changed: Arc<tokio::sync::Notify>,
 }
 
 impl SqlCoordinatorRuntimeStore {
     /// The runtime rows of `tenant` in `db`.
     pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
-        Self { db, tenant }
+        Self {
+            db,
+            tenant,
+            changed: Arc::new(tokio::sync::Notify::new()),
+        }
+    }
+
+    /// Woken after each runtime write and each coordinator change the service reports (#2778).
+    pub fn changes(&self) -> Arc<tokio::sync::Notify> {
+        Arc::clone(&self.changed)
+    }
+
+    fn woke<T>(&self, done: Result<T, StoreError>) -> Result<T, StoreError> {
+        if done.is_ok() {
+            self.changed.notify_waiters();
+        }
+        done
     }
 
     fn tenant(&self) -> String {
@@ -68,19 +86,19 @@ impl SqlCoordinatorRuntimeStore {
              last_briefing = excluded.last_briefing, unlinked_since = excluded.unlinked_since, \
              updated_at = excluded.updated_at"
         );
-        self.db.run(async {
+        self.woke(self.db.run(async {
             self.bound(sqlx::query(&sql), row)
                 .execute(self.db.pool())
                 .await
                 .map(|_| ())
-        })
+        }))
     }
 
     /// Replace the coordinator's row with `row` only while the stored row is `expected` (#2460 M2
     /// review r1: a start task's write never undoes a removal, two restarts never both win):
     /// `false`, and nothing written, when it is in another state or absent.
     pub fn put_if(&self, row: &RuntimeRow, expected: PodState) -> Result<bool, StoreError> {
-        self.db.run(async {
+        self.woke(self.db.run(async {
             self.bound(
                 sqlx::query(
                     "UPDATE coordinator_runtime SET placement = $3, state = $4, cause = $5, \
@@ -95,14 +113,14 @@ impl SqlCoordinatorRuntimeStore {
             .execute(self.db.pool())
             .await
             .map(|done| done.rows_affected() > 0)
-        })
+        }))
     }
 
     /// Put the coordinator's row in `removing`, every other field kept as stored (#2460 T030: an
     /// instance a start task recorded a moment before is never written over, so the removal finds
     /// it): `false` when it has no row or is already `removed`.
     pub fn mark_removing(&self, coordinator: &str, now: i64) -> Result<bool, StoreError> {
-        self.db.run(async {
+        self.woke(self.db.run(async {
             sqlx::query(
                 "UPDATE coordinator_runtime SET state = 'removing', updated_at = $3 \
                  WHERE tenant_id = $1 AND coordinator_id = $2 AND state <> 'removed'",
@@ -113,7 +131,7 @@ impl SqlCoordinatorRuntimeStore {
             .execute(self.db.pool())
             .await
             .map(|done| done.rows_affected() > 0)
-        })
+        }))
     }
 
     /// Clear the coordinator's `unlinked_since` only while its row is `expected`, every other

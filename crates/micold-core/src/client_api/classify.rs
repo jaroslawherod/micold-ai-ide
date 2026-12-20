@@ -101,6 +101,11 @@ pub const KINDS: &[&str] = &[
     "remove_upstream_credential",
     "map_project_upstreams",
     "list_project_registry",
+    "list_coordinators",
+    "add_project_repository",
+    "remove_project_repository",
+    "set_project_harness",
+    "list_project_warnings",
     "update_project",
     "delete_project",
     "set_project_jira_token",
@@ -167,6 +172,9 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListGithubTokens
         | RequestBody::ListUpstreamCredentials
         | RequestBody::ListProjectRegistry
+        // #2778: the coordinator list and a project's warnings are reads, a viewer's too.
+        | RequestBody::ListCoordinators
+        | RequestBody::ListProjectWarnings { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
         | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
@@ -243,6 +251,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }
+        // A project's repositories (#2778): the project-settings permission.
+        | RequestBody::AddProjectRepository { .. }
+        | RequestBody::RemoveProjectRepository { .. }
+        | RequestBody::SetProjectHarness { .. }
         // A project's Jira token and tracker notice (#2341, FR-016).
         | RequestBody::SetProjectJiraToken { .. }
         | RequestBody::DismissTrackerNotice { .. }
@@ -334,7 +346,11 @@ pub fn sample(kind: &str) -> ClientRequest {
         "update_project" => r#","project":"remote:x/y","patch":{}"#,
         "delete_project" => r#","project":"remote:x/y""#,
         "set_project_jira_token" => r#","project":"remote:x/y","token":null"#,
-        "dismiss_tracker_notice" => r#","project":"remote:x/y""#,
+        "dismiss_tracker_notice" | "list_project_warnings" => r#","project":"remote:x/y""#,
+        "add_project_repository" => r#","project":"remote:x/y","url":"https://x.example/r""#,
+        "remove_project_repository" | "set_project_harness" => {
+            r#","project":"remote:x/y","repository":"r1""#
+        }
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
@@ -493,6 +509,8 @@ mod tests {
             "list_github_tokens",
             "list_upstream_credentials",
             "list_project_registry",
+            "list_coordinators",
+            "list_project_warnings",
             "list_interrupted_tasks",
             "list_provisioners",
             "list_provisioned_daemons",
@@ -509,6 +527,9 @@ mod tests {
             "map_project_upstreams",
             "update_project",
             "delete_project",
+            "add_project_repository",
+            "remove_project_repository",
+            "set_project_harness",
             "set_project_jira_token",
             "dismiss_tracker_notice",
             "create_enrollment_token",

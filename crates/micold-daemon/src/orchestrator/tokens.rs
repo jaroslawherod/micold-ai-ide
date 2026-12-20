@@ -505,6 +505,7 @@ impl TokenService {
         let new = NewCoordinator::new(name, projects)?;
         self.require_registered(new.projects())?;
         let record = self.coordinators.create(new, actor)?;
+        self.coordinator_runtime.changes().notify_waiters();
         self.audit(
             actor,
             COORDINATOR_CREATED,
@@ -552,12 +553,39 @@ impl TokenService {
                 id.as_str(),
                 &change_detail(&change.added(), &change.removed()),
             );
+            self.coordinator_runtime.changes().notify_waiters();
         }
         Ok(CoordinatorRow {
             id: id.to_string(),
             name: change.name,
             projects: change.after,
         })
+    }
+
+    /// Every coordinator but `implicit`, by name, with its runtime and no daemon (#2778, FR-001,
+    /// FR-007).
+    pub fn coordinator_views(
+        &self,
+    ) -> Result<Vec<micold_core::client_api::messages::CoordinatorView>, TokenFailure> {
+        let implicit = CoordinatorId::implicit();
+        let mut out = Vec::new();
+        for record in self.coordinators.list()? {
+            if record.id == implicit {
+                continue;
+            }
+            let row = self
+                .coordinator_runtime
+                .get(record.id.as_str())
+                .map_err(|e| TokenFailure::Store(e.to_string()))?;
+            out.push(micold_core::client_api::messages::CoordinatorView {
+                id: record.id.to_string(),
+                name: record.name.clone(),
+                projects: record.projects.clone(),
+                runtime: super::coordinator_runtime::view(&record, row.as_ref()),
+            });
+        }
+        out.sort_by(|a, b| a.name.cmp(&b.name).then_with(|| a.id.cmp(&b.id)));
+        Ok(out)
     }
 
     /// Every id in `projects` is in the tenant's project registry (FR-005), else the whole request

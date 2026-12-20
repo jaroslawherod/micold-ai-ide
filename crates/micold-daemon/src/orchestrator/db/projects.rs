@@ -868,6 +868,28 @@ impl SqlProjectStore {
         })
     }
 
+    /// Set the default branch of repository `id` of project `identity`; blank clears it.
+    pub fn set_repository_branch(
+        &self,
+        identity: &str,
+        id: &str,
+        branch: &str,
+    ) -> Result<(), StoreError> {
+        self.db.run(async {
+            sqlx::query(
+                "UPDATE project_repositories SET default_branch = $1 \
+                 WHERE tenant_id = $2 AND project = $3 AND id = $4",
+            )
+            .bind(Some(branch.trim().to_owned()).filter(|b| !b.is_empty()))
+            .bind(self.tenant())
+            .bind(identity.to_owned())
+            .bind(id.to_owned())
+            .execute(self.db.pool())
+            .await
+            .map(drop)
+        })
+    }
+
     /// Remove repository `id` from project `identity` (FR-084): never the last, never the harness.
     pub fn remove_repository(
         &self,

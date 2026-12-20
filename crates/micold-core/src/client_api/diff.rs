@@ -5,7 +5,8 @@
 //! session's state or a daemon's status alone is sent as the small kind.
 
 use super::messages::{
-    ChangeKind, Daemon, Entity, EntityRef, Location, Project, ProvisionedSummary, Session, Snapshot,
+    ChangeKind, CoordinatorView, Daemon, Entity, EntityRef, Location, Project, ProvisionedSummary,
+    Session, Snapshot,
 };
 
 /// A row of one of the snapshot's lists.
@@ -99,6 +100,18 @@ impl Row for ProvisionedSummary {
     }
 }
 
+impl Row for CoordinatorView {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::Coordinator(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Coordinator(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -168,6 +181,12 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
         &mut removes,
         &mut upserts,
     );
+    list(
+        &old.coordinators,
+        &new.coordinators,
+        &mut removes,
+        &mut upserts,
+    );
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -207,6 +226,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     Entity::Location(r) => upsert(&mut out.locations, r, after),
                     Entity::Session(r) => upsert(&mut out.sessions, r, after),
                     Entity::Provisioned(r) => upsert(&mut out.provisioned, r, after),
+                    Entity::Coordinator(r) => upsert(&mut out.coordinators, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -215,6 +235,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 EntityRef::Location(id) => out.locations.retain(|r| r.id != id),
                 EntityRef::Session(id) => out.sessions.retain(|r| r.id != id),
                 EntityRef::Provisioned(id) => out.provisioned.retain(|r| r.id != id),
+                EntityRef::Coordinator(id) => out.coordinators.retain(|r| r.id != id),
             },
         }
     }

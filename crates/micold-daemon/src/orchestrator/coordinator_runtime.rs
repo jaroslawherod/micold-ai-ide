@@ -94,8 +94,12 @@ pub async fn start_session(
     tokens: Arc<TokenService>,
     actor: String,
     coordinator: String,
-    daemon: String,
+    daemon: Option<String>,
 ) -> Result<CoordinatorRuntimeView, ApiError> {
+    let daemon = match daemon {
+        Some(daemon) => daemon,
+        None => choose(directory).await?,
+    };
     let (record, previous) = blocking({
         let (tokens, coordinator, daemon) =
             (Arc::clone(&tokens), coordinator.clone(), daemon.clone());
@@ -133,6 +137,51 @@ pub async fn start_session(
     .await?;
     write_mirror(directory, tokens, &record, &daemon).await;
     Ok(view(&record, Some(&row)))
+}
+
+/// The daemon a coordinator with no named daemon starts on (#2778, R5, FR-012): the online one
+/// with the fewest sessions, ties by id; `no_capacity`, naming no daemon, when none is online.
+async fn choose(directory: &dyn LinkDirectory) -> Result<String, ApiError> {
+    use micold_core::client_api::messages::DaemonStatus;
+    use micold_core::orchestrator::placement::{choose_daemon, Candidate};
+    let snapshot = directory.list().await;
+    let daemon_of_session = |session: &micold_core::client_api::messages::Session| {
+        let location = snapshot
+            .locations
+            .iter()
+            .find(|l| l.id == session.location_id)?;
+        let project = snapshot
+            .projects
+            .iter()
+            .find(|p| p.id == location.project_id)?;
+        Some(project.daemon_id.clone())
+    };
+    let candidates: Vec<Candidate> = snapshot
+        .daemons
+        .iter()
+        .map(|d| Candidate {
+            daemon: d.id.clone(),
+            healthy: d.status != DaemonStatus::Offline,
+            current_version: d.status == DaemonStatus::Online,
+            headroom: true,
+            load: snapshot
+                .sessions
+                .iter()
+                .filter(|s| daemon_of_session(s).as_deref() == Some(d.id.as_str()))
+                .count() as u64,
+            placements: Default::default(),
+            clonable: Default::default(),
+        })
+        .collect();
+    choose_daemon(&candidates, &[])
+        .ok()
+        .and_then(|ordered| ordered.into_iter().next())
+        .ok_or_else(|| {
+            ApiError::refused(
+                "no_capacity",
+                "no runtime has room to start this coordinator now",
+            )
+        })
 }
 
 /// A coordinator session a daemon started in the coordinator's state area.
@@ -578,7 +627,7 @@ fn mirror(tokens: &TokenService, coordinator: &str, name: &str) -> String {
 }
 
 /// What a client sees: no daemon, no instance (SC-006).
-fn view(record: &CoordinatorRecord, row: Option<&RuntimeRow>) -> CoordinatorRuntimeView {
+pub(super) fn view(record: &CoordinatorRecord, row: Option<&RuntimeRow>) -> CoordinatorRuntimeView {
     CoordinatorRuntimeView {
         coordinator: record.id.to_string(),
         name: record.name.clone(),

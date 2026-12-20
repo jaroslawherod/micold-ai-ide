@@ -4723,12 +4723,23 @@ impl LinkDirectory for InProcess {
                 Some(service) => service.rows().await.ok(),
                 None => Some(Vec::new()),
             };
+            // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
+            let coordinators = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => {
+                    tokio::task::spawn_blocking(move || tokens.coordinator_views().ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut next = snapshot_of(&records, &answered, &last);
             next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
+            next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
             *last = next;
             last.clone()
         }
@@ -4753,6 +4764,12 @@ impl LinkDirectory for InProcess {
                 () = async {
                     match self.shared.provisioning() {
                         Some(service) => service.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+                () = async {
+                    match LinkDirectory::github_token_store(self) {
+                        Some(tokens) => tokens.coordinator_runtime.changes().notified().await,
                         None => std::future::pending().await,
                     }
                 } => {}
