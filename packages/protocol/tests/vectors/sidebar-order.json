@@ -141,6 +141,7 @@
       },
       "name": "grouping and nesting with new rows",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -376,6 +377,7 @@
       },
       "name": "a daemon goes offline",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -677,6 +679,7 @@
       },
       "name": "a daemon goes offline and comes back",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -870,6 +873,7 @@
       },
       "name": "remove then upsert one key",
       "snapshot": {
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",

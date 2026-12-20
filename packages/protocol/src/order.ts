@@ -5,15 +5,16 @@ import type { Change, Snapshot } from "./types";
 /** A row's identity: `daemon/project/location` for a location, `.../session` for a session. */
 export type RowKey = string;
 
-type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned">;
+type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators">;
 type ListName = keyof Lists;
 
-const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned", ListName> = {
+const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator", ListName> = {
   daemon: "daemons",
   project: "projects",
   location: "locations",
   session: "sessions",
   provisioned: "provisioned",
+  coordinator: "coordinators",
 };
 
 function patch<T extends { id: string }>(list: T[], id: string, edit: (old: T) => T): T[] {

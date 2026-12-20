@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-q3if46
 started: 2026-12-20
 phase: milestones
-next_step: "M1 (T001-T018) implementing on claude/project-thread-q3if46."
+next_step: "M1: continue from handover (T013 onward)."
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -51,6 +51,39 @@ milestones:
     deliverable: "PR monitors (shared poller, events, ready to close) and the full journey"
     state: queued
 tasks:
+  - id: T003,T004,T008
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-core --lib orchestrator::placement orchestrator::repository"
+        status: run
+        result: 11 passed
+  - id: T007,T010
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator project_re store_migrations"
+        status: run
+        result: "pass on SQLite; PostgreSQL skipped locally (MICOLD_TEST_POSTGRES_URL unset), CI runs it"
+  - id: T009,T011,T012
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo check --workspace --all-targets; cargo test -p micold-core --lib client_api; cargo test -p micold-daemon --test orchestrator ws_coordinators"
+        status: run
+        result: pass (ws_coordinators_web.rs new)
+  - id: T013
+    unit: milestone unit M1
+    model: opus
+    effort: high
+    state: running
+    gates: []
   - id: S
     unit: spec unit
     model: opus
@@ -220,7 +253,14 @@ reviews:
     verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
 declined: []
-handover: None.
+handover: |
+  M1 milestone unit handed over at the context cap (branch claude/project-thread-q3if46, pushed, no PR yet).
+  DONE (committed): T003 T004 T008 (core placement.rs choose_daemon, repository.rs repository_label/check_repository_url/identity_label);
+  T007 T010 (migration 0021 both dialects, v0021 fixtures, SqlProjectStore add_repository/remove_repository/set_harness/set_repository_branch, ProjectRow.repositories, RepositoryChange codes; tests/orchestrator/project_repositories.rs);
+  T009 T011 T012 (messages.rs ListCoordinators, AddProjectRepository, RemoveProjectRepository, SetProjectHarness, ListProjectWarnings, CoordinatorView, ProjectWarning, RepositoryView, RegistryProject.repositories, Snapshot.coordinators, Entity/EntityRef::Coordinator, StartCoordinatorSession.daemon optional -> coordinator_runtime::choose (no_capacity); classify.rs; diff.rs coordinator list; directory list()/changed() feed coordinators woken by SqlCoordinatorRuntimeStore::changes Notify; ws.rs handlers; tests/orchestrator/ws_coordinators_web.rs). Repository requests answer `project_registry` (the built project-settings answer), not a `project` answer as contracts/client-api.md says: record as a deviation or align the contract.
+  PARTIAL T013: generated TS regenerated (scripts/api-types.sh after pnpm install); types.ts/order.ts/wire.ts know the coordinator entity and snapshot list. NOT yet: api.ts + RealOrchestratorApi.ts + mock methods (listCoordinators, createCoordinator, setCoordinatorProjects, startCoordinatorSession(daemon optional), startCoordinator, removeCoordinator, addProjectRepository, removeProjectRepository, setProjectHarness, listProjectWarnings), registryEntry mapping of `repositories`.
+  OPEN known gap: cross-window repository changes (SC-014, 5 s) have no feed: the registry is request-answer only. Either add the registry row to the feed or have the client refetch on the coordinator/registry change notification; decide in the next unit.
+  NEXT: finish T013, then T006, T005, T014, T015, T016, T001, T002 (Playwright e2e gates under apps/client/e2e/stack/), T017 docs + docs/SUMMARY.md, T018; then verify.md, review.md, pr.md (draft PR, title "#2778: <issue title> (M1)", attribution lines per the orchestrator prompt, assign jaroslawherod, label run-e2e).
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups: []

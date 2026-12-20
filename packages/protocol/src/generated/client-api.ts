@@ -1080,6 +1080,53 @@ export type ClientRequest1 =
       type: "list_project_registry";
     }
   | {
+      type: "list_coordinators";
+    }
+  | {
+      /**
+       * Its default branch; absent: the repository's own.
+       */
+      default_branch?: string | null;
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "add_project_repository";
+      /**
+       * The repository URL.
+       */
+      url: string;
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The repository's id.
+       */
+      repository: string;
+      type: "remove_project_repository";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The repository's id.
+       */
+      repository: string;
+      type: "set_project_harness";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "list_project_warnings";
+    }
+  | {
       /**
        * What changes; an absent field is kept.
        */
@@ -1144,9 +1191,10 @@ export type ClientRequest1 =
        */
       coordinator: string;
       /**
-       * The daemon to start it on.
+       * The daemon to start it on; absent: the orchestrator chooses one (#2778, R5), refused
+       * `no_capacity` when none is eligible.
        */
-      daemon: string;
+      daemon?: string | null;
       type: "start_coordinator_session";
     }
   | {
@@ -2138,6 +2186,20 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The coordinators.
+       */
+      coordinators: CoordinatorView[];
+      type: "coordinators";
+    }
+  | {
+      type: "project_warnings";
+      /**
+       * The warnings.
+       */
+      warnings: ProjectWarning[];
+    }
+  | {
+      /**
        * The coordinator's runtime.
        */
       runtime: CoordinatorRuntimeView;
@@ -2484,6 +2546,10 @@ export type Entity =
   | {
       type: "provisioned";
       value: ProvisionedSummary;
+    }
+  | {
+      type: "coordinator";
+      value: CoordinatorView;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2508,6 +2574,10 @@ export type EntityRef =
   | {
       id: string;
       type: "provisioned";
+    }
+  | {
+      id: string;
+      type: "coordinator";
     };
 /**
  * Why a resume cannot be served.
@@ -3611,6 +3681,10 @@ export interface TurnUsage {
  */
 export interface Snapshot {
   /**
+   * Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+   */
+  coordinators?: CoordinatorView[];
+  /**
    * Daemons.
    */
   daemons: Daemon[];
@@ -3638,6 +3712,96 @@ export interface Snapshot {
    * Sessions.
    */
   sessions: Session[];
+}
+/**
+ * A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
+ * daemon.
+ */
+export interface CoordinatorView {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The projects it may use, sorted.
+   */
+  projects: string[];
+  /**
+   * Its runtime.
+   */
+  runtime: CoordinatorRuntimeView;
+}
+/**
+ * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
+ * and no instance, so no answer names where the coordinator runs (SC-006).
+ */
+export interface CoordinatorRuntimeView {
+  /**
+   * Failed attempts in the current series.
+   */
+  attempts: number;
+  /**
+   * The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
+   * the bundle's bytes.
+   */
+  backup?: CoordinatorBackupView | null;
+  /**
+   * The first prompt of its last started session.
+   */
+  briefing?: string | null;
+  /**
+   * The last failure's cause, an i18n key.
+   */
+  cause?: string | null;
+  /**
+   * The cause in plain words.
+   */
+  cause_detail?: string | null;
+  /**
+   * The coordinator's id.
+   */
+  coordinator: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * `dedicated` (a pod of its own) or `none`.
+   */
+  placement: string;
+  /**
+   * Its session, once started.
+   */
+  session?: string | null;
+  /**
+   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+   */
+  state: string;
+}
+/**
+ * A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
+ */
+export interface CoordinatorBackupView {
+  /**
+   * Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
+   */
+  cause?: string | null;
+  /**
+   * The `state` commit the backup holds.
+   */
+  head: string;
+  /**
+   * When the stored bundle arrived, unix seconds.
+   */
+  received_at: number;
+  /**
+   * The stored bundle's size in bytes.
+   */
+  size: number;
 }
 /**
  * A place sessions run in: the project root or a worktree.
@@ -4296,72 +4460,22 @@ export interface CoordinatorRow {
   projects: string[];
 }
 /**
- * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
- * and no instance, so no answer names where the coordinator runs (SC-006).
+ * A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an
+ * ignored item. Names repositories by label, never a daemon or a path outside the workspace.
  */
-export interface CoordinatorRuntimeView {
+export interface ProjectWarning {
   /**
-   * Failed attempts in the current series.
+   * The repository labels, skill or file names it concerns.
    */
-  attempts: number;
+  args: string[];
   /**
-   * The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
-   * the bundle's bytes.
+   * `skill_clash`, `unparsed_file` or `ignored_item`.
    */
-  backup?: CoordinatorBackupView | null;
+  kind: string;
   /**
-   * The first prompt of its last started session.
+   * When a workspace last produced it, in Unix seconds.
    */
-  briefing?: string | null;
-  /**
-   * The last failure's cause, an i18n key.
-   */
-  cause?: string | null;
-  /**
-   * The cause in plain words.
-   */
-  cause_detail?: string | null;
-  /**
-   * The coordinator's id.
-   */
-  coordinator: string;
-  /**
-   * Its name.
-   */
-  name: string;
-  /**
-   * `dedicated` (a pod of its own) or `none`.
-   */
-  placement: string;
-  /**
-   * Its session, once started.
-   */
-  session?: string | null;
-  /**
-   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
-   */
-  state: string;
-}
-/**
- * A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
- */
-export interface CoordinatorBackupView {
-  /**
-   * Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
-   */
-  cause?: string | null;
-  /**
-   * The `state` commit the backup holds.
-   */
-  head: string;
-  /**
-   * When the stored bundle arrived, unix seconds.
-   */
-  received_at: number;
-  /**
-   * The stored bundle's size in bytes.
-   */
-  size: number;
+  last_seen: number;
 }
 /**
  * One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -4499,6 +4613,11 @@ export interface RegistryProject {
    */
   placements: Placement[];
   /**
+   * Its repositories in the order they were added; exactly one is the harness (#2778,
+   * FR-080). Empty from an orchestrator that predates it.
+   */
+  repositories?: RepositoryView[];
+  /**
    * The repository URL to clone.
    */
   repository_url?: string | null;
@@ -4519,6 +4638,31 @@ export interface RegistryProject {
    * follow its `tracker` and keep their own switches. Empty while no tracker is set.
    */
   tracker_lagging?: string[];
+}
+/**
+ * One repository of a registry project (#2778, FR-080).
+ */
+export interface RepositoryView {
+  /**
+   * Its default branch; absent: the repository's own.
+   */
+  default_branch?: string | null;
+  /**
+   * It is the project's harness (FR-090).
+   */
+  harness: boolean;
+  /**
+   * Its id within the project.
+   */
+  id: string;
+  /**
+   * Its label, unique in the project.
+   */
+  label: string;
+  /**
+   * Its URL; absent for a migrated project that had none.
+   */
+  url?: string | null;
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).
