@@ -110,6 +110,8 @@ pub struct CallEnv<'a> {
     pub repositories: &'a dyn Fn(&str) -> Vec<PlacedRepository>,
     /// The label of a project's harness repository at this moment (FR-097).
     pub harness: &'a dyn Fn(&str) -> Option<String>,
+    /// Where a workspace's warnings are recorded (FR-095); none records nothing.
+    pub warnings: Option<&'a super::workspace_warnings::WorkspaceWarnings>,
     pub now: i64,
 }
 
@@ -161,6 +163,15 @@ pub fn create_worktree(
     if repositories.is_empty() {
         return Err(CallRefusal::NotFound.into());
     }
+    let mut labels: Vec<_> = repositories.iter().map(|r| r.label.clone()).collect();
+    labels.sort();
+    if labels.len() > 1 {
+        env.ops.prepare_workspace(
+            &format!("{project} / {branch}"),
+            &labels,
+            (env.harness)(project).as_deref(),
+        );
+    }
     let started = start_unit(
         env.reservations,
         env.ops,
@@ -178,8 +189,12 @@ pub fn create_worktree(
     let new = if repositories.len() > 1 {
         // FR-097: the workspace is read once at start; a harness switched later applies only to
         // new workers.
-        let mut labels: Vec<_> = repositories.iter().map(|r| r.label.clone()).collect();
-        labels.sort();
+        // The plan's warnings are shown in the project's settings (FR-095).
+        if let (Some(store), Some(plan)) = (env.warnings, env.ops.take_workspace_plan()) {
+            if let Err(error) = store.record(project, &plan.warnings, env.now) {
+                tracing::warn!(%error, "workspace warnings not recorded");
+            }
+        }
         new.with_workspace(UnitWorkspace {
             sources: labels
                 .iter()
@@ -343,6 +358,10 @@ pub async fn answer(
             "claude",
             None,
         );
+        let warnings = super::workspace_warnings::WorkspaceWarnings::new(
+            std::sync::Arc::clone(&tokens.reservations_db),
+            Default::default(),
+        );
         let env = CallEnv {
             coordinators: &*tokens.coordinators,
             units: &*tokens.units,
@@ -351,6 +370,7 @@ pub async fn answer(
             candidates: &candidates,
             repositories: &repositories,
             harness: &harness,
+            warnings: Some(&warnings),
             now,
         };
         create_worktree(&env, &caller, &args)

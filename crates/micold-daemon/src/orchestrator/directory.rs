@@ -441,6 +441,16 @@ pub trait LinkDirectory: Send + Sync {
         }
         .boxed()
     }
+    /// Lay out a several-repository workspace root on `daemon` and start the session there
+    /// (#2778 M2); refused `daemon_too_old` for a daemon that did not announce
+    /// `workspace-provision/1`. A test double has no daemon to ask.
+    fn provision_workspace<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _ask: super::link_start::WorkspaceAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        async { Err(unsupported()) }.boxed()
+    }
     /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
     /// bundle in parts on one conversation, the last part's answer handed back. Refused
     /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
@@ -3421,6 +3431,34 @@ impl InProcess {
         .await
     }
 
+    /// [`LinkDirectory::provision_workspace`]: refused before any conversation when the daemon
+    /// would not decode the request; the daemon's `Refused` reasons (`harness_missing`,
+    /// `provision_failed`) and `Busy` (`occupied`) come back as their own codes.
+    async fn provision_workspace_of(
+        &self,
+        daemon: &str,
+        ask: super::link_start::WorkspaceAsk,
+    ) -> Result<OperationResult, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_WORKSPACE_PROVISION) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to lay out a workspace of several repositories",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        Self::operation_with(
+            &mut conversation,
+            &ask.into_message(REQ),
+            COORDINATOR_AREA_DEADLINE,
+            |kind, _| match kind {
+                ErrorKind::Busy => "occupied".into(),
+                other => refusal_reason(other),
+            },
+        )
+        .await
+    }
+
     /// [`LinkDirectory::restore_coordinator_area`]: each part is a request of its own on one
     /// conversation, so no frame holds the link past its deadline (review A M4 F1); an answer other
     /// than the part's acknowledgement ends it.
@@ -4647,6 +4685,14 @@ impl LinkDirectory for InProcess {
         ask: super::coordinator_runtime::AreaAsk,
     ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
         self.coordinator_area_of(daemon, ask).boxed()
+    }
+
+    fn provision_workspace<'a>(
+        &'a self,
+        daemon: &'a str,
+        ask: super::link_start::WorkspaceAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        self.provision_workspace_of(daemon, ask).boxed()
     }
 
     fn restore_coordinator_area<'a>(

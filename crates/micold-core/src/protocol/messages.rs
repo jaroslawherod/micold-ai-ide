@@ -1677,6 +1677,28 @@ pub enum ClientMsg {
         /// Refuse with `area_missing` instead of creating an area that is not there.
         require_existing_area: bool,
     },
+    /// The orchestrator asks this daemon to lay out the workspace root of a several-repository
+    /// task and start its session there (#2778 M2, FR-090 to FR-097, contracts/link-protocol.md).
+    /// Sent only to a daemon announcing `workspace-provision/1`. `worktrees` are the unit's
+    /// worktrees on this daemon (label, location); `harness` is the label whose `.claude/` is the
+    /// root's. Answered [`OperationResult::WorkspaceProvisioned`], or `OperationError` `Refused`
+    /// (`harness_missing`, `provision_failed`).
+    WorkspaceProvision {
+        /// Correlation id.
+        req: u64,
+        /// The unit's id: the root's directory name under the daemon's workspaces.
+        unit: String,
+        /// The root's display name, labelling its project.
+        name: String,
+        /// The AI CLI of the session.
+        provider: AiCli,
+        /// The session's first prompt.
+        first_prompt: String,
+        /// Each worktree's label and location on this daemon.
+        worktrees: Vec<(String, String)>,
+        /// The harness repository's label, one of `worktrees`.
+        harness: String,
+    },
     /// The orchestrator replaces the state area's `ledger.md` and commits it (#2460 M1). Answered
     /// `OperationOk { Ack }`, or `NotFound` when the area is absent.
     CoordinatorLedgerWrite {
@@ -3588,6 +3610,14 @@ pub enum OperationResult {
         /// The area was created by this start; `false` when it was there and reused (FR-017).
         area_created: bool,
     },
+    /// A workspace root laid out and its session started (#2778 M2): `plan` is what the harness
+    /// precedence gave (deny rules, skills, warnings).
+    WorkspaceProvisioned {
+        /// The session started at the root.
+        session: SessionId,
+        /// The workspace's plan.
+        plan: crate::orchestrator::workspace::WorkspacePlan,
+    },
     /// The answer to the last part of [`ClientMsg::CoordinatorAreaRestore`] (#2460 M5).
     CoordinatorAreaRestored {
         /// The area was made from the bundle; `false` when one was there and left as it is.
@@ -4628,6 +4658,31 @@ mod coordinator_area_tests {
         ] {
             both_wires(&msg);
         }
+    }
+
+    #[test]
+    fn the_workspace_provision_messages_survive_both_wires() {
+        both_wires(&ClientMsg::WorkspaceProvision {
+            req: 3,
+            unit: "u1".into(),
+            name: "Task".into(),
+            provider: crate::session::AiCli::ClaudeCode,
+            first_prompt: "go".into(),
+            worktrees: vec![("api".into(), "/w/api".into())],
+            harness: "api".into(),
+        });
+        both_wires(&OperationResult::WorkspaceProvisioned {
+            session: crate::session::SessionId::new(),
+            plan: crate::orchestrator::workspace::WorkspacePlan {
+                harness: Some("api".into()),
+                deny: vec!["Read(./web/secrets/**)".into()],
+                skills: vec![("s".into(), "api".into())],
+                warnings: vec![crate::orchestrator::workspace::Warning::Ignored {
+                    repository: "web".into(),
+                    item: "hooks".into(),
+                }],
+            },
+        });
     }
 
     #[test]

@@ -98,6 +98,11 @@ pub const CAP_COORDINATOR_AREA_RESTORE: &str = "coordinator-area-restore/1";
 /// in its verdict takes `CoordinatorCall`; a daemon sends the frame only to one that listed it.
 pub const CAP_COORDINATOR_CALL: &str = "coordinator-call/1";
 
+/// A daemon that lays out a several-repository workspace root and starts a session there (#2778
+/// M2): the orchestrator sends `WorkspaceProvision` only to one that announced it.
+/// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_WORKSPACE_PROVISION: &str = "workspace-provision/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
 pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
     CAP_COORDINATOR_CALL,
@@ -861,6 +866,8 @@ mod tests {
         assert_eq!(CAP_MCP_PEER, "mcp-peer/1");
         assert_eq!(CAP_COORDINATOR_AREA, "coordinator-area/1");
         assert_eq!(CAP_COORDINATOR_CALL, "coordinator-call/1");
+        assert_eq!(CAP_WORKSPACE_PROVISION, "workspace-provision/1");
+        assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKSPACE_PROVISION));
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_CALL));
         assert_eq!(CAP_COORDINATOR_AREA_BACKUP, "coordinator-area-backup/1");
         assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_AREA_BACKUP));

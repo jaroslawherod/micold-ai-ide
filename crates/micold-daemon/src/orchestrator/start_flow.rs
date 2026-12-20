@@ -25,6 +25,14 @@ pub trait StartOps {
     fn remove_worktree(&self, daemon: &str, path: &str);
     /// Start the session over the workspace's worktrees: its session id.
     fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String>;
+    /// Before a start over several repositories: the unit's key, the repositories' labels in
+    /// label order (the order of the worktrees `start_session` gets) and the harness label, so
+    /// the session starts at a workspace root (FR-090). Ops with no link keep the default.
+    fn prepare_workspace(&self, _unit: &str, _labels: &[String], _harness: Option<&str>) {}
+    /// The plan of the workspace the last start laid out, taken once (FR-095, FR-096).
+    fn take_workspace_plan(&self) -> Option<micold_core::orchestrator::workspace::WorkspacePlan> {
+        None
+    }
 }
 
 /// A started unit; `daemon` stays on the orchestrator side (the unit record's placement).

@@ -9,7 +9,9 @@ use std::sync::{Arc, Mutex};
 
 use micold_core::client_api::messages::{BranchSource, NewSessionKind, Project};
 use micold_core::orchestrator::placement::PlacedRepository;
+use micold_core::orchestrator::workspace::WorkspacePlan;
 use micold_core::project_identity::ProjectIdentity;
+use micold_core::protocol::messages::{ClientMsg, OperationResult};
 use tokio::runtime::Handle;
 
 use super::directory::{CreateOptions, LinkDirectory};
@@ -36,8 +38,71 @@ pub fn project_holding<'a>(
     })
 }
 
+/// A `WorkspaceProvision` request to a daemon (#2778 M2).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WorkspaceAsk {
+    /// The unit's key, the root's directory name on the daemon (sanitised by [`Self::new`]).
+    pub unit: String,
+    /// The root project's display name.
+    pub name: String,
+    /// The AI CLI of the session.
+    pub provider: micold_core::session::AiCli,
+    /// The session's first prompt.
+    pub first_prompt: String,
+    /// Each worktree's label and location on the daemon.
+    pub worktrees: Vec<(String, String)>,
+    /// The harness repository's label.
+    pub harness: String,
+}
+
+impl WorkspaceAsk {
+    /// The link message carrying this request as `req`.
+    pub fn into_message(self, req: u64) -> ClientMsg {
+        ClientMsg::WorkspaceProvision {
+            req,
+            unit: self.unit,
+            name: self.name,
+            provider: self.provider,
+            first_prompt: self.first_prompt,
+            worktrees: self.worktrees,
+            harness: self.harness,
+        }
+    }
+}
+
+/// The directory name of a unit key (`project / branch`): ASCII letters, digits, `-` and `_`.
+pub fn root_name(unit_key: &str) -> String {
+    let name: String = unit_key
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '_' {
+                c
+            } else {
+                '-'
+            }
+        })
+        .take(48)
+        .collect();
+    // Two keys that differ only in punctuation must not share a root.
+    let mut hash = 0xcbf2_9ce4_8422_2325_u64;
+    for byte in unit_key.bytes() {
+        hash = (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3);
+    }
+    format!("{name}-{:08x}", hash & 0xffff_ffff)
+}
+
+/// The workspace a start over several repositories lays out.
+#[derive(Default)]
+struct PendingWorkspace {
+    unit: String,
+    labels: Vec<String>,
+    harness: Option<String>,
+    plan: Option<WorkspacePlan>,
+}
+
 /// The link side of a start.
 pub struct LinkStartOps {
+    workspace: Mutex<PendingWorkspace>,
     directory: Arc<dyn LinkDirectory>,
     handle: Handle,
     projects: Vec<Project>,
@@ -63,11 +128,78 @@ impl LinkStartOps {
             provider: provider.into(),
             prompt,
             made: Mutex::new(BTreeMap::new()),
+            workspace: Mutex::new(PendingWorkspace::default()),
         }
     }
 }
 
+impl LinkStartOps {
+    /// The session over several worktrees: the daemon lays the root out and starts it there.
+    fn start_workspace_session(
+        &self,
+        daemon: &str,
+        worktrees: &[String],
+    ) -> Result<String, String> {
+        let mut pending = self
+            .workspace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let harness = pending
+            .harness
+            .clone()
+            .ok_or_else(|| "a workspace needs a harness repository".to_owned())?;
+        if pending.labels.len() != worktrees.len() {
+            return Err("a session over several worktrees needs a workspace root".to_owned());
+        }
+        let ask = WorkspaceAsk {
+            unit: root_name(&pending.unit),
+            name: pending.unit.clone(),
+            // The coordinator runtime starts Claude Code sessions only (the start flow's provider
+            // is "claude").
+            provider: micold_core::session::AiCli::ClaudeCode,
+            first_prompt: self.prompt.clone().unwrap_or_default(),
+            worktrees: pending
+                .labels
+                .iter()
+                .cloned()
+                .zip(worktrees.iter().cloned())
+                .collect(),
+            harness,
+        };
+        let answered = self
+            .handle
+            .block_on(self.directory.provision_workspace(daemon, ask))
+            .map_err(|e| e.message)?;
+        let OperationResult::WorkspaceProvisioned { session, plan } = answered else {
+            return Err("the daemon gave no workspace session".to_owned());
+        };
+        pending.plan = Some(plan);
+        Ok(session.to_string())
+    }
+}
+
 impl StartOps for LinkStartOps {
+    fn prepare_workspace(&self, unit: &str, labels: &[String], harness: Option<&str>) {
+        let mut pending = self
+            .workspace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        *pending = PendingWorkspace {
+            unit: unit.to_owned(),
+            labels: labels.to_vec(),
+            harness: harness.map(str::to_owned),
+            plan: None,
+        };
+    }
+
+    fn take_workspace_plan(&self) -> Option<WorkspacePlan> {
+        self.workspace
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .plan
+            .take()
+    }
+
     fn create_worktree(
         &self,
         daemon: &str,
@@ -109,7 +241,7 @@ impl StartOps for LinkStartOps {
 
     fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String> {
         let [location] = worktrees else {
-            return Err("a session over several worktrees needs a workspace root".to_owned());
+            return self.start_workspace_session(daemon, worktrees);
         };
         let project = self
             .made
@@ -167,6 +299,18 @@ mod tests {
             "b"
         );
         assert!(project_holding(&projects, "c", &repo).is_none());
+    }
+
+    #[test]
+    fn a_root_name_is_a_directory_name_and_differs_for_keys_that_differ_only_in_punctuation() {
+        let (a, b) = (root_name("p / feat/x"), root_name("p / feat-x"));
+        assert_ne!(a, b);
+        for name in [&a, &b, &root_name(&"é".repeat(100))] {
+            assert!(name.len() <= 64, "{name}");
+            assert!(name
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_'));
+        }
     }
 
     #[test]

@@ -164,6 +164,9 @@ pub struct HookReceiver {
     /// turning the switch can rewrite its settings file (research R9). One lock over both, held
     /// while files are written, so a switch, a prepare and a forget never interleave.
     prepared: Mutex<Prepared>,
+    /// A workspace session's deny rules (#2778 FR-093), appended to its settings file by
+    /// [`with_workspace_deny`]; set before the session launches and kept across its restarts.
+    workspace_deny: Mutex<HashMap<Uuid, Vec<String>>>,
 }
 
 /// See [`HookReceiver::prepared`].
@@ -189,6 +192,7 @@ impl HookReceiver {
                 plan_usage: micold_core::plan_usage::DEFAULT_PLAN_USAGE_ENABLED,
                 sessions: HashMap::new(),
             }),
+            workspace_deny: Mutex::new(HashMap::new()),
         };
         Ok((receiver, listener))
     }
@@ -196,6 +200,15 @@ impl HookReceiver {
     /// A clone of the token registry, for the [`serve`] loop.
     pub fn tokens(&self) -> Tokens {
         Arc::clone(&self.tokens)
+    }
+
+    /// Give `session` a workspace's deny rules: its settings file, written at launch, carries them
+    /// beside the guard's (FR-093, FR-096).
+    pub fn set_workspace_deny(&self, session: SessionId, deny: Vec<String>) {
+        self.workspace_deny
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(session.0, deny);
     }
 
     /// Register (idempotently) a per-session token and return it. The same session always gets the
@@ -320,16 +333,21 @@ impl HookReceiver {
             }
         };
         let path = self.settings_file(session);
-        std::fs::write(
-            &path,
-            settings_json(
-                &url,
-                &token,
-                block.as_ref(),
-                status.guarded,
-                status.api_key_helper.as_deref(),
-            ),
-        )?;
+        let json = settings_json(
+            &url,
+            &token,
+            block.as_ref(),
+            status.guarded,
+            status.api_key_helper.as_deref(),
+        );
+        let deny = self
+            .workspace_deny
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&session.0)
+            .cloned()
+            .unwrap_or_default();
+        std::fs::write(&path, with_workspace_deny(&json, &deny))?;
         Ok(path)
     }
 }

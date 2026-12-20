@@ -2374,3 +2374,141 @@ async fn a_restore_off_the_orchestrator_link_is_refused() {
     }
     assert!(!data.path().join("coordinator-areas").exists());
 }
+
+// --- #2778 M2: the workspace root of a several-repository task ----------------------------------
+
+fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str) -> ClientMsg {
+    ClientMsg::WorkspaceProvision {
+        req,
+        unit: "p-feat".into(),
+        name: "p / feat".into(),
+        provider: AiCli::ClaudeCode,
+        first_prompt: "go".into(),
+        worktrees,
+        harness: harness.into(),
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_workspace_provision_lays_out_the_root_and_starts_a_worker_there() {
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    stand_in_claude(bin.path());
+    let _path = PathGuard::set(bin.path());
+    let (project, store, data, api, web) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    std::fs::create_dir_all(api.path().join(".claude")).unwrap();
+    std::fs::write(api.path().join("CLAUDE.md"), "harness").unwrap();
+    std::fs::write(api.path().join(".claude/settings.json"), "{}").unwrap();
+    std::fs::create_dir_all(web.path().join(".claude")).unwrap();
+    std::fs::write(
+        web.path().join(".claude/settings.json"),
+        r#"{"permissions":{"deny":["Read(./secrets/**)"]},"hooks":{"Stop":[]}}"#,
+    )
+    .unwrap();
+    let worktrees = vec![
+        ("api".to_owned(), api.path().to_string_lossy().into_owned()),
+        ("web".to_owned(), web.path().to_string_lossy().into_owned()),
+    ];
+
+    // Only the orchestrator's link may ask.
+    let mut local = connect(&state).await;
+    send(&mut local, workspace_provision(1, worktrees.clone(), "api")).await;
+    assert!(matches!(
+        answer(&mut local, 1).await,
+        DaemonMsg::OperationError {
+            kind: ErrorKind::Refused,
+            ..
+        }
+    ));
+
+    let mut link = connect_link(&state).await;
+    send(
+        &mut link,
+        workspace_provision(2, worktrees.clone(), "missing"),
+    )
+    .await;
+    match answer(&mut link, 2).await {
+        DaemonMsg::OperationError { kind, message, .. } => {
+            assert_eq!(kind, ErrorKind::Refused);
+            assert_eq!(message, "harness_missing");
+        }
+        other => panic!("refused: {other:?}"),
+    }
+    assert!(!data.path().join("workspaces").exists(), "nothing was made");
+
+    send(&mut link, workspace_provision(3, worktrees, "api")).await;
+    let (session, plan) = match answer(&mut link, 3).await {
+        DaemonMsg::OperationOk {
+            result: OperationResult::WorkspaceProvisioned { session, plan },
+            ..
+        } => (session, plan),
+        other => panic!("provisioned: {other:?}"),
+    };
+    assert_eq!(plan.harness.as_deref(), Some("api"));
+    assert!(
+        plan.deny.contains(&"Read(./web/secrets/**)".to_owned()),
+        "{:?}",
+        plan.deny
+    );
+    assert!(
+        plan.warnings.iter().any(|w| matches!(
+            w,
+            micold_core::orchestrator::workspace::Warning::Ignored { item, .. } if item == "hooks"
+        )),
+        "{:?}",
+        plan.warnings
+    );
+    let root = data.path().join("workspaces/p-feat");
+    assert!(root
+        .join("api")
+        .symlink_metadata()
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert!(root
+        .join("web")
+        .symlink_metadata()
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(root.join("CLAUDE.md")).unwrap(),
+        "harness"
+    );
+    assert!(root.join(".claude/settings.json").exists());
+
+    let root = micold_core::project::canonicalize_best_effort(&root);
+    let sessions = state.sessions_for(&root);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session);
+    let standing = state.session_standings(&root)[&session];
+    assert_eq!(standing.role(), micold_core::depth::Role::Worker);
+    assert_eq!(
+        micold_daemon::orchestrator_link::announced_identities(state.catalog_snapshot()).len(),
+        1,
+        "the root's project is not announced"
+    );
+
+    // A second provision of the same unit while its session runs is refused and names it.
+    send(
+        &mut link,
+        workspace_provision(4, vec![("api".into(), "/x".into())], "api"),
+    )
+    .await;
+    match answer(&mut link, 4).await {
+        DaemonMsg::OperationError { kind, detail, .. } => {
+            assert_eq!(kind, ErrorKind::Busy);
+            assert_eq!(detail.as_deref(), Some(session.0.to_string().as_str()));
+        }
+        other => panic!("busy: {other:?}"),
+    }
+    kill_all(&state, &root);
+}

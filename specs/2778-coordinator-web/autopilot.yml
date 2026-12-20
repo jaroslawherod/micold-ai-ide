@@ -339,24 +339,17 @@ reviews:
 
 declined: []
 handover: |
-  M2 part 9 (claude/project-thread-9f072k, pushed, no PR yet). Ticked so far: T021, T024-T028, T032.
-  Part 9 added workspace_root::provision_workspace(root, worktrees[(label,path)], harness, managed)
-  -> WorkspacePlan (links <root>/<label>, read_repo_files, provision_root, workspace_layers; 2 tests
-  green). Not yet wired anywhere.
-  Wiring design (not started; follows CoordinatorSessionStart): ClientMsg::WorkspaceProvision{req,
-  root, worktrees, harness} + OperationResult::WorkspaceProvisioned{plan} behind a capability
-  (work_order.rs CAP_*), version 121->122 (version.rs doc, tests/schema_hash.rs anchors and
-  FEATURE_026_PROTOCOL_VERSION), routing.rs ORCHESTRATOR_ONLY, server.rs handler refused unless
-  Origin::Link; plan must be serialisable (derive Serialize/Deserialize on WorkspacePlan/Warning in
-  micold-core orchestrator/workspace.rs). Then the session start at the root needs
-  hooks::with_workspace_deny on the per-session settings (hooks.rs write_settings) and cwd = root.
-  Orchestrator: LinkStartOps::start_session for >1 worktree sends it, stores the plan on the unit,
-  WorkspaceWarnings::record(project, plan.warnings, now).
-  Remaining after that: server.rs role routing; tick T029/T030/T031; T019/T020 Playwright
-  (apps/client/e2e/stack/coordinator-harness.spec.ts), T022 kind e2e
-  (crates/micold-e2e/tests/coordinator/tools.rs), US12 stale-confirm and repository-id e2es, T033,
-  PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt). Other gaps: Candidate headroom/load,
-  LinkStartOps provider "claude" and no prompt, worker neighbourhood caller.
+  M2 part 10 (claude/project-thread-9f072k, pushed, PR #2787 draft). Ticked: T021, T024-T032 (T029-T031 now).
+  Done: protocol 122 WorkspaceProvision/WorkspaceProvisioned + workspace-provision/1 (daemon-announced),
+  daemon handler (server.rs, Origin::Link only) -> state.start_workspace_session (root <data>/workspaces/<unit>,
+  tagged project, worker depth 0 session at root, guard off, HookReceiver::set_workspace_deny ->
+  with_workspace_deny in the settings file), orchestrator LinkDirectory::provision_workspace,
+  LinkStartOps start over >1 worktrees, StartOps prepare_workspace/take_workspace_plan, CallEnv.warnings
+  records plan warnings. Tests: one_session_per_worktree (provision), hooks_receiver, start_flow, protocol.
+  Remaining: T019/T020 Playwright (apps/client/e2e/stack/coordinator-harness.spec.ts), T022 kind e2e
+  (crates/micold-e2e/tests/coordinator/tools.rs, stub only), T023 stays [~], US12 stale-confirm and
+  repository-id e2es, T033, PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt).
+  Other gaps: Candidate headroom/load, LinkStartOps provider "claude" and no prompt, worker neighbourhood caller.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

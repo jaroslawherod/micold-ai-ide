@@ -14,6 +14,21 @@ use micold_core::orchestrator::workspace::{
 };
 use serde_json::Value;
 
+/// Why a workspace session was not started (`WorkspaceProvision`).
+#[derive(Debug)]
+pub enum WorkspaceRefusal {
+    /// The unit id cannot name a directory.
+    InvalidUnit,
+    /// The harness repository is not among the worktrees.
+    HarnessMissing,
+    /// This daemon has no data directory to keep workspace roots in.
+    NoDataDir,
+    /// Laying out the root or registering its project failed.
+    Io(io::Error),
+    /// The catalog refused the session (one is at the root already).
+    Create(crate::catalog::CreateSessionError),
+}
+
 /// Lay out a several-repository workspace at `root` (FR-090 to FR-096): `<root>/<label>` links to
 /// each worktree in `worktrees` (label, path), the harness (`harness` is a label among them) is
 /// copied to the root with its hooks wrapped, and the plan says which deny rules, skills and

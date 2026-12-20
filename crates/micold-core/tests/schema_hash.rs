@@ -387,8 +387,10 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// 119 → 120 for #2460 M5's area restore (`ClientMsg::CoordinatorAreaRestore`,
 /// `OperationResult::CoordinatorAreaRestored`);
 /// 120 → 121 for #2778 M2's coordinator calls (`ClientMsg::CoordinatorCall`,
-/// `DaemonMsg::CoordinatorAnswer`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 121;
+/// `DaemonMsg::CoordinatorAnswer`);
+/// 121 → 122 for #2778 M2's workspace root (`ClientMsg::WorkspaceProvision`,
+/// `OperationResult::WorkspaceProvisioned`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 122;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {

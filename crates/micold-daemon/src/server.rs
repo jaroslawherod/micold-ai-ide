@@ -3543,7 +3543,8 @@ where
             }
             // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
             // The orchestrator's requests: refused on any connection but its link.
-            ClientMsg::CoordinatorSessionStart { req, .. }
+            ClientMsg::WorkspaceProvision { req, .. }
+            | ClientMsg::CoordinatorSessionStart { req, .. }
             | ClientMsg::CoordinatorLedgerWrite { req, .. }
             | ClientMsg::CoordinatorAreaRemove { req, .. }
             | ClientMsg::CoordinatorAreaRestore { req, .. }
@@ -3558,6 +3559,54 @@ where
                         detail: None,
                     },
                 );
+            }
+            // #2778 M2: the workspace root of a several-repository task and its session.
+            ClientMsg::WorkspaceProvision {
+                req,
+                unit,
+                name,
+                provider,
+                first_prompt,
+                worktrees,
+                harness,
+            } => {
+                let preparing = Arc::clone(state);
+                let worktrees: Vec<(String, std::path::PathBuf)> = worktrees
+                    .into_iter()
+                    .map(|(label, location)| (label, std::path::PathBuf::from(location)))
+                    .collect();
+                let started = tokio::task::spawn_blocking(move || {
+                    preparing.start_workspace_session(&unit, &name, provider, &worktrees, &harness)
+                })
+                .await;
+                match started {
+                    Ok(Ok((session, plan))) => {
+                        state.broadcast_catalog();
+                        state.begin_start(session);
+                        spawn_session_start(
+                            state,
+                            session,
+                            LaunchMode::Fresh,
+                            micold_core::occupancy::Additional::Yes,
+                            Some((
+                                id,
+                                req,
+                                OperationResult::WorkspaceProvisioned { session, plan },
+                            )),
+                            Some(first_prompt).filter(|p| !p.trim().is_empty()),
+                        );
+                    }
+                    Ok(Err(refusal)) => {
+                        state.send(id, workspace_start_refusal(req, refusal));
+                    }
+                    Err(e) => send_io_error(
+                        state,
+                        id,
+                        req,
+                        "failed to start the workspace session",
+                        &io::Error::other(e),
+                    ),
+                }
             }
             ClientMsg::CoordinatorSessionStart {
                 req,
@@ -4413,6 +4462,47 @@ fn send_setup_error(
 /// The reason a `CoordinatorSessionStart` or `CoordinatorLedgerWrite` names when the coordinator's
 /// state area is not on this daemon (contracts/link-protocol.md, research R9).
 pub const AREA_MISSING: &str = "area_missing";
+
+/// The answer to a refused `WorkspaceProvision` (contracts/link-protocol.md).
+fn workspace_start_refusal(
+    req: u64,
+    refusal: crate::workspace_root::WorkspaceRefusal,
+) -> DaemonMsg {
+    use crate::catalog::CreateSessionError;
+    use crate::workspace_root::WorkspaceRefusal;
+    let (kind, message, detail) = match refusal {
+        WorkspaceRefusal::InvalidUnit => (
+            ErrorKind::InvalidInput,
+            "the unit id cannot name a directory".to_string(),
+            None,
+        ),
+        WorkspaceRefusal::HarnessMissing => {
+            (ErrorKind::Refused, "harness_missing".to_string(), None)
+        }
+        WorkspaceRefusal::NoDataDir => (
+            ErrorKind::IoFailed,
+            "this daemon has no data directory for a workspace root".to_string(),
+            None,
+        ),
+        WorkspaceRefusal::Io(e) => (
+            ErrorKind::Refused,
+            "provision_failed".to_string(),
+            Some(e.to_string()),
+        ),
+        WorkspaceRefusal::Create(CreateSessionError::Occupied(existing, location)) => (
+            ErrorKind::Busy,
+            micold_core::occupancy::refusal_text(&existing, &location),
+            Some(existing.id.0.to_string()),
+        ),
+        WorkspaceRefusal::Create(other) => (ErrorKind::Refused, other.to_string(), None),
+    };
+    DaemonMsg::OperationError {
+        req,
+        kind,
+        message,
+        detail,
+    }
+}
 
 /// The answer to a refused `CoordinatorSessionStart` (contracts/link-protocol.md).
 fn coordinator_start_refusal(req: u64, refusal: crate::state_area::StartRefusal) -> DaemonMsg {

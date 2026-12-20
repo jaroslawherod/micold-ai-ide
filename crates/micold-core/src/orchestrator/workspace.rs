@@ -32,7 +32,7 @@ pub struct RepoFiles {
 }
 
 /// A warning shown in project settings (FR-095), keyed by its text.
-#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, serde::Serialize, serde::Deserialize)]
 pub enum Warning {
     /// `skill` is in the harness and in `other`; the harness's copy is the one listed.
     SkillClash {
@@ -48,7 +48,7 @@ pub enum Warning {
 }
 
 /// What the runtime provides for one workspace (empty for a one-repository project, FR-090).
-#[derive(Debug, Clone, PartialEq, Default)]
+#[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
 pub struct WorkspacePlan {
     /// The harness repository's label, whose files are copied to the root; `None` when the
     /// workspace is the one repository's worktree.

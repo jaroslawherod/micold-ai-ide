@@ -536,6 +536,23 @@ mod calls {
                 .push(format!("session {daemon} {}", worktrees.len()));
             Ok("s1".into())
         }
+        fn prepare_workspace(&self, unit: &str, labels: &[String], harness: Option<&str>) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("workspace {unit} {} {harness:?}", labels.join(",")));
+        }
+        fn take_workspace_plan(
+            &self,
+        ) -> Option<micold_core::orchestrator::workspace::WorkspacePlan> {
+            Some(micold_core::orchestrator::workspace::WorkspacePlan {
+                warnings: vec![micold_core::orchestrator::workspace::Warning::Ignored {
+                    repository: "web".into(),
+                    item: "hooks".into(),
+                }],
+                ..Default::default()
+            })
+        }
     }
 
     /// FR-012, FR-014: `create_worktree` by a coordinator places the unit, records it as the
@@ -578,6 +595,10 @@ mod calls {
                 vec![one("r1", "api")]
             }
         };
+        let warnings = micold_daemon::orchestrator::workspace_warnings::WorkspaceWarnings::new(
+            Arc::clone(&handle),
+            TenantId::default(),
+        );
         let env = CallEnv {
             coordinators: &coords,
             units: &units,
@@ -586,6 +607,7 @@ mod calls {
             candidates: &[candidate],
             repositories: &repos,
             harness: &|_| Some("api".to_owned()),
+            warnings: Some(&warnings),
             now: 10,
         };
         let caller = CallerRole::Coordinator(me.id.clone());
@@ -604,6 +626,18 @@ mod calls {
             .workspace
             .unwrap();
         assert_eq!(workspace.repositories, ["api", "web"]);
+        // The plan the start laid out is recorded for the project's settings (FR-095), and only a
+        // several-repository start records one.
+        let listed = warnings.list("m").unwrap();
+        assert_eq!(listed.len(), 1);
+        assert_eq!(listed[0].kind, "ignored_item");
+        assert!(warnings.list("a").unwrap().is_empty());
+        assert!(ops
+            .0
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|l| l == "workspace m / feat api,web Some(\"api\")"));
         assert_eq!(workspace.harness.as_deref(), Some("api"));
         assert_eq!(
             workspace.sources,
