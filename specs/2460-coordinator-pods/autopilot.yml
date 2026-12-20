@@ -12,7 +12,7 @@ supervised: false
 worktree_branch: claude/project-thread-8brp6o
 started: 2026-12-18
 phase: milestones
-next_step: "M5 T041-T048 done, draft PR #2771 open (run-e2e); reviews A (code-review high, opus) and B (conformance, sonnet) pending with prompts /tmp/scratch-2460/m5-review-prompt-A.txt and -B.txt; then fix, record verdicts, update the PR body Agent review lines, mark the PR ready."
+next_step: "M5 round 1 (A, B: CHANGES) fixed in 8eaf1bf0d; round-2 re-reviews pending (sonnet), prompts /tmp/scratch-2460/m5-review-prompt-A2.txt and -B2.txt, fix diff /tmp/scratch-2460/m5-fix-diff-r1.txt; then record verdicts, update the PR #2771 body Agent review lines, mark the PR ready."
 prs:
   - pr: 2732
     purpose: design
@@ -724,6 +724,30 @@ reviews:
     scope: M5
     snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
     head: 21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe
+    verdict: pending
+  - review: "Review A M5 (code-review high)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "CHANGES: 1 MAJOR (F1 unreadable backup treated as none); fixed in 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+  - review: "Review B M5 (conformance)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "CHANGES: 1 MAJOR (F1 drift-M5.md unplanned files, T045 path) + 2 MINOR (F2 InvalidInput doc, F3 second impl Joining); all fixed in 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+  - review: "Review A M5 (code-review high)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: pending
+  - review: "Review B M5 (conformance)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
     verdict: pending
 declined:
   - review: "Review A M4 round 1"
