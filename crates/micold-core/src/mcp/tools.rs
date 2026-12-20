@@ -161,6 +161,9 @@ pub enum Operation {
     /// The caller's worktree, parent, siblings and direct children with their sessions, in one
     /// answer (spec 1945, FR-003).
     Neighbourhood,
+    /// The start gate's view of this daemon: the cap, the live counts, the free worker slots and
+    /// whether a start would be admitted (spec 2449, FR-008).
+    StartCapacity,
     /// `parent` narrows the list to that worktree's direct children (spec 1857, FR-008).
     ListWorktrees {
         parent: Option<WorktreeRef>,
@@ -540,6 +543,7 @@ impl Operation {
         match self {
             Operation::Whoami => "whoami",
             Operation::Neighbourhood => "neighbourhood",
+            Operation::StartCapacity => "start_capacity",
             Operation::ListWorktrees { .. } => "list_worktrees",
             Operation::ListBranches => "list_branches",
             Operation::ListSessions { .. } => "list_sessions",
@@ -573,7 +577,10 @@ impl Operation {
     /// worktree is created for. Never input text.
     pub fn audit_target(&self) -> String {
         match self {
-            Operation::Whoami | Operation::Neighbourhood | Operation::ListBranches => String::new(),
+            Operation::Whoami
+            | Operation::Neighbourhood
+            | Operation::StartCapacity
+            | Operation::ListBranches => String::new(),
             // The session is chosen later, by the daemon, which names it here once chosen (with a
             // `parent` field); the line never holds the text.
             Operation::SendParentInput { .. } => "parent".to_string(),
@@ -773,6 +780,23 @@ const TOOLS: &[Tool] = &[
             recorded parent) and role, \"coordinator\" or \"worker\", as stored when the \
             session or worktree was created: an agent cannot set it, and every create today \
             stores \"worker\". Lists only what the caller may see.",
+        properties: no_properties,
+        required: &[],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "start_capacity",
+        description: "Show whether this daemon can start one more session now, without starting \
+            anything: mode (the start gate's setting, block or warn), cap (the workers the \
+            daemon's memory holds, null when its limit is unknown), live_workers and \
+            live_coordinators, free_workers (the workers that still fit under the cap, null with \
+            no cap; memory and load are judged by admit only), admit (true when a worker start \
+            would be admitted) and reason (null, or the reason create_session would refuse with \
+            as no_capacity). admit is the verdict of the same decision create_session takes, for \
+            the readings of this call, so it can change before a start; in warn mode a start \
+            that is not admitted still goes through. Any session may call it.",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -1219,6 +1243,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
     Ok(match name {
         "whoami" => Operation::Whoami,
         "neighbourhood" => Operation::Neighbourhood,
+        "start_capacity" => Operation::StartCapacity,
         "list_worktrees" => Operation::ListWorktrees {
             parent: optional_worktree(args, "parent")?,
         },

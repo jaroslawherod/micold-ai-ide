@@ -25,8 +25,8 @@ CLUSTER=micold-local
 NS=micold
 LOG_DIR="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/$CLUSTER}"
 OLD="$ROOT/deploy/e2e/previous-local-stack/local-stack-kind.sh"
-# #2449: the start gate refuses a start while the runner load is above its limit (default `block`); the
-# session probe must start sessions on a busy CI runner, so the carried stack pins `warn`.
+# #2449: the start gate refuses a start while the runner load is above its limit (default `warn` until M5 of #2286 makes it `block`); the
+# session probe must start sessions on a busy CI runner, so the carried stack keeps the `warn` pin.
 export MICOLD_LOCAL_START_GATE=warn
 # shellcheck source=e2e-kind-common.sh
 . "$ROOT/scripts/e2e-kind-common.sh"

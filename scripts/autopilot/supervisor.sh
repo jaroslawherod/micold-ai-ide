@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Decisions of the autopilot supervisor skill, reproducible from fixtures: the supervisor ledger
-# (.autopilot/supervisor.md) and the start gate and queue. Prints; never calls gh or MCP.
-# Usage: supervisor.sh <ledger init|owner|set|get|table | next | touches | overlap | gate | cap | map | retry | check-owner | route add|next|state|answer|gate|compose|sent|overdue|target|drop|table | recover limits|classify|record|escalation> [--ledger <file>] ...
-# Exit: 0 answered, 1 gate FAIL, 2 usage error or malformed ledger.
+# (.autopilot/supervisor.md) and the queue. Prints; never calls gh or MCP. The start cap and gate are
+# not here: the daemon decides them (`start_capacity` tool, #2449) and the caller passes the verdict on.
+# Usage: supervisor.sh <ledger init|owner|set|get|table | next | touches | overlap | map | retry | check-owner | route add|next|state|answer|gate|compose|sent|overdue|target|drop|table | recover limits|classify|record|escalation> [--ledger <file>] ...
+# Exit: 0 answered, 1 HELD (check-owner), 2 usage error or malformed ledger.
 # Contract: specs/1813-supervisor-skill/contracts/supervisor-cli.md (bash 3.2: no associative arrays);
 # recover: specs/1814-supervisor-watch-recovery/contracts/recover-cli.md
 STATES="queued starting running awaiting_input done failed lost skipped"
@@ -20,7 +21,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 set -- ${ARGS[@]+"${ARGS[@]}"}
-[ $# -ge 1 ] || die "usage: supervisor.sh <ledger|next|gate> ..."
+[ $# -ge 1 ] || die "usage: supervisor.sh <ledger|next|touches|overlap|map|retry|check-owner|route|recover> ..."
 cmd="$1"; shift
 
 hdr() { grep -m1 -- "^- \*\*$1\*\*:" "$LEDGER" | sed 's/^- \*\*[A-Za-z]*\*\*: *//'; }
@@ -33,14 +34,9 @@ need_ledger() {
 rows() { awk -F'|' '$2 ~ /^ *[0-9]+ *$/ { a=$2; b=$3; gsub(/ /,"",a); gsub(/ /,"",b); print a, b }' "$LEDGER"; }
 # awaiting_input (a unit parked on a question) frees its slot (#2602); it still holds its paths.
 occupied() { rows | awk '$2 == "starting" || $2 == "running"' | wc -l | tr -d ' '; }
-# eff_cap: `supervisor.sh cap` is the one source (#2602); the ledger Cap may only lower it. The
-# AUTOPILOT_SUP_CAP override stands in for the memory-derived number; unreadable memory keeps the ledger Cap.
-eff_cap() {
-  local l d; l="$(hdr Cap)"
-  d="${AUTOPILOT_SUP_CAP:-$(cap_cmd 2>/dev/null || true)}"
-  case "$d" in ''|*[!0-9]*) echo "$l"; return ;; esac
-  [ "$d" -lt "$l" ] && echo "$d" || echo "$l"
-}
+# eff_cap: the ledger's Cap, the slots this supervisor may fill. The daemon's own cap (the `start_capacity`
+# tool, #2449) is read by the skill before each start, not here.
+eff_cap() { hdr Cap; }
 col() { # field name -> column number (1-based among the row's cells)
   local i=0 f; for f in $FIELDS; do i=$((i + 1)); [ "$f" = "$1" ] && { echo "$i"; return; }; done
   die "unknown field $1 (one of: $FIELDS)"
@@ -188,74 +184,6 @@ next_cmd() {
   done <<< "$rowt"
 }
 
-load1() {
-  [ -n "${AUTOPILOT_SUP_LOAD:-}" ] && { echo "$AUTOPILOT_SUP_LOAD"; return; }
-  if [ -r /proc/loadavg ]; then awk '{ print $1 }' /proc/loadavg; return; fi
-  uptime | sed -E 's/.*load averages?: *//' | awk '{ gsub(/,/, "", $1); print $1 }'
-}
-cores() {
-  [ -n "${AUTOPILOT_SUP_CORES:-}" ] && { echo "$AUTOPILOT_SUP_CORES"; return; }
-  nproc 2>/dev/null || sysctl -n hw.ncpu
-}
-
-# cap [--limit-mib N] [--reserve-mib N] [--per-unit-mib N]: max(1, floor((limit - reserve) / per_unit)).
-cap_cmd() {
-  local lim="" res="${AUTOPILOT_SUP_RESERVE_MIB:-1536}" per="${AUTOPILOT_SUP_PER_UNIT_MIB:-1536}"
-  while [ $# -gt 0 ]; do
-    case "$1" in --limit-mib|--reserve-mib|--per-unit-mib) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
-    case "$1" in
-      --limit-mib) lim="$2"; shift 2 ;; --reserve-mib) res="$2"; shift 2 ;; --per-unit-mib) per="$2"; shift 2 ;;
-      *) die "unknown cap option $1" ;;
-    esac
-  done
-  [ -n "$lim" ] || lim="$(mem_limit_mib 2>&1)" || die "cannot read the memory limit: $lim"
-  local x; for x in "$lim" "$res" "$per"; do
-    case "$x" in ''|*[!0-9]*) die "cap needs numeric MiB values (limit '$lim', reserve '$res', per-unit '$per')" ;; esac
-    [ "${#x}" -le 18 ] || die "cap value too large: $x"
-  done
-  lim=$((10#$lim)); res=$((10#$res)); per=$((10#$per))
-  [ "$per" -gt 0 ] 2>/dev/null || die "per-unit must be above 0"
-  local n=$(((lim - res) / per)); [ "$lim" -gt "$res" ] && [ "$n" -ge 1 ] || n=1
-  echo "$n"
-}
-
-gate_cmd() {
-  local cap="" running="" minmem="" maxload=""
-  while [ $# -gt 0 ]; do
-    case "$1" in --cap|--running|--min-mem-mib|--max-load) [ $# -ge 2 ] || die "$1 needs a value" ;; esac
-    case "$1" in
-      --cap) cap="$2"; shift 2 ;; --running) running="$2"; shift 2 ;;
-      --min-mem-mib) minmem="$2"; shift 2 ;; --max-load) maxload="$2"; shift 2 ;;
-      *) die "unknown gate option $1" ;;
-    esac
-  done
-  if [ -z "$cap" ] || [ -z "$running" ]; then
-    if [ -f "$LEDGER" ]; then
-      need_ledger
-      [ -n "$cap" ] || cap="$(eff_cap)"; [ -n "$running" ] || running="$(occupied)"
-    fi
-  fi
-  [ -n "$cap" ] || die "gate needs --cap or a ledger with a Cap"
-  [ -n "$running" ] || running=0
-  isnum() { case "$1" in ''|*[!0-9]*) return 1 ;; esac; }
-  isnum "$cap" && isnum "$running" || { echo "FAIL cap: unreadable cap or running ($cap, $running)"; return 1; }
-  if [ "$running" -ge "$cap" ]; then echo "FAIL cap: $running running, cap $cap"; return 1; fi
-  local l st lim="n/a" used="n/a" rec="n/a" m="" thr="$minmem"
-  if st="$(mem_stats_mib 2>&1)"; then set -- $st; lim="$1"; used="$2"; rec="$3"; m="$4"
-  elif [ -z "${AUTOPILOT_SUP_MEM_MIB:-}" ] || [ -z "$thr" ]; then echo "FAIL memory: $st"; return 1; fi
-  [ -z "${AUTOPILOT_SUP_MEM_MIB:-}" ] || m="$AUTOPILOT_SUP_MEM_MIB"
-  [ -n "$thr" ] || thr="$(mem_threshold_mib "$lim")" || { echo "FAIL memory: unreadable limit"; return 1; }
-  l="$(load1)"; [ -n "$maxload" ] || maxload="$(cores)"
-  isnum "$thr" && isnum "$m" || { echo "FAIL memory: unreadable ('$m', min '$thr')"; return 1; }
-  if [ "$m" -lt "$thr" ]; then
-    echo "FAIL memory: limit $lim MiB, used $used, reclaimable $rec, available $m, threshold $thr"; return 1
-  fi
-  isfloat() { case "$1" in ''|*[!0-9.]*|*.*.*|.) return 1 ;; esac; }
-  isfloat "$l" && isfloat "$maxload" || { echo "FAIL load: unreadable ('$l', max '$maxload')"; return 1; }
-  if awk -v l="$l" -v m="$maxload" 'BEGIN { exit !(l > m) }'; then echo "FAIL load: load $l above $maxload"; return 1; fi
-  echo PASS
-}
-
 # map <json|-> --started E [--now E] [--grace S] | map --exit <2|3> ...: the ledger state (FR-011).
 map_cmd() {
   local src="" started="" now="" grace="" ex=""
@@ -319,7 +247,6 @@ owner_cmd() {
   echo FREE
 }
 
-. "$(dirname "${BASH_SOURCE[0]}")/../lib/memory.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/supervisor-route.sh"
 . "$(dirname "${BASH_SOURCE[0]}")/supervisor-recover.sh"
 
@@ -333,7 +260,5 @@ case "$cmd" in
   next) next_cmd "$@" ;;
   touches) touches_cmd "$@" ;;
   overlap) overlap_cmd "$@" ;;
-  gate) gate_cmd "$@" ;;
-  cap) cap_cmd "$@" ;;
   *) die "unknown subcommand $cmd" ;;
 esac

@@ -16,7 +16,7 @@ prompt-level first step (M0): it uses only today's micold tools, and says so whe
 and a queue. The *supervisor mode* ([supervisor.md](supervisor.md); "supervise these issues",
 `autopilot:queue`, `/coordinator supervise ...`) runs a flat batch of issues from the Markdown
 ledger `.autopilot/supervisor.md` with the touches, recovery and question routing described there.
-Both share the cap and gate (`supervisor.sh`), the ownership rules, the relay and the schemas.
+Both read the start gate from the daemon's `start_capacity` tool, and share the ownership rules, the relay and the schemas.
 
 Keep your context small: never read a child's transcript; learn its state from `list_sessions`,
 `get_session` (metadata) and the messages children send you.
@@ -152,10 +152,11 @@ else goes through you.
 ## Delegate
 
 1. Split the goal into units with a project, an issue or a one-line goal, and a depth. Write the rows.
-2. Cap concurrency at `scripts/autopilot/supervisor.sh cap` live children (memory-derived: 3 on a 6 GiB
-   cgroup) unless the user names a cap; run
-   `scripts/autopilot/supervisor.sh gate --cap <cap> --running <live children in the ledger>` before
-   each start (`FAIL`: stop starting, report why). It needs both flags: there is no supervisor ledger.
+2. Cap concurrency at the ledger's `cap` live children (3 unless the user names another). Before
+   each start call the `start_capacity` MCP tool (read-only; it starts nothing). It returns `cap`,
+   `free_workers`, `admit` and `reason`: `admit: false` means start nothing more and report `reason`.
+   The daemon applies the same gate in `create_session` (its mode decides whether a refusal blocks),
+   so a refused start is reported, never retried in a loop.
 3. `create_worktree` (`github_issue: <n>` for an issue, otherwise `type`, `ticket`, `name`), then
    `create_session` with `model` and `effort` of the flow (see above) and the child prompt: the work (`/speckit-autopilot #<n> supervised` for an
    issue), then the `orchestrator` block, made by `scripts/autopilot/schema.sh new orchestrator
@@ -182,7 +183,7 @@ a refusal prints `refused: <why>` and exits 1.
 | `drop <issue>` | removes a queued row |
 | `list` | the queue in order: position, issue, flow, goal, blocked-by |
 | `next` | the first row whose `blocked_by` issues are all closed (`refused: none` when there is none) |
-| `pop` | runs `supervisor.sh gate` with the ledger's `cap` and the live rows, prints `next` and marks it `starting` |
+| `pop --gate PASS\|FAIL "<reason>"` | takes the `start_capacity` verdict (`PASS` when `admit` is true, else `FAIL` with its `reason`; the flag is required, exit 2 without it), checks the ledger's `cap` against the live rows, prints `next` and marks it `starting`; `refused: FAIL ...` leaves the row `queued` |
 
 1. Waiting units are ledger rows in state `queued N` (N is the order). A parked unit that is queued
    again keeps its worktree and session id: resume it with `start_session`, then
@@ -190,14 +191,13 @@ a refusal prints `refused: <why>` and exits 1.
    session resumes). A new unit is started as in "Delegate" (`create_worktree`, child prompt).
 2. On every wake, every heartbeat tick and as soon as a child sends `DONE`, if a slot is free run
    `queue.sh pop` and start the unit it prints. Do it on your own, without asking the user.
-3. Slots: the cap from "Delegate" (`supervisor.sh cap`). Default 2 live units; 3 only while the
-   cgroup's anonymous memory (`/sys/fs/cgroup/memory.stat`) is under 3 GiB and no `rustc` (`ps`) is
-   above 1.5 GiB. `pop` runs the gate before every start; on `refused: FAIL ...` the row stays `queued`
-   and the heartbeat report says why.
+3. Slots: the ledger's `cap` (default 3). Before every `pop`, read `start_capacity` and pass its
+   verdict: `queue.sh pop <bot> --gate PASS "<reason>"` when `admit` is true, else
+   `--gate FAIL "<reason>"`. On `refused: FAIL ...` the row stays `queued` and the heartbeat report
+   says why.
 4. A unit is live while its session runs and it is not `done`, `asking`-parked or paused. A unit
    parked on a question (`awaiting_input`, ledger state) frees its slot (#2602) but keeps its paths;
-   `ledger table` and `next` do not count it. The slot cap is `supervisor.sh cap` alone: the ledger's
-   `Cap` may only lower it (`next`, `gate` and `ledger table` use the smaller), never raise it.
+   `ledger table` and `next` do not count it. The slot cap is the ledger's `cap`.
    A unit that only waits for CI does not hold a slot (owner rule, 2026-12-15; see "Cap, priority and
    monitoring"): it is not counted in `--running`, and `pop` may start the next unit in its place.
 5. Only the user reorders, adds or removes rows ("queue #N", "drop #N", "move #N first"): `add` on
@@ -347,12 +347,12 @@ at least 20, since each wake re-reads the context). Never poll faster. Each tick
    polling) and note merged, open or conflicting in the ledger. Green and open: leave it; the unit merges it. If the
    unit is dead or stalled, restart it as in step 2.
 4. Run "Cleanup of done units" for every `done` row that is merged and not yet cleaned.
-5. Run "Queue": `queue.sh pop` and start the unit it prints, if a slot is free and the gate passes.
-   Count only live units that are not CI-waiting (see "A session that only waits for CI does not hold
-   a slot") when checking the gate.
+5. Run "Queue": read `start_capacity`, run `queue.sh pop <bot> --gate PASS|FAIL "<reason>"` and start
+   the unit it prints, if a slot is free. Count only live units that are not CI-waiting (see "A
+   session that only waits for CI does not hold a slot") against the cap.
 6. Report with the one status form, as your last output, never freehand: build the live state with
    `scripts/autopilot/bot-live.sh --ledger .orchestrator/<bot-name>.yml --repo <owner/name> --sessions <list_sessions
-   result file> > <file>` (time, gate, memory, uptime, per unit `activity` and `checks`; it runs
+   result file> --gate <PASS|FAIL> > <file>` (time, gate as you pass it, memory, uptime, per unit `activity` and `checks`; it runs
    `gh pr view` itself), record the tick's events in the ledger's
    `events` and run `scripts/autopilot/bot-status.sh --ledger .orchestrator/<bot-name>.yml --live
    <file>`. It prints six sections in a fixed order (header, units, queue next 3, events this tick,
@@ -379,7 +379,7 @@ close or delete while work is left, and treat a `DONE` that lists "not done" ite
 ## Cap, priority and monitoring (lessons from a long run)
 
 - **Cap.** Ask the owner for a cap on sessions running at once (the host can be OOM-killed; without
-  an answer use `supervisor.sh cap` from "Delegate", this session not counted) and write it in the
+  an answer use 3, this session not counted) and write it in the
   ledger's `cap` next to `priority` (start order). Never start a session above the cap yourself; an owner order may exceed it, then say so.
   To free a slot a session is stopped only with the owner's OK (`stop_session` asks them in the app).
   A session that only waits for CI is not counted (see below).

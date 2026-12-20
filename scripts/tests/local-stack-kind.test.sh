@@ -45,7 +45,8 @@ case "$tool \$*" in
   # The daemon data directories as they are when kind is called (#2317 FR-004).
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config"
     d="\$(sed -n 's/^.*hostPath: //p' "\${@: -1}" | head -1)"; stat -c '%n %a' "\$d"/daemon-* >"\$STUB_LOG.daemon-dirs" 2>&1 ;;
-  *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\ndocker.io/library/micold-daemon  local  3  1MB\n' ;;
+  *"crictl images") printf 'docker.io/library/micold-orchestrator  local  1  1MB\ndocker.io/library/micold-web  local  2  1MB\n'
+    [ -n "\${STUB_NO_DAEMON_IMAGE:-}" ] || echo 'docker.io/library/micold-daemon  local  3  1MB' ;;
 esac
 exit 0
 STUB
@@ -133,6 +134,12 @@ has "$l" "kind create cluster --retain --name micold-local --config " && pass "d
 has "$l" "docker build -f $ROOT/Dockerfile.orchestrator -t micold-orchestrator:local $ROOT" && has "$l" "docker build -f $ROOT/Dockerfile.orchestrator --target daemon -t micold-daemon:local $ROOT" \
   && has "$l" "docker build -f $ROOT/Dockerfile.web --build-arg EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:$api/api/ws -t micold-web:local $ROOT" && pass "the three images are built" || fail "images not built"
 [ "$(grep -c '^kind load image-archive --name micold-local ' "$l")" = 3 ] && pass "all three images loaded" || fail "images not loaded"
+# #2469: an image the node's CRI does not list after the loads stops the stack before helm, with the evidence.
+run_fg "$tmp/noimg" STUB_NO_DAEMON_IMAGE=1 && rc=0 || rc=$?
+all "a node without micold-daemon:local after kind load exits non-zero with the evidence, before helm" '[ "$rc" != 0 ]' \
+  'has "$tmp/noimg.out" "the node has no docker.io/library/micold-daemon:local after kind load"' \
+  'has "$tmp/noimg.out" "containerd'"'"'s image names"' 'has "$tmp/noimg.out" "df -h /var/lib/containerd"' \
+  'has "$tmp/noimg" "crictl images"' '! has "$tmp/noimg" "helm upgrade"'
 # The layout (FR-004, FR-006): modes, files, no sidecar paths.
 all "the layout has dumps (1777), orchestrator-pvc, daemon-pvc-0 and -1 (0777), secrets (0700), data 0700" \
   '[ "$(stat -c %a "$data")" = 700 ]' '[ "$(stat -c %a "$data/dumps")" = 1777 ]' '[ "$(stat -c %a "$data/orchestrator-pvc")" = 777 ]' \

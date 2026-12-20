@@ -1,6 +1,6 @@
 //! The start gate and cap (spec 2449, M4 of #2286): may this daemon start one more session now?
 //!
-//! A pure port of `scripts/autopilot/supervisor.sh cap` and `gate`: the cap is
+//! The runtime's version of the former script gate (deleted in M3, specs/2449-start-gate): the cap is
 //! [`crate::memory::cap`] of the daemon's own cgroup, the memory check is the script's
 //! `max(1536, 15% of the limit)` ([`crate::memory::threshold_mib`]), the load check is the one
 //! minute load against the core count. A coordinator weighs one third of a worker, and its weight
@@ -34,7 +34,7 @@ pub const fn weight(role: Role) -> u64 {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub struct StartGate {
-    /// `block` (the default) refuses a start with `no_capacity`; `warn` logs what the gate would refuse and lets the start through.
+    /// `block` refuses a start with `no_capacity`; `warn` (the default until M5 of #2286 switches it to `block`, owner decision D7) logs what the gate would refuse and lets the start through.
     pub mode: RuleMode,
     /// Memory kept back for the daemon and the host, in MiB.
     pub reserve_mib: u64,
@@ -49,7 +49,7 @@ pub struct StartGate {
 impl Default for StartGate {
     fn default() -> Self {
         Self {
-            mode: RuleMode::Block,
+            mode: RuleMode::Warn,
             reserve_mib: DEFAULT_RESERVE_MIB,
             per_unit_mib: DEFAULT_PER_UNIT_MIB,
             min_available_mib: None,
@@ -99,17 +99,52 @@ pub fn worker_cap(limit_mib: u64, gate: &StartGate) -> u64 {
     cap(limit_mib, gate.reserve_mib, gate.per_unit_mib)
 }
 
-/// May a session of `new` start? The cap first, then memory, then load, as the script did.
+/// The gate's view of this daemon (spec 2449 FR-007): the cap, the live counts, the free worker
+/// slots, and the verdict a start of `new` gets. [`decide`] is its verdict, so a refusal and this
+/// view never disagree for the same readings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Capacity {
+    /// The workers this daemon holds, by memory; `None` when the cgroup limit is unknown.
+    pub cap: Option<u64>,
+    pub live_workers: u64,
+    pub live_coordinators: u64,
+    /// The workers that still fit under the cap, the coordinator's reserved slot being part of the
+    /// total; `None` with no `cap`. Only the cap is counted: `verdict` also weighs memory and load.
+    pub free_workers: Option<u64>,
+    /// May a session of the asked role start? The first check that fails, with its reason.
+    pub verdict: Result<(), Refusal>,
+}
+
+/// The capacity view for a start of `new`: the cap first, then memory, then load, as the script did.
+#[must_use]
+pub fn capacity(readings: &Readings, gate: &StartGate, new: Role) -> Capacity {
+    let used =
+        readings.live_workers * WORKER_THIRDS + readings.live_coordinators * COORDINATOR_THIRDS;
+    let cap = readings.memory.map(|m| worker_cap(m.limit_mib, gate));
+    Capacity {
+        cap,
+        live_workers: readings.live_workers,
+        live_coordinators: readings.live_coordinators,
+        free_workers: cap
+            .map(|workers| (workers * WORKER_THIRDS + COORDINATOR_THIRDS).saturating_sub(used))
+            .map(|free_thirds| free_thirds / WORKER_THIRDS),
+        verdict: verdict(readings, gate, new, used),
+    }
+}
+
+/// May a session of `new` start? See [`capacity`].
 ///
 /// # Errors
 /// The first check that fails, with its reason.
 pub fn decide(readings: &Readings, gate: &StartGate, new: Role) -> Result<(), Refusal> {
+    capacity(readings, gate, new).verdict
+}
+
+fn verdict(readings: &Readings, gate: &StartGate, new: Role, used: u64) -> Result<(), Refusal> {
     if let Some(memory) = readings.memory {
         let workers = worker_cap(memory.limit_mib, gate);
-        let capacity = workers * WORKER_THIRDS + COORDINATOR_THIRDS;
-        let used =
-            readings.live_workers * WORKER_THIRDS + readings.live_coordinators * COORDINATOR_THIRDS;
-        if used + weight(new) > capacity {
+        let total = workers * WORKER_THIRDS + COORDINATOR_THIRDS;
+        if used + weight(new) > total {
             return Err(Refusal {
                 check: Check::Cap,
                 reason: format!(
@@ -288,6 +323,77 @@ mod tests {
             live_coordinators: 9,
         };
         assert!(decide(&r, &StartGate::default(), Role::Worker).is_ok());
+    }
+
+    /// Spec 2449 FR-007 (T007): the capacity view reports the cap, the live counts and the free
+    /// worker slots of the table, and its verdict admits or refuses each row as the table says.
+    #[test]
+    fn capacity_reports_the_cap_free_slots_and_the_same_verdict_as_decide() {
+        let gate = StartGate::default();
+        let rows = [
+            // (workers, coordinators, free worker slots, worker admitted, coordinator admitted)
+            (0, 0, 3, true, true),
+            (2, 1, 1, true, true),
+            (3, 0, 0, false, true),
+            (3, 1, 0, false, false),
+            (0, 10, 0, false, false),
+            (1, 3, 1, true, true),
+        ];
+        for (workers, coordinators, free, worker_ok, coordinator_ok) in rows {
+            let r = readings(workers, coordinators);
+            for (role, admitted) in [
+                (Role::Worker, worker_ok),
+                (Role::Coordinator, coordinator_ok),
+            ] {
+                let view = capacity(&r, &gate, role);
+                let at = format!("{workers}w {coordinators}c {role:?}");
+                assert_eq!(view.cap, Some(3), "{at}");
+                assert_eq!(view.free_workers, Some(free), "{at}");
+                assert_eq!(view.live_workers, workers, "{at}");
+                assert_eq!(view.live_coordinators, coordinators, "{at}");
+                assert_eq!(view.verdict.is_ok(), admitted, "{at}: {:?}", view.verdict);
+                if let Err(refusal) = view.verdict {
+                    assert_eq!(refusal.check, Check::Cap, "{at}");
+                    let counts =
+                        format!("{workers} workers and {coordinators} coordinators are running");
+                    assert!(refusal.reason.contains(&counts), "{at}: {refusal:?}");
+                    assert!(
+                        refusal.reason.contains("3 workers and one coordinator"),
+                        "{at}: {refusal:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    /// The view carries a memory or load refusal too, not only the cap's.
+    #[test]
+    fn capacity_carries_a_memory_refusal_as_its_verdict() {
+        let mut r = readings(0, 0);
+        r.memory = Some(MemoryFigures {
+            limit_mib: GIB6,
+            available_mib: 1000,
+        });
+        let view = capacity(&r, &StartGate::default(), Role::Worker);
+        assert_eq!(view.free_workers, Some(3));
+        assert_eq!(view.verdict.unwrap_err().check, Check::Memory);
+    }
+
+    #[test]
+    fn capacity_without_a_cgroup_limit_has_no_cap_and_only_the_load_check() {
+        let mut r = readings(50, 9);
+        r.memory = None;
+        let view = capacity(&r, &StartGate::default(), Role::Worker);
+        assert_eq!((view.cap, view.free_workers), (None, None));
+        assert!(view.verdict.is_ok());
+        r.load1 = Some(9.0);
+        assert_eq!(
+            capacity(&r, &StartGate::default(), Role::Worker)
+                .verdict
+                .unwrap_err()
+                .check,
+            Check::Load
+        );
     }
 
     #[test]

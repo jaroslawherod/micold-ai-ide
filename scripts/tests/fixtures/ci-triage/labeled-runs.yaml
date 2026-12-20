@@ -1,0 +1,716 @@
+# Hand-labeled red CI runs (#2717, D6 of epic #2675): the 20 most recent failed runs of the CI
+# workflow (ci.yml) on 2026-12-18, PR and main, with every failed job except `ci complete`.
+#
+#   scripts/ci-triage.sh --accuracy scripts/tests/fixtures/ci-triage/labeled-runs.yaml
+#
+# classifies each job's excerpt offline and compares it with the label. Labels were judged from the
+# job logs (`gh run view --log-failed`), not from the classifier's output:
+#   CODE         the repository's code, tests or scripts failed; also a one-off test failure that
+#                has no ci/flakes.yaml entry
+#   KNOWN_FLAKE  a failure that matches a ci/flakes.yaml entry (named in `flake`); M2 added an entry,
+#                with its bug issue, for each flake that failed in at least two of the 20 runs
+#   INFRA        something outside the repository failed (registry, package mirror, runner)
+# An excerpt is the decisive part of the job log, at most 40 lines, with the `gh` job and step
+# prefix and the timestamps removed and lines cut at 400 characters.
+runs:
+  - run: 50340597759
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 155320968724
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "the PR's new start gate refuses the probe's session on the CI runner (no_capacity), so its change breaks the e2e"
+        excerpt: |
+          local-stack-session-probe: a failed start says why: Codex is not installed on this computer's PATH. Install it, or start this session on another AI CLI.
+          local-stack-session-probe: worktree local-0:remote:github.com/octo/repo#probe-work-mxt9i8su created on probe-work-mxt9i8su
+          local-stack-session-probe: the real claude drew its own screen ("Claude Code") in the worktree session
+          local-stack-session-probe: session 9ee5bdab-a061-48c2-a948-03ffb7b2493a started
+          local-stack-session-probe: the fake claude ran in the cloned repository and printed its README
+          local-stack-session-probe: the MCP create_worktree failed: {"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"service_error: no_capacity: the load is 4.85, above 4","type":"text"}],"isError":true,"structuredContent":{"error":{"category":"service_error","code":"no_capacity","message":"no_capacity: the load is 4.85, above 4","next":"wait for a running session to finish, then call again"}}}}
+          e2e-kind-upgrade: the session probe failed on the old stack
+          check: M2 FAILED exit 1 of m2
+          e2e-kind-upgrade: failure logs in /home/runner/work/micold-ai-ide/micold-ai-ide/target/e2e-logs/micold-local
+          e2e-kind-upgrade: failure logs in /home/runner/work/micold-ai-ide/micold-ai-ide/target/e2e-logs/micold-local
+          ##[error]Process completed with exit code 1.
+  - run: 50330702521
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 155262219311
+        name: "build + test (ubuntu-latest, shard 1/4)"
+        label: CODE
+        reason: "codex_resume test timed out waiting for a bind poll; one-off test failure with no ci/flakes.yaml entry: CODE by D6"
+        excerpt: |
+                  FAIL [  20.279s] (1519/2131) micold-daemon::codex_resume two_sessions_in_one_directory_never_resume_each_others_conversation
+              thread 'two_sessions_in_one_directory_never_resume_each_others_conversation' (10748) panicked at crates/micold-daemon/tests/codex_resume.rs:236:13:
+              timed out waiting for a bind poll after both conversations
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+          ────────────
+               Summary [ 111.944s] 2131 tests run: 2130 passed, 1 failed, 6097 skipped
+                  FAIL [  20.279s] (1519/2131) micold-daemon::codex_resume two_sessions_in_one_directory_never_resume_each_others_conversation
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:1/4' --no-tests=warn --no-fail-fast -E 
+          warning: 610 functions have mismatched data
+
+              Finished report saved to lcov-1.info
+          ##[error]Process completed with exit code 100.
+      - job: 155263157611
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "the PR's new start gate refuses the probe's session on the CI runner (no_capacity), so its change breaks the e2e"
+        excerpt: |
+          local-stack-session-probe: a failed start says why: Codex is not installed on this computer's PATH. Install it, or start this session on another AI CLI.
+          local-stack-session-probe: worktree local-0:remote:github.com/octo/repo#probe-work-mxt6vsh7 created on probe-work-mxt6vsh7
+          local-stack-session-probe: the real claude drew its own screen ("Claude Code") in the worktree session
+          local-stack-session-probe: session 68e4759f-ef61-4f68-a354-d3a73a369ddd started
+          local-stack-session-probe: the fake claude ran in the cloned repository and printed its README
+          local-stack-session-probe: the MCP create_worktree failed: {"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"service_error: no_capacity: the load is 4.71, above 4","type":"text"}],"isError":true,"structuredContent":{"error":{"category":"service_error","code":"no_capacity","message":"no_capacity: the load is 4.71, above 4","next":"wait for a running session to finish, then call again"}}}}
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+          failed check: M4
+          e2e-kind-upgrade: ok in 1856 s
+          e2e-kind-upgrade: failure logs in /home/runner/work/micold-ai-ide/micold-ai-ide/target/e2e-logs/micold-local
+          e2e-kind-upgrade: failure logs in /home/runner/work/micold-ai-ide/micold-ai-ide/target/e2e-logs/micold-local
+          ##[error]Process completed with exit code 1.
+  - run: 50317742009
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 155221050088
+        name: "orchestrator end to end on kind (linux, pod)"
+        label: CODE
+        reason: "e2e test panics: create_worktree refused with no_capacity by the PR's new worker cap"
+        excerpt: |
+          ---- mcp_structured::mcp_created_claude_sessions_are_structured_unless_structured_false stdout ----
+
+          thread 'mcp_structured::mcp_created_claude_sessions_are_structured_unless_structured_false' (27652) panicked at crates/micold-e2e/tests/tokens/mcp_structured.rs:41:9:
+          assertion `left == right` failed: create_worktree failed: {"content":[{"text":"service_error: no_capacity: 4 workers and 0 coordinators are running; this daemon holds 4 workers and one coordinator (8192 MiB limit, 1536 MiB reserve, 1536 MiB per worker)","type":"text"}],"isError":true,"structuredContent":{"error":{"category":"service_error","code":"no_capacity","message":"no_capacity: 4 workers and
+            left: Bool(true)
+           right: Bool(false)
+          note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+          ##[error]Process completed with exit code 101.
+      - job: 155222079680
+        name: "build + test (ubuntu-latest, shard 3/4)"
+        label: CODE
+        reason: "PR's change fails the ws_session_token and ws_upstreams tests in all four shards of this run, at the same assertion"
+        excerpt: |
+                  FAIL [   5.511s] (1821/2027) micold-daemon::orchestrator ws_upstreams::an_unmapped_upstreams_relay_token_is_refused
+              thread 'ws_upstreams::an_unmapped_upstreams_relay_token_is_refused' (38967) panicked at crates/micold-daemon/tests/orchestrator/ws_session_token.rs:43:5:
+              no project for max-speed/max-speed
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+                  PASS [  12.155s] (1822/2027) micold-daemon::orchestrator ws_structured::concurrent_creates_each_keep_their_own_structured_flag
+                  PASS [   9.298s] (1823/2027) micold-daemon::orchestrator_resume a_parked_route_ends_when_the_resume_window_is_over::tls
+          ────────────
+               Summary [ 103.904s] 2027 tests run: 2022 passed, 5 failed, 6201 skipped
+                  FAIL [   5.374s] (1785/2027) micold-daemon::orchestrator ws_session_token::a_crash_respawn_keeps_a_session_started_unbound_unbound
+                  FAIL [   5.338s] (1786/2027) micold-daemon::orchestrator ws_session_token::ending_sessions_removes_their_binding_and_the_last_one_ends_the_relay_token
+                  FAIL [   5.327s] (1789/2027) micold-daemon::orchestrator ws_session_token::restart_session_binds_a_session_started_with_the_tool_server_off
+                  FAIL [   5.346s] (1800/2027) micold-daemon::orchestrator ws_session_token::restart_session_resumes_a_live_session_with_the_newly_mapped_upstream
+                  FAIL [   5.511s] (1821/2027) micold-daemon::orchestrator ws_upstreams::an_unmapped_upstreams_relay_token_is_refused
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:3/4' --no-tests=warn --no-fail-fast -E 
+          warning: 980 functions have mismatched data
+
+              Finished report saved to lcov-3.info
+          ##[error]Process completed with exit code 100.
+      - job: 155222079760
+        name: "build + test (ubuntu-latest, shard 2/4)"
+        label: CODE
+        reason: "PR's change fails the ws_session_token and ws_upstreams tests in all four shards of this run, at the same assertion"
+        excerpt: |
+                  PASS [   4.382s] (2063/2063) micold-daemon::structured_switch a_terminal_only_command_is_the_terminals_first_input_and_nothing_else_is
+          ────────────
+               Summary [ 106.034s] 2063 tests run: 2056 passed, 7 failed, 6165 skipped
+                  FAIL [   5.293s] (1798/2063) micold-daemon::orchestrator ws_session_token::a_client_created_session_binds_and_calls_its_projects_mapped_upstream
+                  FAIL [   5.293s] (1799/2063) micold-daemon::orchestrator ws_session_token::a_location_tasks_relay_call_fails_naming_the_lapse_and_recovers_with_the_link
+                  FAIL [   5.300s] (1800/2063) micold-daemon::orchestrator ws_session_token::deleting_the_last_session_of_a_work_orders_folder_removes_its_binding_and_leaves_the_orders_task
+                  FAIL [   5.297s] (1818/2063) micold-daemon::orchestrator ws_session_token::restart_session_begins_the_task_of_an_untasked_location_and_binds_its_upstream
+                  FAIL [   5.283s] (1820/2063) micold-daemon::orchestrator ws_session_token::restart_session_reholds_a_booked_location_after_an_unmapping_the_link_missed
+                  FAIL [   5.289s] (1836/2063) micold-daemon::orchestrator ws_upstreams::a_project_with_nothing_mapped_binds_no_upstream
+                  FAIL [   5.297s] (1837/2063) micold-daemon::orchestrator ws_upstreams::a_work_order_session_binds_one_entry_per_upstream
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:2/4' --no-tests=warn --no-fail-fast -E 
+          warning: 858 functions have mismatched data
+
+              Finished report saved to lcov-2.info
+          ##[error]Process completed with exit code 100.
+      - job: 155222079937
+        name: "build + test (ubuntu-latest, shard 1/4)"
+        label: CODE
+        reason: "PR's change fails the ws_session_token and ws_upstreams tests in all four shards of this run, at the same assertion"
+        excerpt: |
+              thread 'ws_structured::a_permission_prompt_is_pushed_answered_and_resolved' (21764) panicked at crates/micold-daemon/tests/orchestrator/ws_session_control.rs:19:10:
+              a project
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+                  PASS [   0.484s] (1852/2131) micold-daemon::orchestrator ws_stateless_restart::restart_keeps_a_terminal_provider_terminal
+                  PASS [   0.104s] (1853/2131) micold-daemon::orchestrator ws_structured::a_terminal_session_row_never_carries_permission_auto_unavailable
+              thread 'ws_session_token::restart_session_after_an_unmapping_drops_the_entry_and_its_token_is_refused' (20819) panicked at crates/micold-daemon/tests/orchestrator/ws_session_token.rs:43:5:
+              no project for max-speed/max-speed
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+          ────────────
+               Summary [ 122.027s] 2131 tests run: 2129 passed, 2 failed, 6097 skipped
+                  FAIL [   0.243s] (1851/2131) micold-daemon::orchestrator ws_structured::a_permission_prompt_is_pushed_answered_and_resolved
+                  FAIL [   5.372s] (1875/2131) micold-daemon::orchestrator ws_session_token::restart_session_after_an_unmapping_drops_the_entry_and_its_token_is_refused
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:1/4' --no-tests=warn --no-fail-fast -E 
+          warning: 610 functions have mismatched data
+
+              Finished report saved to lcov-1.info
+          ##[error]Process completed with exit code 100.
+      - job: 155222080066
+        name: "build + test (ubuntu-latest, shard 4/4)"
+        label: CODE
+        reason: "PR's change fails the ws_session_token and ws_upstreams tests in all four shards of this run, at the same assertion"
+        excerpt: |
+              thread 'ws_upstreams::a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names_only' (20524) panicked at crates/micold-daemon/tests/orchestrator/ws_session_token.rs:43:5:
+              no project for max-speed/max-speed
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+                  PASS [   0.009s] (1806/1994) micold-daemon::orchestrator_route hub_queues::a_route_opened_while_parked_is_ordinary_after_unpark
+                  PASS [   0.089s] (1807/1994) micold-daemon::orchestrator_route link_drop::an_answered_request_is_not_reported_unknown
+                  PASS [   0.144s] (1808/1994) micold-daemon::orchestrator_route lists::a_list_holds_every_daemons_rows_and_names_a_stopped_one_offline
+          ────────────
+               Summary [ 103.883s] 1994 tests run: 1989 passed, 5 failed, 6234 skipped
+                  FAIL [   5.309s] (1770/1994) micold-daemon::orchestrator ws_session_token::a_daemon_side_start_asks_the_orchestrator_nothing
+                  FAIL [   5.316s] (1774/1994) micold-daemon::orchestrator ws_session_token::restart_session_in_a_work_orders_folder_keeps_one_entry_per_upstream
+                  FAIL [   5.320s] (1780/1994) micold-daemon::orchestrator ws_session_token::restart_session_succeeds_when_the_folder_holds_another_session
+                  FAIL [   5.326s] (1804/1994) micold-daemon::orchestrator ws_upstreams::a_mapping_after_create_reaches_the_sessions_location_task
+                  FAIL [   5.314s] (1805/1994) micold-daemon::orchestrator ws_upstreams::a_session_without_a_relay_shows_the_relay_unavailable_notice_with_names_only
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:4/4' --no-tests=warn --no-fail-fast -E 
+          warning: 980 functions have mismatched data
+
+              Finished report saved to lcov-4.info
+          ##[error]Process completed with exit code 100.
+  - run: 50309047846
+    date: "2026-12-18"
+    event: push
+    jobs:
+      - job: 155182517219
+        name: "web client e2e (webkit)"
+        label: INFRA
+        reason: "playwright install --with-deps cannot reach apt: packages.microsoft.com answers 403 Forbidden; nothing of the repo ran"
+        excerpt: |
+          Get:20 http://azure.archive.ubuntu.com/ubuntu resolute-security/multiverse Translation-en [8320 B]
+          Reading package lists...
+          E: Failed to fetch https://packages.microsoft.com/ubuntu/26.04/prod/dists/resolute/InRelease  403  Forbidden [IP: 13.107.213.70 443]
+          E: The repository 'https://packages.microsoft.com/ubuntu/26.04/prod resolute InRelease' is no longer signed.
+          Failed to install browsers
+          Error: Installation process exited with code: 100
+          undefined
+          /home/runner/work/micold-ai-ide/micold-ai-ide/apps/client:
+           ERR_PNPM_RECURSIVE_EXEC_FIRST_FAIL  Command failed with exit code 1: playwright install --with-deps webkit
+          ##[error]Process completed with exit code 1.
+      - job: 155186263751
+        name: "production path end to end on kind (linux) (local)"
+        label: KNOWN_FLAKE
+        flake: kind-load-missing-image
+        reason: "B2's up fails with the crictl image list local-stack-kind.sh prints only when kind load left an image off the node (#2469); same failure as run 50301350654"
+        excerpt: |
+          e2e-daemons-online: local-0, local-1 not all online in 120 s (cannot connect to http://127.0.0.1:8730/auth/local)
+          check: B1 ok
+          local-stack: dumped the database to /tmp/tmp.9L3gqpNbZI/data/dumps/app-20261218T141657Z.dump
+          Deleting cluster "micold-local" ...
+          Deleted nodes: ["micold-local-control-plane"]
+          local-stack: deleted cluster micold-local; its data stays in /tmp/tmp.9L3gqpNbZI/data
+          e2e-kind-local: B2: up failed for another reason than the seeded breakage: docker.io/library/micold-web                    local                ab6c08e61d259       64.5MB
+          local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes /tmp/tmp.9L3gqpNbZI/data)
+          local-stack: stopped
+          check: B2 FAILED exit 1 of b2
+          failed check: B2
+  - run: 50301350654
+    date: "2026-12-18"
+    event: push
+    jobs:
+      - job: 155165546906
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: KNOWN_FLAKE
+        flake: kind-load-missing-image
+        reason: "kind load left micold-daemon:local off the node (#2469), so the migration stopped at quiesced; same failure as run 50309047846"
+        excerpt: |
+          #15 unpacking to docker.io/library/micold-web:local done
+          #15 DONE 0.0s
+          local-stack: the node has no docker.io/library/micold-daemon:local after kind load; it holds:
+          docker.io/library/micold-orchestrator           local                ab507828811a7       31MB
+          docker.io/library/micold-web                    local                f23da09877b8f       64.5MB
+          local-stack: migration failed at quiesced: the script stopped (exit 1); nothing was changed in the old directories
+          Deleting cluster "micold-local" ...
+          Deleted nodes: ["micold-local-control-plane"]
+          local-stack: deleted the new cluster micold-local; the old data in /tmp/tmp.9HK51a0bwL/m8-lists is unchanged and the previous script can start it; rerun mise run local-stack to resume
+          local-stack: stopped
+          e2e-kind-upgrade: a rerun after a failure at verified did not restore again and end verified
+          check: M8 FAILED exit 1 of m8
+          failed check: M8
+      - job: 155166305373
+        name: "build + test (ubuntu-latest, shard 2/4)"
+        label: CODE
+        reason: "task_book_persist test assertion fails on main; one-off test failure with no ci/flakes.yaml entry: CODE by D6"
+        excerpt: |
+                  FAIL [   0.697s] (1727/2039) micold-daemon::orchestrator task_book_persist::both_processes_restart_and_the_placements_are_listed_once
+              thread 'task_book_persist::both_processes_restart_and_the_placements_are_listed_once' (26778) panicked at crates/micold-daemon/tests/orchestrator/task_book_persist.rs:295:5:
+              assertion `left == right` failed
+                left: 0
+               right: 1
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+                  PASS [   0.077s] (1728/2039) micold-daemon::orchestrator task_tokens_git::a_project_without_a_token_fails_naming_the_project_and_sends_nothing
+                  PASS [   0.042s] (1729/2039) micold-daemon::orchestrator version_mismatch::version_mismatch_a_hello_on_another_version_lists_the_version_it_named
+                  PASS [   0.042s] (1730/2039) micold-daemon::orchestrator ws_admin::a_removal_closes_the_sockets_drops_the_row_and_fails_the_refresh
+          ────────────
+               Summary [ 131.242s] 2039 tests run: 2038 passed, 1 failed, 6096 skipped
+                  FAIL [   0.697s] (1727/2039) micold-daemon::orchestrator task_book_persist::both_processes_restart_and_the_placements_are_listed_once
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:2/4' --no-tests=warn --no-fail-fast -E 
+          warning: 949 functions have mismatched data
+
+              Finished report saved to lcov-2.info
+          ##[error]Process completed with exit code 100.
+  - run: 50290360573
+    date: "2026-12-18"
+    event: push
+    jobs:
+      - job: 155140163395
+        name: "production path end to end on kind (linux) (local)"
+        label: KNOWN_FLAKE
+        flake: l09-stopped-node
+        reason: "L09 stopped_node: the stack exits after the node restart; fails in 4 of the 20 runs, on main and PRs (#2738)"
+        excerpt: |
+          local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes /tmp/tmp.W35ToGKIBN/data)
+          local-stack: stopped
+          e2e-kind-local: the stack exited
+          check: L09 FAILED exit 1 of stopped_node
+          failed check: L09
+  - run: 50266429634
+    date: "2026-12-18"
+    event: push
+    jobs:
+      - job: 155037759281
+        name: "web client e2e (chromium)"
+        label: CODE
+        reason: "playwright test fails its assertion on the first try and the retry; one-off test failure with no ci/flakes.yaml entry: CODE by D6"
+        excerpt: |
+            ✘  276 [chromium] › e2e/worktree-session.spec.ts:51:1 › a session that ended while its entry was behind is replaced on Back, not left in the address (retry #1) (6.9s)
+            ✓  277 [chromium] › e2e/worktree-session.spec.ts:62:1 › a worktree picked in the modal drawer is where New session opens (1.7s)
+            ✓  278 [chromium] › e2e/worktree-session.spec.ts:75:1 › a ?session= id the first snapshot lacks is kept, then selected once listed (1.4s)
+
+
+            1) [chromium] › e2e/worktree-session.spec.ts:51:1 › a session that ended while its entry was behind is replaced on Back, not left in the address
+
+              Error: expect(received).toBeNull()
+
+              Received: "d1-p1-l1-s1"
+
+              Call Log:
+              - Timeout 5000ms exceeded while waiting on the predicate
+
+                57 |   await pushChange(page, { kind: "remove", entity: { type: "session", id } });
+                58 |   await page.goBack();
+          ##[error]Process completed with exit code 1.
+  - run: 50263695699
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 155033439593
+        name: "local stack on kind (linux)"
+        label: CODE
+        reason: "orchestrator and listener pods panic in rustls (no process-level CryptoProvider): the PR's code"
+        excerpt: |
+          Error: resource Deployment/micold/micold-orchestrator not ready. status: InProgress, message: Available: 0/1
+          [pod/micold-orchestrator-6686cfdb6b-sk2kp/orchestrator] thread 'main' (1) panicked at /cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-0.23.48/src/crypto/mod.rs:251:14:
+          [pod/micold-orchestrator-6686cfdb6b-sk2kp/orchestrator]
+          [pod/micold-orchestrator-6686cfdb6b-sk2kp/orchestrator] Could not automatically determine the process-level CryptoProvider from Rustls crate features.
+          [pod/micold-orchestrator-6686cfdb6b-sk2kp/orchestrator] Call CryptoProvider::install_default() before this point to select a provider manually, or make sure exactly one of the 'aws-lc-rs' and 'ring' features is enabled.
+          [pod/micold-listener-59975bc8df-q4rvq/listener] thread 'main' (1) panicked at /cargo/registry/src/index.crates.io-1949cf8c6b5b557f/rustls-0.23.48/src/crypto/mod.rs:251:14:
+          [pod/micold-listener-59975bc8df-q4rvq/listener]
+          [pod/micold-listener-59975bc8df-q4rvq/listener] Could not automatically determine the process-level CryptoProvider from Rustls crate features.
+          ##[error]Process completed with exit code 1.
+      - job: 155033439672
+        name: "orchestrator end to end on kind (linux, listener)"
+        label: CODE
+        reason: "the orchestrator Deployment never becomes available after the PR's listener upgrade; its sibling job shows the rustls panic"
+        excerpt: |
+          secret/micold-link-tls created
+          level=WARN msg="upgrade failed" name=micold error="resource Deployment/micold-e2e/micold-orchestrator not ready. status: InProgress, message: Available: 0/1\nresource Deployment/micold-e2e/micold-listener not ready. status: InProgress, message: Available: 0/2\ncontext deadline exceeded"
+          Error: UPGRADE FAILED: resource Deployment/micold-e2e/micold-orchestrator not ready. status: InProgress, message: Available: 0/1
+          ##[error]Process completed with exit code 1.
+      - job: 155038243626
+        name: "diff coverage"
+        label: CODE
+        reason: "diff coverage below the threshold on the PR's changed lines"
+        excerpt: |
+          ### diff coverage
+
+          FAIL: 812/1371 changed executable lines covered (59.2%, threshold 80%).
+
+          | file | uncovered changed lines |
+          | --- | --- |
+          | crates/micold-daemon/src/listener/executor.rs | 55, 61-62, 64-65, 67, 71-75, 77, 79, 119, 140, 198, 218, 224-226, 291, 300-301, 303 |
+          | crates/micold-daemon/src/listener/lease.rs | 36, 106-111, 114-117, 120-137, 139-140, 142-157, 159, 161-163 |
+          | crates/micold-daemon/src/listener/mod.rs | 67-71, 74-85, 87-91, 93-97, 99-107, 109-113, 115-136 |
+          | crates/micold-daemon/src/listener/run.rs | 54-55, 61-63, 65-69, 71-74 |
+          | crates/micold-daemon/src/listener/store.rs | 102, 111, 113, 145, 157, 171-180, 183-185, 189-194, 197-202, 205-216, 218-224, 226, 228-229, 231-241, 243-245, 247, 249-250, 252-261, 263-266, 268-270, 272-280, 282-287, 289-295, 297-299 |
+          | crates/micold-daemon/src/listener/token_client.rs | 29, 62-66, 68-72, 89, 95 |
+          | crates/micold-daemon/src/main.rs | 36-40 |
+          | crates/micold-daemon/src/orchestrator/config.rs | 149, 151, 162 |
+          | crates/micold-daemon/src/orchestrator/enroll_http.rs | 248-252, 254, 258, 260-262, 393-398, 401-402, 441-443 |
+          | crates/micold-daemon/src/orchestrator/listener_api.rs | 49-54, 58, 61-69, 71-76, 78, 80-84, 160, 166, 169, 191, 193-194 |
+          | crates/micold-daemon/src/orchestrator/mod.rs | 606, 642, 646, 654-662, 665-666, 669-671, 673, 684-693, 695-696, 698-699, 702-708, 712-718, 720, 723-726, 728-730, 732-733, 737-745 |
+          | crates/micold-daemon/src/orchestrator/provisioning/crd.rs | 85-91, 94-98, 100, 102, 104-109, 111, 114-133, 135-137, 139-144, 146-159, 161-163, 165-169, 171-173, 175-185, 187-188, 224, 226-228, 245, 287, 293-295, 301-303, 308-309, 312, 335, 396-397, 403-405, 407-409, 411, 413-414, 416-421, 438-441, 454-456, 474-486 |
+          | crates/micold-daemon/src/orchestrator/provisioning/fake_instances.rs | 30, 100, 104, 119-127, 129-130 |
+
+          Changed in scope but not instrumented (no lcov record; no test binary built them):
+
+          - crates/micold-daemon/src/lib.rs
+          ##[error]Process completed with exit code 1.
+  - run: 50243844400
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154966264510
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: the real claude drew its own screen ("Claude Code") in the worktree session
+          local-stack-session-probe: session 05f6e1e5-fecf-4ce5-8327-af8713e0b952 started
+          local-stack-session-probe: the fake claude ran in the cloned repository and printed its README
+          local-stack-session-probe: an agent's create_worktree read issue #7 with the project's token
+          local-stack-session-probe: the session an agent started over MCP has the project's token in its gh and git, `gh auth status` passes and git has the project's author
+          local-stack-session-probe: the session an agent started over MCP committed as the project's author and pushed with the project's token
+          local-stack-session-probe: probe-work-mxsnmygl: a session committed 3348bd5 and pushed it as probe-pushed with the project's token; the worktree is clean and ahead 0
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+  - run: 50238478859
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154948061946
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: the project is added again after the restart
+          local-stack-session-probe: a failed start says why: Codex is not installed on this computer's PATH. Install it, or start this session on another AI CLI.
+          local-stack-session-probe: worktree local-0:remote:github.com/octo/repo#probe-work-mxsm6dco created on probe-work-mxsm6dco
+          local-stack-session-probe: the real claude drew its own screen ("Claude Code") in the worktree session
+          local-stack-session-probe: session dbe11f3a-873a-4582-93a2-1d25d48ee8f5 started
+          local-stack-session-probe: the fake claude ran in the cloned repository and printed its README
+          local-stack-session-probe: the MCP create_worktree failed: {"id":1,"jsonrpc":"2.0","result":{"content":[{"text":"conflict: Branch 'fix/7_slow-start' already exists. create_worktree will not reuse or overwrite it. To use it, retry with branch \"fix/7_slow-start\" and mode existing_local (a local branch) or track_remote (a remote one); otherwise choose a different name","type":"text"}],"isError":tru
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+      - job: 154948062095
+        name: "production path end to end on kind (linux) (local)"
+        label: KNOWN_FLAKE
+        flake: l09-stopped-node
+        reason: "L09 stopped_node: the stack exits after the node restart (#2738)"
+        excerpt: |
+          local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes /tmp/tmp.eIgII5yuzE/data)
+          local-stack: stopped
+          e2e-kind-local: the stack exited
+          check: L09 FAILED exit 1 of stopped_node
+          failed check: L09
+  - run: 50233091979
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154930694449
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: the structured session's gh and git get the project's token
+          local-stack-session-probe: the real claude, signed out, answered with sign_in_needed
+          local-stack-session-probe: daemon-0 restarted and is online again
+          local-stack-session-probe: after the daemon restart the stateless daemon lists nothing: the session is not resumed
+          local-stack-session-probe: the project is added again after the restart
+          local-stack-session-probe: a failed start says why: Codex is not installed on this computer's PATH. Install it, or start this session on another AI CLI.
+          local-stack-session-probe: create_worktree refused: refused: already_exists A worktree folder named 'probe-work' already exists. Choose a different name, or remove the existing folder first.
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+  - run: 50220671855
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154899366433
+        name: "production path end to end on kind (linux) (local)"
+        label: KNOWN_FLAKE
+        flake: l09-stopped-node
+        reason: "L09 stopped_node: the orchestrator database is unreachable after the node restart and the stack exits; L10, B1 and B2 follow from it (#2738)"
+        excerpt: |
+          [pod/micold-orchestrator-754f6b4b9c-xsj8k/orchestrator] micold-daemon: orchestrator: orchestrator database micold-db-rw.micold:5432 unreachable: pool timed out while waiting for an open connection
+          local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes /tmp/tmp.WPTyF6SkkR/data)
+          local-stack: stopped
+          e2e-kind-local: the stack exited
+          check: L09 FAILED exit 1 of stopped_node
+          local-stack: could not dump the database: pg_dump from pod/micold-db-1 failed; nothing was deleted (mise run local-stack-reset discards the cluster and the data)
+          check: L10 FAILED exit 1 of recreate
+          check: L15 ok
+          e2e-kind-local: B1: no positive control: L10 did not pass
+          check: B1 FAILED exit 1 of b1
+          e2e-kind-local: B2: no positive control: L10 did not pass
+          check: B2 FAILED exit 1 of b2
+          failed check: L09
+          failed check: L10
+          failed check: B1
+          failed check: B2
+      - job: 154899366557
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: uptime, jq and mise run in daemon-0
+          local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool
+          local-stack-session-probe: daemon local-0 is online
+          local-stack-session-probe: claude is found on the daemon's PATH
+          local-stack-session-probe: project local-0:remote:github.com/octo/repo added, cloning
+          local-stack-session-probe: cloned: local-0:remote:github.com/octo/repo#
+          local-stack-session-probe: before the restart, the session's gh is not authenticated with the project's token (gh auth token: "no oauth token")
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+  - run: 50216691642
+    date: "2026-12-18"
+    event: schedule
+    jobs:
+      - job: 154874162712
+        name: "mutants on the diff (0/4)"
+        label: CODE
+        reason: "a ws_stateless_restart test fails in the mutants baseline; one-off test failure with no ci/flakes.yaml entry: CODE by D6"
+        excerpt: |
+                  FAIL [  10.501s] (7092/7945) micold-daemon::orchestrator ws_stateless_restart::a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token
+              thread 'ws_stateless_restart::a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token' (110814) panicked at crates/micold-daemon/tests/orchestrator/ws_stateless_restart.rs:70:9:
+              the daemon still serves Some("fake-good-org-token-for-max-speed"), not "fake-good-replacement-for-the-org"
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+            Cancelling due to test failure: 3 tests still running
+                  PASS [   0.248s] (7093/7945) micold-daemon::orchestrator ws_structured::an_explicit_auto_permission_mode_needs_a_daemon_announcing_the_capability
+                  PASS [   5.303s] (7094/7945) micold-daemon::orchestrator ws_structured::a_transcript_is_reset_when_its_follower_lags_past_the_live_buffer
+                  FAIL [  10.501s] (7092/7945) micold-daemon::orchestrator ws_stateless_restart::a_running_task_is_interrupted_by_a_restart_and_restarted_with_a_fresh_token
+          warning: 850/7945 tests were not run due to test failure (run with --no-fail-fast to run all tests, or run with --max-fail)
+          error: test run failed
+
+          *** result: Failure(100)
+
+          ERROR cargo test failed in an unmutated tree, so no mutants were tested
+          ##[error]Process completed with exit code 4.
+      - job: 154877853397
+        name: "build + test (ubuntu-latest, shard 1/4)"
+        label: CODE
+        reason: "structured_model test assertion fails; one-off test failure with no ci/flakes.yaml entry: CODE by D6"
+        excerpt: |
+                  FAIL [   0.140s] (2036/2106) micold-daemon::structured_model of_two_picks_the_last_one_wins
+              thread 'of_two_picks_the_last_one_wins' (33801) panicked at crates/micold-daemon/tests/structured_model.rs:524:5:
+              assertion `left == right` failed
+                left: Named(ModelName("haiku"))
+               right: Named(ModelName("sonnet"))
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+                  PASS [   0.151s] (2037/2106) micold-daemon::structured_permission a_refused_mode_change_still_approves_the_plan_and_says_the_mode_stayed
+          ────────────
+               Summary [ 119.129s] 2106 tests run: 2105 passed, 1 failed, 6021 skipped
+                  FAIL [   0.140s] (2036/2106) micold-daemon::structured_model of_two_picks_the_last_one_wins
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:1/4' --no-tests=warn --no-fail-fast -E 
+          warning: 949 functions have mismatched data
+
+              Finished report saved to lcov-1.info
+          ##[error]Process completed with exit code 100.
+  - run: 50215819384
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154874062584
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: uptime, jq and mise run in daemon-0
+          local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool
+          local-stack-session-probe: daemon local-0 is online
+          local-stack-session-probe: claude is found on the daemon's PATH
+          local-stack-session-probe: project local-0:remote:github.com/octo/repo added, cloning
+          local-stack-session-probe: cloned: local-0:remote:github.com/octo/repo#
+          local-stack-session-probe: before the restart, the session's gh is not authenticated with the project's token (gh auth token: "no oauth token")
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+      - job: 154874062616
+        name: "production path end to end on kind (linux) (local)"
+        label: KNOWN_FLAKE
+        flake: l09-stopped-node
+        reason: "L09 stopped_node: database name resolution fails after the node restart and the stack exits (#2738)"
+        excerpt: |
+          [pod/micold-orchestrator-6c7fdd4787-2srg6/orchestrator] micold-daemon: orchestrator: orchestrator database micold-db-rw.micold:5432 unreachable: error communicating with database: failed to lookup address information: Temporary failure in name resolution
+          local-stack: kept cluster micold-local (mise run local-stack-down removes it; mise run local-stack-reset also removes /tmp/tmp.gUKcPoyKDw/data)
+          local-stack: stopped
+          check: L09 FAILED exit 1 of stopped_node
+          failed check: L09
+  - run: 50210182059
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154855874734
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: uptime, jq and mise run in daemon-0
+          local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool
+          local-stack-session-probe: daemon local-0 is online
+          local-stack-session-probe: claude is found on the daemon's PATH
+          local-stack-session-probe: project local-0:remote:github.com/octo/repo added, cloning
+          local-stack-session-probe: cloned: local-0:remote:github.com/octo/repo#
+          local-stack-session-probe: before the restart, the session's gh is not authenticated with the project's token (gh auth token: "no oauth token")
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+  - run: 50205194952
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154839318512
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: uptime, jq and mise run in daemon-0
+          local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool
+          local-stack-session-probe: daemon local-0 is online
+          local-stack-session-probe: claude is found on the daemon's PATH
+          local-stack-session-probe: project local-0:remote:github.com/octo/repo added, cloning
+          local-stack-session-probe: cloned: local-0:remote:github.com/octo/repo#
+          local-stack-session-probe: before the restart, the session's gh is not authenticated with the project's token (gh auth token: "no oauth token")
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+  - run: 50189461939
+    date: "2026-12-18"
+    event: pull_request
+    jobs:
+      - job: 154782932760
+        name: "web client e2e on the real stack (chromium)"
+        label: CODE
+        reason: "playwright test times out clicking in the new-session flow on the try and the retry; one-off test failure with no ci/flakes.yaml entry: CODE by D6"
+        excerpt: |
+            ✘  20 [chromium] › e2e/stack/structured-default.spec.ts:71:1 › the new-session shortcut starts a structured Claude session without asking (FR-002 (3)) (3.0m)
+            ✘  21 [chromium] › e2e/stack/structured-default.spec.ts:71:1 › the new-session shortcut starts a structured Claude session without asking (FR-002 (3)) (retry #1) (3.0m)
+            1) [chromium] › e2e/stack/structured-default.spec.ts:71:1 › the new-session shortcut starts a structured Claude session without asking (FR-002 (3))
+
+              Test timeout of 180000ms exceeded.
+
+              Error: locator.click: Test timeout of 180000ms exceeded.
+              Call log:
+                - waiting for getByTestId('new-session-dialog').getByTestId('new-session-next')
+
+
+                47 | async function startClaude(page: Page, start: string): Promise<void> {
+          ##[error]Process completed with exit code 1.
+      - job: 154787102214
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: uptime, jq and mise run in daemon-0
+          local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool
+          local-stack-session-probe: daemon local-0 is online
+          local-stack-session-probe: claude is found on the daemon's PATH
+          local-stack-session-probe: project local-0:remote:github.com/octo/repo added, cloning
+          local-stack-session-probe: cloned: local-0:remote:github.com/octo/repo#
+          local-stack-session-probe: before the restart, the session's gh is not authenticated with the project's token (gh auth token: "no oauth token")
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+  - run: 50174480781
+    date: "2026-12-17"
+    event: pull_request
+    jobs:
+      - job: 154735912260
+        name: "production path end to end on kind (linux) (upgrade)"
+        label: CODE
+        reason: "PR #2662 (local stack on the Helm chart) fails the upgrade session probe on the carried stack in every run of the branch, with a different probe error as it was reworked: the PR's own change"
+        excerpt: |
+          local-stack-session-probe: uptime, jq and mise run in daemon-0
+          local-stack-session-probe: preflight.sh in daemon-0 reports no missing tool
+          local-stack-session-probe: daemon local-0 is online
+          local-stack-session-probe: claude is found on the daemon's PATH
+          local-stack-session-probe: project local-0:remote:github.com/octo/repo added, cloning
+          local-stack-session-probe: cloned: local-0:remote:github.com/octo/repo#
+          local-stack-session-probe: create_worktree refused: refused: already_exists A worktree folder named 'issue-probe' already exists. Choose a different name, or remove the existing folder first.
+          e2e-kind-upgrade: the session probe failed on the carried stack
+          check: M4 FAILED exit 1 of m4
+      - job: 154736600545
+        name: "build + test (ubuntu-latest, shard 1/4)"
+        label: CODE
+        reason: "change_reads unit test fails its SC-005 assertion; one-off test failure with no ci/flakes.yaml entry: CODE by D6"
+        excerpt: |
+                  FAIL [   2.563s] (1361/2102) micold-daemon change_reads::tests::reading_changes_leaves_the_tree_and_git_dir_byte_for_byte_unchanged
+              thread 'change_reads::tests::reading_changes_leaves_the_tree_and_git_dir_byte_for_byte_unchanged' (8357) panicked at crates/micold-daemon/src/change_reads.rs:1078:9:
+              assertion `left == right` failed: SC-005
+                left: ("59d9c4f7db0d67d3f147bb2557521455042d87b23267c81e182cb48fed11fb18", "a8cd3213fcc3266e7ee837387b52b957d23a5ac2249425d1841ae1deae5b14fa")
+               right: ("59d9c4f7db0d67d3f147bb2557521455042d87b23267c81e182cb48fed11fb18", "056f08bace6f4ac3ea81224b6aabb3f8ebc27828568bc6a2f66cfdbeae1b08e2")
+              note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+
+                  PASS [   0.055s] (1362/2102) micold-daemon supervisor::tests::a_grandchild_outliving_its_exited_parent_dies_at_teardown
+          ────────────
+               Summary [ 115.562s] 2102 tests run: 2101 passed, 1 failed, 6010 skipped
+                  FAIL [   2.563s] (1361/2102) micold-daemon change_reads::tests::reading_changes_leaves_the_tree_and_git_dir_byte_for_byte_unchanged
+          error: test run failed
+          error: process didn't exit successfully: `/home/runner/.rustup/toolchains/stable-x86_64-unknown-linux-gnu/bin/cargo nextest run --manifest-path /home/runner/work/micold-ai-ide/micold-ai-ide/Cargo.toml --extract-to /home/runner/work/micold-ai-ide/micold-ai-ide/target/llvm-cov-target --archive-file nextest-archive.tar.zst --extract-overwrite --partition 'count:1/4' --no-tests=warn --no-fail-fast -E 
+          warning: 949 functions have mismatched data
+
+              Finished report saved to lcov-1.info
+          ##[error]Process completed with exit code 100.
+  - run: 50169496627
+    date: "2026-12-17"
+    event: pull_request
+    jobs:
+      - job: 154713708298
+        name: "web client e2e on the real stack (chromium)"
+        label: CODE
+        reason: "the local-stack script suite fails three of its own checks (web client line, local-link call): the PR's script change"
+        excerpt: |
+          FAIL  web client line:
+          FAIL  no local-link call: orchestrator --data-dir /tmp/tmp.Slbr3s9V06/data/orchestrator --api-addr 127.0.0.1:38425 --allow-origin http://127.0.0.1:36537 --allow-origin http://localhost:36537 --allow-origin http://127.0.0.1:8081 --allow-origin http://localhost:8081
+          --config /tmp/tmp.Slbr3s9V06/data/daemon.toml
+          ok    local-stack-link.sh prints the URL with --url and the token alone without
+          FAIL  another link: not printed
+          ok    the daemon is configured to dial the orchestrator
+          ok    the web server stopped
+          ok    the orchestrator and the daemon stopped
+          ##[error]Process completed with exit code 3.
+      - job: 154725239110
+        name: "diff coverage"
+        label: CODE
+        reason: "diff coverage below the threshold on the PR's changed lines"
+        excerpt: |
+            NEXTEST_TIMED: package(micold-daemon) & (binary(=history_timing) | (binary(=history_stop_request) & test(=ten_busy_sessions_are_all_saved_within_the_bound)))
+            BASE: main
+          ##[endgroup]
+          ### diff coverage
+
+          FAIL: 14/18 changed executable lines covered (77.8%, threshold 80%).
+
+          | file | uncovered changed lines |
+          | --- | --- |
+          | crates/micold-daemon/src/mcp/tools.rs | 1051-1053, 1055 |
+          ##[error]Process completed with exit code 1.
+  - run: 50163517721
+    date: "2026-12-17"
+    event: pull_request
+    jobs:
+      - job: 154707819245
+        name: "diff coverage"
+        label: CODE
+        reason: "diff coverage below the threshold on the PR's changed lines"
+        excerpt: |
+            NEXTEST_TIMED: package(micold-daemon) & (binary(=history_timing) | (binary(=history_stop_request) & test(=ten_busy_sessions_are_all_saved_within_the_bound)))
+            BASE: main
+          ##[endgroup]
+          ### diff coverage
+
+          FAIL: 14/18 changed executable lines covered (77.8%, threshold 80%).
+
+          | file | uncovered changed lines |
+          | --- | --- |
+          | crates/micold-daemon/src/mcp/tools.rs | 1051-1053, 1055 |
+          ##[error]Process completed with exit code 1.
