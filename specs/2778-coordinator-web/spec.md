@@ -27,7 +27,7 @@ prompts stay on the existing attention path (M7 event and M11 record are out of 
 
 **Built (merged):**
 
-- Roles, depth and one session per worktree (M1a, M1b, M2); role policy rows (M3); refusal codes
+- Roles, depth and one session per worktree (M1a, M1b, M2; workers move to one session per workspace here, see the 13:20 decision); role policy rows (M3); refusal codes
   (M23); start gate and cap (M4); unit record (M5 cut: `UnitRecord` with project, worktree,
   coordinator, attempt, state `running|stopped|done|failed`, PR; `crates/micold-core/src/orchestrator/unit.rs`).
 - Coordinator creation (M12a, #2451): user-only requests `CreateCoordinator {name, projects[],
@@ -79,7 +79,7 @@ prompts stay on the existing attention path (M7 event and M11 record are out of 
 
 - Q: How does the user imagine it? A (jaro's UX, taken as the requirement, no outside product is
   copied): like a project with a lead chat. The user writes a goal in the coordinator's chat; the
-  coordinator starts child sessions (workers, each in its own worktree in a selected project) and
+  coordinator starts child sessions (workers, each in a workspace of one worktree per project its task names, all selected) and
   supervises them; the user sees the children with their state and last activity, opens any child's
   transcript, and has one inbox of the questions that need them. Several coordinators can exist.
 - Decision: **daemons stay invisible** (plan decision 5). No page, label, tooltip, error or message
@@ -119,16 +119,27 @@ notified about failure to not create hundreds of polling monitorings".
 
 - **Confirmed, already covered: cross-project coordinator with a few projects assigned.** A coordinator
   has a selection of projects (US1, US5, FR-010, FR-014); it is project-less itself. No change.
-- **Confirmed, already covered: workers are bound to one project.** A worker is created in one
-  selected project, one worktree, and cannot leave it (FR-010, FR-014). Decision: **keep one project per
-  worker.** The downsides, as asked: each worker pays its own startup context (briefing, repository
-  reading) and so its own tokens; a change that spans two repositories becomes two workers and two
-  pull requests, ordered by the coordinator (the queue's dependency edge, FR-061, expresses the
-  order); each worker holds one worktree and one capacity slot, so a cross-repository change costs two
-  slots. The upside: token and permission scope stays per project, placement stays simple (one project
-  decides the daemon candidates, FR-012), and a worker's failure or cost is attributable to one
-  project. A multi-project worker was rejected: it widens every worker's reach and context for the
-  rare cross-repository change, and the dependency edge covers the ordering.
+- **Reversed (jaro, 2026-12-20 13:20 and 13:22): a worker per task, not per project.** The first
+  answer kept one project per worker (the downsides were listed at 13:04: a cross-repository change
+  becomes two workers, two startup contexts, two slots, and an ordering edge). jaro then asked: "is
+  there a way to simplify the approach to not have worker per repo suggest that", and chose the option
+  "Worker per task, multi-repo workspace": "A task names one or more projects; its one worker gets a
+  worktree of each in one workspace, and tokens for those projects only. One PR per repo." Decision:
+  **a task and its worker name a non-empty set of the coordinator's selected projects (default one).**
+  The worker's session is bound to one *workspace*: a directory holding one worktree per named project.
+  One session per workspace replaces one session per worktree for workers (a deviation from plan
+  decision 3 and from M1b's one-session-per-worktree rule; a workspace of one project is that single
+  worktree, so the one-project case is unchanged). Every named project is checked against the
+  selection (FR-010); the worker receives GitHub tokens for exactly its named projects (FR-016);
+  placement needs one daemon that can clone or reach all of them (FR-012); the worker opens one PR per
+  repository and each PR gets its monitor, linked to the unit (FR-070). The cross-repository
+  dependency edge is no longer needed for a cross-repository change (one worker does both halves);
+  `after` stays for ordering only. Trade-offs, as asked: one briefing and one startup context instead
+  of one per repository, and one capacity slot per change; against that, the worker's context spans
+  every named repository (more tokens per worker than a single-project worker, though fewer than two
+  workers), its reach is wider (limited to the named projects and their tokens), a failure or cost is
+  attributable to the task rather than to one project, and placement is stricter (all named projects
+  on one daemon).
 - **New scope: a runtime task queue per coordinator, shown in the UI** (US10, FR-060 to FR-069). It was
   out of scope (M5 queue). Cut to the smallest useful part: ordered tasks with a project and an
   optional dependency edge, started by the runtime when capacity frees, managed by the coordinator
@@ -217,9 +228,9 @@ the transcript and the fake CLI's reply streams in.
 
 ### User Story 3 - See the coordinator's children and open one (Priority: P1)
 
-Next to the chat the user sees the sessions the coordinator started, one row each: project, worktree
-label, state (working, waiting on you, ready for review, done, failed, stopped), last activity, and
-the pull request when there is one. A row opens that child's transcript.
+Next to the chat the user sees the sessions the coordinator started, one row each: its projects (one
+chip each), workspace label, state (working, waiting on you, ready for review, done, failed, stopped), last activity, and
+its pull requests when there are any. A row opens that child's transcript.
 
 **Why this priority**: supervising the work is the point of a coordinator.
 
@@ -241,7 +252,9 @@ real tools); assert two rows and their states move as the children change.
 6. **Given** no children, **Then** an empty state tells the user to give the coordinator a goal.
 7. **Given** a coordinator with many children, **Then** the list is ordered with the ones that need
    the user first, then by last activity, and scrolls.
-8. **Given** a child showing `ready for review`, **When** the coordinator calls `close_unit` for it
+8. **Given** a child whose task names projects `a` and `b`, **Then** its row shows two project chips
+   and, once the worker opened one PR in each, two PRs (`a #12`, `b #7`), each with its own state.
+9. **Given** a child showing `ready for review`, **When** the coordinator calls `close_unit` for it
    (or the coordinator is removed), **Then** the row shows `done`, greyed and collapsible (FR-024,
    FR-026).
 
@@ -284,8 +297,9 @@ same request id.
 
 ### User Story 5 - The coordinator works in selected projects and only there (Priority: P1)
 
-From its project-less session the coordinator creates workers by project-qualified reference. The
-runtime refuses a project outside the selection and chooses where the worker runs.
+From its project-less session the coordinator creates workers, each for one or more projects (default
+one), by project-qualified reference. The runtime refuses a set that has a project outside the
+selection and chooses where the worker runs.
 
 **Why this priority**: without it US3 and US4 have no children.
 
@@ -306,6 +320,12 @@ project is refused `project_not_assigned`.
    each by capacity and health, the coordinator reads output from and sends input to either by
    project-qualified ref, and a start that fails on one daemon is retried on the next.
 5. **Given** a worker calls a tool that creates sessions, **Then** it is refused (role policy, built).
+6. **Given** projects `a` and `b` are selected, **When** the coordinator creates a worker for `{a, b}`,
+   **Then** one session runs in one workspace holding a worktree of `a` and one of `b`, the worker
+   holds GitHub tokens for `a` and `b` only (an attempt on selected project `d` fails), and no result
+   names a daemon (FR-016).
+7. **Given** `a` is selected and `c` is not, **When** the coordinator names `{a, c}`, **Then** the call
+   is refused `project_not_assigned` naming `c`, and nothing is created (not even the worktree of `a`).
 
 ---
 
@@ -381,7 +401,8 @@ and the badge.
 
 ### User Story 10 - A task queue the runtime runs and the user can reorder (Priority: P2)
 
-The coordinator puts tasks in a queue, each for one selected project, optionally after another task.
+The coordinator puts tasks in a queue, each for one or more selected projects (default one), optionally
+after another task.
 The runtime starts the next one when capacity frees; nobody keeps the list in a session's head. The
 coordinator's page shows the queue (queued, running, done) and the user can reorder or cancel queued
 tasks.
@@ -409,23 +430,26 @@ next starts when the first is closed, and the user reorder and cancel change wha
    ends its worker with `close_unit`).
 6. **Given** task A failed, **Then** task B that depends on it shows `blocked` and the coordinator
    gets a notice; it may change B's edge with `set_task_after` (which turns B back to `queued`) or cancel B.
-7. **Given** a task naming a project outside the selection, **Then** the enqueue is refused
-   `project_not_assigned` (FR-010).
+7. **Given** a task naming a project outside the selection (alone or among others), **Then** the
+   enqueue is refused `project_not_assigned` naming it (FR-010).
 8. **Given** an orchestrator restart, **Then** the queue, its order and the running links are intact
    and no task starts twice.
 9. **Given** no tasks, **Then** an empty state says the coordinator has not queued any.
 10. **Given** a worker's latest `done` has outcome `failed` and the coordinator calls `close_unit`,
     **Then** the task ends `failed` (not `done`) and a task that depends on it becomes `blocked`; with
     outcome `succeeded` the task ends `done` and the dependent becomes startable (FR-063).
-11. **Given** a task `blocked` because its project left the selection, **When** the project is
+11. **Given** a task `blocked` because a project of it left the selection, **When** the project is
     selected again, **Then** the task goes back to `queued` (FR-062).
+12. **Given** a task naming projects `a` and `b`, **When** it starts, **Then** one worker runs in one
+    workspace with both worktrees, the task shows both project chips and one child, and no second
+    task or `after` edge is needed for a change that spans both (FR-060, FR-062).
 
 ---
 
 ### User Story 11 - Watch the workers' pull requests, once (Priority: P2)
 
 The coordinator and the user see each worker's pull request with its CI and review state. The runtime
-watches each PR once; when CI fails or a reviewer asks for changes it tells the worker (and the
+watches each PR once (a worker of several projects has one per repository); when CI fails or a reviewer asks for changes it tells the worker (and the
 coordinator) in a durable message, and when the PR merges the unit shows as ready to close. No agent
 polls GitHub.
 
@@ -455,6 +479,10 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
    and the coordinator still gets its notice.
 8. **Given** the orchestrator restarts, **Then** monitors are restored, each PR is read once to
    reconcile, and no message already sent is sent again.
+9. **Given** a worker for `{a, b}` opens PR `a #12` and PR `b #7`, **Then** there is one monitor each,
+   both linked to the unit, and the child row shows both; when only `b #7` fails CI the worker gets
+   one message naming `b #7` and its failing checks, the coordinator one notice, and the row shows
+   `a #12` unaffected; the unit is ready to close only when both are merged (FR-076).
 
 ---
 
@@ -476,7 +504,16 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 - **Browser differences (Principle VI)**: Chromium, Firefox and WebKit through the stack Playwright
   projects; phone width (the page is a stack of sections with tabs: chat, children, queue, needs you), keyboard
   operation, screen reader names for state, an RTL pass as `rtl.spec.ts` does for other pages.
-- **Queue and PRs**: an empty queue; a task for a project removed from the registry while queued
+- **Multi-repository workers**: one project of the set unreachable at start (the workspace is created
+  all or nothing: worktrees already made are removed, the start is refused `no_capacity` or the task
+  stays `queued`, never a half workspace; a project removed from the registry blocks the task as
+  below); the selection edited while a multi-repository worker runs (the worker keeps all its
+  worktrees and tokens until it ends; a new unit naming a deselected project is refused, and a task
+  naming it is `blocked` when it would start); two PRs of one unit, one failing (only the failing PR's
+  event is sent and the unit shows `working` until it is fixed, the other PR unaffected); a worker
+  that opens a PR for a project outside its set (refused, FR-070); the same project named twice in
+  one set (collapsed to one); an empty set (`empty_projects`).
+- **Queue and PRs**: an empty queue; a task for a project (of its set) removed from the registry while queued
   (`blocked`); a dependency on a task that is cancelled while the dependent waits; two orchestrator
   events freeing the same slot at once (one task starts); the user reorders while the runtime starts
   the task (it starts once, in whichever order the orchestrator handled first, and the other window
@@ -528,30 +565,44 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 
 **Runtime: selection, placement, cross-project tools (M12b, M18, M24 minimal)**
 
-- **FR-010**: The orchestrator refuses a worker creation naming a project outside the coordinator's
-  selection with `project_not_assigned` and `next` "ask the user to add the project". The selection
-  is read when the request is handled; an opt-out applies to new units only (#2447).
+- **FR-010**: A worker creation names a non-empty set of projects (default one; duplicates collapse; an
+  empty set is refused `empty_projects`). The orchestrator checks every named project against the
+  coordinator's selection and, if any is outside it, refuses the whole creation with
+  `project_not_assigned`, naming every missing project, and `next` "ask the user to add the project";
+  nothing is created. The selection is read when the request is handled; an opt-out applies to new
+  units only (#2447), so a running worker keeps all its projects.
 - **FR-011**: The parent link and `neighbourhood` accept a project-less parent: a worker reports its
   coordinator as parent with no project (#2447).
 - **FR-012**: A pure function chooses the daemon for every coordinator and worker from the registry
-  facts: eligible (healthy, project reachable, start-gate headroom), then least loaded. The
+  facts: eligible (healthy, every named project reachable by that one daemon, start-gate headroom),
+  then least loaded; a set that no single daemon can reach is not placed. The
   orchestrator reserves for 120 s, creates the worktree, starts the session, confirms, and on failure
-  or timeout releases and retries the next candidate (#2454). With no candidate the start is refused
-  `no_capacity`.
+  or timeout releases and retries the next candidate (#2454). The workspace is created all or nothing:
+  if one worktree of the set cannot be made, those already made are removed before the retry. With no
+  candidate the start is refused `no_capacity`.
 - **FR-013**: No tool result, message, error or client answer names a daemon (plan decision 5).
 - **FR-014**: A coordinator's tools `create_worktree`, `create_session`, `get_session`,
   `list_sessions`, `read_session_output`, `send_session_input`, `delete_worktree` take project-qualified
-  refs `project / worktree`, authorized against the selection; the orchestrator forwards each call to
+  refs `project / worktree` for a one-project worker, and a workspace ref for a worker of several
+  projects (the plan fixes the wire shape; `create_worktree` takes the set, FR-010), each authorized
+  against the selection for every project it names; the orchestrator forwards each call to
   the daemon that holds the unit (from the unit record's placement) and `create_*` goes through FR-012
   (#2455). A coordinator can reach only units of its own.
 - **FR-015**: A worker's `send_parent_input` and its new question and done calls (FR-030) reach a
   coordinator on another daemon through the orchestrator.
 
+- **FR-016**: A worker is bound to one workspace: a directory holding one worktree per project its
+  task names (for one project, that worktree, as today), and one session whose working directory is
+  the workspace. The worker receives GitHub tokens for exactly its named projects and no others: its
+  session holds no credential for any other project. Deselecting a project does not revoke a running
+  worker's tokens (they end with the worker, FR-010).
+
 **Web client: children**
 
 - **FR-020**: The client reads a coordinator's children from a new read request, and receives pushed
-  changes for them. A child row has: the session id, project, worktree label, state (FR-025), last
-  activity time, the pull request if known (number, state, CI status and review state, FR-071), whether a question of it
+  changes for them. A child row has: the session id, its projects (one or more, shown as chips),
+  workspace label, state (FR-025), last
+  activity time, its pull requests, one per repository where known (project, number, state, CI status and review state, FR-071), whether a question of it
   is pending, and whether the unit is ready to close (FR-076).
 - **FR-021**: Rows are ordered: waiting on you first, then by last activity, newest first.
 - **FR-022**: Opening a row opens that session's transcript in the existing session view, with a
@@ -562,9 +613,9 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 - **FR-025**: A child's state is one of six values, shown in this order of precedence: a pending
   question escalated to the user, or a session at a permission prompt (the existing attention state,
   answered in the child's own transcript as today, not an inbox item): `waiting_on_user`; the unit
-  `failed`, or the latest `done` report has outcome `failed`: `failed`; the unit `stopped`: `stopped`; a `done` report with outcome `succeeded` and a
-  pull request, unit not `done`, and no newer `ci_failed` or `review_changes` event for that pull
-  request (FR-073): `ready_for_review`; the unit `done`: `done`; otherwise `working`. The
+  `failed`, or the latest `done` report has outcome `failed`: `failed`; the unit `stopped`: `stopped`; a `done` report with outcome `succeeded` and at least one
+  pull request, unit not `done`, and no newer `ci_failed` or `review_changes` event for any of its pull
+  requests (FR-073): `ready_for_review`; the unit `done`: `done`; otherwise `working`. The
   six values are an enum on the wire, translated by the client. The derivation is one pure function
   (placement in the plan).
 - **FR-026**: A worker's `done` message does not by itself make the unit `done`: the unit stays
@@ -616,8 +667,8 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 **Runtime: task queue (M5 queue, minimal)**
 
 - **FR-060**: The orchestrator keeps one queue per coordinator, durable (FR-038). A task has an id, a
-  project (one of the coordinator's selection), a title, a brief (the worker's first prompt, at most
-  16 KiB), a position, an optional `after` (one task id of the same queue), a state `queued`,
+  set of projects (a non-empty subset of the coordinator's selection, default one), a title, a brief (the worker's first prompt, at most
+  16 KiB), a position, an optional `after` (one task id of the same queue, for ordering only: a change that spans repositories is one task with several projects, not two tasks), a state `queued`,
   `running`, `done`, `failed`, `cancelled` or `blocked`, and, once started, the unit it became. A queue
   holds at most 200 tasks that are not finished; the next enqueue is refused `queue_full`.
 - **FR-061**: A task with `after` is not startable until that task is `done`. An edge to a task of
@@ -628,18 +679,18 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 - **FR-062**: The runtime starts tasks without any caller polling: when a task becomes startable and
   whenever capacity may have freed (a unit ends, the start gate or a daemon changes), it takes the
   startable task of lowest position that can be placed (FR-012; a task that gets `no_capacity` stays
-  `queued` and does not stop a later one that fits), creates the worktree and session in its project
-  and links the unit. A task starts at most once, also across restarts and two orchestrator events at
-  once. The task's project is judged against the selection when it starts; a project removed from the
-  selection leaves it `blocked` with that cause, and it goes back to `queued` when the project is
-  selected again.
+  `queued` and does not stop a later one that fits), creates the workspace with a worktree of each
+  of its projects and one session (FR-016) and links the unit. A task starts at most once, also across restarts and two orchestrator events at
+  once. Every project of the task is judged against the selection when it starts; a project removed from the
+  selection leaves it `blocked` with that cause (naming the project), and it goes back to `queued`
+  when all its projects are selected again.
 - **FR-063**: The task is `running` while its unit is. Its final state follows how the unit ends: on
   `close_unit` it is `done` when the unit's latest `done` report has outcome `succeeded` and `failed`
   when that outcome is `failed` or the unit sent no `done`; it is `failed` when the unit ends `failed`
   or `stopped` without `close_unit`. When a unit becomes `done` through coordinator removal (FR-068) the
   task follows the same latest-`done`-outcome rule. A dependent task therefore starts only after a succeeded one
   (FR-061).
-- **FR-064**: A coordinator has tools `enqueue_task {project, title, brief, after?}`, `list_queue`,
+- **FR-064**: A coordinator has tools `enqueue_task {projects, title, brief, after?}`, `list_queue`,
   `reorder_task {task, position}`, `set_task_after {task, after?}` and `cancel_task {task}`, authorized
   against its own queue and selection (`project_not_assigned`, FR-010); a worker has none of them.
   `set_task_after` sets or clears the edge of a `queued` or `blocked` task, runs the `unknown_task`
@@ -654,8 +705,8 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
   order, then finished ones collapsed; each row shows title, project, state, what a task waits for
   and, when running or finished, a link to its child. Changes arrive by the live feed (FR-041), for
   every open window.
-- **FR-067**: An enqueue is refused with its own typed code when the project is outside the selection
-  (`project_not_assigned`), the brief is empty (`empty_brief`) or over 16 KiB (`too_large`), or the queue
+- **FR-067**: An enqueue is refused with its own typed code when a project is outside the selection
+  (`project_not_assigned`, naming it), the set is empty (`empty_projects`), the brief is empty (`empty_brief`) or over 16 KiB (`too_large`), or the queue
   is full (`queue_full`).
 - **FR-068**: Removing a coordinator cancels its queued and blocked tasks and ends its running units as
   `done` (FR-026); a coordinator that is not `running` still keeps its queue, but no task starts until
@@ -666,8 +717,11 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 **Runtime: PR monitors (M8 PR events, minimal)**
 
 - **FR-070**: The runtime keeps one monitor per pull request, keyed by project and number, not per
-  agent and not per unit. It is registered automatically when the runtime learns a unit's PR number
-  (a worker's `report_pr {number}` tool, or the PR number in its `done`), or by the coordinator's
+  agent and not per unit. A unit of several projects has one PR per repository, so one monitor each,
+  all linked to the unit. It is registered automatically when the runtime learns a unit's PR number
+  (a worker's `report_pr {project?, number}` tool, with the project required when the worker has
+  several, or the PR numbers by project in its `done`; a PR for a project outside the worker's set is
+  refused `project_not_assigned`), or by the coordinator's
   `watch_pr {project, number}`. Registering the same PR again changes nothing; a PR already monitored for another coordinator is refused `pr_watched_elsewhere` (a `done` that carries it is still stored and links nothing). No agent tool reads
   GitHub for a PR's state; the agent-side polling this replaces is not offered.
 - **FR-071**: A monitored PR has a record the runtime keeps current: `state` (`open`, `merged`,
@@ -693,7 +747,8 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 - **FR-075**: A monitor ends when its PR is `merged` or `closed`, when every linked unit is `done` (a
   `watch_pr`-only monitor never ends this way), or when its coordinator is removed; its record and events stay readable until the coordinator is removed.
 - **FR-076**: Ready to close is a derived flag, not a stored unit state: a unit is ready to close when
-  it is not `done` and its linked PR record is `merged`. It is computed with the child state
+  it is not `done` and it has at least one linked PR and every linked PR record is `merged` (a PR
+  closed unmerged or still open keeps it not ready; the coordinator gets each `pr_merged` as it comes). It is computed with the child state
   (FR-025) and is independent of it (a merged PR after an earlier `ci_failed` shows `working`, plus
   ready to close). The child row shows it and the coordinator is notified (FR-073, `pr_merged`); it
   does not move the unit to `done` (FR-026). Because the PR record survives a restart (FR-077), the
@@ -734,13 +789,14 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 ### Key Entities
 
 - **Coordinator**: id, name, selected projects, runtime view (built: `CoordinatorRow`, `CoordinatorRuntimeView`).
-- **Child**: a unit of a coordinator as the user sees it: session, project, worktree label, derived
-  state, last activity, PR, pending question. No daemon.
+- **Child**: a unit of a coordinator as the user sees it: session, projects, workspace label, derived
+  state, last activity, PRs (one per repository), pending question. No daemon.
 - **Question / Answer / Done**: the durable messages of FR-030, keyed by request id.
-- **Task**: a queued unit of work of one coordinator: project, brief, position, optional `after`,
+- **Task**: a queued unit of work of one coordinator: projects (one or more), brief, position, optional `after`,
   state, linked unit (FR-060).
 - **PR monitor / PR record**: one per pull request (project and number), with state, CI, review and the
-  sent-event marks (FR-070, FR-071).
+  sent-event marks (FR-070, FR-071); a multi-repository unit links several.
+- **Workspace**: the directory of one worker: one worktree per project its task names (FR-016).
 - **Inbox**: the pending questions of one coordinator (or of all, in the shell), "needs you" first.
 
 ## Success Criteria *(mandatory)*
@@ -756,8 +812,8 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
   restart (e2e on the kind stack).
 - **SC-004**: 0 daemon, pod or node identifiers in any rendered string or client answer of the new
   pages (scan test).
-- **SC-005**: A worker in an unselected project is refused 100% of the time with `project_not_assigned`
-  (e2e), and a selected one is accepted.
+- **SC-005**: A worker whose set holds an unselected project is refused 100% of the time with
+  `project_not_assigned` naming it and nothing created (e2e), and a set of selected projects is accepted.
 - **SC-006**: With two daemons, workers are placed on both by capacity, a failing start retries on the
   next and no start waits beyond the 120 s reservation (two-daemon e2e).
 - **SC-007**: Every milestone merged has its e2e test in the same PR (FR-050), verified by the plan's
@@ -777,6 +833,11 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
   fake counting reads).
 - **SC-012**: A merged PR shows its unit as ready to close within 30 seconds of GitHub reporting the merge,
   and the unit is not `done` until `close_unit`.
+- **SC-013**: A task naming projects `a` and `b` runs as one worker in one workspace with both
+  worktrees (one slot, one session); its tokens work for `a` and `b` and 0 other projects; two PRs give
+  two monitors; one failing PR sends one message to the worker and one notice to the coordinator, and
+  the unit is ready to close only after both merge; a start where one project is unreachable leaves 0
+  worktrees behind (two-project e2e on the local stack with a recorded GitHub fake).
 
 ## Assumptions
 
@@ -793,6 +854,9 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
 - The orchestrator can read pull requests through its existing GitHub access (`orch/github_api.rs`), or
   receive webhooks, with a token the user already configured; with none, FR-078 applies and the rest
   of the feature works. The plan decides webhook or shared poller (FR-072) and checks rate limits.
+- A daemon that holds or can clone every project of a multi-repository task exists in the install; if
+  none does, the task stays `queued` with the `no_capacity` cause (the plan checks how tokens reach a
+  worker per project, FR-016).
 - The coordinator skill (`.claude/skills/coordinator/SKILL.md`) is updated in the plan's last
   milestone to name the new tools; the full skill shrink is M20.
 
@@ -809,7 +873,8 @@ worker, one to the coordinator, and the unit shows as ready to close after the m
   attention path for a session at a permission prompt is unchanged.
 - A merged pull request does not close its unit: it shows it as ready to close and the coordinator calls
   `close_unit` (FR-076); automatic closing is a later choice.
-- A worker spanning more than one project (the owner's decision: one project per worker).
+- One pull request spanning several repositories (a multi-repository change is one PR per repository),
+  and per-project cost accounting inside one multi-repository worker.
 - Per-user project access, a coordinator-owned project list, and operator override of placement.
 - The old desktop client and the MCP confirmation dialogs (#2284, closed; split off from M21).
 - Showing or choosing daemons.

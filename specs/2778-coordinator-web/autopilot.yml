@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: plan
-next_step: plan review round 4 (sonnet, fix diff of round 3) from /tmp/scratch-2778/plan-review-r4-prompt.txt; then the tasks unit regenerates tasks.md for six milestones and applies the open tasks-review r1 findings (F2-F6, F8; F1 and F7 are applied in the plan); then tasks review round 1 again
+next_step: "spec review round 5 (opus, new scope: worker per task over a multi-repo workspace) from /tmp/scratch-2778/spec-review-r5-prompt.txt; then fold the amendment into the plan (decision 3 deviation, workspace, FR-016 tokens, multi-PR units) in the next plan unit with plan review round 4; then plan review round 4 (sonnet, fix diff of round 3) from /tmp/scratch-2778/plan-review-r4-prompt.txt; then the tasks unit regenerates tasks.md for six milestones and applies the open tasks-review r1 findings (F2-F6, F8; F1 and F7 are applied in the plan); then tasks review round 1 again"
 prs: []
 milestones:
   - id: M1
@@ -104,6 +104,12 @@ decisions:
     answer: "Six (the cap): shell moved into M4, M5 queue, M6 PR monitors and journey; matrix extended per milestone."
     by: agent
     evidence: research R13 amendment.
+  - id: D9
+    phase: spec
+    question: One project per worker, or a worker per task over several repos
+    answer: "Worker per task, multi-repo workspace: a task names one or more projects; its one worker gets a worktree of each in one workspace, and tokens for those projects only. One PR per repo."
+    by: user
+    evidence: "jaro 2026-12-20 13:20 'is there a way to simplify the approach to not have worker per repo suggest that'; decision card 13:22."
 reviews:
   - review: Spec review
     round: 3
