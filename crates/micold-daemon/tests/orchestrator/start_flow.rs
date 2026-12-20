@@ -551,7 +551,10 @@ mod calls {
         let units = SqlUnitStore::new(Arc::clone(&handle), TenantId::default());
         let rs = reservations(&handle);
         let me = coords
-            .create(NewCoordinator::new("me", vec!["a".into()]).unwrap(), "t")
+            .create(
+                NewCoordinator::new("me", vec!["a".into(), "m".into()]).unwrap(),
+                "t",
+            )
             .unwrap();
         let candidate = Candidate {
             daemon: "d1".into(),
@@ -559,16 +562,21 @@ mod calls {
             current_version: true,
             headroom: true,
             load: 0,
-            placements: ["r1".to_owned()].into(),
+            placements: ["r1".to_owned(), "r2".to_owned()].into(),
             clonable: Default::default(),
         };
         let ops = Ops(Default::default());
-        let repos = |_: &str| {
-            vec![PlacedRepository {
-                id: "r1".into(),
-                label: "api".into(),
+        let repos = |project: &str| {
+            let one = |id: &str, label: &str| PlacedRepository {
+                id: id.into(),
+                label: label.into(),
                 url: None,
-            }]
+            };
+            if project == "m" {
+                vec![one("r2", "web"), one("r1", "api")]
+            } else {
+                vec![one("r1", "api")]
+            }
         };
         let env = CallEnv {
             coordinators: &coords,
@@ -577,6 +585,7 @@ mod calls {
             ops: &ops,
             candidates: &[candidate],
             repositories: &repos,
+            harness: &|_| Some("api".to_owned()),
             now: 10,
         };
         let caller = CallerRole::Coordinator(me.id.clone());
@@ -585,6 +594,24 @@ mod calls {
         let unit = units.live_unit("a", "feat").unwrap().unwrap();
         assert_eq!(unit.record.coordinator, me.id);
         assert!(!ok.contains("d1"), "no daemon in the result");
+        assert!(unit.workspace.is_none(), "one repository: no workspace");
+        // FR-097: a several-repository start keeps the harness and the sources read at start.
+        create_worktree(&env, &caller, r#"{"project":"m","branch":"feat"}"#).unwrap();
+        let workspace = units
+            .live_unit("m", "feat")
+            .unwrap()
+            .unwrap()
+            .workspace
+            .unwrap();
+        assert_eq!(workspace.repositories, ["api", "web"]);
+        assert_eq!(workspace.harness.as_deref(), Some("api"));
+        assert_eq!(
+            workspace.sources,
+            [
+                ("api".to_owned(), "d1#feat".to_owned()),
+                ("web".to_owned(), "d1#feat".to_owned())
+            ]
+        );
 
         let refused =
             |caller: &CallerRole, args: &str| create_worktree(&env, caller, args).unwrap_err().code;
@@ -608,8 +635,8 @@ mod calls {
                 .iter()
                 .filter(|l| l.starts_with("session"))
                 .count(),
-            2,
-            "the duplicate started a session, then rolled its worktree back"
+            3,
+            "the multi-repository start and the duplicate each started a session"
         );
         assert!(ops.0.lock().unwrap().iter().any(|l| l.starts_with("rm d1")));
     }

@@ -7,6 +7,7 @@ use micold_core::mcp::peer::split_project_ref;
 use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
 use micold_core::orchestrator::{
     CoordinatorId, CoordinatorRecord, CoordinatorStore, NewUnit, StoredUnit, UnitState, UnitStore,
+    UnitWorkspace,
 };
 use micold_core::protocol::messages::CoordinatorCallError;
 
@@ -107,6 +108,8 @@ pub struct CallEnv<'a> {
     pub candidates: &'a [Candidate],
     /// The repositories of a project, by the name the call gave.
     pub repositories: &'a dyn Fn(&str) -> Vec<PlacedRepository>,
+    /// The label of a project's harness repository at this moment (FR-097).
+    pub harness: &'a dyn Fn(&str) -> Option<String>,
     pub now: i64,
 }
 
@@ -172,6 +175,23 @@ pub fn create_worktree(
         .map_err(|e| refusal("internal", e.to_string()))?
         .for_coordinator(record.id)
         .with_session(started.session.clone());
+    let new = if repositories.len() > 1 {
+        // FR-097: the workspace is read once at start; a harness switched later applies only to
+        // new workers.
+        let mut labels: Vec<_> = repositories.iter().map(|r| r.label.clone()).collect();
+        labels.sort();
+        new.with_workspace(UnitWorkspace {
+            sources: labels
+                .iter()
+                .cloned()
+                .zip(started.worktrees.iter().cloned())
+                .collect(),
+            harness: (env.harness)(project),
+            repositories: labels,
+        })
+    } else {
+        new
+    };
     if let Err(error) = env.units.start_unit(new) {
         for path in started.worktrees.iter().rev() {
             env.ops.remove_worktree(&started.daemon, path);
@@ -271,6 +291,19 @@ pub async fn answer(
             clonable: Default::default(),
         })
         .collect();
+    let rows_harness: Vec<(String, String, Option<String>)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.identity.clone(),
+                r.name.clone(),
+                r.repositories
+                    .iter()
+                    .find(|repo| repo.harness)
+                    .map(|repo| repo.label.clone()),
+            )
+        })
+        .collect();
     let repositories = move |project: &str| -> Vec<PlacedRepository> {
         rows.iter()
             .find(|r| r.identity == project || r.name == project)
@@ -285,6 +318,13 @@ pub async fn answer(
                     .collect()
             })
             .unwrap_or_default()
+    };
+    let harness_rows = rows_harness;
+    let harness = move |project: &str| -> Option<String> {
+        harness_rows
+            .iter()
+            .find(|(identity, name, _)| identity == project || name == project)
+            .and_then(|(_, _, label)| label.clone())
     };
     let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
     let (shared, handle) = (
@@ -310,6 +350,7 @@ pub async fn answer(
             ops: &ops,
             candidates: &candidates,
             repositories: &repositories,
+            harness: &harness,
             now,
         };
         create_worktree(&env, &caller, &args)
