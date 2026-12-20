@@ -179,3 +179,120 @@ pub fn create_worktree(
     }
     Ok(serde_json::json!({ "ref": format!("{project} / {branch}") }).to_string())
 }
+
+/// The coordinator whose runtime row holds `session`, or a worker.
+fn role_of(tokens: &super::tokens::TokenService, session: &str) -> CallerRole {
+    let row = tokens
+        .coordinator_runtime
+        .dedicated_live()
+        .ok()
+        .and_then(|rows| {
+            rows.into_iter()
+                .find(|r| r.session.as_deref() == Some(session))
+        });
+    match row {
+        Some(row) => tokens
+            .coordinators
+            .list()
+            .ok()
+            .and_then(|all| all.into_iter().find(|c| c.id.as_str() == row.coordinator))
+            .map_or(CallerRole::Worker, |c| CallerRole::Coordinator(c.id)),
+        None => CallerRole::Worker,
+    }
+}
+
+/// Serve a `CoordinatorCall` from `caller`'s `session` (research R3, R4): the answer the link
+/// sends back as `CoordinatorAnswer`.
+pub async fn answer(
+    shared: &std::sync::Arc<super::Shared>,
+    session: String,
+    tool: String,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    use super::directory::{InProcess, LinkDirectory};
+    use micold_core::orchestrator::Health;
+    use micold_core::project_identity::ProjectIdentity;
+    let Some(tokens) = shared.token_store().map(std::sync::Arc::clone) else {
+        return Err(refusal("internal", "the orchestrator keeps no store"));
+    };
+    let caller = role_of(&tokens, &session);
+    if tool != "create_worktree" {
+        return Err(match caller {
+            CallerRole::Worker => CallRefusal::NotFound.into(),
+            CallerRole::Coordinator(_) => refusal("not_found", format!("{tool} is not served yet")),
+        });
+    }
+    let directory: std::sync::Arc<dyn LinkDirectory> =
+        std::sync::Arc::new(InProcess::new(std::sync::Arc::clone(shared)));
+    let projects = directory.list().await.projects;
+    let rows = tokens.projects.list().map_err(store_error)?;
+    let candidates: Vec<Candidate> = shared
+        .registry()
+        .list()
+        .into_iter()
+        .map(|d| Candidate {
+            daemon: d.id.as_str().to_owned(),
+            healthy: d.health == Health::Online,
+            current_version: d.protocol_version == micold_core::protocol::version::PROTOCOL_VERSION,
+            headroom: true,
+            load: 0,
+            placements: rows
+                .iter()
+                .flat_map(|r| r.repositories.iter())
+                .filter(|repo| {
+                    repo.url
+                        .as_deref()
+                        .and_then(ProjectIdentity::from_remote_url)
+                        .is_some_and(|i| d.project_identities.contains(&i))
+                })
+                .map(|repo| repo.id.clone())
+                .collect(),
+            clonable: Default::default(),
+        })
+        .collect();
+    let repositories = move |project: &str| -> Vec<PlacedRepository> {
+        rows.iter()
+            .find(|r| r.identity == project || r.name == project)
+            .map(|r| {
+                r.repositories
+                    .iter()
+                    .map(|repo| PlacedRepository {
+                        id: repo.id.clone(),
+                        label: repo.label.clone(),
+                        url: repo.url.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
+    let (shared, handle) = (
+        std::sync::Arc::clone(shared),
+        tokio::runtime::Handle::current(),
+    );
+    tokio::task::spawn_blocking(move || {
+        let reservations = SqlReservationStore::new(
+            std::sync::Arc::clone(&tokens.reservations_db),
+            Default::default(),
+        );
+        let ops = super::link_start::LinkStartOps::new(
+            std::sync::Arc::new(InProcess::new(shared)),
+            handle,
+            projects,
+            "claude",
+            None,
+        );
+        let env = CallEnv {
+            coordinators: &*tokens.coordinators,
+            units: &*tokens.units,
+            reservations: &reservations,
+            ops: &ops,
+            candidates: &candidates,
+            repositories: &repositories,
+            now,
+        };
+        create_worktree(&env, &caller, &args)
+    })
+    .await
+    .map_err(|e| refusal("internal", e.to_string()))?
+}

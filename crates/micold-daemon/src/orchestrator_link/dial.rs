@@ -369,6 +369,11 @@ where
                                 gateway.answered(req, result);
                             }
                         }
+                        Ok(Some(DaemonMsg::CoordinatorAnswer { req, result })) => {
+                            if let Some(gateway) = &gateway {
+                                gateway.coordinator_answered(req, result);
+                            }
+                        }
                         Ok(Some(_)) => {}
                         Ok(None) => {
                             if let Some(state) = &state {

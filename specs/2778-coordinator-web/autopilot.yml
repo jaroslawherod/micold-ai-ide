@@ -339,29 +339,26 @@ reviews:
 
 declined: []
 handover: |
-  M2 part 5 (claude/project-thread-9f072k, pushed, no PR yet). Ticked: T021, T024-T028, T032.
-  Part 5 added: LinkDirectory::remove_worktree (WorktreeDelete, stop_sessions, delete_branch) and
-  LinkStartOps::remove_worktree uses it; link messages ClientMsg::CoordinatorCall{req,session,tool,
-  args(JSON text)} and DaemonMsg::CoordinatorAnswer{req,result:Result<String,CoordinatorCallError>}
-  (postcard: no serde_json::Value), CAP_COORDINATOR_CALL "coordinator-call/1" in
-  ORCHESTRATOR_CAPABILITIES, PROTOCOL_VERSION 121; core schema_hash/roundtrip tests green; clippy -D
-  warnings clean on core+daemon. Nothing handles CoordinatorCall yet.
-  Next, in order: (1) orchestrator: Inbound::Coordinator in orchestrator/link.rs (like Inbound::Peer,
-  spawn, reply CoordinatorAnswer on ping_tx) -> coordinator_calls::handle(shared, caller daemon,
-  session, tool, args): find the coordinator whose runtime row (db/coordinator_runtime.rs, row.session)
-  is the session, CallerRole::Coordinator else Worker; authorize_create/resolve_unit; create_worktree
-  -> start_flow::start_unit from spawn_blocking with LinkStartOps (needs directory + reservations
-  from TokenService.reservations_db); store harness+WorkspacePlan on the unit at start (FR-097; units
-  table migration) and record warnings (workspace_warnings.rs). (2) daemon: dial.rs handle
-  CoordinatorAnswer like PeerAnswer (gateway.answered), a gateway call for it in mcp/peer.rs, announce
-  nothing (orchestrator lists the cap), mcp/tools.rs + server.rs role routing: create_worktree/
-  create_session by a coordinator session call the gateway; worker refusals worker_create_*;
-  neighbourhood parent via coordinator_parent; redact_daemons. (3) T030 wiring: a link message
-  (WorkspaceProvision) so the daemon runs workspace_root::provision_root + hooks::with_workspace_deny
-  when a start has >1 worktree; LinkStartOps::start_session for >1 worktree. (4) T019/T020 Playwright
-  probes apps/client/e2e/stack/coordinator-harness.spec.ts (not started), T022 kind e2e
+  M2 part 6 (claude/project-thread-9f072k, pushed, no PR yet). Ticked so far: T021, T024-T028, T032.
+  Part 6 added (clippy -D warnings clean on micold-daemon): coordinator_calls::create_worktree +
+  CallEnv (authorize, start_unit, NewUnit for the coordinator, rollback on a record failure) with
+  in-process test tests/orchestrator/start_flow.rs create_worktree_places_...; coordinator_calls::answer
+  (production: role from the coordinator_runtime row session, candidates from the registry, only
+  create_worktree served, other tools answer not_found) wired as Inbound::Coordinator in
+  orchestrator/link.rs; daemon: PeerGateway::coordinator_call (default refuses), LinkGateway pending
+  map + coordinator_answered, dial.rs CoordinatorAnswer arm, tools.rs coordinator_route (a Coordinator
+  role caller of create_worktree goes to the orchestrator; refusal codes mapped through REFUSALS) with
+  unit tests. Not done / known gaps: Candidate headroom=true and load=0 (use facts), clonable empty,
+  LinkStartOps provider "claude" and no prompt; create_session and the other coordinator tools, worker
+  refusal rows for workers still resolve locally, neighbourhood parent/redact_daemons, server.rs role
+  routing; harness+WorkspacePlan stored on the unit (FR-097, units migration) and workspace_warnings
+  recording. T029 and T031 not ticked.
+  Next, in order: (1) finish the gaps above; (2) T030 wiring: a link message (WorkspaceProvision) so the
+  daemon runs workspace_root::provision_root + hooks::with_workspace_deny when a start has >1
+  worktree; LinkStartOps::start_session for >1 worktree. (3) T019/T020 Playwright probes
+  apps/client/e2e/stack/coordinator-harness.spec.ts (not started), T022 kind e2e
   crates/micold-e2e/tests/coordinator/tools.rs (placeholder only), US12 stale-confirm e2e and
-  repository-id fix e2e. (5) T033 runs, PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt).
+  repository-id fix e2e. (4) T033 runs, PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt).
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
