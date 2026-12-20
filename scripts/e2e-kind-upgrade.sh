@@ -90,6 +90,13 @@ run_to_end() {
   : >"$LOG"
   env MICOLD_LOCAL_DATA_DIR="$data" "$@" "$ROOT/scripts/local-stack.sh" >"$LOG" 2>&1 </dev/null
   up_rc=$?
+  # A failed registry pull is not the stage's verdict: once more (the failed run deleted its cluster and rolled its state back).
+  if [ "$up_rc" != 0 ] && [ "$up_rc" != 75 ] && image_pull_failed "$LOG"; then
+    say "an image pull failed; running the stage again" >&2
+    cp "$LOG" "$LOG.pull-failed"
+    env MICOLD_LOCAL_DATA_DIR="$data" "$@" "$ROOT/scripts/local-stack.sh" >"$LOG" 2>&1 </dev/null
+    up_rc=$?
+  fi
 }
 new_up() { start "$ROOT/scripts/local-stack.sh" "$@"; }
 old_up() { start "$OLD" "$@"; }
@@ -330,6 +337,8 @@ m8() {
   # The carried lists altered: a project in the expectation the old database never held.
   d="$WORK/m8-lists"; sum="$(digest "$d")"
   run_to_end "$d" MICOLD_LOCAL_DAEMONS=2 MICOLD_LOCAL_MIGRATE_STOP_AFTER=dumped
+  # The run to the dump must reach it: without this, the next line fails on a missing expected.json and the log is lost.
+  [ "$up_rc" = 75 ] && [ "$(state "$d")" = dumped ] || { tail -n 40 "$LOG"; say "the run to the dump: exit $up_rc, state $(state "$d")" >&2; return 1; }
   sudo cp "$d/migration/expected.json" "$d/migration/expected.json.orig" || return 1
   sudo node -e 'const f = process.argv[1], fs = require("fs"); const r = JSON.parse(fs.readFileSync(f)); r.projects.push({ id: "00000000-0000-0000-0000-0000000e2e08", name: "e2e-altered" }); fs.writeFileSync(f, JSON.stringify(r))' "$d/migration/expected.json" || return 1
   run_to_end "$d" MICOLD_LOCAL_DAEMONS=2

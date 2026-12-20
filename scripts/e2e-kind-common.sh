@@ -159,6 +159,9 @@ CHECK_SKIP_ALLOWED="${CHECK_SKIP_ALLOWED:-P3}"
 check_ok() { echo "check: $1 ok" | tee -a "$CHECKS_LOG"; }
 check_skip() { echo "check: $1 skip $2" | tee -a "$CHECKS_LOG"; }
 check_fail() { echo "check: $1 FAILED $2" | tee -a "$CHECKS_LOG" >&2; }
+# image_pull_failed <log>: the log shows a registry pull that failed (Docker Hub rate limit or outage, a reset connection), not a fault of
+# the code under test; a step that pulls on a fresh cluster is run once more when it does (#2657 upgrade M8, run 50575294132).
+image_pull_failed() { grep -qE 'ErrImagePull|ImagePullBackOff|failing to pull image|Back-off pulling image|toomanyrequests' "$1" 2>/dev/null; }
 # run_check <ID> <command...>: runs the command; its status is the row's verdict. Returns the status, never exits.
 run_check() {
   local id="$1" rc=0
