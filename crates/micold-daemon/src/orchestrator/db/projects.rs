@@ -634,11 +634,17 @@ async fn delete_row(tx: &mut WriteTx, tenant: &str, identity: &str) -> Result<u6
     )
 }
 
-/// A placement, filed under the project's harness repository (#2778, migration 0021).
+/// A placement a daemon reports, filed under the project's own repository: the one whose URL is
+/// the registry row's, else the earliest added (#2778, migration 0021). Never the harness as such:
+/// the harness can be switched to another repository, and a daemon's checkout does not move.
 const PLACEMENT_INSERT: &str = "INSERT INTO project_placements \
      (tenant_id, identity, daemon_id, path, owner_user_id, repository) \
-     VALUES ($1, $2, $3, $4, $5, (SELECT h.id FROM project_repositories h \
-       WHERE h.tenant_id = $1 AND h.project = $2 AND h.harness = TRUE)) ON CONFLICT DO NOTHING";
+     VALUES ($1, $2, $3, $4, $5, coalesce(\
+       (SELECT r.id FROM project_repositories r JOIN project_registry g \
+          ON g.tenant_id = r.tenant_id AND g.identity = r.project \
+        WHERE r.tenant_id = $1 AND r.project = $2 AND r.url = g.repository_url), \
+       (SELECT r.id FROM project_repositories r WHERE r.tenant_id = $1 AND r.project = $2 \
+        ORDER BY r.added_seq LIMIT 1))) ON CONFLICT DO NOTHING";
 
 /// The columns [`repository_of`] reads.
 const REPOSITORY_COLUMNS: &str =
@@ -840,13 +846,26 @@ impl SqlProjectStore {
                 if elsewhere > 0 {
                     return Ok(Some(RepositoryChange::InUse));
                 }
+                // The high-water mark, so a removed repository's id is never given out again.
                 let seq: i64 = sqlx::query_scalar(
-                    "SELECT coalesce(max(added_seq), 0) FROM project_repositories \
-                     WHERE tenant_id = $1 AND project = $2",
+                    "SELECT CAST(CASE WHEN g.repository_seq > coalesce(max(r.added_seq), 0) \
+                       THEN g.repository_seq ELSE coalesce(max(r.added_seq), 0) END AS BIGINT) \
+                     FROM project_registry g LEFT JOIN project_repositories r \
+                       ON r.tenant_id = g.tenant_id AND r.project = g.identity \
+                     WHERE g.tenant_id = $1 AND g.identity = $2 GROUP BY g.repository_seq",
                 )
                 .bind(tenant.clone())
                 .bind(identity.clone())
                 .fetch_one(&mut **tx)
+                .await?;
+                sqlx::query(
+                    "UPDATE project_registry SET repository_seq = $3 \
+                     WHERE tenant_id = $1 AND identity = $2",
+                )
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .bind(seq + 1)
+                .execute(&mut **tx)
                 .await?;
                 let taken: Vec<&str> = before.iter().map(|r| r.label.as_str()).collect();
                 let label = repository_label(&url, &taken);
@@ -908,6 +927,16 @@ impl SqlProjectStore {
                 if target.harness {
                     return Ok(Some(RepositoryChange::Harness));
                 }
+                // Its placements go with it: no placement names a repository that is gone.
+                sqlx::query(
+                    "DELETE FROM project_placements \
+                     WHERE tenant_id = $1 AND identity = $2 AND repository = $3",
+                )
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .bind(id.clone())
+                .execute(&mut **tx)
+                .await?;
                 sqlx::query(
                     "DELETE FROM project_repositories \
                      WHERE tenant_id = $1 AND project = $2 AND id = $3",
