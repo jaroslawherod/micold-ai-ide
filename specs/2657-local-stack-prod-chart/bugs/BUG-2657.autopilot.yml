@@ -26,7 +26,13 @@ decisions:
     answer: give them the token (rehold of registry placements); FR-021 amended
     by: agent-resolved
     evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Decision"
-reviews: []
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: M1
+    head: 00559ed275579e17b59c5288d2638c7523529f24
+    snapshot: "fe355ba2cc670984762c5cf0f6f51a3fd08b034b:00559ed275579e17b59c5288d2638c7523529f24"
+    verdict: pending
 declined: []
 handover: None.
 escalation: None.
