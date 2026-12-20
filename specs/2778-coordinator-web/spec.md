@@ -184,7 +184,7 @@ notified about failure to not create hundreds of polling monitorings".
 - **Decision (jaro, 2026-12-20 14:41, decision card "One project per task"): a task and a worker name
   exactly one project.** The option jaro chose: "A task names one project, which may hold several repos.
   That project's Micold settings apply unchanged; the runtime merges only the repos' own .claude
-  settings." This narrows the 13:22 choice ("one or more projects"): a queue task and a worker name one
+  settings." (The merge part is superseded by the 14:49 harness answer, FR-090 to FR-097.) This narrows the 13:22 choice ("one or more projects"): a queue task and a worker name one
   project, not a set; cross-repository work is repositories in one project; the workspace is one worktree per
   repository of that project. Removed with it: the set of projects in a task, a worker, an enqueue, a PR
   report and a tool ref, the `empty_projects` refusal, and any rule for tokens or settings across projects.

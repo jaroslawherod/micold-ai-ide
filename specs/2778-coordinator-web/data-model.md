@@ -2,21 +2,61 @@
 
 Feature 2778. New and changed records. Built ones are marked (built) and not repeated.
 
-## Stored (orchestrator, SQLite and PostgreSQL, four migrations)
+## Stored (orchestrator, SQLite and PostgreSQL, five migrations)
 
-Migration `0021_units_session_reservations.sql` (M2) holds `units.session_id` and
-`placement_reservations`; `0022_coordinator_messages.sql` (M3) holds `messages` and `message_state`;
-`0023_queue_tasks.sql` (M5) holds `queue_tasks`; `0024_pr_monitors.sql` (M6) holds `pr_monitors` and
-`pr_monitor_units`. Each exists in `migrations/{sqlite,postgres}`; each depends only on the ones
-before it (M5 and M6 do not depend on each other).
+`0021_project_repositories.sql` (M1) holds `project_repositories` and `project_placements.repository`;
+`0022_units_workspace_reservations.sql` (M2) holds `units.session_id`, `units.workspace`,
+`placement_reservations` and `project_settings_warnings`; `0023_coordinator_messages.sql` (M3) holds
+`messages` and `message_state`; `0024_queue_tasks.sql` (M5) holds `queue_tasks` and
+`capacity_versions`; `0025_pr_monitors.sql` (M6) holds `pr_monitors` and `pr_monitor_units`. Each
+exists in `migrations/{sqlite,postgres}`; each depends only on the ones before it (0024 and 0025 do not
+depend on each other).
 
-### `units` (built, 0017): one nullable column added (0021, M2)
+### `project_repositories` (0021, M1; FR-080, FR-081, FR-097)
+
+| column | type | note |
+|---|---|---|
+| `tenant_id`, `project`, `id` | TEXT, PK `(tenant_id, project, id)` | `project` FK `project_registry.identity`; `id` runtime-set |
+| `label` | TEXT | `repository_label`, unique per project, never renumbered |
+| `url` | TEXT NULL | NULL only for a migrated project that had no URL; `AddProjectRepository` requires one (`invalid_repository_url`) |
+| `default_branch` | TEXT NULL | unset: the repository's own default |
+| `added_seq` | BIGINT | order of adding; the first added is the default harness |
+| `harness` | BOOLEAN | exactly one true per project (checked in the transaction of every change) |
+
+Unique `(tenant_id, project, url)` (`duplicate_repository`); `repository_in_use` is a lookup across
+projects on add only, so two migrated projects may share a URL. `project_placements` gains `repository`
+TEXT (the repository id; migration fills the project's one repository). **Migration:** for each
+`project_registry` row, insert one repository from `repository_url` and `default_branch` (label from the
+URL, else from the identity), `harness = true`, `WHERE NOT EXISTS` a repository of that project; set
+`project_placements.repository` where NULL. Second run: no row changes. Rules: remove the last
+repository is `last_repository`; remove the harness is `harness_repository` (FR-097);
+`SetProjectHarness` clears and sets in one transaction.
+
+### `units` (built, 0017): `workspace` (0022, M2; FR-016, FR-097)
+
+`workspace` TEXT NULL, JSON `{repositories: [{id, label, url}], harness: <id>, sources: {settings, mcp,
+claude_md, skills: <id>}, anchored_denies: [<rule>]}`, written once when the start is handled; a
+one-repository unit stores its one repository as harness and empty `anchored_denies`. Never sent to a
+client (it holds no daemon, but paths are internal).
+
+### `project_settings_warnings` (0022, M2; FR-095)
+
+| column | type | note |
+|---|---|---|
+| `tenant_id`, `project`, `key` | PK | `key` = kind plus its arguments (`skill_clash:<skill>:<harness>:<other>`, `unparsed:<repo>:<file>`, `ignored:<repo>:<item>`): one row per distinct warning |
+| `kind` | TEXT | `skill_clash`, `unparsed_file`, `ignored_item` |
+| `args` | TEXT | JSON: repository labels, skill or file name; never a daemon or outside path |
+| `last_seen` | BIGINT | time of the latest workspace that produced it (upsert) |
+
+Listed newest first by `ListProjectWarnings`.
+
+### `units` (built, 0017): `session_id` (0022, M2)
 
 | column | type | note |
 |---|---|---|
 | `session_id` | TEXT NULL | the unit's current session; set when `record_unit` accepts a session and again on restart in the same worktree (R7). Never sent to the client with a daemon. |
 
-### `placement_reservations` (0021, M2)
+### `placement_reservations` (0022, M2)
 
 A claim on a daemon's start-gate headroom while a start is in flight (FR-012).
 
@@ -35,7 +75,7 @@ is deleted (a restart releases all reservations; the interrupted start is retrie
 refused as `no_capacity`, never left holding headroom). Headroom for a daemon is its start-gate
 capacity minus its unexpired rows.
 
-### `messages` (0022, M3)
+### `messages` (0023, M3)
 
 | column | type | note |
 |---|---|---|
@@ -53,17 +93,19 @@ capacity minus its unexpired rows.
 | `body` | TEXT | at most 16 KiB, else `too_large`; longer text is a file path in the state area |
 | `options` | TEXT NULL | JSON array of strings (question) |
 | `outcome` | TEXT NULL | `succeeded` / `failed` (done) |
-| `pr` | BIGINT NULL | done; event |
-| `event_type` | TEXT NULL | event: `ci_failed`, `review_changes`, `pr_merged`, `pr_closed`, `pr_unreadable` (M6), `task_blocked` (M5); a text, so a later type needs no migration |
+| `prs` | TEXT NULL | done: JSON list `{project, repository, number}` (FR-030); event: the one PR |
+| `event_type` | TEXT NULL | event: `ci_failed`, `review_changes`, `pr_merged`, `pr_closed`, `pr_unreadable` (M6), `task_blocked`, `capacity_free` (M5); a text, so a later type needs no migration |
 
 Unique `(tenant_id, coordinator_id, from_session, request_id, kind)`: a replayed mutation finds its
 row (FR-033). Index `(tenant_id, coordinator_id, seq)`.
 
 An `event` row has `from_session` = `runtime`, `to_session` the recipient (a worker's session, or
 NULL for the coordinator), `subject` the event type and PR (`ci_failed #12`), `body` the failing
-check names or the reason, and `request_id` keys the transition, not its content: `<event_type>:<project>#<number>:v<version>:<recipient>`,
+check names or the reason, and `request_id` keys the transition, not its content: `<event_type>:<project>/<repository>#<number>:v<version>:<recipient>`,
 where `version` is the monitor's `version` after the transition (a `task_blocked` event:
-`task_blocked:<task id>:v<version>:coordinator`, `version` the task's). Two transitions of the same
+`task_blocked:<task id>:v<version>:coordinator`, `version` the task's; a `capacity_free` event:
+`capacity_free:<coordinator>:v<capacity version>`, the tenant's `capacity_versions` counter, and none is
+stored while an earlier `capacity_free` of that coordinator has no `acked_at`). Two transitions of the same
 type on one head (reason `no_token`, then `rate_limited`, then `no_token`; `changes_requested`,
 `approved`, `changes_requested`; a task blocked, cleared and blocked again by another dependency) differ in
 `version`, so each is stored; a replay of one transition recomputes from the same stored record, finds the
@@ -71,7 +113,7 @@ same `version` and so the same key, and is a no-op, which is the "sent once" rul
 and `pointer_pending` like an `answer`, and a worker's `read_inbox` lists its copies under `events`.
 `asker gone` (FR-074) is `asker_gone_at` set on the worker's copy when its session has ended.
 
-### `message_state` (0022, M3): mutable facts beside the immutable `messages`
+### `message_state` (0023, M3): mutable facts beside the immutable `messages`
 
 | column | type | note |
 |---|---|---|
@@ -87,13 +129,13 @@ and `pointer_pending` like an `answer`, and a worker's `read_inbox` lists its co
 First-answer-wins is a conditional `UPDATE message_state SET answered_by = $1 ... WHERE message_id =
 $2 AND answered_by IS NULL`; zero rows is `already_answered` (the winner is then read and named).
 
-### `queue_tasks` (0023, M5)
+### `queue_tasks` (0024, M5)
 
 | column | type | note |
 |---|---|---|
 | `tenant_id`, `id` | TEXT, PK | `id` runtime-set (UUID) |
 | `coordinator_id` | TEXT | FK `coordinators`; the queue the task is in |
-| `project` | TEXT | registry identity; judged against the selection at enqueue and at start (FR-062) |
+| `project` | TEXT | registry identity, exactly one (FR-060); judged against the selection at enqueue and at `start_task` (FR-062); the repository set is read at `start_task` (FR-084) |
 | `title` | TEXT | at most 200 bytes |
 | `brief` | TEXT | the worker's first prompt, at most 16 KiB (`too_large`), not blank (`empty_brief`); never in a feed row |
 | `position` | BIGINT | dense per coordinator among unfinished tasks; a reorder rewrites them in one transaction |
@@ -104,6 +146,10 @@ $2 AND answered_by IS NULL`; zero rows is `already_answered` (the winner is then
 | `unit_id` | TEXT NULL | set when the start created the unit; the unit's key `coordinator + project / task-<short id>` is what a boot step finds |
 | `created_at`, `updated_at`, `started_at` | BIGINT | unix seconds |
 
+`capacity_versions (tenant_id PK, version BIGINT)`: +1 in the transaction of every capacity transition
+(unit end, start-gate or daemon change, reservation released, coordinator turned `running`); keys
+`capacity_free` (FR-062).
+
 Index `(tenant_id, coordinator_id, state, position)`. The 200-task cap (FR-060) is checked on
 enqueue inside the same transaction (count of `queued`, `running`, `blocked`; `queue_full`).
 **Claim:** `UPDATE queue_tasks SET state='running', started_at=$now WHERE tenant_id=$1 AND id=$2 AND
@@ -112,7 +158,7 @@ sets `running` back to `queued` where `unit_id IS NULL`. **Boot:** each `running
 `unit_id` is linked to the unit of its key or reset to `queued`; this runs before the first sweep.
 
 ```
-Task:  queued --claim--> running --unit ends--> done | failed          (task_final_state, FR-063)
+Task:  queued --start_task (claim)--> running --unit ends--> done | failed          (task_final_state, FR-063)
        queued --cancel--> cancelled
        queued --after-task failed or cancelled--> blocked(dependency)
        queued --project leaves selection or registry--> blocked(project_unselected | project_removed)
@@ -126,22 +172,24 @@ or finished task is refused `task_running` or `task_finished`. A cancelled depen
 dependents; clearing the edge makes them `queued`.
 
 Pure functions in `crates/micold-core/src/orchestrator/queue.rs` (table-tested):
-`next_startable(tasks, selection, coordinator_runtime) -> Vec<TaskId>` (empty unless
-`coordinator_runtime` is `running` (FR-068); else the queued tasks whose `after` is `done`
-and whose project is selected, in position order; the caller tries them in order and a `no_capacity`
-skips to the next); `edge_check(tasks, task, after) -> Result<(), UnknownTask | DependencyCycle>`;
+`start_check(task, tasks, selection) -> Result<(), StartRefusal>` (`unknown_task`, `task_running`,
+`task_finished`, `task_blocked`, `task_waiting {after}`, `project_not_assigned {project}`; the last also
+moves the task to `blocked(project_unselected)`); `capacity_free_for(coordinators, tasks) ->
+Vec<(CoordinatorId, Vec<TaskSummary>)>` (only `running` coordinators, FR-068; only `queued` tasks not
+waiting on another; queue order; empty lists dropped); no function picks a task to start (D13); `edge_check(tasks, task, after) -> Result<(), UnknownTask | DependencyCycle>`;
 `task_final_state(unit_end, latest_done_outcome) -> done | failed` (FR-063: `close_unit` with a
 latest `succeeded` is `done`; `failed` or no `done` is `failed`; unit `failed`/`stopped` without
 `close_unit` is `failed`; coordinator removal follows the same latest-done rule); `blocked_by(tasks)`
 (which dependents a finished task blocks, with their cause).
 
-### `pr_monitors` (0024, M6)
+### `pr_monitors` (0025, M6)
 
 | column | type | note |
 |---|---|---|
 | `tenant_id`, `id` | TEXT, PK | `id` runtime-set (UUID) |
 | `coordinator_id` | TEXT | the registrant, and the one that gets the coordinator's copies |
 | `project` | TEXT | registry identity |
+| `repository` | TEXT | repository id of the project (FR-070); a migrated or one-repository project's one repository |
 | `number` | BIGINT | the PR number |
 | `state` | TEXT | `open`, `merged`, `closed` (FR-071) |
 | `ci` | TEXT | `none`, `pending`, `passing`, `failing`, `unknown` |
@@ -154,7 +202,7 @@ latest `succeeded` is `done`; `failed` or no `done` is `failed`; unit `failed`/`
 | `ended_at` | BIGINT NULL | set by FR-075; the record stays until the coordinator is removed |
 | `read_at`, `created_at` | BIGINT | |
 
-Unique `(tenant_id, project, number)` where `ended_at IS NULL`: one monitor per PR (FR-070); a
+Unique `(tenant_id, project, repository, number)` where `ended_at IS NULL`: one monitor per PR (FR-070); a
 second registration finds it (same coordinator: no change; another coordinator: `pr_watched_elsewhere`, from `watch_pr` and
 from `report_pr`; a `report_done` carrying a PR of another coordinator's monitor is still stored and
 links nothing, its result says `pr_link: not_linked`; R15). FR-070 names the code.
@@ -231,8 +279,10 @@ runtime is not `running` (FR-032).
 
 All in `crates/micold-core/src/client_api/messages.rs`; none has a daemon field (FR-013, FR-023).
 
+- `ProjectRow` (built) gains `repositories: Vec<RepositoryRow { id, label, url, default_branch, harness }>`
+  (M1); `ProjectWarning { kind, args, last_seen }` answers `ListProjectWarnings` (M1, filled from M2).
 - `CoordinatorView { id, name, projects: Vec<ProjectSelection>, runtime: CoordinatorRuntime,
-  needs_you: u32 }` where `ProjectSelection { identity, available: bool }` (`available` false =
+  needs_you: u32 }` where `ProjectSelection { identity, available: bool, repositories: u32 }` (`available` false =
   removed from the registry, spec Data edge case). The `implicit` coordinator is never listed.
 - `CoordinatorRuntime { state, cause: Option<CoordinatorCause>, attempts: u32, session:
   Option<String> }`: a daemon-free projection of the built `CoordinatorRuntimeView`, built on the
@@ -245,14 +295,14 @@ All in `crates/micold-core/src/client_api/messages.rs`; none has a daemon field 
   not used by the new views. The SC-004 scan serializes every `CoordinatorView` and fails on a
   daemon, pod or node identifier, on `cause_detail`, `placement`, `backup`, and on any
   `coordinator.pod.` string.
-- `ChildRow { unit, session, project: String (identity), worktree: String (label), state:
-  ChildState, last_activity: u64, pr: Option<u64>, ready_to_close: bool (M6; false before),
+- `ChildRow { unit, session, project: String (identity), workspace: Vec<String> (repository labels), state:
+  ChildState, last_activity: u64, prs: Vec<PrRef { repository: String (label), number: u64 }>, ready_to_close: bool (M6; false before),
   question: Option<String> (request id), task: Option<String> (M5; the task that started it) }`.
 - `TaskRow { id, coordinator, project: String (identity), title, state: TaskState, cause:
   Option<BlockedCause>, after: Option<String>, position: u32, unit: Option<String>, created_at }`
   (M5; no brief, no daemon). `TaskState`: `queued | running | done | failed | cancelled | blocked`;
   `BlockedCause`: `dependency | project_unselected | project_removed`.
-- `PrRow { coordinator, project: String (identity), number: u64, state: PrState, ci: CiState,
+- `PrRow { coordinator, project: String (identity), repository: String (label), number: u64, state: PrState, ci: CiState,
   ci_reason: Option<CiReason>, failing_checks: Vec<String>, review: ReviewDecision, head: Option<String>
   (short sha), url: Option<String>, units: Vec<String> }` (M6). `PrState`: `open | merged | closed`;
   `CiState`: `none | pending | passing | failing | unknown`; `CiReason`: the five reason classes.
@@ -275,9 +325,9 @@ The feature adds rows to the two row enums in `messages.rs`:
   `Task(TaskRow)` (M5) and `Pr(PrRow)` (M6);
 - `EntityRef` gains tuple variants holding a `String`, as the built ones do (`Daemon(String)`):
   `Coordinator(String)` (the id), `Child(String)` (the unit), `Question(String)` (the request id),
-  `Task(String)` (the task id), `Pr(String)` (`<project>#<number>`).
+  `Task(String)` (the task id), `Pr(String)` (`<project>/<repository>#<number>`).
   `order.ts` `LIST` and the `value.id` key need a per-entity key (id, unit, request_id, id,
-  project#number).
+  project/repository#number).
 
 A coordinator create, selection change, runtime change or `needs_you` change is an `Upsert` of
 `Entity::Coordinator`; its removal is `Remove { Coordinator }`, and it also removes that
@@ -293,15 +343,18 @@ orders the spec asks for are applied by the client when it selects: children by 
 (FR-021) and the inbox, "needs you" first (FR-032), are sorted in `child.ts` and
 `needsYouQuestions`, not by feed position; the queue by `position` (`queue.ts`; a reorder is an
 `Upsert` of each changed task); coordinators in the sidebar by name. `order.ts` and
-`applyChanges` get a case each for the five entities (keyed by `id`, `request_id`, `unit`, `id`, `project#number`), with
+`applyChanges` get a case each for the five entities (keyed by `id`, `request_id`, `unit`, `id`, `project/repository#number`), with
 the same reducer tests as the built entities, plus a test that a changed `last_activity` does not
 move a row in the store and does move it in the sorted selector.
 
 Refusal codes added to the client API: `already_answered` (names `answered_by` and `answer` in the
 refusal's detail), `request_mismatch`, `too_large`, `not_found`, `forbidden` (built),
 `question_closed`; queue (M5): `queue_full`, `empty_brief`, `unknown_task`, `dependency_cycle`,
-`task_running`, `task_finished`, `project_not_assigned` (built in M2); PR (M6): `pr_watched_elsewhere`,
-`unknown_pr`, `invalid_pr`.
+`task_running`, `task_finished`, `task_blocked`, `task_waiting`, `no_capacity`, `project_not_assigned`
+(built in M2); PR (M6): `pr_watched_elsewhere`, `not_in_unit`, `unknown_repository`, `unknown_pr`,
+`invalid_pr`; repositories (M1): `invalid_repository_url`, `duplicate_repository`, `repository_in_use`,
+`unknown_repository`, `last_repository`, `harness_repository`, `unknown_project`. There is no
+`mcp_server_conflict`, `invalid_repository_settings` or `empty_projects` (withdrawn, R17, D12).
 
 ## Cause strings (FR-007)
 

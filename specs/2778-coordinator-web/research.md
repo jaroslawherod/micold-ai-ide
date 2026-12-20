@@ -105,10 +105,10 @@ maintain); letting the coordinator's session act as `implicit` (cannot be restri
 
 A pure function `choose_daemon(facts, request) -> Vec<DaemonId>` (ordered candidates) in a new
 `crates/micold-core/src/orchestrator/placement.rs`, beside `facts.rs` and `registry.rs` (M17
-facts: health, load, repos). Eligible = healthy, current version, project reachable (any daemon may
-clone a project, `plan.md` M18), start-gate headroom; then least loaded, ties by id for
+facts: health, load, repos). Eligible = healthy, current version, every repository of the project
+reachable by that one daemon with the token resolved for it (R16, FR-012, FR-082), start-gate headroom; then least loaded, ties by id for
 determinism. The flow in `crates/micold-daemon/src/orchestrator/ops.rs`-style module `start_flow.rs`
-(new): reserve (120 s: a `placement_reservations` row, data-model.md; a restart deletes every row, so it releases them), create worktree, start,
+(new): reserve (120 s: a `placement_reservations` row, data-model.md; a restart deletes every row, so it releases them), create the workspace (one worktree per repository, all or nothing, R16), start,
 confirm, release and retry on the next candidate; no candidate is `no_capacity`. A coordinator's
 own start without a dedicated pod uses it too: `StartCoordinatorSession.daemon` becomes optional and
 absent means "choose" (needed because the local stack has no `crd` backend, so a created coordinator
@@ -118,7 +118,7 @@ daemons to the user).
 
 ### R6. Where the new records live
 
-Two migrations: `0021_units_session_reservations.sql` (M2: `units.session_id`, `placement_reservations`) and `0022_coordinator_messages.sql` (M3) in `crates/micold-daemon/migrations/{sqlite,postgres}`
+Migrations (renumbered by the repositories amendment, data-model.md): `0022_units_workspace_reservations.sql` (M2: `units.session_id`, `units.workspace`, `placement_reservations`, `project_settings_warnings`) and `0023_coordinator_messages.sql` (M3) in `crates/micold-daemon/migrations/{sqlite,postgres}`
 (0020 is the last), tables `messages` and `message_state` (data-model.md). Same `StoreHandle` and
 store-trait pattern as `db/units.rs` (a core trait, `MemoryUnitStore`-style in-memory impl for unit
 tests, an `Sql…Store`). Rejected: files on the volume (two stores to keep consistent, and
@@ -196,6 +196,13 @@ the journey (W5). Rejected: splitting M18 from M24 (placement without cross-proj
 caller and no e2e); merging M6 into the UI milestone (a PR touching store, tools, wire and three
 views; review and CI cost grow faster than the saved overhead).
 
+**Amendment (repositories US12, harness, `start_task`): still six.** The registry migration and the
+repositories settings page join M1 (a migration plus a web page, reviewed with the other web work); the
+workspace, tokens per repository and the harness layer join M2 (they are part of starting a worker and
+cannot ship apart from it, FR-093). Rejected: a seventh milestone for repositories (over the cap);
+repositories in M5 (the queue would be the first to start a multi-repository workspace, so M2's direct
+starts would ship without it).
+
 **Amendment (queue US10, PR monitors US11): six milestones.** The two new features each need a
 store, a runtime loop, tools, wire and a view, so each is its own milestone (M5 queue, M6 PR
 monitors). To stay at six the shell part of W5 (badge, status bar, Overview group, notification,
@@ -207,6 +214,12 @@ the PR monitor needs nothing from the queue); seven milestones (the cap is six; 
 only piece that moved without loss).
 
 ### R14. The task queue: where it lives and what starts a task (FR-060..069)
+
+**Superseded in part by R18 (D13, 14:41).** The *State*, *At most once* (claim and boot step),
+*Final state and blocked*, *Capacity* and *User actions* parts stand. The scheduler described under
+*What starts a task* is withdrawn: no runtime loop starts a task; the coordinator calls `start_task`
+and is told of free capacity by `capacity_free` (R18). `next_startable` is replaced by `start_check`
+and `capacity_free_for`.
 
 **State.** Table `queue_tasks` (migration 0023, data-model.md) in the orchestrator store beside
 `units`, same store-trait pattern as R6; one row per task, `position` per coordinator, `after_task`
@@ -303,7 +316,7 @@ in the record or an event.
 edge is a change of `(ci == failing, head)` for `ci_failed`, of `review == changes_requested` for
 `review_changes`, of `state` for `pr_merged` and `pr_closed`, of the reason class for
 `pr_unreadable`. Events are `event` messages (kind added in M3; `event_type` column), stored with the
-monitor's new record in one transaction, with the message key `<type>:<project>#<number>:v<version>:<recipient>`
+monitor's new record in one transaction, with the message key `<type>:<project>/<repository>#<number>:v<version>:<recipient>`
 (`version` is the record's counter after the transition, data-model.md), so each transition has its own
 key, a repeated reason or review state on one head is not mistaken for a replay, and a crash and replay
 recomputes the same `version` and finds its row (the first-answer rule of FR-033 applies the same unique key). Delivery is the FR-034 path: one pointer per stored message, edge triggered, the
@@ -334,3 +347,84 @@ with real pods). So the kind suite `coordinator` mod `prs` alone gates US11's ev
 mode a worker's `report_pr` (scripted tool) yields a monitor whose `ci` is `unknown` with reason
 `no_token`, which is enough to gate the chip, the read-only view and `ready_to_close` is covered by core
 tables, kind and the jest of the row. Rejected: a second fake (two sources of truth).
+
+## C. Amendment: repositories, harness, start_task (spec 13:22 to 14:49)
+
+### R16. Projects of several repositories (FR-080..087)
+
+**Today's model (verified).** `project_registry` (migration 0004) has one nullable `repository_url` and
+`default_branch` per project; `project_placements` is keyed `(tenant, identity, daemon_id, path)`;
+`crates/micold-daemon/src/orchestrator/db/projects.rs` reads and updates the URL on the project row
+(`ProjectRow.repository_url`, `RowChange`) and prunes rows with no URL, branch and placement
+(`prune_empty_unplaced`). Tokens map per project (`project_tokens`, 0002; #2126 FR-006). So a project is
+one repository or none, and two projects may already hold one URL (an `override:` identity).
+
+**Decision.** New table `project_repositories` (migration 0021, data-model.md); placements gain a
+`repository` column. The migration copies the URL and branch into one repository per project, harness
+true; a project with no URL gets one repository with no URL, labelled by its identity, so FR-080's
+"never zero" holds and its placements keep working. Shared URLs are copied per project; uniqueness
+across projects is enforced only on `AddProjectRepository` (`repository_in_use`). The old columns stay
+(never edit a shipped table destructively) and are not read after 0021; `RowChange` of a URL edits the
+harness repository's row for compatibility with the built project settings form. Second run: every
+insert is guarded by `NOT EXISTS`, so it changes nothing (store test runs it twice, both dialects).
+
+**Labels.** `repository_label(url, taken)` is the last path segment without `.git`, lower-cased; a clash
+gets `-2`, `-3`. A label never changes once stored (a removal does not renumber).
+
+**Tokens (FR-082).** `TokenService` (`orchestrator/tokens.rs`) resolves per repository: the project's
+explicit mapping for all; else the owner rule on each repository's owner; ambiguity resolves none. The
+worker gets the map label to token for its stored set; `HttpGh::explain` maps a refusal to
+`token_refused`/`no_access`/`rate_limited` as built. A repository with no token is unreachable for
+placement and named in the `no_capacity` cause (FR-087). Rejected: a per-repository mapping (Out of
+scope).
+
+### R17. The harness repository instead of a settings merge (FR-090..097, D15)
+
+**Why.** The CLI reads `.claude/settings.json`, hooks and `.mcp.json` only from its working directory's
+project, and `CLAUDE.md` and skills from subdirectories on demand (spec Assumptions, source
+code.claude.com/docs/en/large-codebases). A session at the workspace root would therefore see no
+repository's settings; merging them (D11) made conflicts the runtime had to refuse. D15: one repository,
+the harness, supplies the session's own settings; others contribute only what is safe without a merge.
+
+**Precedence.** managed (the per-session `--settings` file the daemon already writes in
+`crates/micold-daemon/src/hooks.rs`, plus role and project policy) > harness > others. The CLI ranks
+command-line settings above project settings, and deny rules from any source hold over allow rules, so
+appending the other repositories' anchored denies to the `--settings` file makes them unloosenable by
+the harness (FR-093) without any merge of the harness file.
+
+**Provision.** At workspace creation the daemon copies (not links: FR-097 wants a later edit not to
+reach a running worker) the harness worktree's `.claude/settings.json`, `.claude/skills/`, `.mcp.json`
+and `CLAUDE.md` into the workspace root, which is not a git repository and holds only the worktree
+directories and these runtime-owned files; nothing is written into a worktree, committed, or read back.
+Hook commands in the copy are wrapped `cd <harness worktree> && <cmd>` so they run there (FR-092).
+Rejected: symlinks (a later edit would leak into a running worker); starting the session in the harness
+worktree (the other repositories would be outside its project, and their nested `CLAUDE.md` would not
+load); a generated merged file (D11).
+
+**Skill clash.** The root copy of the harness's skill is the session's own; the CLI is expected to list
+it over a nested skill of the same name. M2's first task checks it on the pinned CLI
+(`CLAUDE_CODE_VERSION`); fallback: a layer 1 deny of the nested skill's path; else escalate.
+
+**Ignored items** (non-harness hooks, `.mcp.json`, allow, ask, env, deny with no path, unparseable
+files) are warnings (FR-095), recorded per distinct warning at workspace creation; adding a repository
+clones nothing, so nothing is known before the first workspace.
+
+### R18. `start_task` and `capacity_free` instead of a scheduler (FR-062, D13)
+
+jaro (14:41): the coordinator assigns tasks. The runtime refuses or performs one `start_task`; it never
+picks a task. To avoid the coordinator polling, the runtime sends one `capacity_free` event when capacity
+may have freed (unit end, start gate or daemon change, reservation released, coordinator turned
+`running`) to each `running` coordinator with a startable queued task, naming those tasks in queue order.
+It is a durable `event` message (M3 kind) keyed by a per-tenant capacity counter, and not added while
+one for that coordinator is unacknowledged, so a burst of frees gives one message. Two coordinators may
+both be told; the first `start_task` takes the slot. Rejected: R14's scheduler (it decided for the
+coordinator); a coordinator-side poll of `list_queue` (FR-062); a per-slot reservation for a told
+coordinator (a slot held for an agent that may not act).
+
+### R19. Deviation from the backlog plan's decisions 1 and 3
+
+Backlog plan decision 1 binds a worker to one task in one worktree and decision 3 the session to that
+worktree (and M1b one session per worktree). D12 and the 13:22 choice make a worker one task in one
+workspace of one project's repositories. The one-repository case is identical to the built one (the
+workspace is the worktree), so no built behaviour changes; the multi-repository case is new code in
+`start_flow.rs` and `workspace_root.rs`. Recorded in plan.md *Deviations* and Complexity Tracking.

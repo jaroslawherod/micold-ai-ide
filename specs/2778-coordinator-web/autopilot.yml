@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-j4m55k
 started: 2026-12-20
 phase: plan
-next_step: "see handover: step 1 spec review round 6 (opus, full round, covers the 14:41-14:49 amendment: start_task and harness repository), then plan amendment unit, plan review, tasks unit, tasks review, design artifact, design PR"
+next_step: "handover step 3: plan review round 4 (opus, full round) with /tmp/plan-review-prompt.md over the plan amendment commit; then tasks unit, tasks review, design artifact, design PR"
 prs: []
 milestones:
   - id: M1
@@ -202,6 +202,11 @@ reviews:
     snapshot: "77f52532d667f8d8891eee0453709c007a8255a0:661079ebf53e94276eef781f1a59cd3e95854775"
     head: 8ab1ddad5c03b926d67c0809a9358579fb194b25
     verdict: "CHANGES: 0 BLOCKER, 3 MAJOR, 2 MINOR (findings /tmp/scratch-2778/spec-review-r5-findings.md; all fixed in 8ab1ddad5c03b926d67c0809a9358579fb194b25 together with the repositories amendment, so round 6 is a full round on opus)"
+  - review: Spec review
+    round: 6
+    scope: "spec.md full round (repositories, one project per task, start_task, harness repository)"
+    head: 9f37e6a88981d0b186c48030be1163aaad71ea04
+    verdict: "CLEAN: 0 BLOCKER, 0 MAJOR, 1 MINOR (14:41 Clarifications quote marked superseded by the 14:49 harness answer; applied in the plan amendment commit)"
 
 declined: []
 handover: |
