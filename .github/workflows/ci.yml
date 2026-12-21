@@ -1246,7 +1246,7 @@ jobs:
             matrix: "0"
             auth_args: "--skip signin:: --skip ops::a"
           - shard: tokens
-            suites: restart,tokens
+            suites: restart,tokens,coordinator
             matrix: "0"
             tokens_args: "stateless::"
           # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards; #2473: the tokens

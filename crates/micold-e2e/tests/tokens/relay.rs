@@ -16,6 +16,9 @@ use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
 use crate::support::{claude_sessions_lock, cloned_project, ok, Api, DAEMONS, IDENTITY};
+pub(crate) use micold_e2e::mcp_tools::{
+    binding_files, in_daemon, server_entry, Entry, DAEMON, EACH_SESSION_CLI,
+};
 
 const PROBE_NAME: &str = "SECRET_PROBE";
 /// What `ci/tokens.yaml` puts in the daemon's environment.
@@ -23,42 +26,11 @@ const PROBE_VALUE: &str = "probe-value";
 const METRICS: &str = "fake-upstream-good-metrics-0123456789";
 const REPLACED: &str = "fake-upstream-good-replaced-9876543210";
 const OTHER: &str = "fake-upstream-good-other-5555555555";
-const DAEMON: &str = "daemon-0";
 /// What `ci/tokens.yaml` puts in the daemon's environment as `LANG`.
 const LANG_VALUE: &str = "C.UTF-8";
 /// The first JSON-RPC id this test sends. The real Claude Code also talks to every upstream in its
 /// binding file at start-up, with small ids of its own; the test reads only the rows of its calls.
 const FIRST_TEST_ID: u64 = 1000;
-
-/// Runs `script` in the daemon's container and returns its standard output.
-pub(crate) fn in_daemon(cluster: &Cluster, script: &str) -> String {
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let out = cluster
-        .exec(&pod, DAEMON, &["sh", "-c", script])
-        .expect("kubectl exec into the daemon");
-    String::from_utf8_lossy(&out.stdout).into_owned()
-}
-
-/// The processes started with an MCP binding file (the AI CLIs), as `sh` for a `for` loop over
-/// `/proc`: `$p` is one of them.
-const EACH_SESSION_CLI: &str = "for p in /proc/[0-9]*; do \
-    if tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then ";
-
-/// The binding file paths the AI CLIs in the daemon's container were given.
-pub(crate) fn binding_files(cluster: &Cluster) -> Vec<String> {
-    let script = format!(
-        "{EACH_SESSION_CLI}tr '\\0' '\\n' <$p/cmdline | grep -x -A1 -e '--mcp-config' | tail -n1; fi; done"
-    );
-    let mut files: Vec<String> = in_daemon(cluster, &script)
-        .lines()
-        .map(str::trim)
-        .filter(|l| l.starts_with('/'))
-        .map(str::to_owned)
-        .collect();
-    files.sort();
-    files.dedup();
-    files
-}
 
 /// The environments of the AI CLIs in the daemon's container, one `NAME=value` per line.
 pub(crate) fn session_environments(cluster: &Cluster) -> String {
@@ -160,40 +132,9 @@ fn env_received(ws: &mut Ws, session: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// What a session's binding file says about one MCP server: its loopback port, path and token.
-pub(crate) struct Entry {
-    pub(crate) port: u16,
-    pub(crate) path: String,
-    pub(crate) token: String,
-}
-
 /// The upstream `name`'s entry: the relay's.
 fn entry_of(binding: &str, name: &str) -> Entry {
     server_entry(binding, &format!("micold-{name}"))
-}
-
-/// The entry of the server listed as `key` (`micold` is the daemon's own tool server).
-pub(crate) fn server_entry(binding: &str, key: &str) -> Entry {
-    let name = key;
-    let document: Value = serde_json::from_str(binding)
-        .unwrap_or_else(|e| panic!("the binding file is JSON: {e}: {binding}"));
-    let server = &document["mcpServers"][key];
-    let url = server["url"]
-        .as_str()
-        .unwrap_or_else(|| panic!("the binding lists no server for {name}: {document}"));
-    let rest = url
-        .strip_prefix("http://127.0.0.1:")
-        .unwrap_or_else(|| panic!("the relay address is loopback: {url}"));
-    let (port, path) = rest.split_once('/').expect("a path after the port");
-    let token = server["headers"]["Authorization"]
-        .as_str()
-        .and_then(|h| h.strip_prefix("Bearer "))
-        .unwrap_or_else(|| panic!("a relay token for {name}: {server}"));
-    Entry {
-        port: port.parse().expect("a port"),
-        path: format!("/{path}"),
-        token: token.to_owned(),
-    }
 }
 
 /// A JSON-RPC request with an id no other call of this test has (see [`FIRST_TEST_ID`]).
