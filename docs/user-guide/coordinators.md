@@ -106,6 +106,32 @@ start*. After a recovery the chat notes that the earlier conversation is not res
 never names the daemon the coordinator runs on. A viewer sees the same page with no action. The
 list, the states and the chat follow the orchestrator's live feed; nothing on these pages polls.
 
+### Children
+
+Beside the chat, **Children** lists the workers the coordinator started, one row each: the project
+(one chip with its repository count), the state, the last activity and its pull requests, each as
+`project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
+you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
+(the coordinator closed it), *failed* and *stopped*. Rows that need you come first, then the most
+recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
+child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
+to give the coordinator a goal. On a phone the chat, the children and **Needs you** are tabs.
+
+### Needs you
+
+**Needs you** holds the questions waiting for you: the ones the coordinator escalated, and every
+question of a coordinator that failed or was removed. Each shows its subject, text, the asking
+worker and its request id. Answer with free text or by picking an option; the answer reaches the
+asking session with the same request id, once, even if that session was resumed or restarted. The
+first answer wins: if the coordinator answered first, your answer is refused and the question shows
+who answered and what. When the asking session has ended, the question shows *asker gone* and can
+only be dismissed. A viewer reads the inbox but cannot answer.
+
+The shell counts the same questions: a badge on the coordinator's sidebar row, **Questions** in the
+status bar and **Questions for you** on the Overview. A browser notification fires once per newly
+waiting question when the page is hidden or another page is open. An answer clears the badge in
+every open window of yours.
+
 ## Starting a coordinator's session
 
 `start_coordinator_session {coordinator, daemon}` starts the coordinator's session on a daemon you
