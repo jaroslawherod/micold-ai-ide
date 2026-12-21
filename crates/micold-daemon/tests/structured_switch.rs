@@ -23,7 +23,7 @@ use micold_core::occupancy::Additional;
 use micold_core::project::{Availability, Project};
 use micold_core::protocol::codec::Frame;
 use micold_core::protocol::messages::{ClientMsg, DaemonMsg, ErrorKind, QueuedSummary};
-use micold_core::session::{AiCli, PermissionMode, SessionId, SessionKind};
+use micold_core::session::{AiCli, PermissionMode, Session, SessionId, SessionKind};
 use micold_core::settings::JsonFileSettingsStore;
 use micold_core::store::{JsonFileStore, ProjectStore};
 use micold_core::structured::model::{ModelChoice, ModelName};
@@ -32,7 +32,7 @@ use micold_core::terminal::LaunchMode;
 use micold_core::terminal_history::{EventsLoad, HistoryStore};
 use micold_core::workspace::Workspace;
 use micold_daemon::activity::{ActivityEvent, HookKind};
-use micold_daemon::catalog::Catalog;
+use micold_daemon::catalog::{location_of, Catalog};
 use micold_daemon::state::DaemonState;
 
 #[path = "support/conn.rs"]
@@ -257,10 +257,33 @@ struct Rig {
 impl Rig {
     /// Sessions of `cli` and `kind` in `mode`, one in each of `n` projects.
     fn new(n: usize, cli: AiCli, kind: SessionKind, mode: PermissionMode) -> Self {
+        Self::build(n, cli, kind, mode, false)
+    }
+
+    /// Like [`Self::new`], but each session is a record already in the saved catalog, as a restored
+    /// one is, not created through the daemon: `create_session_in_mode` refuses a CLI outside
+    /// `provider::offered()` (#2740), and a stored Antigravity record must still meet the switch guard.
+    fn stored(cli: AiCli, kind: SessionKind) -> Self {
+        Self::build(1, cli, kind, PermissionMode::Default, true)
+    }
+
+    fn build(n: usize, cli: AiCli, kind: SessionKind, mode: PermissionMode, stored: bool) -> Self {
         setup();
         let store = tempfile::tempdir().unwrap();
         let history = tempfile::tempdir().unwrap();
         let projects: Vec<_> = (0..n).map(|_| tempfile::tempdir().unwrap()).collect();
+        let records: Vec<Session> = if stored {
+            projects
+                .iter()
+                .map(|_| {
+                    let mut s = Session::start_new_of_kind(location_of(""), cli, kind);
+                    s.main = true;
+                    s
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
         JsonFileStore::at(store.path().join("projects.json"))
             .save(&Workspace {
                 projects: projects
@@ -268,7 +291,11 @@ impl Rig {
                     .map(|p| Project::new(p.path().to_path_buf(), true, Availability::Available))
                     .collect(),
                 active: Some(projects[0].path().to_path_buf()),
-                sessions: BTreeMap::new(),
+                sessions: projects
+                    .iter()
+                    .zip(&records)
+                    .map(|(p, s)| (p.path().to_path_buf(), vec![s.clone()]))
+                    .collect(),
                 worktree_names: BTreeMap::new(),
                 ..Default::default()
             })
@@ -276,7 +303,11 @@ impl Rig {
         let state = daemon(store.path(), history.path());
         let ids = projects
             .iter()
-            .map(|p| {
+            .zip(records.iter().map(Some).chain(std::iter::repeat(None)))
+            .map(|(p, record)| {
+                if let Some(record) = record {
+                    return record.id;
+                }
                 state
                     .create_session_in_mode(
                         p.path(),
@@ -699,12 +730,7 @@ async fn a_failed_resume_keeps_the_new_kind_and_the_session_switches_back() {
 /// persist the kind and spawn `agy` in a PTY; the stored kind stays.
 #[tokio::test(flavor = "multi_thread")]
 async fn an_antigravity_session_is_not_switched_to_the_terminal() {
-    let rig = Rig::new(
-        1,
-        AiCli::Antigravity,
-        SessionKind::Structured,
-        PermissionMode::Default,
-    );
+    let rig = Rig::stored(AiCli::Antigravity, SessionKind::Structured);
     let mut window = Window::connect(&rig.state).await;
     let answer = window
         .request(switch(1, rig.ids[0], SessionKind::Terminal, None), 1)
