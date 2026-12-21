@@ -122,8 +122,9 @@ crates/micold-daemon/
 │   ├── github_writes.rs NEW  # typed writes over GhRunner: comment (M1); merge, close (M3)
 │   ├── db/board.rs      NEW  # board lock, item rows, moves, plans, blocks, decisions
 │   ├── github_api.rs         # GhRequest gains a method and a JSON body
+│   ├── directory.rs          # stop_session beside restart_session (M2)
 │   ├── queue.rs, pr_watch.rs, messages.rs, coordinator_calls.rs, start_flow.rs
-│   └── config.rs, ws.rs, feed.rs, db/{queue,projects,pr_monitors,units}.rs
+│   └── config.rs, ws.rs, feed.rs, db/{queue,projects,pr_monitors,units,messages}.rs
 └── tests/orchestrator/{board,board_sessions,merge_gate}.rs  NEW; store_migrations.rs, queue.rs, pr_monitors.rs
 
 apps/client/
@@ -133,6 +134,7 @@ apps/client/
 ├── src/features/settings/ProjectKanbanGroup.tsx       NEW (M1)
 ├── src/i18n/{en,pl}.json
 ├── playwright.kind.config.ts                          NEW
+├── e2e/stack/fake-cli/claude            # M2: a run started with --resume reads its inbox at the first pointer
 └── e2e/stack/{coordinator-board,coordinator-ci-loop,coordinator-approval}.spec.ts  NEW, e2e/kind/board.spec.ts NEW
 
 crates/micold-e2e/src/fake_github.rs        # labels, comments, merge, close, reviews, mergeability, check links
@@ -171,16 +173,31 @@ coordinator feature with one new shared component.
 
 `board::advance(tokens)` is the only writer of phases:
 
-1. **Read outside the transaction**: units, messages, PR records, resolved limits.
-2. **One transaction** (`db/board.rs`): take the tenant's board lock (R2), read the items, `observe`, `settle`, write
-   changed items with their `board_moves` rows, bump the capacity version when a slot opened, commit.
+1. **Read outside the transaction** only what is not in the store: the directory's snapshot, and a fresh GitHub read
+   where a step below asks for one.
+2. **One transaction** (`db/board.rs`): take the tenant's board lock (R2), then read the items, units, messages with
+   their open questions, PR records, decisions and resolved limits from the store, `observe`, `settle`, write changed
+   items with their `board_moves` rows, bump the capacity version when a slot opened, commit. A question stored before
+   the lock was taken therefore always holds its item in PLAN (FR-023).
 3. **Effects after the commit**, each reconciled from stored state: tell or resume a worker, park one, post a plan
    comment, merge, close PRs, close the unit, store events, wake the feed.
 
 It runs after each report, each poller cycle that changed a record, a settings or selection change, an answer, a unit's
 end, at boot, and on the existing 2 s tick of `watch_worker_exits`, which also covers reminders and retries.
-Facts read in step 1 may be old: a move that depends on a PR record names the record version it saw, and the transaction
-skips the item when the version differs. The next run takes it.
+
+**Claims.** `advance` has many triggers, so two runs can overlap and see the same effect due. In one process the effects
+of one item run one at a time, under a lock per task. Across processes and crashes each effect that is not safe to
+repeat is claimed first, by an update that changes the row only when nobody holds the claim; the run that changed no row
+does nothing. A claim is stale after 60 s, and a GitHub request times out after 30 s and is not sent once its claim is
+older than 20 s, so a taker-over never meets the first request.
+
+| Effect | Claim | After a stale claim |
+|---|---|---|
+| plan comment (M1) | `task_plans.posting_at` | search the marker, then post or edit |
+| resume or replace a session (M2) | `units.resume_started_at` | count a failure, try again |
+| merge one PR (M3) | `task_decisions.merging_at`, `merging_pr` | read the PR, see *The approval gate* |
+
+Parking (`SessionStop`), closing a PR and events with a key are safe to repeat and need no claim.
 
 `start_task` keeps its three steps. The label is read from GitHub first (FR-024). The claim runs in the board
 transaction with `start_check`. `start_worktree` follows, and a failed start puts the item back in TODO.
@@ -188,7 +205,8 @@ transaction with `start_check`. `start_worktree` follows, and a failed start put
 ### Plan and fast path (M1)
 
 `record_plan {plan}` stores the text and raises `plan_version`. `plan_comment.rs` posts or edits one comment when
-`posted_version < plan_version`. The body carries a hidden marker with the task's id, so a post whose answer was lost is
+`posted_version < plan_version` and it got the claim `posting_at`. Afterwards it stores the version it sent, not the
+latest, so a plan recorded meanwhile is sent by the next run. The body carries a hidden marker with the task's id, so a post whose answer was lost is
 found and not repeated (R7). A failure stores its class (`CiReason` words) and the next try: 1, 5, then 15 minutes. The
 item never waits for it.
 
@@ -199,23 +217,47 @@ checks, the latest review per reviewer, `mergeable`, `mergeStateStatus`, `isDraf
 The number of requests does not change. The overall state decides when a PR has more checks than one page of 100, so a
 failure on the second page is never read as green.
 
-A return stores what caused it: head and newest check time, or review id, or the conflicting head. The same evidence
-never causes a second return. After failed checks `report_pr` is refused `checks_still_failed` while head and newest
-check time are unchanged; after any other cause the existing checks count (FR-018).
+**Evidence of returns.** A return adds what caused it to `return_evidence`, kept per PR and per kind: the newest check
+time per head, the review ids, the conflicting heads, and the approvals whose merge was refused. An entry of one kind
+never replaces another, and all stay until the item ends or goes back to TODO. `observe` returns an item only for
+evidence that is not in it, so review r1, then red checks, then green checks do not bring r1 back (FR-018). A refused
+merge is evidence per approval, so a conflict that was not resolved returns the item again after a new approval (FR-044).
+
+**A report is judged on fresh facts.** The stored record is up to one poll old. `pr_monitors.facts_at` is the time at
+which the last successful read of the PR *started*, and `reported_at` the time the report arrived. A stored result moves
+an item on only when `facts_at >= reported_at`; this holds from M1. When an item that has returned reports its PRs
+(`report_pr`, `report_done` or `watch_pr`), the service first reads them from GitHub, outside the transaction:
+
+- the read shows a head or a newest check time that the failed evidence does not have, or the cause was not failed
+  checks: the report is accepted and this read is stored with it;
+- the read shows the failed evidence again: refused `checks_still_failed`, naming the checks and saying to report again
+  after a push that GitHub does not show yet;
+- GitHub cannot be read: accepted, and the item waits in IMPLEMENT, showing the reason, until the first read that started
+  after the report. That read is judged in the same way: with something new the item goes on to CI; with the failed
+  evidence again it does not move and counts no bounce, and its worker is resumed with the failing checks.
 
 ### Parking and resuming (M2, R4, R5)
 
 `wants_session(item)` is pure: true in PLAN and IMPLEMENT unless the item waits for its next phase or is BLOCKED by the
 bounce limit. `board_sessions.rs` compares it with the snapshot:
 
-- **Park**: the session is live and in no turn on two looks. `units.parked_at` is written first, then the existing
-  `ClientMsg::SessionStop` stops the process and keeps session, conversation and worktree. `settle_exited`,
+- **Park**: the session is live and in no turn on two looks. `units.parked_at` is written first, in a board transaction
+  that checks again that no session is wanted and no resume is claimed; then the existing `ClientMsg::SessionStop` stops the process and keeps session, conversation and worktree. `settle_exited`,
   `gone_sessions` and the stuck rule of #2812 skip a parked unit; `apply_room` does not count it.
-- **Resume**: `parked_at` is set and a session is wanted. The machine must have room; otherwise the item shows that it
-  waits for the machine. `restart_session` resumes the conversation, `parked_at` is cleared once the snapshot shows the
-  session live, then the pending pointer is typed. When the conversation cannot be resumed, a new session starts in the
-  same workspace with brief, plan and cause.
-- The cause is one durable `event` for the worker, keyed `return:<task>:v<item version>`, so a retry stores it once.
+- **Resume**: `parked_at` is set, a session is wanted and the snapshot shows the old process stopped. The machine must
+  have room; otherwise the item shows that it waits for the machine. The run that sets `units.resume_started_at` calls
+  `restart_session`, which resumes the conversation; every other run leaves it alone, so none stops a session that is
+  just starting. Once the snapshot shows the session live, one update clears `parked_at`, `resume_started_at` and
+  `resume_failures`, then the pending pointer is typed. Not live after 60 s: `resume_failures` + 1 and the claim is free.
+- **Replace**: at `resume_failures` = 3 a new session starts in the same workspace under the same claim. It is created
+  without a prompt. A live session in that workspace that is not the unit's is one a crash left behind, and is taken
+  instead of a second one. Then one transaction points `units.session_id` at the new session, moves the unit's
+  unacknowledged messages (`to_session`) and the asker of its open questions (`from_session`) from the old session to
+  the new one, sets their pointers pending, and clears the three columns above. Only then the brief, plan and cause are
+  sent as its first prompt. An answer stored at that moment for the old session is moved by the next run, which repeats
+  the same update for every unit with a message to a session it no longer has.
+- The cause is one durable `event` for the worker, keyed `return:<task>:v<item version>`, so a retry stores it once and
+  a replaced worker reads that same event.
 
 A bounce that reaches `max_ci_bounces` stores one question of the item, already escalated, that only a user can answer.
 The answer resets the count, clears the mark and is what the worker reads.
@@ -224,16 +266,29 @@ The answer resets the count, clears the mark and is what the worker reads.
 
 - `DecideTask` carries the decision, a note, and the head of each PR the user saw. In the board transaction it is
   refused `heads_changed` for other heads and `already_decided`, naming who decided what, after a first decision.
-- `merge_gate.rs` merges when the approval is valid, the item is not BLOCKED, its dependency is DONE, and a **fresh
-  read** shows every unmerged PR green. Without checks it waits, unless the project counts that as green, and the
-  10 minute event of FR-018 goes to the coordinator (FR-043). It sends `PUT .../pulls/{n}/merge` with `sha` set to the approved head, so
-  GitHub itself refuses any other commit. PRs go in repository label order.
-- `merging_at` is stored before the first request. After a restart the PR is read first: merged at the approved head
-  means finished, otherwise the request is sent again. GitHub merges a PR once, so a repeat cannot merge twice.
-- A refused merge is classified from a fresh read: conflict or behind returns the item and voids the approval; anything
+- `merge_gate.rs` merges one PR at a time, in repository label order. The conditions are: the approval is valid, the item
+  is not BLOCKED, its dependency is DONE, and a **fresh read** shows every unmerged PR green at its approved head. Without
+  checks it waits, unless the project counts that as green, and the 10 minute event of FR-018 goes to the coordinator
+  (FR-043).
+- **Claim.** A board transaction stores the fresh read, checks all conditions again and sets `merging_at` and
+  `merging_pr`. Then `PUT .../pulls/{n}/merge` goes out with `sha` set to the approved head, so GitHub itself refuses any
+  other commit.
+- **Hold.** While `merging_at` is set, `observe` gives the item no move, no ending and no void: a failed check, a
+  requested change, a closed unit or a removed coordinator that arrives now is stored, and takes effect after the hold.
+  So no merge can land on an approval that was voided under it (FR-042).
+- **Outcome.** After the request the PR is read again. One board transaction writes the result into the decision's entry
+  for that PR (merged with its head, or refused with its class) and clears the claim; the same run then applies what was
+  held. Only such a read ends the hold, never time alone: while GitHub cannot be read the item shows that. The next PR
+  needs its own claim with all conditions.
+- **Restart.** A stale claim is taken over by reading the PR. Merged at the approved head: the result is written.
+  Otherwise the claim is cleared, the read is stored and applied, and a merge needs a new claim with all conditions
+  before anything is sent again. GitHub merges a PR once, so a repeat cannot merge twice.
+- A refused merge is classified from the same read: conflict or behind returns the item and voids the approval; anything
   else keeps both and shows the reason with `RetryMerge`.
-- Every move out of REVIEW/SHIP voids the approval in the same transaction. A merge seen without a valid approval for
-  that head marks the item "merged without approval" and tells the user and the coordinator once.
+- Every move out of REVIEW/SHIP voids the approval in the same transaction; the results already in it stay. A merged PR
+  counts as approved when any decision of the item, void or not, holds a merged result for that PR and head. If none does
+  and no claim for it is open, the item is marked "merged without approval" and the user and the coordinator are told
+  once. So when PR 1 merges and PR 2 conflicts, PR 1 stays an approved merge after the return (FR-047).
 - No tool, link message or setting reaches `DecideTask`; the enumeration test of #2778 FR-039 is extended to it.
 
 ### Limits (M1)
@@ -257,7 +312,7 @@ Each is one PR, merged before the next starts. The kind end-to-end test is in th
 | M | Delivers | Requirements | Kind end-to-end test (web client, orchestrator, daemon) |
 |---|---|---|---|
 | **M1 Phases, limits and the board** | migration 0026 with FR-003 placement; engine with pulls, forward moves, needed items and global cap; board service; `start_task` refusals by name; `enqueue_task` with `issue`; `record_plan`; plan comment; fast path; `[kanban]`, project settings card; board in place of the queue region; `capacity_free` with phases; DONE on merge or on a succeeded `done` without PRs | FR-001 to FR-008, 010 to 013, 015, 016, 017 (start), 018 (green, no checks), 019, 020 to 024, 050 to 055; US1, US2, US5, US6; SC-002, 006, 010 | **K1**: with PLAN 1 and IMPLEMENT 1 set in the project settings, the coordinator starts two items; the second is refused naming PLAN `1/1`. The first worker records a plan: it is a comment in the fake GitHub, the item moves to IMPLEMENT and the board shows `1/1`. A `fast-path` item is refused for IMPLEMENT while PLAN is free. Raising IMPLEMENT to 2 shows `1/2` in a second window and the start succeeds. The PR goes green and the item reaches REVIEW/SHIP. |
-| **M2 The CI loop** | migration 0027; returns, overflow and chain in the engine; PR read additions; parking and resuming; bounce count and question; all BLOCKED causes; `report_plan_invalid`; `set_task_after` on started items and `RemoveTaskDependency`; REVIEW/SHIP to CI on a new head | FR-009, 014, 017 (started), 018 (rest), 030 to 036; FR-006 return rows; US3; SC-001, 003, 005, 008 | **K2**: a worker reports its PR; its process ends in the daemon pod and its worktree stays. The checks fail: the item is in IMPLEMENT with bounce `1/3`, and the resumed worker names the failing check in its first reply. Twice more: the item is BLOCKED, no worker runs, and one question with three summaries is under "Needs you". The user answers there; the worker goes on with the answer. |
+| **M2 The CI loop** | migration 0027; returns, overflow and chain in the engine; PR read additions; parking and resuming; claims, and moving a unit to a replacement session; bounce count and question; all BLOCKED causes; the stand-in CLI on `--resume`; `report_plan_invalid`; `set_task_after` on started items and `RemoveTaskDependency`; REVIEW/SHIP to CI on a new head | FR-009, 014, 017 (started), 018 (rest), 030 to 036; FR-006 return rows; US3; SC-001, 003, 005, 008 | **K2**: a worker reports its PR; its process ends in the daemon pod and its worktree stays. The checks fail: the item is in IMPLEMENT with bounce `1/3`, and the resumed worker names the failing check in its first reply, read from its inbox by the new process. Twice more: the item is BLOCKED, no worker runs, and one question with three summaries is under "Needs you". The user answers there; the worker goes on with the answer. |
 | **M3 The approval gate** | migration 0028; `DecideTask`, `RetryMerge`; merge, close, merge without approval; reject to TODO with a new attempt; review reminder; audit entries; coordinator skill without self-merge | FR-040 to 048, 017 (merge); FR-006 decision rows; US4; SC-004, 007 | **K3**: four green items in REVIEW/SHIP. One is approved and merges: the fake GitHub shows one merge at the approved head, no session starts. One gets requested changes and its worker reads the note. One is rejected and its PR closes. The fourth is approved while its dependency is open, gets a new commit, and goes back to CI unmerged. The orchestrator pod is restarted between an approval and its merge: one merge. |
 
 FR-060 is the last column; FR-061 is the docs and skill task of each milestone; SC-009 is checked in every milestone.
@@ -304,7 +359,7 @@ is needed only with returns and ships with them.
 | FR-011, 012 | `kanban.rs`, `[kanban]`, `ProjectPatch.kanban`, `ProjectKanbanGroup` | M1 |
 | FR-016 | `capacity_free_for` over `start_check` | M1 |
 | FR-017 | `start_check`; `set_task_after`, `RemoveTaskDependency`; the merge condition | M1; M2; M3 |
-| FR-018 | `observe` green and the no-checks event; evidence of a return, `checks_still_failed` | M1; M2 |
+| FR-018 | `observe` green, `facts_at` against `reported_at`, the no-checks event; `return_evidence`, the fresh read of a report, `checks_still_failed` | M1; M2 |
 | FR-020 | `issue` of `enqueue_task`, `unknown_repository` | M1 |
 | FR-021, 022, 023 | `record_plan`, `task_plans`, `plan_comment.rs`, `GetTaskPlan` | M1 |
 | FR-024 | the label read before the claim | M1 |
@@ -313,9 +368,9 @@ is needed only with returns and ships with them.
 | FR-034 | the poller of `pr_watch.rs` | built |
 | FR-035 | `bounces`, `failure_log`, the user-only question | M2 |
 | FR-036 | `task_blocks`: question, dependency, project; every other cause | M1; M2 |
-| FR-040 to 043 | `DecideTask`, `task_decisions`, `merge_gate.rs` | M3 |
+| FR-040 to 043 | `DecideTask`, `task_decisions`, claim, hold and outcome in `merge_gate.rs` | M3 |
 | FR-044, 045 | merge refusal classes, `RetryMerge`; close and `attempt` | M3 |
-| FR-046, 047 | `review_reminded_at`, `merged_without_approval`, "Needs you" | M3 |
+| FR-046, 047 | `review_reminded_at`; `merged_without_approval` against the results on the decisions; "Needs you" | M3 |
 | FR-048 | `NewAuditEntry` for decisions and merges | M3 |
 | FR-050, 051, 053 | `BoardPane`, `BoardItem`, `BoardColumn`; marks and actions grow with their milestone | M1 to M3 |
 | FR-052, 054, 055 | feed rows, `classify.rs`, i18n keys | M1 to M3 |
@@ -331,8 +386,8 @@ is needed only with returns and ships with them.
 
 | Layer | Covers | Where |
 |---|---|---|
-| Core unit | `start_check` (each refusal, count and limit), `observe` (each row of FR-006), `settle` (order, bound, needed, chain), generated boards (SC-001, SC-008), limits and ranges, PR read parsing with over 100 checks | `micold-core` |
-| Store and service | 0026 to 0028 on both dialects; two starts for the last slot at once on PostgreSQL; restart at every step between move and effect; replayed events; plan comment after a lost answer; park and resume with a fake directory; decide with changed heads, two users at once; viewer `forbidden`; no user-only request in link or tools | `crates/micold-daemon/tests/orchestrator` |
+| Core unit | `start_check` (each refusal, count and limit), `observe` (each row of FR-006; review, then red, then green gives no second return; an old `facts_at` gives no move; no move while `merging_at` is set), `settle` (order, bound, needed, chain), generated boards (SC-001, SC-008), limits and ranges, PR read parsing with over 100 checks | `micold-core` |
+| Store and service | 0026 to 0028 on both dialects; two starts for the last slot at once on PostgreSQL; restart at every step between move and effect; replayed events; plan comment after a lost answer; two overlapping `advance` runs give one comment, one resume, one merge; push and report before the next poll; a question stored just before the transaction; park and resume with a fake directory; a replaced session reads an unread `returned` event and an unread answer; decide with changed heads, two users at once; a check that fails between `merging_at` and the merge request, and after a restart there; two repositories, one merged and one in conflict; viewer `forbidden`; no user-only request in link or tools | `crates/micold-daemon/tests/orchestrator` |
 | Client unit | `boardOf`, marks, cause keys, no timers, settings card, decision dialog | `apps/client/tests` |
 | Stack e2e, three engines | board, returns, approval, viewer, phone width, keyboard, second window, against the fake GitHub | `apps/client/e2e/stack` |
 | Kind e2e | K1 to K3 through the web client | `apps/client/e2e/kind`, `scripts/e2e-kind-board.sh` |

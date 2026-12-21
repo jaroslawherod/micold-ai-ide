@@ -29,12 +29,18 @@ a retry loop). A mutex in the process (wrong as soon as two orchestrators overla
 ### R3. Effects are reconciled, not fired
 
 **Decision.** A move is stored first. What must follow (park, resume, comment, merge, close) is derived again from the
-stored state on every run, with a marker of what is done (`parked_at`, `posted_version`, `merging_at`, `closed_at`).
-Messages carry a key, so storing one twice stores it once, as `event_key` does today.
+stored state on every run, with a marker of what is done (`parked_at`, `posted_version`, the result per PR on the
+decision). Messages carry a key, so storing one twice stores it once, as `event_key` does today.
+
+Overlapping runs (many triggers and a 2 s tick) would both find an effect due. A per-task lock orders them in one
+process; a claim column with a 60 s expiry (`posting_at`, `resume_started_at`, `merging_at`) orders them across two
+orchestrators and a crash. `merging_at` also holds the item, because a merge that is under way cannot be called back:
+only a read of its outcome ends that hold.
 
 **Rejected.** An outbox table with a worker (a second queue with its own retries, and a stale entry can act after the
 item moved on). Effects inside the transaction (a GitHub call would hold the board lock). Effects once after the commit
-(a crash in between loses them, and SC-004 needs the restart case).
+(a crash in between loses them, and SC-004 needs the restart case). Only a lock in the process (wrong while two
+orchestrators overlap in a rollout).
 
 ### R4. Parking is `SessionStop`, not `end_session`
 
@@ -54,10 +60,12 @@ written before the stop. The two readers, the stuck rule of #2812 and `apply_roo
 
 **Decision.** `restart_session`, then deliver the durable event by the built pointer path. A session counts as resumed
 when the snapshot shows it live. When it is still not live after 60 s the item shows the cause and the next run tries
-again. After three failures a new session starts in the same location through `create_session`, with brief, plan and
-cause as its first prompt. Crashes after a successful resume belong to the ladder of #2812.
+again (`resume_started_at`, `resume_failures`). After three failures a new session starts in the same location through
+`create_session`. Messages are addressed to a session id (`inbox` in core `message.rs`) and `units.session_id` is written
+only on insert today, so one transaction moves both to the new session before brief, plan and cause are sent. Crashes after a successful resume belong to the ladder of #2812.
 
-**Rejected.** Always a new session (loses the conversation, costs tokens). A second backoff ladder (the spec forbids it).
+**Rejected.** Storing the event a second time for the new session (two messages for one cause, and answers would still
+be lost). Always a new session (loses the conversation, costs tokens). A second backoff ladder (the spec forbids it).
 
 ### R6. One GraphQL read supplies the new PR facts
 
@@ -74,7 +82,11 @@ be empty in a repository without required reviews (**to check** against a real r
 "All checks" stays the rule (spec, Assumptions). Telling required checks apart would need `isRequired(pullRequestNumber:)`
 on each context, which one batched query over many PRs cannot vary cheaply; it is left out.
 
-**Rejected.** REST calls per PR (reads would grow with checks and reviews). Webhooks (the orchestrator is not reachable
+The poll is up to 20 s old (`poll_interval`), so a report of a returned item reads its PRs once at that moment with the
+same query. Reports are few, so the reads still grow with PRs only.
+
+**Rejected.** Judging the report on the stored record (a pushed fix would be refused, or an old green would count). REST
+calls per PR (reads would grow with checks and reviews). Webhooks (the orchestrator is not reachable
 from GitHub in a local install).
 
 ### R7. GitHub writes
@@ -85,7 +97,7 @@ from GitHub in a local install).
 
 | Call | Request | Safe to repeat because |
 |---|---|---|
-| plan comment | `POST /repos/{r}/issues/{n}/comments`, then `PATCH /repos/{r}/issues/comments/{id}` | a hidden marker `<!-- micold:plan:<task id> -->` is searched before a second `POST` |
+| plan comment | `POST /repos/{r}/issues/{n}/comments`, then `PATCH /repos/{r}/issues/comments/{id}` | the claim `posting_at` allows one run at a time, and a hidden marker `<!-- micold:plan:<task id> -->` is searched before a second `POST` |
 | merge | `PUT /repos/{r}/pulls/{n}/merge` with `sha`, `merge_method` | GitHub refuses another head, and merges a PR once |
 | close | `PATCH /repos/{r}/pulls/{n}` with `state: closed` | closing a closed PR changes nothing |
 | labels | `GET /repos/{r}/issues/{n}` | a read |
@@ -113,13 +125,16 @@ keeps its position, brief, plan and note).
 `playwright.stack.config.ts` runs on the process-mode stack. The kind-mode local stack (`scripts/local-stack-kind.sh`
 with `MICOLD_LOCAL_FAKES=1`) already runs the web pod, daemon pods, coordinator pods, the fake GitHub, and a stand-in
 `claude` read first from `/tmp/fake-bin`. The daemon image is built on Node 24, which the stand-in CLI
-`apps/client/e2e/stack/fake-cli/claude` needs; that CLI runs MCP tools from an `@tool` prompt.
+`apps/client/e2e/stack/fake-cli/claude` needs; that CLI runs MCP tools from an `@tool` prompt. Its `@await` steps are held
+in memory, so they do not survive parking.
 
 **Decision.** `scripts/e2e-kind-board.sh` starts that stack, copies the stand-in CLI and its recorded fixtures into the
 pods, forwards web, API and fake GitHub, and runs `apps/client/e2e/kind/board.spec.ts` in Chromium with
 `playwright.kind.config.ts`. It is a new shard `board` of `kube-prod-e2e` with rows K1 to K3 in `scripts/e2e-inventory.txt`.
 `ci/local-fakes.yaml` sets `MICOLD_PR_POLL_SECS` to 5. The three engines run on the process-mode stack, whose helper
 gains `github: true` to start `micold-fake-github`, as `idp: true` starts the fake identity provider.
+For K2 the stand-in CLI learns one thing: started with `--resume`, it answers the first message pointer by calling
+`read_inbox`, acknowledging what it read, and replying with the failing checks or the answer it found.
 **To check first**: that the coordinator's own pod sees `/tmp/fake-bin`; row L17 runs a session there today.
 
 **Rejected.** A Rust test over the client API (FR-060 asks for the web client). Three engines on kind (three times the

@@ -9,7 +9,7 @@ no tool takes a phase to move to (FR-007).
 | `list_queue` | coordinator | each task: `phase`, `phase_since`, `blocks`, `waiting`, `issue`, `fast_path`, `bounces` in place of `state` and `cause`; and `boards`: per project `n`, `limit` of each phase, the rules, the global cap | | M1 |
 | `start_task` | coordinator | `no_capacity` carries `full: { phase, count, limit }` or `full: { global_cap: true, count, limit }`; the machine's own refusal has no `full` | as built | M1 |
 | `record_plan { plan }` | worker | stores the plan; answers the phase the item is in now | `empty_plan`, `too_large`, `wrong_phase` | M1 |
-| `report_pr`, `report_done` | worker | move the item toward CI, or end it (a succeeded `done` without PRs) | `wrong_phase` in PLAN with a PR; `checks_still_failed` naming the checks (M2) | M1, M2 |
+| `report_pr`, `report_done` | worker | move the item toward CI, or end it (a succeeded `done` without PRs) | `wrong_phase` in PLAN with a PR; `checks_still_failed` naming the checks, judged on a read of GitHub made for this report (M2) | M1, M2 |
 | `watch_pr` | coordinator | `task?`: the item the PR belongs to | adds `unknown_task`, `wrong_phase` | M1 |
 | `close_unit` | coordinator | the item ends DONE after a succeeded `done` with no unmerged PR, else failed | as built | M1 |
 | `report_plan_invalid { reason, task? }` | worker (its own item), coordinator (`task` required) | IMPLEMENT to PLAN | `wrong_phase`, `invalid_argument` | M2 |

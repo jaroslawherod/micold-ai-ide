@@ -15,7 +15,7 @@ Storage is the orchestrator's SQL store, both dialects. Every table has `tenant_
 | `want_since` | bigint, null | since when; the waiting order of FR-008 |
 | `issue_repository`, `issue_number` | text, bigint, null | the item's GitHub issue (FR-020) |
 | `fast_path` | bigint 0/1 | it skipped PLAN |
-| `reported_at` | bigint, null | the worker's last report of its PRs |
+| `reported_at` | bigint, null | Unix milliseconds of the worker's last report of its PRs |
 | `no_checks_since`, `no_checks_told` | bigint, null | the 10 minute event of FR-018 |
 
 `phase` replaces `state` and `cause` for every reader. `state` stays because it is `NOT NULL`; the same statement writes
@@ -27,7 +27,7 @@ Placement on upgrade (FR-003), in this order:
 |---|---|
 | `queued` | `todo` |
 | `blocked` | `todo` plus a `task_blocks` row with the old cause |
-| `running`, its unit linked to a monitor in state `open` | `ci`, `reported_at` = `updated_at` |
+| `running`, its unit linked to a monitor in state `open` | `ci`, `reported_at` = `updated_at` in milliseconds |
 | any other `running` | `implement` |
 | `done`, `failed`, `cancelled` | the same |
 
@@ -39,30 +39,50 @@ New tables:
 - `board_moves (tenant_id, seq, task_id, from_phase, to_phase, cause, at)`: one row per move (FR-005).
 - `task_blocks (tenant_id, task_id, cause, detail, since)`, key `(tenant_id, task_id, cause)`: an item is BLOCKED while
   it has a row.
-- `task_plans (tenant_id, task_id, body, plan_version, recorded_at, comment_id, posted_version, post_error, next_try_at)`:
-  the latest plan and the state of its comment.
+- `task_plans (tenant_id, task_id, body, plan_version, recorded_at, comment_id, posted_version, posting_at, post_error,
+  next_try_at)`: the latest plan and the state of its comment. `posting_at` is the claim of the run that posts it.
 
 `project_registry.kanban` (text, null): the project's overrides as JSON.
+
+`pr_monitors.facts_at` (bigint, default 0): Unix milliseconds at which the last successful read of the PR started; an
+unreadable cycle leaves it. A stored result moves an item on only when `facts_at >= reported_at`.
 
 ## Migration 0027 (M2)
 
 - `units.parked_at` (bigint, null): the runtime stopped the session because its item needs none.
+- `units.resume_started_at` (bigint, null): the claim of the run that resumes or replaces the session, stale after 60 s;
+  `units.resume_failures` (bigint, default 0): resumes that were not live in time; at 3 the session is replaced.
 - `queue_tasks`: `bounces` (bigint, default 0); `failure_log` (text, JSON: the summaries since the last reset, at most
-  `max_ci_bounces`); `return_evidence` (text, JSON, null); `machine_wait` (bigint 0/1).
+  `max_ci_bounces`); `return_evidence` (text, JSON, null: below); `machine_wait` (bigint 0/1).
 - `pr_monitors`: `check_details` (text, JSON: name, link), `checks_key` (text: newest check start), `changes_review` (text,
   JSON: id, link), `mergeable` (text), `merge_state` (text), `draft` (bigint 0/1).
 
 `failed_head` and `failing_checks` keep their meaning, so events of #2778 stay as they are.
 
+`return_evidence` holds, per PR and per kind, everything that has caused a return. Entries are added, never replaced by
+another kind, and cleared only on "back to TODO":
+
+```json
+{ "web#12": { "checks": { "<head>": "<newest check start>" }, "reviews": ["<review id>"],
+              "conflicts": ["<head>"], "refused_merges": ["<decision id>"] } }
+```
+
+A session that replaces another changes no schema: `units.session_id`, `messages.to_session` of the unit's
+unacknowledged messages, `messages.from_session` of its open questions and `message_state.pointer_pending` are updated in
+one transaction.
+
 ## Migration 0028 (M3)
 
 - `task_decisions (tenant_id, id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, void_cause,
-  merging_at, finished_at, error)`: `kind` is `approve`, `changes`, `reject_close` or `reject_todo`; `heads` is JSON, one
-  `{repository, number, head}` per PR shown. A unique index on `(tenant_id, task_id)` where `void_at` and `finished_at`
+  merging_at, merging_pr, finished_at, error)`: `kind` is `approve`, `changes`, `reject_close` or `reject_todo`; `heads` is
+  JSON, one `{repository, number, head, result?, result_at?, reason?}` per PR shown, where `result` is `merged`, `refused`
+  or `closed` and stays when the decision is voided. `merging_at` and `merging_pr` are the claim and the hold of one merge
+  request. `finished_at` is set when the last PR is merged, or with the move of any other kind; a PR of a rejected item is
+  closed until its entry says `closed`. A unique index on `(tenant_id, task_id)` where `void_at` and `finished_at`
   are null makes the first decision win.
 - `queue_tasks`: `attempt` (bigint, default 1), `reject_note` (text, null), `review_reminded_at` (bigint, null),
   `merged_without_approval` (bigint 0/1).
-- `pr_monitors`: `merge_methods` (text), `merged_head` (text, null).
+- `pr_monitors`: `merge_methods` (text), `merged_head` (text, null: the head it was merged at).
 
 ## Types (`micold-core`)
 
@@ -92,9 +112,13 @@ An ended item has no `want` and no blocks by construction. `WaitCause` is derive
 | pull: `count < limit` and `plan + implement` over all projects `< global_cap` | `start_check` |
 | forward: `count < limit`; return: `count < bound`; needed: always | `settle` |
 | needed: reached by `after` from an open item in a REVIEW/SHIP that is at or over its limit, and not ended | `needed` |
+| no move, ending or void while the item's decision has `merging_at` | `observe` |
+| a claim is taken by an update that requires it to be null or older than 60 s | `db/board.rs` |
 | a move clears `want`, sets `phase_since`, adds a `board_moves` row | `db/board.rs` |
+| a return needs evidence that `return_evidence` does not hold | `observe` |
 | `bounces` + 1 on `ChecksFailed` from CI or REVIEW/SHIP; 0 on the user's answer or on green | `observe` |
-| an approval is void on a new head and on every move out of REVIEW/SHIP | `db/board.rs` |
+| an approval is void on a new head and on every move out of REVIEW/SHIP; its results stay | `db/board.rs` |
+| a merged PR is "without approval" when no decision, void or not, has `merged` for that PR and head, and no claim is open | `observe` |
 | `review_reminded_at` is cleared on entering REVIEW/SHIP | `db/board.rs` |
 
 ## Configuration
