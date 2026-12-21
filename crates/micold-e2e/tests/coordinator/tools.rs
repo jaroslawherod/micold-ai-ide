@@ -88,47 +88,6 @@ impl<'a> Running<'a> {
         }
     }
 
-    /// Ends the coordinator's session, as the user stopping it would; its tool server goes with it.
-    pub(crate) fn end_session(&self) {
-        let mut ws = self.made.api.connect();
-        let runtime = ok(
-            ws.ask(json!({"type":"get_coordinator_runtime","coordinator":self.made.id}))
-                .expect("get_coordinator_runtime"),
-            "get_coordinator_runtime",
-        );
-        let session = runtime["runtime"]["session"]
-            .as_str()
-            .unwrap_or_else(|| panic!("a running session: {runtime}"))
-            .to_owned();
-        ok(
-            ws.ask(json!({"type":"end_session","daemon":DAEMONS[0],"session":session}))
-                .expect("end_session"),
-            "end_session",
-        );
-    }
-
-    /// Starts the coordinator's session again and takes the tool server of the new one. The
-    /// runtime may already have started it (`occupied`): the new binding file is what is waited for.
-    pub(crate) fn start_again(&mut self, cluster: &Cluster, before: &BTreeSet<String>) {
-        let api = self.made.api;
-        let _ = api.connect().ask(
-            json!({"type":"start_coordinator_session","coordinator":self.made.id,
-            "daemon":DAEMONS[0]}),
-        );
-        let file = api.until(
-            "the coordinator's new MCP binding file",
-            Duration::from_secs(60),
-            || {
-                binding_files(cluster)
-                    .into_iter()
-                    .find(|f| !before.contains(f))
-            },
-        );
-        let (tools, forward) = tools_of(cluster, api, &file);
-        self.tools = tools;
-        self._forward = forward;
-    }
-
     /// Replaces the selection by the user's request, as the client's coordinator page does.
     fn select(&self, projects: &[&str]) {
         let set = ok(

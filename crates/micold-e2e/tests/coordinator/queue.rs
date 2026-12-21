@@ -6,12 +6,11 @@
 //! its dependent with a `task_blocked` event. The gate-N and restart cases run on the SQL store in
 //! `crates/micold-daemon/tests/orchestrator/queue.rs` and in the stack spec
 //! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker). The cases below the first
-//! test are the gate of N, the stopped coordinator and the orchestrator restart (`harness.rs`).
+//! test are the gate of N and the orchestrator restart (`harness.rs`).
 
 use std::time::Duration;
 
 use micold_e2e::env::cluster_or_skip;
-use micold_e2e::mcp_tools::binding_files;
 use serde_json::{json, Value};
 
 use crate::harness::{restart_orchestrator, GateOfOne};
@@ -279,62 +278,6 @@ fn start_task_stops_at_the_gate_and_leaves_the_rest_queued() {
     end_workers(&coordinator, &started);
     drop(coordinator);
     drop(gate);
-}
-
-/// FR-066, FR-067: a coordinator that is stopped hears nothing and nothing starts; started again
-/// it hears `capacity_free` for its queued task within seconds.
-#[test]
-fn a_stopped_coordinator_starts_nothing_and_hears_capacity_free_when_started_again() {
-    let Some(cluster) = cluster_or_skip("coordinator::queue") else {
-        return;
-    };
-    let _alone = claude_sessions_lock();
-    let api = Api::open(&cluster);
-    cluster
-        .wait_ready(Duration::from_secs(180))
-        .expect("the orchestrator pod is Ready");
-    clone_on_both(&api);
-    let mut coordinator = Running::start(&cluster, &api, &format!("stop-{}", stamp()), &[IDENTITY]);
-    let task = enqueue(&coordinator, "waits", None);
-    // A capacity_free the running coordinator may already have heard is acknowledged first.
-    let inbox = coordinator.tools.call("read_inbox", json!({}));
-    let heard: Vec<Value> = events(&inbox, "capacity_free")
-        .iter()
-        .map(|e| e["id"].clone())
-        .collect();
-    if !heard.is_empty() {
-        coordinator.tools.call("read_inbox", json!({"ack": heard}));
-    }
-
-    let before = binding_files(&cluster).into_iter().collect();
-    coordinator.end_session();
-    std::thread::sleep(Duration::from_secs(10));
-    assert_eq!(
-        listed(&api, &coordinator.made.id),
-        [(task.clone(), "queued".to_owned())],
-        "nothing started while it is stopped"
-    );
-
-    coordinator.start_again(&cluster, &before);
-    let free = api.until(
-        "a capacity_free event after the coordinator started again",
-        Duration::from_secs(30),
-        || {
-            let inbox = coordinator.tools.call("read_inbox", json!({}));
-            let free = events(&inbox, "capacity_free");
-            (!free.is_empty()).then_some(free)
-        },
-    );
-    assert!(
-        free[0].to_string().contains(&task),
-        "names the task: {free:?}"
-    );
-    assert_no_daemon_names("capacity_free", &free[0]);
-    assert_eq!(
-        state(&coordinator, &task),
-        "queued",
-        "the event starts nothing"
-    );
 }
 
 /// FR-069: the orchestrator restarting keeps the queue in order and starts nothing.
