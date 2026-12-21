@@ -74,6 +74,7 @@ mod tests {
             pane_layout: None,
             github_repo: None,
             clone: None,
+            area: None,
         }
     }
 

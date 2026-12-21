@@ -58,9 +58,19 @@ path = "tests/network/main.rs"
 name = "tokens"
 path = "tests/tokens/main.rs"
 
+# The coordinator suite of #2778 (M2 tools, later messages, queue, prs).
+[[test]]
+name = "coordinator"
+path = "tests/coordinator/main.rs"
+
 [[test]]
 name = "provisioning_api"
 path = "tests/provisioning_api.rs"
+
+# Running provisioned daemons survive an orchestrator restart (#1957 T047, FR-022, SC-007).
+[[test]]
+name = "provisioning_restart"
+path = "tests/provisioning_restart.rs"
 
 [[test]]
 name = "ui"

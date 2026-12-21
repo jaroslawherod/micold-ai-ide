@@ -16,10 +16,18 @@ a paragraph over a bulleted essay, when either communicates the same information
 Do not reply in a finished cloud thread to ask a follow-up: after more than an hour idle, one reply
 re-writes the whole cache. Ask in the project chat, or start a fresh thread.
 
+## Reporting an issue: load `autopilot-issue` first
+
+Mandatory for every issue you file, edit or report, whatever the reason (a bug found mid-task, a
+follow-up, a flaky test, a user request, a review finding, a plan task): load the `autopilot-issue`
+skill before `gh issue create` or `gh issue edit`. It sets the type, `flow:*`, `effort:*` and
+`area:*` labels and the outcome-only body (goal, scope, acceptance) a worker thread needs. Never
+file an issue from raw `gh issue create` without it.
+
 ## "Start work on issue": worktree and autopilot session
 
 When the user says to start work on an issue (`#<issue>`), do not work on it in the current
-session. Create a worktree for the issue with `create_worktree` (`github_issue: <issue>`), then
+session. Create a worktree for the issue with `create_worktree` (`github_issue: <issue>`, plus `type` — `feat`, `fix`, `docs` or `chore` — when the issue has no type label), then
 `create_session` in that worktree with the prompt `/speckit-autopilot #<issue>`. Report the
 worktree and session id.
 
@@ -94,7 +102,7 @@ If `cargo` is "not found" (the autopilot preflight says `missing tools: cargo`),
 mise but not on the session's `PATH`. Do not install anything: run
 `export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` in the shell, or prefix the
 command with `mise exec --` (e.g. `mise exec -- cargo --version`). `mise install` is only needed when
-`mise exec -- cargo --version` itself fails.
+`mise exec -- cargo --version` itself fails. Never unset or replace `PATH`.
 
 ## Navigate Rust with the `LSP` tool before `grep`
 
@@ -135,3 +143,11 @@ worktree instead. Expect to wait behind another worktree's build (`Blocking wait
 and leave it that way — never point `CARGO_TARGET_DIR` somewhere private. `MICOLD_NO_BUILD_LOCK=1`
 skips the git-dir lock for a one-off run. When disk is short, use the `reclaim-disk` skill. Why:
 `docs/development/shared-build.md`.
+
+## Merging and shared shells
+
+- Run `scripts/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
+- `gh` unauthenticated: `gh auth status`, retry once. Confirm a merge in `git log origin/main`.
+- Red CI: triage it as code, flaky or infra first; infra goes to the parent as `blocked`.
+- A new `docs/` page needs its `docs/SUMMARY.md` entry; i18n keys are dotted (`signin.title`).
+- Kill by pid, never a broad `pkill`.

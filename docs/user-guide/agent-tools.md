@@ -27,7 +27,8 @@ These tools only read. None of them changes anything.
 | `get_session` | One session. A session that failed to start includes the reason; a session another session started names it in `origin` and `origin_state`; both tools give the worktree's `parent` and `parent_state` too |
 | `list_resumable_sessions` | Sessions the AI CLIs recorded for this project that the application does not list yet, newest first, with the worktree each ran in and whether it can be resumed (`resumable` or `unresumable`, with the reason). It takes `limit` (1 to 200, 50 unless given), `offset` and an optional `worktree`. It only reads (so a Default session may call it), and it touches none of the CLIs' files. `total` counts at most the 200 newest sessions, and `provider` names the AI CLI by its tool name, such as `claude_code`. Resuming one is done in the app |
 | `read_session_output` | The most recent lines of another session's terminal, as plain text: 200 lines unless the assistant asks for a different number, and never more than 2,000. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
-| `neighbourhood` | Where the calling session stands, in one call: its own worktree and sessions, its parent worktree (with `state`, `known` or `removed`, and `recorded`, which is `false` when no parent was recorded and `default` is taken as the parent) and the parent's sessions, its siblings and its direct children, each with its sessions as `list_sessions` gives them. A `note` says when the parent is implicit, was removed, or when the session runs in `default`, which has no parent; in `default` the children that have no recorded parent are marked `implicit`. Every answer carries `max_depth`, the maximum depth in force, and the session's own worktree, its parent (a removed one too), each sibling and each child carry their `depth` and `role` (`bot`, `lead` or `worker`; see [How deep a tree of worktrees can grow](#how-deep-a-tree-of-worktrees-can-grow)). It lists only what the session [can see](#which-worktrees-a-session-can-see) |
+| `neighbourhood` | Where the calling session stands, in one call: its own worktree and sessions, its parent worktree (with `state`, `known` or `removed`, and `recorded`, which is `false` when no parent was recorded and `default` is taken as the parent) and the parent's sessions, its siblings and its direct children, each with its sessions as `list_sessions` gives them. A `note` says when the parent is implicit, was removed, or when the session runs in `default`, which has no parent; in `default` the children that have no recorded parent are marked `implicit`. Every answer carries `max_depth`, the maximum depth in force, and `session`, the caller's own `depth` and `role`; the session's own worktree, its parent (a removed one too), each sibling, each child and each listed session carry their `depth` and `role` (`coordinator` or `worker`, as stored when it was created; see [How deep a tree of worktrees can grow](#how-deep-a-tree-of-worktrees-can-grow)). It lists only what the session [can see](#which-worktrees-a-session-can-see) |
+| `start_capacity` | Whether this daemon can start one more session now, without starting anything: its cap, the live sessions, the free worker slots, and `admit` with the `reason` a refusal would give (see [Asking whether a start would be admitted](#asking-whether-a-start-would-be-admitted)). Any session may call it |
 
 Every worktree is listed, as it is in the sidebar; no name hides one.
 
@@ -37,11 +38,20 @@ These tools make changes, exactly as the sidebar does:
 |---|---|
 | `create_worktree` | Creates a worktree for a branch, as the new-worktree dialog does: under `.claude/worktrees/`, named after the branch unless a name is given. By default it makes a new branch; `existing_local` checks out a branch that exists and is free, and `track_remote` tracks a remote branch. Instead of a branch, it can take a `type`, a `ticket` and a `name`, as the new-worktree form does (see below); a worktree for an issue should be created this way, or with `github_issue`, so that it carries the issue reference; a `github_issue` call also reports what blocks the issue and its other relationships (see below). With `ai_cli`, `prompt` or `structured` it also creates the worktree's one session in the same call (see below) |
 | `rename_worktree` | Gives a worktree a new name in the sidebar, as the sidebar's rename does. Its folder and branch stay as they are. The name cannot be empty, and `default` (the project folder) cannot be renamed |
-| `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree holds at most one session by default: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back, and says to pass `allow_additional_session: true` to start another on purpose; nothing is created. With `allow_additional_session: true` (optional, default false) the call creates a second session beside the existing one and leaves that one untouched; the policy, the AI CLI check and every other check still apply |
-| `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first or to pass `allow_additional_session: true` (optional, default false) to run both on purpose; nothing is started. Policy and every other check still apply |
+| `create_session` | Creates a session in a worktree (or in `default`, the project folder) and starts it. It runs the AI CLI the assistant names, or your default AI CLI from Settings. It can also be given a first prompt to type into the new session. A worktree is bound to one session: when it already has one, the call fails with a conflict that names the worktree's main session (its name and id), says that `start_session` on that id brings it back; nothing is created. An assistant cannot ask for a second session: `allow_additional_session: true` (optional, default false) is refused by policy (`refused_by_policy`), whether or not the worktree already has a session |
+| `start_session` | Starts a session that is idle, failed, or waiting to be resumed, as **Start** in the sidebar does: a session that was running when the service last stopped resumes its conversation. Every window shows it starting, then running. A session that is already starting, running or restarting is left as it is, and the result says which it is. Starting a session while another session of its worktree is starting or running fails with a conflict that names the running one (its name and id) and says to stop it first; nothing is started. `allow_additional_session: true` (optional, default false) is refused by policy for an assistant. Policy and every other check still apply |
 | `send_session_input` | Types text into another session and submits it once, as if you had typed it there and pressed Enter. See [Reading and typing into other sessions](#reading-and-typing-into-other-sessions) |
 | `report_review_comment` | Reports the outcome of one comment of a review you sent the session: applied, or answered with a reply saying why not. See [Reporting on review comments](#reporting-on-review-comments) |
 | `send_parent_input` | Types text into the calling session's parent, without a session id, as `send_session_input` does. See [Messaging the parent](#messaging-the-parent) |
+
+#### Called by a coordinator
+
+A coordinator's `create_worktree` and `create_session` name the project (`project / worktree`
+refs) and go through the orchestrator, which places the worker; see
+[coordinators](coordinators.md#working-in-selected-projects). A project of several repositories
+gives one workspace folder with a worktree per repository
+([projects](projects.md#a-workspace-of-several-repositories)). A worker's own call to either tool
+is refused, and a project outside the selection is refused `project_not_assigned`.
 
 #### Starting the worktree's session with it
 
@@ -361,19 +371,18 @@ for an AI CLI with no structured mode. Like `ai_cli` and `prompt`, `structured` 
 falls back to `default` at its start and shows the same notice as a session created in the web
 client.
 
-### One session per worktree is a soft limit
+### One session per worktree is a binding
 
-A worktree, or `default`, holds one session unless you ask for more on purpose. `create_session`
-without `allow_additional_session` refuses a second session with the conflict described in the
-table above, so two assistants cannot end up editing the same files by accident. An assistant that
-really wants a second session passes `allow_additional_session: true`; a value that is not a
-boolean is an input error.
+A worktree, or `default`, holds one session, and an assistant cannot add another. `create_session`
+for a worktree that has a session is refused with the conflict described in the table above, and it
+names the session to bring back with `start_session`, so two assistants cannot end up editing the
+same files. `allow_additional_session: true` is refused by policy (`refused_by_policy`) for an
+assistant, whether or not the worktree has a session, on every call; a value that is not a boolean
+is an input error.
 
-When you start a second session yourself in an occupied worktree, the app asks you to confirm. An
-assistant is never asked: nobody is present to answer, and an assistant silently doubling the
-sessions in one worktree is the harm the limit guards against. So an assistant's `create_session`
-or `start_session` is refused unless it sets `allow_additional_session: true`, and no confirmation
-opens in any window.
+The binding survives a stop and start, a resume and a `/clear`: the session keeps its id and its
+worktree, and a second `create_session` for that worktree is still refused. When you start a second
+session yourself in an occupied worktree, the app asks you to confirm; that choice stays yours.
 
 The first session of a worktree is its **main session**; a session created with
 `allow_additional_session: true` beside it is a helper. The conflict names the main session.
@@ -470,6 +479,55 @@ session at all). Everything else is as for `send_session_input`: the
 option above, the folder-trust check and the one submission apply in the same way, and at
 **Confirm each send** you are asked about the parent session by its name.
 
+## Messages between a coordinator and its workers
+
+A session that a [coordinator](coordinators.md) started (a *worker*) and the coordinator's own
+session talk through messages the orchestrator stores. A message outlives a restart of either
+session and of the orchestrator, and each one is read once.
+
+| Tool | Who calls it | What it does |
+|---|---|---|
+| `ask_coordinator` | a worker | Asks its coordinator a question: `subject`, `body`, and optionally `options` to pick from. Returns the question's `request_id`; asking again with the same `request_id` and the same text returns the same question. |
+| `report_done` | a worker | Reports the unit finished: `outcome` is `succeeded` or `failed`, with a `body` and optionally the pull requests (`prs`, each a `number` and, when the project has several repositories, its `repository`). |
+| `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
+| `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
+| `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
+| `close_unit` | the coordinator | Ends a worker's unit (`session`): its state becomes `done`. |
+
+A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
+`report_done`, is refused (`worker_answer`, `coordinator_ask`).
+
+### Being told a message is waiting
+
+When a message arrives, the orchestrator types one line into the reader's session, telling it to
+call `read_inbox`. It types at most one such line until the reader acknowledges what is waiting, so
+ten questions are one line, not ten. If the line cannot be typed (the session is not running), the
+message stays stored and the next `read_inbox` returns it.
+
+### Who answers first
+
+You can answer a question from the web client too (the *Needs you* inbox). The first answer, yours
+or the coordinator's, is the one stored; a later answer is refused `already_answered`, naming who
+answered and what. An answer that arrives after the worker reported done goes to the coordinator as
+a *notice* rather than to the worker.
+
+When a worker's session ends, or its coordinator is removed, its open questions close as *asker
+gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
+
+### Refusal codes
+
+| Code | Meaning |
+|---|---|
+| `already_answered` | someone answered first; the message says who and what |
+| `question_closed` | the asker is gone, or the question was dismissed |
+| `too_large` | the subject is over 200 bytes or the body over 16 KiB |
+| `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
+| `request_mismatch` | the `request_id` was used before with other content |
+| `not_found` | no such question, unit or coordinator |
+
+You answer only from the web client: no daemon and no tool can answer or dismiss a question on your
+behalf.
+
 ## Reporting on review comments
 
 When you send a review from the Review tab
@@ -558,13 +616,80 @@ The daemon setting `session.max_depth` caps the depth (default 3, from 1 to 4; s
 - The limit binds the agent tools only, for every caller, the session in `default` too. What you
   do in the app is never refused for depth.
 
-Each location also has a role, which follows from its depth and the maximum: `bot` at depth 0
-(`default`), `worker` at the maximum depth or deeper, and `lead` in between. Under a maximum of 1,
-a worktree at depth 1 is a `worker`. The role is positional: it tells a session whether it may
-still delegate, and nothing beyond the depth limit enforces it. `neighbourhood` reports the
-maximum, and the depth and role of the session's own worktree and of every worktree it lists, so a
-session learns where it stands in the call it already makes, without walking up the chain. A
-removed parent keeps the depth it had, one above its child.
+Each session and each worktree also has a role, `coordinator` or `worker`. The daemon stores the
+role and the depth when it creates the session or the worktree, and never works them out again, so
+lowering `session.max_depth` moves no stored role. An agent cannot choose it: `create_worktree`,
+`create_session` and `start_session` take no role or depth, and one passed anyway is ignored. Every
+create stores `worker` for now, and so does the app; `default` is depth 0 and a `worker`. Sessions
+and worktrees made before the role was stored read as `worker` at the depth they had. The role does
+not stop a call: only the depth limit does. `neighbourhood` reports the maximum, the session's own
+depth and role, and the depth and role of every worktree and session it lists, so a session learns
+where it stands in the call it already makes, without walking up the chain. A removed parent keeps
+the depth it had, one above its child.
+
+### Role rules
+
+Each role has rules, set per rule under `[session.role_rules]` in the daemon configuration. A rule
+is `warn` by default: the call goes through and the daemon logs what would be refused. Set to
+`block`, the call fails `refused_by_policy` with the rule's code in `code` (the message starts with
+it too), and nothing is created or changed.
+
+| Code | Refuses |
+|---|---|
+| `worker_create_session` | a worker's `create_session` |
+| `worker_create_worktree` | a worker's `create_worktree` |
+| `worker_delete` | a worker's `delete_session` or `delete_worktree` of another session or worktree (its own stays allowed) |
+| `worker_stop` | a worker's `stop_session` of another session (its own stays allowed) |
+| `worker_interrupt` | a worker's `interrupt_session` |
+| `coordinator_write_repo` | a coordinator's tool that writes repository files or pushes; no tool does today |
+| `agent_parent` | an explicit `parent` on `create_worktree`, from any agent |
+
+Every session is a `worker` for now, so blocking a worker rule binds the session in `default` too.
+
+### Asking whether a start would be admitted
+
+Before it starts a session, a coordinator can ask the daemon whether there is room. `start_capacity`
+takes no arguments, is open to every session, changes nothing and is not itself held back by the
+start gate. It answers from the same figures and the same decision that `create_session` and a
+session-starting `create_worktree` refuse by, so for the same readings the two agree. The answer is
+advisory: memory, load and the live sessions can change before the start:
+
+```json
+{"mode": "warn", "cap": 3, "live_workers": 2, "live_coordinators": 1,
+ "free_workers": 1, "admit": true, "reason": null}
+```
+
+| Field | Means |
+|---|---|
+| `mode` | the start gate's setting, `warn` (the current default; a later release switches it to `block`) or `block`, from `[session.start_gate]` |
+| `cap` | how many workers the daemon's memory holds; `null` when the daemon cannot read its memory limit |
+| `live_workers`, `live_coordinators` | the AI CLI sessions running or starting in this daemon, by role (every session is a `worker` for now, so `live_coordinators` is `0`) |
+| `free_workers` | how many more workers fit under the cap (memory and load are judged by `admit` only); `null` with no `cap` |
+| `admit` | `true` when a worker start passes the cap, memory and load checks |
+| `reason` | `null`, or why `admit` is `false`: the text a refusal carries after `no_capacity: ` |
+
+In `warn` mode `admit` is still the decision's verdict: a start that is not admitted goes through
+and the daemon logs it. Without a memory limit only the load check runs.
+
+The coordinator's shell scripts have no cap or gate of their own any more: the coordinator skill reads
+`start_capacity` and gives the verdict to `queue.sh pop <bot> --gate PASS|FAIL "<reason>"`.
+
+### Refusal codes
+
+Every failed call carries, beside `category` and `message` under `structuredContent.error`, a
+stable `code` and a `next` line saying what to do instead. A failure with no more specific code
+carries its category's name as its code (`not_found`, `invalid_input`, `conflict`,
+`refused_by_policy`, `needs_confirmation`, `service_error`, `depth_limit`; `depth_limit` is both a
+category and the only code for it). The more specific codes are the role rules above and:
+
+| Code | Category | Means |
+|---|---|---|
+| `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
+| `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
+| `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
+| `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
+| `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
+
 
 ## Which sessions are connected
 

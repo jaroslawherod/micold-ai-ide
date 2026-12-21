@@ -11,9 +11,11 @@
 
 use std::path::PathBuf;
 
+use micold_core::depth::Role;
 use micold_core::mcp::errors::ErrorCategory;
 use micold_core::mcp::policy::{
-    decide, is_self_targeted, Caller, ConfirmedOp, CrossSessionAccess, PolicyDecision, TargetFacts,
+    decide, is_self_targeted, role_rows, role_warnings, Caller, ConfirmedOp, CrossSessionAccess,
+    PolicyDecision, RoleRow, RoleRules, RuleMode, TargetFacts,
 };
 use micold_core::mcp::tools::{
     CreateWorktreeRequest, LineCount, NonEmptyText, Operation, SessionRef, WorktreeRef,
@@ -34,6 +36,8 @@ fn caller(location: SessionLocation) -> Caller {
         project: PathBuf::from("/work/project"),
         location,
         provider: AiCli::ClaudeCode,
+        role: Role::Worker,
+        rules: RoleRules::default(),
     }
 }
 
@@ -141,6 +145,7 @@ fn the_read_only_operations_proceed_for_a_worktree_caller_and_a_default_caller()
     for operation in [
         Operation::Whoami,
         Operation::Neighbourhood,
+        Operation::StartCapacity,
         Operation::ListWorktrees { parent: None },
         Operation::ListBranches,
         Operation::ListSessions { worktree: None },
@@ -158,6 +163,30 @@ fn the_read_only_operations_proceed_for_a_worktree_caller_and_a_default_caller()
                 "a read-only operation needs no confirmation: {operation:?} from {location:?}"
             );
         }
+    }
+}
+
+/// Spec 2449 FR-008 (T008): `start_capacity` is open to any role and falls under no role row, so
+/// no rule mode can refuse or warn about it.
+#[test]
+fn start_capacity_is_open_to_any_role_and_falls_under_no_role_row() {
+    for role in [Role::Worker, Role::Coordinator] {
+        let mut who = caller(in_worktree("b"));
+        who.role = role;
+        assert!(micold_core::mcp::policy::role_rows(&who, &Operation::StartCapacity).is_empty());
+        assert!(
+            micold_core::mcp::policy::role_warnings(&who, &Operation::StartCapacity).is_empty()
+        );
+        assert_eq!(
+            decide(
+                &who,
+                &Operation::StartCapacity,
+                &TargetFacts::default(),
+                CrossSessionAccess::Off
+            ),
+            PolicyDecision::Proceed,
+            "{role:?}"
+        );
     }
 }
 
@@ -567,10 +596,11 @@ fn every_caller_may_list_resumable_sessions() {
     }
 }
 
-/// Feature 776, FR-015: the explicit request skips the occupancy check only; the policy decision
-/// for `create_session` is the same with it set, for every kind of caller.
+/// Feature 776, FR-015, as amended by spec 2415 (FR-001): the explicit request changes the policy
+/// decision for `create_session` the same way for every kind of caller and every target: it is
+/// refused, and without it the call proceeds.
 #[test]
-fn the_explicit_request_does_not_change_the_policy_decision_for_create_session() {
+fn the_explicit_request_is_refused_for_every_kind_of_caller_and_target() {
     for location in [
         SessionLocation::Default,
         SessionLocation::Worktree("a".into()),
@@ -584,11 +614,14 @@ fn the_explicit_request_does_not_change_the_policy_decision_for_create_session()
                 additional,
                 parameters: Default::default(),
             };
+            let at = format!("{location:?} {worktree:?}");
             assert_eq!(
-                decide_for(location.clone(), &ask(Additional::Yes)),
                 decide_for(location.clone(), &ask(Additional::No)),
-                "{location:?} {worktree:?}"
+                PolicyDecision::Proceed,
+                "{at}"
             );
+            let error = refusal(decide_for(location.clone(), &ask(Additional::Yes)));
+            assert_eq!(error.category, ErrorCategory::RefusedByPolicy, "{at}");
         }
     }
 }
@@ -615,5 +648,251 @@ fn report_review_comment_proceeds_for_a_worktree_caller_and_a_default_caller() {
                 "{location:?} {access:?}"
             );
         }
+    }
+}
+
+/// Spec 2415, FR-001, FR-002 (SC-003): an agent never lifts the one-session binding. Both session
+/// tools are refused by policy with the flag, for every AI CLI, from a Default and a worktree caller;
+/// without it they proceed.
+#[test]
+fn an_agent_may_not_ask_for_a_session_beside_the_bound_one() {
+    let with = |additional| {
+        let mut ops = vec![Operation::StartSession {
+            session: session(OTHER),
+            additional,
+        }];
+        for ai_cli in AiCli::ALL.map(Some).into_iter().chain([None]) {
+            for worktree in [WorktreeRef::Default, WorktreeRef::Named("b".into())] {
+                ops.push(Operation::CreateSession {
+                    worktree,
+                    ai_cli,
+                    prompt: None,
+                    additional,
+                    parameters: Default::default(),
+                });
+            }
+        }
+        ops
+    };
+    for location in [SessionLocation::Default, in_worktree("b")] {
+        for operation in with(Additional::Yes) {
+            let error = refusal(decide_for(location.clone(), &operation));
+            assert_eq!(
+                error.category,
+                ErrorCategory::RefusedByPolicy,
+                "{operation:?}"
+            );
+            assert!(error.message.contains("bound to one session"), "{error:?}");
+        }
+        for operation in with(Additional::No) {
+            assert_eq!(
+                decide_for(location.clone(), &operation),
+                PolicyDecision::Proceed,
+                "{operation:?}"
+            );
+        }
+    }
+}
+
+// --- spec 2416 (M3): role policy rows ---
+
+fn as_role(role: Role, rules: RoleRules) -> Caller {
+    Caller {
+        role,
+        rules,
+        ..caller(SessionLocation::Worktree("w".into()))
+    }
+}
+
+fn other() -> Option<SessionRef> {
+    Some(SessionRef(Uuid::from_u128(OTHER)))
+}
+
+fn create_session() -> Operation {
+    Operation::CreateSession {
+        worktree: WorktreeRef::Default,
+        prompt: None,
+        ai_cli: None,
+        additional: Additional::No,
+        parameters: Default::default(),
+    }
+}
+
+/// Each row with the operation that falls under it, for a worker (FR-001).
+fn worker_rows() -> Vec<(Operation, RoleRow)> {
+    vec![
+        (create_session(), RoleRow::WorkerCreateSession),
+        (create_worktree(), RoleRow::WorkerCreateWorktree),
+        (
+            Operation::DeleteSession { session: other() },
+            RoleRow::WorkerDelete,
+        ),
+        (
+            Operation::DeleteWorktree {
+                worktree: WorktreeRef::Named("x".into()),
+                stop_sessions: false,
+                delete_branch: false,
+            },
+            RoleRow::WorkerDelete,
+        ),
+        (
+            Operation::StopSession { session: other() },
+            RoleRow::WorkerStop,
+        ),
+        (
+            Operation::InterruptSession {
+                session: other().unwrap(),
+            },
+            RoleRow::WorkerInterrupt,
+        ),
+    ]
+}
+
+#[test]
+fn a_blocked_worker_row_refuses_with_its_code_and_reason() {
+    for (operation, row) in worker_rows() {
+        assert_eq!(
+            role_rows(&as_role(Role::Worker, RoleRules::default()), &operation),
+            vec![row]
+        );
+        let PolicyDecision::Refuse(error) = decide(
+            &as_role(Role::Worker, RoleRules::BLOCK_ALL),
+            &operation,
+            &TargetFacts::default(),
+            CrossSessionAccess::default(),
+        ) else {
+            panic!("{operation:?} is refused in block mode");
+        };
+        assert_eq!(error.category, ErrorCategory::RefusedByPolicy);
+        assert_eq!(error.message, format!("{}: {}", row.code(), row.reason()));
+    }
+}
+
+#[test]
+fn a_row_in_warn_mode_lets_the_call_through_and_reports_the_row() {
+    for (operation, row) in worker_rows() {
+        let worker = as_role(Role::Worker, RoleRules::default());
+        assert!(
+            !matches!(
+                decide(
+                    &worker,
+                    &operation,
+                    &TargetFacts::default(),
+                    CrossSessionAccess::default()
+                ),
+                PolicyDecision::Refuse(_)
+            ),
+            "{operation:?} is not refused while its row warns"
+        );
+        assert_eq!(role_warnings(&worker, &operation), vec![row]);
+    }
+    let rules = RoleRules {
+        worker_create_session: RuleMode::Block,
+        ..RoleRules::default()
+    };
+    let worker = as_role(Role::Worker, rules);
+    assert!(
+        role_warnings(&worker, &create_session()).is_empty(),
+        "a blocked row is no warning"
+    );
+}
+
+#[test]
+fn a_coordinator_falls_under_no_worker_row() {
+    for (operation, _) in worker_rows() {
+        assert!(role_rows(
+            &as_role(Role::Coordinator, RoleRules::BLOCK_ALL),
+            &operation
+        )
+        .is_empty());
+    }
+}
+
+#[test]
+fn a_worker_may_still_stop_or_delete_itself() {
+    let worker = as_role(Role::Worker, RoleRules::BLOCK_ALL);
+    for operation in [
+        Operation::StopSession { session: None },
+        Operation::DeleteSession { session: None },
+        Operation::DeleteWorktree {
+            worktree: WorktreeRef::Named("w".into()),
+            stop_sessions: true,
+            delete_branch: false,
+        },
+    ] {
+        assert!(role_rows(&worker, &operation).is_empty(), "{operation:?}");
+    }
+}
+
+#[test]
+fn a_parent_passed_by_any_agent_is_refused_in_block_mode() {
+    let with_parent = Operation::CreateWorktree(CreateWorktreeRequest::Literal {
+        branch: "feat-x".into(),
+        name: None,
+        mode: CreateMode::NewBranch,
+        start: None,
+        parent: Some(WorktreeRef::Default),
+    });
+    let rules = RoleRules {
+        agent_parent: RuleMode::Block,
+        ..RoleRules::default()
+    };
+    for role in [Role::Worker, Role::Coordinator] {
+        let PolicyDecision::Refuse(error) = decide(
+            &as_role(role, rules),
+            &with_parent,
+            &TargetFacts::default(),
+            CrossSessionAccess::default(),
+        ) else {
+            panic!("{role:?} passing parent is refused");
+        };
+        assert!(
+            error.message.starts_with("agent_parent: "),
+            "{}",
+            error.message
+        );
+    }
+    assert!(
+        !role_rows(&as_role(Role::Coordinator, rules), &create_worktree())
+            .contains(&RoleRow::AgentParent),
+        "no parent, no row"
+    );
+}
+
+#[test]
+fn no_tool_writes_the_repository_so_the_coordinator_row_matches_nothing_yet() {
+    let coordinator = as_role(Role::Coordinator, RoleRules::BLOCK_ALL);
+    for (operation, _) in worker_rows() {
+        assert!(!role_rows(&coordinator, &operation).contains(&RoleRow::CoordinatorWriteRepo));
+    }
+}
+
+#[test]
+fn every_row_has_a_distinct_code_that_names_its_setting() {
+    let codes: std::collections::BTreeSet<_> = RoleRow::ALL.iter().map(|r| r.code()).collect();
+    assert_eq!(codes.len(), RoleRow::ALL.len());
+    for row in RoleRow::ALL {
+        let toml = format!("{} = \"block\"", row.code());
+        let rules: RoleRules = toml::from_str(&toml).expect("each code is a setting key");
+        assert_eq!(rules.mode(row), RuleMode::Block);
+        assert_eq!(
+            RoleRules::default().mode(row),
+            RuleMode::Warn,
+            "warn is the default"
+        );
+    }
+}
+
+#[test]
+fn every_role_row_has_a_refusal_code_row() {
+    for row in RoleRow::ALL {
+        let entry = micold_core::mcp::errors::refusal(row.code()).expect("a refusal-code row");
+        assert_eq!(
+            entry.category,
+            ErrorCategory::RefusedByPolicy,
+            "{}",
+            row.code()
+        );
+        assert_eq!(row.refusal().refusal().code, row.code());
     }
 }

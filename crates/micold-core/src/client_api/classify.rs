@@ -101,10 +101,24 @@ pub const KINDS: &[&str] = &[
     "remove_upstream_credential",
     "map_project_upstreams",
     "list_project_registry",
+    "list_coordinators",
+    "add_project_repository",
+    "remove_project_repository",
+    "set_project_harness",
+    "list_project_warnings",
+    "list_questions",
+    "answer_question",
+    "dismiss_question",
     "update_project",
     "delete_project",
     "set_project_jira_token",
     "dismiss_tracker_notice",
+    "create_coordinator",
+    "set_coordinator_projects",
+    "start_coordinator_session",
+    "start_coordinator",
+    "remove_coordinator",
+    "get_coordinator_runtime",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
@@ -161,8 +175,13 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListGithubTokens
         | RequestBody::ListUpstreamCredentials
         | RequestBody::ListProjectRegistry
+        // #2778: the coordinator list and a project's warnings are reads, a viewer's too.
+        | RequestBody::ListCoordinators
+        | RequestBody::ListProjectWarnings { .. }
+        | RequestBody::ListQuestions { .. }
         | RequestBody::GetLabelMapping { .. }
-        | RequestBody::GetProjectSetup { .. } => Access::Read,
+        | RequestBody::GetProjectSetup { .. }
+        | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
         // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
         // streams, report its own view. None of them changes a session's content; a reported view
         // does mark the session read, as any focused window does (a follow-up of #1736).
@@ -217,7 +236,17 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RunSetup { .. }
         | RequestBody::StopSetup { .. }
         | RequestBody::OpenSetup { .. }
-        | RequestBody::CreateWorktree { .. } => Access::Write,
+        | RequestBody::CreateWorktree { .. }
+        // User-only coordinator requests (#2451, FR-012): owner and operator, never a viewer.
+        | RequestBody::CreateCoordinator { .. }
+        | RequestBody::SetCoordinatorProjects { .. }
+        // The coordinator runtime (#2460): starting a session and removing are user-only writes.
+        | RequestBody::StartCoordinatorSession { .. }
+        | RequestBody::StartCoordinator { .. }
+        | RequestBody::RemoveCoordinator { .. }
+        // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
+        | RequestBody::AnswerQuestion { .. }
+        | RequestBody::DismissQuestion { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
@@ -229,6 +258,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
         | RequestBody::DeleteProject { .. }
+        // A project's repositories (#2778): the project-settings permission.
+        | RequestBody::AddProjectRepository { .. }
+        | RequestBody::RemoveProjectRepository { .. }
+        | RequestBody::SetProjectHarness { .. }
         // A project's Jira token and tracker notice (#2341, FR-016).
         | RequestBody::SetProjectJiraToken { .. }
         | RequestBody::DismissTrackerNotice { .. }
@@ -320,7 +353,20 @@ pub fn sample(kind: &str) -> ClientRequest {
         "update_project" => r#","project":"remote:x/y","patch":{}"#,
         "delete_project" => r#","project":"remote:x/y""#,
         "set_project_jira_token" => r#","project":"remote:x/y","token":null"#,
-        "dismiss_tracker_notice" => r#","project":"remote:x/y""#,
+        "dismiss_tracker_notice" | "list_project_warnings" => r#","project":"remote:x/y""#,
+        "add_project_repository" => r#","project":"remote:x/y","url":"https://x.example/r""#,
+        "remove_project_repository" | "set_project_harness" => {
+            r#","project":"remote:x/y","repository":"r1""#
+        }
+        "list_questions" => "",
+        "answer_question" => r#","request_id":"q","text":"yes""#,
+        "dismiss_question" => r#","request_id":"q""#,
+        "create_coordinator" => r#","name":"api","projects":["a"]"#,
+        "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
+        "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
+        "remove_coordinator" | "get_coordinator_runtime" | "start_coordinator" => {
+            r#","coordinator":"c""#
+        }
         "revoke_enrollment_token" => r#","token_id":"i""#,
         "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
         "invite_create" => r#","role":"viewer""#,
@@ -473,9 +519,13 @@ mod tests {
             "list_github_tokens",
             "list_upstream_credentials",
             "list_project_registry",
+            "list_coordinators",
+            "list_project_warnings",
+            "list_questions",
             "list_interrupted_tasks",
             "list_provisioners",
             "list_provisioned_daemons",
+            "get_coordinator_runtime",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
@@ -488,6 +538,9 @@ mod tests {
             "map_project_upstreams",
             "update_project",
             "delete_project",
+            "add_project_repository",
+            "remove_project_repository",
+            "set_project_harness",
             "set_project_jira_token",
             "dismiss_tracker_notice",
             "create_enrollment_token",
@@ -513,6 +566,47 @@ mod tests {
             };
             assert_eq!(classify(&sample(kind)), expected, "{kind}");
         }
+    }
+
+    /// #2451 (FR-006, FR-012): both coordinator requests are writes, so a viewer is refused as
+    /// `forbidden` before any handler runs and owner and operator pass; neither is a daemon's.
+    #[test]
+    fn the_coordinator_requests_are_writes_for_no_daemon() {
+        for kind in ["create_coordinator", "set_coordinator_projects"] {
+            let request = sample(kind);
+            assert_eq!(classify(&request), Access::Write, "{kind}");
+            assert_eq!(request.body.daemon(), None, "{kind}");
+        }
+    }
+
+    /// #2778 M3 (T037): answering and dismissing a question are writes, so a viewer is refused
+    /// `forbidden`; listing them is a read. None names a daemon.
+    #[test]
+    fn the_question_requests_are_classified() {
+        for kind in ["answer_question", "dismiss_question"] {
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+            assert_eq!(sample(kind).body.daemon(), None, "{kind}");
+        }
+        assert_eq!(classify(&sample("list_questions")), Access::Read);
+    }
+
+    /// #2460 (contracts/coordinator-api.md): starting a coordinator session and removing a
+    /// coordinator are writes, reading its runtime a read; only the start names a daemon, so the
+    /// socket must be allowed to drive it.
+    #[test]
+    fn the_coordinator_runtime_requests_are_classified() {
+        let start = sample("start_coordinator_session");
+        assert_eq!(classify(&start), Access::Write);
+        assert_eq!(start.body.daemon(), Some("d"));
+        let restart = sample("start_coordinator");
+        assert_eq!(classify(&restart), Access::Write);
+        assert_eq!(restart.body.daemon(), None);
+        let remove = sample("remove_coordinator");
+        assert_eq!(classify(&remove), Access::Write);
+        assert_eq!(remove.body.daemon(), None);
+        let get = sample("get_coordinator_runtime");
+        assert_eq!(classify(&get), Access::Read);
+        assert_eq!(get.body.daemon(), None);
     }
 
     /// #2630 T005 (contracts/client-api.md): restarting a session takes what ending it takes.

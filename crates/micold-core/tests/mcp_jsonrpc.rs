@@ -176,7 +176,12 @@ fn a_failure_result_names_its_category_and_message() {
     assert_eq!(result["content"][0]["text"], "not_found: no such session");
     assert_eq!(
         result["structuredContent"]["error"],
-        json!({"category": "not_found", "message": "no such session"})
+        json!({
+            "category": "not_found",
+            "code": "not_found",
+            "message": "no such session",
+            "next": micold_core::mcp::errors::ErrorCategory::NotFound.refusal().next,
+        })
     );
 }
 

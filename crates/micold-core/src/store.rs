@@ -18,6 +18,7 @@
 //! project's own state file and stops carrying it in the catalog.
 
 use crate::daemons::DaemonId;
+use crate::depth::{Depth, Role, Standing};
 use crate::pane_layout::PaneLayout;
 use crate::project::{Availability, Project};
 use crate::review::store::ReviewFile;
@@ -249,6 +250,10 @@ struct StoredProject {
     sessions: Vec<StoredSession>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     worktree_display_names: BTreeMap<String, String>,
+    /// The coordinator whose state area this is (#2460 M1); absent for any other project, so an
+    /// older catalog reads unchanged.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    area: Option<crate::project::CoordinatorAreaTag>,
 }
 
 /// The persisted shape of a session (FR-020): identity, location, last-known title. Lifecycle
@@ -298,6 +303,14 @@ pub struct StoredSession {
     /// so no `schema_version` bump, as for `attention_seq` (research R1).
     #[serde(default)]
     unread: bool,
+    /// The role stored when the session was created (spec 2414 FR-001). Additive, defaulted and
+    /// not written when unknown, so a record from before the feature loads with none and no
+    /// `schema_version` bump is needed; the daemon reads it as `worker` (FR-007).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    role: Option<Role>,
+    /// The depth stored with the role; same rules.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    depth: Option<u8>,
     /// The session that started this one (feature 551, FR-006). Additive and defaulted, absent
     /// for a top-level session: no `schema_version` bump, a file without it loads every session
     /// top-level (FR-015). Only the id is stored; the status is runtime.
@@ -496,6 +509,8 @@ impl StoredSession {
             provider: session.provider.into(),
             attention_seq: session.attention_seq,
             unread: session.unread,
+            role: session.standing.map(Standing::role),
+            depth: session.standing.map(|s| s.depth().0),
             origin: session.origin.map(|o| o.id.0),
             origin_rejected: session.origin_rejected,
             agents: session.agents.clone(),
@@ -537,6 +552,11 @@ impl StoredSession {
         session.archived = self.archived;
         session.attention_seq = self.attention_seq;
         session.unread = self.unread;
+        // A record with a depth stored its role too; one without either is filled by the daemon
+        // after load with the migration default (spec 2414 FR-007).
+        session.standing = self
+            .depth
+            .map(|depth| Standing::stored(self.role.unwrap_or(Role::Worker), Depth(depth)));
         session.origin = self.origin.map(|id| crate::origin::SessionOrigin {
             id: SessionId::from_uuid(id),
             status: crate::origin::OriginStatus::Known,
@@ -585,6 +605,7 @@ impl StoredCatalog {
                         .get(&p.path)
                         .cloned()
                         .unwrap_or_default(),
+                    area: p.area.clone(),
                 })
                 .collect(),
         }
@@ -620,6 +641,7 @@ impl StoredCatalog {
                     // Availability is not persisted; assume available until the caller
                     // refreshes it against the filesystem (FR-022).
                     availability: Availability::Available,
+                    area: p.area,
                 }
             })
             .collect();
@@ -652,6 +674,7 @@ impl StoredCatalog {
             // Spec 1857: likewise; the legacy catalog fallback leaves them empty.
             worktree_ids: BTreeMap::new(),
             worktree_parents: BTreeMap::new(),
+            worktree_roles: BTreeMap::new(),
         }
     }
 }
@@ -738,6 +761,10 @@ struct StoredProjectState {
     /// serialization rules as `worktree_ids`.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     worktree_parents: BTreeMap<WorktreeId, ParentLink>,
+    /// The role and depth of each worktree created with no parent link (spec 2414 D3), keyed by
+    /// id; same serialization rules as `worktree_ids`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    worktree_roles: BTreeMap<WorktreeId, Standing>,
 }
 
 /// A stored issue source this build cannot read is no memory (feature 533, FR-016): it reads as
@@ -785,6 +812,11 @@ impl StoredProjectState {
                 .unwrap_or_default(),
             worktree_parents: ws
                 .worktree_parents
+                .get(project_path)
+                .cloned()
+                .unwrap_or_default(),
+            worktree_roles: ws
+                .worktree_roles
                 .get(project_path)
                 .cloned()
                 .unwrap_or_default(),
@@ -1612,6 +1644,13 @@ impl ProjectStore for JsonFileStore {
                             .worktree_parents
                             .insert(project.path.clone(), state.worktree_parents);
                     }
+                    if state.worktree_roles.is_empty() {
+                        workspace.worktree_roles.remove(&project.path);
+                    } else {
+                        workspace
+                            .worktree_roles
+                            .insert(project.path.clone(), state.worktree_roles);
+                    }
                     match state.issue_source {
                         Some(source) => {
                             workspace.issue_sources.insert(project.path.clone(), source);
@@ -1651,6 +1690,7 @@ impl ProjectStore for JsonFileStore {
                     workspace.issue_sources.remove(&project.path);
                     workspace.worktree_ids.remove(&project.path);
                     workspace.worktree_parents.remove(&project.path);
+                    workspace.worktree_roles.remove(&project.path);
                 }
             }
         }
@@ -1987,6 +2027,50 @@ mod attention_seq_tests {
     }
 
     #[test]
+    fn a_session_stored_without_role_or_depth_loads_with_no_standing() {
+        let before_the_feature = r#"{ "id": "00000000-0000-0000-0000-000000002414" }"#;
+        let stored: StoredSession = serde_json::from_str(before_the_feature)
+            .expect("a session written before spec 2414 still loads");
+        assert_eq!(
+            stored.into_session().standing,
+            None,
+            "nothing was stored, so the daemon fills it from the location"
+        );
+    }
+
+    #[test]
+    fn a_sessions_standing_round_trips_and_an_unset_one_is_not_written() {
+        let mut session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
+        let plain = serde_json::to_value(StoredSession::from_session(&session)).unwrap();
+        assert!(
+            plain.get("role").is_none() && plain.get("depth").is_none(),
+            "no standing, no keys: {plain}"
+        );
+
+        session.standing = Some(Standing::worker(crate::depth::Depth(2)));
+        let json = serde_json::to_string(&StoredSession::from_session(&session)).unwrap();
+        assert!(json.contains(r#""role":"worker""#), "{json}");
+        let back = serde_json::from_str::<StoredSession>(&json)
+            .unwrap()
+            .into_session();
+        assert_eq!(back.standing, session.standing, "role and depth survive");
+    }
+
+    #[test]
+    fn a_coordinator_standing_round_trips_with_its_role_and_depth() {
+        let mut session = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
+        session.standing = Some(Standing::stored(Role::Coordinator, crate::depth::Depth(1)));
+        let json = serde_json::to_string(&StoredSession::from_session(&session)).unwrap();
+        assert!(json.contains(r#""role":"coordinator""#), "{json}");
+        let back = serde_json::from_str::<StoredSession>(&json)
+            .unwrap()
+            .into_session();
+        let standing = back.standing.expect("a stored standing loads back");
+        assert_eq!(standing.role(), Role::Coordinator, "role survives");
+        assert_eq!(standing.depth(), crate::depth::Depth(1), "depth survives");
+    }
+
+    #[test]
     fn a_session_stored_without_an_attention_sequence_reads_as_zero() {
         let before_the_feature = r#"{ "id": "00000000-0000-0000-0000-000000000039" }"#;
         let stored: StoredSession = serde_json::from_str(before_the_feature)
@@ -2312,6 +2396,7 @@ mod worktree_parent_tests {
                         removed: false,
                         last_name: "p".into(),
                         depth: Some(2),
+                        role: None,
                     },
                 )]),
             )]),
@@ -2389,8 +2474,43 @@ mod worktree_parent_tests {
             removed: false,
             last_name: String::new(),
             depth: None,
+            role: None,
         };
         assert_eq!(serde_json::to_value(&root).unwrap()["parent"], "default");
+    }
+
+    #[test]
+    fn worktree_roles_round_trip_and_a_file_without_them_loads_an_empty_map() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        let store = JsonFileStore::at(dir.path().join("projects.json"));
+        let (mut ws, _, _) = workspace_with_links(&project);
+        let unlinked = WorktreeId::mint();
+        ws.worktree_roles = BTreeMap::from([(
+            project.clone(),
+            BTreeMap::from([(unlinked, Standing::worker(crate::depth::Depth(1)))]),
+        )]);
+        store.save(&ws).unwrap();
+        let loaded = store.load().workspace;
+        assert_eq!(
+            loaded.worktree_roles[&project][&unlinked],
+            Standing::worker(crate::depth::Depth(1)),
+            "the role-only record survives a round trip"
+        );
+
+        let old: StoredProjectState =
+            serde_json::from_str(r#"{"schema_version":1,"sessions":[]}"#).unwrap();
+        assert!(
+            old.worktree_roles.is_empty(),
+            "a file written before the feature has no roles"
+        );
+        let empty = StoredProjectState::from_workspace(&Workspace::default(), &project);
+        let json = serde_json::to_value(&empty).unwrap();
+        assert!(
+            json.get("worktree_roles").is_none(),
+            "omitted when empty: {json}"
+        );
     }
 
     #[test]

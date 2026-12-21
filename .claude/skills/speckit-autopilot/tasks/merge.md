@@ -6,19 +6,20 @@ owns the merge. Only red, pending, conflicting or draft PRs and the `wait-merge.
 merge; never bypass or force. **CI is the gate**: a push needs no local gate record. Branches take
 `main` by `git merge origin/main` and fast-forward pushes, never a rebase or force push.
 
-Run `scripts/autopilot/wait-merge.sh <n>` detached (it runs as long as CI does), wait on its last line:
+**Before arming the wait**, run the loop of [premerge.md](premerge.md). Then run `scripts/autopilot/wait-merge.sh <n>` detached (it runs as long as CI does), wait on its last line:
 
 ```bash
-log="$SCRATCHPAD/pr-<n>.log"
+mkdir -p .autopilot/logs; log=.autopilot/logs/pr-<n>.log   # wait-merge.sh logs beside it
 # The wrapper writes its own pid: `setsid` may fork, so `$!` is not the process to watch.
-AUTOPILOT_LOG_DIR="$SCRATCHPAD" setsid nohup \
+setsid nohup \
   bash -c 'echo $$ >"$0.pid"; scripts/autopilot/wait-merge.sh <n>; echo "WAIT_EXIT=$?"' "$log" \
   >"$log" 2>&1 &
 # then, with run_in_background (stops too if the script was killed without a result):
-until grep -q '^WAIT_EXIT=' "$log" || ! kill -0 "$(cat "$log.pid")" 2>/dev/null; do sleep 30; done
+until grep -q '^WAIT_EXIT=' "$log" || ! kill -0 "$(cat "$log.pid")" 2>/dev/null; do scripts/autopilot/unit-state.sh beat; sleep 30; done
 tail -6 "$log"
 ```
 
+A daemon restart kills this wait and wakes nobody: on any wake, `gh pr view <n> --json state` before waiting again (`resume.sh` prints `MERGED-WHILE-AWAY`). It keeps `.autopilot/watcher-<n>.json` (pid, beat) and logs under `.autopilot/logs/` ([formats](../schemas/formats.md)).
 It waits for `ci complete`, runs the verdict guard and squash-merges pinned to the head; never merge
 by hand (`gate-hook.sh` denies it), `--delete-branch` or `--admin`. Tooling-only diffs: [ci.md](ci.md). A docs-only chore (no tests, only the completeness check): [docs-only.md](docs-only.md). The e2e jobs run on a PR only on demand: [e2e.md](e2e.md), before merging a change they cover.
 
@@ -53,7 +54,7 @@ never do. The guard comments `verdict carried <H> -> <P>` once per pair and prin
 | `SKIPPED-CI <n> <head> <checks>` | Printed above `MERGED`: record the skipped checks in the ledger and the epic checklist. |
 | `RED <n> <run> <log>` | In this flow's code: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with the log path and `tasks/red-ci.md` to read, at most 3 attempts. Outside it: [ci.md](ci.md). |
 | `CHECKLESS <n> <reason>` | [ci.md](ci.md), *A PR with no checks*, then run the script again. |
-| `VERDICT-REFUSED <n> reviewed <H\|none> current <P> re-review: <why>` | Do not merge. Continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*): review the current head (the fix diff since `H`), fix, record the new round with `record-verdict.sh`, push, and run the script again. |
+| `VERDICT-REFUSED <n> reviewed <H\|none> current <P> re-review: <why>` | Do not merge. The head moved after the check, or the check was skipped: continue the unit that opened the PR ([dispatch.md](dispatch.md), *Continuing a unit*) with [premerge.md](premerge.md), then run the script again. |
 | `MERGE-FAILED <n> <message>` | [ci.md](ci.md), *Merge problems*, then run the script again. |
 | `CLOSED <n>` | Someone closed the PR. Escalate (category 1); never reopen it unasked. |
 | `TIMEOUT <n> <what>` or no result line | Check `gh auth status` and the PR by hand, then run the script again. A timeout means 6 h passed: CI is stuck or queued, so say so in one line and re-arm once; do not re-arm a third time without asking. |

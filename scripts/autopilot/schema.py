@@ -15,6 +15,9 @@ and documents use (block maps and lists, flow lists and maps, quoted and plain s
   schema.py decision-add <ledger> <phase> <question> <answer> <by> <evidence>
                                           append the next D<n> row to a YAML ledger's decisions
   schema.py escalation <ledger> clear|set <text>   set a YAML ledger's escalation field (clear: `None.`)
+  schema.py set <ledger> <key> <value>    set a top-level string field of a YAML ledger (ledger-repair.sh)
+  schema.py link-pr <ledger> <pr> <milestone-id|design>
+                                          give a milestone its `pr`, or append a `design` entry to `prs`
   schema.py drift [--fix]                 skill files and scripts against the schemas
 """
 import json
@@ -496,7 +499,7 @@ def scanned():
                 files.append(os.path.join(base, n))
     sd = os.path.join(ROOT, "scripts", "autopilot")
     scripts = [os.path.join(sd, n) for n in sorted(os.listdir(sd)) if n.endswith((".sh", ".py")) and n != "schema.py"]
-    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f or os.sep + "orchestrator-bot" + os.sep in f), scripts
+    return sorted(f for f in files if os.sep + "speckit-autopilot" + os.sep in f or os.sep + "coordinator" + os.sep in f), scripts
 
 
 def all_field_names(fields, acc):
@@ -658,6 +661,26 @@ def decision_add(path, phase, question, answer, by, evidence):
     return row["id"]
 
 
+def link_pr(path, pr, target):
+    """Link PR <pr> to milestone <target> (its `pr` line, inserted after `- id:`) or, for `design`,
+    append `{pr, purpose: design, state: open}` to `prs`; as text, parse-checked. A milestone that
+    is missing or already has a `pr` is an error."""
+    if target == "design":
+        list_add(path, "prs", [{"pr": pr, "purpose": "design", "state": "open"}])
+        return
+    lines, idx, end = _lines_of(path, "milestones")
+    k = next((i for i in range(idx + 1, end) if re.fullmatch(r"\s*- id: %s\s*" % re.escape(target), lines[i])), None)
+    if k is None:
+        raise ValueError("no milestone %s" % target)
+    ind = len(lines[k]) - len(lines[k].lstrip()) + 2
+    stop = next((j for j in range(k + 1, end) if len(lines[j]) - len(lines[j].lstrip()) < ind), end)
+    if any(re.match(r" {%d}pr:" % ind, ln) for ln in lines[k + 1:stop]):
+        raise ValueError("milestone %s already has a pr" % target)
+    lines.insert(k + 1, " " * ind + "pr: %d" % pr)
+    _write_checked(path, lines, "milestones",
+                   lambda v: any(m.get("id") == target and m.get("pr") == pr for m in v or []))
+
+
 def reviews_tsv(doc):
     return "\n".join("\t".join(str(r.get(k, "")) for k in ("review", "round", "scope", "head", "verdict"))
                      for r in doc.get("reviews") or [])
@@ -680,7 +703,13 @@ def main(argv):
                 return 2
             load(args[0])
             try:
-                errs = validate(args[0], parse(read_doc(args[1])))
+                text = read_doc(args[1])
+                # a JSON document (.autopilot/unit-state.json) is read as JSON, anything else as the YAML subset
+                try:
+                    doc = json.loads(text) if text.lstrip().startswith("{") else parse(text)
+                except ValueError as e:
+                    raise YamlError(str(e))
+                errs = validate(args[0], doc)
             except YamlError as e:
                 errs = ["invalid document: %s" % e]
             print("\n".join(errs) if errs else "valid " + args[0])
@@ -720,6 +749,16 @@ def main(argv):
                 print("usage: schema.sh escalation <ledger> clear | set <text>", file=sys.stderr)
                 return 2
             set_field(args[0], "escalation", args[2] if args[1] == "set" else "None.")
+        elif cmd == "set":
+            if len(args) != 3:
+                print("usage: schema.sh set <ledger> <key> <value>", file=sys.stderr)
+                return 2
+            set_field(args[0], args[1], args[2])
+        elif cmd == "link-pr":
+            if len(args) != 3 or not args[1].lstrip("#").isdigit():
+                print("usage: schema.sh link-pr <ledger> <pr> <milestone-id|design>", file=sys.stderr)
+                return 2
+            link_pr(args[0], int(args[1].lstrip("#")), args[2])
         elif cmd == "render":
             print(render(args[0], parse(read_doc(args[1]))), end="")
         elif cmd == "receive":

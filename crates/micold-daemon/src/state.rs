@@ -123,6 +123,11 @@ pub struct DaemonState {
     /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
     /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
     peer_gateway: Mutex<Option<Arc<dyn crate::mcp::peer::PeerGateway>>>,
+    /// The commit watcher of each coordinator state area on this daemon, by coordinator id (#2460
+    /// FR-019): started when an area is created or found at boot, dropped when it is removed.
+    area_watches: Mutex<BTreeMap<String, crate::state_area::AreaWatch>>,
+    /// The areas with a commit not yet backed up to the orchestrator (#2460 M4, FR-022).
+    dirty_areas: Arc<crate::state_area::DirtyAreas>,
     /// The tokens held for the work orders in hand, in memory only (#2126 M5b, FR-009). Its own
     /// field: a git helper's answer never waits on `inner`.
     task_tokens: crate::task_tokens::TaskTokens,
@@ -198,6 +203,8 @@ pub struct DaemonState {
     /// 1210, research R7). Its own mutex: the hook receiver reads it on every `PreToolUse`, and it
     /// is never held across anything else.
     guards: Mutex<HashMap<SessionId, crate::hooks::GuardState>>,
+    /// The sessions at a workspace root (#2778 M2): launched with the guard off.
+    workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<PathBuf>>>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -810,6 +817,9 @@ const PLAN_USAGE_UNCHANGED_SECS: i64 = 60;
 
 /// Build a fresh [`Proc`] around a spawned PTY, with a session-lived framer.
 /// The variable Pi's activity component reads to find its log (feature 029, contracts/pi-cli.md).
+/// Makes the `claude` CLI load the `CLAUDE.md` of its `--add-dir` directories.
+const ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+
 const PI_ACTIVITY_LOG_VAR: &str = "MICOLD_PI_ACTIVITY_LOG";
 
 /// The component itself, compiled into this binary so it travels with the session service
@@ -1475,6 +1485,8 @@ impl DaemonState {
             }),
             next_id: AtomicU64::new(1),
             peer_gateway: Mutex::new(None),
+            area_watches: Mutex::new(BTreeMap::new()),
+            dirty_areas: Arc::default(),
             task_tokens: crate::task_tokens::TaskTokens::in_base(
                 &crate::task_tokens::TaskTokens::base_dir(),
             ),
@@ -1500,6 +1512,7 @@ impl DaemonState {
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
             guards: Mutex::new(HashMap::new()),
+            workspace_sessions: Mutex::new(std::collections::HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
             relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
@@ -1820,6 +1833,293 @@ impl DaemonState {
     /// Record the data directory pasted images are kept in (feature 487). A no-op if already set.
     pub fn set_pasted_data_dir(&self, dir: PathBuf) {
         let _ = self.pasted_data_dir.set(dir);
+    }
+
+    /// The data directory, once the service recorded it ([`Self::set_pasted_data_dir`]).
+    pub fn data_dir(&self) -> Option<&Path> {
+        self.pasted_data_dir.get().map(PathBuf::as_path)
+    }
+
+    // --- #2460 M1: coordinator state areas (FR-017 to FR-020) ---
+
+    /// Start a coordinator's session in its state area (`CoordinatorSessionStart`,
+    /// contracts/link-protocol.md): create the area unless `require_existing` (then a missing one
+    /// is [`StartRefusal::AreaMissing`] and nothing is made), register its tagged project, watch
+    /// it, and create one structured session at its worktree, role coordinator at depth 0. The
+    /// caller starts the session. **Blocking**: it runs `git`.
+    pub fn start_coordinator_session(
+        &self,
+        coordinator: &str,
+        name: &str,
+        provider: AiCli,
+        require_existing: bool,
+    ) -> Result<crate::state_area::Started, crate::state_area::StartRefusal> {
+        use crate::state_area::{StartRefusal, StateArea, WORKTREE};
+        let data = self.data_dir().ok_or(StartRefusal::NoDataDir)?;
+        let area = StateArea::at(data, coordinator).map_err(StartRefusal::InvalidId)?;
+        if require_existing && !area.exists_once_shaped() {
+            return Err(StartRefusal::AreaMissing);
+        }
+        let area_created = area.ensure(name).map_err(StartRefusal::Io)?;
+        if area_created {
+            self.dirty_areas.mark(coordinator);
+        }
+        let tag = micold_core::project::CoordinatorAreaTag {
+            coordinator: coordinator.to_string(),
+            name: name.to_string(),
+        };
+        self.lock()
+            .catalog
+            .register_area_project(
+                area.repo(),
+                tag,
+                &micold_core::fs_scan::StdFolderScanner::new(),
+            )
+            .map_err(StartRefusal::Io)?;
+        self.watch_area(&area);
+        self.refresh_worktrees(area.repo());
+        // A restart after the session ended (FR-009): a session that no longer runs in the area
+        // is archived, so the new one takes its place (review A M3 F6). One that runs holds it.
+        if require_existing {
+            let mut inner = self.lock();
+            if let Some((ended, false)) = inner.catalog.occupant(area.repo(), WORKTREE) {
+                if !inner.sessions.contains_key(&ended) {
+                    inner
+                        .catalog
+                        .archive_session(ended)
+                        .map_err(StartRefusal::Io)?;
+                }
+            }
+        }
+        let session = self
+            .create_session_in_mode(
+                area.repo(),
+                WORKTREE,
+                provider,
+                SessionKind::Structured,
+                PermissionMode::Default,
+                micold_core::occupancy::Additional::No,
+                micold_core::depth::Standing::coordinator_area(),
+            )
+            .map_err(StartRefusal::Create)?;
+        Ok(crate::state_area::Started {
+            session,
+            area_created,
+        })
+    }
+
+    /// Lay out the workspace root of a several-repository task and create its session there
+    /// (`WorkspaceProvision`, #2778 M2, FR-090 to FR-097): the root is `<data>/workspaces/<unit>`,
+    /// registered as a tagged project (announced to no orchestrator, like a state area), the
+    /// session a worker at the root whose settings file carries the plan's deny rules. The guard
+    /// stays off for it: the root's links lead outside it, and the deny rules are the boundary.
+    /// The caller starts the session. **Blocking**: it reads the worktrees.
+    pub fn start_workspace_session(
+        &self,
+        unit: &str,
+        name: &str,
+        provider: AiCli,
+        worktrees: &[(String, PathBuf)],
+        harness: &str,
+    ) -> Result<
+        (
+            SessionId,
+            micold_core::orchestrator::workspace::WorkspacePlan,
+        ),
+        crate::workspace_root::WorkspaceRefusal,
+    > {
+        let valid = !unit.is_empty()
+            && unit.len() <= 64
+            && unit
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !valid {
+            return Err(crate::workspace_root::WorkspaceRefusal::InvalidUnit);
+        }
+        if !worktrees.iter().any(|(label, _)| label == harness) {
+            return Err(crate::workspace_root::WorkspaceRefusal::HarnessMissing);
+        }
+        let data = self
+            .data_dir()
+            .ok_or(crate::workspace_root::WorkspaceRefusal::NoDataDir)?;
+        let root = data.join("workspaces").join(unit);
+        let managed: Vec<String> = micold_core::worktree_guard::DENY_RULES
+            .iter()
+            .map(|r| (*r).to_owned())
+            .collect();
+        let plan = crate::workspace_root::provision_workspace(&root, worktrees, harness, &managed)
+            .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        let tag = micold_core::project::CoordinatorAreaTag {
+            coordinator: format!("workspace-{unit}"),
+            name: name.to_owned(),
+        };
+        self.lock()
+            .catalog
+            .register_area_project(&root, tag, &micold_core::fs_scan::StdFolderScanner::new())
+            .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        let root = micold_core::project::canonicalize_best_effort(&root);
+        let session = self
+            .create_session_in_mode(
+                &root,
+                "",
+                provider,
+                SessionKind::Structured,
+                PermissionMode::Default,
+                micold_core::occupancy::Additional::No,
+                micold_core::depth::Standing::worker(micold_core::depth::Depth(0)),
+            )
+            .map_err(crate::workspace_root::WorkspaceRefusal::Create)?;
+        if let Some(hooks) = self.hooks.get() {
+            hooks.set_workspace_deny(session, plan.deny.clone());
+        }
+        self.set_session_guard(session, crate::hooks::GuardState::Off);
+        self.workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                session,
+                worktrees.iter().map(|(_, path)| path.clone()).collect(),
+            );
+        Ok((session, plan))
+    }
+
+    /// Whether `coordinator`'s area is on this daemon, its lost worktree aside (#2460 M5).
+    pub fn has_coordinator_area(&self, coordinator: &str) -> bool {
+        self.data_dir()
+            .and_then(|data| crate::state_area::StateArea::at(data, coordinator).ok())
+            .is_some_and(|area| area.exists())
+    }
+
+    /// Restore a coordinator's area from the orchestrator's backup `bundle`
+    /// (`CoordinatorAreaRestore`, #2460 M5, FR-024): a restored area's tagged project is registered
+    /// and the area watched, as a created one's is. An area that is there is left as it is. A bundle
+    /// that does not verify is `InvalidData` and leaves nothing. **Blocking**: it runs `git`.
+    pub fn restore_coordinator_area(
+        &self,
+        coordinator: &str,
+        name: &str,
+        bundle: &[u8],
+    ) -> io::Result<crate::state_area::Restore> {
+        use crate::state_area::{Restore, StateArea};
+        let data = self
+            .data_dir()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data directory"))?;
+        let area = StateArea::at(data, coordinator)?;
+        let restore = area.restore(bundle)?;
+        if matches!(restore, Restore::Restored { .. }) {
+            let tag = micold_core::project::CoordinatorAreaTag {
+                coordinator: coordinator.to_string(),
+                name: name.to_string(),
+            };
+            self.lock().catalog.register_area_project(
+                area.repo(),
+                tag,
+                &micold_core::fs_scan::StdFolderScanner::new(),
+            )?;
+            self.watch_area(&area);
+            self.refresh_worktrees(area.repo());
+        }
+        Ok(restore)
+    }
+
+    /// Replace the area's `ledger.md` and commit it (`CoordinatorLedgerWrite`). `NotFound` when
+    /// the area is absent. **Blocking**.
+    pub fn write_coordinator_ledger(&self, coordinator: &str, content: &str) -> io::Result<()> {
+        let data = self
+            .data_dir()
+            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "no data directory"))?;
+        crate::state_area::StateArea::at(data, coordinator)?.write_ledger(content)?;
+        self.dirty_areas.mark(coordinator);
+        Ok(())
+    }
+
+    /// The areas with a commit not yet backed up (#2460 M4, FR-022).
+    pub fn dirty_areas(&self) -> &Arc<crate::state_area::DirtyAreas> {
+        &self.dirty_areas
+    }
+
+    /// The ids of the coordinators whose area is on this daemon, sorted. **Blocking**.
+    pub fn area_ids(&self) -> Vec<String> {
+        let Some(data) = self.data_dir() else {
+            return Vec::new();
+        };
+        crate::state_area::existing(data)
+            .into_iter()
+            .filter(|id| crate::state_area::StateArea::at(data, id).is_ok_and(|a| a.exists()))
+            .collect()
+    }
+
+    /// The backup bundle of `coordinator`'s area over `cap` (#2460 M4, FR-022), `None` when the
+    /// area is not here. **Blocking**: it runs `git`.
+    pub fn area_bundle(
+        &self,
+        coordinator: &str,
+        cap: u64,
+    ) -> io::Result<Option<crate::state_area::AreaBundle>> {
+        let Some(data) = self.data_dir() else {
+            return Ok(None);
+        };
+        let area = crate::state_area::StateArea::at(data, coordinator)?;
+        if !area.exists() {
+            return Ok(None);
+        }
+        area.bundle(cap).map(Some)
+    }
+
+    /// Remove a coordinator's area (`CoordinatorAreaRemove`, FR-020): stop its watcher, forget its
+    /// project with its sessions, delete its directory. An absent area is a success. Returns the
+    /// sessions' processes for the caller to kill outside the lock. **Blocking**.
+    pub fn remove_coordinator_area(&self, coordinator: &str) -> io::Result<Vec<Arc<PtySession>>> {
+        let Some(data) = self.data_dir() else {
+            return Ok(Vec::new());
+        };
+        let area = crate::state_area::StateArea::at(data, coordinator)?;
+        self.area_watches
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(coordinator);
+        let known = self.lock().catalog.area_of(area.repo()).is_some();
+        let ptys = if known {
+            self.forget_project(area.repo())?
+        } else {
+            Vec::new()
+        };
+        area.remove()?;
+        Ok(ptys)
+    }
+
+    /// Watch every area found under the data directory again (FR-019 after a restart).
+    /// **Blocking**: reads the directory.
+    pub fn watch_existing_areas(&self) {
+        let Some(data) = self.data_dir() else {
+            return;
+        };
+        for id in crate::state_area::existing(data) {
+            match crate::state_area::StateArea::at(data, &id) {
+                Ok(area) if area.exists() => self.watch_area(&area),
+                _ => {}
+            }
+        }
+    }
+
+    /// The coordinator `project` is the state area of, when it is one (#2460 FR-018).
+    pub fn area_of(&self, project: &Path) -> Option<micold_core::project::CoordinatorAreaTag> {
+        self.lock().catalog.area_of(project)
+    }
+
+    fn watch_area(&self, area: &crate::state_area::StateArea) {
+        let mut watches = self.area_watches.lock().unwrap_or_else(|e| e.into_inner());
+        if watches.contains_key(area.coordinator()) {
+            return;
+        }
+        match area.watch(&self.dirty_areas) {
+            Ok(watch) => {
+                watches.insert(area.coordinator().to_string(), watch);
+            }
+            Err(e) => {
+                tracing::warn!(coordinator = %area.coordinator(), error = %e, "the state area is not watched; its changes are not committed");
+            }
+        }
     }
 
     /// Record where terminal histories are saved (feature 041). A no-op if already set.
@@ -2535,6 +2835,7 @@ impl DaemonState {
         kind: SessionKind,
     ) -> Vec<OsString> {
         let mut extra = self.activity_launch_for(id, spec);
+        extra.extend(self.workspace_launch_for(id, spec));
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2556,6 +2857,29 @@ impl DaemonState {
         }
         extra.extend(binding);
         extra
+    }
+
+    /// A workspace session's directory arguments (#2778 M2, FR-091): one `--add-dir <worktree>` per
+    /// repository and the variable that makes the CLI load those directories' `CLAUDE.md` (a
+    /// nested one is not found through the root's links). Nothing for any other session.
+    fn workspace_launch_for(&self, id: SessionId, spec: &mut LaunchSpec) -> Vec<OsString> {
+        let worktrees = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned();
+        let Some(worktrees) = worktrees else {
+            return Vec::new();
+        };
+        spec.env.push((
+            ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR.to_owned(),
+            "1".to_owned(),
+        ));
+        worktrees
+            .into_iter()
+            .flat_map(|path| ["--add-dir".into(), path.into_os_string()])
+            .collect()
     }
 
     /// The arguments that bind an AI-CLI session to the tool server (feature 034, FR-002), appended
@@ -2693,7 +3017,16 @@ impl DaemonState {
         let receiver = self.hooks.get()?;
         // Decided here, once per launch: the deny rules go into the file below and the hook guard
         // is frozen with the same answer (feature 1210, FR-008, R7).
-        let guard = self.guard_state_for(id);
+        let guard = if self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(&id)
+        {
+            crate::hooks::GuardState::Off
+        } else {
+            self.guard_state_for(id)
+        };
         // Where the session's own status line is looked up (feature 490, research R4).
         let status = crate::hooks::StatusContext {
             cwd: spec.cwd.clone(),
@@ -5344,6 +5677,7 @@ impl DaemonState {
                     structured: Some(false),
                     additional: micold_core::occupancy::Additional::No,
                     parameters: None,
+                    standing: self.location_standing(project, worktree_dir),
                 };
                 crate::ops::create_session_with_prompt(self, new, Some(first)).await
             }
@@ -5448,6 +5782,37 @@ impl DaemonState {
             })
             .map(|(id, live)| (*id, live.last_active))
             .collect()
+    }
+
+    /// The live AI CLI sessions of every project of this daemon, as `(workers, coordinators)`:
+    /// the liveness of [`Self::running_sessions_in`] plus sessions still starting; a session stored without a role is a
+    /// worker (spec 2449, the start gate).
+    pub fn live_session_counts(&self) -> (u64, u64) {
+        let inner = self.lock();
+        let workspace = inner.catalog.workspace();
+        let (mut workers, mut coordinators) = (0, 0);
+        // A session still starting counts too, even before it has an entry in `sessions`.
+        let mut ids: std::collections::BTreeSet<SessionId> =
+            inner.starting.keys().copied().collect();
+        ids.extend(inner.sessions.iter().filter_map(|(id, live)| {
+            live.procs
+                .get(&SessionProcess::Primary)
+                .is_some_and(|p| p.is_alive())
+                .then_some(*id)
+        }));
+        for id in &ids {
+            let Some((_, session)) = workspace.find_session(*id) else {
+                continue;
+            };
+            if session.mode != TerminalMode::AiCli || session.archived {
+                continue;
+            }
+            match session.standing.map(|s| s.role()) {
+                Some(micold_core::depth::Role::Coordinator) => coordinators += 1,
+                _ => workers += 1,
+            }
+        }
+        (workers, coordinators)
     }
 
     /// Where `session` runs and which AI CLI it is, from its record (feature 482).
@@ -6986,10 +7351,16 @@ impl DaemonState {
         provider: AiCli,
         structured: Option<bool>,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
-        self.lock()
-            .catalog
-            .create_session(project, worktree_dir, provider, structured, additional)
+        self.lock().catalog.create_session(
+            project,
+            worktree_dir,
+            provider,
+            structured,
+            additional,
+            standing,
+        )
     }
 
     /// [`Self::create_session`] of a session of `kind`, refused before anything is written when
@@ -7001,6 +7372,7 @@ impl DaemonState {
         provider: AiCli,
         kind: SessionKind,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
         self.create_session_in_mode(
             project,
@@ -7009,11 +7381,13 @@ impl DaemonState {
             kind,
             PermissionMode::Default,
             additional,
+            standing,
         )
     }
 
     /// [`Self::create_session_of_kind`] in permission mode `mode` (#942, FR-013), refused before
     /// anything is written for a terminal session in another mode than Default (FR-018).
+    #[allow(clippy::too_many_arguments)] // the session's own fields, and its stored standing (2414)
     pub fn create_session_in_mode(
         &self,
         project: &Path,
@@ -7022,6 +7396,7 @@ impl DaemonState {
         kind: SessionKind,
         mode: PermissionMode,
         additional: micold_core::occupancy::Additional,
+        standing: micold_core::depth::Standing,
     ) -> Result<SessionId, crate::catalog::CreateSessionError> {
         self.lock().catalog.create_session_in_mode(
             project,
@@ -7030,6 +7405,7 @@ impl DaemonState {
             kind,
             mode,
             additional,
+            standing,
         )
     }
 
@@ -7227,6 +7603,44 @@ impl DaemonState {
         project: &Path,
     ) -> BTreeMap<String, micold_core::worktree_parent::ParentView> {
         self.lock().catalog.worktree_parent_views(project)
+    }
+
+    /// The stored role and depth of each of `project`'s worktrees, by directory name (spec 2414).
+    pub fn worktree_standings(
+        &self,
+        project: &Path,
+    ) -> BTreeMap<String, micold_core::depth::Standing> {
+        self.lock().catalog.worktree_standings(project)
+    }
+
+    /// The role and depth stored with each session of `project` that has them (spec 2414).
+    pub fn session_standings(
+        &self,
+        project: &Path,
+    ) -> BTreeMap<SessionId, micold_core::depth::Standing> {
+        let inner = self.lock();
+        inner
+            .catalog
+            .workspace()
+            .sessions
+            .get(project)
+            .map(|sessions| {
+                sessions
+                    .iter()
+                    .filter_map(|s| Some((s.id, s.standing?)))
+                    .collect()
+            })
+            .unwrap_or_default()
+    }
+
+    /// The standing a session created at `worktree_dir` (empty is the project root) is stored
+    /// with: a worker at the depth of that location (spec 2414 FR-002).
+    pub fn location_standing(
+        &self,
+        project: &Path,
+        worktree_dir: &str,
+    ) -> micold_core::depth::Standing {
+        self.lock().catalog.location_standing(project, worktree_dir)
     }
 
     /// The stable ids of `project`'s worktrees, by directory name (spec 1857, FR-014).
@@ -8661,7 +9075,21 @@ impl DaemonState {
         id: SessionId,
         additional: micold_core::occupancy::Additional,
     ) -> Option<String> {
-        use micold_core::occupancy::{start_block, start_block_text, StartBlock};
+        self.start_refusal_in(id, additional, micold_core::occupancy::start_block_text)
+    }
+
+    /// [`Self::start_refusal`] in `words`: an agent's refusal names no way to run both
+    /// (`occupancy::agent_start_block_text`, spec 2415).
+    pub fn start_refusal_in(
+        &self,
+        id: SessionId,
+        additional: micold_core::occupancy::Additional,
+        words: fn(
+            &micold_core::occupancy::ExistingSession,
+            &micold_core::session::SessionLocation,
+        ) -> String,
+    ) -> Option<String> {
+        use micold_core::occupancy::{start_block, StartBlock};
         if additional.is_yes() {
             return None;
         }
@@ -8680,7 +9108,7 @@ impl DaemonState {
             .find_map(|list| {
                 let target = list.iter().find(|s| s.id == id)?;
                 match start_block(list, id, &hosted) {
-                    StartBlock::Blocked { live } => Some(start_block_text(&live, &target.location)),
+                    StartBlock::Blocked { live } => Some(words(&live, &target.location)),
                     StartBlock::Clear => None,
                 }
             })
@@ -12645,6 +13073,105 @@ mod prompt_lookup_bound_tests {
         assert_eq!(
             state.prompt_lookup_bound(),
             std::time::Duration::from_secs(5)
+        );
+    }
+}
+
+#[cfg(test)]
+mod live_session_counts_tests {
+    use super::*;
+    use micold_core::depth::Standing;
+    use micold_core::project::{Availability, Project};
+    use micold_core::session::{Session, SessionLabel};
+    use micold_core::settings::JsonFileSettingsStore;
+    use micold_core::store::{JsonFileStore, ProjectStore};
+    use micold_core::workspace::Workspace;
+
+    fn record(n: u128, mode: TerminalMode) -> Session {
+        Session::restored(
+            SessionId::from_uuid(uuid::Uuid::from_u128(n)),
+            SessionLocation::Default,
+            SessionLabel::Pending,
+            mode,
+            AiCli::ClaudeCode,
+        )
+    }
+
+    fn id(n: u128) -> SessionId {
+        SessionId::from_uuid(uuid::Uuid::from_u128(n))
+    }
+
+    /// A daemon storing the sessions 1 (a worker, no stored role), 2 (stored as a coordinator),
+    /// 3 (archived), 4 (a shell, not an AI CLI) and 5 (a worker); none of them runs a process.
+    fn daemon() -> (DaemonState, tempfile::TempDir) {
+        let store = tempfile::tempdir().unwrap();
+        let project = PathBuf::from("/tmp/live-counts-project");
+        let mut coordinator = record(2, TerminalMode::AiCli);
+        coordinator.standing = Some(Standing::coordinator_area());
+        let mut archived = record(3, TerminalMode::AiCli);
+        archived.archive();
+        let workspace = Workspace {
+            projects: vec![Project::new(project.clone(), true, Availability::Available)],
+            active: Some(project.clone()),
+            sessions: [(
+                project,
+                vec![
+                    record(1, TerminalMode::AiCli),
+                    coordinator,
+                    archived,
+                    record(4, TerminalMode::Regular),
+                    record(5, TerminalMode::AiCli),
+                ],
+            )]
+            .into(),
+            ..Default::default()
+        };
+        JsonFileStore::at(store.path().join("projects.json"))
+            .save(&workspace)
+            .unwrap();
+        let state = DaemonState::new(Catalog::load(
+            Box::new(JsonFileStore::at(store.path().join("projects.json"))),
+            Box::new(JsonFileSettingsStore::at(
+                store.path().join("settings.json"),
+            )),
+        ));
+        (state, store)
+    }
+
+    /// FR-005: stored sessions that run nothing count for nothing.
+    #[test]
+    fn stored_sessions_with_no_process_count_for_nobody() {
+        let (state, _store) = daemon();
+        assert_eq!(state.live_session_counts(), (0, 0));
+    }
+
+    /// FR-005: a session still starting counts, by its stored role; an archived session and a
+    /// non-AI-CLI session count for neither, and a coordinator is not a worker.
+    #[test]
+    fn starting_sessions_count_by_stored_role_and_archived_and_shell_sessions_not() {
+        let (state, _store) = daemon();
+        state.begin_start(id(1));
+        assert_eq!(state.live_session_counts(), (1, 0), "a worker starting");
+        state.begin_start(id(2));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "a coordinator starting"
+        );
+        state.begin_start(id(3));
+        state.begin_start(id(4));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "archived and shell sessions count for neither"
+        );
+        state.begin_start(id(5));
+        assert_eq!(state.live_session_counts(), (2, 1));
+        state.finish_start(id(1));
+        assert_eq!(
+            state.live_session_counts(),
+            (1, 1),
+            "a finished start is not live"
         );
     }
 }

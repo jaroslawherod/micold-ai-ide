@@ -2,81 +2,15 @@
 # Drives record-verdict.sh, verdict-guard.sh and wait-merge.sh against throwaway repositories.
 #
 # Each case builds a bare `origin` and a clone on branch `wt` holding a ledger. `gh` is a stub on
-# PATH that answers from JSON fixtures, so no case touches GitHub:
-#   pr-<n>.json          what `gh pr view <n>` sees; a missing file makes `gh pr view` fail
-#   pr-<n>.merged.json   becomes pr-<n>.json when `gh pr merge <n>` succeeds
-#   merge.log            the arguments of every `gh pr merge`
-#   comments.log         the body of every `gh pr comment` (it also lands in pr-<n>.json)
-#   comment-fail         when present, `gh pr comment` fails
+# PATH that answers from JSON fixtures (scripts/tests/lib/verdict-fixtures.sh), so no case touches
+# GitHub.
 
 set -uo pipefail
 
-. "$(git rev-parse --show-toplevel)/scripts/tests/lib/autopilot-fixtures.sh"  # ROOT, S, tmp, check, PATH
-# This suite needs more of `gh` (comments, a merge log) and a ledger-bearing repo: its own `gh` stub,
-# `new_repo` and `pr_json` below replace the shared ones.
-cat > "$tmp/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-F="$GH_FIXTURES"
-q() { while [ $# -gt 0 ]; do [ "$1" = -q ] && { shift; echo "$1"; return; }; shift; done; echo .; }
-case "$1 $2" in
-  "pr view")
-    f="$F/pr-$3.json"
-    [ -f "$f" ] || { echo "no pull requests found" >&2; exit 1; }
-    jq -r "$(q "$@")" "$f" ;;
-  "pr merge")
-    echo "$*" >> "$F/merge.log"
-    cp "$F/pr-$3.merged.json" "$F/pr-$3.json" ;;
-  "pr comment")
-    [ -f "$F/comment-fail" ] && exit 1
-    b="$(while [ $# -gt 0 ]; do [ "$1" = --body ] && { echo "$2"; break; }; shift; done)"
-    echo "$b" >> "$F/comments.log"
-    f="$F/pr-$3.json"; jq --arg b "$b" '.comments += [{body:$b}]' "$f" > "$f.new" && mv "$f.new" "$f" ;;
-  "run list") echo "" ;;
-  *) echo "gh stub: unhandled: $*" >&2; exit 2 ;;
-esac
-STUB
-chmod +x "$tmp/bin/gh"
+. "$(git rev-parse --show-toplevel)/scripts/tests/lib/verdict-fixtures.sh"  # ROOT, S, tmp, check, gh, new_repo, write_ledger, pr_json, head_of, record, commit_all
 unset AUTOPILOT_MAX_WAIT
 export AUTOPILOT_POLL=0 AUTOPILOT_LOG_DIR="$tmp"
 
-# Fresh origin + clone on branch `wt` holding a code commit and a ledger; echoes the clone path.
-# The ledger is YAML: a `prs` list, a `milestones` list and an empty `reviews` list.
-new_repo() {
-  local d; d="$(mktemp -d "$tmp/case.XXXX")"
-  git init -q --bare -b main "$d/origin.git"
-  git clone -q "$d/origin.git" "$d/wt" 2>/dev/null
-  mkdir -p "$d/fx"
-  (
-    cd "$d/wt"
-    git config user.email t@example.com; git config user.name t; git config commit.gpgsign false
-    git switch -q -c main 2>/dev/null || true
-    echo seed > seed.txt; git add -A; git commit -qm seed; git push -q origin main
-    git switch -q -c wt
-    mkdir -p specs/042-x/bugs
-    write_ledger specs/042-x/autopilot.yml wt
-    echo bug > specs/042-x/bugs/b.autopilot.yml
-    echo code > code.txt; git add -A; git commit -qm code; git push -q origin wt
-  )
-  echo "$d"
-}
-
-write_ledger() { # write_ledger <file> <branch>
-  {
-    echo "flow: feature"; echo "worktree_branch: $2"
-    echo "prs:"; printf '  - pr: 7\n    purpose: Design\n    state: open\n'; printf '  - pr: 8\n    purpose: Milestone M1\n    state: open\n'
-    echo "milestones:"; printf '  - id: M1\n    tasks: T001\n    pr: 8\n'
-    echo "reviews: []"
-    echo "declined: []"
-  } > "$1"
-}
-
-pr_json() { # pr_json <fx> <n> <head-sha> [branch] [state]
-  printf '{"state":"%s","mergeable":"MERGEABLE","headRefName":"%s","baseRefName":"main","comments":[],"headRefOid":"%s","mergeCommit":{"oid":"abc123"},"statusCheckRollup":[{"name":"ci complete","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://x/runs/7"}]}\n' \
-    "${5:-OPEN}" "${4:-wt}" "$3" > "$1/pr-$2.json"
-}
-head_of() { git rev-parse HEAD; }
-record() { "$S/record-verdict.sh" specs/042-x/autopilot.yml "${1:-Review B M1}" "${2:-1}" "${3:-8}" snap "${4:-$(head_of)}" "${5:-CLEAN}"; }
-commit_all() { git add -A; git commit -qm "$1"; git push -q origin wt; }
 ledger_text() { cat specs/042-x/autopilot.yml; }
 
 # --- record-verdict.sh -------------------------------------------------------------------------
@@ -161,12 +95,6 @@ pr_json "$d/fx" 7 "$(head_of)"
 check "guard does not take a milestone verdict for another PR" 7 'no verdict recorded' guard 7
 
 # --- carry-forward -------------------------------------------------------------------------------
-# replay <fx-head-var> : advance main by a commit on `origin`, rebase wt onto it, force-push.
-move_base() {
-  git switch -q main; echo "base$RANDOM" > "base$RANDOM.txt"; git add -A; git commit -qm base; git push -q origin main
-  git switch -q wt; git rebase -q main >/dev/null 2>&1; git push -q -f origin wt
-}
-comments() { [ -f "$d/fx/comments.log" ] && wc -l < "$d/fx/comments.log" || echo 0; }
 
 setup_pr; move_base; P1="$(head_of)"; pr_json_at "$P1"
 check "carry: clean replay onto a moved base is carried" 0 "^CARRIED 8 $H $P1$" guard 8
@@ -231,6 +159,20 @@ check "carry: refuses when the base cannot be fetched" 7 're-review: .*base unre
 setup_pr; move_base; pr_json_at "$(head_of)"; touch "$d/fx/comment-fail"
 check "carry: refuses when the comment cannot be posted" 7 're-review: .*comment not posted' guard 8
 
+# Characterization (#2673 T002): two required reviews on one carried head H read the comments once,
+# post one comment, and a carry failure keeps the `<review> round <n>: ` prefix.
+reads() { [ -f "$d/fx/comment-reads.log" ] && wc -l < "$d/fx/comment-reads.log" || echo 0; }
+setup_pr; record "Review A M1" 1 8 "$H" CLEAN >/dev/null; commit_all ledger2; move_base; P1="$(head_of)"; pr_json_at "$P1"
+check "carry: two rows on one head are carried" 0 "^CARRIED 8 $H $P1$" guard 8
+check "carry: two rows on one head read the comments once" 0 '^1$' reads
+check "carry: two rows on one head post one comment" 0 '^1$' comments
+setup_pr; record "Review A M1" 1 8 "$H" CLEAN >/dev/null; commit_all ledger2; move_base; pr_json_at "$(head_of)"; touch "$d/fx/comment-fail"
+check "carry: a carry failure names the review and round" 7 're-review: Review B M1 round 1: carry comment not posted \(gh failed\)$' guard 8
+
+# Static (#2673 US3-2): the guard decides through vl_evaluate and reads the PR only through vl_read_pr.
+check "guard keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' "$S/verdict-guard.sh"
+check "guard reads the PR head through vl_read_pr" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && ! grep -n "gh pr view" "$0" | grep -v -- "--json comments" | grep -q . && echo ok' "$S/verdict-guard.sh"
+
 # --- wait-merge.sh -----------------------------------------------------------------------------
 wm() { "$S/wait-merge.sh" "$@"; }
 merged_json() { sed 's/"state":"OPEN"/"state":"MERGED"/' "$d/fx/pr-8.json" > "$d/fx/pr-8.merged.json"; }
@@ -264,6 +206,12 @@ check "wait-merge refuses with 'guard failed' when the guard dies" 7 '^VERDICT-R
 printf '#!/usr/bin/env bash\necho WEIRD\n' > "$d/s2/verdict-guard.sh"
 check "wait-merge refuses when the guard names no head" 7 'guard gave no head \(WEIRD\)$' "$d/s2/wait-merge.sh" 8
 check "wait-merge issued no merge when the guard failed" 1 '' test -f "$d/fx/merge.log"
+
+# Logs under the worktree (#2673 FR-012): with AUTOPILOT_LOG_DIR unset, a red run's log lands in the
+# clone's .autopilot/logs/, not /tmp.
+setup_pr; pr_json_at "$P0"; sed -i 's/"conclusion":"SUCCESS"/"conclusion":"FAILURE"/' "$d/fx/pr-8.json"
+check "wait-merge logs under the clone's .autopilot/logs/ by default" 1 "^RED 8 7 $d/wt/\\.autopilot/logs/pr-8-failed\\.log\$" env -u AUTOPILOT_LOG_DIR "$S/wait-merge.sh" 8 --no-merge
+check "wait-merge wrote that log file" 0 '' test -f "$d/wt/.autopilot/logs/pr-8-failed.log"
 
 # --- a YAML ledger with comments (#2484): record keeps them, the guard reads the rows -----------------------------------------
 setup_pr >/dev/null

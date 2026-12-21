@@ -34,6 +34,7 @@ fn workspace_with(session: Session) -> Workspace {
             display_name: "proj".to_string(),
             is_git_repo: true,
             availability: Availability::Available,
+            area: None,
         }],
         active: Some(path.clone()),
         sessions: BTreeMap::from([(path, vec![session])]),

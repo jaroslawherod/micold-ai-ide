@@ -53,7 +53,7 @@ specs/**      micold-docs
 # one exists; the autopilot shell suite builds its own. `docs check` runs scripts/check-doc-set-complete.sh
 # (frontmatter present, linked files exist) instead of any test.
 .claude/agents/** micold-docs
-# The orchestrator bot's task books and ledgers (untracked today; declared so one that is tracked is docs).
+# The coordinator's task books and ledgers (untracked today; declared so one that is tracked is docs).
 .orchestrator/** micold-docs
 
 # Spec Kit prose the coding agent reads (#2523): the constitution and its history, the document
@@ -193,7 +193,10 @@ scripts/local-stack.sh                micold-kube
 scripts/local-stack-kind.sh           micold-kube
 scripts/local-stack-probe.sh          micold-kube
 scripts/local-stack-session-probe.sh  micold-kube
-scripts/local-stack-kind-live.sh      micold-kube
+scripts/e2e-kind-local.sh            micold-kube
+scripts/e2e-inventory.txt            micold-kube
+scripts/e2e-daemons-online.mjs       micold-kube
+scripts/tests/e2e-inventory.test.sh  micold-kube
 scripts/tests/chart-local.test.sh     micold-kube
 scripts/tests/local-stack-kind.test.sh micold-kube
 scripts/tests/local-stack-probe.test.sh micold-kube
@@ -258,6 +261,8 @@ deploy/**                             micold-rust
 packaging/**                          micold-rust
 assets/**                             micold-rust
 scripts/**                            micold-rust
+# Data the CI triage reads (#2716); a change runs only scripts/tests/ci-triage.test.sh (scripts/ci-plan.sh).
+ci/**                                 micold-rust
 .github/workflows/**                  micold-rust
 .github/actions/**                    micold-rust
 .claude/settings.json                 micold-rust

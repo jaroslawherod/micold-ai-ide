@@ -1,6 +1,6 @@
 # The `supervised` argument
 
-A trailing `supervised` argument (`/speckit-autopilot #<n> supervised`, as the `orchestrator-bot` supervisor mode
+A trailing `supervised` argument (`/speckit-autopilot #<n> supervised`, as the `coordinator` supervisor mode
 starts a run) marks the run as supervised. Drop the word before routing, and when the ledger
 is created write `supervised: true` (`schema.sh new ledger` takes `supervised=true`). `scripts/autopilot/supervised.sh`
 matches it, and an escalation then ends the turn instead of blocking on a question.
@@ -15,7 +15,7 @@ The supervisor may restart a dead supervised run in its own worktree with `/spec
 
 What the supervisor does when a supervised run stops: [supervisor-close-out.md](supervisor-close-out.md).
 
-A run under an orchestrator bot is managed by its one worker end to end: the worker merges its own
+A run under a coordinator is managed by its one worker end to end: the worker merges its own
 PR on green (`wait-merge.sh <n>`, squash), confirms the issue is closed, marks the ledger done, then
 sends its parent the `done` message of [messages.md](../schemas/messages.md): `result: merged`, `prs` with each PR number and
 merge `sha`, `issue`. It runs `scripts/autopilot/schema.sh validate done <file>` first; the bot

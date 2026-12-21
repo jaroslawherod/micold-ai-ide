@@ -129,8 +129,9 @@ impl Provisioner for FakeProvisioner {
 
     fn start(&self, run: StartRun) -> BoxFuture<'_, Result<Started, ProvisionFailure>> {
         Box::pin(async move {
-            self.note("start", &run.daemon);
+            // Counted before it is noted: a test that saw the note reads the count with it.
             self.starts.fetch_add(1, Ordering::SeqCst);
+            self.note("start", &run.daemon);
             let id = run.daemon.id.clone();
             let behavior = self
                 .per_daemon
@@ -208,6 +209,7 @@ impl Provisioner for FakeProvisioner {
 #[derive(Default)]
 pub struct FakeMinter {
     revoked: Mutex<Vec<String>>,
+    enrolled: Mutex<Vec<String>>,
 }
 
 impl FakeMinter {
@@ -220,14 +222,19 @@ impl FakeMinter {
     pub fn revoked(&self) -> Vec<String> {
         self.revoked.lock().unwrap().clone()
     }
+
+    /// `daemon_id` has enrolled: a further mint for it is refused [`MintError::Enrolled`].
+    pub fn enrolled(&self, daemon_id: &str) {
+        self.enrolled.lock().unwrap().push(daemon_id.to_owned());
+    }
 }
 
 impl EnrollmentMinter for FakeMinter {
-    fn mint<'a>(
-        &'a self,
-        _daemon_id: &'a str,
-    ) -> BoxFuture<'a, Result<EnrollmentGrant, MintError>> {
-        Box::pin(async {
+    fn mint<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, Result<EnrollmentGrant, MintError>> {
+        Box::pin(async move {
+            if self.enrolled.lock().unwrap().iter().any(|d| d == daemon_id) {
+                return Err(MintError::Enrolled);
+            }
             Ok(EnrollmentGrant {
                 url: "https://orchestrator.test".into(),
                 enroll_url: "https://orchestrator.test/v1/enroll".into(),

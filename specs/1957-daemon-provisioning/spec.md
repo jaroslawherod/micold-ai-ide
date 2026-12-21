@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-08
 
-**Status**: Amended 2026-12-13 (Kubernetes only, owner decision; see *Scope decision*)
+**Status**: Implemented 2026-12-18 (M1-M7; amended 2026-12-13: Kubernetes only, owner decision; see *Scope decision*)
 
 **Input**: Issue #1957 (part of #1722, M7, FR-044 of `specs/1722-rn-client-k8s`): the orchestrator provisions daemons itself behind a `Provisioner` contract. Since the owner decision of 2026-12-13 the only kind is the **Kubernetes pod**: owner-only add, start, stop and remove in the web client; the pod provisioner uses a ServiceAccount with a namespaced Role in one sessions namespace and is off by default in the chart.
 

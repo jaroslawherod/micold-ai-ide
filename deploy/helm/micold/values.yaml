@@ -41,14 +41,64 @@ postgres:
 # namespace. Off by default: no ServiceAccount, Role or RoleBinding for it, and the orchestrator pod
 # mounts no token. Needs state.mode=postgres.
 provisioner:
-  enabled: false
+  # #2689 T035 (D4): null (unset) is on when its prerequisites hold (state.mode=postgres,
+  # orchestrator.enroll, link, and for backend crd the listener and a CA Secret), else skipped with
+  # a NOTES.txt warning. true fails the render on an unmet prerequisite; false turns it off.
+  enabled: null
   # The one sessions namespace the Role is limited to. Empty uses the release namespace.
   namespace: ""
   # The in-cluster URL the provisioned daemons dial. Empty sets no variable and the orchestrator
   # derives it from its link listener.
   advertiseUrl: ""
+  # #2689: `crd` (default) runs the daemon listener, which reconciles DaemonInstance objects the
+  # orchestrator creates; `pod` is #1957's backend (the orchestrator creates pods itself). Installs
+  # already on the pod backend must pin `pod` before upgrading. Never mixed (FR-015).
+  backend: crd
+  crd:
+    # The DaemonTemplate the orchestrator's daemons use.
+    template: default
+    # Seconds from an instance's first status until its daemon must be online; past it the
+    # instance is deleted and the start fails (a coordinator's pod is then replaced, #2460).
+    enrolSeconds: 120
+    # Seconds a coordinator's daemon may stay unlinked before its pod is lost; past it the pod is
+    # replaced and the coordinator's session briefed from the orchestrator's records (#2460).
+    relinkSeconds: 180
+
+# The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
+# combination fails the render.
+listener:
+  enabled: true
+  # Empty: the release's daemon image (daemons.image).
+  image: ""
+  # The Lease picks one reconciler.
+  replicas: 2
+  resources: {}
+  credential:
+    # A Secret with key `credential`; empty: the chart generates one and keeps it.
+    existingSecret: ""
+  # A Secret with key `ca.crt`: the orchestrator CA the listener trusts on the enroll Service;
+  # empty trusts the system roots only.
+  caSecret: ""
+
+# DaemonTemplate objects, one per entry (backend crd). Empty image: the release's daemon image.
+daemonTemplates:
+  default:
+    image: ""
+    roles:
+      coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}
+      worker: {cpuMilli: 4000, memoryBytes: 6442450944}
+    storage: {size: 5Gi, className: "", retention: delete}
+    # Sign-in Secrets micold-signin-<cli> a pod mounts, e.g. [{signIn: claude}]: its `token` key is
+    # Claude Code's long-lived token (`claude setup-token`), handed over as CLAUDE_CODE_OAUTH_TOKEN (#2722).
+    allowedSecrets: []
+    # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
+    env: []
+    maxInstances: 4
 
 orchestrator:
+  # 1, or 0 only while the local stack restores a database (#2657 M4): an orchestrator started on
+  # the new, empty database deletes every token value file whose row is not there yet.
+  replicas: 1
   # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
   # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the
   # orchestrator pod a ServiceAccount token (namespaced Role: edges, edges/status; no ClusterRole).
@@ -252,6 +302,15 @@ hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
   # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
+  # #2657: true binds the chart's own claims (the orchestrator's `<release>-data` and each daemon's
+  # `daemon-<release>-daemon-<i>`) to `orchestrator-pvc/` and `daemon-pvc-<i>/` of `path` with static
+  # PersistentVolumes of class `micold-hostdata` (set the claims' storageClass to it). Needs `path`.
+  bindClaims: false
+  # #2657: with `path` and cloudnativepg.enabled, a CronJob dumps the database every 10 minutes
+  # into `<path>/dumps/app-<UTC time>.dump` (newest 6 kept), which the local stack restores into a
+  # recreated cluster. Local kind stack only.
+  dump:
+    enabled: false
 daemons:
   # How the daemons run (#2492: `pod` is the default; `sidecar` goes in a later release). `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
   # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
@@ -275,6 +334,10 @@ daemons:
     caSha256: ""
   # true seeds a demo project with a worktree and two sessions (tests only, BUG-2093); false: an empty catalog.
   demo: false
+  # `[session.start_gate] mode` seeded into each daemon.toml: `warn` or `block`; empty keeps the
+  # daemon's default (`warn` until M5 of #2286 switches it to `block`, #2449). Tests only: ci/e2e.yaml
+  # keeps pinning `warn`, since the e2e suites run sessions side by side on one daemon and are not testing the cap.
+  startGateMode: ""
   # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
   # ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []

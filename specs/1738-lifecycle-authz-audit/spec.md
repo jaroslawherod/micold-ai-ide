@@ -1,4 +1,4 @@
-# Feature Specification: Role rules and audit for worktree and session lifecycle commands
+# Feature Specification: Audit of worktree and session lifecycle commands
 
 **Feature Branch**: `feat/1738_triage-web-lifecycle`
 
@@ -6,20 +6,21 @@
 
 **Status**: Draft
 
-**Input**: Issue #1738 (part of #1722): the orchestrator refuses worktree and session lifecycle
-commands to roles below the required one, and writes each of them to the audit log.
+**Input**: Issue #1738 (part of #1722): the orchestrator writes each worktree and session
+lifecycle command to the audit log. The role rule the issue also asked for was delivered by #1736
+(be316f946); this spec was rescoped to the audit trail (ledger D10).
 
 ## Context
 
 The orchestrator relays four lifecycle commands from a client to a daemon: **create a worktree**,
 **start a session** (in the project or in a worktree), **restart an interrupted task** (which
-starts its session again on a restarted daemon) and **stop a session**. Today any signed-in
-user whose daemon is visible may send them, a viewer included, and none of them is written to the
-audit log (only enrollment, GitHub tokens and upstream credentials are). The orchestrator's role
-model (specs/orchestrator/spec.md FR-019) has three roles: owner, operator ("daemons and
-sessions") and viewer ("read only"). The web client's lifecycle screens are shipped (#2061, #2198)
-and already show the orchestrator's "not permitted" refusal as a message; this feature changes only
-what the orchestrator allows and records.
+starts its session again on a restarted daemon) and **stop a session**. The role rule is already
+on `main` (#1736): every write request, these four included, is refused to a viewer with
+`error {code: "forbidden"}` ("a viewer may not change sessions") before the daemon-visibility
+rule, and operators and owners are relayed (the existing write-request check). **None of the four is written to the audit log** today (only enrollment, GitHub
+tokens, upstream credentials and project changes are). This feature adds that record, including
+for the refusals the existing rules make. The web client's lifecycle screens are shipped (#2061,
+#2198); no client change is needed.
 
 ## Clarifications
 
@@ -35,42 +36,25 @@ what the orchestrator allows and records.
 - Q: May an operator stop a session another user started? → A: Yes; the role model has no
   per-user ownership of sessions, operator covers "daemons and sessions". _(agent-resolved: specs/orchestrator/spec.md#FR-019)_
 
+### Session 2026-12-17
+
+- Q: #1736 landed the role rule on `main`; does #1738 still own it? → A: No. The role rule
+  (former User Story 1, FR-001..FR-004, SC-001, SC-002) is satisfied by #1736 with the typed
+  refusal `forbidden`, not `not_permitted`; this feature only audits it. _(user, owner decision option A: ledger D10; evidence #1736 be316f946, crates/micold-daemon/src/orchestrator/ws.rs Access::Write)_
+
 ## User Scenarios & Testing *(mandatory)*
 
-### User Story 1 - A viewer cannot change worktrees or sessions (Priority: P1)
+### User Story 1 - A viewer cannot change worktrees or sessions (satisfied by #1736)
 
-An owner invites a colleague as a viewer so they can watch work in progress. The viewer opens the
-web client, tries to create a worktree, start a session or stop a running one, and is refused with
-a message that says they are not permitted. Nothing changes on the daemon.
-
-**Why this priority**: viewer is the default role of an added user (FR-019); without this rule
-every invited user can start and stop work on the owner's machines.
-
-**Independent Test**: connect as a viewer and send each lifecycle command; each is refused as not
-permitted and no worktree or session appears or disappears. Connect as an operator and as an owner;
-each command is relayed as before.
-
-**Acceptance Scenarios**:
-
-1. **Given** a viewer connected to the orchestrator and a visible online daemon, **When** they
-   create a worktree, **Then** the request is refused as not permitted and the daemon creates no
-   worktree.
-2. **Given** a viewer, **When** they start a session, **Then** it is refused as not permitted and
-   no session starts.
-3. **Given** a viewer and a running session, **When** they stop it, **Then** it is refused as not
-   permitted and the session keeps running.
-4. **Given** an operator or an owner, **When** they create a worktree, start a session, restart a
-   task or stop a session, **Then** the command is relayed to the daemon as today.
-5. **Given** a viewer whose refusal reaches the web client, **When** the client shows it, **Then**
-   the user sees the existing "not permitted" message (no client change needed).
-6. **Given** a viewer and a task its daemon's restart interrupted, **When** they restart the task,
-   **Then** it is refused as not permitted and the task stays interrupted.
-7. **Given** a user whose role is changed from operator to viewer while connected, **When** they
-   next send a lifecycle command, **Then** it is judged under the new role.
+Delivered by #1736 (be316f946), not by this feature: a viewer who creates a worktree, starts,
+restarts or stops a session is refused with `error {code: "forbidden"}` ("a viewer may not change
+sessions"), before the daemon-visibility rule, and nothing reaches the daemon; operators and owners
+are relayed as before; a role change applies to the next request. It is kept here as context:
+this feature must not alter it, and records its refusals (US2 scenario 4, FR-005).
 
 ---
 
-### User Story 2 - Lifecycle commands appear in the audit log (Priority: P2)
+### User Story 2 - Lifecycle commands appear in the audit log (Priority: P1)
 
 An owner reviewing the audit log can see who created which worktree, and who started or stopped
 which session, on which daemon, and whether it worked.
@@ -91,8 +75,8 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
    the action "start session", the daemon and the new session, and the outcome "ok".
 3. **Given** an operator, **When** a session is stopped, **Then** one audit entry names the actor,
    the action "stop session", the daemon and the session, and the outcome "ok".
-4. **Given** a viewer, **When** a lifecycle command is refused for their role, **Then** one audit
-   entry records it with the outcome "refused".
+4. **Given** a viewer, **When** a lifecycle command is refused for their role (`forbidden`, #1736),
+   **Then** one audit entry records it with the outcome "refused".
    An operator's command to a daemon they may not see is likewise recorded as "refused".
 5. **Given** an operator, **When** the daemon fails the command (offline, unknown project, git
    error), **Then** one audit entry records it with the outcome "failed" and no entry says "ok".
@@ -113,8 +97,9 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
   known, not when the request arrives. If the client disconnects first, the entry is still written
   once the outcome is known, or with the outcome "failed" when the orchestrator can no longer learn
   it.
-- Order of checks: the role rule comes first, then the existing daemon-visibility rule. A viewer
-  learns nothing about a daemon (offline, invisible) beyond "not permitted".
+- Order of checks (unchanged, #1736): the role rule comes first, then the existing
+  daemon-visibility rule. A viewer learns nothing about a daemon beyond `forbidden`; the audit row
+  of such a refusal names the role as the cause.
 - A lifecycle command from an operator addressed to a daemon they may not see is refused as today
   (daemon visibility), and is audited with the outcome "refused".
 - A create-worktree refused because the same connection already has one in flight ("busy") is
@@ -124,22 +109,17 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
 - Browsers: the refusal and the audit are decided by the orchestrator, so they are the same
   whichever supported browser sends the command.
 - Commands other than the four lifecycle ones (sending a prompt, answering a permission, terminal
-  input, renaming, project setup, review) keep today's rules; they are not part of this feature.
+  input, renaming, project setup, review) keep today's rules and are not audited by this feature,
+  though a viewer's refusal of them stays as #1736 made it.
 
 ## Requirements *(mandatory)*
 
 ### Functional Requirements
 
-- **FR-001**: The orchestrator MUST refuse create-worktree, start-session, restart-task and
-  stop-session from a
-  connection whose current role is viewer, with the existing typed refusal "not permitted", and
-  MUST NOT relay a refused command to the daemon.
-- **FR-002**: The orchestrator MUST relay those four commands from an operator or an owner, subject
-  to the existing daemon-visibility rule.
-- **FR-003**: The role rule MUST be checked against the connection's role at the time of each
-  request, so a role change takes effect on the next command without reconnecting.
-- **FR-004**: The role rule MUST be applied before the daemon-visibility rule, so a refused viewer
-  is told only "not permitted".
+- **FR-001..FR-004** (role rule: viewer refused the four commands, operator and owner relayed,
+  judged at the time of each request, role before visibility): **satisfied by #1736**, with the
+  refusal `error {code: "forbidden"}`. No work here; this feature MUST NOT change them.
+
 - **FR-005**: Each create-worktree, start-session, restart-task and stop-session MUST append exactly
   one audit entry naming the actor, the action, the target (daemon plus the worktree's project and
   branch, the session — or, when none was started, the requested project or worktree — or the
@@ -154,8 +134,8 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
 
 ### Key Entities
 
-- **Lifecycle command**: create worktree, start session, restart task, stop session; each with the role it
-  requires (operator) and the audit action it writes.
+- **Lifecycle command**: create worktree, start session, restart task, stop session; each with the
+  audit action it writes.
 - **Audit entry**: the existing append-only record of actor, time, action, target and detail; the
   outcome goes in the detail.
 
@@ -163,10 +143,8 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
 
 ### Measurable Outcomes
 
-- **SC-001**: For each of the 4 lifecycle commands, a viewer is refused 100% of the time and the
-  daemon receives none of the refused commands.
-- **SC-002**: For each of the 4 lifecycle commands, an operator and an owner succeed exactly as
-  before this feature.
+- **SC-001, SC-002** (a viewer is refused every lifecycle command, an operator and an owner
+  succeed as before): **satisfied by #1736**; this feature keeps them true (its tests still pass).
 - **SC-003**: Every lifecycle command leaves exactly one audit entry,
   and an owner can tell from the log alone who did what to which worktree or session and whether
   it worked.
@@ -174,10 +152,11 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
 
 ## Assumptions
 
-- The required role is operator for all four commands: the role model calls operator "daemons
-  and sessions" and viewer "read only" (specs/orchestrator/spec.md FR-019).
+- The role rule is #1736's: owner and operator may change, a viewer may not, for every write
+  request, refused with `forbidden` (code: `authz::may_change` in `ws.rs`, see plan.md). Role and visibility checks are not
+  moved or re-implemented here; the audit observes their refusals (spec orchestrator FR-019).
 - The client API has no delete-worktree or delete-session request today; deleting is out of scope,
-  a lifecycle command added later gets the same role rule and audit.
+  a lifecycle command added later gets the same audit.
 - Refusals of lifecycle commands, whatever their cause, are audited because
   specs/1722-rn-client-k8s/spec.md FR-020 asks for every refusal to be logged; daemon-side failures are audited with the outcome "failed" because orchestrator FR-020
   asks for the outcome.
@@ -185,8 +164,7 @@ the outcome. As a viewer, try one; the log holds one entry with the outcome "ref
   entries name the user. Whether the existing token and upstream entries follow is a plan choice.
 - Tests are written and seen failing first (constitution I); that is how the work is built, not a
   requirement of the feature.
-- No web client change is needed: it already shows the "not permitted" refusal. The orchestrator
-  user guide's description of roles and of the audit log is updated to list these commands
-  (constitution VII).
-- Hiding lifecycle actions from a viewer in the client (orchestrator spec, story 5 of the composer)
-  is a separate client concern and out of scope.
+- No web client change is needed. The orchestrator user guide's audit-log description is updated to
+  list these commands (constitution VII); its roles text already covers the refusal (#1736).
+- Hiding lifecycle actions from a viewer in the client is a separate client concern and out of
+  scope.

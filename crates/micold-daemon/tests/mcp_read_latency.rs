@@ -52,6 +52,7 @@ fn arguments(tool: &str) -> Option<Value> {
     match tool {
         "whoami"
         | "neighbourhood"
+        | "start_capacity"
         | "list_worktrees"
         | "list_branches"
         | "list_sessions"

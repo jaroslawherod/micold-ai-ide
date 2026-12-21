@@ -1,0 +1,539 @@
+flow: feature
+issue: 1957
+slug: daemon-provisioning
+input: "Issue #1957 \"feat: daemon provisioning moves into the orchestrator (container, SSH host, Kubernetes pod)\""
+labels:
+  - effort:high
+  - "flow:feature"
+  - in-progress
+effort: high
+model: opus
+supervised: false
+worktree_branch: feat/1957_triage-daemon-provisioning
+started: 2026-12-08
+phase: closed
+next_step: "closed; follow-ups below"
+prs:
+  - pr: 2295
+    purpose: "Design"
+    state: merged
+    sha: a02901a22afa03d9bddbb0057fb58247efbba3de
+  - pr: 2521
+    purpose: "Design amendment + M1"
+    state: merged
+    sha: 7c6bdd03cdf8c2ed3497e08c2f6bdc43187f03b0
+  - pr: 2588
+    purpose: "M2 chart RBAC"
+    state: merged
+    sha: 70c51dcf7e16bd7e22fc47475f31bfbc5d4d7e3b
+  - pr: 2594
+    purpose: "M3 pod start"
+    state: merged
+    sha: 332ea0e1fb694cc0c82260a270e94c0208cf72ff
+  - pr: 2664
+    purpose: "M4 failures, version, stop, remove"
+    state: merged
+    sha: 4ca775d1577f0272e16d6a372c5a6f8c216037db
+  - pr: 2667
+    purpose: "M5 web client"
+    state: merged
+    sha: fb2b01b07a6b5dd5e90954be3286f103129aee40
+  - pr: 2693
+    purpose: "M6 restart, gate script, parity"
+    state: open
+milestones:
+  - id: M1
+    tasks: "T001-T022"
+    tier: full
+    deliverable: "core behind the client API (fake provisioner), code ships in the design-amendment PR"
+    pr: 2521
+    state: merged
+  - id: M2
+    tasks: "T023-T025"
+    tier: full
+    deliverable: "chart provisioner RBAC"
+    pr: 2588
+    state: merged
+  - id: M3
+    tasks: "T026-T032"
+    tier: full
+    deliverable: "pod start"
+    pr: 2594
+    state: merged
+  - id: M4
+    tasks: "T033-T041"
+    tier: full
+    deliverable: "failures, version, edit, stop, remove, kind e2e"
+    pr: 2664
+    state: merged
+  - id: M5
+    tasks: "T042-T046"
+    tier: full
+    deliverable: "web client"
+    pr: 2667
+    state: merged
+  - id: M6
+    tasks: "T047-T049"
+    tier: full
+    deliverable: "restart, FR-025/FR-026 script, parity"
+    pr: 2693
+    state: open
+tasks:
+  - id: M3
+    unit: "milestone M3"
+    model: opus
+    effort: high
+    executes: unit
+    state: merged
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt, clippy green; provisioning_* targets green; chart-provisioner.test.sh 27 checks"
+      - gate: e2e-kind
+        status: excluded
+        reason: "M4 owns the kind e2e; on demand in CI"
+  - id: M4
+    unit: "milestone M4"
+    model: opus
+    effort: high
+    executes: unit
+    state: merged
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt, clippy green; 8 provisioning_* targets green; chart-provisioner.test.sh 31 checks"
+      - gate: e2e-kind
+        status: run
+        result: "kube-e2e provisioner shard on PR #2664 green"
+  - id: M5
+    unit: "milestone M5"
+    model: opus
+    effort: high
+    executes: unit
+    state: merged
+    gates:
+      - gate: client unit, protocol, typecheck, lint
+        status: run
+        result: "client 2143 tests, protocol 380 tests, tsc and eslint green; doc-set check complete"
+      - gate: scoped-gate (Rust)
+        status: excluded
+        reason: "no Rust changed"
+      - gate: playwright provisioned-daemons
+        status: excluded
+        reason: "no browser launches in the unit sandbox; run in CI with the run-e2e label"
+  - id: M6
+    unit: "milestone M6"
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: "fmt, clippy (micold-core, micold-e2e) green; provisioning_restart 2 and provisioning_api 2 green. scoped-gate.sh itself stopped on micold-core terminal_history_store unix::the_directory_is_0700_and_the_file_0600 (file mode in the unit sandbox, untouched code; CI decides)"
+      - gate: no-client-provisioning.test.sh
+        status: run
+        result: "9 checks green, repository clean"
+      - gate: check-doc-set-complete
+        status: run
+        result: "complete"
+      - gate: e2e-kind
+        status: run
+        result: "kube-e2e provisioner shard on PR #2693 green, with the orchestrator-restart re-link step added in the close thread"
+decisions: []
+declined:
+  - milestone: M4
+    review: A
+    finding: "F8 MINOR remove with confirm=true does not re-check sessions"
+    why: "The remove confirmation names what is deleted; sessions of a daemon being removed go with it, and the owner confirmed the removal."
+  - milestone: M3
+    review: A
+    finding: "F6 MINOR missing allowed sign-in Secret ends as TimedOut{pod}"
+    why: "The cause names the pod step; a pre-check of the Secret belongs to the M4 failure causes (T033)."
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "aee08844351f344c76d6523315c7c92f504750a6:b7a7f81b6677452b108c125e0d2a6a1a48823227"
+    head: 11721e0f3d5c6d8e1c92dd5d12d481f6b91f3d2c
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR (all fixed)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "ef35eb8051072722b7f204d6c2a0294108cb3edc:cde282bd7861766d1aee2269a4cd191e62cc34ac"
+    head: cde282bd7861766d1aee2269a4cd191e62cc34ac
+    verdict: "CHANGES: 1 BLOCKER (plan.md empty by my truncation bug), 5 MAJOR, 2 MINOR (all fixed: D15, D16 added, token minted at StartLinked, Clone step, FR/SC map, NEW marks)"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "031565493399e166954d525da9c64e691a4cf852:11721e0f3d5c6d8e1c92dd5d12d481f6b91f3d2c"
+    head: b1031ce273c32d24aa17c9a32939365e61c25a8f
+    verdict: "CHANGES: 1 MAJOR 3 MINOR (fixed)"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "620574a17d19705fecdb52e5b6e69a7a86847fdf:c2bf2ac0c7a5efa94cfdf2a5dd843ee6b27ac1bf"
+    head: 374a593fea082f5f87e545f527eb887a998c8dda
+    verdict: "CHANGES: 6 MAJOR 2 MINOR (all fixed; M1 kept whole, foundations alone are no milestone)"
+  - review: Tasks review
+    round: 2
+    scope: design
+    snapshot: "a84d507a99d10c8795a788cdc08dd8df77d7ce80:acd7554ed49a2230759f4c67960d9effeb9c29fd"
+    head: a84d507a99d10c8795a788cdc08dd8df77d7ce80
+    verdict: "CLEAN: 3 MINOR (fixed, prose only)"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "97c4b41383e2f86d82f6c292457d38b430965d87:7bbab9c539ecc76007b3e3a4ca4d49c876bb1719"
+    head: e6d54059d2ef319e5b24e2d61c078251a8ca9855
+    verdict: "CLEAN: 1 MINOR (fixed, prose only)"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: "a1691bbe5f40d5e38de2a601b24b950ff96ef864:2f41d13b1d84026efbbf3dae0d6d6b428d244d0b"
+    head: d2321893270fafdb227915bba3e02bed086b0eaf
+    verdict: "CHANGES: 2 MAJOR 3 MINOR (all fixed: storage wording, host-key scenarios)"
+  - review: Spec review
+    round: 4
+    scope: design
+    snapshot: "5c5194801b487c7ed1b027e5ca1549077614d7e6:d2321893270fafdb227915bba3e02bed086b0eaf"
+    head: d2321893270fafdb227915bba3e02bed086b0eaf
+    verdict: "CLEAN: 2 MINOR (1 fixed in T039, 1 declined cosmetic 2a/2b numbering)"
+  - review: Spec review
+    round: 5
+    scope: design
+    snapshot: "74e9402be285b2e55e5918ca7cedc890134a6e5f:f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0"
+    head: f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0
+    verdict: "CLEAN (fresh Sonnet review of rebased head; feature.json conflict kept main's)"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "74e9402be285b2e55e5918ca7cedc890134a6e5f:f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0"
+    head: f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0
+    verdict: "CLEAN (fresh Sonnet review of rebased head; feature.json conflict kept main's)"
+  - review: Tasks review
+    round: 3
+    scope: design
+    snapshot: "74e9402be285b2e55e5918ca7cedc890134a6e5f:f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0"
+    head: f9239f2c3a19b6f3bd5a7cf6c8fd4e5dd478f4e0
+    verdict: "CLEAN (fresh Sonnet review of rebased head; feature.json conflict kept main's)"
+  - review: Spec review
+    round: 4
+    scope: design
+    snapshot: "576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5"
+    head: 7f680bf5e5f070f39c6597e127939229ca397cdd
+    verdict: "CLEAN round 2 (sonnet) of amended artifacts: 1 MAJOR (Verify filter) + 1 MINOR fixed"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "576c73b6d547cbc6af499522264e8f4adf8de016:d80a78f48d7ce626b7ff8f4f4d0532be05e462d5"
+    head: 7f680bf5e5f070f39c6597e127939229ca397cdd
+    verdict: "CLEAN: 3 MINOR (Verify filter fixed, output_tail noted, plan-drift path shorthand accepted)"
+  - review: Review B
+    round: 2
+    scope: "2521"
+    snapshot: "b08ac8cb24092c3a8367c511c1e4bca4975c37bf:d1de514f22e28521740623b5e1e12ca2c0261b5e"
+    head: d1de514f22e28521740623b5e1e12ca2c0261b5e
+    verdict: "CLEAN: 1 MINOR (Verify local env: terminal_history_store setgid, stale shared e2e rlib; CI green)"
+  - review: Review B
+    round: 3
+    scope: "2521"
+    snapshot: "c4e21763e34f21618d67573d7b84a66cdbbe94dd:94ab4a51ccca76f216226e6b316ded71ca412ed4"
+    head: 94ab4a51ccca76f216226e6b316ded71ca412ed4
+    verdict: "CLEAN: fix diff since d1de514f2 (merge e33bde81e resolutions, 94ab4a51c); ws_viewer 8 pass, client_api 90 pass; no findings"
+  - review: Review B
+    round: 1
+    scope: M2
+    snapshot: "718013e0612e0198b6af36f4334ff8c6f09724ca:12fecbd99029638fc05af3f26bb9d08390ff8d96"
+    head: f7dd04c70e113f06e38ba820ecaf751a836a838e
+    verdict: "CHANGES: 2 MAJOR 1 MINOR (all fixed: drift-M2.md, gates, test); review A declined/noted"
+  - review: Review B
+    round: 2
+    scope: "2588"
+    snapshot: "eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02"
+    head: a09bb1a2e64b5a9d0981790a27f5a082f37f0d02
+    verdict: "CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm)"
+  - review: Review B
+    round: 2
+    scope: M2
+    snapshot: "eb6448c16ed339b653914af551bf43b2d58ede42:a09bb1a2e64b5a9d0981790a27f5a082f37f0d02"
+    head: a09bb1a2e64b5a9d0981790a27f5a082f37f0d02
+    verdict: "CLEAN: fix diff 718013e06..12fecbd99 holds; chart-provisioner.test.sh 27 checks pass (helm)"
+  - review: Review A
+    round: 1
+    scope: M3
+    snapshot: "8b60343675e73b6c7f8ff2c6218ab7d7fa5db42f:430044783efeed96fa14aeee7bb2f6059fa485c6"
+    head: 0a8fa1db191a3253e44b516e4a750fdc7f1100c5
+    verdict: "CHANGES: 5 MAJOR 3 MINOR (5 MAJOR, F7, F8 fixed; F6 declined)"
+  - review: Review B
+    round: 1
+    scope: M3
+    snapshot: "8b60343675e73b6c7f8ff2c6218ab7d7fa5db42f:430044783efeed96fa14aeee7bb2f6059fa485c6"
+    head: 0a8fa1db191a3253e44b516e4a750fdc7f1100c5
+    verdict: "CHANGES: 1 MAJOR (gate rows, run and recorded) 2 MINOR (doc Secret fixed, SQL-store note in drift-M3)"
+  - review: Review A
+    round: 2
+    scope: M3
+    snapshot: "5b79046ff9e144a6baff59823842b1c79bad7d43:0a8fa1db191a3253e44b516e4a750fdc7f1100c5"
+    head: 0a8fa1db191a3253e44b516e4a750fdc7f1100c5
+    verdict: "CLEAN: fix diff 430044783..0a8fa1db1 holds"
+  - review: Review B
+    round: 2
+    scope: "2594"
+    snapshot: "c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3"
+    head: fe72b05b12494a9782b8156c455ed03d637212b3
+    verdict: "CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted"
+  - review: Review B
+    round: 2
+    scope: M3
+    snapshot: "c237eec264036b6c1e06e9747bb27be8e37c80fe:fe72b05b12494a9782b8156c455ed03d637212b3"
+    head: fe72b05b12494a9782b8156c455ed03d637212b3
+    verdict: "CLEAN: fix diff holds; provisioning_pod 9, provisioning_cluster_rest 6 pass; 1 MINOR (no own tests for abandoned-create record and rollback wait) noted"
+  - review: Review A
+    round: 1
+    scope: M4
+    snapshot: "b6696f8def69813c232c508ba86b926c08a0b829:8112ce2479e25c962f0e45c89422ec6f656f0655"
+    head: 149bd9ade5730d2cde58f2c873c78db32acb225b
+    verdict: "CHANGES: 7 MAJOR (probe unknown/offline/deadline, NeedsUpdate and non-version link report, replace stop failure, move_from race) all fixed; 1 MINOR declined"
+  - review: Review A
+    round: 2
+    scope: M4
+    snapshot: "6b9739f1ec927d4f3fc1b70bac39c73ac56a6841:38a27b369aaf6f956f647203060dc89622fff45d"
+    head: 149bd9ade5730d2cde58f2c873c78db32acb225b
+    verdict: "CLEAN: fix diff holds; 2 MINOR (const docs fixed; waiter reads non-version refusal as VersionMismatch, pre-existing, noted)"
+  - review: Review B
+    round: 1
+    scope: M4
+    snapshot: "b6696f8def69813c232c508ba86b926c08a0b829:8112ce2479e25c962f0e45c89422ec6f656f0655"
+    head: 149bd9ade5730d2cde58f2c873c78db32acb225b
+    verdict: "CHANGES: 2 MAJOR (stop probe None fixed, covered by A round 2; e2e-kind harness not wired: gate row records exclusion, follow-up for M6) 2 MINOR (drift paths, SC-005 wall-clock noted)"
+  - review: Review B
+    round: 2
+    scope: M4
+    snapshot: "9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa"
+    head: 2186508729bb42a49ac740e3deedc9c477781caa
+    verdict: "CLEAN: T040 harness wired in M4 (round 1 MAJOR fixed, deferral to M6 rejected); 3 MINOR (pod selector fixed, wait-loop text fixed, helper image pull noted)"
+  - review: Review B
+    round: 2
+    scope: "2664"
+    snapshot: "9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa"
+    head: 2186508729bb42a49ac740e3deedc9c477781caa
+    verdict: "CLEAN: T040 harness wired in M4 (round 1 MAJOR fixed, deferral to M6 rejected); 3 MINOR (pod selector fixed, wait-loop text fixed, helper image pull noted)"
+  - review: Review A
+    round: 2
+    scope: "2664"
+    snapshot: "9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa"
+    head: 2186508729bb42a49ac740e3deedc9c477781caa
+    verdict: "CLEAN (A round 2 covered the fix diff; harness changes are scripts only)"
+  - review: Review A
+    round: 2
+    scope: M4
+    snapshot: "9ce4871f76e2e95679b41c47048b1bd15a3a14ca:2186508729bb42a49ac740e3deedc9c477781caa"
+    head: 2186508729bb42a49ac740e3deedc9c477781caa
+    verdict: "CLEAN (A round 2 covered the fix diff; later changes are scripts only)"
+  - review: Review B
+    round: 3
+    scope: "2664"
+    snapshot: "779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118"
+    head: a57e1fefc19b1fc88219bbb561159ab229734215
+    verdict: "CLEAN: red-CI fix (enroll+link listeners); 2 MINOR fixed (doc, half-made Secrets)"
+  - review: Review B
+    round: 3
+    scope: M4
+    snapshot: "779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118"
+    head: a57e1fefc19b1fc88219bbb561159ab229734215
+    verdict: "CLEAN: red-CI fix; 2 MINOR fixed"
+  - review: Review B
+    round: 3
+    scope: "2664"
+    snapshot: "779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118"
+    head: f8f56d2d4c216f14480412ba3bc91aa5773bee90
+    verdict: "CLEAN: red-CI fix covered; head after merging origin/main (record-verdict.sh cannot append to a Markdown ledger since #2628, row added by hand)"
+  - review: Review B
+    round: 3
+    scope: M4
+    snapshot: "779d3143d6485341ad0a10f64895985414ae71e6:97455e593f4295b2a812285b1f9f2f99e4957118"
+    head: f8f56d2d4c216f14480412ba3bc91aa5773bee90
+    verdict: "CLEAN: red-CI fix covered; head after merging origin/main (record-verdict.sh cannot append to a Markdown ledger since #2628, row added by hand)"
+  - review: Review A
+    round: 1
+    scope: M5
+    snapshot: "7343f7bd1c4888c159757da1a715dfdfe2f6b034:4edc16e2b187c90d7a6643c9ed1205582fa22905"
+    head: 9eb6e64e584279b375d6d02531beff232afcbff8
+    verdict: "CHANGES: 1 MAJOR (leftovers notice lost on unmount) 2 MINOR, all fixed"
+  - review: Review B
+    round: 1
+    scope: M5
+    snapshot: "7343f7bd1c4888c159757da1a715dfdfe2f6b034:4edc16e2b187c90d7a6643c9ed1205582fa22905"
+    head: 9eb6e64e584279b375d6d02531beff232afcbff8
+    verdict: "CHANGES: 2 MAJOR (no edit action, drift-M5.md) 2 MINOR; fixed, StateIndicator declined (takes SessionState)"
+  - review: Review A
+    round: 2
+    scope: M5
+    snapshot: "21fcfa46fc253812597f79650c1e5087300c4045:5a96df934b292e6c487fbee84e6081a85a74b596"
+    head: 5a96df934b292e6c487fbee84e6081a85a74b596
+    verdict: "CLEAN: fix diff holds; 3 MINOR (edit kind fixed, type import fixed, editing not useChangingState noted)"
+  - review: Review B
+    round: 2
+    scope: M5
+    snapshot: "21fcfa46fc253812597f79650c1e5087300c4045:5a96df934b292e6c487fbee84e6081a85a74b596"
+    head: 5a96df934b292e6c487fbee84e6081a85a74b596
+    verdict: "CLEAN: fix diff holds, edit action added; e2e not runnable in the unit sandbox, left to CI"
+  - review: Review B red-CI fix
+    round: 1
+    scope: "2667"
+    snapshot: "c54d3a18886992f4108e1bb9cd56419f101931e9:fbbaf75810457fc659bca37d939ec0798ac665bf"
+    head: fbbaf75810457fc659bca37d939ec0798ac665bf
+    verdict: "CLEAN: 1 MINOR (fixed, title only)"
+  - review: Review B red-CI fix
+    round: 1
+    scope: M5
+    snapshot: "c54d3a18886992f4108e1bb9cd56419f101931e9:fbbaf75810457fc659bca37d939ec0798ac665bf"
+    head: fbbaf75810457fc659bca37d939ec0798ac665bf
+    verdict: "CLEAN: 1 MINOR (fixed, title only)"
+  - review: Review A
+    round: 3
+    scope: "2667"
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review B
+    round: 3
+    scope: "2667"
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review A
+    round: 3
+    scope: M5
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review B
+    round: 3
+    scope: M5
+    snapshot: "f168710a1c99450d1613bfd97ec479f96b471551:7c9a3b8ed5a649de91f916d1a77cec18357237ff"
+    head: 7c9a3b8ed5a649de91f916d1a77cec18357237ff
+    verdict: "CLEAN: fix diff 5a96df934..c9f54362f holds; MINOR only (e2e wait widened; name field disabled kept, e2e asserts not editable)"
+  - review: Review B red-CI fix
+    round: 3
+    scope: "2667"
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: round 2 found 1 MAJOR (failed-start test lost its short step time), fixed in 73ebd6a3d; round 3 confirms"
+  - review: Review B red-CI fix
+    round: 3
+    scope: M5
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: round 2 found 1 MAJOR (failed-start test lost its short step time), fixed in 73ebd6a3d; round 3 confirms"
+  - review: Review A
+    round: 4
+    scope: "2667"
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: fix diff 7c9a3b8ed..73ebd6a3d holds; no findings (step time 20ms set before press, no state leak)"
+  - review: Review A
+    round: 4
+    scope: M5
+    snapshot: "a45f0debc649fc53397c384cebf58058b2e12e21:73ebd6a3da74fe1a8363a353cc232e72da9265f5"
+    head: 73ebd6a3da74fe1a8363a353cc232e72da9265f5
+    verdict: "CLEAN: fix diff 7c9a3b8ed..73ebd6a3d holds; no findings (step time 20ms set before press, no state leak)"
+  - review: Review A
+    round: 5
+    scope: "2667"
+    snapshot: "07a21bfa027e1525126f9ac4c91e0da7cbfb79f9:6954f27f367c48fc3327caf61e1f6b979e3db842"
+    head: 6954f27f367c48fc3327caf61e1f6b979e3db842
+    verdict: "CLEAN: fix 73ebd6a3d..6954f27f367c48fc3327caf61e1f6b979e3db842 holds; 2 MINOR (stop leaves held step entry; brace indent), not fixed to keep head frozen"
+  - review: Review B
+    round: 4
+    scope: "2667"
+    snapshot: "07a21bfa027e1525126f9ac4c91e0da7cbfb79f9:6954f27f367c48fc3327caf61e1f6b979e3db842"
+    head: 6954f27f367c48fc3327caf61e1f6b979e3db842
+    verdict: "CLEAN: step pacing hold/advance removes the race, jest 12/12; 1 MINOR (brace indent)"
+  - review: Review B red-CI fix
+    round: 4
+    scope: "2667"
+    snapshot: "07a21bfa027e1525126f9ac4c91e0da7cbfb79f9:6954f27f367c48fc3327caf61e1f6b979e3db842"
+    head: 6954f27f367c48fc3327caf61e1f6b979e3db842
+    verdict: "CLEAN: asserts unchanged, failed-start test unaffected; 2 MINOR as Review A"
+  - review: Review A
+    round: 5
+    scope: M5
+    snapshot: "07a21bfa027e1525126f9ac4c91e0da7cbfb79f9:6954f27f367c48fc3327caf61e1f6b979e3db842"
+    head: 6954f27f367c48fc3327caf61e1f6b979e3db842
+    verdict: "CLEAN: fix 73ebd6a3d..6954f27f367c48fc3327caf61e1f6b979e3db842 holds; 2 MINOR (stop leaves held step entry; brace indent), not fixed to keep head frozen"
+  - review: Review B
+    round: 4
+    scope: M5
+    snapshot: "07a21bfa027e1525126f9ac4c91e0da7cbfb79f9:6954f27f367c48fc3327caf61e1f6b979e3db842"
+    head: 6954f27f367c48fc3327caf61e1f6b979e3db842
+    verdict: "CLEAN: step pacing hold/advance removes the race, jest 12/12; 1 MINOR (brace indent)"
+  - review: Review B red-CI fix
+    round: 4
+    scope: M5
+    snapshot: "07a21bfa027e1525126f9ac4c91e0da7cbfb79f9:6954f27f367c48fc3327caf61e1f6b979e3db842"
+    head: 6954f27f367c48fc3327caf61e1f6b979e3db842
+    verdict: "CLEAN: asserts unchanged, failed-start test unaffected; 2 MINOR as Review A"
+  - review: Review A
+    round: 6
+    scope: "2667"
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge of origin/main (fa6c044dd) re-reviewed; no BLOCKER or MAJOR; 1 MINOR (mock capabilities default now claude-state/1, main's change)"
+  - review: Review B
+    round: 5
+    scope: "2667"
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge re-reviewed, Verify green (tsc, jest settings/session/protocol 382/382); 1 MINOR (daemons.test reconnect load-flaky, passes alone)"
+  - review: Review B red-CI fix
+    round: 5
+    scope: "2667"
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge leaves step pacing and e2e fixes intact"
+  - review: Review A
+    round: 6
+    scope: M5
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge of origin/main (fa6c044dd) re-reviewed; no BLOCKER or MAJOR; 1 MINOR (mock capabilities default now claude-state/1, main's change)"
+  - review: Review B
+    round: 5
+    scope: M5
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge re-reviewed, Verify green (tsc, jest settings/session/protocol 382/382); 1 MINOR (daemons.test reconnect load-flaky, passes alone)"
+  - review: Review B red-CI fix
+    round: 5
+    scope: M5
+    snapshot: "f837ff537df7c160dcae1e7d09c77f6ceeb0f432:fa6c044dd57f35e3be51f452b11dafea92d81540"
+    head: fa6c044dd57f35e3be51f452b11dafea92d81540
+    verdict: "CLEAN: merge leaves step pacing and e2e fixes intact"
+handover: None.
+escalation: None.
+followups:
+  - "M6 gap (review B F1): SC-007's re-link of a real provisioned pod after an orchestrator restart has no cluster test; provisioning_restart.rs proves the orchestrator keeps the row running and touches no target. The kind `restart` suite does not provision a pod. Add a provisioned daemon to the kind restart suite if the owner wants SC-007 proven end to end."
+  - "M6: #2684 (restart shutdown test flake, 'lost connection to pod') is still open on main at M6 start; nothing under crates/micold-daemon shutdown code changed here. A red tokens job on the M6 PR with that test is that flake."
+  - "M6: T048 found one real FR-026 dependency, pod.rs used crate::kube::clone; replaced by a local clone_dest with the same output (dns_slug + sha256 8). T047 passed on first run: restore() (M4) already did the work, so the test pins FR-022 rather than driving new code."
+  - "Red CI on PR #2667 (run 50084456334, tokens job, failed twice): restart `shutdown::a_sigterm_drains_the_orchestrator_and_a_second_one_changes_nothing` at shutdown.rs:150 after `lost connection to pod`. Not this flow's code (the branch changes nothing under crates/, deploy/, scripts/); the same failure is on main run 50068299794 (head f4d9e8d85). Tracked in #2684 (related #2621, #2582). Waiting for a fix on main, then merge it in."
+  - "Flake on #2594 (outside this flow): ssh_real_concurrent::ssh_real_two_clients_share_one_daemon_and_one_leaving_leaves_the_other (rerun passed)."
+  - "Web client e2e `worktree-session.spec.ts:51` flaked once on #2521 (outside this flow; rerun passed)."
+  - "M2: with both `provisioner.enabled` and `orchestrator.edgeController.enabled`, the pod's one ServiceAccount is the provisioner's and the Edge Role is bound to it (the `<release>-orchestrator` account is still rendered, unused). The contract names only `<release>-provisioner`."
+  - "M3: networkPolicy egress to the API server with `provisioner.enabled` (and the Edge controller) still open: left for M4."
+  - "M2 review A (high): declined: default namespace = release namespace is the spec'd default (contract chart.md), now documented in the README. Open for M3/M4: networkPolicy egress to the API server when `provisioner.enabled` (the Edge controller has the same gap); the env vars are consumed in M3."
+  - "Red CI 50014052873 (attempt 1): the provisioner release had no enrollment listener, so no provisioning service (kind_unavailable). Fixed: chart refuses provisioner.enabled without enroll+link, ci/provisioner.yaml enables both, harness makes the CA and link Secrets, orchestrator warns. Still unproven until the provisioner shard runs green."
+  - "T040 harness: wired in M4 (review B round 2 judged deferral to M6 unacceptable). Unproven until the `provisioner` kube-e2e shard runs green; helper image (alpine/git) is pulled on the kind node."
+  - "SC-005 isolation probe asserts a 10% median bound on wall time; if it flakes on CI use a paused clock."
+close:
+  date: 2026-12-18
+  quickstart:
+    A: "cargo test -p micold-daemon provisioning green in the close thread; provisioning_* e2e targets green in CI on #2693"
+    B: "web client e2e on the real stack green on chromium, firefox, webkit (CI on #2693); no manual visual pass in cloud"
+    C: "kind provisioner shard green on #2693 (add, start, online, stop keeps PVC, remove deletes all, 403 in kube-system). C2 is out of date: since M7 provisioner.enabled defaults to on when prerequisites hold"
+    D: "kind provisioner shard restarts the orchestrator: pod uid kept, daemon running and online again (added in #2693); SC-007 bound checked at 120 s, not 60 s"
+  follow_ups:
+    - "tdd-verify and converge not run for the epic (cloud close)"
+    - "quickstart C2 and SC-004 wording predate M7's enabled-by-default; update with the next touch"
+    - "kind restart step allows 120 s; SC-007 says 60 s"

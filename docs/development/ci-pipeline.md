@@ -254,6 +254,34 @@ but `pull_request` and `push` (schedule, dispatch, release). The script never pr
 error. `scripts/tests/ci-plan.test.sh` pins it with fixtures (leaf and shared crate, lockfile,
 client-only, workflow change, unreadable diff, unknown path), stubbing `cargo metadata`.
 
+## Triage of a red PR (`ci-triage.sh`)
+
+`scripts/ci-triage.sh <pr>` (#2716) classifies the failed jobs of the PR's latest `ci.yml` run and prints
+one JSON document under 4 KB:
+
+```json
+{"pr": 2378, "run": 48793706378, "overall": "CODE",
+ "jobs": [{"id": 150017678872, "name": "build + test (ubuntu-latest)", "class": "CODE",
+           "evidence": "thread '...' panicked at crates/..."}]}
+```
+
+- **Jobs**: every job that failed or timed out, except `ci complete`. Cancelled and skipped jobs are not
+  classified. The worst class is listed first; past 12 jobs (fewer if the output would pass 4 KB) the
+  rest is counted in `omitted`.
+- **Classes**, first match in the job's log wins: `KNOWN_FLAKE` when a `ci/flakes.yaml` signature matches
+  (the job names the entry `flake` and its `issue`); `CODE` for `FAIL [`, `panicked at` or a compile
+  error, also when an infrastructure line is present; `INFRA` for a registry rate limit
+  (`429 Too Many Requests` from `auth.docker.io`), a runner shutdown and similar; `CODE` when nothing
+  matches or the log is empty. The log is `gh run view --log-failed`, then the jobs API when that is empty.
+- **overall**: the worst class, `CODE` over `KNOWN_FLAKE` over `INFRA`; `NONE` when no job failed.
+- **Exit**: 0 no `CODE` job, 1 any `CODE` job, 2 the run is unreadable or `ci/flakes.yaml` is invalid.
+
+`ci/flakes.yaml` is a `flakes:` list (empty today). Each entry has `id`, `issue` (a link to the tracking
+issue, or `#<n>`) and `signature` (an extended regex matched against one log line). An entry without an
+issue link is rejected with exit 2. A change to `ci/**` runs only `scripts/tests/ci-triage.test.sh`
+(`ci-plan.sh` places it; `.gitattributes` marks it `micold-rust`). The suite drives the script with a
+stand-in `gh` and the logs under `scripts/tests/fixtures/ci-triage/`.
+
 ## Main runs the planned scope
 
 A push to `main` (#2578) uses the same plan as a pull request: the crates and their dependents, the

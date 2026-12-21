@@ -112,6 +112,27 @@ pub async fn attempt_peer<S>(
 where
     S: AsyncRead + AsyncWrite + Unpin + Send,
 {
+    attempt_caps(stream, announcement, cert, tls)
+        .await
+        .map(|(handshake, listed)| {
+            (
+                handshake,
+                listed.contains(micold_core::work_order::CAP_MCP_PEER),
+            )
+        })
+}
+
+/// [`attempt_on`], also giving the capabilities the orchestrator's verdict listed (#2452): empty
+/// for a refusal.
+pub async fn attempt_caps<S>(
+    stream: S,
+    announcement: &LinkAnnouncement,
+    cert: Option<&LinkCert>,
+    tls: bool,
+) -> io::Result<(Handshake<S>, std::collections::BTreeSet<String>)>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send,
+{
     let mut framed = Framed::new(stream, preamble_codec());
     let body = Bytes::from(encode_announcement(announcement));
     timeout(LIVENESS_DEADLINE, framed.send(body))
@@ -137,9 +158,9 @@ where
             .map_err(|_| timed_out("no verdict"))?
             .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))??;
     }
-    let peer = match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
+    let listed = match serde_json::from_slice::<LinkVerdict>(&frame).map_err(invalid)? {
         LinkVerdict::Accepted { capabilities } if challenged || tls || cert.is_none() => {
-            capabilities.contains(micold_core::work_order::CAP_MCP_PEER)
+            capabilities.into_iter().collect()
         }
         // An orchestrator of the pinned CA always challenges a certificate (FR-017).
         LinkVerdict::Accepted { .. } => {
@@ -150,7 +171,12 @@ where
         // A refusal needs no challenge: a version mismatch is answered before any.
         LinkVerdict::Refused {
             reason, message, ..
-        } => return Ok((Handshake::Refused { reason, message }, false)),
+        } => {
+            return Ok((
+                Handshake::Refused { reason, message },
+                std::collections::BTreeSet::new(),
+            ))
+        }
     };
 
     // From here the frames are the wire protocol's.
@@ -166,10 +192,11 @@ where
         .ok_or_else(|| io::Error::from(io::ErrorKind::UnexpectedEof))?
         .map_err(io::Error::from)?;
     match answer {
-        Frame::Control(DaemonMsg::Welcome { .. }) => Ok((Handshake::Linked(framed), peer)),
-        Frame::Control(DaemonMsg::Refused { reason }) => {
-            Ok((Handshake::HelloRefused(format!("{reason:?}")), false))
-        }
+        Frame::Control(DaemonMsg::Welcome { .. }) => Ok((Handshake::Linked(framed), listed)),
+        Frame::Control(DaemonMsg::Refused { reason }) => Ok((
+            Handshake::HelloRefused(format!("{reason:?}")),
+            std::collections::BTreeSet::new(),
+        )),
         other => Err(invalid(format!(
             "expected Welcome or Refused, got {other:?}"
         ))),
@@ -245,13 +272,25 @@ where
         bound,
         cert,
         None,
+        Pushes::default(),
         std::future::pending(),
     )
     .await
 }
 
+/// What a daemon pushes to its orchestrator on one link, as the verdict allowed: `None` for what
+/// the orchestrator did not list (#2452, #2460 M4).
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Pushes {
+    /// Its facts, on this timing, when the verdict listed `daemon-facts/1`.
+    pub facts: Option<super::facts::FactsTiming>,
+    /// Its areas' backups, on this timing, when it listed `coordinator-area-backup/1`.
+    pub backup: Option<super::area_backup::BackupTiming>,
+}
+
 /// [`steady_link`], with a peer gateway for daemon `peer` installed in the state for as long as
 /// the link stands (#1727, FR-009): `None` when the orchestrator did not list `mcp-peer/1`.
+#[allow(clippy::too_many_arguments)] // the link's parts, what it pushes, and when it stops
 pub async fn steady_peer<S>(
     framed: Framed<S, ClientCodec>,
     state: Option<Arc<DaemonState>>,
@@ -259,6 +298,7 @@ pub async fn steady_peer<S>(
     bound: BacklogBound,
     cert: Option<Arc<LinkCert>>,
     peer: Option<micold_core::protocol::routing::WireDaemonId>,
+    pushes: Pushes,
     stop: impl std::future::Future<Output = ()>,
 ) -> io::Result<()>
 where
@@ -268,14 +308,10 @@ where
     // sequence was accepted is always delivered before the conns are parked.
     tokio::pin!(stop);
     // Raw frames: routed ones are relayed as bytes, never decoded as messages.
-    let (mut sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
-    let (out_tx, mut out_rx) = mpsc::channel::<Bytes>(OUTBOUND_QUEUE);
-    let mut writing = AbortOnDrop(tokio::spawn(async move {
-        while let Some(payload) = out_rx.recv().await {
-            send_bounded(&mut sink, payload).await?;
-        }
-        Ok::<(), io::Error>(())
-    }));
+    let (sink, mut stream) = framed.map_codec(|_| raw_frame_codec()).split();
+    let (out_tx, out_rx) = mpsc::channel::<Bytes>(OUTBOUND_QUEUE);
+    let (backup_tx, backup_rx) = mpsc::channel::<Bytes>(1);
+    let mut writing = AbortOnDrop(tokio::spawn(write_out(sink, out_rx, backup_rx)));
     let gateway = match (&state, peer) {
         (Some(state), Some(own)) => {
             let gateway = crate::mcp::peer::LinkGateway::new(own, out_tx.clone());
@@ -285,6 +321,21 @@ where
         _ => None,
     };
     let _cleared = ClearGateway(gateway.as_ref().and(state.clone()));
+    // Only when the verdict listed `daemon-facts/1`: an older orchestrator cannot decode the frame.
+    let Pushes { facts, backup } = pushes;
+    let mut reporter = facts
+        .zip(state.clone())
+        .map(|(timing, state)| super::facts::Reporter::new(timing, state));
+    // Only when the verdict listed `coordinator-area-backup/1` (#2460 M4): the areas' bundles go
+    // in parts on their own queue, written only when no other frame waits, until the link ends.
+    let _backup = backup.zip(state.clone()).map(|(timing, state)| {
+        AbortOnDrop(tokio::spawn(super::area_backup::send(
+            state,
+            timing,
+            backup_tx,
+            control_frame,
+        )))
+    });
     let mut deadline = Instant::now() + LIVENESS_DEADLINE;
     // The key of the renewal in flight, and when to try (again).
     let mut pending: Option<rcgen::KeyPair> = None;
@@ -333,6 +384,11 @@ where
                                 gateway.answered(req, result);
                             }
                         }
+                        Ok(Some(DaemonMsg::CoordinatorAnswer { req, result })) => {
+                            if let Some(gateway) = &gateway {
+                                gateway.coordinator_answered(req, result);
+                            }
+                        }
                         Ok(Some(_)) => {}
                         Ok(None) => {
                             if let Some(state) = &state {
@@ -347,6 +403,24 @@ where
                     }
                 }
             },
+            () = async {
+                match reporter.as_mut() {
+                    Some(reporter) => reporter.tick().await,
+                    None => std::future::pending().await,
+                }
+            } => {
+                if let Some(reporter) = reporter.as_mut() {
+                    if let Some(facts) = reporter.due() {
+                        // A full queue drops this one and leaves it due: the next tick retries.
+                        if out_tx
+                            .try_send(control_frame(&ClientMsg::DaemonFacts { facts }))
+                            .is_ok()
+                        {
+                            reporter.sent(&facts);
+                        }
+                    }
+                }
+            }
             _ = acks.tick() => {
                 unacked = 0;
                 send_acks(conns, &out_tx);
@@ -516,6 +590,30 @@ async fn route_inbound(
     }
 }
 
+/// The link's one writer: every frame of `out` in order, and a frame of `backup` (an area bundle's
+/// part, #2460 M4) only when none of `out` waits, so a pong, an ack or a routed frame never waits
+/// behind more than one part. Ends when `out` closes, or with the first frame not written in time.
+async fn write_out<K>(
+    mut sink: K,
+    mut out: mpsc::Receiver<Bytes>,
+    mut backup: mpsc::Receiver<Bytes>,
+) -> io::Result<()>
+where
+    K: futures_util::Sink<Bytes, Error = io::Error> + Unpin,
+{
+    loop {
+        let payload = tokio::select! {
+            biased;
+            next = out.recv() => match next {
+                Some(payload) => payload,
+                None => return Ok(()),
+            },
+            Some(part) = backup.recv() => part,
+        };
+        send_bounded(&mut sink, payload).await?;
+    }
+}
+
 /// Send one frame, giving up after the deadline: a peer that stops reading must not stall the task.
 async fn send_bounded<K>(sink: &mut K, payload: Bytes) -> io::Result<()>
 where
@@ -524,4 +622,29 @@ where
     timeout(LIVENESS_DEADLINE, sink.send(payload))
         .await
         .map_err(|_| timed_out("a frame was not written"))?
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Review A M4 F1: with frames waiting on the link's queue, an area bundle's part waits for
+    /// them, so a pong never queues behind the parts of a large bundle.
+    #[tokio::test]
+    async fn a_backup_part_is_written_only_when_no_other_frame_waits() {
+        let (out_tx, out_rx) = mpsc::channel(8);
+        let (backup_tx, backup_rx) = mpsc::channel(1);
+        let (written_tx, mut written) = mpsc::channel::<Bytes>(8);
+        let sink = tokio_util::sync::PollSender::new(written_tx).sink_map_err(io::Error::other);
+        backup_tx.send(Bytes::from_static(b"part")).await.unwrap();
+        out_tx.send(Bytes::from_static(b"pong")).await.unwrap();
+        out_tx.send(Bytes::from_static(b"ack")).await.unwrap();
+        let writer = AbortOnDrop(tokio::spawn(write_out(sink, out_rx, backup_rx)));
+        let mut got = Vec::new();
+        for _ in 0..3 {
+            got.push(written.recv().await.unwrap());
+        }
+        assert_eq!(got, [&b"pong"[..], b"ack", b"part"]);
+        drop((out_tx, backup_tx, writer));
+    }
 }

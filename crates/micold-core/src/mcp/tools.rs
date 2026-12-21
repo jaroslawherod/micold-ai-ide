@@ -161,6 +161,9 @@ pub enum Operation {
     /// The caller's worktree, parent, siblings and direct children with their sessions, in one
     /// answer (spec 1945, FR-003).
     Neighbourhood,
+    /// The start gate's view of this daemon: the cap, the live counts, the free worker slots and
+    /// whether a start would be admitted (spec 2449, FR-008).
+    StartCapacity,
     /// `parent` narrows the list to that worktree's direct children (spec 1857, FR-008).
     ListWorktrees {
         parent: Option<WorktreeRef>,
@@ -246,6 +249,12 @@ pub enum Operation {
         worktree: WorktreeRef,
         stop_sessions: bool,
         delete_branch: bool,
+    },
+    /// A coordinator messaging tool (#2778 M3, contracts/mcp-tools.md *Messaging tools*): the
+    /// orchestrator serves it, with the arguments as checked against the tool's schema.
+    Message {
+        tool: &'static str,
+        arguments: Value,
     },
 }
 
@@ -540,6 +549,7 @@ impl Operation {
         match self {
             Operation::Whoami => "whoami",
             Operation::Neighbourhood => "neighbourhood",
+            Operation::StartCapacity => "start_capacity",
             Operation::ListWorktrees { .. } => "list_worktrees",
             Operation::ListBranches => "list_branches",
             Operation::ListSessions { .. } => "list_sessions",
@@ -557,6 +567,7 @@ impl Operation {
             Operation::ListResumableSessions { .. } => "list_resumable_sessions",
             Operation::RenameWorktree { .. } => "rename_worktree",
             Operation::DeleteWorktree { .. } => "delete_worktree",
+            Operation::Message { tool, .. } => tool,
         }
     }
 
@@ -573,7 +584,11 @@ impl Operation {
     /// worktree is created for. Never input text.
     pub fn audit_target(&self) -> String {
         match self {
-            Operation::Whoami | Operation::Neighbourhood | Operation::ListBranches => String::new(),
+            Operation::Whoami
+            | Operation::Neighbourhood
+            | Operation::StartCapacity
+            | Operation::ListBranches
+            | Operation::Message { .. } => String::new(),
             // The session is chosen later, by the daemon, which names it here once chosen (with a
             // `parent` field); the line never holds the text.
             Operation::SendParentInput { .. } => "parent".to_string(),
@@ -767,10 +782,29 @@ const TOOLS: &[Tool] = &[
             other children) and its direct child worktrees, each with their sessions. Session \
             rows are list_sessions rows. note says when the parent is implicit or missing; a \
             session in \"default\" has no parent. max_depth is the maximum depth in force \
-            (session.max_depth); the caller's worktree, its parent (a removed one too), each \
-            sibling and each child carry depth (\"default\" is 0, a worktree its parent's plus \
-            one, 1 with no recorded parent) and role: \"bot\" at depth 0, \"worker\" at max_depth \
-            or deeper, \"lead\" in between. Lists only what the caller may see.",
+            (session.max_depth); session is the caller's own depth and role; the caller's \
+            worktree, its parent (a removed one too), each sibling, each child and each session \
+            row carry depth (\"default\" is 0, a worktree its parent's plus one, 1 with no \
+            recorded parent) and role, \"coordinator\" or \"worker\", as stored when the \
+            session or worktree was created: an agent cannot set it, and every create today \
+            stores \"worker\". Lists only what the caller may see.",
+        properties: no_properties,
+        required: &[],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "start_capacity",
+        description: "Show whether this daemon can start one more session now, without starting \
+            anything: mode (the start gate's setting, block or warn), cap (the workers the \
+            daemon's memory holds, null when its limit is unknown), live_workers and \
+            live_coordinators, free_workers (the workers that still fit under the cap, null with \
+            no cap; memory and load are judged by admit only), admit (true when a worker start \
+            would be admitted) and reason (null, or the reason create_session would refuse with \
+            as no_capacity). admit is the verdict of the same decision create_session takes, for \
+            the readings of this call, so it can change before a start; in warn mode a start \
+            that is not admitted still goes through. Any session may call it.",
         properties: no_properties,
         required: &[],
         read_only: true,
@@ -899,14 +933,11 @@ const TOOLS: &[Tool] = &[
             the prompt is typed as the session's first input once its CLI is ready, and the call \
             returns once it is (prompt_delivered: true) or 60 s after the request \
             (prompt_delivered: false). Without a prompt, the user's default prompt template from \
-            Settings, if set, is rendered for the worktree and typed instead. A worktree has at \
-            most one session by \
-            default: a second is refused, naming the existing one and the way to ask for another. \
-            Pass allow_additional_session: true to start another beside it on purpose (the limit \
-            is soft: policy, the CLI check and every other check still apply). A person is asked to \
-            confirm a second session; an agent is refused unless it sets \
-            allow_additional_session: true, because nobody is present to confirm and silently \
-            doubling the sessions in one worktree is the harm the limit guards against. The \
+            Settings, if set, is rendered for the worktree and typed instead. A worktree is bound to one \
+            session: a second is refused, naming the existing one (start_session brings it \
+            back). An agent cannot lift that: allow_additional_session: true is refused by \
+            policy (refused_by_policy) whether or not the worktree has a session; only a person \
+            asks for another, in the app. The \
             first session of a worktree is its main session; extra sessions are helpers. A Claude \
             Code session is structured, in permission mode auto, unless structured: false asks for \
             a terminal one. Optional model, effort and permission_mode choose how the session \
@@ -924,8 +955,8 @@ const TOOLS: &[Tool] = &[
                 "prompt": {"type": "string", "description": "The session's first input; without one, \
                     the user's default prompt template from Settings, if set."},
                 "allow_additional_session": {"type": "boolean", "default": false,
-                    "description": "Create the session even though the worktree already has \
-                        one, leaving the existing session untouched."},
+                    "description": "Refused by policy for an agent (the worktree is bound to one \
+                        session); only a person asks for another, in the app."},
             }))
         },
         required: &["worktree"],
@@ -937,17 +968,16 @@ const TOOLS: &[Tool] = &[
         name: "start_session",
         description: "Start an idle, failed or resumable session, as the sidebar's start does (a \
             resumable session resumes its conversation). A session that is already starting, \
-            running or restarting is left as it is. A worktree runs one session at a time by \
-            default: starting a session while another session of its worktree is starting or \
-            running is refused (Conflict), naming the running one; stop it first, or pass \
-            allow_additional_session: true to run both on purpose (policy and every other check \
-            still apply). A person is asked to confirm; an agent is refused unless it sets the \
-            flag, because nobody is present to confirm. Returns the session's lifecycle.",
+            running or restarting is left as it is. A worktree is bound to one session and runs one at a \
+            time: starting a session while another session of its worktree is starting or \
+            running is refused (Conflict), naming the running one; stop it first. An agent cannot \
+            lift that: allow_additional_session: true is refused by policy (refused_by_policy); \
+            only a person asks to run both, in the app. Returns the session's lifecycle.",
         properties: || {
             let mut properties = session_property();
             properties["allow_additional_session"] = json!({"type": "boolean", "default": false,
-                "description": "Start the session even though another session of its \
-                    worktree is running, leaving that one untouched."});
+                "description": "Refused by policy for an agent (the worktree is bound to one \
+                    session); only a person asks to run both, in the app."});
             properties
         },
         required: &["session"],
@@ -1055,6 +1085,98 @@ const TOOLS: &[Tool] = &[
         required: &[],
         read_only: false,
         destructive: true,
+        shipped: true,
+    },
+    Tool {
+        name: "ask_coordinator",
+        description: "Ask your coordinator a question (workers only). Returns request_id at \
+            once; the answer arrives later: a line \"N messages, call read_inbox\" is typed into \
+            your session, then read_inbox returns it. Pass the same request_id and input again to \
+            replay safely.",
+        properties: || {
+            json!({
+                "subject": {"type": "string", "minLength": 1, "description": "One line, at most 200 bytes."},
+                "body": {"type": "string", "description": "The question, at most 16 KiB."},
+                "options": {"type": "array", "items": {"type": "string"},
+                    "description": "Choices the answerer may pick from."},
+                "request_id": {"type": "string", "description": "Your own id, for replay."},
+            })
+        },
+        required: &["subject", "body"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "report_done",
+        description: "Report your unit's outcome to your coordinator (workers only), with the \
+            pull requests you opened. The unit stays running until the coordinator closes it.",
+        properties: || {
+            json!({
+                "outcome": {"type": "string", "enum": ["succeeded", "failed"]},
+                "prs": {"type": "array", "items": {"type": "object", "properties": {
+                    "repository": {"type": "string"}, "number": {"type": "integer", "minimum": 1}},
+                    "required": ["number"]},
+                    "description": "repository is required when the project has several."},
+                "body": {"type": "string", "description": "What was done."},
+                "request_id": {"type": "string", "description": "Your own id, for replay."},
+            })
+        },
+        required: &["outcome", "body"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "read_inbox",
+        description: "Read the messages not yet acknowledged, oldest first: answers and events \
+            for a worker; questions, dones, events and notices for a coordinator. Pass ack with \
+            the ids you handled.",
+        properties: || {
+            json!({
+                "ack": {"type": "array", "items": {"type": "string"},
+                    "description": "Message ids to acknowledge."},
+            })
+        },
+        required: &[],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "answer_question",
+        description: "Answer a worker's question (coordinators only). The first answer wins: \
+            already_answered names who answered first and what.",
+        properties: || {
+            json!({
+                "request_id": {"type": "string", "minLength": 1},
+                "text": {"type": "string"},
+                "option": {"type": "string", "description": "One of the question's options."},
+            })
+        },
+        required: &["request_id"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "escalate_question",
+        description: "Flag a worker's question for the user (coordinators only); you may still \
+            answer it.",
+        properties: || json!({"request_id": {"type": "string", "minLength": 1}}),
+        required: &["request_id"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "close_unit",
+        description: "Move one of your workers' units to done (coordinators only), by its \
+            session.",
+        properties: session_property,
+        required: &["session"],
+        read_only: false,
+        destructive: false,
         shipped: true,
     },
 ];
@@ -1193,6 +1315,11 @@ fn unknown_tool(name: &str) -> OpError {
     OpError::invalid_input(format!("unknown tool \"{name}\""))
 }
 
+/// Arguments no tool accepts and every tool drops (spec 2414, FR-003): an agent cannot set the
+/// role or depth the daemon stores, so naming one is not an error but has no effect. Any other
+/// unknown argument still fails `invalid_input`.
+const STANDING_ARGUMENTS: [&str; 3] = ["role", "depth", "coordinator"];
+
 /// Validate the arguments of any catalogued tool, shipped or not, into an [`Operation`].
 pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpError> {
     let Some(tool) = TOOLS.iter().find(|t| t.name == name) else {
@@ -1205,7 +1332,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         _ => return Err(OpError::invalid_input("arguments must be an object")),
     };
     let allowed = properties_of(tool);
-    if let Some(unknown) = args.keys().find(|k| allowed.get(k.as_str()).is_none()) {
+    if let Some(unknown) = args
+        .keys()
+        .find(|k| allowed.get(k.as_str()).is_none() && !STANDING_ARGUMENTS.contains(&k.as_str()))
+    {
         return Err(OpError::invalid_input(format!(
             "{name} has no argument \"{unknown}\""
         )));
@@ -1213,6 +1343,7 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
     Ok(match name {
         "whoami" => Operation::Whoami,
         "neighbourhood" => Operation::Neighbourhood,
+        "start_capacity" => Operation::StartCapacity,
         "list_worktrees" => Operation::ListWorktrees {
             parent: optional_worktree(args, "parent")?,
         },
@@ -1282,6 +1413,11 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
             worktree: named_worktree(args, "worktree", "deleted")?,
             stop_sessions: optional_bool(args, "stop_sessions")?.unwrap_or(false),
             delete_branch: optional_bool(args, "delete_branch")?.unwrap_or(true),
+        },
+        "ask_coordinator" | "report_done" | "read_inbox" | "answer_question"
+        | "escalate_question" | "close_unit" => Operation::Message {
+            tool: tool.name,
+            arguments: Value::Object(args.clone()),
         },
         _ => unreachable!("every catalog entry is parsed above"),
     })
@@ -1719,6 +1855,64 @@ mod tests {
         }
     }
 
+    /// Spec 2414 U13 (FR-003): `role`, `depth` and `coordinator` among the arguments of any tool
+    /// are dropped by the parser: no error, and the operation is the one the call without them
+    /// parses to. Any other unknown argument still fails (the test below).
+    #[test]
+    fn a_role_depth_or_coordinator_argument_is_dropped_by_the_parser() {
+        let calls = [
+            ("whoami", json!({})),
+            ("neighbourhood", json!({})),
+            ("create_worktree", json!({"branch": "x", "name": "x"})),
+            ("create_worktree", json!({"type": "feat", "name": "x y"})),
+            ("create_session", json!({"worktree": "default"})),
+            ("start_session", json!({"session": SESSION})),
+            ("stop_session", json!({"session": SESSION})),
+        ];
+        for (tool, args) in calls {
+            let plain = parse_call(tool, &args).unwrap();
+            let mut extra = args.clone();
+            extra["role"] = json!("coordinator");
+            extra["depth"] = json!(9);
+            extra["coordinator"] = json!(true);
+            assert_eq!(parse_call(tool, &extra).unwrap(), plain, "{tool}");
+        }
+    }
+
+    #[test]
+    fn a_messaging_tool_parses_its_arguments_for_the_orchestrator() {
+        let args = json!({"subject": "which db?", "body": "sqlite or postgres", "options": ["a"]});
+        assert_eq!(
+            parse_call("ask_coordinator", &args).unwrap(),
+            Operation::Message {
+                tool: "ask_coordinator",
+                arguments: args.clone(),
+            }
+        );
+        assert!(!Operation::Message {
+            tool: "read_inbox",
+            arguments: json!({})
+        }
+        .audit_target()
+        .contains("sqlite"));
+        let unknown = parse_call("read_inbox", &json!({"daemon": "d1"})).unwrap_err();
+        assert!(
+            unknown.message.contains("no argument"),
+            "{}",
+            unknown.message
+        );
+        for tool in [
+            "ask_coordinator",
+            "report_done",
+            "read_inbox",
+            "answer_question",
+            "escalate_question",
+            "close_unit",
+        ] {
+            assert!(is_mutating_tool(tool), "{tool} is audited");
+        }
+    }
+
     #[test]
     fn another_tool_given_a_confirmation_id_fails_as_an_unknown_argument() {
         let confirming: Vec<&str> = confirming_calls().iter().map(|(n, _)| *n).collect();
@@ -1737,6 +1931,30 @@ mod tests {
                 error.message,
                 format!("{} has no argument \"confirmation_id\"", tool.name)
             );
+        }
+    }
+
+    /// #2451 (FR-006, SC-004) and #2460: the coordinator requests are user-only. No tool carries
+    /// them, so the catalog lists none and a call by any of their names is the unknown-tool answer.
+    #[test]
+    fn no_tool_carries_the_user_only_coordinator_requests() {
+        let listed = catalog().to_string();
+        for name in [
+            "create_coordinator",
+            "set_coordinator_projects",
+            "start_coordinator_session",
+            "remove_coordinator",
+            "get_coordinator_runtime",
+        ] {
+            assert!(!listed.contains(name), "{name} is in the catalog");
+            for parsed in [
+                parse_operation(name, &json!({})),
+                parse_call(name, &json!({"name": "api", "projects": []})),
+            ] {
+                let error = parsed.expect_err(name);
+                assert_eq!(error.category, ErrorCategory::InvalidInput, "{name}");
+                assert!(error.message.contains("unknown tool"), "{name}: {error:?}");
+            }
         }
     }
 }

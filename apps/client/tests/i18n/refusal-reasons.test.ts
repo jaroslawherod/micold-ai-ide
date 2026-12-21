@@ -100,6 +100,25 @@ const REASONS = [
   "tracker_other",
   "no_github_repository",
   "github_repository_forbidden",
+  // Provisioned daemons (#1957).
+  "already_starting",
+  "kind_unavailable",
+  "not_mismatched",
+  "has_sessions",
+  // Coordinators (#2451, #2778) and a project's repositories (#2778 FR-083).
+  "duplicate_name",
+  "reserved_name",
+  "invalid_name",
+  "invalid_project",
+  "too_many_projects",
+  "no_capacity",
+  "unknown_project",
+  "invalid_repository_url",
+  "duplicate_repository",
+  "repository_in_use",
+  "unknown_repository",
+  "last_repository",
+  "harness_repository",
 ];
 
 describe("refusal reasons", () => {

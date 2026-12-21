@@ -359,7 +359,25 @@
 /// And 115 → 116 for #1727's MCP tools across daemons: `ClientMsg::{PeerCall, PeerServe}`,
 /// `DaemonMsg::{PeerAnswer, PeerServed, PeerHidden}` (sent only on a link with `mcp-peer/1`) and
 /// `DaemonMsg::ConfirmationRequested.target_daemon` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
-pub const PROTOCOL_VERSION: u32 = 116;
+/// And 116 → 117 for #2452's daemon facts: `ClientMsg::DaemonFacts`, sent only on a link whose
+/// verdict listed `daemon-facts/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 117 → 118 for #2460's coordinator state area (Refs #2453): `ClientMsg::{CoordinatorSessionStart,
+/// CoordinatorLedgerWrite, CoordinatorAreaRemove}` (sent only to a daemon announcing
+/// `coordinator-area/1`), `OperationResult::CoordinatorSessionStarted` and `ProjectSnapshot.area`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 118 → 119 for #2460 M4's area backup: `ClientMsg::CoordinatorAreaBundle`, sent only on a
+/// link whose verdict listed `coordinator-area-backup/1` (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays
+/// at 97).
+/// And 119 → 120 for #2460 M5's area restore: `ClientMsg::CoordinatorAreaRestore` (sent only to a
+/// daemon announcing `coordinator-area-restore/1`) and `OperationResult::CoordinatorAreaRestored`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 120 → 121 for #2778 M2's coordinator calls: `ClientMsg::CoordinatorCall` and
+/// `DaemonMsg::CoordinatorAnswer` (sent only on a link whose verdict listed `coordinator-call/1`;
+/// `MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+/// And 121 → 122 for #2778 M2's workspace root: `ClientMsg::WorkspaceProvision` (sent only to a
+/// daemon announcing `workspace-provision/1`) and `OperationResult::WorkspaceProvisioned`
+/// (`MIN_COMPATIBLE_PROTOCOL_VERSION` stays at 97).
+pub const PROTOCOL_VERSION: u32 = 122;
 
 /// The oldest peer version the orchestrator still links (#2126, research D13): it accepts an
 /// announcement of `MIN_COMPATIBLE_PROTOCOL_VERSION..=PROTOCOL_VERSION` and refuses only outside

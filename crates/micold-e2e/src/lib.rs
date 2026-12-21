@@ -12,6 +12,7 @@ pub mod fake_idp;
 pub mod fake_jira;
 pub mod fake_upstream;
 pub mod listing;
+pub mod mcp_tools;
 pub mod secret_scan;
 pub mod signin;
 pub mod ws;

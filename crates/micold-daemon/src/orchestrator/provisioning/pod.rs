@@ -20,7 +20,8 @@ use serde_json::Value;
 
 use super::cluster::{Cluster, ClusterError, ObjectKind, ObjectView};
 use super::{
-    Availability, CreatedResource, Leftovers, Prepared, Provisioner, StartRun, Started, TargetState,
+    Availability, CreatedResource, Leftovers, MintError, Prepared, Provisioner, StartRun, Started,
+    TargetState,
 };
 use crate::orchestrator::db::provisioned::ProvisionedRow;
 
@@ -285,10 +286,18 @@ impl PodProvisioner {
                 }
             }
         }
-        let grant = run.minter.mint(&id).await.map_err(|e| {
-            ProvisionFailure::new(Step::CreateSecrets, FailureCause::Internal)
-                .with_output(format!("no enrollment token: {e:?}"))
-        })?;
+        // A daemon that enrolled on an earlier start keeps its certificate on the kept volume: a
+        // start after a stop runs it with no token (#2460 M1 C2).
+        let grant = match run.minter.mint(&id).await {
+            Ok(grant) => Some(grant),
+            Err(MintError::Enrolled) => None,
+            Err(e) => {
+                return Err(
+                    ProvisionFailure::new(Step::CreateSecrets, FailureCause::Internal)
+                        .with_output(format!("no enrollment token: {e:?}")),
+                )
+            }
+        };
         // Register before the pod exists, so its link cannot be missed.
         let link = run.links.expect(&id);
         let manifest = pod::build(&PodInputs {
@@ -298,7 +307,7 @@ impl PodProvisioner {
             settings: &settings,
             advertise_url: &self.config.advertise_url,
             helper_image: &self.config.helper_image,
-            enrollment: Some(EnrollInputs {
+            enrollment: grant.as_ref().map(|grant| EnrollInputs {
                 enroll_url: &grant.enroll_url,
                 ca_sha256: &grant.ca_sha256,
                 token: grant.token.expose(),
@@ -335,7 +344,7 @@ impl PodProvisioner {
     }
 }
 
-enum PodProgress {
+pub(crate) enum PodProgress {
     Running,
     Waiting,
     /// A condition that may clear (scheduling, volume binding): fatal once it outlasts the grace.
@@ -348,7 +357,7 @@ fn text(value: &Value) -> &str {
 }
 
 /// What a pod's `status` says about its start.
-fn classify_pod(status: &Value) -> PodProgress {
+pub(crate) fn classify_pod(status: &Value) -> PodProgress {
     for init in status["initContainerStatuses"]
         .as_array()
         .into_iter()

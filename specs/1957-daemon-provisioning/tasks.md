@@ -74,22 +74,22 @@ Orchestrator side.
 
 **Independent test**: `pnpm --filter client e2e` provisioned-daemons spec on three browsers and 600 px.
 
-- [ ] T042 [P] [US1] `OrchestratorApi` methods per request in `packages/protocol/src/api.ts`/`wire.ts`, the mock (timer-driven steps, a failure switch) in `packages/protocol/src/mock/`, a failing contract test of mock vs real shape first; real implementation in `packages/protocol/src/real/`
-- [ ] T043 [P] [US1] Failing unit test then `apps/client/src/components/StepProgress.tsx` (typed props, built for reuse, D9)
-- [ ] T044 [US1] Failing Playwright spec `apps/client/e2e/provisioned-daemons.spec.ts` (add form, progress from snapshot, reload keeps progress, failure shows step and cause, second browser sees the add, 600 px, pod kind hidden when not offered, role hiding FR-005, stop and remove confirmations)
-- [ ] T045 [US1] Implement `apps/client/src/features/settings/ProvisionedDaemons.tsx` and `AddDaemonDialog.tsx` from `AppDialog`, `ChoiceGroup`, `OverflowMenu`, `StateIndicator`, `IconAction`; standing daemons keep forget/revoke and get no lifecycle actions (US3 s1)
-- [ ] T046 [US1] Update `docs/user-guide/web-client.md` and `provisioned-daemons.md` with the add dialog and screens
+- [x] T042 [P] [US1] `OrchestratorApi` methods per request in `packages/protocol/src/api.ts`/`wire.ts`, the mock (timer-driven steps, a failure switch) in `packages/protocol/src/mock/`, a failing contract test of mock vs real shape first; real implementation in `packages/protocol/src/real/`
+- [x] T043 [P] [US1] Failing unit test then `apps/client/src/components/StepProgress.tsx` (typed props, built for reuse, D9)
+- [x] T044 [US1] Failing Playwright spec `apps/client/e2e/provisioned-daemons.spec.ts` (add form, progress from snapshot, reload keeps progress, failure shows step and cause, second browser sees the add, 600 px, pod kind hidden when not offered, role hiding FR-005, stop and remove confirmations)
+- [x] T045 [US1] Implement `apps/client/src/features/settings/ProvisionedDaemons.tsx` and `AddDaemonDialog.tsx` from `AppDialog`, `ChoiceGroup`, `OverflowMenu`, `StateIndicator`, `IconAction`; standing daemons keep forget/revoke and get no lifecycle actions (US3 s1)
+- [x] T046 [US1] Update `docs/user-guide/web-client.md` and `provisioned-daemons.md` with the add dialog and screens
 
 ## Phase 8: Restart, gate script, parity (US3, FR-025)
 
-- [ ] T047 [P] [US3] Failing `micold-e2e` restart test: running provisioned daemons re-link within 60 s with no re-provision (FR-022, SC-007), in `crates/micold-e2e/tests/provisioning_restart.rs`; make it pass
-- [ ] T048 [P] [US3] Failing `scripts/tests/no-client-provisioning.test.sh`: `apps/client` and `packages/protocol` reference no cluster client, `kubectl` or `kubeconfig`; only orchestrator crates use `micold_core::orchestrator::provisioning`; no leftover container, SSH, upload, host-key or `public_key` names in the provisioning code and `packages/protocol`; nothing under it imports `micold_core::{sandbox,ssh,provision,kube}` (FR-025, FR-026, D16); then make it pass, wired into `mise run gate`
-- [ ] T049 [US3] Parity rows: each row of the parity matrix's "daemon provisioning" entry gets a named e2e spec (SC-006); update the matrix doc and `docs/SUMMARY.md` links
+- [x] T047 [P] [US3] Failing `micold-e2e` restart test: running provisioned daemons re-link within 60 s with no re-provision (FR-022, SC-007), in `crates/micold-e2e/tests/provisioning_restart.rs`; make it pass
+- [x] T048 [P] [US3] Failing `scripts/tests/no-client-provisioning.test.sh`: `apps/client` and `packages/protocol` reference no cluster client, `kubectl` or `kubeconfig`; only orchestrator crates use `micold_core::orchestrator::provisioning`; no leftover container, SSH, upload, host-key or `public_key` names in the provisioning code and `packages/protocol`; nothing under it imports `micold_core::{sandbox,ssh,provision,kube}` (FR-025, FR-026, D16); then make it pass, wired into `mise run gate`
+- [x] T049 [US3] Parity rows: each row of the parity matrix's "daemon provisioning" entry gets a named e2e spec (SC-006); update the matrix doc and `docs/SUMMARY.md` links
 
 ## Phase 9: Polish (close unit, no code)
 
-- [ ] T050 Run quickstart.md §A to §D and record results in the PR
-- [ ] T051 Tick all tasks, set the spec status to implemented, and update `docs/SUMMARY.md` if any new doc is unlinked
+- [x] T050 Run quickstart.md §A to §D and record results in the PR
+- [x] T051 Tick all tasks, set the spec status to implemented, and update `docs/SUMMARY.md` if any new doc is unlinked
 
 ## Dependencies
 

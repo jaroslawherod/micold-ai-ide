@@ -19,7 +19,11 @@ pub const DATA_DIR: &str = "/var/lib/micold-daemon";
 /// The image of the `seed` and `clone` init containers: a shell and git, pinned like the chart's.
 pub const DEFAULT_HELPER_IMAGE: &str = "docker.io/alpine/git:v2.54.1@sha256:f662909590ca05cad0928f1ff3957043b3cfd9e880af05a6318206e5a0a00f14";
 const UID: u64 = 65532;
+/// The longest repository slug in a clone directory name.
+const CLONE_SLUG_MAX: usize = 40;
 const SIGN_IN_DIR: &str = "/etc/micold/signin";
+/// The allowed sign-in (`micold-signin-claude`) that carries Claude Code's token (#2722).
+pub const CLAUDE_SIGN_IN: &str = "claude";
 const GIT_CLI: &str = "git";
 
 /// The names of one daemon's objects.
@@ -134,7 +138,7 @@ fn toml_string(text: &str) -> String {
 
 /// The daemon's `daemon.toml`: the same keys `seed-catalog.sh` writes for a kubernetes daemon.
 pub fn config_toml(inputs: &PodInputs<'_>) -> String {
-    format!(
+    let mut text = format!(
         "schema = 1\n\n[daemon]\nname = {name}\nid = {id}\nkind = \"kubernetes\"\ndata_dir = \"{DATA_DIR}/daemon\"\n\n\
          [storage]\nclone_root = \"{DATA_DIR}/repos\"\n\n[orchestrator]\nurl = {url}\n\
          ca_file = \"{DATA_DIR}/enrollment/ca.crt\"\ncert_file = \"{DATA_DIR}/enrollment/daemon.crt\"\n\
@@ -142,15 +146,60 @@ pub fn config_toml(inputs: &PodInputs<'_>) -> String {
         name = toml_string(inputs.daemon_name),
         id = toml_string(inputs.daemon_id),
         url = toml_string(inputs.advertise_url),
-    )
+    );
+    // #2722: the Claude sign-in Secret holds a long-lived token (`claude setup-token`, key
+    // `token`), which the daemon reads into CLAUDE_CODE_OAUTH_TOKEN at each session start.
+    let claude = inputs
+        .settings
+        .allowed_secrets
+        .iter()
+        .any(|s| matches!(s, AllowedSecret::SignIn { cli } if cli == CLAUDE_SIGN_IN));
+    if claude {
+        text.push_str(&format!(
+            "\n[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"{SIGN_IN_DIR}/{CLAUDE_SIGN_IN}/token\"\n"
+        ));
+    }
+    text
 }
 
-/// Where the clone of `repo` goes: the daemon's own layout (`kube::clone::CloneTarget`, the
-/// same directory for the same URL) under the pod's data volume, so the daemon finds it.
+/// Where the clone of `repo` goes: `<data>/repos/<slug(repo)>-<hash8(url)>`, the same directory
+/// for the same URL, on the pod's data volume. Provisioning owns this layout (FR-026: nothing here
+/// uses the kube module #2492 removes).
 pub fn clone_dest(repo: &str) -> String {
-    let target = crate::kube::clone::CloneTarget::for_url(repo);
-    let leaf = target.dest.rsplit('/').next().unwrap_or("repo");
-    format!("{DATA_DIR}/repos/{leaf}")
+    let url = repo.trim();
+    let tail = url
+        .trim_end_matches('/')
+        .rsplit(['/', ':'])
+        .next()
+        .unwrap_or("");
+    let name = tail.strip_suffix(".git").unwrap_or(tail);
+    let slug = if name.is_empty() {
+        "repo".to_owned()
+    } else {
+        dns_slug(name)
+    };
+    let hash = crate::protocol::hashing::sha256_hex(url.as_bytes());
+    format!("{DATA_DIR}/repos/{slug}-{}", &hash[..8])
+}
+
+/// Lowercase letters and digits, any other run as one `-`, at most [`CLONE_SLUG_MAX`] characters, `daemon` when
+/// nothing is left.
+fn dns_slug(name: &str) -> String {
+    let mut out = String::new();
+    for c in name.trim().chars().flat_map(char::to_lowercase) {
+        if c.is_ascii_lowercase() || c.is_ascii_digit() {
+            out.push(c);
+        } else if !out.is_empty() && !out.ends_with('-') {
+            out.push('-');
+        }
+    }
+    out.truncate(CLONE_SLUG_MAX);
+    let trimmed = out.trim_end_matches('-');
+    if trimmed.is_empty() {
+        "daemon".to_owned()
+    } else {
+        trimmed.to_owned()
+    }
 }
 
 fn container_security() -> Value {
@@ -169,7 +218,9 @@ fn seed_container(inputs: &PodInputs<'_>) -> Value {
     json!({
         "name": "seed", "image": inputs.helper_image, "imagePullPolicy": "IfNotPresent",
         "command": ["sh", "-ec",
-            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
+            // The copy a first start left is read-only (the Secret's 0400): replace it, as a start
+            // after a stop runs the seed again on the kept volume.
+            "mkdir -p \"$1/daemon\" \"$1/repos\" \"$1/home\" && rm -f \"$1/daemon.toml\" && cp /etc/micold/config/daemon.toml \"$1/daemon.toml\"",
             "seed", DATA_DIR],
         "env": [{"name": "HOME", "value": "/tmp"}],
         "securityContext": container_security(),
@@ -379,6 +430,32 @@ mod tests {
             .collect()
     }
 
+    /// #2722: an allowed Claude sign-in Secret is Claude Code's long-lived token (`claude
+    /// setup-token`), read from the mount into `CLAUDE_CODE_OAUTH_TOKEN`; none without it.
+    #[test]
+    fn an_allowed_claude_sign_in_is_claude_codes_token_file() {
+        let plain = config_toml_of(&settings());
+        assert!(!plain.contains("[[ai.cli]]"), "{plain}");
+        let mut s = settings();
+        s.allowed_secrets = vec![AllowedSecret::SignIn {
+            cli: "claude".into(),
+        }];
+        let text = config_toml_of(&s);
+        assert!(
+            text.contains("[[ai.cli]]\nid = \"claude_code\"\ntoken_file = \"/etc/micold/signin/claude/token\"\n"),
+            "{text}"
+        );
+        crate::daemon_config::parse(&text, "daemon.toml").expect("a valid config");
+    }
+
+    fn config_toml_of(settings: &KubernetesSettings) -> String {
+        let m = manifest(settings, true);
+        m.config_secret["stringData"]["daemon.toml"]
+            .as_str()
+            .unwrap()
+            .to_string()
+    }
+
     #[test]
     fn every_container_is_non_root_with_a_read_only_root() {
         let m = manifest(&settings(), true);
@@ -443,6 +520,46 @@ mod tests {
             "the volume the seed writes is writable"
         );
         assert_eq!(writable["mountPath"], DATA_DIR);
+    }
+
+    /// A start after a stop runs the seed again on the kept volume (#2460 C2): the copy the first
+    /// run left is read-only (the Secret's 0400), so the seed must replace it, not write into it.
+    #[cfg(unix)]
+    #[test]
+    fn the_seed_runs_again_over_the_read_only_config_a_first_start_left() {
+        use std::os::unix::fs::PermissionsExt;
+        let m = manifest(&settings(), true);
+        let script = m.pod["spec"]["initContainers"][0]["command"][2]
+            .as_str()
+            .unwrap();
+        let tmp = tempfile::tempdir().unwrap();
+        let config = tmp.path().join("config");
+        let data = tmp.path().join("data");
+        std::fs::create_dir_all(&config).unwrap();
+        std::fs::create_dir_all(&data).unwrap();
+        let source = config.join("daemon.toml");
+        let script = script.replace("/etc/micold/config/daemon.toml", source.to_str().unwrap());
+        let seed = |content: &str| {
+            let _ = std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o600));
+            std::fs::write(&source, content).unwrap();
+            std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o400)).unwrap();
+            std::process::Command::new("sh")
+                .args(["-ec", &script, "seed"])
+                .arg(&data)
+                .output()
+                .unwrap()
+        };
+        assert!(seed("first").status.success());
+        let again = seed("second");
+        assert!(
+            again.status.success(),
+            "the second seed failed: {}",
+            String::from_utf8_lossy(&again.stderr)
+        );
+        assert_eq!(
+            std::fs::read_to_string(data.join("daemon.toml")).unwrap(),
+            "second"
+        );
     }
 
     #[test]
@@ -545,10 +662,11 @@ mod tests {
     #[test]
     fn the_clone_goes_where_the_daemon_looks_for_it() {
         let url = "git@github.com:acme/widgets.git";
-        let leaf = crate::kube::clone::CloneTarget::for_url(url).dest;
-        let leaf = leaf.rsplit('/').next().unwrap().to_owned();
-        assert_eq!(clone_dest(url), format!("{DATA_DIR}/repos/{leaf}"));
+        let dest = clone_dest(url);
+        let leaf = dest.rsplit('/').next().unwrap();
+        assert_eq!(dest, format!("{DATA_DIR}/repos/{leaf}"));
         assert!(leaf.starts_with("widgets-"));
+        assert_eq!(leaf.len(), "widgets-".len() + 8);
         assert_ne!(clone_dest(url), clone_dest("https://h/other/widgets.git"));
     }
 }

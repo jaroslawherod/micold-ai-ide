@@ -146,9 +146,9 @@ srv.on("upgrade", (req, sock) => {
         if (r.kind?.provider === "codex") return reply({ type: "session_created", session: "cx1" });
         return reply({ type: "session_created", session: `s${++sessions}` });
       case "open_transcript": {
-        // #2126 M9: daemon-0 is stateless, so its restart took the structured session with it
-        // (STUB_KEPT_SESSION=1: a daemon that still knows it).
-        if (r.session === "st1" && !process.env.STUB_KEPT_SESSION && process.env.STUB_LOG && existsSync(`${process.env.STUB_LOG}.restarts`))
+        // #2309: daemon-0 restores the structured session from its record after a restart
+        // (STUB_LOST_SESSION=1: a daemon that lost it).
+        if (r.session === "st1" && process.env.STUB_LOST_SESSION && process.env.STUB_LOG && existsSync(`${process.env.STUB_LOG}.restarts`))
           return reply({ type: "error", code: "not_found", message: "no session st1" });
         const entry = { seq: 2, role: "assistant", kind: "text", text: "Not logged in · Please run /login", truncated: false };
         return reply({ type: "transcript_opened", session: r.session, entries: [process.env.STUB_NO_SIGN_IN ? entry : { ...entry, sign_in_needed: true }] });
@@ -242,7 +242,7 @@ grep -q "worktree .* created on probe-work" "$tmp/o" && grep -q 'the real claude
 flow "fails naming the refused sign-in when the link is not redeemed (#1733)" "sign-in refused: POST http://127.0.0.1:" STUB_LINK_REFUSED=1
 flow "fails when a signed-out answer lacks sign_in_needed (#2205)" "the signed-out answer lacks sign_in_needed" STUB_NO_SIGN_IN=1
 flow "fails when a failed start carries no reason (#2205)" "a failed start carries no reason naming Codex" STUB_NO_START_FAILURE=1
-flow "fails when a daemon still knows the session after its restart (#2126 M9)" "a stateless daemon still knew the session after its restart" STUB_KEPT_SESSION=1
+flow "fails when a daemon lost the session after its restart (#2309)" "the session to come back after the restart did not happen" STUB_LOST_SESSION=1
 flow "fails when an agent's MCP create_worktree fails (BUG-2222)" "the MCP create_worktree failed" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":true,"structuredContent":{"error":{"message":"Couldn'"'"'t read issues: you'"'"'re not signed in to GitHub"}}}}'
 flow "fails when the worktree is not named from issue #7 (BUG-2222)" "the worktree from issue #7 is on" STUB_MCP_REPLY='{"jsonrpc":"2.0","id":1,"result":{"isError":false,"structuredContent":{"branch":"fix/7","directory":"fix-7"}}}'
 flow "fails when the issue was not read with the project's token (BUG-2222)" "the issue was not read from GitHub with the project's token" STUB_MCP_REQUESTS='[{"method":"POST","path":"/graphql","authorization":""}]'
@@ -256,7 +256,7 @@ flow "fails when an agent-made session's git commit fails (#2255)" "in a session
 flow "fails when an agent-made session's git push fails (#2255)" "in a session an agent started over MCP, git push failed" STUB_MCP_PUSH="failed: could not read Username"
 flow "fails when the fake GitHub received no push from the agent-made session (#2255)" "the fake GitHub received no push of probe-mcp-pushed" STUB_PUSHES="${GOOD_PUSH%,\{*}]"
 flow "fails when the agent-made session's push carried another token (#2255)" "the MCP-started session's push reached the fake GitHub as" STUB_PUSHES="${GOOD_PUSH%fake-good-probe-push-token\"\}]}fake-good-other\"}]"
-grep -q "daemon-0 -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 and finds the session gone (#2126 M9)" || fail "restart: $(cat "$tmp/log")"
+grep -q "pod/micold-daemon-0 -c daemon -- sh -eu -c kill 1" "$tmp/log" && pass "restarts daemon-0 and finds the session restored (#2309)" || fail "restart: $(cat "$tmp/log")"
 flow "fails when the real claude does not start" "the session did not start claude" STUB_REAL_TEXT=$'bash: claude: command not found\r\n'
 flow "fails when the real claude never draws its own screen" "Claude Code's own screen in the terminal did not happen" STUB_REAL_TEXT=$'loading\r\n'
 flow "fails when the session's push fails" "the push from the session failed" STUB_PUSH_TEXT=$'fake-claude: push failed\r\n'

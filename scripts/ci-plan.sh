@@ -208,6 +208,8 @@ for p in "${paths[@]}"; do
     case "$p" in
       # A deleted suite has nothing to run.
       scripts/tests/*.test.sh) if git cat-file -e "$head:$p" 2>/dev/null; then add_suite "$(basename -- "$p")"; fi ;;
+      # ci/** is data for scripts/ci-triage.sh (#2716): its suite, no crate and no other suite.
+      ci/*) add_suite "ci-triage.test.sh" ;;
       scripts/*.sh)
         s="$(basename -- "$p" .sh).test.sh"
         # A script another script mentions (calls, sources) can break that one's suite: all suites.
@@ -219,7 +221,7 @@ for p in "${paths[@]}"; do
     # A client path that the Rust side also owns (packages/protocol, package.json) is handled below.
     # #2463: a path the shell suites read builds no crate, unless a file under crates/ names it.
     case "$p" in
-      apps/client/*) ;;
+      apps/client/* | ci/*) ;;
       scripts/* | site/* | evals/* | .claude/* | docs/user-guide/*)
         if crate_reads "$p"; then whole_rust=true; notes+=("a crate names $p"); fi ;;
       *) whole_rust=true ;;

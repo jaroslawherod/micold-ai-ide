@@ -1,6 +1,6 @@
 # Orchestrator process: gap list (#2599)
 
-Review of the merged `orchestrator-bot` skill (bot and supervisor mode), the message schemas, the
+Review of the merged `coordinator` skill (bot and supervisor mode), the message schemas, the
 `scripts/autopilot/` scripts and the design docs. Verdict: complete for the happy path; the gaps
 below concern restarts, waking and cleanup. "Fixed here" means done in the #2599 PR.
 
@@ -15,5 +15,5 @@ below concern restarts, waking and cleanup. "Fixed here" means done in the #2599
 | 7 | Cap sources disagree (ledger cap, `supervisor.sh cap`, cgroup 8 GiB); `awaiting_input` units keep a slot | skill *Queue* 3 and 4, *Cap* | one source, waiting units free the slot | medium | #2602 (related #2598) |
 | 8 | Unit over 80k asks for `/clear` at any time; the bot clears only at `awaiting_input` and nothing wakes it then | skill *Context over the cap* | covered by the events of gap 3 | medium | epic #2286 |
 | 9 | Done unit whose worktree has no parent is never deleted | *Cleanup* step 4 | report it; owner-ordered re-adopt after gap 1 | medium | #2600 |
-| 10 | Two skills duplicated ownership, relay, gate and cap | `autopilot-supervisor`, `orchestrator-bot` | merged: one skill, `supervisor.md` holds the supervisor mode | low | fixed here |
+| 10 | Two skills duplicated ownership, relay, gate and cap | `autopilot-supervisor`, `coordinator` | merged: one skill, `supervisor.md` holds the supervisor mode | low | fixed here |
 | 11 | Specs of the old skills (`specs/1813` to `1816`, `2286*`) still name `autopilot-supervisor` | grep | left as history | low | not changed |

@@ -24,6 +24,7 @@ use micold_core::orchestrator::{
 /// How often a replica reads the revocations other replicas made (#1729 FR-014: within 5 s).
 const REVOCATION_POLL: std::time::Duration = std::time::Duration::from_secs(2);
 
+pub mod area_backups;
 pub mod auth_check;
 pub mod auth_cli;
 pub mod auth_http;
@@ -32,6 +33,10 @@ pub mod authz;
 pub mod ca_files;
 pub mod client;
 pub mod config;
+pub mod coordinator_calls;
+pub mod coordinator_hooks;
+pub mod coordinator_pods;
+pub mod coordinator_runtime;
 pub mod db;
 pub mod directory;
 pub mod edge_controller;
@@ -39,6 +44,7 @@ pub mod edge_proxy;
 pub mod edge_registry;
 pub mod enroll_api;
 pub mod enroll_http;
+pub mod facts;
 pub mod feed;
 pub mod github_api;
 pub mod handovers;
@@ -49,7 +55,10 @@ pub mod jira_api;
 pub mod jira_tokens;
 pub mod link;
 pub mod link_listener;
+pub mod link_start;
 pub mod list;
+pub mod listener_api;
+pub mod messages;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod peer;
@@ -60,6 +69,7 @@ mod review_relay;
 mod save;
 pub mod setup;
 pub mod shutdown;
+pub mod start_flow;
 pub mod task_book;
 pub mod terminal;
 pub mod tokens;
@@ -68,6 +78,7 @@ pub mod upstreams;
 pub mod user_ops;
 pub mod view;
 pub mod watch;
+pub mod workspace_warnings;
 pub mod ws;
 
 use save::{SaveQueue, SaveWorker};
@@ -79,14 +90,16 @@ pub enum Mode {
     Daemon,
     /// The orchestrator.
     Orchestrator,
+    /// The daemon listener (#2689).
+    Listener,
 }
 
-/// The mode the arguments select: orchestrator only when the first argument is `orchestrator`.
+/// The mode the arguments select from the first argument only: `orchestrator` or `listener`.
 pub fn parse_mode(args: &[OsString]) -> Mode {
-    if args.first().is_some_and(|arg| arg == "orchestrator") {
-        Mode::Orchestrator
-    } else {
-        Mode::Daemon
+    match args.first().and_then(|arg| arg.to_str()) {
+        Some("orchestrator") => Mode::Orchestrator,
+        Some("listener") => Mode::Listener,
+        _ => Mode::Daemon,
     }
 }
 
@@ -151,6 +164,10 @@ pub struct Shared {
     metrics: Arc<Metrics>,
     /// The drain every listener and connection task follows (#1742, FR-007).
     shutdown: shutdown::Shutdown,
+    /// What each daemon last reported of its headroom (#2452), in memory only.
+    facts: facts::FactsBook,
+    /// The coordinators' area backups on their way to the store (#2460 M4).
+    area_backups: area_backups::AreaBackups,
 }
 
 impl Shared {
@@ -178,6 +195,8 @@ impl Shared {
             edges: Arc::default(),
             metrics,
             shutdown: shutdown::Shutdown::default(),
+            facts: facts::FactsBook::default(),
+            area_backups: area_backups::AreaBackups::default(),
         }
     }
 
@@ -195,6 +214,16 @@ impl Shared {
     /// The `Edge` resources and their links (#2051).
     pub(crate) fn edges(&self) -> &Arc<edge_registry::EdgeRegistry> {
         &self.edges
+    }
+
+    /// What each daemon last reported of its headroom (#2452).
+    pub(crate) fn facts(&self) -> &facts::FactsBook {
+        &self.facts
+    }
+
+    /// The coordinators' area backups not yet stored (#2460 M4).
+    pub(crate) fn area_backups(&self) -> &area_backups::AreaBackups {
+        &self.area_backups
     }
 
     /// The figures `/metrics` reports (#1742).
@@ -583,6 +612,9 @@ async fn run_ops_first(
         }
         _ => None,
     };
+    let listener_slot = enroll
+        .as_ref()
+        .map(enroll_http::EnrollListener::listener_slot);
     let enrollment = match enroll {
         Some(enroll) => Some(
             enroll
@@ -596,7 +628,9 @@ async fn run_ops_first(
         None => None,
     };
     let provisioning = match (&enrollment, auth.provisioning.enabled) {
-        (Some(service), true) => build_provisioning(service, &opened.handle, &auth.provisioning),
+        (Some(service), true) => {
+            build_provisioning(service, &opened.handle, &auth.provisioning, listener_slot).await
+        }
         (None, true) => {
             tracing::warn!(
                 "provisioning: enabled, but the orchestrator has no enrollment listener \
@@ -628,36 +662,125 @@ async fn run_ops_first(
 }
 
 /// The provisioning service over the open store, for an orchestrator with a CA (#1957): its
-/// enrollment tokens are minted through `enrollment`. The pod provisioner is registered when the
-/// chart named a sessions namespace and the pod has a service account token; otherwise no kind is
-/// offered.
-fn build_provisioning(
+/// enrollment tokens are minted through `enrollment`. The backend `settings.backend` names is the
+/// only provisioner (#2689, FR-015); with the `crd` backend and a listener credential the
+/// enrollment listener's `/listener/v1` is attached to `listener_slot`.
+async fn build_provisioning(
     enrollment: &Arc<EnrollmentService>,
     handle: &Arc<db::StoreHandle>,
     settings: &config::ProvisioningSettings,
+    listener_slot: Option<enroll_http::ListenerSlot>,
 ) -> Option<Arc<provisioning::ProvisioningService>> {
     let tenant = TenantId::default();
     let endpoints = enrollment.endpoints()?.clone();
     let clock: provisioning::Clock = Arc::new(|| SystemClock.wall_secs());
     let links = Arc::new(provisioning::LinkOutcomeSink::new());
     let actor = micold_core::orchestrator::UserId::new("provisioning").ok()?;
-    let minter = Arc::new(provisioning::ServiceMinter::new(
-        Arc::clone(enrollment),
-        endpoints,
-        actor,
-        Arc::clone(&clock),
+    let minter: Arc<dyn provisioning::EnrollmentMinter> =
+        Arc::new(provisioning::ServiceMinter::new(
+            Arc::clone(enrollment),
+            endpoints,
+            actor,
+            Arc::clone(&clock),
+        ));
+    let rows = Arc::new(db::provisioned::SqlProvisionedStore::new(
+        Arc::clone(handle),
+        tenant.clone(),
     ));
     let provisioners: Vec<Arc<dyn provisioning::Provisioner>> =
-        pod_provisioner(settings).into_iter().collect();
-    Some(Arc::new(provisioning::ProvisioningService::new(
-        Arc::new(db::provisioned::SqlProvisionedStore::new(
-            Arc::clone(handle),
-            tenant.clone(),
-        )),
+        provisioner_for(settings, Arc::clone(&clock))
+            .await
+            .into_iter()
+            .collect();
+    let crd = settings.backend == config::Backend::Crd && !provisioners.is_empty();
+    if settings.backend == config::Backend::Crd {
+        attach_listener_api(settings, listener_slot, &rows, enrollment, &minter);
+    }
+    let service = Arc::new(provisioning::ProvisioningService::new(
+        rows,
         provisioners,
         minter,
         links,
         Arc::new(db::SqlAuditStore::new(Arc::clone(handle), tenant)),
+        clock,
+    ));
+    // Created coordinators get a daemon of their own from the template (#2460, FR-001, R7).
+    if let (true, Some(namespace)) = (crd, settings.pod_namespace.as_deref()) {
+        if let Ok(client) = kube::Client::try_default().await {
+            service.set_coordinator_template(provisioning::CoordinatorTemplate {
+                api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
+                name: settings.crd_template.clone(),
+                relink_secs: settings.coordinator_relink_secs,
+            });
+        }
+    }
+    Some(service)
+}
+
+/// Serve `/listener/v1` on the enrollment listener when the chart mounted the listener
+/// credential (FR-006); otherwise the listener gets no tokens and reports it on each instance.
+fn attach_listener_api(
+    settings: &config::ProvisioningSettings,
+    slot: Option<enroll_http::ListenerSlot>,
+    rows: &Arc<db::provisioned::SqlProvisionedStore>,
+    enrollment: &Arc<EnrollmentService>,
+    minter: &Arc<dyn provisioning::EnrollmentMinter>,
+) {
+    let (Some(slot), Some(file)) = (slot, settings.listener_credential_file.as_ref()) else {
+        tracing::warn!("provisioning: no listener credential, /listener/v1 is not served");
+        return;
+    };
+    let credential = match std::fs::read_to_string(file) {
+        Ok(text) => text,
+        Err(error) => {
+            tracing::warn!(path = %file.display(), %error, "provisioning: cannot read the listener credential");
+            return;
+        }
+    };
+    let lookup = Arc::new(listener_api::StoreLookup::new(
+        Arc::clone(rows),
+        Arc::clone(enrollment),
+    ));
+    let api = listener_api::ListenerApi::new(&credential, lookup, Arc::clone(minter));
+    let _ = slot.set(Arc::new(api));
+}
+
+/// The one provisioner of this deployment (FR-015): `crd` (default) over the in-cluster
+/// `DaemonInstance` API, or `pod`; `None` when the cluster cannot be reached.
+async fn provisioner_for(
+    settings: &config::ProvisioningSettings,
+    clock: provisioning::Clock,
+) -> Option<Arc<dyn provisioning::Provisioner>> {
+    match settings.backend {
+        config::Backend::Pod => pod_provisioner(settings),
+        config::Backend::Crd => crd_provisioner(settings, clock).await,
+    }
+}
+
+/// The `crd` provisioner in the sessions namespace, over the in-cluster client.
+async fn crd_provisioner(
+    settings: &config::ProvisioningSettings,
+    clock: provisioning::Clock,
+) -> Option<Arc<dyn provisioning::Provisioner>> {
+    use provisioning::crd::{CrdBounds, CrdProvisioner, KubeInstances};
+    let namespace = settings.pod_namespace.as_deref()?;
+    let client = match kube::Client::try_default().await {
+        Ok(client) => client,
+        Err(error) => {
+            tracing::warn!(%error, "provisioning: no cluster client, the crd kind is not offered");
+            return None;
+        }
+    };
+    let lease =
+        crate::listener::lease::KubeLease::new(client.clone(), namespace, &settings.listener_lease);
+    Some(Arc::new(CrdProvisioner::new(
+        Arc::new(KubeInstances::new(client, namespace)),
+        Arc::new(lease),
+        &settings.crd_template,
+        CrdBounds {
+            enrol: std::time::Duration::from_secs(settings.crd_enrol_secs),
+            ..CrdBounds::default()
+        },
         clock,
     )))
 }
@@ -942,6 +1065,36 @@ struct Opened {
 /// from its replacement (#2309).
 pub const DATA_LOCK_FILE: &str = "orchestrator.lock";
 
+/// [`run_configured_with_api`] on the SQLite store in `data_dir`, provisioning daemons with the
+/// service `provisioning` makes over the open store (#2460 M2): tests stand fakes in for the
+/// cluster, so tokens, provisioning and coordinators' dedicated pods run together.
+pub async fn run_configured_with_provisioning(
+    socket: PathBuf,
+    clock: Arc<dyn Clock>,
+    data_dir: PathBuf,
+    api: ApiListener,
+    provisioning: impl FnOnce(&Arc<db::StoreHandle>) -> Arc<provisioning::ProvisioningService>,
+) -> io::Result<()> {
+    let opened = open_store(None, data_dir, Arc::clone(&clock), None).await?;
+    let service = provisioning(&opened.handle);
+    let shutdown = api.options.shutdown.clone();
+    let served = serve_all(
+        config::endpoint_at(socket),
+        clock,
+        opened.store,
+        None,
+        Some(api),
+        Some(opened.tokens),
+        None,
+        Some(service),
+        None,
+        shutdown.clone(),
+    )
+    .await;
+    shutdown.finished();
+    served
+}
+
 /// Run the orchestrator on `socket` with `clock`, on the store `database` and `data_dir` name, as
 /// [`run`] does after reading the configuration (tests pass their own).
 pub async fn run_configured(
@@ -980,6 +1133,7 @@ pub async fn run_configured_with_api(
 /// (`--data-dir`, `--socket`, each also settable by environment, and `--config`). Settings, a
 /// runtime, then [`run`]. Returns only on an error.
 pub fn main(args: &[OsString]) -> io::Result<()> {
+    enroll_http::install_process_provider();
     // `auth <command>`: offline commands on the store (#1733).
     if args.first().is_some_and(|arg| arg == "auth") {
         return auth_cli::main(&args[1..]);
@@ -1301,6 +1455,9 @@ async fn serve_all(
         metrics,
         shutdown.clone(),
     )?;
+    if let Some(probe) = api.as_ref().and_then(|api| api.options.facts.as_ref()) {
+        probe.attach(&shared);
+    }
     if let Some(api) = &api {
         // Each daemon link is held to this many bytes a second in each direction (FR-005).
         shared
@@ -1310,6 +1467,7 @@ async fn serve_all(
     if let Some(enrollment) = enrollment {
         shared.attach_enrollment(enrollment);
     }
+    let pods = provisioning.clone();
     if let Some(service) = provisioning {
         shared.attach_provisioning(Arc::clone(&service));
         service.set_probe(Arc::new(SessionProbe(Arc::downgrade(&shared))));
@@ -1328,6 +1486,8 @@ async fn serve_all(
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
+        // A worker whose process exits by itself settles its unit and questions (#2778 FR-036).
+        messages::watch_worker_exits(Arc::downgrade(&shared), Arc::clone(tokens));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
         // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
         let store = Arc::clone(&tokens.task_book);
@@ -1362,15 +1522,37 @@ async fn serve_all(
     // Served until this future ends.
     let mut _api = api.map(|api| {
         let has_tokens = tokens.is_some();
-        let directory = Arc::new(
-            directory::InProcess::new(Arc::clone(&shared))
-                .with_tokens(tokens)
-                .with_github_api(api.options.github_api.clone())
-                .with_jira(api.options.jira.clone()),
-        );
+        let (hooked, pod_poll) = (tokens.clone(), api.options.pod_poll);
+        let directory =
+            Arc::new(
+                directory::InProcess::new(Arc::clone(&shared))
+                    .with_units(tokens.as_ref().map(|t| {
+                        Arc::clone(&t.units) as Arc<dyn micold_core::orchestrator::UnitStore>
+                    }))
+                    .with_tokens(tokens)
+                    .with_github_api(api.options.github_api.clone())
+                    .with_jira(api.options.jira.clone()),
+            );
+        // #2460 M2: a created coordinator starts its own daemon where the backend makes them.
+        if let (Some(tokens), Some(service)) = (&hooked, &pods) {
+            let weak: std::sync::Weak<directory::InProcess> = Arc::downgrade(&directory);
+            let enrollment = shared.enrollment().cloned();
+            coordinator_hooks::DedicatedPods::install(
+                tokens,
+                weak,
+                service,
+                enrollment.as_ref(),
+                pod_poll,
+            );
+        }
         // #2126 M6: each linked daemon's projects and token migrate into the registry.
-        let migrating =
-            has_tokens.then(|| AbortOnDrop(tokio::spawn(Arc::clone(&directory).migrate_linked())));
+        // #2460 (FR-020): a coordinator area removal waiting for a daemon is sent when it links.
+        let migrating = has_tokens.then(|| {
+            let (migrate, areas) = (Arc::clone(&directory), Arc::clone(&directory));
+            AbortOnDrop(tokio::spawn(async move {
+                tokio::join!(migrate.migrate_linked(), areas.remove_areas_linked());
+            }))
+        });
         let serving = AbortOnDrop(tokio::spawn(ws::serve(
             api.listener,
             api.allow,
@@ -1460,7 +1642,8 @@ impl<T> Drop for AbortOnDrop<T> {
     }
 }
 
-/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a).
+/// Asks a linked daemon which sessions it runs, for a replace or a stop (#1957, FR-007a) and
+/// whether a coordinator's session still runs (#2460 FR-009): a coordinator's own session counts.
 struct SessionProbe(std::sync::Weak<Shared>);
 
 impl provisioning::DaemonProbe for SessionProbe {
@@ -1468,32 +1651,35 @@ impl provisioning::DaemonProbe for SessionProbe {
         &'a self,
         daemon: &'a str,
     ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
-        Box::pin(async move {
-            let shared = self.0.upgrade()?;
-            let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
-            let asked = tokio::time::timeout(
-                list::LIST_DEADLINE,
-                list::ask(
-                    &shared,
-                    &id,
-                    micold_core::protocol::routing::ListKind::Sessions,
-                ),
-            )
-            .await;
-            match asked {
-                Ok(Ok(micold_core::protocol::messages::ListRows::Sessions(rows))) => {
-                    Some(rows.into_iter().map(|s| s.id.to_string()).collect())
-                }
-                // A daemon that is not linked (offline, or refused for its version) has no
-                // route to ask: it is not known to run a session.
-                Ok(Err(
-                    micold_core::protocol::routing::MissingReason::Offline
-                    | micold_core::protocol::routing::MissingReason::NeedsUpdate,
-                )) => Some(Vec::new()),
-                // Linked but silent, or an unexpected answer: cannot be told.
-                _ => None,
-            }
-        })
+        Box::pin(self.probe(daemon, list::Probed::Every))
+    }
+
+    fn live_sessions<'a>(
+        &'a self,
+        daemon: &'a str,
+    ) -> futures_util::future::BoxFuture<'a, Option<Vec<String>>> {
+        Box::pin(self.probe(daemon, list::Probed::Live))
+    }
+}
+
+impl SessionProbe {
+    async fn probe(&self, daemon: &str, probed: list::Probed) -> Option<Vec<String>> {
+        let shared = self.0.upgrade()?;
+        let id = micold_core::protocol::routing::WireDaemonId::new(daemon).ok()?;
+        let asked =
+            tokio::time::timeout(list::LIST_DEADLINE, list::session_ids(&shared, &id, probed))
+                .await;
+        match asked {
+            Ok(Ok(sessions)) => Some(sessions),
+            // A daemon that is not linked (offline, or refused for its version) has no
+            // route to ask: it is not known to run a session.
+            Ok(Err(
+                micold_core::protocol::routing::MissingReason::Offline
+                | micold_core::protocol::routing::MissingReason::NeedsUpdate,
+            )) => Some(Vec::new()),
+            // Linked but silent, or an unexpected answer: cannot be told.
+            _ => None,
+        }
     }
 }
 

@@ -458,6 +458,8 @@ where
         .confirm(link, shared.now(), shared.wall_secs());
     match confirmed {
         Ok(confirmed) => {
+            // What this daemon reported on an earlier link is not this link's (#2452, FR-006).
+            shared.facts().clear(announcement.id.as_str());
             shared.save(Some(confirmed.snapshot));
             report_link(
                 shared,
@@ -626,6 +628,19 @@ where
     let peer = announcement
         .capabilities
         .contains(micold_core::work_order::CAP_MCP_PEER);
+    let facts_cap = announcement
+        .capabilities
+        .contains(micold_core::work_order::CAP_DAEMON_FACTS);
+    let backup_cap = announcement
+        .capabilities
+        .contains(micold_core::work_order::CAP_COORDINATOR_AREA_BACKUP);
+    // The store keeps one tenant's coordinators: another tenant's daemon is never backed up.
+    let default_tenant = announcement
+        .tenant
+        .as_deref()
+        .is_none_or(|t| t == micold_core::orchestrator::TenantId::default().as_str());
+    // This link's area bundle being joined from its parts (#2460 M4).
+    let mut joining = super::area_backups::Joining::default();
     let hub = shared.hub();
     let ping_tx = out_tx.clone();
     // `LinkResume` first, then each held route's replay (#1730, contracts/resume.md).
@@ -744,9 +759,36 @@ where
                 if let Some(edge) = &edge {
                     edge.seen(shared.wall_secs());
                 }
-                match inbound(hub, daemon, peer, &payload) {
+                let caps = Caps { peer, facts: facts_cap, backup: backup_cap };
+                match inbound(hub, daemon, caps, &payload) {
                     Inbound::Goodbye | Inbound::Invalid => end(&mut open),
                     Inbound::Handled => {}
+                    Inbound::Facts(facts) => {
+                        // Only this daemon's confirmed link reports: a replaced or unconfirmed
+                        // link's frame is not its facts.
+                        if shared.registry().confirmed_link(daemon) == Some(link) {
+                            shared.facts().store(daemon.as_str(), link, facts, shared.now(), shared.wall_secs());
+                        }
+                    }
+                    Inbound::AreaBundle(part) => {
+                        // Joined on this link, then handed to the one writer, never waited on: the
+                        // store decides whether this daemon's bundle is kept (FR-023).
+                        let received_at = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
+                        let tokens = shared.token_store().filter(|_| default_tenant);
+                        let joined = tokens.map(|_| joining.part(daemon.as_str(), part, received_at));
+                        if let (Some(tokens), Some(Some(received))) = (tokens, joined) {
+                            let writer: Arc<dyn super::area_backups::BackupWriter> =
+                                Arc::clone(tokens) as _;
+                            let coordinator = received.coordinator.clone();
+                            if !shared.area_backups().offer(&writer, received) {
+                                tracing::warn!(
+                                    daemon = daemon.as_str(),
+                                    coordinator,
+                                    "an area backup was dropped: the pending backups are full"
+                                );
+                            }
+                        }
+                    }
                     Inbound::Peer {
                         req,
                         identity,
@@ -758,6 +800,22 @@ where
                         tokio::spawn(async move {
                             let result = super::peer::answer(&shared, &caller, &identity, call).await;
                             let reply = DaemonMsg::PeerAnswer { req, result };
+                            if let Ok(frame) = control_payload(&reply) {
+                                let _ = tx.send(Bytes::from(frame)).await;
+                            }
+                        });
+                    }
+                    Inbound::Coordinator {
+                        req,
+                        session,
+                        tool,
+                        args,
+                    } => {
+                        let (shared, tx) = (Arc::clone(shared), ping_tx.clone());
+                        tokio::spawn(async move {
+                            let result =
+                                super::coordinator_calls::answer(&shared, session, tool, args).await;
+                            let reply = DaemonMsg::CoordinatorAnswer { req, result };
                             if let Ok(frame) = control_payload(&reply) {
                                 let _ = tx.send(Bytes::from(frame)).await;
                             }
@@ -943,14 +1001,41 @@ enum Inbound {
         identity: micold_core::project_identity::ProjectIdentity,
         call: micold_core::mcp::peer::PeerOp,
     },
+    /// A `CoordinatorCall` from a daemon that announced `coordinator-call/1` (#2778 M2).
+    Coordinator {
+        req: u64,
+        session: String,
+        tool: String,
+        args: String,
+    },
+    /// A daemon's `DaemonFacts` from a link that announced `daemon-facts/1` (#2452).
+    Facts(micold_core::orchestrator::facts::DaemonFacts),
+    /// A daemon's area backup from a link that announced `coordinator-area-backup/1` (#2460 M4).
+    AreaBundle(super::area_backups::Part),
     Goodbye,
     /// A frame that is not a message: the link is treated as silent.
     Invalid,
 }
 
+/// The capabilities `inbound` acts on, from the daemon's announcement.
+#[derive(Debug, Clone, Copy)]
+struct Caps {
+    /// `mcp-peer/1`: a `PeerCall` is answered.
+    peer: bool,
+    /// `daemon-facts/1`: a `DaemonFacts` is kept.
+    facts: bool,
+    /// `coordinator-area-backup/1`: a `CoordinatorAreaBundle` is handed to the store.
+    backup: bool,
+}
+
 /// One frame from a daemon: a routed frame goes to its client, `Goodbye` ends the link, any other
 /// message is ignored.
-fn inbound(hub: &Hub, daemon: &WireDaemonId, peer: bool, payload: &[u8]) -> Inbound {
+fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbound {
+    let Caps {
+        peer,
+        facts: facts_cap,
+        backup,
+    } = caps;
     let Ok((envelope, _)) = EnvelopeHeader::parse(payload) else {
         return Inbound::Invalid;
     };
@@ -967,6 +1052,31 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, peer: bool, payload: &[u8]) -> Inbo
                 identity,
                 call,
             },
+            Ok(ClientMsg::CoordinatorCall {
+                req,
+                session,
+                tool,
+                args,
+            }) => Inbound::Coordinator {
+                req,
+                session,
+                tool,
+                args,
+            },
+            Ok(ClientMsg::DaemonFacts { facts }) if facts_cap => Inbound::Facts(facts),
+            Ok(ClientMsg::CoordinatorAreaBundle {
+                coordinator,
+                head,
+                size,
+                offset,
+                bundle,
+            }) if backup => Inbound::AreaBundle(super::area_backups::Part {
+                coordinator,
+                head,
+                size,
+                offset,
+                bundle,
+            }),
             Ok(ClientMsg::LinkAck { conn, seq }) => {
                 hub.daemon_acked(daemon, conn.0, seq);
                 Inbound::Handled
@@ -1033,4 +1143,69 @@ async fn expiry(identity: Option<&LinkIdentity>) {
         .map_or(0, |d| d.as_secs());
     let left = identity.not_after().saturating_sub(now) + 1;
     tokio::time::sleep(std::time::Duration::from_secs(left)).await;
+}
+
+#[cfg(test)]
+mod tests {
+    use micold_core::orchestrator::facts::{DaemonFacts, MemoryFigures};
+
+    use super::*;
+
+    fn facts() -> DaemonFacts {
+        DaemonFacts {
+            memory: Some(MemoryFigures {
+                limit_mib: 6144,
+                available_mib: 4000,
+            }),
+            live_workers: 2,
+            live_coordinators: 1,
+            worker_cap: Some(3),
+            memory_floor_mib: Some(1536),
+            load_limit: 4.0,
+            load1: Some(0.5),
+            cores: 4,
+        }
+    }
+
+    fn frame(msg: &ClientMsg) -> Vec<u8> {
+        control_payload(msg).expect("encodes")
+    }
+
+    fn read(facts_cap: bool, payload: &[u8]) -> Inbound {
+        let daemon = WireDaemonId::new("a").unwrap();
+        let caps = Caps {
+            peer: false,
+            facts: facts_cap,
+            backup: facts_cap,
+        };
+        inbound(&Hub::default(), &daemon, caps, payload)
+    }
+
+    /// #2452 FR-004: a report is kept only from a daemon that announced the capability; from any
+    /// other it is ignored and the link stays.
+    #[test]
+    fn a_facts_frame_is_kept_only_from_a_daemon_that_announced_the_capability() {
+        let payload = frame(&ClientMsg::DaemonFacts { facts: facts() });
+        assert!(matches!(read(true, &payload), Inbound::Facts(got) if got == facts()));
+        assert!(matches!(read(false, &payload), Inbound::Handled));
+    }
+
+    /// #2460 M4 (FR-022): an area backup is handed on only from a daemon that announced the
+    /// capability; from any other it is ignored and the link stays.
+    #[test]
+    fn an_area_bundle_is_handed_on_only_from_a_daemon_that_announced_the_capability() {
+        let payload = frame(&ClientMsg::CoordinatorAreaBundle {
+            coordinator: "c1".into(),
+            head: "h".into(),
+            size: 1,
+            offset: 0,
+            bundle: Some(vec![7]),
+        });
+        assert!(matches!(
+            read(true, &payload),
+            Inbound::AreaBundle(super::super::area_backups::Part { coordinator, bundle: Some(b), .. })
+                if coordinator == "c1" && b == [7]
+        ));
+        assert!(matches!(read(false, &payload), Inbound::Handled));
+    }
 }

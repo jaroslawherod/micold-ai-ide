@@ -37,7 +37,11 @@ pub struct ProcessTree {
 
 impl ProcessTree {
     /// Remember the child's pid; the group is reached through it at teardown.
+    ///
+    /// Also marks the child as the memory killer's first choice ([`prefer_for_oom_kill`]), so a
+    /// session that runs out of memory loses its own process, not the daemon (FR-016).
     pub fn adopt(pid: u32) -> Self {
+        prefer_for_oom_kill(pid);
         Self { pid: Some(pid) }
     }
 
@@ -152,6 +156,78 @@ pub fn stop_requested() -> impl std::future::Future<Output = ()> + Send {
             _ = int.recv() => {}
             _ = hup.recv() => {}
         }
+    }
+}
+
+/// How far above the daemon's own `oom_score_adj` a session's processes are put (#2775).
+///
+/// The kernel's OOM killer picks, inside the cgroup that ran out, the process with the highest
+/// badness: its resident memory plus `oom_score_adj` thousandths of the cgroup's limit. A session and
+/// the daemon share the cgroup (one container, one pod), so with equal adjustments the choice rests on
+/// resident memory at the instant of the kill, and a runaway allocation caught early, beside a daemon
+/// whose mapped binary and buffers are resident, can lose that comparison: the daemon is killed and
+/// every session with it. 500 is half the limit: a session process with no memory of its own still
+/// outranks a daemon using half the cgroup.
+pub const SESSION_OOM_SCORE_ADJ_RAISE: i32 = 500;
+
+/// Raise `pid`'s `oom_score_adj` to [`SESSION_OOM_SCORE_ADJ_RAISE`] above the daemon's own, capped
+/// at the kernel's maximum of 1000. Its children inherit the value at fork, so the session's whole
+/// tree is preferred. Raising needs no privilege; a failure (no `/proc`, a child already gone) is
+/// logged and the session runs as before.
+///
+/// Linux only: other Unixes have no per-process OOM adjustment.
+pub fn prefer_for_oom_kill(pid: u32) {
+    #[cfg(target_os = "linux")]
+    {
+        let own = read_oom_score_adj("self").unwrap_or(0);
+        let target = own.saturating_add(SESSION_OOM_SCORE_ADJ_RAISE).min(1000);
+        if let Err(error) = std::fs::write(format!("/proc/{pid}/oom_score_adj"), target.to_string())
+        {
+            tracing::warn!(
+                pid,
+                %error,
+                "could not raise the session's oom_score_adj; under memory pressure the daemon may \
+                 be killed in its place"
+            );
+        }
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = pid;
+}
+
+/// The `oom_score_adj` of `/proc/<who>`, `who` being a pid or `self`.
+#[cfg(target_os = "linux")]
+pub fn read_oom_score_adj(who: &str) -> Option<i32> {
+    std::fs::read_to_string(format!("/proc/{who}/oom_score_adj"))
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod oom_tests {
+    use super::*;
+
+    /// #2775: a session's process is the OOM killer's first choice over the daemon. Before the
+    /// fix the child kept the daemon's value, and `sandbox_real_limits_stop_the_session_not_the_daemon`
+    /// failed whenever the kernel picked the daemon instead of the runaway allocation.
+    #[test]
+    fn an_adopted_child_is_preferred_over_the_daemon_by_the_oom_killer() {
+        let mut child = std::process::Command::new("sleep")
+            .arg("5")
+            .spawn()
+            .unwrap();
+        let _tree = ProcessTree::adopt(child.id());
+        let own = read_oom_score_adj("self").unwrap();
+        let theirs = read_oom_score_adj(&child.id().to_string()).unwrap();
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(theirs, (own + SESSION_OOM_SCORE_ADJ_RAISE).min(1000));
+        assert!(
+            theirs > own,
+            "the session ({theirs}) must outrank the daemon ({own})"
+        );
     }
 }
 

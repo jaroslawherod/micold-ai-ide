@@ -24,6 +24,7 @@ use micold_core::settings::{
 use micold_core::store::{JsonFileStore, ProjectStore};
 use micold_core::workspace::Workspace;
 use micold_daemon::catalog::Catalog;
+use micold_daemon::server::Origin;
 use micold_daemon::state::DaemonState;
 use tokio_util::codec::Framed;
 
@@ -120,10 +121,27 @@ async fn handshake(
     build: &str,
     instance: ClientInstance,
 ) -> (Client, DaemonMsg) {
+    handshake_from(state, build, instance, Origin::Local).await
+}
+
+/// As [`connect`], as one conn of the orchestrator link: the orchestrator-only requests are served.
+pub async fn connect_link(state: &Arc<DaemonState>) -> Client {
+    handshake_from(state, "test", ClientInstance::current(), Origin::Link)
+        .await
+        .0
+}
+
+async fn handshake_from(
+    state: &Arc<DaemonState>,
+    build: &str,
+    instance: ClientInstance,
+    origin: Origin,
+) -> (Client, DaemonMsg) {
     let (server_io, client_io) = tokio::io::duplex(1024 * 1024);
-    tokio::spawn(micold_daemon::server::serve_connection(
+    tokio::spawn(micold_daemon::server::serve_connection_from(
         Arc::clone(state),
         server_io,
+        origin,
     ));
     let mut client = Framed::new(client_io, ClientCodec::new());
     client

@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-17
 
-**Status**: Draft
+**Status**: Closed 2026-12-18 — shipped in PRs #2662
 
 **Input**: GitHub issue #2657, "the local stack should use production deployment helm chart". Owner
 decision (jaro, 2026-12-17): production topology, local access. `mise run local-stack` installs the
@@ -177,7 +177,7 @@ The live run, `scripts/local-stack-kind-live.sh`, with `MICOLD_LOCAL_DEMO=1` and
 - **M4** the carried-over state: the same projects, the same session ids, titles and records
   (an ended session keeps its state; the session that was running is shown as a session is after a
   daemon restart today, not resumed, and can be started again: the daemon is stateless,
-  #2126 M9), the same worktrees (same files, the uncommitted change still there), the marker row
+  #2126 M9; the old probe's session in a clone worktree is resumed with its task env), the same worktrees (those under a clone's `.claude/worktrees` too, same files, the uncommitted change still there; build dirs are not carried), the marker row
   and the daemon names `local-<i>` are listed by the client API and on the daemon pods' volumes; the
   sign-in marker is in each daemon's `HOME`; a session starts in a carried-over worktree and pushes.
 - **M5** the old data is kept until verified: the digests of the old `postgres/`, `postgres-password`,
@@ -461,9 +461,13 @@ projects and sessions, run the new `up`, and compare.
   the same projects, worktrees, sessions and enrolled daemons MUST be back, and no daemon MUST need a
   new token. The PVCs MUST be the chart's own claims (production's `volumeClaimTemplates` and CNPG
   storage), bound to the host directories by the overlay. The database MUST
-  come back from the host directory when CloudNativePG creates a new cluster on it (the claim bound to
-  the same directory); the plan proves this first, as the check of L10, before building on it. If it
-  cannot be made to hold, the work stops and the owner decides the fallback (Clarifications, Q1).
+  come back when CloudNativePG creates a new cluster: by a logical dump written into the host data
+  directory at `down` (and on a stop when cheap) and by a CronJob of the local overlay every 10
+  minutes, restored into the new cluster at `up` before the orchestrator serves (a rerun with the
+  cluster present restores nothing: its claim persists; an unplanned cluster loss loses at most 10
+  minutes). _(amended, owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option: the proof
+  failed, CloudNativePG renames a kept `pgdata` aside and initialises a new one, and does not
+  re-adopt a claim; Clarifications, Q1; plan D7)_
 - **FR-007**: The script's current behaviour MUST stay: the cluster is kept by default;
   `MICOLD_LOCAL_EPHEMERAL=1` deletes it at exit; `down` keeps the data directory; `reset` removes it
   without `sudo` and never at another time; a rerun reuses the cluster, refuses one without the data
@@ -502,14 +506,16 @@ projects and sessions, run the new `up`, and compare.
 - **FR-021**: After the first `up` the following MUST be present in the production topology:
   every project and session the old stack had, with the same ids, titles and records (an ended
   session keeps its state; a session that was running is shown as a session is after a daemon
-  restart today: not resumed, and it can be started again, because the daemon is stateless, #2126
-  M9); every worktree, with its files, uncommitted changes included; the daemons under the same names `local-<i>`, each with
+  restart today, and the daemon resumes it by itself with its project's GitHub token, as for any
+  restored session (#2479, #2614; BUG-2657): its `gh` and `git` read the token from the task socket
+  named in its environment (`MICOLD_TASK_*`) with no restart by the user, because the daemon is
+  stateless, #2126 M9); every worktree, with its files, uncommitted changes included; the daemons under the same names `local-<i>`, each with
   its previous volume content (clones, worktrees, session records, Claude sign-in in its `HOME`);
   the database content (all tables, marker rows included). A user MUST NOT need to enroll a daemon
   or sign in to Claude Code again for a daemon the old stack had.
 - **FR-022**: The old data MUST be kept until the new stack is verified, and then too: the
   migration MUST NOT delete or modify any old subdirectory, and verification (the project, session
-  and daemon lists equal to the old ones, a running session shown as FR-021 says, every carried
+  and daemon lists equal to the old ones, a running session shown as FR-021 says, with its task env, every carried
   daemon online) MUST pass before anything is
   done to the old stack that the previous script could not undo. Stopping the old workloads so
   their files are quiet is allowed (the old files are compared from that point on); deleting,
@@ -658,6 +664,12 @@ projects and sessions, run the new `up`, and compare.
   release that could (a task of M5b).
 
 ## Clarifications
+
+- Q1 amended (owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option (b)): the first proof of
+  Q1 failed (P-recreate: a new Cluster's initdb renames the kept `pgdata` to `pgdata_<time>` and
+  initialises a fresh one; P-adopt: an owned, labelled, annotated claim re-attaches but the Cluster
+  never gets a primary). Fallback (b): CloudNativePG stays, the database is kept as a logical dump in
+  the host data directory (`down`, a 10 minute CronJob), restored at `up` on a fresh cluster as role `app`.
 
 ### Session 2026-12-17
 

@@ -37,6 +37,7 @@ case "$1 $2" in
   "pr list") [ -f "$F/pr-list.json" ] && jq -r "$(q "$@")" "$F/pr-list.json" || echo "" ;;
   "run list") jq -r "$(q "$@")" "$F/runs.json" ;;
   "run view") echo "error[E0308]: mismatched types" ;;
+  "auth status") [ -f "$F/auth.fail" ] && exit 1; exit 0 ;;
   "api user") echo me ;;
   "api graphql") echo "$*" >> "$F/gh.log"; [ -f "$F/graphql.fail" ] && { cat "$F/graphql.fail" >&2; exit 1; }
     case "$*" in *"query=query"*) cat "$F/board.json" ;; *addProjectV2ItemById*) echo PVTI_1 ;; esac ;;

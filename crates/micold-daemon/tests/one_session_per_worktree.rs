@@ -6,7 +6,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use micold_core::project::{Availability, Project};
@@ -27,7 +27,7 @@ use micold_daemon::state::DaemonState;
 mod conn;
 #[path = "support/mcp.rs"]
 mod mcp;
-use conn::{connect, Client};
+use conn::{connect, connect_link, Client};
 use mcp::{add_worktree, init_repo, sid};
 
 const BOUND: Duration = Duration::from_secs(20);
@@ -1832,4 +1832,715 @@ async fn deleting_an_extra_keeps_the_other_session() {
     let kept = state.sessions_for(project.path());
     // `sessions_for` lists only un-archived sessions, so the list is exactly the survivors.
     assert_eq!(kept.iter().map(|s| s.id).collect::<Vec<_>>(), [sid(1)]);
+}
+
+// --- #2460 M1: a coordinator's state area holds one session (FR-018) ----------------------------
+
+fn coordinator_start(req: u64, require_existing_area: bool) -> ClientMsg {
+    ClientMsg::CoordinatorSessionStart {
+        req,
+        coordinator: "c-1".into(),
+        name: "Planner".into(),
+        provider: AiCli::ClaudeCode,
+        first_prompt: "You are Planner.".into(),
+        require_existing_area,
+    }
+}
+
+/// A daemon with a data directory and no project of the area's yet.
+fn area_daemon(project: &Path, store: &Path, data: &Path) -> Arc<DaemonState> {
+    init_repo(project);
+    let state = state_with(project, store, vec![], &[]);
+    state.set_pasted_data_dir(data.to_path_buf());
+    state
+}
+
+fn area_repo(data: &Path) -> std::path::PathBuf {
+    micold_core::project::canonicalize_best_effort(&data.join("coordinator-areas/c-1"))
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_coordinator_area_holds_one_coordinator_session_bound_to_it() {
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    stand_in_claude(bin.path());
+    let _path = PathGuard::set(bin.path());
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect_link(&state).await;
+
+    send(&mut client, coordinator_start(1, false)).await;
+    let session = match answer(&mut client, 1).await {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::CoordinatorSessionStarted {
+                    session,
+                    area_created,
+                },
+            ..
+        } => {
+            assert!(area_created);
+            session
+        }
+        other => panic!("started: {other:?}"),
+    };
+    let repo = area_repo(data.path());
+    let sessions = state.sessions_for(&repo);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session);
+    assert_eq!(sessions[0].worktree_dir.as_deref(), Some("state"));
+    let standing = state.session_standings(&repo)[&session];
+    assert_eq!(standing.role(), micold_core::depth::Role::Coordinator);
+    assert_eq!(standing.depth(), micold_core::depth::Depth(0));
+    let tag = state.area_of(&repo).expect("the project is tagged");
+    assert_eq!(
+        (tag.coordinator.as_str(), tag.name.as_str()),
+        ("c-1", "Planner")
+    );
+    let snapshot = state.catalog_snapshot();
+    assert_eq!(
+        snapshot.projects.len(),
+        2,
+        "the user's project and the area's"
+    );
+    assert_eq!(
+        micold_daemon::orchestrator_link::announced_identities(snapshot).len(),
+        1,
+        "the area's project is not announced"
+    );
+
+    // A second start while the session runs is refused and names it (FR-018).
+    send(&mut client, coordinator_start(2, true)).await;
+    match answer(&mut client, 2).await {
+        DaemonMsg::OperationError { kind, detail, .. } => {
+            assert_eq!(kind, ErrorKind::Busy);
+            assert_eq!(detail.as_deref(), Some(session.0.to_string().as_str()));
+        }
+        other => panic!("a second session is refused: {other:?}"),
+    }
+    assert_eq!(state.sessions_for(&repo).len(), 1, "nothing was added");
+
+    // Once it no longer runs, a restart replaces it (FR-009: a new session only if none runs),
+    // so the area still holds one session, the new one.
+    state.stop_session(session);
+    send(&mut client, coordinator_start(3, true)).await;
+    let replaced = match answer(&mut client, 3).await {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::CoordinatorSessionStarted {
+                    session,
+                    area_created,
+                },
+            ..
+        } => {
+            assert!(!area_created);
+            session
+        }
+        other => panic!("a restart replaces the ended session: {other:?}"),
+    };
+    assert_ne!(replaced, session);
+    let sessions = state.sessions_for(&repo);
+    assert_eq!(sessions.len(), 1, "the ended session was archived");
+    assert_eq!(sessions[0].id, replaced);
+    kill_all(&state, &repo);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_start_that_requires_the_area_creates_nothing_when_it_is_missing() {
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect_link(&state).await;
+    send(&mut client, coordinator_start(1, true)).await;
+    match answer(&mut client, 1).await {
+        DaemonMsg::OperationError { kind, message, .. } => {
+            assert_eq!(kind, ErrorKind::NotFound);
+            assert_eq!(message, "area_missing");
+        }
+        other => panic!("refused: {other:?}"),
+    }
+    assert!(!data.path().join("coordinator-areas").exists());
+    assert_eq!(
+        state.catalog_snapshot().projects.len(),
+        1,
+        "no project added"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_area_project_is_not_the_users_to_add_remove_or_rename_and_goes_with_its_removal() {
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    stand_in_claude(bin.path());
+    let _path = PathGuard::set(bin.path());
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect_link(&state).await;
+    send(&mut client, coordinator_start(1, false)).await;
+    assert!(matches!(
+        answer(&mut client, 1).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    let repo = area_repo(data.path());
+
+    let user_ops = [
+        ClientMsg::ProjectAdd {
+            req: 2,
+            path: repo.join(".claude/worktrees/state"),
+        },
+        ClientMsg::ProjectRemove {
+            req: 3,
+            path: repo.clone(),
+        },
+        ClientMsg::ProjectRename {
+            req: 4,
+            path: repo.clone(),
+            display_name: "Mine".into(),
+        },
+        // Its worktree is the area: git's worktree operations are not the user's either.
+        ClientMsg::WorktreeDelete {
+            req: 5,
+            project: repo.clone(),
+            dir_name: "state".into(),
+            stop_sessions: true,
+            delete_branch: true,
+        },
+        ClientMsg::WorktreeRename {
+            req: 6,
+            project: repo.clone(),
+            dir_name: "state".into(),
+            display_name: "Mine".into(),
+        },
+        ClientMsg::WorktreeCreate {
+            req: 7,
+            project: repo.clone(),
+            branch: "other".into(),
+            dir_name: "other".into(),
+            mode: micold_core::worktree::CreateMode::NewBranch,
+            session: None,
+        },
+        ClientMsg::WorktreeInclude {
+            req: 8,
+            project: repo.clone(),
+            path: repo.join(".claude/worktrees/state"),
+        },
+        ClientMsg::WorktreeExclude {
+            req: 9,
+            project: repo.clone(),
+            path: repo.join(".claude/worktrees/state"),
+        },
+    ];
+    for (req, op) in (2..).zip(user_ops) {
+        send(&mut client, op).await;
+        assert!(
+            matches!(
+                answer(&mut client, req).await,
+                DaemonMsg::OperationError {
+                    kind: ErrorKind::Refused,
+                    ..
+                }
+            ),
+            "request {req} is refused"
+        );
+    }
+    let names: Vec<String> = state
+        .catalog_snapshot()
+        .projects
+        .into_iter()
+        .filter(|p| p.area.is_some())
+        .map(|p| p.display_name)
+        .collect();
+    assert_eq!(names, vec!["Planner".to_string()], "unchanged");
+    assert!(
+        repo.join(".claude/worktrees/state/.git").exists(),
+        "the area's worktree is still there"
+    );
+
+    send(
+        &mut client,
+        ClientMsg::CoordinatorLedgerWrite {
+            req: 15,
+            coordinator: "c-1".into(),
+            content: "- u1 running\n".into(),
+        },
+    )
+    .await;
+    assert!(matches!(
+        answer(&mut client, 15).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".claude/worktrees/state/ledger.md")).unwrap(),
+        "- u1 running\n"
+    );
+
+    for req in [16, 17] {
+        send(
+            &mut client,
+            ClientMsg::CoordinatorAreaRemove {
+                req,
+                coordinator: "c-1".into(),
+            },
+        )
+        .await;
+        assert!(
+            matches!(
+                answer(&mut client, req).await,
+                DaemonMsg::OperationOk { .. }
+            ),
+            "removal {req} succeeds, the second on an absent area"
+        );
+    }
+    assert!(!repo.exists(), "the directory is gone");
+    assert!(state.area_of(&repo).is_none(), "the project is gone");
+    assert!(state.sessions_for(&repo).is_empty(), "its session is gone");
+}
+
+/// #2460 M1: the state-area requests are the orchestrator's. A connection that is not the
+/// orchestrator link (a local socket, the loopback listener) is refused each and nothing is made.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_state_area_requests_are_refused_off_the_orchestrator_link() {
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect(&state).await;
+    let requests = [
+        coordinator_start(1, false),
+        ClientMsg::CoordinatorLedgerWrite {
+            req: 2,
+            coordinator: "c-1".into(),
+            content: "- u1\n".into(),
+        },
+        ClientMsg::CoordinatorAreaRemove {
+            req: 3,
+            coordinator: "c-1".into(),
+        },
+    ];
+    for (req, msg) in (1..).zip(requests) {
+        send(&mut client, msg).await;
+        match answer(&mut client, req).await {
+            DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::Refused),
+            other => panic!("request {req} is refused: {other:?}"),
+        }
+    }
+    assert!(
+        !data.path().join("coordinator-areas").exists(),
+        "no area made"
+    );
+}
+
+/// #2460 M4 (contracts/link-protocol.md *Milestone 4*): an area backup goes from a daemon to its
+/// orchestrator only. A daemon sent one, on its link or on any other connection, refuses it and
+/// keeps nothing.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_area_backup_sent_to_a_daemon_is_refused() {
+    let (project, store, data) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    for mut client in [connect(&state).await, connect_link(&state).await] {
+        send(
+            &mut client,
+            ClientMsg::CoordinatorAreaBundle {
+                coordinator: "c-1".into(),
+                head: "0".repeat(40),
+                size: 3,
+                offset: 0,
+                bundle: Some(vec![1, 2, 3]),
+            },
+        )
+        .await;
+        match answer(&mut client, 0).await {
+            DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::Refused),
+            other => panic!("the backup is refused: {other:?}"),
+        }
+    }
+    assert!(
+        !data.path().join("coordinator-areas").exists(),
+        "no area made"
+    );
+}
+
+// --- #2460 M5: an area restored from the orchestrator's backup (FR-024, US6.2) ------------------
+
+/// The bytes and `state` head of a backup of an area `c-1` with `notes/old.md` committed, made under
+/// `data`.
+fn area_backup(data: &Path) -> (Vec<u8>, String) {
+    use micold_daemon::state_area::{StateArea, BUNDLE_CAP};
+    let area = StateArea::at(data, "c-1").unwrap();
+    area.ensure("Planner").unwrap();
+    std::fs::write(area.worktree().join("notes/old.md"), "kept").unwrap();
+    assert!(area.commit_changes().unwrap());
+    let bundle = area.bundle(BUNDLE_CAP).unwrap();
+    (bundle.bytes.unwrap(), bundle.head)
+}
+
+/// `bytes` as restore parts of at most `part` bytes, `req` counting up from `first`.
+fn restore_parts(first: u64, head: &str, bytes: &[u8], part: usize) -> Vec<ClientMsg> {
+    bytes
+        .chunks(part)
+        .enumerate()
+        .map(|(i, chunk)| ClientMsg::CoordinatorAreaRestore {
+            req: first + i as u64,
+            coordinator: "c-1".into(),
+            name: "Planner".into(),
+            head: head.into(),
+            size: bytes.len() as u64,
+            offset: (i * part) as u64,
+            bundle: chunk.to_vec(),
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn an_area_restored_in_parts_holds_the_next_coordinator_session() {
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    stand_in_claude(bin.path());
+    let _path = PathGuard::set(bin.path());
+    let (project, store, data, old) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (bytes, head) = area_backup(old.path());
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect_link(&state).await;
+
+    let parts = restore_parts(1, &head, &bytes, bytes.len() / 3 + 1);
+    assert_eq!(parts.len(), 3);
+    for part in parts {
+        let ClientMsg::CoordinatorAreaRestore { req, .. } = part else {
+            unreachable!()
+        };
+        send(&mut client, part).await;
+        match (req, answer(&mut client, req).await) {
+            (1 | 2, DaemonMsg::OperationOk { .. }) => {}
+            (
+                3,
+                DaemonMsg::OperationOk {
+                    result:
+                        OperationResult::CoordinatorAreaRestored {
+                            restored,
+                            head: made,
+                        },
+                    ..
+                },
+            ) => assert_eq!((restored, made.as_str()), (true, head.as_str())),
+            (req, other) => panic!("part {req}: {other:?}"),
+        }
+    }
+    let repo = area_repo(data.path());
+    assert_eq!(
+        std::fs::read_to_string(repo.join(".claude/worktrees/state/notes/old.md")).unwrap(),
+        "kept"
+    );
+    let tag = state
+        .area_of(&repo)
+        .expect("the restored area's project is tagged");
+    assert_eq!(tag.name, "Planner");
+
+    // The session start that follows is bound to the restored area and creates none (FR-018).
+    send(&mut client, coordinator_start(4, false)).await;
+    let session = match answer(&mut client, 4).await {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::CoordinatorSessionStarted {
+                    session,
+                    area_created,
+                },
+            ..
+        } => {
+            assert!(!area_created, "the restored area is used");
+            session
+        }
+        other => panic!("started: {other:?}"),
+    };
+    let sessions = state.sessions_for(&repo);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session);
+    assert_eq!(sessions[0].worktree_dir.as_deref(), Some("state"));
+
+    // A restore of an area that is there answers at its first part and changes nothing.
+    let again = restore_parts(5, &head, &bytes, bytes.len() / 3 + 1);
+    send(&mut client, again.into_iter().next().unwrap()).await;
+    match answer(&mut client, 5).await {
+        DaemonMsg::OperationOk {
+            result:
+                OperationResult::CoordinatorAreaRestored {
+                    restored,
+                    head: there,
+                },
+            ..
+        } => assert_eq!((restored, there.as_str()), (false, head.as_str())),
+        other => panic!("left as it is: {other:?}"),
+    }
+    kill_all(&state, &repo);
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restore_that_cannot_be_joined_or_verified_is_bundle_invalid_and_makes_nothing() {
+    let (project, store, data, old) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (bytes, head) = area_backup(old.path());
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect_link(&state).await;
+    let invalid = |answer: DaemonMsg| match answer {
+        DaemonMsg::OperationError { kind, message, .. } => {
+            assert_eq!(
+                (kind, message.as_str()),
+                (ErrorKind::InvalidInput, "bundle_invalid")
+            );
+        }
+        other => panic!("bundle_invalid: {other:?}"),
+    };
+
+    // A part out of place: the second part is skipped.
+    let mut parts = restore_parts(1, &head, &bytes, bytes.len() / 2 + 1).into_iter();
+    send(&mut client, parts.next().unwrap()).await;
+    assert!(matches!(
+        answer(&mut client, 1).await,
+        DaemonMsg::OperationOk { .. }
+    ));
+    let mut misplaced = restore_parts(2, &head, &bytes, bytes.len() / 3 + 1);
+    send(&mut client, misplaced.remove(2)).await;
+    invalid(answer(&mut client, 4).await);
+
+    // A whole bundle whose bytes are not a bundle.
+    let mut broken = bytes.clone();
+    broken[..8].copy_from_slice(b"notabndl");
+    send(
+        &mut client,
+        restore_parts(10, &head, &broken, broken.len()).remove(0),
+    )
+    .await;
+    invalid(answer(&mut client, 10).await);
+
+    assert!(
+        !data.path().join("coordinator-areas/c-1").exists(),
+        "no area made"
+    );
+}
+
+/// #2460 M5: the restore is the orchestrator's, like the other area requests.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_restore_off_the_orchestrator_link_is_refused() {
+    let (project, store, data, old) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let (bytes, head) = area_backup(old.path());
+    let state = area_daemon(project.path(), store.path(), data.path());
+    let mut client = connect(&state).await;
+    send(
+        &mut client,
+        restore_parts(1, &head, &bytes, bytes.len()).remove(0),
+    )
+    .await;
+    match answer(&mut client, 1).await {
+        DaemonMsg::OperationError { kind, .. } => assert_eq!(kind, ErrorKind::Refused),
+        other => panic!("refused: {other:?}"),
+    }
+    assert!(!data.path().join("coordinator-areas").exists());
+}
+
+// --- #2778 M2: the workspace root of a several-repository task ----------------------------------
+
+fn workspace_provision(req: u64, worktrees: Vec<(String, String)>, harness: &str) -> ClientMsg {
+    ClientMsg::WorkspaceProvision {
+        req,
+        unit: "p-feat".into(),
+        name: "p / feat".into(),
+        provider: AiCli::ClaudeCode,
+        first_prompt: "go".into(),
+        worktrees,
+        harness: harness.into(),
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_workspace_provision_lays_out_the_root_and_starts_a_worker_there() {
+    let _guard = PATH_LOCK.lock().await;
+    let bin = tempfile::tempdir().unwrap();
+    // Records what it was launched with, then reads its input like the plain stand-in.
+    let record = bin.path().join("launch.txt");
+    let script = bin.path().join("claude");
+    std::fs::write(
+        &script,
+        format!(
+            "#!/bin/sh\n{{ echo \"CLAUDE_MD=$CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD\"; \
+             for a in \"$@\"; do echo \"ARG=$a\"; done; }} > '{}'\nexec cat > /dev/null\n",
+            record.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::os::unix::fs::PermissionsExt::from_mode(0o755)).unwrap();
+    let _path = PathGuard::set(bin.path());
+    let (project, store, data, api, web) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    let state = area_daemon(project.path(), store.path(), data.path());
+    std::fs::create_dir_all(api.path().join(".claude")).unwrap();
+    std::fs::write(api.path().join("CLAUDE.md"), "harness").unwrap();
+    std::fs::write(api.path().join(".claude/settings.json"), "{}").unwrap();
+    std::fs::create_dir_all(web.path().join(".claude")).unwrap();
+    std::fs::write(
+        web.path().join(".claude/settings.json"),
+        r#"{"permissions":{"deny":["Read(./secrets/**)"]},"hooks":{"Stop":[]}}"#,
+    )
+    .unwrap();
+    let worktrees = vec![
+        ("api".to_owned(), api.path().to_string_lossy().into_owned()),
+        ("web".to_owned(), web.path().to_string_lossy().into_owned()),
+    ];
+
+    // Only the orchestrator's link may ask.
+    let mut local = connect(&state).await;
+    send(&mut local, workspace_provision(1, worktrees.clone(), "api")).await;
+    assert!(matches!(
+        answer(&mut local, 1).await,
+        DaemonMsg::OperationError {
+            kind: ErrorKind::Refused,
+            ..
+        }
+    ));
+
+    let mut link = connect_link(&state).await;
+    send(
+        &mut link,
+        workspace_provision(2, worktrees.clone(), "missing"),
+    )
+    .await;
+    match answer(&mut link, 2).await {
+        DaemonMsg::OperationError { kind, message, .. } => {
+            assert_eq!(kind, ErrorKind::Refused);
+            assert_eq!(message, "harness_missing");
+        }
+        other => panic!("refused: {other:?}"),
+    }
+    assert!(!data.path().join("workspaces").exists(), "nothing was made");
+
+    send(&mut link, workspace_provision(3, worktrees, "api")).await;
+    let (session, plan) = match answer(&mut link, 3).await {
+        DaemonMsg::OperationOk {
+            result: OperationResult::WorkspaceProvisioned { session, plan },
+            ..
+        } => (session, plan),
+        other => panic!("provisioned: {other:?}"),
+    };
+    assert_eq!(plan.harness.as_deref(), Some("api"));
+    assert!(
+        plan.deny.contains(&"Read(./web/secrets/**)".to_owned()),
+        "{:?}",
+        plan.deny
+    );
+    assert!(
+        plan.warnings.iter().any(|w| matches!(
+            w,
+            micold_core::orchestrator::workspace::Warning::Ignored { item, .. } if item == "hooks"
+        )),
+        "{:?}",
+        plan.warnings
+    );
+    let root = data.path().join("workspaces/p-feat");
+    assert!(root
+        .join("api")
+        .symlink_metadata()
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert!(root
+        .join("web")
+        .symlink_metadata()
+        .unwrap()
+        .file_type()
+        .is_symlink());
+    assert_eq!(
+        std::fs::read_to_string(root.join("CLAUDE.md")).unwrap(),
+        "harness"
+    );
+    assert!(root.join(".claude/settings.json").exists());
+
+    let root = micold_core::project::canonicalize_best_effort(&root);
+    let sessions = state.sessions_for(&root);
+    assert_eq!(sessions.len(), 1);
+    assert_eq!(sessions[0].id, session);
+    let standing = state.session_standings(&root)[&session];
+    assert_eq!(standing.role(), micold_core::depth::Role::Worker);
+    assert_eq!(
+        micold_daemon::orchestrator_link::announced_identities(state.catalog_snapshot()).len(),
+        1,
+        "the root's project is not announced"
+    );
+
+    // FR-091: the CLI is given each worktree as an extra directory and told to load its CLAUDE.md.
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let launched = loop {
+        if let Ok(text) = std::fs::read_to_string(&record) {
+            if text.contains("ARG=--add-dir") || Instant::now() > deadline {
+                break text;
+            }
+        } else if Instant::now() > deadline {
+            break String::new();
+        }
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    };
+    assert!(launched.contains("CLAUDE_MD=1"), "{launched}");
+    for dir in [api.path(), web.path()] {
+        assert!(
+            launched.contains(&format!("ARG=--add-dir\nARG={}\n", dir.display())),
+            "{launched}"
+        );
+    }
+
+    // A second provision of the same unit while its session runs is refused and names it.
+    send(
+        &mut link,
+        workspace_provision(4, vec![("api".into(), "/x".into())], "api"),
+    )
+    .await;
+    match answer(&mut link, 4).await {
+        DaemonMsg::OperationError { kind, detail, .. } => {
+            assert_eq!(kind, ErrorKind::Busy);
+            assert_eq!(detail.as_deref(), Some(session.0.to_string().as_str()));
+        }
+        other => panic!("busy: {other:?}"),
+    }
+    kill_all(&state, &root);
 }

@@ -1426,6 +1426,12 @@ pub enum ClientMsg {
         /// Echo of the [`DaemonMsg::LinkPing`] nonce.
         nonce: u64,
     },
+    /// A daemon's headroom, pushed to its orchestrator (#2452). Sent only on a link whose verdict
+    /// listed `daemon-facts/1`: an older orchestrator cannot decode it and would end the link.
+    DaemonFacts {
+        /// The figures the daemon's start gate compares.
+        facts: crate::orchestrator::facts::DaemonFacts,
+    },
     /// A daemon's acknowledgement on its orchestrator link (#1730 FR-007): it has every
     /// orchestrator-to-daemon frame of `conn` up to `seq`, so the orchestrator trims its backlog.
     LinkAck {
@@ -1626,6 +1632,21 @@ pub enum ClientMsg {
         /// What to do.
         call: crate::mcp::peer::PeerOp,
     },
+    /// A coordinator's session on this daemon calls one of the seven coordinator tools; the daemon
+    /// forwards it to the orchestrator (#2778 M2, research R3). Sent only to an orchestrator that
+    /// listed `coordinator-call/1`. `session` is the caller's session id on the link's daemon,
+    /// which the orchestrator authorizes by role; `args` is the tool's JSON arguments. Answered
+    /// [`DaemonMsg::CoordinatorAnswer`].
+    CoordinatorCall {
+        /// Correlation id.
+        req: u64,
+        /// The calling session's id.
+        session: String,
+        /// The tool's name (`create_worktree`, `create_session`, ...).
+        tool: String,
+        /// The tool's arguments as JSON text.
+        args: String,
+    },
     /// The orchestrator asks a target daemon to serve `call` for another daemon (#1727). Answered
     /// [`DaemonMsg::PeerServed`] or [`DaemonMsg::PeerHidden`].
     PeerServe {
@@ -1637,6 +1658,116 @@ pub enum ClientMsg {
         identity: crate::project_identity::ProjectIdentity,
         /// What to do.
         call: crate::mcp::peer::PeerOp,
+    },
+    /// The orchestrator starts a coordinator's session in its state area on this daemon (#2460 M1,
+    /// contracts/link-protocol.md). Sent only to a daemon announcing `coordinator-area/1`.
+    /// Answered [`OperationResult::CoordinatorSessionStarted`], or `OperationError` `NotFound`
+    /// (`area_missing`, nothing created) or `Busy` (a live session is in the area).
+    CoordinatorSessionStart {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id: the state area's directory name.
+        coordinator: String,
+        /// The coordinator's name, written to `coordinator.toml` and labelling the area's project.
+        name: String,
+        /// The AI CLI of the session.
+        provider: AiCli,
+        /// The session's first prompt: the briefing.
+        first_prompt: String,
+        /// Refuse with `area_missing` instead of creating an area that is not there.
+        require_existing_area: bool,
+    },
+    /// The orchestrator asks this daemon to lay out the workspace root of a several-repository
+    /// task and start its session there (#2778 M2, FR-090 to FR-097, contracts/link-protocol.md).
+    /// Sent only to a daemon announcing `workspace-provision/1`. `worktrees` are the unit's
+    /// worktrees on this daemon (label, location); `harness` is the label whose `.claude/` is the
+    /// root's. Answered [`OperationResult::WorkspaceProvisioned`], or `OperationError` `Refused`
+    /// (`harness_missing`, `provision_failed`).
+    WorkspaceProvision {
+        /// Correlation id.
+        req: u64,
+        /// The unit's id: the root's directory name under the daemon's workspaces.
+        unit: String,
+        /// The root's display name, labelling its project.
+        name: String,
+        /// The AI CLI of the session.
+        provider: AiCli,
+        /// The session's first prompt.
+        first_prompt: String,
+        /// Each worktree's label and location on this daemon.
+        worktrees: Vec<(String, String)>,
+        /// The harness repository's label, one of `worktrees`.
+        harness: String,
+    },
+    /// The orchestrator replaces the state area's `ledger.md` and commits it (#2460 M1). Answered
+    /// `OperationOk { Ack }`, or `NotFound` when the area is absent.
+    CoordinatorLedgerWrite {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id.
+        coordinator: String,
+        /// The whole new `ledger.md`.
+        content: String,
+    },
+    /// The orchestrator removes the coordinator's state area (#2460 M1): its sessions, its
+    /// project and its directory. An absent area is a success. Answered `OperationOk { Ack }`.
+    CoordinatorAreaRemove {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// A daemon's backup of a coordinator's state area, pushed to its orchestrator (#2460 M4,
+    /// contracts/link-protocol.md). A JSON control frame on the link, sent only when the verdict
+    /// listed `coordinator-area-backup/1`; the orchestrator answers nothing, and a daemon that
+    /// receives it refuses it.
+    CoordinatorAreaBundle {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The commit of the area's branch `state`.
+        head: String,
+        /// The whole bundle's length in bytes.
+        size: u64,
+        /// Where this part's bytes start in the whole bundle. A bundle goes in parts of at most
+        /// 256 KiB, in order, so no frame holds the link's writer past its deadline; the
+        /// orchestrator joins them and keeps the bundle when its `size` bytes are in.
+        #[serde(default)]
+        offset: u64,
+        /// This part of `git bundle create --branches` of the area's repository, base64 in JSON;
+        /// absent when `size` is over the 4 MiB cap (the over-cap notice). JSON only: the frame
+        /// never goes over postcard.
+        #[serde(
+            default,
+            skip_serializing_if = "Option::is_none",
+            with = "crate::structured::attachment::picture_bytes::option"
+        )]
+        bundle: Option<Vec<u8>>,
+    },
+    /// The orchestrator restores a coordinator's state area on this daemon from its backup
+    /// (#2460 M5, contracts/link-protocol.md). Sent only to a daemon announcing
+    /// `coordinator-area-restore/1`, on the orchestrator's own conversation, in parts of at most
+    /// 256 KiB back to back (as `CoordinatorAreaBundle`). A part that leaves bytes missing is
+    /// answered `OperationOk { Ack }`; the last is answered
+    /// [`OperationResult::CoordinatorAreaRestored`], or `OperationError` `InvalidInput`
+    /// (`bundle_invalid`, nothing made). An area that is there already answers `restored: false`
+    /// with its head at any part, and is left as it is.
+    CoordinatorAreaRestore {
+        /// Correlation id.
+        req: u64,
+        /// The coordinator's id: the state area's directory name.
+        coordinator: String,
+        /// The coordinator's name, labelling the area's project.
+        name: String,
+        /// The backup's `state` commit.
+        head: String,
+        /// The whole bundle's length in bytes.
+        size: u64,
+        /// Where this part's bytes start in the whole bundle.
+        #[serde(default)]
+        offset: u64,
+        /// This part of the backup's `git bundle`, base64 in JSON.
+        #[serde(with = "crate::structured::attachment::picture_bytes")]
+        bundle: Vec<u8>,
     },
 }
 
@@ -2307,6 +2438,14 @@ pub enum DaemonMsg {
         /// The reply or the error the agent sees.
         result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
     },
+    /// The answer to [`ClientMsg::CoordinatorCall`] (#2778 M2): the tool's JSON result, or the
+    /// refusal the agent sees. It names no daemon (FR-013).
+    CoordinatorAnswer {
+        /// Correlation id.
+        req: u64,
+        /// The result as JSON text, or the refusal.
+        result: Result<String, CoordinatorCallError>,
+    },
     /// A target daemon's answer to [`ClientMsg::PeerServe`] (#1727).
     PeerServed {
         /// Correlation id.
@@ -2319,6 +2458,16 @@ pub enum DaemonMsg {
         /// Correlation id.
         req: u64,
     },
+}
+
+/// The refusal of a coordinator call as the agent sees it (#2778 M2): a code of the MCP errors
+/// table (`project_not_assigned`, `no_capacity`, `not_found`, ...) and its cause.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoordinatorCallError {
+    /// The refusal code.
+    pub code: String,
+    /// The cause; it names a repository or project, never a daemon.
+    pub message: String,
 }
 
 // --- Structured session input (feature 941): the wire types. Defined here so the schema hash
@@ -2959,6 +3108,10 @@ pub struct ProjectSnapshot {
     /// can only omit as the last field; `None` once ready or for any other project.
     #[serde(default)]
     pub clone: Option<CloneStateWire>,
+    /// The coordinator whose state area this project is (#2460 M1); `None` for any other
+    /// project. Before `pane_layout`, which postcard can only omit as the last field.
+    #[serde(default)]
+    pub area: Option<crate::project::CoordinatorAreaTag>,
     /// Its stored terminal-pane layout, as JSON (feature 484).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pane_layout: Option<String>,
@@ -3449,6 +3602,28 @@ pub enum OperationResult {
         editable: bool,
         /// The names, sorted.
         names: Vec<String>,
+    },
+    /// A coordinator's session started in its state area (#2460 M1).
+    CoordinatorSessionStarted {
+        /// The new session.
+        session: SessionId,
+        /// The area was created by this start; `false` when it was there and reused (FR-017).
+        area_created: bool,
+    },
+    /// A workspace root laid out and its session started (#2778 M2): `plan` is what the harness
+    /// precedence gave (deny rules, skills, warnings).
+    WorkspaceProvisioned {
+        /// The session started at the root.
+        session: SessionId,
+        /// The workspace's plan.
+        plan: crate::orchestrator::workspace::WorkspacePlan,
+    },
+    /// The answer to the last part of [`ClientMsg::CoordinatorAreaRestore`] (#2460 M5).
+    CoordinatorAreaRestored {
+        /// The area was made from the bundle; `false` when one was there and left as it is.
+        restored: bool,
+        /// The area's `state` commit now.
+        head: String,
     },
 }
 
@@ -4441,6 +4616,238 @@ mod confirmation_retained_tests {
         assert_eq!(
             serde_json::from_value::<DaemonMsg>(value).unwrap(),
             prompt(false)
+        );
+    }
+}
+
+#[cfg(test)]
+mod coordinator_area_tests {
+    //! The state-area link messages (#2460 M1, contracts/link-protocol.md) survive both wires.
+    use super::*;
+
+    fn both_wires<T>(value: &T)
+    where
+        T: Serialize + serde::de::DeserializeOwned + PartialEq + std::fmt::Debug,
+    {
+        let bytes = postcard::to_stdvec(value).unwrap();
+        assert_eq!(&postcard::from_bytes::<T>(&bytes).unwrap(), value);
+        let json = serde_json::to_string(value).unwrap();
+        assert_eq!(&serde_json::from_str::<T>(&json).unwrap(), value);
+    }
+
+    #[test]
+    fn the_three_requests_survive_both_wires() {
+        for msg in [
+            ClientMsg::CoordinatorSessionStart {
+                req: 7,
+                coordinator: "c1".into(),
+                name: "Release".into(),
+                provider: crate::session::AiCli::ClaudeCode,
+                first_prompt: "You are the coordinator Release.".into(),
+                require_existing_area: true,
+            },
+            ClientMsg::CoordinatorLedgerWrite {
+                req: 8,
+                coordinator: "c1".into(),
+                content: "# Ledger\n".into(),
+            },
+            ClientMsg::CoordinatorAreaRemove {
+                req: 9,
+                coordinator: "c1".into(),
+            },
+        ] {
+            both_wires(&msg);
+        }
+    }
+
+    #[test]
+    fn the_workspace_provision_messages_survive_both_wires() {
+        both_wires(&ClientMsg::WorkspaceProvision {
+            req: 3,
+            unit: "u1".into(),
+            name: "Task".into(),
+            provider: crate::session::AiCli::ClaudeCode,
+            first_prompt: "go".into(),
+            worktrees: vec![("api".into(), "/w/api".into())],
+            harness: "api".into(),
+        });
+        both_wires(&OperationResult::WorkspaceProvisioned {
+            session: crate::session::SessionId::new(),
+            plan: crate::orchestrator::workspace::WorkspacePlan {
+                harness: Some("api".into()),
+                deny: vec!["Read(./web/secrets/**)".into()],
+                skills: vec![("s".into(), "api".into())],
+                warnings: vec![crate::orchestrator::workspace::Warning::Ignored {
+                    repository: "web".into(),
+                    item: "hooks".into(),
+                }],
+            },
+        });
+    }
+
+    #[test]
+    fn the_session_started_answer_survives_both_wires() {
+        both_wires(&OperationResult::CoordinatorSessionStarted {
+            session: crate::session::SessionId::new(),
+            area_created: true,
+        });
+    }
+
+    #[test]
+    fn a_project_snapshot_carries_its_area_tag() {
+        let tag = crate::project::CoordinatorAreaTag {
+            coordinator: "c1".into(),
+            name: "Release".into(),
+        };
+        both_wires(&tag);
+        let json = serde_json::to_value(&tag).unwrap();
+        assert_eq!(json["coordinator"], "c1");
+        assert_eq!(json["name"], "Release");
+    }
+}
+
+#[cfg(test)]
+mod daemon_facts_wire_tests {
+    //! #2452: the facts frame travels as a link-control message.
+
+    use super::*;
+    use crate::orchestrator::facts::{DaemonFacts, MemoryFigures};
+
+    #[test]
+    fn a_facts_frame_encodes_and_decodes() {
+        let msg = ClientMsg::DaemonFacts {
+            facts: DaemonFacts {
+                memory: Some(MemoryFigures {
+                    limit_mib: 6144,
+                    available_mib: 4000,
+                }),
+                live_workers: 2,
+                live_coordinators: 1,
+                worker_cap: Some(3),
+                memory_floor_mib: Some(1536),
+                load_limit: 4.0,
+                load1: Some(0.5),
+                cores: 4,
+            },
+        };
+        let json = serde_json::to_string(&msg).unwrap();
+        assert!(
+            json.contains("DaemonFacts") || json.contains("daemon_facts"),
+            "{json}"
+        );
+        assert_eq!(serde_json::from_str::<ClientMsg>(&json).unwrap(), msg);
+    }
+}
+
+#[cfg(test)]
+mod coordinator_area_bundle_tests {
+    //! #2460 M4 (contracts/link-protocol.md, *Milestone 4*): the area backup frame, a JSON control
+    //! frame on the link, in its bytes form and its over-cap form.
+    use super::*;
+
+    #[test]
+    fn a_bundle_frame_carries_its_bytes_as_base64() {
+        let msg = ClientMsg::CoordinatorAreaBundle {
+            coordinator: "c1".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 4,
+            offset: 0,
+            bundle: Some(vec![1, 2, 3, 4]),
+        };
+        let json = serde_json::to_value(&msg).unwrap();
+        assert_eq!(
+            json["CoordinatorAreaBundle"]["bundle"], "AQIDBA==",
+            "{json}"
+        );
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn an_over_cap_notice_has_no_bundle_field_and_reads_back_as_none() {
+        let msg = ClientMsg::CoordinatorAreaBundle {
+            coordinator: "c1".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 5 * 1024 * 1024,
+            offset: 0,
+            bundle: None,
+        };
+        let json = serde_json::to_value(&msg).unwrap();
+        let fields = json["CoordinatorAreaBundle"].as_object().unwrap();
+        assert!(!fields.contains_key("bundle"), "{json}");
+        assert_eq!(fields["size"], 5 * 1024 * 1024);
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), msg);
+    }
+
+    #[test]
+    fn a_later_part_carries_its_offset_and_a_frame_without_one_starts_at_zero() {
+        let msg = ClientMsg::CoordinatorAreaBundle {
+            coordinator: "c1".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 6,
+            offset: 4,
+            bundle: Some(vec![5, 6]),
+        };
+        let json = serde_json::to_value(&msg).unwrap();
+        assert_eq!(json["CoordinatorAreaBundle"]["offset"], 4, "{json}");
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), msg);
+        let old = serde_json::json!({"CoordinatorAreaBundle": {"coordinator": "c1", "head": "h", "size": 1, "bundle": "AQ=="}});
+        assert!(matches!(
+            serde_json::from_value::<ClientMsg>(old).unwrap(),
+            ClientMsg::CoordinatorAreaBundle { offset: 0, .. }
+        ));
+    }
+}
+
+#[cfg(test)]
+mod coordinator_area_restore_tests {
+    //! #2460 M5 (contracts/link-protocol.md, *Milestone 5*): the restore request, sent in parts on
+    //! the orchestrator's conversation, and its answer.
+    use super::*;
+
+    fn part(offset: u64, bytes: Vec<u8>) -> ClientMsg {
+        ClientMsg::CoordinatorAreaRestore {
+            req: 4,
+            coordinator: "c1".into(),
+            name: "Release".into(),
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+            size: 6,
+            offset,
+            bundle: bytes,
+        }
+    }
+
+    #[test]
+    fn a_restore_part_survives_both_wires_with_its_bytes_as_base64_in_json() {
+        let first = part(0, vec![1, 2, 3, 4]);
+        let bytes = postcard::to_stdvec(&first).unwrap();
+        assert_eq!(postcard::from_bytes::<ClientMsg>(&bytes).unwrap(), first);
+        let json = serde_json::to_value(&first).unwrap();
+        assert_eq!(
+            json["CoordinatorAreaRestore"]["bundle"], "AQIDBA==",
+            "{json}"
+        );
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), first);
+        let later = part(4, vec![5, 6]);
+        let json = serde_json::to_value(&later).unwrap();
+        assert_eq!(json["CoordinatorAreaRestore"]["offset"], 4, "{json}");
+        assert_eq!(serde_json::from_value::<ClientMsg>(json).unwrap(), later);
+    }
+
+    #[test]
+    fn the_restored_answer_survives_both_wires() {
+        let answer = OperationResult::CoordinatorAreaRestored {
+            restored: true,
+            head: "0123456789abcdef0123456789abcdef01234567".into(),
+        };
+        let bytes = postcard::to_stdvec(&answer).unwrap();
+        assert_eq!(
+            postcard::from_bytes::<OperationResult>(&bytes).unwrap(),
+            answer
+        );
+        let json = serde_json::to_string(&answer).unwrap();
+        assert_eq!(
+            serde_json::from_str::<OperationResult>(&json).unwrap(),
+            answer
         );
     }
 }

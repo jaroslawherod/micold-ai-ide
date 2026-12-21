@@ -17,6 +17,7 @@ context, which costs as much as 12 calls. The orchestrator's lasts 60 minutes (2
   have an `autopilot-worker` run it and return its result, and hold.
 - Run work that needs no build (a review, a subagent) while the gate builds, and wait for what
   runs together in one wait, not one after another.
+- A background wait loop beats: `until <done>; do scripts/autopilot/unit-state.sh beat; sleep 30; done` ([formats](../schemas/formats.md), *durable state*).
 - A job waiting on the build lock idles too: do not start it until the build is done.
 - Never end your turn with a subagent or a gate still running, and plan a wait over 4 minutes as a
   `hold.sh` call before you start it: a unit that ended its turn waiting 21 minutes on a handback

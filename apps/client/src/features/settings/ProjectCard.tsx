@@ -17,6 +17,7 @@ import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 import { GitAuthorEditor } from "./GitAuthorEditor";
 import { ProjectMcpGroup } from "./ProjectMcpGroup";
 import { ProjectPromptGroup } from "./ProjectPromptGroup";
+import { ProjectRepositories } from "./ProjectRepositories";
 import { ProjectSettingsEditor } from "./ProjectSettingsEditor";
 import { useGroupSave } from "./useGroupSave";
 
@@ -54,6 +55,9 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
       <DeleteWhenNowhere key={p.placements.length === 0 ? "nowhere" : "placed"} project={p} onDeleted={onDeleted} onRetry={onRetry} />
       <SettingsCard testID={group("repository")} {...named(t("settings.project.repository.title"))}>
         <RepositoryGroup project={p} part="repository" beginSave={beginSave} />
+      </SettingsCard>
+      <SettingsCard testID={group("repositories")} {...named(t("settings.project.repositories.title"))} description={t("settings.project.repositories.hint")}>
+        <ProjectRepositories project={p} beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("token")} {...named(t("settings.project.token.title"))} description={t("settings.orchestratorProjects.hint")}>
         <TokenGroup project={p} tokens={tokens} onTokens={onTokens} beginSave={beginSave} />

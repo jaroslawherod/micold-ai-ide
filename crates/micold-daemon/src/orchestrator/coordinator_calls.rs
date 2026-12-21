@@ -1,0 +1,956 @@
+//! `CoordinatorCall` (#2778 M2, research R3 and R4, FR-010, FR-013, FR-014): the authorization
+//! of a coordinator's project-qualified tool call before the orchestrator forwards it. Only a
+//! coordinator's session may make one; a creation names a project of its selection, read when the
+//! call is handled; any other call names one of its own units by `project / worktree`.
+
+use micold_core::mcp::peer::split_project_ref;
+use micold_core::orchestrator::placement::{Candidate, PlacedRepository};
+use micold_core::orchestrator::{
+    CoordinatorId, CoordinatorRecord, CoordinatorStore, NewUnit, StoredUnit, UnitState, UnitStore,
+    UnitWorkspace,
+};
+use micold_core::protocol::messages::CoordinatorCallError;
+
+use super::db::reservations::SqlReservationStore;
+use super::start_flow::{start_unit, StartOps, StartRefusal, INTERNAL_CAUSE};
+
+/// Who made the call, as the daemon's tool server identified the caller session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallerRole {
+    Coordinator(CoordinatorId),
+    Worker,
+}
+
+/// Why a call was refused; each maps to an MCP refusal row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CallRefusal {
+    /// A worker made a coordinator call: the role row's code.
+    Role(&'static str),
+    /// The ref is not one of the caller's units, or the caller is unknown.
+    NotFound,
+    /// The project is not in the selection (its name).
+    ProjectNotAssigned(String),
+    Store(String),
+}
+
+impl CallRefusal {
+    /// The MCP refusal code.
+    pub fn code(&self) -> &'static str {
+        match self {
+            CallRefusal::Role(code) => code,
+            CallRefusal::NotFound => "not_found",
+            CallRefusal::ProjectNotAssigned(_) => "project_not_assigned",
+            CallRefusal::Store(_) => "internal",
+        }
+    }
+}
+
+fn store_error(error: impl std::fmt::Display) -> CallRefusal {
+    CallRefusal::Store(error.to_string())
+}
+
+/// The refusal for an internal failure: the detail goes to the log, the coordinator reads a fixed
+/// message that can name no daemon (FR-013).
+fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
+    tracing::warn!(%error, "coordinator call failed");
+    refusal("internal", INTERNAL_CAUSE)
+}
+
+/// A project as a call names it: its stable identity, which units are stored under, and the name
+/// the coordinator reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ProjectKey {
+    pub identity: String,
+    pub name: String,
+}
+
+/// Whether a selection entry (an identity, a name or an identity's label) selects the project.
+fn selects(entry: &str, key: &ProjectKey) -> bool {
+    names_project(&key.identity, &key.name, entry)
+}
+
+fn coordinator_of<'a>(
+    caller: &'a CallerRole,
+    tool: &str,
+) -> Result<&'a CoordinatorId, CallRefusal> {
+    match caller {
+        CallerRole::Coordinator(id) => Ok(id),
+        CallerRole::Worker => Err(match tool {
+            "create_worktree" => CallRefusal::Role("worker_create_worktree"),
+            "create_session" => CallRefusal::Role("worker_create_session"),
+            _ => CallRefusal::NotFound,
+        }),
+    }
+}
+
+/// Authorize a `create_worktree` naming `project`: the caller's coordinator record. The one
+/// selection rule is [`selects`], also `neighbourhood`'s.
+pub fn authorize_create(
+    coordinators: &dyn CoordinatorStore,
+    caller: &CallerRole,
+    project: &ProjectKey,
+) -> Result<CoordinatorRecord, CallRefusal> {
+    let id = coordinator_of(caller, "create_worktree")?;
+    let record = coordinators
+        .get(id)
+        .map_err(store_error)?
+        .ok_or(CallRefusal::NotFound)?;
+    if !record.projects.iter().any(|entry| selects(entry, project)) {
+        return Err(CallRefusal::ProjectNotAssigned(project.name.clone()));
+    }
+    Ok(record)
+}
+
+/// Resolve `reference` (`project / worktree`) of `tool` to one of the caller's own live units.
+pub fn resolve_unit(
+    units: &dyn UnitStore,
+    caller: &CallerRole,
+    tool: &str,
+    reference: &str,
+    project_of: &dyn Fn(&str) -> Option<ProjectKey>,
+) -> Result<StoredUnit, CallRefusal> {
+    let id = coordinator_of(caller, tool)?;
+    let (project, worktree) = split_project_ref(reference).ok_or(CallRefusal::NotFound)?;
+    // Units are stored under the project's identity, whatever spelling started them.
+    let identity = project_of(project).map_or_else(|| project.to_owned(), |k| k.identity);
+    let unit = units
+        .live_unit(&identity, worktree)
+        .map_err(store_error)?
+        .ok_or(CallRefusal::NotFound)?;
+    if &unit.record.coordinator != id {
+        return Err(CallRefusal::NotFound);
+    }
+    Ok(unit)
+}
+
+/// What a call is served over; the link side supplies the daemons' view, tests supply doubles.
+pub struct CallEnv<'a> {
+    pub coordinators: &'a dyn CoordinatorStore,
+    pub units: &'a dyn UnitStore,
+    pub reservations: &'a SqlReservationStore,
+    pub ops: &'a dyn StartOps,
+    pub candidates: &'a [Candidate],
+    /// The project a call's name stands for; none for a name no project has.
+    pub project: &'a dyn Fn(&str) -> Option<ProjectKey>,
+    /// The repositories of a project, by the name the call gave.
+    pub repositories: &'a dyn Fn(&str) -> Vec<PlacedRepository>,
+    /// The label of a project's harness repository at this moment (FR-097).
+    pub harness: &'a dyn Fn(&str) -> Option<String>,
+    /// Where a workspace's warnings are recorded (FR-095); none records nothing.
+    pub warnings: Option<&'a super::workspace_warnings::WorkspaceWarnings>,
+    pub now: i64,
+}
+
+fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
+    CoordinatorCallError {
+        code: code.to_owned(),
+        message: message.into(),
+    }
+}
+
+impl From<CallRefusal> for CoordinatorCallError {
+    fn from(r: CallRefusal) -> Self {
+        let message = match &r {
+            CallRefusal::ProjectNotAssigned(p) => {
+                format!("project {p} is not in your selection; ask the user to add it")
+            }
+            CallRefusal::NotFound => "no such unit".to_owned(),
+            CallRefusal::Role(_) => "a worker cannot make this call".to_owned(),
+            CallRefusal::Store(e) => {
+                tracing::warn!(error = %e, "coordinator call failed");
+                INTERNAL_CAUSE.to_owned()
+            }
+        };
+        refusal(r.code(), message)
+    }
+}
+
+/// `create_worktree {project, branch}` (contracts/mcp-tools.md): authorize, place, create the
+/// workspace of every repository, record the unit; the result is `{"ref": "project / branch"}`.
+/// Blocking: the start flow drives the link; call it from `spawn_blocking`.
+pub fn create_worktree(
+    env: &CallEnv<'_>,
+    caller: &CallerRole,
+    args: &str,
+) -> Result<String, CoordinatorCallError> {
+    let args: serde_json::Value =
+        serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))?;
+    let field = |name: &str| {
+        args.get(name)
+            .and_then(serde_json::Value::as_str)
+            .filter(|v| !v.trim().is_empty())
+            .ok_or_else(|| {
+                refusal(
+                    "invalid_argument",
+                    format!("{name} must be one non-empty string"),
+                )
+            })
+    };
+    let (called, branch) = (field("project")?, field("branch")?);
+    // One spelling of the project from here on: the reservation key, the unit record and the ref
+    // are the same whichever way the call named it.
+    let key = (env.project)(called).unwrap_or_else(|| ProjectKey {
+        identity: called.to_owned(),
+        name: called.to_owned(),
+    });
+    let record = authorize_create(env.coordinators, caller, &key)?;
+    let repositories = (env.repositories)(called);
+    if repositories.is_empty() {
+        return Err(CallRefusal::NotFound.into());
+    }
+    let mut labels: Vec<_> = repositories.iter().map(|r| r.label.clone()).collect();
+    labels.sort();
+    let unit_key = format!("{} / {branch}", key.identity);
+    // FR-097: the harness is read once; the workspace is laid out and recorded with this one.
+    let harness = (env.harness)(called);
+    if labels.len() > 1 {
+        env.ops
+            .prepare_workspace(&unit_key, &labels, harness.as_deref());
+    }
+    let started = start_unit(
+        env.reservations,
+        env.ops,
+        env.candidates,
+        &repositories,
+        &unit_key,
+        branch,
+        env.now,
+    )
+    .map_err(|e| {
+        if let StartRefusal::Store(detail) = &e {
+            tracing::warn!(error = %detail, "start refused");
+        }
+        refusal(e.code(), e.cause())
+    })?;
+    let new = NewUnit::new(&key.identity, branch, started.daemon.clone())
+        .map_err(internal)?
+        .for_coordinator(record.id)
+        .with_session(started.session.clone());
+    let new = if repositories.len() > 1 {
+        // The plan's warnings are shown in the project's settings (FR-095).
+        if let (Some(store), Some(plan)) = (env.warnings, env.ops.take_workspace_plan()) {
+            if let Err(error) = store.record(&key.identity, &plan.warnings, env.now) {
+                tracing::warn!(%error, "workspace warnings not recorded");
+            }
+        }
+        new.with_workspace(UnitWorkspace {
+            sources: labels
+                .iter()
+                .cloned()
+                .zip(started.worktrees.iter().cloned())
+                .collect(),
+            harness,
+            repositories: labels,
+        })
+    } else {
+        new
+    };
+    if let Err(error) = env.units.start_unit(new) {
+        // No unit row will own the session: stop it before its worktrees go.
+        env.ops.stop_session(&started.daemon, &started.session);
+        for path in started.worktrees.iter().rev() {
+            env.ops.remove_worktree(&started.daemon, path);
+        }
+        return Err(internal(error));
+    }
+    Ok(serde_json::json!({ "ref": format!("{} / {branch}", key.name) }).to_string())
+}
+
+/// The name a coordinator reads for a project: its name, else its identity's label.
+fn display_name(identity: &str, name: &str) -> String {
+    if name.is_empty() {
+        micold_core::orchestrator::repository::identity_label(identity)
+    } else {
+        name.to_owned()
+    }
+}
+
+/// Fill each candidate's `headroom` and `load` (FR-012, SC-006): from the daemon's last fresh
+/// facts (its start gate's cap, memory and load), the running units placed on it and the
+/// reservations held on it, so concurrent starts see each other.
+pub fn apply_room(
+    candidates: &mut [Candidate],
+    facts: &std::collections::BTreeMap<String, micold_core::orchestrator::facts::DaemonFacts>,
+    units: &dyn UnitStore,
+    reservations: &SqlReservationStore,
+    now: i64,
+) -> Result<(), String> {
+    let running = units.units().map_err(|e| e.to_string())?;
+    for candidate in candidates {
+        let recorded = running
+            .iter()
+            .filter(|u| u.record.state == UnitState::Running && u.daemon == candidate.daemon)
+            .count() as u64;
+        let held = reservations
+            .held(&candidate.daemon, now)
+            .map_err(|e| e.to_string())?;
+        let room = micold_core::orchestrator::placement::room(
+            facts.get(&candidate.daemon),
+            recorded,
+            held,
+        );
+        (candidate.headroom, candidate.load) = (room.headroom, room.load);
+    }
+    Ok(())
+}
+
+/// The id a repository is placed by: its own, or, with no URL, its project's identity, which is
+/// what `project_holding` finds its placement by (R16).
+fn placed_id(identity: &str, repo: &micold_core::orchestrator::repository::Repository) -> String {
+    if repo.url.is_none() {
+        identity.to_owned()
+    } else {
+        repo.id.clone()
+    }
+}
+
+/// Whether a call's `project` names the project of `identity` and `name`: by either, or by the
+/// label the client shows (the identity's last segment).
+fn names_project(identity: &str, name: &str, project: &str) -> bool {
+    identity == project
+        || name == project
+        || micold_core::orchestrator::repository::identity_label(identity) == project
+}
+
+/// The coordinator whose runtime row holds `session`, or a worker.
+fn role_of(tokens: &super::tokens::TokenService, session: &str) -> CallerRole {
+    let row = tokens.coordinator_runtime.live().ok().and_then(|rows| {
+        rows.into_iter()
+            .find(|r| r.session.as_deref() == Some(session))
+    });
+    match row {
+        Some(row) => tokens
+            .coordinators
+            .list()
+            .ok()
+            .and_then(|all| all.into_iter().find(|c| c.id.as_str() == row.coordinator))
+            .map_or(CallerRole::Worker, |c| CallerRole::Coordinator(c.id)),
+        None => CallerRole::Worker,
+    }
+}
+
+/// Serve a `CoordinatorCall` from `caller`'s `session` (research R3, R4): the answer the link
+/// sends back as `CoordinatorAnswer`.
+pub async fn answer(
+    shared: &std::sync::Arc<super::Shared>,
+    session: String,
+    tool: String,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    use super::directory::{InProcess, LinkDirectory};
+    use micold_core::orchestrator::Health;
+    use micold_core::project_identity::ProjectIdentity;
+    let Some(tokens) = shared.token_store().map(std::sync::Arc::clone) else {
+        return Err(refusal("internal", "the orchestrator keeps no store"));
+    };
+    let directory: std::sync::Arc<dyn LinkDirectory> =
+        std::sync::Arc::new(InProcess::new(std::sync::Arc::clone(shared)));
+    // The store blocks: never on the async runtime.
+    let store = std::sync::Arc::clone(&tokens);
+    let who = session.clone();
+    let (caller, rows) =
+        tokio::task::spawn_blocking(move || (role_of(&store, &who), store.projects.list()))
+            .await
+            .map_err(internal)?;
+    let rows = rows.map_err(store_error)?;
+    if super::messages::MESSAGE_TOOLS.contains(&tool.as_str())
+        || tool == super::messages::PARENT_INPUT
+    {
+        let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
+        return serve_messages(tokens, directory, caller, session, tool, args, now).await;
+    }
+    if tool != "create_worktree" {
+        let projects: Vec<ProjectFacts> = rows
+            .iter()
+            .map(|r| ProjectFacts {
+                name: display_name(&r.identity, &r.name),
+                identity: r.identity.clone(),
+                repositories: r
+                    .repositories
+                    .iter()
+                    .map(|repo| (repo.label.clone(), repo.url.clone()))
+                    .collect(),
+            })
+            .collect();
+        let handle = tokio::runtime::Handle::current();
+        return tokio::task::spawn_blocking(move || {
+            let env = ToolEnv {
+                coordinators: &*tokens.coordinators,
+                units: &*tokens.units,
+                directory: &*directory,
+                projects: &projects,
+                messages: Some(&*tokens.messages),
+            };
+            serve_tool(&env, &handle, &caller, &tool, &args)
+        })
+        .await
+        .map_err(internal)?;
+    }
+    // Repository ids are per project: only the named project's decide where a daemon is placed.
+    let named = serde_json::from_str::<serde_json::Value>(&args)
+        .ok()
+        .and_then(|v| v.get("project").and_then(|p| p.as_str().map(str::to_owned)))
+        .unwrap_or_default();
+    let projects = directory.list().await.projects;
+    let candidates: Vec<Candidate> = shared
+        .registry()
+        .list()
+        .into_iter()
+        .map(|d| Candidate {
+            daemon: d.id.as_str().to_owned(),
+            healthy: d.health == Health::Online,
+            current_version: d.protocol_version == micold_core::protocol::version::PROTOCOL_VERSION,
+            // The room is filled in below, where the store can be read off the runtime.
+            headroom: true,
+            load: 0,
+            // A repository is placed where its URL's identity is held; one with no URL (a migrated
+            // project) where its project has a placement (R16).
+            placements: rows
+                .iter()
+                .filter(|r| names_project(&r.identity, &r.name, &named))
+                .flat_map(|r| r.repositories.iter().map(move |repo| (r, repo)))
+                .filter(|(r, repo)| match repo.url.as_deref() {
+                    Some(url) => ProjectIdentity::from_remote_url(url)
+                        .is_some_and(|i| d.project_identities.contains(&i)),
+                    None => r
+                        .placements
+                        .iter()
+                        .any(|(daemon, _)| daemon == d.id.as_str()),
+                })
+                .map(|(r, repo)| placed_id(&r.identity, repo))
+                .collect(),
+            clonable: Default::default(),
+        })
+        .collect();
+    let keys: Vec<ProjectKey> = rows
+        .iter()
+        .map(|r| ProjectKey {
+            identity: r.identity.clone(),
+            name: display_name(&r.identity, &r.name),
+        })
+        .collect();
+    let facts: std::collections::BTreeMap<String, micold_core::orchestrator::facts::DaemonFacts> =
+        shared
+            .facts()
+            .views(&shared.registry(), shared.now())
+            .into_iter()
+            .filter(|v| {
+                v.age
+                    .is_some_and(|age| age <= micold_core::orchestrator::facts::FACTS_STALE)
+            })
+            .filter_map(|v| Some((v.daemon.as_str().to_owned(), v.facts?)))
+            .collect();
+    let rows_names: Vec<(String, String)> = rows
+        .iter()
+        .map(|r| (r.identity.clone(), r.name.clone()))
+        .collect();
+    let rows_harness: Vec<(String, String, Option<String>)> = rows
+        .iter()
+        .map(|r| {
+            (
+                r.identity.clone(),
+                r.name.clone(),
+                r.repositories
+                    .iter()
+                    .find(|repo| repo.harness)
+                    .map(|repo| repo.label.clone()),
+            )
+        })
+        .collect();
+    let project_key = move |project: &str| -> Option<ProjectKey> {
+        let at = rows_names
+            .iter()
+            .position(|(identity, name)| names_project(identity, name, project))?;
+        keys.get(at).cloned()
+    };
+    let repositories = move |project: &str| -> Vec<PlacedRepository> {
+        rows.iter()
+            .find(|r| names_project(&r.identity, &r.name, project))
+            .map(|r| {
+                r.repositories
+                    .iter()
+                    .map(|repo| PlacedRepository {
+                        id: placed_id(&r.identity, repo),
+                        label: repo.label.clone(),
+                        url: repo.url.clone(),
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    let harness_rows = rows_harness;
+    let harness = move |project: &str| -> Option<String> {
+        harness_rows
+            .iter()
+            .find(|(identity, name, _)| names_project(identity, name, project))
+            .and_then(|(_, _, label)| label.clone())
+    };
+    let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
+    let (shared, handle) = (
+        std::sync::Arc::clone(shared),
+        tokio::runtime::Handle::current(),
+    );
+    tokio::task::spawn_blocking(move || {
+        let reservations = SqlReservationStore::new(
+            std::sync::Arc::clone(&tokens.reservations_db),
+            Default::default(),
+        );
+        let ops = super::link_start::LinkStartOps::new(
+            std::sync::Arc::new(InProcess::new(shared)),
+            handle,
+            projects,
+            super::directory::provider_id(micold_core::session::AiCli::ClaudeCode),
+            None,
+        );
+        let warnings = super::workspace_warnings::WorkspaceWarnings::new(
+            std::sync::Arc::clone(&tokens.reservations_db),
+            Default::default(),
+        );
+        let mut candidates = candidates;
+        if let Err(error) = apply_room(&mut candidates, &facts, &*tokens.units, &reservations, now)
+        {
+            return Err(internal(error));
+        }
+        let env = CallEnv {
+            coordinators: &*tokens.coordinators,
+            units: &*tokens.units,
+            reservations: &reservations,
+            ops: &ops,
+            candidates: &candidates,
+            project: &project_key,
+            repositories: &repositories,
+            harness: &harness,
+            warnings: Some(&warnings),
+            now,
+        };
+        create_worktree(&env, &caller, &args)
+    })
+    .await
+    .map_err(internal)?
+}
+
+/// Serve a messaging tool (#2778 M3) for `session`: a coordinator by its runtime row, a worker
+/// by the unit it runs as; then type the due pointers into their readers' sessions.
+async fn serve_messages(
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+    caller: CallerRole,
+    session: String,
+    tool: String,
+    args: String,
+    now: i64,
+) -> Result<String, CoordinatorCallError> {
+    use super::messages::{serve, Caller, MessageEnv};
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let who = match caller {
+            CallerRole::Coordinator(id) => Caller::Coordinator {
+                id: id.as_str().to_owned(),
+                session,
+            },
+            CallerRole::Worker => {
+                let unit = tokens
+                    .units
+                    .units()
+                    .map_err(internal)?
+                    .into_iter()
+                    .rev()
+                    .find(|u| u.session_id.as_deref() == Some(session.as_str()))
+                    .ok_or_else(|| {
+                        refusal(
+                            "not_found",
+                            "this session is not a coordinator's worker: it has no coordinator to message",
+                        )
+                    })?;
+                Caller::Worker {
+                    unit: Box::new(unit),
+                    session,
+                }
+            }
+        };
+        let env = MessageEnv {
+            messages: &*tokens.messages,
+            units: &*tokens.units,
+            now,
+        };
+        let served = serve(&env, &who, &tool, &args);
+        tokens.messages_changed();
+        let (value, pointers) = served?;
+        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        Ok(value.to_string())
+    })
+    .await
+    .map_err(internal)?
+}
+
+/// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's
+/// session, or the coordinator's from its runtime row, on whichever daemon the snapshot places
+/// it. A failed delivery is logged; the message stays stored for the reader's next `read_inbox`.
+/// **Blocking.**
+pub(super) fn deliver_pointers(
+    tokens: &super::tokens::TokenService,
+    directory: &dyn super::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    pointers: &[super::messages::Pointer],
+) {
+    if pointers.is_empty() {
+        return;
+    }
+    let snapshot = handle.block_on(directory.list());
+    let live = tokens.coordinator_runtime.live().unwrap_or_default();
+    for pointer in pointers {
+        let session = pointer.session.clone().or_else(|| {
+            live.iter()
+                .find(|r| r.coordinator == pointer.coordinator)
+                .and_then(|r| r.session.clone())
+        });
+        let Some(session) = session else {
+            tracing::info!(coordinator = %pointer.coordinator, "no live session for a pointer");
+            continue;
+        };
+        let Some(daemon) = daemon_of_session(&snapshot, &session) else {
+            tracing::info!(coordinator = %pointer.coordinator, "a pointer's session is not placed");
+            continue;
+        };
+        if let Err(error) =
+            handle.block_on(directory.send_prompt(&daemon, &session, &pointer.text, Vec::new()))
+        {
+            tracing::warn!(coordinator = %pointer.coordinator, error = %error.message, "pointer not delivered");
+        }
+    }
+}
+
+/// The daemon whose snapshot rows hold `session`.
+fn daemon_of_session(
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    session: &str,
+) -> Option<String> {
+    let session = snapshot.sessions.iter().find(|s| s.id == session)?;
+    let location = snapshot
+        .locations
+        .iter()
+        .find(|l| l.id == session.location_id)?;
+    snapshot
+        .projects
+        .iter()
+        .find(|p| p.id == location.project_id)
+        .map(|p| p.daemon_id.clone())
+}
+
+/// A project as `neighbourhood` lists it: no daemon, no path (FR-085).
+pub struct ProjectFacts {
+    pub name: String,
+    pub identity: String,
+    /// Each repository's label and URL.
+    pub repositories: Vec<(String, Option<String>)>,
+}
+
+/// What the tools after `create_worktree` are served over.
+pub struct ToolEnv<'a> {
+    pub coordinators: &'a dyn CoordinatorStore,
+    pub units: &'a dyn UnitStore,
+    pub directory: &'a dyn super::directory::LinkDirectory,
+    pub projects: &'a [ProjectFacts],
+    /// The messages, so a deleted worker's questions close `asker gone` (FR-036); `None` in
+    /// tests that do not message.
+    pub messages: Option<&'a dyn micold_core::orchestrator::message::MessageStore>,
+}
+
+fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
+    serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))
+}
+
+fn text_arg<'a>(args: &'a serde_json::Value, name: &str) -> Result<&'a str, CoordinatorCallError> {
+    args.get(name)
+        .and_then(serde_json::Value::as_str)
+        .filter(|v| !v.trim().is_empty())
+        .ok_or_else(|| {
+            refusal(
+                "invalid_argument",
+                format!("{name} must be one non-empty string"),
+            )
+        })
+}
+
+fn api(error: super::directory::ApiError) -> CoordinatorCallError {
+    internal(error.message)
+}
+
+/// The session of `unit` and where it is: `(project id, location id)` from the snapshot, so a
+/// result never names a daemon.
+fn session_place(
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    unit: &StoredUnit,
+) -> Result<(String, String, String), CoordinatorCallError> {
+    let session_id = unit.session_id.clone().ok_or(CallRefusal::NotFound)?;
+    let session = snapshot
+        .sessions
+        .iter()
+        .find(|s| s.id == session_id)
+        .ok_or(CallRefusal::NotFound)?;
+    let project = snapshot
+        .locations
+        .iter()
+        .find(|l| l.id == session.location_id)
+        .map(|l| l.project_id.clone())
+        .ok_or(CallRefusal::NotFound)?;
+    Ok((session_id, project, session.location_id.clone()))
+}
+
+/// The project of `project` (a call's spelling) among `projects`.
+fn key_in(projects: &[ProjectFacts], project: &str) -> Option<ProjectKey> {
+    projects
+        .iter()
+        .find(|p| names_project(&p.identity, &p.name, project))
+        .map(|p| ProjectKey {
+            identity: p.identity.clone(),
+            name: p.name.clone(),
+        })
+}
+
+/// `project / worktree` of `unit`, the project by the name the coordinator reads.
+fn unit_ref(projects: &[ProjectFacts], unit: &StoredUnit) -> String {
+    let name = projects
+        .iter()
+        .find(|p| p.identity == unit.record.project)
+        .map_or(unit.record.project.as_str(), |p| p.name.as_str());
+    format!("{name} / {}", unit.record.worktree)
+}
+
+fn unit_row(
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    projects: &[ProjectFacts],
+    unit: &StoredUnit,
+) -> serde_json::Value {
+    let session = unit
+        .session_id
+        .as_deref()
+        .and_then(|id| snapshot.sessions.iter().find(|s| s.id == id));
+    serde_json::json!({
+        "ref": unit_ref(projects, unit),
+        "state": unit.record.state.as_str(),
+        "session": unit.session_id,
+        "running": session.is_some_and(|s| s.exit_status.is_none()),
+        "model": session.and_then(|s| s.model.clone()),
+    })
+}
+
+/// Serve `create_session`, `get_session`, `list_sessions`, `read_session_output`,
+/// `send_session_input`, `delete_worktree` and `neighbourhood` for the caller's own units, over
+/// the same authorization as `create_worktree` (contracts/mcp-tools.md).
+pub fn serve_tool(
+    env: &ToolEnv<'_>,
+    handle: &tokio::runtime::Handle,
+    caller: &CallerRole,
+    tool: &str,
+    args: &str,
+) -> Result<String, CoordinatorCallError> {
+    let args = args_of(args)?;
+    let id = coordinator_of(caller, tool)?.clone();
+    let ref_of = |args: &serde_json::Value| -> Result<StoredUnit, CoordinatorCallError> {
+        Ok(resolve_unit(
+            env.units,
+            caller,
+            tool,
+            text_arg(args, "ref")?,
+            &|project| key_in(env.projects, project),
+        )?)
+    };
+    let result = match tool {
+        "neighbourhood" => {
+            let record = env
+                .coordinators
+                .get(&id)
+                .map_err(store_error)?
+                .ok_or(CallRefusal::NotFound)?;
+            let projects: Vec<_> = env
+                .projects
+                .iter()
+                .filter(|p| {
+                    let key = ProjectKey {
+                        identity: p.identity.clone(),
+                        name: p.name.clone(),
+                    };
+                    record.projects.iter().any(|n| selects(n, &key))
+                })
+                .map(|p| {
+                    serde_json::json!({
+                        "project": p.name,
+                        "repositories": p.repositories.iter()
+                            .map(|(label, url)| serde_json::json!({"label": label, "url": url}))
+                            .collect::<Vec<_>>(),
+                    })
+                })
+                .collect();
+            serde_json::json!({"role": "coordinator", "name": record.name, "project": null, "projects": projects})
+        }
+        "list_sessions" => {
+            let snapshot = handle.block_on(env.directory.list());
+            let rows: Vec<_> = env
+                .units
+                .units()
+                .map_err(internal)?
+                .iter()
+                .filter(|u| u.record.coordinator == id && u.record.state == UnitState::Running)
+                .map(|u| unit_row(&snapshot, env.projects, u))
+                .collect();
+            serde_json::json!({ "sessions": rows })
+        }
+        "get_session" => {
+            let unit = ref_of(&args)?;
+            unit_row(&handle.block_on(env.directory.list()), env.projects, &unit)
+        }
+        "read_session_output" => {
+            let unit = ref_of(&args)?;
+            let lines = args
+                .get("lines")
+                .and_then(serde_json::Value::as_u64)
+                .unwrap_or(50);
+            let lines = usize::try_from(lines.clamp(1, 500)).unwrap_or(50);
+            let snapshot = handle.block_on(env.directory.list());
+            let (session, project, _) = session_place(&snapshot, &unit)?;
+            let entries = handle
+                .block_on(
+                    env.directory
+                        .read_session(&unit.daemon, &project, &session, false),
+                )
+                .map_err(api)?;
+            let from = entries.len().saturating_sub(lines);
+            serde_json::json!({ "output": &entries[from..] })
+        }
+        "send_session_input" | "create_session" => {
+            let unit = ref_of(&args)?;
+            let text = text_arg(
+                &args,
+                if tool == "create_session" {
+                    "prompt"
+                } else {
+                    "text"
+                },
+            )?;
+            let snapshot = handle.block_on(env.directory.list());
+            let (session, _, _) = session_place(&snapshot, &unit)?;
+            if let Some(model) = args
+                .get("model")
+                .and_then(serde_json::Value::as_str)
+                .filter(|_| tool == "create_session")
+            {
+                handle
+                    .block_on(env.directory.set_model(&unit.daemon, &session, Some(model)))
+                    .map_err(api)?;
+            }
+            handle
+                .block_on(
+                    env.directory
+                        .send_prompt(&unit.daemon, &session, text, Vec::new()),
+                )
+                .map_err(api)?;
+            serde_json::json!({
+                "ref": unit_ref(env.projects, &unit),
+                "session": session,
+            })
+        }
+        "delete_worktree" => {
+            let unit = ref_of(&args)?;
+            let snapshot = handle.block_on(env.directory.list());
+            let (session, project, location) = session_place(&snapshot, &unit)?;
+            handle
+                .block_on(env.directory.end_session(&unit.daemon, &session))
+                .map_err(api)?;
+            let mut locations = vec![(project, location)];
+            if let Some(workspace) = &unit.workspace {
+                locations = workspace
+                    .sources
+                    .iter()
+                    .filter_map(|(_, path)| {
+                        snapshot
+                            .locations
+                            .iter()
+                            .find(|l| &l.id == path)
+                            .map(|l| (l.project_id.clone(), l.id.clone()))
+                    })
+                    .collect();
+            }
+            for (project, location) in locations {
+                handle
+                    .block_on(
+                        env.directory
+                            .remove_worktree(&unit.daemon, &project, &location),
+                    )
+                    .map_err(api)?;
+            }
+            match env.messages {
+                // A unit that reported done stays `running` for `close_unit` (FR-026).
+                Some(messages) => {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+                    let env = super::messages::MessageEnv {
+                        messages,
+                        units: env.units,
+                        now,
+                    };
+                    super::messages::session_ended(&env, &unit, UnitState::Stopped)?;
+                }
+                None => env
+                    .units
+                    .set_state(&unit.record.id, UnitState::Stopped)
+                    .map_err(internal)?,
+            }
+            serde_json::json!({
+                "ref": unit_ref(env.projects, &unit),
+                "deleted": true,
+            })
+        }
+        _ => return Err(CallRefusal::NotFound.into()),
+    };
+    Ok(result.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_names_a_project_by_identity_name_or_the_label_the_client_shows() {
+        let identity = "local:local:/srv/seed/Demo";
+        assert!(names_project(identity, "", identity));
+        assert!(names_project(identity, "shop", "shop"));
+        assert!(names_project(identity, "", "demo"));
+        assert!(!names_project(identity, "", "other"));
+    }
+
+    #[test]
+    fn one_rule_selects_a_project_for_a_create_and_for_the_neighbourhood() {
+        let key = ProjectKey {
+            identity: "remote:github.com/o/api".into(),
+            name: "shop".into(),
+        };
+        for entry in ["remote:github.com/o/api", "shop", "api"] {
+            assert!(selects(entry, &key), "{entry}");
+        }
+        assert!(!selects("other", &key));
+    }
+
+    #[test]
+    fn a_directory_error_reaches_the_coordinator_without_its_detail() {
+        let error = api(super::super::directory::ApiError::new(
+            micold_core::client_api::messages::ErrorCode::Internal,
+            "host local-1 is gone",
+        ));
+        assert!(!error.message.contains("local-1"), "{}", error.message);
+    }
+
+    #[test]
+    fn a_repository_with_no_url_is_placed_by_its_projects_identity() {
+        let repo = |url: Option<&str>| micold_core::orchestrator::repository::Repository {
+            id: "r1".into(),
+            label: "demo".into(),
+            url: url.map(str::to_owned),
+            default_branch: None,
+            harness: true,
+        };
+        assert_eq!(placed_id("local:x", &repo(None)), "local:x");
+        assert_eq!(placed_id("local:x", &repo(Some("https://h/o/r"))), "r1");
+    }
+}

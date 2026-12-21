@@ -1,14 +1,15 @@
 //! The enrollment token of a provisioned daemon (#1957, T018): minted for one daemon id, single
 //! use, revoked when unused.
 
+// `pub(crate)`: `provisioned_store.rs` builds its enrollment service from the same rig.
 #[path = "support/enroll_rig.rs"]
-mod enroll_rig;
+pub(crate) mod enroll_rig;
 
 use std::sync::Arc;
 
 use enroll_rig::{csr, now, rig};
 use micold_core::orchestrator::enroll::Endpoints;
-use micold_daemon::orchestrator::provisioning::{EnrollmentMinter, ServiceMinter};
+use micold_daemon::orchestrator::provisioning::{EnrollmentMinter, MintError, ServiceMinter};
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_minted_token_enrolls_its_daemon_once_and_no_other() {
@@ -43,6 +44,8 @@ async fn a_minted_token_enrolls_its_daemon_once_and_no_other() {
             .is_err(),
         "single use"
     );
+    // #2460 M1 C2: the enrolled daemon needs no new token; a start after a stop runs without one.
+    assert_eq!(minter.mint("d1").await.err(), Some(MintError::Enrolled));
 }
 
 #[tokio::test(flavor = "multi_thread")]

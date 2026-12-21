@@ -43,6 +43,10 @@ orchestrator:
     secret: micold-ca
   enroll:
     enabled: true
+daemons:
+  enroll:
+    # The Secret the daemon pods read their one-time tokens from (renders nothing at daemons.count 0).
+    tokenSecret: micold-daemon-tokens
 link:
   enabled: true
   tls:
@@ -58,3 +62,6 @@ gateway:
       sectionName: http
   backendTrafficPolicy:
     enabled: true
+# #2689 T035: the provisioner is on by default; this file keeps its pre-#2689 render (no listener).
+provisioner:
+  enabled: false

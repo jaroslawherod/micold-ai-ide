@@ -75,6 +75,26 @@
         }
       ]
     },
+    "Answerer": {
+      "description": "Who answered a question (#2778 M3).",
+      "properties": {
+        "kind": {
+          "description": "`coordinator` or `user`.",
+          "type": "string"
+        },
+        "name": {
+          "description": "The user's name; absent for the coordinator.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "type": "object"
+    },
     "Branch": {
       "description": "One branch a worktree can be created on (#2061 M4a).",
       "properties": {
@@ -3044,6 +3064,194 @@
           "type": "object"
         },
         {
+          "description": "Every coordinator of the tenant but `implicit`, with its runtime and no daemon; answered\n`coordinators` (#2778, FR-001, FR-007).",
+          "properties": {
+            "type": {
+              "const": "list_coordinators",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Add a repository to a registry project; answered `project_registry` (#2778, FR-083). As\n`update_project`; refused `invalid_repository_url`, `duplicate_repository`,\n`repository_in_use` or `unknown_project`. Clones nothing.",
+          "properties": {
+            "default_branch": {
+              "description": "Its default branch; absent: the repository's own.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "add_project_repository",
+              "type": "string"
+            },
+            "url": {
+              "description": "The repository URL.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "url"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a repository from a registry project; answered `project_registry` (#2778, FR-084).\nRefused `unknown_repository`, `last_repository`, `harness_repository` or `unknown_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "repository": {
+              "description": "The repository's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_project_repository",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Make a repository the project's harness; answered `project_registry` (#2778, FR-097).\nRefused `unknown_repository` or `unknown_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "repository": {
+              "description": "The repository's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "set_project_harness",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project",
+            "repository"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A project's settings warnings, newest first; answered `project_warnings` (#2778, FR-095).\nEmpty until workspaces record them. Refused `unknown_project`.",
+          "properties": {
+            "project": {
+              "description": "The project's identity.",
+              "type": "string"
+            },
+            "type": {
+              "const": "list_project_warnings",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The coordinators' questions, oldest first; answered `questions` (#2778 M3, FR-032).\nRefused `not_found` for an unknown coordinator.",
+          "properties": {
+            "coordinator": {
+              "description": "Only this coordinator's; absent: every coordinator's.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "status": {
+              "anyOf": [
+                {
+                  "$ref": "#/definitions/QuestionStatus"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only questions in this status; absent: all."
+            },
+            "type": {
+              "const": "list_questions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of\n`text` and `option`; answered `question`. Refused `not_found`, `already_answered`,\n`question_closed`, `too_large` or `invalid_answer`.",
+          "properties": {
+            "option": {
+              "description": "One of the question's options.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "request_id": {
+              "description": "The question's request id.",
+              "type": "string"
+            },
+            "text": {
+              "description": "A free-text answer.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "answer_question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused\n`not_found` or `question_closed`.",
+          "properties": {
+            "request_id": {
+              "description": "The question's request id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "dismiss_question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "request_id"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Change one registry project, adding it when its identity is new; answered\n`project_registry` (#2126 M4, FR-005). Owner only (FR-004).",
           "properties": {
             "patch": {
@@ -3122,6 +3330,144 @@
           "required": [
             "type",
             "project"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Create a coordinator with its project selection in one step; answered `coordinator` with\nits id (#2451, FR-003). User-only (owner or operator): no tool or link message carries it.\nRefused `unknown_project`, `duplicate_name`, `reserved_name`, `invalid_name`,\n`invalid_project` or `too_many_projects`.",
+          "properties": {
+            "name": {
+              "description": "The coordinator's name, unique per tenant; `implicit` is reserved.",
+              "type": "string"
+            },
+            "projects": {
+              "description": "The projects it may use: registry identities, each once.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "template": {
+              "description": "A template (M16): accepted and not interpreted.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "create_coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "name",
+            "projects"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Replace a coordinator's project selection in one step; answered `coordinator`. The same set\nsucceeds and is not audited (#2451, FR-004). User-only, as `create_coordinator`; an unknown\ncoordinator is `not_found`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "projects": {
+              "description": "The projects it may use: registry identities, each once.",
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "set_coordinator_projects",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator",
+            "projects"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Start a coordinator's session in its state area on `daemon`, creating the area there when\nit is not (#2460 M1, FR-017, FR-021); answered `coordinator_runtime`. For a coordinator\nwith no dedicated pod. User-only; refused `implicit_coordinator`, `removed`,\n`dedicated_pod`, `daemon_offline`, `daemon_too_old` or `occupied`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "daemon": {
+              "description": "The daemon to start it on; absent: the orchestrator chooses one (#2778, R5), refused\n`no_capacity` when none is eligible.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "start_coordinator_session",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,\nFR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,\n`no_dedicated_pod`, `pods_unavailable`, `implicit_coordinator` or `removed`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "start_coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Remove a coordinator: stop its session and remove its state areas, now on an online daemon\nand when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.\nEvery later request on it is refused `removed`. User-only.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "remove_coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's runtime: where its session stands (#2460); answered `coordinator_runtime`.",
+          "properties": {
+            "coordinator": {
+              "description": "The coordinator's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "get_coordinator_runtime",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
           ],
           "type": "object"
         },
@@ -3653,6 +3999,252 @@
       ],
       "type": "string"
     },
+    "CoordinatorBackupView": {
+      "description": "A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).",
+      "properties": {
+        "cause": {
+          "description": "Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "head": {
+          "description": "The `state` commit the backup holds.",
+          "type": "string"
+        },
+        "received_at": {
+          "description": "When the stored bundle arrived, unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "size": {
+          "description": "The stored bundle's size in bytes.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "head",
+        "size",
+        "received_at"
+      ],
+      "type": "object"
+    },
+    "CoordinatorCause": {
+      "description": "Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause\nstrings*); the raw `coordinator.pod.*` key never reaches a client.",
+      "oneOf": [
+        {
+          "const": "start_failed",
+          "description": "It could not start.",
+          "type": "string"
+        },
+        {
+          "const": "lost",
+          "description": "It was lost and is recovering.",
+          "type": "string"
+        },
+        {
+          "const": "waiting",
+          "description": "Its start is waiting.",
+          "type": "string"
+        },
+        {
+          "const": "owned",
+          "description": "It runs under another owner.",
+          "type": "string"
+        },
+        {
+          "const": "session_ended",
+          "description": "Its session ended.",
+          "type": "string"
+        },
+        {
+          "const": "unavailable",
+          "description": "It cannot start right now.",
+          "type": "string"
+        },
+        {
+          "const": "unknown",
+          "description": "A key this build does not know.",
+          "type": "string"
+        }
+      ]
+    },
+    "CoordinatorRow": {
+      "description": "A coordinator as a client sees it (#2451, contracts/coordinator-api.md).",
+      "properties": {
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name, unique per tenant.",
+          "type": "string"
+        },
+        "projects": {
+          "description": "The projects it may use, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "projects"
+      ],
+      "type": "object"
+    },
+    "CoordinatorRuntime": {
+      "description": "A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built\n[`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a\ndaemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.",
+      "properties": {
+        "attempts": {
+          "description": "Failed attempts in the current series.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "cause": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoordinatorCause"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it is not running, when it says."
+        },
+        "session": {
+          "description": "Its session's id, when one is up.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "attempts"
+      ],
+      "type": "object"
+    },
+    "CoordinatorRuntimeView": {
+      "description": "A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon\nand no instance, so no answer names where the coordinator runs (SC-006).",
+      "properties": {
+        "attempts": {
+          "description": "Failed attempts in the current series.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "backup": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/CoordinatorBackupView"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never\nthe bundle's bytes."
+        },
+        "briefing": {
+          "description": "The first prompt of its last started session.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause": {
+          "description": "The last failure's cause, an i18n key.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cause_detail": {
+          "description": "The cause in plain words.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "coordinator": {
+          "description": "The coordinator's id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "placement": {
+          "description": "`dedicated` (a pod of its own) or `none`.",
+          "type": "string"
+        },
+        "session": {
+          "description": "Its session, once started.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "state": {
+          "description": "`not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "coordinator",
+        "name",
+        "placement",
+        "state",
+        "attempts"
+      ],
+      "type": "object"
+    },
+    "CoordinatorView": {
+      "description": "A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no\ndaemon.",
+      "properties": {
+        "id": {
+          "description": "Its id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "projects": {
+          "description": "The projects it may use, sorted.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runtime": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/CoordinatorRuntime"
+            }
+          ],
+          "description": "Its runtime, daemon-free."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "projects",
+        "runtime"
+      ],
+      "type": "object"
+    },
     "CreatedEnrollmentToken": {
       "description": "A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).\nIts `Debug` hides the secret.",
       "properties": {
@@ -4086,6 +4678,57 @@
             "value"
           ],
           "type": "object"
+        },
+        {
+          "description": "A coordinator (#2778, FR-001).",
+          "properties": {
+            "type": {
+              "const": "coordinator",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/CoordinatorView"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A registry project's repositories (#2778, SC-014).",
+          "properties": {
+            "type": {
+              "const": "project_repositories",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/ProjectRepositories"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator's question (#2778 M3).",
+          "properties": {
+            "type": {
+              "const": "question",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/definitions/QuestionRow"
+            }
+          },
+          "required": [
+            "type",
+            "value"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -4168,6 +4811,57 @@
             },
             "type": {
               "const": "provisioned",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A coordinator, by id (#2778).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A registry project's repositories, by the project's identity (#2778).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "project_repositories",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "id"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A question, by request id (#2778 M3).",
+          "properties": {
+            "id": {
+              "type": "string"
+            },
+            "type": {
+              "const": "question",
               "type": "string"
             }
           },
@@ -5629,6 +6323,13 @@
           ],
           "description": "Its clone by URL while not ready; absent once ready or for a project added by path (#2081)."
         },
+        "coordinator": {
+          "description": "The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own\nsession reaches the client, which never shows the project in its project tree or Settings.\nAbsent for a user project.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "daemon_id": {
           "description": "The daemon holding it.",
           "type": "string"
@@ -5764,6 +6465,27 @@
       },
       "type": "object"
     },
+    "ProjectRepositories": {
+      "description": "A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by\nthe project's identity, so a repository change in one window reaches every other.",
+      "properties": {
+        "id": {
+          "description": "The project's identity in the registry.",
+          "type": "string"
+        },
+        "repositories": {
+          "description": "Its repositories in the order they were added; exactly one is the harness.",
+          "items": {
+            "$ref": "#/definitions/RepositoryView"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "repositories"
+      ],
+      "type": "object"
+    },
     "ProjectTracker": {
       "description": "A project's issue tracker setting (#2341): one tracker, plus what each side keeps.",
       "properties": {
@@ -5813,6 +6535,34 @@
         "kind",
         "github",
         "origin"
+      ],
+      "type": "object"
+    },
+    "ProjectWarning": {
+      "description": "A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an\nignored item. Names repositories by label, never a daemon or a path outside the workspace.",
+      "properties": {
+        "args": {
+          "description": "The repository labels, skill or file names it concerns.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "kind": {
+          "description": "`skill_clash`, `unparsed_file` or `ignored_item`.",
+          "type": "string"
+        },
+        "last_seen": {
+          "description": "When a workspace last produced it, in Unix seconds.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "kind",
+        "args",
+        "last_seen"
       ],
       "type": "object"
     },
@@ -5971,9 +6721,50 @@
         }
       ]
     },
+    "ProvisionedCoordinator": {
+      "description": "The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).",
+      "properties": {
+        "cause": {
+          "description": "The last failure's cause, an i18n key (`coordinator.pod.*`).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The coordinator's id.",
+          "type": "string"
+        },
+        "name": {
+          "description": "Its name.",
+          "type": "string"
+        },
+        "state": {
+          "description": "Its runtime state (`starting`, `running`, `failed`, ...).",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "state"
+      ],
+      "type": "object"
+    },
     "ProvisionedSummary": {
       "description": "A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).",
       "properties": {
+        "coordinator": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/ProvisionedCoordinator"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause."
+        },
         "daemon_version": {
           "description": "The version a mismatched daemon reports.",
           "type": [
@@ -6155,6 +6946,117 @@
         }
       ]
     },
+    "QuestionRow": {
+      "description": "A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by\n`request_id`; the asker is a session id the client joins to the snapshot (D5).",
+      "properties": {
+        "answer": {
+          "description": "The answer.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "answered_by": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/Answerer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Who answered."
+        },
+        "asker_session": {
+          "description": "The asking worker's session.",
+          "type": "string"
+        },
+        "asker_unit": {
+          "description": "The asking worker's unit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "body": {
+          "description": "The detail.",
+          "type": "string"
+        },
+        "coordinator": {
+          "description": "The coordinator it was asked of.",
+          "type": "string"
+        },
+        "created_at": {
+          "description": "Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "escalated": {
+          "description": "The coordinator escalated it to the user.",
+          "type": "boolean"
+        },
+        "options": {
+          "description": "The answers to pick from; empty: free text.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "request_id": {
+          "description": "The question's request id.",
+          "type": "string"
+        },
+        "status": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/QuestionStatus"
+            }
+          ],
+          "description": "Its status."
+        },
+        "subject": {
+          "description": "One line.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "request_id",
+        "coordinator",
+        "asker_session",
+        "subject",
+        "body",
+        "options",
+        "created_at",
+        "escalated",
+        "status"
+      ],
+      "type": "object"
+    },
+    "QuestionStatus": {
+      "description": "A question's status as the user sees it.",
+      "oneOf": [
+        {
+          "const": "pending",
+          "description": "Open.",
+          "type": "string"
+        },
+        {
+          "const": "answered",
+          "description": "Answered (by the coordinator or a user).",
+          "type": "string"
+        },
+        {
+          "const": "asker_gone",
+          "description": "The asker's session ended before an answer.",
+          "type": "string"
+        },
+        {
+          "const": "dismissed",
+          "description": "An `asker gone` question was dismissed.",
+          "type": "string"
+        }
+      ]
+    },
     "RegistryProject": {
       "description": "One project of the orchestrator's registry as a client sees it (#2126 M4, FR-023).",
       "properties": {
@@ -6228,6 +7130,14 @@
           },
           "type": "array"
         },
+        "repositories": {
+          "default": [],
+          "description": "Its repositories in the order they were added; exactly one is the harness (#2778,\nFR-080). Empty from an orchestrator that predates it.",
+          "items": {
+            "$ref": "#/definitions/RepositoryView"
+          },
+          "type": "array"
+        },
         "repository_url": {
           "description": "The repository URL to clone.",
           "type": [
@@ -6270,6 +7180,43 @@
         "name",
         "token_choice",
         "placements"
+      ],
+      "type": "object"
+    },
+    "RepositoryView": {
+      "description": "One repository of a registry project (#2778, FR-080).",
+      "properties": {
+        "default_branch": {
+          "description": "Its default branch; absent: the repository's own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "harness": {
+          "description": "It is the project's harness (FR-090).",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Its id within the project.",
+          "type": "string"
+        },
+        "label": {
+          "description": "Its label, unique in the project.",
+          "type": "string"
+        },
+        "url": {
+          "description": "Its URL; absent for a migrated project that had none.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "harness"
       ],
       "type": "object"
     },
@@ -8186,6 +9133,135 @@
           "type": "object"
         },
         {
+          "description": "The answer to `create_coordinator` and `set_coordinator_projects` (#2451).",
+          "properties": {
+            "coordinator": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CoordinatorRow"
+                }
+              ],
+              "description": "The coordinator as stored."
+            },
+            "type": {
+              "const": "coordinator",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinator"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit`, by\nname.",
+          "properties": {
+            "coordinators": {
+              "description": "The coordinators.",
+              "items": {
+                "$ref": "#/definitions/CoordinatorView"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "coordinators",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "coordinators"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_project_warnings` (#2778, FR-095), newest first.",
+          "properties": {
+            "type": {
+              "const": "project_warnings",
+              "type": "string"
+            },
+            "warnings": {
+              "description": "The warnings.",
+              "items": {
+                "$ref": "#/definitions/ProjectWarning"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "warnings"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `list_questions` (#2778 M3), oldest first.",
+          "properties": {
+            "questions": {
+              "description": "The questions.",
+              "items": {
+                "$ref": "#/definitions/QuestionRow"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "questions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "questions"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `answer_question` and `dismiss_question` (#2778 M3).",
+          "properties": {
+            "question": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/QuestionRow"
+                }
+              ],
+              "description": "The question as stored now."
+            },
+            "type": {
+              "const": "question",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "question"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The answer to `start_coordinator_session`, `remove_coordinator` and\n`get_coordinator_runtime` (#2460).",
+          "properties": {
+            "runtime": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/CoordinatorRuntimeView"
+                }
+              ],
+              "description": "The coordinator's runtime."
+            },
+            "type": {
+              "const": "coordinator_runtime",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "runtime"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).",
           "properties": {
             "saved": {
@@ -9042,6 +10118,14 @@
     "Snapshot": {
       "description": "Everything the client shows, in the orchestrator's stable order (FR-012).",
       "properties": {
+        "coordinators": {
+          "default": [],
+          "description": "Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.",
+          "items": {
+            "$ref": "#/definitions/CoordinatorView"
+          },
+          "type": "array"
+        },
         "daemons": {
           "description": "Daemons.",
           "items": {
@@ -9062,6 +10146,14 @@
           },
           "type": "array"
         },
+        "project_repositories": {
+          "default": [],
+          "description": "Each registry project's repositories, by identity (#2778, SC-014).",
+          "items": {
+            "$ref": "#/definitions/ProjectRepositories"
+          },
+          "type": "array"
+        },
         "projects": {
           "description": "Projects.",
           "items": {
@@ -9074,6 +10166,14 @@
           "description": "Provisioned daemons (#1957).",
           "items": {
             "$ref": "#/definitions/ProvisionedSummary"
+          },
+          "type": "array"
+        },
+        "questions": {
+          "default": [],
+          "description": "The coordinators' questions, oldest first (#2778 M3, FR-032).",
+          "items": {
+            "$ref": "#/definitions/QuestionRow"
           },
           "type": "array"
         },

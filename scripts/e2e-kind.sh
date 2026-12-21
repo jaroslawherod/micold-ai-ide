@@ -31,6 +31,11 @@
 #            minted in the orchestrator pod), add and start a pod daemon over the client API with websocat
 #            (needs websocat and jq; scripts/install-kube-tools.sh pins websocat), wait for it to run, then
 #            stop, remove and the kube-system refusal below. Without the variable the block prints a skip line.
+#   listener #2689: with MICOLD_E2E_LISTENER=1, after the other suites: CRDs applied, ci/listener.yaml
+#            installed, the listener's steps A1..A10 and the leak check (scripts/e2e-kind-listener.sh)
+#   coordinator  #2460: with MICOLD_E2E_COORDINATOR=1, after the other suites: CRDs applied,
+#            ci/listener.yaml + ci/coordinator.yaml installed, coordinators' dedicated pods, steps C4..C6
+#            (scripts/e2e-kind-coordinator.sh)
 #   matrix   SC-003, with the default selection or MICOLD_E2E_MATRIX=1: for each seeded breakage
 #            (command user volume dataDir opsPort) uninstall the release (this deletes its PVC, so a
 #            corrupt registry.json cannot leak), install it with `--set testing.breakage=<v>` and
@@ -53,7 +58,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHART="$ROOT/deploy/helm/micold"
-KNOWN_SUITES="ops restart link auth tokens refusal network ui"
+KNOWN_SUITES="ops restart link auth tokens coordinator refusal network ui"
 # Placeholder suites: name:blocking issue. Listed as skipped, no cargo test run (FR-013).
 PLACEHOLDERS="network:#1732 ui:#1954"
 BREAKAGES="command user volume dataDir opsPort"
@@ -80,6 +85,12 @@ done
 cluster="${MICOLD_E2E_CLUSTER:-micold-e2e}"
 ns="${MICOLD_E2E_NAMESPACE:-micold-e2e}"
 log_dir="${MICOLD_E2E_LOG_DIR:-$ROOT/target/e2e-logs/$cluster}"
+# #2689: the shared client-API and kubectl helpers (e2e_client_call, e2e_owner_signin, ...).
+CLUSTER="$cluster"
+NS="$ns"
+# shellcheck source=e2e-kind-common.sh
+. "$ROOT/scripts/e2e-kind-common.sh"
+say() { echo "e2e-kind: $*"; }
 
 if [ -n "${MICOLD_E2E_SUITES:-}" ]; then
   IFS=, read -r -a chosen <<<"$MICOLD_E2E_SUITES"
@@ -147,7 +158,8 @@ DAEMON_IMAGE="micold-daemon:$IMAGE_TAG"
 FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
 IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
 want_tokens=0
-case " ${suites[*]} " in *" tokens "*) want_tokens=1 ;; esac
+# #2778 M2: the coordinator suite drives real daemons through the client API, so it runs on the tokens release.
+case " ${suites[*]} " in *" tokens "* | *" coordinator "*) want_tokens=1 ;; esac
 want_pod=0
 [ "${MICOLD_E2E_POD_MODE:-0}" = 1 ] && want_pod=1
 if [ "$want_pod" = 1 ]; then
@@ -157,6 +169,12 @@ want_prov=0
 [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ] && want_prov=1
 if [ "$want_prov" = 1 ]; then
   command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_PROVISIONER=1: the CA and link certificate)" >&2; exit 1; }
+fi
+want_lis=0
+# The coordinator shard runs on the listener's release: the same images and the CA.
+if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ] || [ "${MICOLD_E2E_COORDINATOR:-0}" = 1 ]; then
+  want_lis=1
+  command -v openssl >/dev/null 2>&1 || { say "openssl is not installed (needed for MICOLD_E2E_LISTENER=1 or MICOLD_E2E_COORDINATOR=1: the CA and link certificate)" >&2; exit 1; }
 fi
 want_auth=0
 case " ${suites[*]} " in *" auth "*) want_auth=1 ;; esac
@@ -188,7 +206,7 @@ image_build() {
 # cores and could not share a mount, which also fails with "File exists" in the registry).
 build_images() {
   image_build "$IMAGE" orchestrator-auth-test-control || return 1
-  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; then
+  if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
     image_build "$DAEMON_IMAGE" daemon daemon || return 1
   fi
   if [ "$want_tokens" = 1 ]; then
@@ -202,7 +220,7 @@ build_images() {
 
 extra=""
 [ "$want_tokens" = 1 ] && extra="$extra, $DAEMON_IMAGE, $FAKE_IMAGE"
-[ "$want_tokens" = 0 ] && { [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
+[ "$want_tokens" = 0 ] && { [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; } && extra="$extra, $DAEMON_IMAGE"
 [ "$want_auth" = 1 ] && extra="$extra, $IDP_IMAGE"
 say "creating kind cluster $cluster while building $IMAGE (with the auth-test-control feature: the e2e image only)$extra"
 par_start cluster kind create cluster --name "$cluster" --wait 300s
@@ -220,7 +238,7 @@ done
 [ "$par_rc" -eq 0 ] || { mkdir -p "$log_dir"; cp "$par_dir"/*.log "$log_dir"/ 2>/dev/null || true; exit 1; }
 rm -rf "$par_dir"; par_dir=""
 kind_load_image "$cluster" "$IMAGE"
-if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ]; then
+if [ "$want_tokens" = 1 ] || [ "$want_pod" = 1 ] || [ "$want_prov" = 1 ] || [ "$want_lis" = 1 ]; then
   kind_load_image "$cluster" "$DAEMON_IMAGE"
 fi
 if [ "$want_tokens" = 1 ]; then
@@ -287,6 +305,7 @@ note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
 for s in "${suites[@]}"; do
   [ "$s" = refusal ] && continue
   [ "$s" = tokens ] && continue
+  [ "$s" = coordinator ] && continue
   [ "$s" = auth ] && continue
   run_suite "$s" || note_rc $?
 done
@@ -312,7 +331,8 @@ if [ "$want_tokens" = 1 ]; then
     kubectl --context "kind-$cluster" -n "$ns" apply -f - || note_rc $?
   kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
   if install_chart wait 300s -f "$CHART/ci/tokens.yaml"; then
-    run_suite tokens || note_rc $?
+    case " ${suites[*]} " in *" tokens "*) run_suite tokens || note_rc $? ;; esac
+    case " ${suites[*]} " in *" coordinator "*) run_suite coordinator || note_rc $? ;; esac
     # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
     # on the plain e2e release it skips.
     case " ${suites[*]} " in
@@ -382,21 +402,11 @@ fi
 # MICOLD_E2E_PROV_DAEMON (its id) and skips the setup.
 if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   prov_ns="${MICOLD_E2E_PROVISIONER_NAMESPACE:-$ns-sessions}"
-  provk() { kubectl --context "kind-$cluster" -n "$prov_ns" "$@"; }
+  provk() { e2e_ns_kubectl "$prov_ns" "$@"; }
   prov_fail() { say "provisioner: $*" >&2; note_rc 1; }
-  prov_origin="http://127.0.0.1:8081" # ci/auth.yaml's allowOrigins
-  # prov_call <json>: one client API request: the socket signs in with the first frame (an access
-  # token), then the request, and the reply with the request's id is printed (jq). The sleep keeps stdin
-  # open until the reply arrived: websocat closes the socket at the end of stdin.
-  prov_call() {
-    local id
-    id="$(jq -r .id <<<"$1")"
-    { printf '%s\n' "$(jq -nc --arg t "$MICOLD_E2E_OWNER_TOKEN" '{type: "auth", token: $t}')" "$1"; sleep "${PROV_CALL_WAIT:-3}"; } |
-      websocat --origin "$prov_origin" "$MICOLD_E2E_CLIENT_URL" | jq -c --argjson id "$id" 'select(.id == $id)'
-  }
+  prov_call() { e2e_client_call "$@"; }
   prov_pf_pid=""
   prov_setup() {
-    local pod link
     kubectl --context "kind-$cluster" create namespace "$prov_ns" >/dev/null 2>&1 || true
     # The orchestrator needs the CA and the link certificate (ci/provisioner.yaml: the enrollment and
     # link listeners): the first run of this suite had neither, built no provisioning service and
@@ -412,18 +422,8 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     install_chart wait 300s -f "$CHART/ci/auth.yaml" -f "$CHART/ci/provisioner.yaml" \
       --set database.existingSecret=null --set postgres.enabled=true \
       --set "provisioner.namespace=$prov_ns" --set provisioner.advertiseUrl= || return 1
-    pod="$(kubectl --context "kind-$cluster" -n "$ns" get pods -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
-    link="$(kubectl --context "kind-$cluster" -n "$ns" exec "$pod" -c orchestrator -- /micold-daemon orchestrator auth local-link \
-      --data-dir /var/lib/micold --config /etc/micold/daemon.toml)" || return 1
-    kubectl --context "kind-$cluster" -n "$ns" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
-    prov_pf_pid=$!
-    local i
-    for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
-    MICOLD_E2E_OWNER_TOKEN="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $prov_origin" \
-      -H 'Content-Type: application/json' -d "$(jq -nc --arg t "$link" '{token: $t}')" | jq -r .access_token)" || return 1
-    [ -n "$MICOLD_E2E_OWNER_TOKEN" ] && [ "$MICOLD_E2E_OWNER_TOKEN" != null ] || return 1
-    MICOLD_E2E_CLIENT_URL="ws://127.0.0.1:18730/api/ws"
-    export MICOLD_E2E_OWNER_TOKEN MICOLD_E2E_CLIENT_URL
+    e2e_owner_signin "$ns" || return 1
+    prov_pf_pid="$E2E_PF_PID"
     local added
     added="$(prov_call "{\"id\": 1, \"type\": \"add_provisioned_daemon\", \"name\": \"e2e\", \"settings\": {\"kind\": \"kubernetes\", \"image\": \"$DAEMON_IMAGE\", \"storage_size\": \"1Gi\", \"cpu_milli\": 250, \"memory_bytes\": 268435456}}")" || return 1
     MICOLD_E2E_PROV_DAEMON="$(jq -r '.row.id // empty' <<<"$added")"
@@ -439,15 +439,7 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
     say "provisioner: the daemon is $state, not running, after the wait" >&2
     return 1
   }
-  # prov_wait_gone <kind> <selector>: no object of the kind carries the label within 120s.
-  prov_wait_gone() {
-    local i
-    for i in $(seq 1 60); do
-      [ -z "$(provk get "$1" -l "$2" -o name 2>/dev/null)" ] && return 0
-      sleep 2
-    done
-    return 1
-  }
+  prov_wait_gone() { e2e_wait_gone "$prov_ns" "$@"; }
   if ! command -v websocat >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then
     prov_fail "needs websocat and jq on PATH (scripts/install-kube-tools.sh websocat)"
   elif [ -z "${MICOLD_E2E_PROV_DAEMON:-}" ] && ! prov_setup; then
@@ -459,6 +451,49 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   else
     did="$MICOLD_E2E_PROV_DAEMON"
     sel="micold.dev/daemon=$did"
+
+    # US3 scenario 2, FR-022, SC-007 (#1957 T047): an orchestrator restart leaves the pod alone (same
+    # pod uid) and the daemon re-links by itself: listed running and online within 120 s.
+    prov_online() {
+      prov_call "{\"id\": 4, \"type\": \"list_daemons\"}" | jq -e --arg d "$did" '[.rows[]? | select(.id == $d and .status == "online")] | length == 1' >/dev/null
+    }
+    prov_back() {
+      local i st
+      for i in $(seq 1 60); do
+        st="$(prov_call "{\"id\": 3, \"type\": \"list_provisioned_daemons\"}" | jq -r --arg d "$did" '.rows[]? | select(.id == $d) | .state')"
+        [ "$st" = running ] && prov_online && return 0
+        sleep 2
+      done
+      say "provisioner: after the restart the daemon is ${st:-unlisted}, or not online" >&2
+      # The row names the failed step and its cause: the only trace of a start that failed.
+      prov_call "{\"id\": 3, \"type\": \"list_provisioned_daemons\"}" | jq -c --arg d "$did" '.rows[]? | select(.id == $d)' >&2 || true
+      return 1
+    }
+    if ! prov_online; then
+      prov_fail "the started daemon $did is not online in list_daemons before the restart"
+    else
+      uid_before="$(provk get pod -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
+      say "provisioner: restarting the orchestrator; pod $uid_before must stay and re-link"
+      orch_deploy="$(kubectl --context "kind-$cluster" -n "$ns" get deploy -l app.kubernetes.io/instance=micold,app.kubernetes.io/component=orchestrator -o name | head -n1)"
+      kubectl --context "kind-$cluster" -n "$ns" rollout restart "$orch_deploy" >/dev/null &&
+        kubectl --context "kind-$cluster" -n "$ns" rollout status "$orch_deploy" --timeout=300s >/dev/null ||
+        prov_fail "the orchestrator did not roll out again"
+      E2E_PF_PID="$prov_pf_pid"
+      if ! e2e_owner_signin "$ns"; then
+        prov_fail "owner sign-in after the orchestrator restart"
+      else
+        prov_pf_pid="$E2E_PF_PID"
+        prov_back || prov_fail "the daemon $did did not come back running and online after the orchestrator restart"
+        uid_after="$(provk get pod -l "$sel" -o jsonpath='{.items[0].metadata.uid}' 2>/dev/null)"
+        [ -n "$uid_before" ] && [ "$uid_before" = "$uid_after" ] ||
+          prov_fail "the restart touched the target: pod uid $uid_before became ${uid_after:-none}"
+      fi
+    fi
+
+    # #2460 M1 steps C1 to C3: a coordinator's state area on this daemon (quickstart.md).
+    # shellcheck source=e2e-kind-coordinator-area.sh
+    . "$ROOT/scripts/e2e-kind-coordinator-area.sh"
+
     say "provisioner: the daemon $did is online; stopping it"
     prov_call "{\"id\": 10, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$did\", \"confirm_sessions\": []}" >/dev/null || prov_fail "stop request failed"
     prov_wait_gone pod "$sel" || prov_fail "the pod of $did is still there after stop"
@@ -487,6 +522,22 @@ if [ "${MICOLD_E2E_PROVISIONER:-0}" = 1 ]; then
   [ -z "$prov_pf_pid" ] || kill "$prov_pf_pid" 2>/dev/null || true
 else
   say "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)"
+fi
+
+# #2689: the crd backend's daemon listener (the `listener` shard; scripts/e2e-kind-listener.sh).
+if [ "${MICOLD_E2E_LISTENER:-0}" = 1 ]; then
+  # shellcheck source=e2e-kind-listener.sh
+  . "$ROOT/scripts/e2e-kind-listener.sh"
+else
+  say "listener e2e skipped (MICOLD_E2E_LISTENER not set)"
+fi
+
+# #2460: coordinators' dedicated pods on the crd backend (the `coordinator` shard).
+if [ "${MICOLD_E2E_COORDINATOR:-0}" = 1 ]; then
+  # shellcheck source=e2e-kind-coordinator.sh
+  . "$ROOT/scripts/e2e-kind-coordinator.sh"
+else
+  say "coordinator e2e skipped (MICOLD_E2E_COORDINATOR not set)"
 fi
 
 case " ${suites[*]} " in

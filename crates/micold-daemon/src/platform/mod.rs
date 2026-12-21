@@ -19,5 +19,7 @@
 
 #[cfg(unix)]
 mod unix;
+#[cfg(all(test, target_os = "linux"))]
+pub use unix::read_oom_score_adj;
 #[cfg(unix)]
 pub use unix::{stop_requested, ProcessTree};

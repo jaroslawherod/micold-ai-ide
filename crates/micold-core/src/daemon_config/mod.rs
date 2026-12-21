@@ -667,6 +667,12 @@ pub struct Session {
     /// `max_depth` as written (spec 2286 FR-001): kept raw so any wrong type or value reaches V20.
     #[serde(default)]
     pub max_depth: Option<toml::Value>,
+    /// `[session.role_rules]` (spec 2416): each role row's mode, `warn` (the default) or `block`.
+    #[serde(default)]
+    pub role_rules: crate::mcp::policy::RoleRules,
+    /// `[session.start_gate]` (spec 2449): the cap and the resource gate on starting a session.
+    #[serde(default)]
+    pub start_gate: crate::start_gate::StartGate,
 }
 
 impl Session {

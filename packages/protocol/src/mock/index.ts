@@ -1,21 +1,53 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
-import type { ClaudeStateReport, MemorySnapshot } from "../generated/client-api";
+import type { ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
 import { applyChanges } from "../order";
 import { parsePromptTemplate } from "../promptTemplate";
 import { buildFixture, mockChanges, mockDiff, mockContent, mockPrChanges, shownContent } from "./fixture";
 
+/** How long the mock's start stays on each step (#1957), so a test can walk it with a timer. */
+export const MOCK_PROVISION_STEP_MS = 200;
+const PROVISION_STEPS: ProvisionStep[] = ["create_secrets", "create_volume", "create_pod", "await_pod", "await_link", "version_check"];
+
 export const MOCK_SENTINEL = "__MICOLD_MOCK__";
+
+/** A repository's label as the orchestrator gives it (#2778, `repository_label`): the URL's last segment, `.git` dropped, lower case, `-2`, `-3` on a clash. */
+function mockRepositoryLabel(url: string, taken: readonly RepositoryEntry[]): string {
+  const base = (url.replace(/\/+$/, "").split(/[/:]/).pop() ?? "repo").replace(/\.git$/, "").toLowerCase() || "repo";
+  const used = new Set(taken.map((r) => r.label));
+  if (!used.has(base)) return base;
+  let n = 2;
+  while (used.has(`${base}-${n}`)) n += 1;
+  return `${base}-${n}`;
+}
+
+function repositoryToWire(r: RepositoryEntry): RepositoryView {
+  return { id: r.id, label: r.label, harness: r.harness, ...(r.url ? { url: r.url } : {}), ...(r.defaultBranch ? { default_branch: r.defaultBranch } : {}) };
+}
 
 type ChangeInput = Change extends infer C ? (C extends Change ? Omit<C, "seq"> : never) : never;
 
 export type SignInOutcome = "signedIn" | AuthFailureReason;
 
 export interface MockControl {
+  /** Sets the provisioner kinds `listProvisioners` answers (default: kubernetes offered) (#1957). */
+  setProvisionerKinds(kinds: ProvisionerKind[]): void;
+  /** The next provisioned start ends `failed` at `step` with `cause` (once; `null` clears it) (#1957). */
+  failProvisionStart(failure: { step: ProvisionStep; cause: string; reason?: string } | null): void;
+  /** Sets the active sessions of a provisioned daemon: a stop asks to confirm them (#1957 FR-006). */
+  setProvisionedSessions(daemon: string, sessions: string[]): void;
+  /** How long a start stays on each step, from now on (default `MOCK_PROVISION_STEP_MS`) (#1957). */
+  setProvisionStepMs(ms: number): void;
+  /** While held, a start stays on its step until `advanceProvisionStep` runs, so a test paces it without a clock (#1957). */
+  holdProvisionSteps(hold: boolean): void;
+  /** Finishes the step each held start is on, and moves it to the next one (#1957). */
+  advanceProvisionStep(): void;
+  /** What the next removal could not clean up, as its `leftovers` (#1957 FR-021). */
+  setProvisionedLeftovers(leftovers: string[]): void;
   pushChange(change: ChangeInput): void;
   pushBatch(changes: ChangeInput[]): void;
   setProviders(providers: AuthProvider[]): void;
@@ -240,16 +272,19 @@ export function createMockApi(): { api: Api; control: MockControl } {
     if (value !== undefined && (value.trim() === "" || /\s/.test(value.trim()))) throw new ApiError("invalid_upstream_value");
   };
   // The orchestrator's project registry (#2126 M4): one project to map, with no daemon involved.
+  // #2778: each project starts with one repository, its harness, labelled like the orchestrator's.
+  let repositorySerial = 0;
+  const firstRepository = (label: string): RepositoryEntry => ({ id: `repo-${++repositorySerial}`, label, url: null, defaultBranch: null, harness: true });
   const SEEDED_IDENTITY = "remote:github.com/acme-org/app";
   let registry: RegistryProjectEntry[] = [
-    { identity: SEEDED_IDENTITY, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] },
+    { identity: SEEDED_IDENTITY, name: "app", repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [], repositories: [firstRepository("app")] },
   ];
   // #2277: the registry follows the sidebar. Each project the mock adds is placed in it; a forget
   // drops the placement, and the entry when nothing else is stored for it (data-model.md).
   const placedAt = new Map<string, { identity: string; daemon: string; path: string }>();
   const registryEntry = (identity: string): RegistryProjectEntry => {
     const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] };
+    return { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [], repositories: [firstRepository(name)] };
   };
   const ensurePlaced = (project: string, identity: string, daemon: string, path: string) => {
     placedAt.set(project, { identity, daemon, path });
@@ -280,7 +315,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
       const mapped = p.token !== null && tokenStore.some((t) => t.id === p.token);
       const tokenChoice = mapped ? "mapped" : byOwner.length === 1 ? "by_owner" : byOwner.length > 1 ? "ambiguous" : "none";
       const jira = p.jira ? { connection: p.jira.connection ? { ...p.jira.connection } : null, baseUrl: p.jira.baseUrl } : null;
-      return { ...p, tokenChoice, envAllowlist: [...p.envAllowlist], jira, placements: p.placements.map((x) => ({ ...x })) } as RegistryProjectEntry;
+      return { ...p, tokenChoice, envAllowlist: [...p.envAllowlist], jira, placements: p.placements.map((x) => ({ ...x })), repositories: p.repositories.map((r) => ({ ...r })) } as RegistryProjectEntry;
     });
   const tokenValue = (value: string) => {
     if (value.trim() === "" || /\s/.test(value.trim())) throw new ApiError("invalid_token");
@@ -306,6 +341,81 @@ export function createMockApi(): { api: Api; control: MockControl } {
   let isOwner = true;
   let enrollSerial = 0;
   let enrollTokens: EnrollmentToken[] = [];
+  // Provisioned daemons (#1957): an in-memory list, a start that walks its steps on a timer, and the feed.
+  let provisionerKinds: ProvisionerKind[] = [{ kind: "kubernetes", offered: true }];
+  let provisionFailure: { step: ProvisionStep; cause: string; reason?: string } | null = null;
+  let provisionSerial = 0;
+  let provisionStepMs = MOCK_PROVISION_STEP_MS;
+  const provisioned = new Map<string, { row: ProvisionedSummary; settings: KindSettings; attempt: StartStep[]; failure?: ProvisionedSummary["failure"] }>();
+  const provisionedSessions = new Map<string, string[]>();
+  let provisionLeftovers: string[] = [];
+  const provisionTimers = new Map<string, ReturnType<typeof setTimeout>>();
+  let provisionHold = false;
+  const heldProvisionSteps = new Map<string, () => void>();
+  const putProvisioned = (id: string, row: ProvisionedSummary) => {
+    provisioned.get(id)!.row = row;
+    pushBatch([{ kind: "upsert", entity: { type: "provisioned", value: { ...row } } }]);
+  };
+  const provisionedEntry = (id: string) => {
+    const found = provisioned.get(id);
+    if (!found) throw new ApiError("not_found");
+    return found;
+  };
+  const stepProvisionStart = (id: string, index: number) => {
+    const entry = provisioned.get(id);
+    if (!entry) return;
+    const step = PROVISION_STEPS[index]!;
+    const { step: _, failure: __, ...rest } = entry.row;
+    entry.attempt = [...entry.attempt.slice(0, index), { step, done: false, elapsedMs: 0 }];
+    putProvisioned(id, { ...rest, state: "starting", desired: "running", step });
+    const finishStep = () => {
+      heldProvisionSteps.delete(id);
+      const e = provisioned.get(id);
+      if (!e) return;
+      if (provisionFailure?.step === step) {
+        const failed = provisionFailure;
+        provisionFailure = null;
+        const failure = { step, cause: failed.cause, reason: failed.reason ?? failed.cause, elapsed_ms: provisionStepMs * (index + 1) };
+        e.failure = failure;
+        const { step: _s, ...row } = e.row;
+        putProvisioned(id, { ...row, state: "failed", failure });
+        return;
+      }
+      e.attempt[index] = { step, done: true, elapsedMs: provisionStepMs };
+      if (index + 1 < PROVISION_STEPS.length) stepProvisionStart(id, index + 1);
+      else {
+        const { step: _s, ...row } = e.row;
+        putProvisioned(id, { ...row, state: "running", desired: "running" });
+        }
+    };
+    if (provisionHold) heldProvisionSteps.set(id, finishStep);
+    else provisionTimers.set(id, setTimeout(finishStep, provisionStepMs));
+  };
+  const invalidSettings = (settings: KindSettings, name: string) => {
+    const fields = [];
+    if (!name.trim()) fields.push({ field: "name", reason: "empty" });
+    if (!settings.image.trim()) fields.push({ field: "image", reason: "empty" });
+    if (settings.cpu_milli <= 0) fields.push({ field: "cpu_milli", reason: "not_positive" });
+    return fields;
+  };
+  const saveProvisioned = (name: string, settings: KindSettings, existing?: string): ProvisionSaveResult => {
+    const fields = invalidSettings(settings, name);
+    if (fields.length) return { outcome: "invalid_settings", fields };
+    const taken = [...provisioned.values()].find((e) => e.row.name === name && e.row.id !== existing);
+    if (taken) return { outcome: "name_in_use", existing: taken.row.id };
+    if (existing) {
+      const entry = provisionedEntry(existing);
+      entry.settings = { ...settings };
+      putProvisioned(existing, { ...entry.row });
+      return { outcome: "saved", row: { ...entry.row } };
+    }
+    provisionSerial += 1;
+    const id = `pv${provisionSerial}`;
+    const row: ProvisionedSummary = { id, name, kind: settings.kind, desired: "stopped", state: "stopped" };
+    provisioned.set(id, { row, settings: { ...settings }, attempt: [] });
+    pushBatch([{ kind: "upsert", entity: { type: "provisioned", value: { ...row } } }]);
+    return { outcome: "saved", row: { ...row } };
+  };
   // The owner's user operations (#1733 M4): two fixture users and the signed-in owner's one identity; the rules are the orchestrator's.
   let inviteSerial = 0;
   const mockUsers = new Map<string, UserRole>([["owner", "owner"], ["u2", "viewer"]]);
@@ -380,6 +490,35 @@ export function createMockApi(): { api: Api; control: MockControl } {
     snap = applyChanges(snap, batch);
     log.push(...batch);
     for (const cb of feeds) cb(batch);
+  };
+
+  // #2778: repository changes and coordinators go through the feed, as the orchestrator's do.
+  const repositoryProject = (project: string) => {
+    if (!isOwner) throw new ApiError("forbidden");
+    const entry = registry.find((p) => p.identity === project.trim());
+    if (!entry) throw new ApiError("refused", "unknown_project");
+    return entry;
+  };
+  const repositoriesChanged = (entry: RegistryProjectEntry) => {
+    pushBatch([{ kind: "upsert", entity: { type: "project-repositories", value: { id: entry.identity, repositories: entry.repositories.map(repositoryToWire) } } }]);
+    return registryCopy();
+  };
+  let coordinatorSerial = 0;
+  const mockSelection = (projects: string[]) => {
+    const set = [...new Set(projects.map((p) => p.trim()))].sort();
+    if (set.some((p) => p === "")) throw new ApiError("refused", "invalid_project");
+    if (set.some((p) => !registry.some((r) => r.identity === p))) throw new ApiError("refused", "unknown_project");
+    return set;
+  };
+  const coordinatorOf = (coordinator: string) => {
+    const view = (snap.coordinators ?? []).find((c) => c.id === coordinator);
+    if (!view) throw new ApiError("not_found");
+    return view;
+  };
+  const coordinatorState = (coordinator: string, state: string) => {
+    const view = coordinatorOf(coordinator);
+    const next: CoordinatorView = { ...view, runtime: { attempts: view.runtime.attempts, state } };
+    pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
   };
 
   const api: Api = {
@@ -773,6 +912,66 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (found.state !== "pending") throw new ApiError("refused", "not_pending");
         found.state = "revoked";
       },
+      async listProvisioners() {
+        return provisionerKinds.map((k) => ({ ...k }));
+      },
+      async listProvisionedDaemons() {
+        return [...provisioned.values()].map((e) => ({ ...e.row }));
+      },
+      async addProvisionedDaemon(name, settings) {
+        if (!isOwner) throw new ApiError("forbidden");
+        return saveProvisioned(name, settings);
+      },
+      async editProvisionedDaemon(daemon, settings) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        if (entry.row.state !== "stopped" && entry.row.state !== "failed") throw new ApiError("refused", "not_stopped");
+        return saveProvisioned(entry.row.name, settings, daemon);
+      },
+      async startProvisionedDaemon(daemon) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        if (entry.row.state === "starting") throw new ApiError("refused", "already_starting");
+        if (!provisionerKinds.some((k) => k.kind === entry.row.kind && k.offered)) throw new ApiError("refused", "kind_unavailable");
+        entry.failure = undefined;
+        stepProvisionStart(daemon, 0);
+      },
+      async stopProvisionedDaemon(daemon, confirmSessions) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        const sessions = provisionedSessions.get(daemon) ?? [];
+        if (sessions.length && !sessions.every((s) => confirmSessions?.includes(s))) return { outcome: "confirmation_required", sessions: [...sessions] };
+        clearTimeout(provisionTimers.get(daemon));
+        const { step: _s, failure: _f, ...row } = entry.row;
+        provisionedSessions.delete(daemon);
+        putProvisioned(daemon, { ...row, state: "stopped", desired: "stopped" });
+        return { outcome: "stopped" };
+      },
+      async removeProvisionedDaemon(daemon, confirm) {
+        if (!isOwner) throw new ApiError("forbidden");
+        provisionedEntry(daemon);
+        if (!confirm) return { outcome: "confirmation_required", willDelete: ["pod", "volume", "secrets"] };
+        clearTimeout(provisionTimers.get(daemon));
+        provisioned.delete(daemon);
+        provisionedSessions.delete(daemon);
+        pushBatch([{ kind: "remove", entity: { type: "provisioned", id: daemon } }]);
+        return { outcome: "removed", leftovers: provisionLeftovers };
+      },
+      async getStartAttempt(daemon) {
+        const entry = provisionedEntry(daemon);
+        const failure = entry.failure;
+        return {
+          steps: entry.attempt.map((s) => ({ ...s })),
+          ...(failure ? { failure: { step: failure.step, cause: failure.cause, reason: failure.reason, elapsedMs: failure.elapsed_ms } } : {}),
+        };
+      },
+      async replaceProvisionedDaemon(daemon) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const entry = provisionedEntry(daemon);
+        if (entry.row.state !== "version_mismatch") throw new ApiError("refused", "not_mismatched");
+        if (provisionedSessions.get(daemon)?.length) throw new ApiError("refused", "has_sessions");
+        stepProvisionStart(daemon, 0);
+      },
       async listUsers() {
         if (!isOwner) throw new ApiError("forbidden");
         return [...mockUsers].map(([id, role]) => {
@@ -1149,7 +1348,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
         let entry = registry.find((p) => p.identity === identity);
         if (!entry) {
           const name = identity.split(/[/:]/).filter((s) => s !== "").pop() ?? identity;
-          entry = { identity, name, repositoryUrl: null, defaultBranch: null, gitIdentity: null, token: null, tokenChoice: "none", envAllowlist: [], jira: null, defaultPrompt: null, defaultPromptMax: MOCK_PROMPT_MAX, tracker: null, jiraTokenSaved: false, placements: [] };
+          entry = registryEntry(identity);
           registry = [...registry, entry].sort((a, b) => a.identity.localeCompare(b.identity));
         }
         if (patch.token !== undefined) {
@@ -1200,6 +1399,71 @@ export function createMockApi(): { api: Api; control: MockControl } {
         upstreamStore = upstreamStore.filter((u) => !upstreams.includes(u.name));
         for (const u of upstreamStore) u.mappedProjects = u.mappedProjects.filter((p) => p !== identity);
         return registryCopy();
+      },
+      async addProjectRepository(project, url, defaultBranch) {
+        const entry = repositoryProject(project);
+        const trimmed = url.trim();
+        if (!/^(https:\/\/|ssh:\/\/|git@)[^\s]+$/.test(trimmed)) throw new ApiError("refused", "invalid_repository_url");
+        if (entry.repositories.some((r) => r.url === trimmed)) throw new ApiError("refused", "duplicate_repository");
+        if (registry.some((p) => p !== entry && p.repositories.some((r) => r.url === trimmed))) throw new ApiError("refused", "repository_in_use");
+        entry.repositories = [...entry.repositories, { id: `repo-${++repositorySerial}`, label: mockRepositoryLabel(trimmed, entry.repositories), url: trimmed, defaultBranch: defaultBranch?.trim() || null, harness: false }];
+        return repositoriesChanged(entry);
+      },
+      async removeProjectRepository(project, repository) {
+        const entry = repositoryProject(project);
+        const found = entry.repositories.find((r) => r.id === repository);
+        if (!found) throw new ApiError("refused", "unknown_repository");
+        if (entry.repositories.length === 1) throw new ApiError("refused", "last_repository");
+        if (found.harness) throw new ApiError("refused", "harness_repository");
+        entry.repositories = entry.repositories.filter((r) => r !== found);
+        return repositoriesChanged(entry);
+      },
+      async setProjectHarness(project, repository) {
+        const entry = repositoryProject(project);
+        if (!entry.repositories.some((r) => r.id === repository)) throw new ApiError("refused", "unknown_repository");
+        entry.repositories = entry.repositories.map((r) => ({ ...r, harness: r.id === repository }));
+        return repositoriesChanged(entry);
+      },
+      async listProjectWarnings(project) {
+        if (!registry.some((p) => p.identity === project.trim())) throw new ApiError("refused", "unknown_project");
+        return [];
+      },
+      async listCoordinators() {
+        return (snap.coordinators ?? []).map((c) => JSON.parse(JSON.stringify(c)) as CoordinatorView);
+      },
+      async createCoordinator(name, projects) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const trimmed = name.trim();
+        if (trimmed === "" || trimmed.length > 64) throw new ApiError("refused", "invalid_name");
+        if (trimmed === "implicit") throw new ApiError("refused", "reserved_name");
+        if ((snap.coordinators ?? []).some((c) => c.name === trimmed)) throw new ApiError("refused", "duplicate_name");
+        const selection = mockSelection(projects);
+        const id = `coord-${++coordinatorSerial}`;
+        const view: CoordinatorView = { id, name: trimmed, projects: selection, runtime: { attempts: 0, state: "not_started" } };
+        const all = [...(snap.coordinators ?? []), view].sort((a, b) => a.name.localeCompare(b.name));
+        const at = all.indexOf(view);
+        pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: view }, ...(at > 0 ? { afterKey: all[at - 1]!.id } : {}) } as ChangeInput]);
+        return { id, name: trimmed, projects: selection };
+      },
+      async setCoordinatorProjects(coordinator, projects) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const view = coordinatorOf(coordinator);
+        const next = { ...view, projects: mockSelection(projects) };
+        pushBatch([{ kind: "upsert", entity: { type: "coordinator", value: next } }]);
+        return { id: next.id, name: next.name, projects: next.projects };
+      },
+      async startCoordinatorSession(coordinator) {
+        if (!isOwner) throw new ApiError("forbidden");
+        coordinatorState(coordinator, "running");
+      },
+      async startCoordinator(coordinator) {
+        if (!isOwner) throw new ApiError("forbidden");
+        coordinatorState(coordinator, "running");
+      },
+      async removeCoordinator(coordinator) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const view = coordinatorOf(coordinator);
+        pushBatch([{ kind: "remove", entity: { type: "coordinator", id: view.id } }]);
       },
       async getLabelMapping(daemon) {
         return (labelMappings.get(daemon) ?? DEFAULT_LABEL_MAPPING).map((e) => ({ ...e }));
@@ -1338,6 +1602,27 @@ export function createMockApi(): { api: Api; control: MockControl } {
     setDaemonCert: (daemon, cert) => {
       if (cert) daemonCerts.set(daemon, cert);
       else daemonCerts.delete(daemon);
+    },
+    setProvisionerKinds: (kinds) => {
+      provisionerKinds = kinds.map((k) => ({ ...k }));
+    },
+    failProvisionStart: (failure) => {
+      provisionFailure = failure;
+    },
+    setProvisionedSessions: (daemon, sessions) => {
+      provisionedSessions.set(daemon, [...sessions]);
+    },
+    setProvisionStepMs: (ms) => {
+      provisionStepMs = ms;
+    },
+    holdProvisionSteps: (hold) => {
+      provisionHold = hold;
+    },
+    advanceProvisionStep: () => {
+      for (const finish of [...heldProvisionSteps.values()]) finish();
+    },
+    setProvisionedLeftovers: (leftovers) => {
+      provisionLeftovers = [...leftovers];
     },
     enrollDaemon: (tokenId, daemon) => {
       const found = enrollTokens.find((t) => t.tokenId === tokenId);

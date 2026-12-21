@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use crate::mcp::peer::PeerGateway;
-use micold_core::depth::{Depth, MaxDepth, Role};
+use micold_core::depth::{Depth, MaxDepth, Standing};
 use micold_core::git::parse_remote_list;
 use micold_core::git::{Git, GitCli};
 use micold_core::github::{
@@ -93,6 +93,11 @@ pub async fn call(
         // A ref this daemon listed with its own prefix goes back to every tool in its local form.
         strip_own_prefix(&mut arguments, gateway.own_daemon());
         if let Some(done) = peer_read(&state, caller, gateway.as_ref(), &name, &mut arguments).await
+        {
+            return (done, None);
+        }
+        if let Some(done) =
+            coordinator_route(&state, caller, gateway.as_ref(), &name, &arguments).await
         {
             return (done, None);
         }
@@ -174,7 +179,12 @@ pub async fn call(
                 })
         }
         Ok((Operation::SendParentInput { text }, asking)) => {
-            send_parent_input(&state, caller, text, &asking, &mut reached).await
+            let typed = text.as_str().to_owned();
+            let sent = send_parent_input(&state, caller, text, &asking, &mut reached).await;
+            if sent.is_ok() {
+                record_parent_input(state.peer_gateway().as_deref(), caller, &typed).await;
+            }
+            sent
         }
         Ok((operation, asking)) => {
             dispatch(Arc::clone(&state), caller, operation, asked, &asking).await
@@ -317,6 +327,78 @@ async fn peer_read(
             Err(error) => Err(peer_failure(error)),
         },
     )
+}
+
+/// The tools a coordinator's session makes against the orchestrator (#2778 M2, research R3).
+const COORDINATOR_TOOLS: &[&str] = &[
+    "create_worktree",
+    "create_session",
+    "get_session",
+    "list_sessions",
+    "read_session_output",
+    "send_session_input",
+    "delete_worktree",
+    "neighbourhood",
+];
+
+/// The messaging tools (contracts/mcp-tools.md, *Messaging tools*), served by the orchestrator.
+const MESSAGE_TOOLS: &[&str] = &[
+    "ask_coordinator",
+    "report_done",
+    "read_inbox",
+    "answer_question",
+    "escalate_question",
+    "close_unit",
+];
+
+/// A coordinator session's project-qualified tool call goes to the orchestrator as a
+/// `CoordinatorCall`; its refusal row becomes the MCP error. `None`: not a coordinator's call.
+async fn coordinator_route(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    gateway: &dyn PeerGateway,
+    name: &str,
+    arguments: &Value,
+) -> Option<Result<Value, OpError>> {
+    // The messaging tools go to the orchestrator from any session: it tells a coordinator from a
+    // worker by its records (#2778 M3).
+    let message = MESSAGE_TOOLS.contains(&name);
+    if !message && !COORDINATOR_TOOLS.contains(&name) {
+        return None;
+    }
+    if message {
+        // Checked against the tool's schema first: a malformed call never leaves the daemon.
+        if let Err(error) = parse_tool_call(name, arguments) {
+            return Some(Err(error));
+        }
+    } else {
+        let st = Arc::clone(state);
+        let is_coordinator = blocking(move || {
+            let (who, _) = resolve_caller(&st, caller)?;
+            Ok(who.role == micold_core::depth::Role::Coordinator)
+        })
+        .await
+        .unwrap_or(false);
+        if !is_coordinator {
+            return None;
+        }
+    }
+    let done = gateway
+        .coordinator_call(caller.0.to_string(), name.to_owned(), arguments.to_string())
+        .await;
+    Some(match done {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
+        Err(error) => Err(coordinator_failure(&error.code, error.message)),
+    })
+}
+
+/// The MCP error of an orchestrator refusal `code`; a code with no row is a service error.
+fn coordinator_failure(code: &str, message: String) -> OpError {
+    match micold_core::mcp::errors::refusal(code) {
+        Some(row) => OpError::new(row.category, message).with_code(row.code),
+        None => OpError::new(ErrorCategory::ServiceError, message),
+    }
 }
 
 /// `list_sessions` with a gateway: this daemon's rows and those of the other daemons of the
@@ -583,6 +665,11 @@ async fn dispatch(
             outcome,
             reply,
         } => report_review_comment(&state, caller, comment, outcome, reply).await,
+        // Served by the orchestrator through `coordinator_route`: a daemon with no gateway has
+        // no coordinator to message.
+        Operation::Message { tool, .. } => Err(OpError::service_error(format!(
+            "{tool} needs this daemon linked to an orchestrator"
+        ))),
         read => {
             blocking(move || {
                 let requester = Requester::Local(resolve_caller(&state, caller)?.0);
@@ -745,6 +832,7 @@ fn with_context<T>(
         resume_skips: &skips,
         parents: &parents,
         scope: &scope,
+        standings: &Standings::of(state, &project.path),
     })
 }
 
@@ -796,6 +884,7 @@ fn read_call(
             requester.require_local()?;
             with_context(state, requester, |c| Ok(c.neighbourhood(state.max_depth())))
         }
+        Operation::StartCapacity => Ok(start_capacity(state)),
         Operation::ListWorktrees { parent } => read_worktrees(state, requester, parent.as_ref()),
         Operation::ListBranches => {
             requester.require_local()?;
@@ -827,6 +916,7 @@ fn read_call(
         | Operation::InterruptSession { .. }
         | Operation::DeleteSession { .. }
         | Operation::DeleteWorktree { .. }
+        | Operation::Message { .. }
         | Operation::ReportReviewComment { .. } => {
             unreachable!("mutating tools are dispatched by call")
         }
@@ -1003,6 +1093,14 @@ fn resolve_caller(
             None => SessionLocation::Default,
         },
         provider: me.provider,
+        role: state
+            .session_standings(&project.path)
+            .get(&caller)
+            .map_or(micold_core::depth::Role::Worker, |standing| standing.role()),
+        rules: state
+            .config_current()
+            .map(|config| config.session.role_rules)
+            .unwrap_or_default(),
     };
     Ok((who, project))
 }
@@ -1010,6 +1108,7 @@ fn resolve_caller(
 /// What policy says about `operation` from `who`: `None` to go ahead, `Some` to ask the user
 /// first (FR-014), or the refusal that is the call's failure.
 fn policy_for(who: &Caller, operation: &Operation) -> Result<Option<ConfirmedOp>, OpError> {
+    warn_role_rows(who, operation);
     decided(policy::decide(
         who,
         operation,
@@ -1032,6 +1131,75 @@ fn cross_session_policy(
         &TargetFacts::default(),
         state.cross_session_access(),
     ))
+}
+
+/// The gate's settings and what it reads (spec 2449), the one pair [`check_start_gate`] and
+/// `start_capacity` both take, from the daemon's own readings (#2452).
+fn start_gate_inputs(
+    state: &DaemonState,
+) -> (
+    micold_core::start_gate::StartGate,
+    micold_core::start_gate::Readings,
+) {
+    (
+        crate::facts_readings::gate(state),
+        crate::facts_readings::readings(state),
+    )
+}
+
+/// The start gate and cap (spec 2449): refuse `no_capacity` when this daemon cannot hold one more
+/// worker, or its memory or load is short; in `warn` mode only log it. Reads the daemon's own
+/// cgroup through the sampler's last figures, the load and the live sessions, on every call.
+/// `start_capacity` reads through the same [`start_gate_inputs`], so the refusal and the view
+/// cannot disagree.
+fn check_start_gate(state: &DaemonState, who: &Caller) -> Result<(), OpError> {
+    use micold_core::start_gate as gate;
+    let (settings, readings) = start_gate_inputs(state);
+    // Sessions a tool creates are stored as workers (spec 2414).
+    let Err(refusal) = gate::decide(&readings, &settings, micold_core::depth::Role::Worker) else {
+        return Ok(());
+    };
+    if settings.mode == micold_core::mcp::policy::RuleMode::Warn {
+        tracing::warn!(
+            "start gate in warn mode, start allowed: session={} no_capacity: {}",
+            who.session.0,
+            refusal.reason
+        );
+        return Ok(());
+    }
+    Err(OpError::no_capacity(&refusal.reason))
+}
+
+/// `start_capacity` (spec 2449 FR-007, FR-008): the cap, the live counts, the free worker slots
+/// and the verdict a worker start gets, from the readings a start is judged by. Read-only; the
+/// mode is reported, and in `warn` mode `admit` is still the verdict, not what a start does.
+fn start_capacity(state: &DaemonState) -> Value {
+    use micold_core::start_gate as gate;
+    let (settings, readings) = start_gate_inputs(state);
+    let view = gate::capacity(&readings, &settings, micold_core::depth::Role::Worker);
+    json!({
+        "mode": settings.mode,
+        "cap": view.cap,
+        "live_workers": view.live_workers,
+        "live_coordinators": view.live_coordinators,
+        "free_workers": view.free_workers,
+        "admit": view.verdict.is_ok(),
+        "reason": view.verdict.as_ref().err().map(|refusal| refusal.reason.as_str()),
+    })
+}
+
+/// Logs each role row (spec 2416) that only warns for this call: it goes through this release.
+fn warn_role_rows(who: &Caller, operation: &Operation) {
+    for row in policy::role_warnings(who, operation) {
+        let line = format!(
+            "role rule in warn mode, call allowed: session={} tool={} code={}: {}",
+            who.session.0,
+            operation.tool_name(),
+            row.code(),
+            row.reason()
+        );
+        tracing::warn!("{line}");
+    }
 }
 
 /// A policy decision as a call's result.
@@ -1250,6 +1418,7 @@ async fn session_row_now(
             resume_skips: &skips,
             parents: &parents,
             scope: &scope,
+            standings: &Standings::of(&st, &project.path),
         }
         .get_session(session)
     })
@@ -1939,6 +2108,8 @@ async fn create_literal_worktree(
         Ok((who, project, scope))
     })
     .await?;
+    // The parent as the agent passed it, for the role row on an explicit parent (spec 2416).
+    let named_parent = parent.clone();
     let parent = parent_choice(&who, &project, &scope, parent.as_ref())?;
     let dir_name = match &name {
         Some(name) => checked_dir_name(name)?,
@@ -1974,7 +2145,7 @@ async fn create_literal_worktree(
             name,
             mode: mode.clone(),
             start: start.clone(),
-            parent: None,
+            parent: named_parent,
         }),
     )?;
 
@@ -2076,6 +2247,7 @@ async fn create_with_optional_session(
             parameters: Default::default(),
         },
     )?;
+    check_start_gate(state, who)?;
     // Before the worktree exists, so a refused call leaves none (FR-007).
     check_structured_mode(cli, &start.parameters)?;
     let prompt = first_prompt_for(
@@ -2200,6 +2372,7 @@ async fn worktree_row(
             resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
+            standings: &Standings::of(&st, &project.path),
         };
         context
             .worktree_rows()
@@ -2387,7 +2560,11 @@ async fn start_session(
     ) {
         // Another session of its worktree is live (feature 776, FR-013): refused, naming it,
         // before the session is shown `Starting` or anything is spawned.
-        if let Some(refusal) = state.start_refusal(session, additional) {
+        if let Some(refusal) = state.start_refusal_in(
+            session,
+            additional,
+            micold_core::occupancy::agent_start_block_text,
+        ) {
             return Err(OpError::new(ErrorCategory::Conflict, refusal));
         }
         // The sidebar's `SessionStart`: bringing an existing session back is a resume. Every
@@ -2626,6 +2803,22 @@ async fn deliver_structured(
     Ok(json!({}))
 }
 
+/// After a `send_parent_input` typed `text`, the orchestrator records it as a message when the
+/// caller is a coordinator's worker (#2778 FR-031). Best effort: the text was delivered, so a
+/// failed record (no gateway, or the caller is no worker) is logged and the reply stands.
+async fn record_parent_input(gateway: Option<&dyn PeerGateway>, caller: SessionId, text: &str) {
+    let Some(gateway) = gateway else {
+        return;
+    };
+    let args = json!({ "text": text }).to_string();
+    if let Err(error) = gateway
+        .coordinator_call(caller.0.to_string(), "send_parent_input".to_owned(), args)
+        .await
+    {
+        tracing::debug!(code = %error.code, "send_parent_input not recorded: {}", error.message);
+    }
+}
+
 /// `send_parent_input` (spec 1945, contracts/mcp-neighbourhood.md, D4): the caller's parent and its
 /// target session, refused per the contract's table with nothing typed; then exactly what
 /// [`send_session_input`] does with that session ([`deliver_input`]), so its policy, confirmation,
@@ -2802,14 +2995,15 @@ async fn create_session(
     .await?;
     // Before policy, mode, occupancy and the CLI (spec 2286, FR-005); `start_session` and resume
     // are never refused for depth.
+    let depth = match &worktree {
+        WorktreeRef::Default => Depth(0),
+        WorktreeRef::Named(dir) => micold_core::worktree_parent::depth_of(
+            &state.worktree_parent_views(&project.path),
+            Some(dir),
+        ),
+    };
     if let WorktreeRef::Named(dir) = &worktree {
-        let (depth, max) = (
-            micold_core::worktree_parent::depth_of(
-                &state.worktree_parent_views(&project.path),
-                Some(dir),
-            ),
-            state.max_depth(),
-        );
+        let max = state.max_depth();
         if depth.0 > max.get() {
             let refusal = micold_core::depth::DepthRefusal {
                 attempted: depth,
@@ -2833,6 +3027,7 @@ async fn create_session(
             parameters: Default::default(),
         },
     )?;
+    check_start_gate(state, &who)?;
     // Before the occupancy check and anything created (FR-006, FR-007).
     check_structured_mode(cli, &parameters)?;
 
@@ -2885,6 +3080,9 @@ async fn create_session(
             structured: parameters.structured,
             additional,
             parameters: Some(&parameters),
+            // What the limit check above admitted, stored with the session (spec 2414 FR-001);
+            // no argument of the call reaches the role or the depth.
+            standing: micold_core::depth::Standing::worker(depth),
         },
         first,
     )
@@ -2936,6 +3134,7 @@ async fn session_reply(
             resume_skips: &skips,
             parents: &parents,
             scope: &Scope::unrestricted(),
+            standings: &Standings::of(&st, &project.path),
         };
         context.get_session(session)
     })
@@ -2960,11 +3159,11 @@ async fn session_reply(
 }
 
 /// The refusal of a second session in a worktree (feature 776): category `Conflict`, naming the
-/// existing session, in `occupancy::refusal_text`'s words.
+/// existing session, in `occupancy::agent_refusal_text`'s words (no flag: an agent cannot pass it).
 fn occupied(existing: &micold_core::occupancy::ExistingSession, dir: &str) -> OpError {
     OpError::new(
         ErrorCategory::Conflict,
-        micold_core::occupancy::refusal_text(existing, &crate::catalog::location_of(dir)),
+        micold_core::occupancy::agent_refusal_text(existing, &crate::catalog::location_of(dir)),
     )
 }
 
@@ -3128,6 +3327,25 @@ struct Context<'a> {
     parents: &'a BTreeMap<String, ParentView>,
     /// What the caller may see (spec 1857, FR-015).
     scope: &'a Scope,
+    /// The role and depth stored for each session and worktree (spec 2414).
+    standings: &'a Standings,
+}
+
+/// What was stored at creation for a project's sessions and worktrees (spec 2414 FR-005): the
+/// answers of `neighbourhood`, read from the records and never computed from `max_depth`.
+#[derive(Default)]
+struct Standings {
+    sessions: BTreeMap<SessionId, Standing>,
+    worktrees: BTreeMap<String, Standing>,
+}
+
+impl Standings {
+    fn of(state: &DaemonState, project: &std::path::Path) -> Self {
+        Self {
+            sessions: state.session_standings(project),
+            worktrees: state.worktree_standings(project),
+        }
+    }
 }
 
 /// A row's `parent` and `parent_state` (spec 1857, FR-008, FR-009); both omitted when there is no
@@ -3219,24 +3437,25 @@ impl Context<'_> {
     /// siblings and direct children, each with its sessions as `list_sessions` gives them, from the
     /// same derivation as [`Scope`]. Rows pass the scope too, as a defence in depth (SC-005).
     ///
-    /// Spec 2286 (contracts/mcp-depth.md): the answer carries `max`, the maximum in force, and each
-    /// entry its depth and the role that depth has under `max`.
+    /// Spec 2286 (contracts/mcp-depth.md): the answer carries `max`, the maximum in force. Spec 2414
+    /// (contracts/mcp-role.md): each entry and each session row carries the depth and role stored
+    /// at creation, and `session` is the caller's own, so no role is derived from the depth.
     fn neighbourhood(&self, max: MaxDepth) -> Value {
         let own = self.me().worktree_dir.as_deref();
         let live = live_dirs(self.project);
         if own.is_some_and(|dir| !live.contains(dir)) {
             return json!({
                 "max_depth": max.get(),
+                "session": standing_json(self.caller_standing()),
                 "worktree": null, "parent": null, "siblings": [], "children": [],
                 "note": "this session's worktree is not known to the daemon",
             });
         }
         let near = neighbourhood(&live, self.parents, own);
-        let placed = |depth: Depth| json!({"depth": depth.0, "role": Role::of(depth, max)});
         // `dir` is a worktree directory, `None` the project root; a live directory named
         // `default` is a worktree like any other.
         let entry = |dir: Option<&str>| {
-            let mut entry = placed(depth_of(self.parents, dir));
+            let mut entry = standing_json(self.worktree_standing(dir));
             entry["ref"] = json!(dir.unwrap_or(WorktreeRef::DEFAULT));
             entry["sessions"] = json!(self.rows_in(dir));
             entry
@@ -3267,11 +3486,13 @@ impl Context<'_> {
                 });
                 (parent, note)
             }
-            // A removed parent keeps the depth it had: one above the caller's.
+            // A removed parent keeps the depth it had: one above the caller's. Nothing is stored
+            // for it any more, so it reads as a worker.
             Some(ParentSide::Removed { last_name }) => (
                 {
-                    let own_depth = depth_of(self.parents, own);
-                    let mut parent = placed(Depth(own_depth.0.saturating_sub(1)));
+                    let own_depth = self.worktree_standing(own).depth();
+                    let mut parent =
+                        standing_json(Standing::worker(Depth(own_depth.0.saturating_sub(1))));
                     parent["ref"] = json!(last_name);
                     parent["state"] = json!("removed");
                     parent["recorded"] = json!(true);
@@ -3302,6 +3523,7 @@ impl Context<'_> {
             .collect();
         let mut out = json!({
             "max_depth": max.get(),
+            "session": standing_json(self.caller_standing()),
             "worktree": entry(own),
             "parent": parent,
             "siblings": siblings,
@@ -3319,8 +3541,45 @@ impl Context<'_> {
             .sessions
             .iter()
             .filter(|s| s.worktree_dir.as_deref() == dir && self.scope.allows_session(s))
-            .map(|s| self.session_row(s))
+            .map(|s| {
+                let mut row = self.session_row(s);
+                let standing = self.session_standing(s);
+                row["depth"] = json!(standing.depth().0);
+                row["role"] = json!(standing.role());
+                row
+            })
             .collect()
+    }
+
+    /// The standing stored for worktree `dir` (`None` is the project root, a worker at depth 0);
+    /// a worktree with no record reads as a worker at the depth its link gives (FR-007).
+    fn worktree_standing(&self, dir: Option<&str>) -> Standing {
+        match dir {
+            None => Standing::worker(Depth(0)),
+            Some(dir) => self
+                .standings
+                .worktrees
+                .get(dir)
+                .copied()
+                .unwrap_or_else(|| Standing::worker(depth_of(self.parents, Some(dir)))),
+        }
+    }
+
+    /// The standing stored with session `s`, read from its record and never from the call; a
+    /// session with no record of one is a worker at the depth of its location (FR-007).
+    fn session_standing(&self, s: &SessionSummary) -> Standing {
+        self.standings
+            .sessions
+            .get(&s.id)
+            .copied()
+            .unwrap_or_else(|| {
+                Standing::worker(self.worktree_standing(s.worktree_dir.as_deref()).depth())
+            })
+    }
+
+    /// The caller's own stored role and depth (spec 2414 FR-005).
+    fn caller_standing(&self) -> Standing {
+        self.session_standing(self.me())
     }
 
     /// `default` first, then every worktree the sidebar lists.
@@ -3497,6 +3756,11 @@ impl Context<'_> {
             _ => s.provider.tool_name(),
         }
     }
+}
+
+/// A stored standing as the `depth` and `role` fields of a tool answer.
+fn standing_json(standing: Standing) -> Value {
+    json!({"depth": standing.depth().0, "role": standing.role()})
 }
 
 /// A path in the platform's native form (EC-17). Git prints Windows paths with forward slashes;
@@ -3880,5 +4144,22 @@ mod requester_tests {
         let mut args = json!({ "session": "zz:s2" });
         let done = peer_read(&state, sid(1), &gateway, "get_session", &mut args).await;
         assert_eq!(done.unwrap().unwrap_err().category, ErrorCategory::NotFound);
+    }
+}
+
+#[cfg(test)]
+mod coordinator_route_tests {
+    use super::*;
+
+    /// A refusal code with a table row keeps its code and category; an unknown one is a service
+    /// error. The message names no daemon.
+    #[test]
+    fn an_orchestrator_refusal_keeps_its_row() {
+        let known = coordinator_failure("project_not_assigned", "p".into());
+        assert_eq!(known.code, Some("project_not_assigned"));
+        assert_eq!(known.category, ErrorCategory::RefusedByPolicy);
+        let unknown = coordinator_failure("mystery", "x".into());
+        assert_eq!(unknown.code, None);
+        assert_eq!(unknown.category, ErrorCategory::ServiceError);
     }
 }

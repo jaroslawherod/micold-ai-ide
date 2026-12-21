@@ -5,13 +5,18 @@ Spec: FR-014 to FR-017, SC-002, SC-003, SC-008. The rows are the spec's Inventor
 ## The job
 
 `kube-prod-e2e` stays one job name (`ci-complete` needs it; `local-stack-kind` is deleted from the workflow, `needs`, the verdict script and its test, the classify test and `.gitattributes`).
-A matrix `shard: [prod, local, upgrade]` (M1 adds `prod` and `local`, M2 adds `upgrade`; M1 also has the temporary `proof` shard):
+A matrix `shard: [prod, local-a, local-b, upgrade-a, upgrade-b, upgrade-c]` (before T037: `[prod, local, upgrade]`) (M1 adds `prod` and `local`, M2 adds `upgrade`; M1 also has the temporary `proof` shard):
 
 | Shard | Script | Cluster | Rows |
 |---|---|---|---|
 | `prod` | `scripts/e2e-kind-prod.sh` | `micold-prod` (`deploy/kind/prod.yaml`: Envoy Gateway, Gateway API, CloudNativePG) | P1..P8 |
-| `local` | `scripts/e2e-kind-local.sh` | `micold-local` (the script's own cluster and data mount) | S1..S4 (prelude steps), L01..L15, B1..B3 |
-| `upgrade` (M2) | `scripts/e2e-kind-upgrade.sh` | `micold-local` (old stack, then the new one) | S5, M1..M9 |
+| `local-a` (T037) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=a`) | `micold-local` (the script's own cluster and data mount) | S1..S4 (prelude steps), L01..L09, L11..L14, L16, L17, B3 |
+| `local-b` (T037) | `scripts/e2e-kind-local.sh` (`MICOLD_E2E_PART=b`) | `micold-local` (its own new cluster) | L10, L15, B1, B2 |
+| `upgrade-a` (M2, T037) | `scripts/e2e-kind-upgrade.sh` (`MICOLD_E2E_PART=a`) | `micold-local` (old stack, then the new one) | S5, M1..M7, M9 |
+| `upgrade-b` (T037) | `scripts/e2e-kind-upgrade.sh` (`MICOLD_E2E_PART=b`) | `micold-local` (old stack with state as its start, then the new one on copies) | M3b (the cases (b) and (c) of M3) |
+| `upgrade-c` (T037) | `scripts/e2e-kind-upgrade.sh` (`MICOLD_E2E_PART=c`) | `micold-local` (old stack with state as its start, then three seeded faults on copies) | M8 |
+
+T037 (SC-008): `local` (24 to 27 min) and `upgrade` (31 to 33 min) ran over the 25 minute cap, so each is split in parts, one shard each, every shard `timeout-minutes: 25`.
 
 Each shard: `needs: [classify, e2e-images]`, the `if` of both old jobs (not cancelled, `classify` and `e2e-images` succeeded, not docs-only, `run_e2e == 'true'`: a pull request needs the `run-e2e` label, `main` and the nightly always),
 `timeout-minutes: 25`, the images from `./.github/actions/load-e2e-images`, tools installed by `scripts/install-kube-tools.sh kind kubectl helm cloudnative-pg` (prod adds `gateway-api envoy-gateway`),
@@ -39,9 +44,9 @@ the workflow's matrix has a shard without a registry row or a registry shard wit
 | L05 | local | every daemon container 4 CPU / 8Gi limits and 500m / 512Mi requests; the orchestrator none (the container list differs) |
 | L06 | local | the session probe against the daemon pod: every bullet of the spec's L06 with `kubectl exec pod/micold-daemon-0 -c daemon`; the "daemon restarts" step kills the daemon process of the pod's container (restart count rises, back online, stateless) |
 | L07 | local | marker row, orchestrator pod deleted, stack stopped (cluster kept), database pod deleted and rolled; marker and daemons still there; probe through fresh forwards on 18730/18731; **FR-015**: a daemon pod deleted returns under its name, online, with its volume content and without a new token |
-| L08 | local | **SC-006**: `reusing cluster micold-local`; `up` at most 70 percent of L01 (the reuse ratio is asserted here, failing above 0.70); the database files under `<data>/cnpg`, the daemons' under `<data>/daemon-pvc-<i>`, the orchestrator's under `<data>/orchestrator-pvc` |
+| L08 | local | **SC-006**: `reusing cluster micold-local`; `up` at most 70 percent of L01 (the reuse ratio is asserted here, failing above 0.70); a dump under `<data>/dumps`, the daemons' under `<data>/daemon-pvc-<i>`, the orchestrator's under `<data>/orchestrator-pvc` |
 | L09 | local | a stopped node: `is stopped; starting it`; probe, daemons, marker |
-| L10 | local | cluster deleted, data kept: new cluster, no `reusing cluster`; probe, daemons, marker, daemon rows; **no new enrollment token used** (SC-005); the database-level assertion of the proof (`e2e-kind-cnpg-persist.sh`) |
+| L10 | local | cluster deleted, data kept: new cluster, no `reusing cluster`; probe, daemons, marker, daemon rows; **no new enrollment token used** (SC-005); the marker row and the projects come back from the dump written at `down` (restore at `up`), and a dump written by the CronJob is newer than the last 10 minutes |
 | L11 | local | `down` keeps the data directory; `reset` without `sudo` removes it; `reset` with nothing exits 0 |
 | L12 | local | `MICOLD_LOCAL_EPHEMERAL=1`, `MICOLD_LOCAL_DAEMONS=3`: probe; exactly the orchestrator pod, three daemon pods, the database pod and the web pod run (sidecar-specific: the container list became the pod list); `local-2` has `daemon-pvc-2`; TERM deletes the cluster |
 | L13 | local | on failure pods, `describe` and every container log are printed (and uploaded) |

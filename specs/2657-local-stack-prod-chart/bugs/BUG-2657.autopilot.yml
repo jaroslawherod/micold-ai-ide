@@ -1,0 +1,58 @@
+flow: bugfix
+issue: 2657
+slug: t036-carried-session-token
+input: "Bugfix 2657 T036"
+labels:
+  - "flow:feature"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-dxxprd
+started: 2026-12-20
+phase: pr
+next_step: review of part 5 (/tmp/scratch-2657/review-p5-prompt.txt), then push the branch; the orchestrator opens the PR (PR body /tmp/scratch-2657/pr-body.md)
+prs: []
+milestones:
+  - id: M1
+    tasks: T036a-T036c
+    tier: light
+    deliverable: a carried session is resumed with its task env; M4 asserts it
+    state: done
+tasks: []
+decisions:
+  - id: D1
+    phase: fix
+    question: not resume carried sessions, or give them the token
+    answer: give them the token (rehold of registry placements); FR-021 amended
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Decision"
+  - id: D2
+    phase: ci
+    question: the M2 probe says a stateless daemon forgets its session after a restart; narrow the carried re-hold or reconcile the probe
+    answer: reconcile the probe (#2309 amended FR-023; sessions are restored from their records on every restart); a carried session and an ordinary one are indistinguishable
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Follow-up: the M2 probe's expectation (CI, `upgrade` shard)"
+  - id: D3
+    phase: ci
+    question: M4 found no resumed carried session; assert it another way or drop the e2e assertion
+    answer: dropped it (superseded by D4)
+    by: agent-resolved
+    evidence: "superseded by D4"
+  - id: D4
+    phase: ci
+    question: Should the local-stack upgrade carry clone worktrees and Claude session history?
+    answer: "Carry them (skip build dirs): the migration copies .claude/worktrees (minus target dirs) and Claude's session history, so uncommitted work and resumable sessions survive; T036 ships with its e2e check"
+    by: jaro
+    evidence: "specs/2657-local-stack-prod-chart/bugs/BUG-2657.md#Follow-up: M4 found no carried session (CI, `upgrade` shard)"
+reviews:
+  - review: Review bug patch
+    round: 1
+    scope: M1
+    snapshot: "fe355ba2cc670984762c5cf0f6f51a3fd08b034b:00559ed275579e17b59c5288d2638c7523529f24"
+    head: 0e3096b118c41958a4da3a566f62ce80a17ca956
+    verdict: "MINOR-ONLY F1,F2 fixed (checked by targeted tests)"
+declined:
+  - 'review A F1: not applied as proposed (carried paths stay in ordered: a carried order adopts its project, so the guard would hide it); instead carried orders are sent only when the daemon lists no project of its own (carried_locations), test a_daemon_listing_a_project_of_its_own_is_left_alone_beside_a_carried_placement'
+handover: None.
+escalation: None.
+followups: []

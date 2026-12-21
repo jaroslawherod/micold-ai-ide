@@ -4,8 +4,9 @@
 #   checkpoint.sh "<unit description>" [<ledger>]
 #
 # Prints the branch and how it stands against origin/main (no fetch), up to 10 changed files, the
-# commits not on origin/main by patch, the ledger's Phase, Next step and open Handover or
-# escalation, and last the CONTEXT line of context.py.
+# commits not on origin/main (by tree: a squash merge counts as merged), the ledger's Phase, Next step and open Handover or
+# escalation, and last the CONTEXT line of context.py. With a ledger it also writes the unit's durable
+# state record, .autopilot/unit-state.json (unit-state.sh write); a failed write never fails the checkpoint.
 # Exit: context.py's (0 OK, 3 OVER: hand over, 2 context unknown).
 set -uo pipefail
 desc="${1:?usage: checkpoint.sh \"<unit description>\" [<ledger>]}"
@@ -20,8 +21,9 @@ if [ -n "$changed" ]; then
 else
   echo "CHANGED none"
 fi
-unmerged="$(git cherry origin/main HEAD 2>/dev/null | grep -c '^+')"
-echo "UNMERGED ${unmerged:-0} commit(s)"
+. "$here/unmerged-of.sh"
+unmerged="$(unmerged_count 2>/dev/null)" || unmerged=unknown
+echo "UNMERGED $unmerged commit(s)"
 git log --oneline -3 | sed 's/^/  /'
 
 if [ -n "$ledger" ] && [ -f "$ledger" ]; then
@@ -30,6 +32,7 @@ if [ -n "$ledger" ] && [ -f "$ledger" ]; then
   echo "NEXT $(next_step_of "$ledger")"
   ledger_note "$ledger" handover | head -5 | sed "s/^/HANDOVER /"
   ledger_note "$ledger" escalation | head -5 | sed "s/^/OPEN_ESCALATION /"
+  "$here/unit-state.sh" write "$ledger" 2>/dev/null || true
 elif [ -n "$ledger" ]; then
   echo "LEDGER missing: $ledger"
 fi

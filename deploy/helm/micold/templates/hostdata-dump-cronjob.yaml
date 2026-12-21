@@ -1,0 +1,52 @@
+{{- if and .Values.hostData.path .Values.hostData.dump.enabled .Values.cloudnativepg.enabled }}
+{{- /*
+#2657 FR-006 (plan D7): the database is kept by a logical dump, because CloudNativePG does not start
+on a kept data directory. Every 10 minutes: pg_dump -Fc as `app` from the primary Service into
+`<hostData.path>/dumps/app-<UTC time>.dump` (temp name, then rename); the newest 6 stay. The password
+comes from the operator's Secret `<cluster>-app` by secretKeyRef, never an argument.
+*/}}
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: {{ include "micold.fullname" . }}-db-dump
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: database-dump
+spec:
+  schedule: "*/10 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 1
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: dump
+              image: {{ .Values.postgres.image | quote }}
+              imagePullPolicy: IfNotPresent
+              command:
+                - sh
+                - -ec
+                - |
+                  f=/dumps/app-$(date -u +%Y%m%dT%H%M%SZ).dump
+                  pg_dump -Fc -h {{ include "micold.cnpgName" . }}-rw -U app -d app -f "$f.tmp"
+                  mv "$f.tmp" "$f"
+                  ls -1 /dumps/app-*.dump | sort | head -n -6 | xargs -r rm -f
+              env:
+                - name: PGPASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: {{ include "micold.cnpgName" . }}-app
+                      key: password
+              volumeMounts:
+                - name: dumps
+                  mountPath: /dumps
+          volumes:
+            - name: dumps
+              hostPath:
+                path: {{ trimSuffix "/" .Values.hostData.path }}/dumps
+                type: Directory
+{{- end }}

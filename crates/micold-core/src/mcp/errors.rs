@@ -56,6 +56,191 @@ impl ErrorCategory {
     }
 }
 
+/// One row of the refusal-code table (spec 2448, M23 of #2286): the stable `code` a failure
+/// carries, its category, why it happens, and what the agent should do `next`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Refusal {
+    pub code: &'static str,
+    pub category: ErrorCategory,
+    pub reason: &'static str,
+    pub next: &'static str,
+}
+
+const fn row(
+    code: &'static str,
+    category: ErrorCategory,
+    reason: &'static str,
+    next: &'static str,
+) -> Refusal {
+    Refusal {
+        code,
+        category,
+        reason,
+        next,
+    }
+}
+
+/// The shared refusal-code table. Each category has a row named after it, used when a failure
+/// names no more specific code; later milestones add their rows here.
+pub const REFUSALS: &[Refusal] = &[
+    row(
+        "not_found",
+        ErrorCategory::NotFound,
+        "the target does not exist, or is outside your project",
+        "list the targets (list_sessions, list_worktrees) and use one that exists",
+    ),
+    row(
+        "invalid_input",
+        ErrorCategory::InvalidInput,
+        "the arguments are malformed or do not fit the target",
+        "fix the arguments the message names and call again",
+    ),
+    row(
+        "conflict",
+        ErrorCategory::Conflict,
+        "the target's current state does not allow the operation",
+        "read the target's state, resolve what the message names, then call again",
+    ),
+    row(
+        "refused_by_policy",
+        ErrorCategory::RefusedByPolicy,
+        "a rule forbids the operation, or the user declined it",
+        "do not repeat the call; ask the user or your coordinator",
+    ),
+    row(
+        "needs_confirmation",
+        ErrorCategory::NeedsConfirmation,
+        "the operation needs the user's answer and none came",
+        "follow the message: repeat with confirmation_id, or ask again when a window is open",
+    ),
+    row(
+        "service_error",
+        ErrorCategory::ServiceError,
+        "the service could not carry out an allowed, valid operation",
+        "retry later; report the message to the user if it repeats",
+    ),
+    row(
+        "depth_limit",
+        ErrorCategory::DepthLimit,
+        "the worktree would be deeper than session.max_depth",
+        "work in an existing worktree, or ask your coordinator to do it at a shallower level",
+    ),
+    row(
+        "no_capacity",
+        ErrorCategory::ServiceError,
+        "the start gate found no capacity to start another session: workers at the daemon's cap, or memory or load short",
+        "wait for a running session to finish, then call again",
+    ),
+    row(
+        "project_not_assigned",
+        ErrorCategory::RefusedByPolicy,
+        "the project named is not in the coordinator's selection (FR-010); nothing was created",
+        "ask the user to add the project to the coordinator's selection",
+    ),
+    row(
+        "invalid_argument",
+        ErrorCategory::InvalidInput,
+        "a coordinator call's argument is missing or not one non-empty string",
+        "fix the argument the message names and call again",
+    ),
+    row(
+        "internal",
+        ErrorCategory::ServiceError,
+        "the orchestrator could not carry out an allowed call",
+        "retry later; report the message to the user if it repeats",
+    ),
+    row(
+        "request_mismatch",
+        ErrorCategory::InvalidInput,
+        "the request id was used before with other input (FR-033); nothing was stored",
+        "use a new request_id, or repeat the first call's input exactly",
+    ),
+    row(
+        "already_answered",
+        ErrorCategory::Conflict,
+        "the question was answered first by someone else (FR-033); the message names who and what",
+        "read the answer the message gives; nothing more to do",
+    ),
+    row(
+        "question_closed",
+        ErrorCategory::Conflict,
+        "the question's asker is gone or it was dismissed",
+        "nothing to answer; call read_inbox for open questions",
+    ),
+    row(
+        "too_large",
+        ErrorCategory::InvalidInput,
+        "the subject is over 200 bytes or the body over 16 KiB",
+        "shorten it; put longer text in a file and give its path",
+    ),
+    row(
+        "worker_answer",
+        ErrorCategory::RefusedByPolicy,
+        "only a coordinator answers, escalates questions or closes units",
+        "ask your coordinator with ask_coordinator",
+    ),
+    row(
+        "coordinator_ask",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator does not ask itself or report done",
+        "ask the user with escalate_question, or answer the worker",
+    ),
+    row(
+        "worker_create_session",
+        ErrorCategory::RefusedByPolicy,
+        "a worker may not create sessions",
+        "ask your coordinator for another session",
+    ),
+    row(
+        "worker_create_worktree",
+        ErrorCategory::RefusedByPolicy,
+        "a worker may not create worktrees",
+        "ask your coordinator for a worktree",
+    ),
+    row(
+        "worker_delete",
+        ErrorCategory::RefusedByPolicy,
+        "a worker may not delete another session or worktree",
+        "ask your coordinator to delete it",
+    ),
+    row(
+        "worker_stop",
+        ErrorCategory::RefusedByPolicy,
+        "a worker may not stop another session",
+        "ask your coordinator to stop it",
+    ),
+    row(
+        "worker_interrupt",
+        ErrorCategory::RefusedByPolicy,
+        "a worker may not interrupt another session",
+        "ask your coordinator to interrupt it",
+    ),
+    row(
+        "coordinator_write_repo",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator may not write repository files or push",
+        "hand the change to a worker",
+    ),
+    row(
+        "agent_parent",
+        ErrorCategory::RefusedByPolicy,
+        "an agent may not pick a worktree's parent",
+        "call create_worktree without parent",
+    ),
+];
+
+/// The table row for `code`, if there is one.
+pub fn refusal(code: &str) -> Option<&'static Refusal> {
+    REFUSALS.iter().find(|r| r.code == code)
+}
+
+impl ErrorCategory {
+    /// The category's own row in [`REFUSALS`], used when a failure names no code.
+    pub fn refusal(self) -> &'static Refusal {
+        refusal(self.as_str()).expect("every category has a row in REFUSALS")
+    }
+}
+
 /// How a confirmation ended, when a call failed for want of one (spec 2349 FR-009).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -100,6 +285,8 @@ pub struct OpError {
     pub message: String,
     /// Set when the call failed for want of a confirmation.
     pub confirmation: Option<ConfirmationFailure>,
+    /// A code from [`REFUSALS`] more specific than the category's own row.
+    pub code: Option<&'static str>,
 }
 
 impl OpError {
@@ -108,6 +295,7 @@ impl OpError {
             category,
             message: message.into(),
             confirmation: None,
+            code: None,
         }
     }
 
@@ -124,6 +312,7 @@ impl OpError {
                 outcome,
                 id: Some(id),
             }),
+            code: None,
         }
     }
 
@@ -173,6 +362,7 @@ impl OpError {
                 outcome: ConfirmOutcomeKind::NoWindow,
                 id: None,
             }),
+            code: None,
         }
     }
 
@@ -191,6 +381,36 @@ impl OpError {
 
     pub fn not_found(message: impl Into<String>) -> Self {
         Self::new(ErrorCategory::NotFound, message)
+    }
+
+    /// A role row's refusal (spec 2416): `refused_by_policy`, the row's code in its `code` field
+    /// (spec 2448) and still leading the message.
+    pub fn refused_by_role(code: &'static str, reason: &str) -> Self {
+        Self::new(ErrorCategory::RefusedByPolicy, format!("{code}: {reason}")).with_code(code)
+    }
+
+    /// The start gate's refusal (spec 2449): a service error under the `no_capacity` code, the
+    /// message leading with the code like a role row's.
+    pub fn no_capacity(reason: &str) -> Self {
+        Self::new(
+            ErrorCategory::ServiceError,
+            format!("no_capacity: {reason}"),
+        )
+        .with_code("no_capacity")
+    }
+
+    /// This failure under a more specific `code`; it must be a row of [`REFUSALS`].
+    pub fn with_code(mut self, code: &'static str) -> Self {
+        debug_assert!(refusal(code).is_some(), "no refusal row for {code}");
+        self.code = Some(code);
+        self
+    }
+
+    /// The table row this failure carries: its code's, or its category's.
+    pub fn refusal(&self) -> &'static Refusal {
+        self.code
+            .and_then(refusal)
+            .unwrap_or_else(|| self.category.refusal())
     }
 
     pub fn invalid_input(message: impl Into<String>) -> Self {
@@ -227,7 +447,13 @@ pub fn tool_success(output: &Value) -> Value {
 
 /// The `CallToolResult` of a failed call.
 pub fn tool_failure(error: &OpError) -> Value {
-    let mut detail = json!({"category": error.category.as_str(), "message": error.message});
+    let row = error.refusal();
+    let mut detail = json!({
+        "category": error.category.as_str(),
+        "code": row.code,
+        "message": error.message,
+        "next": row.next,
+    });
     if let Some(confirmation) = error.confirmation {
         detail["confirmation"] =
             serde_json::to_value(confirmation).expect("a confirmation always serialises");
@@ -248,6 +474,59 @@ mod tests {
         get the answer";
     const EXPIRED_17: &str = "request 17 expired: it was not answered in time, or its answer was \
         already used; make the call again without confirmation_id to ask again";
+
+    #[test]
+    fn every_category_has_a_row_and_codes_are_unique() {
+        for category in ErrorCategory::ALL {
+            let row = category.refusal();
+            assert_eq!(row.category, category);
+        }
+        for (i, a) in REFUSALS.iter().enumerate() {
+            assert!(!a.next.is_empty() && !a.reason.is_empty(), "{}", a.code);
+            assert!(
+                REFUSALS[i + 1..].iter().all(|b| b.code != a.code),
+                "{}",
+                a.code
+            );
+        }
+        for code in [
+            "depth_limit",
+            "no_capacity",
+            "project_not_assigned",
+            "invalid_argument",
+            "internal",
+            "request_mismatch",
+            "already_answered",
+            "question_closed",
+            "too_large",
+        ] {
+            assert!(refusal(code).is_some(), "{code}");
+        }
+    }
+
+    #[test]
+    fn every_role_row_has_its_own_refusal_row() {
+        for role in crate::mcp::policy::RoleRow::ALL {
+            let row = refusal(role.code()).unwrap_or_else(|| panic!("no row for {}", role.code()));
+            assert_eq!(row.code, role.code());
+        }
+    }
+
+    #[test]
+    fn every_failure_carries_code_and_next() {
+        for category in ErrorCategory::ALL {
+            let result = tool_failure(&OpError::new(category, "m"));
+            let error = &result["structuredContent"]["error"];
+            assert_eq!(error["code"], category.as_str());
+            assert_eq!(error["next"], category.refusal().next);
+        }
+        let role = tool_failure(&OpError::refused_by_role("worker_stop", "r"));
+        assert_eq!(role["structuredContent"]["error"]["code"], "worker_stop");
+        assert_eq!(
+            role["structuredContent"]["error"]["next"],
+            refusal("worker_stop").unwrap().next
+        );
+    }
 
     #[test]
     fn outcome_kinds_serialise_snake_case() {
@@ -273,7 +552,9 @@ mod tests {
                 "content": [{"type": "text", "text": format!("needs_confirmation: {PENDING_17}")}],
                 "structuredContent": {"error": {
                     "category": "needs_confirmation",
+                    "code": "needs_confirmation",
                     "message": PENDING_17,
+                    "next": ErrorCategory::NeedsConfirmation.refusal().next,
                     "confirmation": {"outcome": "pending", "id": 17},
                 }},
                 "isError": true,

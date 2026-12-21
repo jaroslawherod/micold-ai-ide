@@ -1,0 +1,342 @@
+# The helper Jobs of the local stack's carry-over (#2657 M2, contracts/data-layout-migration.md).
+# scripts/lib/local-stack-migrate.sh renders one document per Job: it keeps the lines from
+# `# job: <name>` to the next `---` and substitutes names only (__NAME__, __NS__, __IMAGE__,
+# __SRC__, __DST__, __OUT__, __PATHS__, __CLUSTER__, __DAEMON__); never a secret.
+# The data directory is the node's /var/micold-local (deploy/kind/local.yaml): mounted whole and
+# readOnly at /old, and read-write only through subPath mounts of new-layout directories.
+# Every Job: backoffLimit 0, label micold.dev/migrate=<job>.
+---
+# job: digest
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: digest}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: digest}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      containers:
+        - name: digest
+          image: __IMAGE__
+          command:
+            - sh
+            - -ec
+            - |
+              umask 077
+              cd /old
+              paths=""
+              for p in postgres postgres-password orchestrator daemon-[0-9]*; do [ -e "$p" ] && paths="$paths $p"; done
+              [ -n "$paths" ] || { echo "no old path"; exit 3; }
+              # Paths the copy leaves out (build artifacts, caches, session history) are not compared.
+              set -f; pr=""; for e in __EXCL__; do pr="$pr -path */${e#/} -o"; done; set +f
+              { find $paths \( $pr -false \) -prune -o -exec stat -c '%n %s %a %u %Y' {} + | sort
+                find $paths \( $pr -false \) -prune -o -type f -exec sha256sum {} + | sort -k2; } >/new/migration/__OUT__.tmp
+              mv /new/migration/__OUT__.tmp /new/migration/__OUT__
+              # The recheck at `verified`: the old paths equal what they were when the old stack went quiet.
+              if [ __OUT__ != old.digest ]; then
+                cmp -s /new/migration/old.digest /new/migration/__OUT__ || { echo "OLD DATA CHANGED"; diff /new/migration/old.digest /new/migration/__OUT__ | head -20; exit 3; }
+              fi
+          volumeMounts:
+            - {name: data, mountPath: /old, readOnly: true}
+            - {name: data, mountPath: /new/migration, subPath: migration}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+---
+# job: space
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: space}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: space}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      containers:
+        - name: space
+          image: __IMAGE__
+          command:
+            - sh
+            - -ec
+            - |
+              cd /old
+              # What the copy will hold: file sizes outside the excluded paths, in KiB (rounded up).
+              set -f; pr=""; for e in __EXCL__; do pr="$pr -path */${e#/} -o"; done; set +f
+              need=$(find __PATHS__ \( $pr -false \) -prune -o -type f -exec stat -c %s {} + | awk '{ s += $1 } END { print int(s / 1024) + 1 }')
+              have=$(df -kP /new/migration | awk 'NR == 2 { print $4 }')
+              # An existing copy is reconciled by rsync, not made again, so what it holds is not needed again.
+              for d in /old/daemon-pvc-* /old/orchestrator-pvc; do
+                if [ -d "$d" ]; then have=$((have + $(du -sk "$d" | awk '{ print $1 }'))); fi
+              done
+              echo "SPACE need_kb=$need have_kb=$have"
+          volumeMounts:
+            - {name: data, mountPath: /old, readOnly: true}
+            - {name: data, mountPath: /new/migration, subPath: migration}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+---
+# job: copy
+# A .carrying sentinel marks a partial copy of ours, the only thing a rerun resumes (rsync) or clears
+# (cp). A destination without it and not empty is a finished copy: only compared.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: copy}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: copy}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      containers:
+        - name: copy
+          image: __IMAGE__
+          command:
+            - sh
+            - -ec
+            - |
+              src=/old/__SRC__ dst=/new/__DST__
+              [ -r "$src" ] || { echo "UNREADABLE $src"; exit 4; }
+              # Root reads through modes (CAP_DAC_OVERRIDE), so test the owner's read bit per file:
+              # a file its owner cannot read is one the old stack could not read either.
+              bad="$(find "$src" ! -type l ! -perm -u=r | head -5)"
+              [ -z "$bad" ] || { printf '%s\n' "$bad" | sed 's/^/UNREADABLE /'; exit 4; }
+              # rsync resumes a partial copy of ours (a stopped run); -c compares contents, as a crash can
+              # leave files of the right size and mtime with unflushed data. The paths in EXCL are left
+              # out and removed from a partial copy that holds them.
+              command -v rsync >/dev/null || apk add -q --no-cache rsync >/dev/null 2>&1 || { echo "NO RSYNC"; exit 5; }
+              set -f; ex=""; pr=""
+              for e in __EXCL__; do ex="$ex --exclude=$e"; pr="$pr -path */${e#/} -o"; done; set +f
+              if [ -z "$(ls -A "$dst")" ] || [ -e "$dst/.carrying" ]; then
+                touch "$dst/.carrying"
+                set -f; rsync -aHAXc --delete-excluded --filter='P /.carrying' $ex "$src/" "$dst/"; set +f
+              [ __SRC__ != orchestrator ] || rm -rf "$dst/ca"
+                touch "$dst/.carrying"
+              fi
+              list() { (cd "$1" && set -f && find . \( $pr -false \) -prune -o ! -name .carrying ! -path './ca' ! -path './ca/*' -exec stat -c '%n %a %u' {} + | sort
+                        find . \( $pr -false \) -prune -o -type f ! -name .carrying ! -path './ca/*' -exec sha256sum {} + | sort -k2); }
+              list "$src" >/tmp/src || { echo "UNREADABLE $src"; exit 4; }
+              list "$dst" >/tmp/dst
+              cmp -s /tmp/src /tmp/dst || { echo "MISMATCH __SRC__ __DST__"; diff /tmp/src /tmp/dst | head -20; exit 3; }
+              rm -f "$dst/.carrying"
+              echo "COPIED __SRC__ __DST__"
+          volumeMounts:
+            - {name: data, mountPath: /old, readOnly: true}
+            - {name: data, mountPath: /new/__DST__, subPath: __DST__}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+---
+# job: copy-pg
+# The old PGDATA copied to migration/pgdata-copy, then handed to UID 70 (the dump Job's user).
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: copy-pg}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: copy-pg}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      containers:
+        - name: copy-pg
+          image: __IMAGE__
+          command:
+            - sh
+            - -ec
+            - |
+              rm -rf /new/migration/pgdata-copy
+              cp -a /old/__SRC__ /new/migration/pgdata-copy
+              rm -f /new/migration/pgdata-copy/postmaster.pid
+              chown -R 70:70 /new/migration/pgdata-copy
+              chmod 0700 /new/migration/pgdata-copy
+              chgrp 70 /new/migration
+              chmod 0770 /new/migration
+          volumeMounts:
+            - {name: data, mountPath: /old, readOnly: true}
+            - {name: data, mountPath: /new/migration, subPath: migration}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+---
+# job: dump
+# Postgres on the copy, socket only; the dump is written only once it loads into an empty database
+# with the same table digests.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: dump}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: dump}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 70, runAsGroup: 70, runAsNonRoot: true}
+      containers:
+        - name: dump
+          image: __IMAGE__
+          env:
+            - {name: PGHOST, value: /tmp}
+            - {name: PGUSER, value: micold}
+            - {name: PGOPTIONS, value: "-c TimeZone=UTC -c DateStyle=ISO -c extra_float_digits=3"}
+          command:
+            - sh
+            - -ec
+            - |
+              umask 077
+              cd /new/migration
+              rm -f dump.sql dump.sql.tmp digests.old digests.check expected.json
+              echo 'local all all trust' >pgdata-copy/pg_hba.conf
+              pg_ctl -D pgdata-copy -l /tmp/pg.log -o "-c listen_addresses= -c unix_socket_directories=/tmp" -w start || { cat /tmp/pg.log; exit 5; }
+              digests() { printf '%s\n' "SELECT format('SELECT %L, count(*), coalesce(md5(string_agg(t::text, E''\\n'' ORDER BY t::text)), '''') FROM public.%I t', tablename, tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename \gexec" | psql -X -At -v ON_ERROR_STOP=1 -d "$1"; }
+              pg_dump -d micold --no-owner --no-privileges >dump.sql.tmp
+              digests micold >digests.old
+              # The old orchestrator keeps its projects in project_registry (by identity); a database from before it has none.
+              registry="'[]'::json"
+              [ "$(psql -X -At -v ON_ERROR_STOP=1 -d micold -c "SELECT to_regclass('public.project_registry') IS NOT NULL")" = t ] \
+                && registry="(SELECT coalesce(json_agg(json_build_object('identity', identity, 'name', name) ORDER BY identity), '[]') FROM project_registry)"
+              psql -X -At -v ON_ERROR_STOP=1 -d micold -c "SELECT json_build_object(
+                'registry', $registry,
+                'projects', (SELECT coalesce(json_agg(json_build_object('id', id, 'name', name) ORDER BY id), '[]') FROM projects),
+                'sessions', (SELECT coalesce(json_agg(json_build_object('id', id, 'daemon_id', daemon_id, 'project_id', project_id) ORDER BY id), '[]') FROM sessions),
+                'daemons', (SELECT coalesce(json_agg(json_build_object('id', id, 'name', name) ORDER BY id), '[]') FROM daemons))" >expected.json
+              createdb -T template0 migrate_check
+              psql -X -q -v ON_ERROR_STOP=1 --single-transaction -d migrate_check -f dump.sql.tmp >/dev/null
+              digests migrate_check >digests.check
+              pg_ctl -D pgdata-copy -m fast -w stop
+              cmp -s digests.old digests.check || { echo "DIGEST MISMATCH"; diff digests.old digests.check | head -20; exit 3; }
+              chmod 0644 expected.json
+              mv dump.sql.tmp dump.sql
+              echo "DUMPED $(wc -l <digests.old) tables"
+          volumeMounts:
+            - {name: data, mountPath: /new/migration, subPath: migration}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+---
+# job: clean-pg
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: clean-pg}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: clean-pg}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      containers:
+        - name: clean-pg
+          image: __IMAGE__
+          command: [sh, -ec, "rm -rf /new/migration/pgdata-copy"]
+          volumeMounts:
+            - {name: data, mountPath: /new/migration, subPath: migration}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+---
+# job: restore
+# In the release namespace (the app Secret is mounted from there), as UID 70, connecting as app.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: restore}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: restore}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 70, runAsGroup: 70, runAsNonRoot: true}
+      containers:
+        - name: restore
+          image: __IMAGE__
+          env:
+            - {name: PGHOST, value: __CLUSTER__-rw}
+            - {name: PGUSER, value: app}
+            - {name: PGDATABASE, value: app}
+            - {name: PGPASSFILE, value: /tmp/pgpass}
+            - {name: PGOPTIONS, value: "-c TimeZone=UTC -c DateStyle=ISO -c extra_float_digits=3"}
+          command:
+            - sh
+            - -ec
+            - |
+              umask 077
+              cp /secret/pgpass /tmp/pgpass
+              psql -X -q -v ON_ERROR_STOP=1 -c 'DROP SCHEMA public CASCADE' -c 'CREATE SCHEMA public'
+              psql -X -q -v ON_ERROR_STOP=1 --single-transaction -f /new/migration/dump.sql >/dev/null
+              printf '%s\n' "SELECT format('SELECT %L, count(*), coalesce(md5(string_agg(t::text, E''\\n'' ORDER BY t::text)), '''') FROM public.%I t', tablename, tablename) FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename \gexec" | psql -X -At -v ON_ERROR_STOP=1 >/tmp/digests
+              cmp -s /new/migration/digests.old /tmp/digests || { echo "DIGEST MISMATCH"; diff /new/migration/digests.old /tmp/digests | head -20; exit 3; }
+              foreign=$(psql -X -At -c "SELECT (SELECT count(*) FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND pg_get_userbyid(c.relowner) <> 'app') + (SELECT count(*) FROM pg_namespace WHERE nspname = 'public' AND pg_get_userbyid(nspowner) <> 'app')")
+              [ "$foreign" = 0 ] || { echo "FOREIGN OWNED $foreign"; exit 6; }
+              echo "RESTORED $(wc -l </tmp/digests) tables"
+          volumeMounts:
+            - {name: data, mountPath: /new/migration, subPath: migration, readOnly: true}
+            - {name: app, mountPath: /secret, readOnly: true}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+        - {name: app, secret: {secretName: __CLUSTER__-app, items: [{key: pgpass, path: pgpass}]}}
+---
+# job: row-delete
+# Deletes one daemons row (R9) in the new database only, as app.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: row-delete}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: row-delete}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 70, runAsGroup: 70, runAsNonRoot: true}
+      containers:
+        - name: row-delete
+          image: __IMAGE__
+          env:
+            - {name: PGHOST, value: __CLUSTER__-rw}
+            - {name: PGUSER, value: app}
+            - {name: PGDATABASE, value: app}
+            - {name: PGPASSFILE, value: /tmp/pgpass}
+          command:
+            - sh
+            - -ec
+            - |
+              umask 077
+              cp /secret/pgpass /tmp/pgpass
+              psql -X -At -v ON_ERROR_STOP=1 -c "DELETE FROM daemons WHERE id = '__DAEMON__'"
+          volumeMounts:
+            - {name: data, mountPath: /new/migration, subPath: migration, readOnly: true}
+            - {name: app, mountPath: /secret, readOnly: true}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+        - {name: app, secret: {secretName: __CLUSTER__-app, items: [{key: pgpass, path: pgpass}]}}
+---
+# job: remove
+# remove-old-layout --yes, for the paths the host user cannot remove: the data directory read-write.
+apiVersion: batch/v1
+kind: Job
+metadata: {name: __NAME__, namespace: __NS__, labels: {micold.dev/migrate: remove}}
+spec:
+  backoffLimit: 0
+  template:
+    metadata: {labels: {micold.dev/migrate: remove}}
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      securityContext: {runAsUser: 0, runAsGroup: 0}
+      containers:
+        - name: remove
+          image: __IMAGE__
+          command: [sh, -ec, "cd /data && rm -rf __PATHS__"]
+          volumeMounts:
+            - {name: data, mountPath: /data}
+      volumes:
+        - {name: data, hostPath: {path: /var/micold-local, type: Directory}}
+---

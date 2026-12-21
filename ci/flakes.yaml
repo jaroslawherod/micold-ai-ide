@@ -1,0 +1,18 @@
+# Known CI flakes (#2716). scripts/ci-triage.sh reads this file and calls a failed job KNOWN_FLAKE
+# when its log matches an entry's signature. Every entry needs all three keys, and `issue` links the
+# issue that tracks the flake; an entry without one is rejected.
+#
+#   flakes:
+#     - id: short-kebab-id
+#       issue: https://github.com/<owner>/<repo>/issues/<n>   # or #<n>
+#       signature: 'extended regex matched against one log line'
+flakes:
+  # kind load leaves an image off the node; e2e-kind-local.sh B2 reports it as the image list of
+  # an `up` that failed for another reason (#2717: runs 50301350654 and 50309047846).
+  - id: kind-load-missing-image
+    issue: https://github.com/jaroslawherod/micold-ai-ide/issues/2469
+    signature: 'after kind load; it holds:|up failed for another reason than the seeded breakage: docker\.io/library/micold-'
+  # e2e-kind-local.sh L09: the stack exits after the kind node restarts (#2717: 4 of the 20 runs).
+  - id: l09-stopped-node
+    issue: https://github.com/jaroslawherod/micold-ai-ide/issues/2738
+    signature: 'check: L09 FAILED exit 1 of stopped_node'

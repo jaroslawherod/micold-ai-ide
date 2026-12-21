@@ -71,6 +71,8 @@ pub struct ApiError {
     pub reason: Option<String>,
     /// For logs.
     pub message: String,
+    /// The daemon's refusal detail, when it sent one (the session an area holds, #2460).
+    pub detail: Option<String>,
 }
 
 impl ApiError {
@@ -80,6 +82,7 @@ impl ApiError {
             code,
             reason: None,
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -89,6 +92,7 @@ impl ApiError {
             code: ErrorCode::Refused,
             reason: Some(reason.into()),
             message: message.into(),
+            detail: None,
         }
     }
 
@@ -421,6 +425,49 @@ pub trait LinkDirectory: Send + Sync {
     fn provisioning(&self) -> Option<Arc<super::provisioning::ProvisioningService>> {
         None
     }
+    /// Ask `daemon` about a coordinator's state area (#2460, contracts/link-protocol.md); refused
+    /// `daemon_too_old` for a daemon that did not announce `coordinator-area/1`. A test double
+    /// holds no areas.
+    fn coordinator_area<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _ask: super::coordinator_runtime::AreaAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        async {
+            Err(ApiError::refused(
+                "unsupported",
+                "no daemon holds a state area here",
+            ))
+        }
+        .boxed()
+    }
+    /// Lay out a several-repository workspace root on `daemon` and start the session there
+    /// (#2778 M2); refused `daemon_too_old` for a daemon that did not announce
+    /// `workspace-provision/1`. A test double has no daemon to ask.
+    fn provision_workspace<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _ask: super::link_start::WorkspaceAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Restore a coordinator's state area on `daemon` from its backup (#2460 M5, FR-024): the
+    /// bundle in parts on one conversation, the last part's answer handed back. Refused
+    /// `daemon_too_old` for a daemon that did not announce `coordinator-area-restore/1`, and
+    /// `bundle_invalid` when the daemon could not verify it. A test double holds no areas.
+    fn restore_coordinator_area<'a>(
+        &'a self,
+        _daemon: &'a str,
+        _restore: super::coordinator_hooks::AreaRestore,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        async {
+            Err(ApiError::refused(
+                "unsupported",
+                "no daemon holds a state area here",
+            ))
+        }
+        .boxed()
+    }
     /// The time the enrollment rules read, Unix seconds.
     fn enrollment_now(&self) -> u64 {
         std::time::SystemTime::now()
@@ -713,6 +760,17 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, project, branch, from);
         async { Err(unsupported()) }.boxed()
     }
+    /// Delete the worktree at `location` of `project` with its branch, stopping its sessions
+    /// (#2778 M2: a start that failed deletes what it made).
+    fn remove_worktree<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, project, location);
+        async { Err(unsupported()) }.boxed()
+    }
     /// `project`'s setup command, after replacing it when `change` is given: `Some(None)` clears
     /// it (#2061 M6a2).
     fn project_setup<'a>(
@@ -832,6 +890,8 @@ pub struct PrFileRequest {
 
 /// How long a daemon has for a GitHub or Jira read; it is awaited on the socket loop, as a create is.
 const GITHUB_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
+/// How long a state-area request may take: a first start creates a repository and a session.
+const COORDINATOR_AREA_DEADLINE: std::time::Duration = std::time::Duration::from_secs(60);
 
 /// How long a daemon has to create and start a session.
 const CREATE_DEADLINE: std::time::Duration = std::time::Duration::from_secs(30);
@@ -1008,8 +1068,15 @@ pub struct InProcess {
     /// One lock per daemon and project, held while its setup command is changed, sent to the
     /// daemon or forgotten with the project, so those never interleave.
     setup_locks: Mutex<std::collections::HashMap<(String, String), SetupLock>>,
+    /// Held shared while a location order reads its token and is delivered, and exclusively while a
+    /// token change is told to its holders: an order that read the old value reaches the daemon
+    /// before the change does, never after it (#2780).
+    token_changes: tokio::sync::RwLock<()>,
     /// One watch per online daemon, the feed's source of rows (BUG-2213).
     watches: super::watch::Watches,
+    /// Where a structured session the orchestrator started is recorded as a unit (#2450); `None`
+    /// without a store, which records nothing.
+    units: Option<Arc<dyn micold_core::orchestrator::UnitStore>>,
 }
 
 impl InProcess {
@@ -1025,6 +1092,63 @@ impl InProcess {
             jira: super::jira_api::JiraReader::default(),
             setup_commands: Mutex::default(),
             setup_locks: Mutex::default(),
+            token_changes: tokio::sync::RwLock::new(()),
+            units: None,
+        }
+    }
+
+    /// This directory, recording a started structured session in `units` (#2450).
+    pub fn with_units(
+        mut self,
+        units: Option<Arc<dyn micold_core::orchestrator::UnitStore>>,
+    ) -> Self {
+        self.units = units;
+        self
+    }
+
+    /// Record the unit of a session the daemon accepted (#2450, FR-003). Nothing is recorded when
+    /// the worktree already has a live unit (the session is that unit's). The session exists, so a
+    /// store failure or a lost race on the live-unit index is logged, never returned.
+    async fn record_unit(&self, daemon: &str, project: &str, dir: &str) {
+        let Some(units) = self.units.clone() else {
+            return;
+        };
+        let worktree = if dir.is_empty() { "." } else { dir }.to_owned();
+        let (project, daemon) = (project.to_owned(), daemon.to_owned());
+        let tokens = self.tokens.clone();
+        let recorded = tokio::task::spawn_blocking(move || {
+            // A unit started on a coordinator's dedicated daemon is that coordinator's (#2460 R8).
+            let owner = tokens.and_then(|tokens| {
+                tokens
+                    .coordinator_runtime
+                    .dedicated_on(&daemon)
+                    .unwrap_or_else(|error| {
+                        tracing::warn!(%error, "the owner of a unit's daemon was not read");
+                        None
+                    })
+            });
+            let mut new = micold_core::orchestrator::NewUnit::new(
+                project.as_str(),
+                worktree.as_str(),
+                daemon,
+            )?;
+            if let Some(owner) = owner {
+                new = new.for_coordinator(micold_core::orchestrator::CoordinatorId::new(
+                    owner.coordinator,
+                ));
+            }
+            if units.live_unit(&project, &worktree)?.is_some() {
+                return Ok(());
+            }
+            units.start_unit(new).map(|_| ())
+        })
+        .await;
+        match recorded {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::warn!(%error, "the unit of a started session was not recorded")
+            }
+            Err(error) => tracing::warn!(%error, "recording a unit panicked"),
         }
     }
 
@@ -1478,6 +1602,9 @@ impl InProcess {
             )
             .await??;
         }
+        if structured && *kind != NewSessionKind::Terminal {
+            self.record_unit(daemon, found.identity.as_str(), dir).await;
+        }
         Ok(created.to_string())
     }
 
@@ -1566,6 +1693,9 @@ impl InProcess {
         };
         // The capability gap is refused before any token is handed over (review A F5).
         self.require_relay(daemon, found.identity.as_str()).await?;
+        // Held from reading the token to noting the hand-over: a replacement waits for this order,
+        // so its update lands after the old value, and finds the note (#2780).
+        let _no_change = self.token_changes.read().await;
         let task = TaskId::for_location(&location_id(project, Some(dir)));
         let (identity, asked, dir_name) = (found.identity.clone(), task.clone(), dir.to_owned());
         let handed = tokio::task::spawn_blocking(move || {
@@ -2117,7 +2247,10 @@ impl InProcess {
                     kind,
                     message,
                     detail,
-                } => Some(Err(ApiError::refused(reason(kind, detail), message))),
+                } => Some(Err(ApiError {
+                    detail: detail.clone(),
+                    ..ApiError::refused(reason(kind, detail), message)
+                })),
                 _ => None,
             }),
         )
@@ -2230,7 +2363,7 @@ impl InProcess {
     /// credential. The orders go before the project is listed (a work order adopts its project in
     /// the daemon's memory), so a session is never resumed ahead of its token. The task book is
     /// left as the restart made it: the task stays listed interrupted. Returns the project paths
-    /// ordered, which [`Self::relist_placed`] lists even though the orders adopted them.
+    /// ordered (a task row's or a carried one's), which [`Self::relist_placed`] lists even though the orders adopted them.
     ///
     /// The daemon ends a location's task when the conversation that ordered it closes with no
     /// session there, as a create that never followed: the conversations stay open in the result
@@ -2243,22 +2376,31 @@ impl InProcess {
             .interrupted(Some(daemon))
             .into_iter()
             .filter(|row| row.task.is_location())
+            .map(|row| (row.project, row.identity, row.path, row.dir))
             .collect();
+        let carried = self.carried_locations(daemon, &rows).await;
+        let rows = rows
+            .into_iter()
+            .map(|row| (row, true))
+            .chain(carried.into_iter().map(|row| (row, false)));
         let mut held = Reheld::default();
-        for row in rows {
+        for ((project, identity, path, dir), ordered) in rows {
             let found = Placed {
-                identity: &row.identity,
-                path: &row.path,
+                identity: &identity,
+                path: &path,
             };
-            for attempt in 0..5 {
+            // A carried location is told once: the registry lists its project anyway, so a link
+            // that stays cut is no reason to wait for it as for a task the book holds.
+            let tries = if ordered { 5 } else { 1 };
+            for attempt in 0..tries {
                 let sent = async {
                     let (mut conversation, _) = self.welcome(daemon).await?;
                     self.hold_location(
                         &mut conversation,
                         daemon,
-                        &row.project,
+                        &project,
                         &found,
-                        &row.dir,
+                        &dir,
                         Hold::Restore,
                     )
                     .await?;
@@ -2267,24 +2409,81 @@ impl InProcess {
                 .await;
                 match sent {
                     Ok(conversation) => {
-                        held.ordered.push(row.path.to_string_lossy().into_owned());
+                        // A carried location's project is adopted by the order as a row's is, so
+                        // it is `ordered` too: the daemon lists it then, which is not a project of
+                        // its own, and `relist_placed` must still restore its sessions.
+                        held.ordered.push(path.to_string_lossy().into_owned());
                         held.open.push(conversation);
                         break;
                     }
                     Err(err)
-                        if attempt < 4
+                        if attempt + 1 < tries
                             && (link_was_cut(&err) || err.code == ErrorCode::Timeout) =>
                     {
                         tokio::time::sleep(std::time::Duration::from_secs(1)).await;
                     }
                     Err(err) => {
-                        tracing::warn!(daemon, project = %row.project, error = %err.message, "a location's token was not handed to the restarted daemon");
+                        tracing::warn!(daemon, project, error = %err.message, "a location's token was not handed to the restarted daemon");
                         break;
                     }
                 }
             }
         }
         held
+    }
+
+    /// BUG-2657-T036: the own checkout of each project the registry places on `daemon` that
+    /// `known` does not name. A session carried over from the sidecar stack (or any session record
+    /// on the daemon's volume the task book never saw) has no row, yet the daemon resumes it once
+    /// its project is listed, so it needs the project's token like a session with a row. A project
+    /// with nothing to hand over sends no order ([`Self::hold_location`]), and a location left
+    /// with no session ends with the conversation.
+    async fn carried_locations(
+        &self,
+        daemon: &str,
+        known: &[(String, ProjectIdentity, std::path::PathBuf, String)],
+    ) -> Vec<(String, ProjectIdentity, std::path::PathBuf, String)> {
+        let Some(store) = self.shared.token_store().cloned() else {
+            return Vec::new();
+        };
+        let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || store.projects.list()).await else {
+            return Vec::new();
+        };
+        // A daemon that lists a project of its own is left as it is ([`Self::relist_placed`]): its
+        // placements are not adopted by orders, which would list them.
+        let placed: Vec<std::path::PathBuf> = rows
+            .iter()
+            .flat_map(|row| &row.placements)
+            .filter(|(on, _)| on == daemon)
+            .map(|(_, path)| std::path::PathBuf::from(path))
+            .collect();
+        let Ok((_, catalog)) = self.welcome(daemon).await else {
+            return Vec::new();
+        };
+        let own = |p: &ProjectSnapshot| {
+            !placed.contains(&p.path) && !known.iter().any(|(_, _, k, _)| *k == p.path)
+        };
+        if catalog.projects.iter().any(own) {
+            return Vec::new();
+        }
+        let mut found = Vec::new();
+        for row in rows {
+            let Ok(identity) = ProjectIdentity::new(row.identity) else {
+                continue;
+            };
+            let project = format!("{daemon}:{identity}");
+            for (placed_on, path) in row.placements {
+                let path = std::path::PathBuf::from(path);
+                if placed_on == daemon
+                    && !known
+                        .iter()
+                        .any(|(p, _, k, dir)| *p == project && dir.is_empty() && *k == path)
+                {
+                    found.push((project.clone(), identity.clone(), path, String::new()));
+                }
+            }
+        }
+        found
     }
 
     /// Project `identity`'s settings changed (#2614): each location task of it (running, pending or
@@ -2432,6 +2631,10 @@ impl InProcess {
 
     /// Tell each daemon that holds token `token` for work in hand that it changed (FR-010).
     async fn tell_holders(&self, token: &str, value: Option<SecretToken>) {
+        // Exclusive only while the change is sent: the daemons' answers are awaited after, so a
+        // slow daemon holds no location order back for long (#2780).
+        let changing = self.token_changes.write().await;
+        let mut sent = Vec::new();
         for (daemon, name, tasks) in self.shared.handovers().holders(token) {
             let msg = match &value {
                 Some(value) => ClientMsg::TokenUpdate {
@@ -2444,22 +2647,36 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            self.tell_daemon(&daemon, &msg).await;
+            sent.extend(self.send_to_daemon(&daemon, &msg).await);
         }
         if value.is_none() {
             self.shared.handovers().forget_token(token);
+        }
+        drop(changing);
+        for conversation in sent {
+            Self::read_by_daemon(conversation).await;
         }
     }
 
     /// Send `msg` to `daemon` and wait until it has read it (it answers a later ping).
     async fn tell_daemon(&self, daemon: &str, msg: &ClientMsg) {
-        let Ok((mut conversation, _)) = self.welcome(daemon).await else {
-            return;
-        };
-        if conversation.send(msg).is_err() {
-            return;
+        if let Some(conversation) = self.send_to_daemon(daemon, msg).await {
+            Self::read_by_daemon(conversation).await;
         }
+    }
+
+    /// Send `msg` and a ping after it to `daemon`: the conversation to await the answer on.
+    async fn send_to_daemon(&self, daemon: &str, msg: &ClientMsg) -> Option<Conversation> {
+        let Ok((mut conversation, _)) = self.welcome(daemon).await else {
+            return None;
+        };
+        conversation.send(msg).ok()?;
         let _ = conversation.send(&ClientMsg::Ping { nonce: 1 });
+        Some(conversation)
+    }
+
+    /// Wait until the daemon has read what was sent on `conversation` (it answers the ping).
+    async fn read_by_daemon(mut conversation: Conversation) {
         let _ = within(
             LIST_DEADLINE,
             answer(&mut conversation, |m| {
@@ -2472,6 +2689,8 @@ impl InProcess {
     /// Tell each daemon that holds upstream credential `name` for work in hand that it changed
     /// (#2175 M16, FR-042).
     async fn tell_upstream_holders(&self, name: &str, value: Option<SecretToken>) {
+        let changing = self.token_changes.write().await;
+        let mut sent = Vec::new();
         for (daemon, tasks) in self.shared.handovers().upstream_holders(name) {
             let msg = match &value {
                 Some(value) => ClientMsg::UpstreamUpdate {
@@ -2484,10 +2703,14 @@ impl InProcess {
                     task_ids: tasks,
                 },
             };
-            self.tell_daemon(&daemon, &msg).await;
+            sent.extend(self.send_to_daemon(&daemon, &msg).await);
         }
         if value.is_none() {
             self.shared.handovers().forget_upstream(name);
+        }
+        drop(changing);
+        for conversation in sent {
+            Self::read_by_daemon(conversation).await;
         }
     }
 
@@ -2992,8 +3215,34 @@ impl InProcess {
     /// daemon that goes offline is run again when it links next, so a cut migration resumes.
     /// Runs until dropped.
     pub async fn migrate_linked(self: Arc<Self>) {
-        // The link each online daemon was last migrated on: a daemon that relinks, as an upgrade
-        // restart does, gets another run even when no poll saw it offline.
+        self.on_each_link(|this, daemon| async move {
+            if let Err(error) = this.migrate(&daemon).await {
+                tracing::warn!(daemon, error = %error.message, "migration not finished");
+            }
+        })
+        .await;
+    }
+
+    /// Send each linked daemon the coordinator area removals waiting for it, once per link
+    /// (#2460, FR-020). Runs until dropped.
+    pub async fn remove_areas_linked(self: Arc<Self>) {
+        self.on_each_link(|this, daemon| async move {
+            if let Some(tokens) = this.tokens.clone() {
+                super::coordinator_runtime::remove_pending_on(&*this, tokens, &daemon).await;
+            }
+        })
+        .await;
+    }
+
+    /// Run `run` once per link of each online daemon: a daemon that goes offline, or relinks as an
+    /// upgrade restart does, is run again on its next link. Runs until dropped.
+    async fn on_each_link<F, Fut>(self: Arc<Self>, run: F)
+    where
+        F: Fn(Arc<Self>, String) -> Fut,
+        Fut: std::future::Future<Output = ()> + Send + 'static,
+    {
+        // The link each online daemon was last run on: a daemon that relinks gets another run
+        // even when no poll saw it offline.
         let mut tried = std::collections::BTreeMap::new();
         let mut tick = tokio::time::interval(std::time::Duration::from_secs(1));
         loop {
@@ -3010,12 +3259,7 @@ impl InProcess {
             tried.retain(|daemon: &String, _| online.iter().any(|(id, _)| id == daemon));
             for (daemon, link) in online {
                 if tried.insert(daemon.clone(), link) != Some(link) {
-                    let this = Arc::clone(&self);
-                    tokio::spawn(async move {
-                        if let Err(error) = this.migrate(&daemon).await {
-                            tracing::warn!(daemon, error = %error.message, "migration not finished");
-                        }
-                    });
+                    tokio::spawn(run(Arc::clone(&self), daemon));
                 }
             }
         }
@@ -3156,6 +3400,105 @@ impl InProcess {
             OperationResult::StartupScript { editable, script } => Ok((editable, script)),
             _ => Err(ApiError::new(ErrorCode::Internal, "no start script")),
         }
+    }
+
+    /// One state-area request to online `daemon` (#2460): refused before any conversation when
+    /// the daemon would not decode it. The daemon's `Busy` is `occupied` (M2's binding), its
+    /// `NotFound` is `area_missing`.
+    async fn coordinator_area_of(
+        &self,
+        daemon: &str,
+        ask: super::coordinator_runtime::AreaAsk,
+    ) -> Result<OperationResult, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_COORDINATOR_AREA) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to hold a coordinator's state area",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        Self::operation_with(
+            &mut conversation,
+            &ask.into_message(REQ),
+            COORDINATOR_AREA_DEADLINE,
+            |kind, _| match kind {
+                ErrorKind::Busy => "occupied".into(),
+                ErrorKind::NotFound => "area_missing".into(),
+                other => refusal_reason(other),
+            },
+        )
+        .await
+    }
+
+    /// [`LinkDirectory::provision_workspace`]: refused before any conversation when the daemon
+    /// would not decode the request; the daemon's `Refused` reasons (`harness_missing`,
+    /// `provision_failed`) and `Busy` (`occupied`) come back as their own codes.
+    async fn provision_workspace_of(
+        &self,
+        daemon: &str,
+        ask: super::link_start::WorkspaceAsk,
+    ) -> Result<OperationResult, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(daemon, micold_core::work_order::CAP_WORKSPACE_PROVISION) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to lay out a workspace of several repositories",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        Self::operation_with(
+            &mut conversation,
+            &ask.into_message(REQ),
+            COORDINATOR_AREA_DEADLINE,
+            |kind, _| match kind {
+                ErrorKind::Busy => "occupied".into(),
+                other => refusal_reason(other),
+            },
+        )
+        .await
+    }
+
+    /// [`LinkDirectory::restore_coordinator_area`]: each part is a request of its own on one
+    /// conversation, so no frame holds the link past its deadline (review A M4 F1); an answer other
+    /// than the part's acknowledgement ends it.
+    async fn restore_area_of(
+        &self,
+        daemon: &str,
+        restore: super::coordinator_hooks::AreaRestore,
+    ) -> Result<OperationResult, ApiError> {
+        self.online(daemon)?;
+        if !self.announced(
+            daemon,
+            micold_core::work_order::CAP_COORDINATOR_AREA_RESTORE,
+        ) {
+            return Err(ApiError::refused(
+                "daemon_too_old",
+                "this daemon is too old to restore a coordinator's state area",
+            ));
+        }
+        let (mut conversation, _) = self.welcome(daemon).await?;
+        let mut last = None;
+        for part in restore.into_messages(REQ, crate::orchestrator_link::area_backup::PART) {
+            let answer = Self::operation_with(
+                &mut conversation,
+                &part,
+                COORDINATOR_AREA_DEADLINE,
+                |kind, _| match kind {
+                    ErrorKind::InvalidInput => "bundle_invalid".into(),
+                    other => refusal_reason(other),
+                },
+            )
+            .await?;
+            if matches!(answer, OperationResult::CoordinatorAreaRestored { .. }) {
+                return Ok(answer);
+            }
+            last = Some(answer);
+        }
+        Err(ApiError::new(
+            ErrorCode::Internal,
+            format!("the daemon did not restore the area: {last:?}"),
+        ))
     }
 
     /// Run `daemon`'s Claude sign-in check now and return its report (#1952, FR-011). A daemon
@@ -3959,6 +4302,36 @@ impl InProcess {
         Ok(location_id(project, Some(&dir_name)))
     }
 
+    /// Delete the worktree `location` of `project` and its branch, stopping its sessions.
+    async fn delete_worktree_at(
+        &self,
+        daemon: &str,
+        project: &str,
+        location: &str,
+    ) -> Result<(), ApiError> {
+        let dir_name = location
+            .strip_prefix(project)
+            .and_then(|rest| rest.strip_prefix('#'))
+            .filter(|dir| !dir.is_empty())
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no location {location}")))?
+            .to_owned();
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let found = catalog
+            .projects
+            .iter()
+            .find(|p| project_id(p) == project)
+            .ok_or_else(|| ApiError::new(ErrorCode::NotFound, format!("no project {project}")))?;
+        let request = ClientMsg::WorktreeDelete {
+            req: REQ,
+            project: found.path.clone(),
+            dir_name,
+            stop_sessions: true,
+            delete_branch: true,
+        };
+        Self::operation(&mut conversation, &request, WORKTREE_DEADLINE).await?;
+        Ok(())
+    }
+
     /// Wait up to [`RESTART_WAIT`] for `daemon` to come back as a new process while `task`'s
     /// order was pending, and open a conversation with it; `None` when it does not (#2126 M9).
     async fn await_restart(&self, daemon: &str, task: &TaskId) -> Option<Conversation> {
@@ -4306,6 +4679,30 @@ impl LinkDirectory for InProcess {
         self.shared.provisioning().cloned()
     }
 
+    fn coordinator_area<'a>(
+        &'a self,
+        daemon: &'a str,
+        ask: super::coordinator_runtime::AreaAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        self.coordinator_area_of(daemon, ask).boxed()
+    }
+
+    fn provision_workspace<'a>(
+        &'a self,
+        daemon: &'a str,
+        ask: super::link_start::WorkspaceAsk,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        self.provision_workspace_of(daemon, ask).boxed()
+    }
+
+    fn restore_coordinator_area<'a>(
+        &'a self,
+        daemon: &'a str,
+        restore: super::coordinator_hooks::AreaRestore,
+    ) -> BoxFuture<'a, Result<OperationResult, ApiError>> {
+        self.restore_area_of(daemon, restore).boxed()
+    }
+
     fn enrollment_now(&self) -> u64 {
         self.shared.wall_secs()
     }
@@ -4350,6 +4747,7 @@ impl LinkDirectory for InProcess {
                 Forgotten::Removed => {
                     // Its parked routes end now, not at the resume window (#1730).
                     self.shared.hub().end_link(&id);
+                    self.shared.facts().clear(id.as_str());
                     self.forget_setups(daemon).await;
                     if let Err(e) = self.dismiss_notice(daemon).await {
                         tracing::warn!(daemon, error = %e.message, "a forgotten daemon's environment notice was not forgotten");
@@ -4412,12 +4810,46 @@ impl LinkDirectory for InProcess {
                 Some(service) => service.rows().await.ok(),
                 None => Some(Vec::new()),
             };
+            // #2778 FR-001: the coordinators, read off the runtime's threads; `None` keeps the last.
+            let coordinators = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => {
+                    tokio::task::spawn_blocking(move || tokens.coordinator_views().ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
+                None => Some(Vec::new()),
+            };
+            // #2778 SC-014: each registry project's repositories; `None` keeps the last.
+            let project_repositories = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => {
+                    tokio::task::spawn_blocking(move || tokens.project_repository_views().ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
+                None => Some(Vec::new()),
+            };
+            // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
+            let questions = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => {
+                    tokio::task::spawn_blocking(move || tokens.question_views(None, None).ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             let mut next = snapshot_of(&records, &answered, &last);
             next.provisioned = provisioned.unwrap_or_else(|| last.provisioned.clone());
+            next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
+            next.project_repositories =
+                project_repositories.unwrap_or_else(|| last.project_repositories.clone());
+            next.questions = questions.unwrap_or_else(|| last.questions.clone());
             *last = next;
             last.clone()
         }
@@ -4442,6 +4874,12 @@ impl LinkDirectory for InProcess {
                 () = async {
                     match self.shared.provisioning() {
                         Some(service) => service.changed().await,
+                        None => std::future::pending().await,
+                    }
+                } => {}
+                () = async {
+                    match LinkDirectory::github_token_store(self) {
+                        Some(tokens) => tokens.coordinator_runtime.changes().notified().await,
                         None => std::future::pending().await,
                     }
                 } => {}
@@ -4693,6 +5131,15 @@ impl LinkDirectory for InProcess {
         from: &'a BranchSource,
     ) -> BoxFuture<'a, Result<String, ApiError>> {
         self.worktree(daemon, project, branch, from).boxed()
+    }
+
+    fn remove_worktree<'a>(
+        &'a self,
+        daemon: &'a str,
+        project: &'a str,
+        location: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.delete_worktree_at(daemon, project, location).boxed()
     }
 
     fn project_setup<'a>(
@@ -5245,6 +5692,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
         name: project.display_name.clone(),
         clone: project.clone.as_ref().map(Into::into),
         identity: project.identity.as_str().to_owned(),
+        coordinator: project.area.as_ref().map(|a| a.coordinator.clone()),
     });
     out.locations.push(Location {
         id: location_id(&id, None),
@@ -5469,6 +5917,7 @@ mod tests {
             sessions: vec![],
             github_repo: None,
             clone: None,
+            area: None,
             pane_layout: None,
         }
     }
@@ -5527,6 +5976,22 @@ mod tests {
         assert!(!out.sessions[0].waiting_for_memory);
         assert!(!out.sessions[1].waiting_for_memory);
         assert!(out.sessions[2].waiting_for_memory);
+    }
+
+    /// #2778 D18: a coordinator's state area reaches the client tagged with its coordinator, so
+    /// the client hides it from its project tree; a user project carries no tag.
+    #[test]
+    fn a_state_area_project_carries_its_coordinator_to_the_client() {
+        let mut area = project_with(vec![]);
+        area.area = Some(micold_core::project::CoordinatorAreaTag {
+            coordinator: "c1".into(),
+            name: "Ops".into(),
+        });
+        let mut out = Snapshot::default();
+        add_project(&mut out, &area, "d1");
+        add_project(&mut out, &project_with(vec![]), "d1");
+        assert_eq!(out.projects[0].coordinator.as_deref(), Some("c1"));
+        assert_eq!(out.projects[1].coordinator, None);
     }
 
     /// #2174 T038 (FR-022, contracts/location-parent.md Hop 2): one location per Hop 1 row; only a
@@ -5747,5 +6212,126 @@ mod tests {
             .cloned()
             .collect();
         assert_eq!(left, [("d1".to_owned(), "p2".to_owned())]);
+    }
+
+    /// A unit store that counts `start_unit` and can fail; it never has a live unit.
+    #[derive(Default)]
+    struct StubUnits {
+        started: std::sync::atomic::AtomicUsize,
+        fail: Option<micold_core::orchestrator::UnitError>,
+        seen: Mutex<Vec<(String, String, String)>>,
+    }
+
+    impl micold_core::orchestrator::UnitStore for StubUnits {
+        fn ensure_coordinator(
+            &self,
+        ) -> Result<micold_core::orchestrator::CoordinatorId, micold_core::orchestrator::UnitError>
+        {
+            unreachable!("the hook starts through start_unit")
+        }
+        fn start_unit(
+            &self,
+            new: micold_core::orchestrator::NewUnit,
+        ) -> Result<micold_core::orchestrator::StoredUnit, micold_core::orchestrator::UnitError>
+        {
+            self.started
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+            self.seen.lock().unwrap().push((
+                new.project().to_owned(),
+                new.worktree().to_owned(),
+                new.daemon().to_owned(),
+            ));
+            Err(self
+                .fail
+                .clone()
+                .unwrap_or(micold_core::orchestrator::UnitError::NotFound))
+        }
+        fn live_unit(
+            &self,
+            _: &str,
+            _: &str,
+        ) -> Result<
+            Option<micold_core::orchestrator::StoredUnit>,
+            micold_core::orchestrator::UnitError,
+        > {
+            Ok(None)
+        }
+        fn units(
+            &self,
+        ) -> Result<Vec<micold_core::orchestrator::StoredUnit>, micold_core::orchestrator::UnitError>
+        {
+            Ok(Vec::new())
+        }
+        fn set_state(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+            _: micold_core::orchestrator::UnitState,
+        ) -> Result<(), micold_core::orchestrator::UnitError> {
+            Ok(())
+        }
+        fn set_pr(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+            _: u64,
+        ) -> Result<(), micold_core::orchestrator::UnitError> {
+            Ok(())
+        }
+        fn raise_attempt(
+            &self,
+            _: &micold_core::orchestrator::UnitId,
+        ) -> Result<u32, micold_core::orchestrator::UnitError> {
+            Ok(2)
+        }
+    }
+
+    /// #2450: a store that fails, or a lost race on the live-unit index, after the daemon accepted
+    /// the start is logged and ignored: `record_unit` returns, and it tried to start once.
+    #[tokio::test]
+    async fn a_failing_store_or_a_lost_race_does_not_fail_the_recording() {
+        for fail in [
+            micold_core::orchestrator::UnitError::LiveUnitExists,
+            micold_core::orchestrator::UnitError::Store(
+                micold_core::orchestrator::StoreError::Refused {
+                    reason: "down".to_owned(),
+                },
+            ),
+        ] {
+            let (directory, _saving) = bare();
+            let stub = Arc::new(StubUnits {
+                fail: Some(fail),
+                ..StubUnits::default()
+            });
+            let directory = directory.with_units(Some(stub.clone()));
+            directory
+                .record_unit("d1", "remote:github.com/acme/tool", "")
+                .await;
+            assert_eq!(stub.started.load(std::sync::atomic::Ordering::SeqCst), 1);
+            assert_eq!(
+                stub.seen.lock().unwrap()[0],
+                (
+                    "remote:github.com/acme/tool".to_owned(),
+                    ".".to_owned(),
+                    "d1".to_owned()
+                ),
+                "the project root is keyed ."
+            );
+        }
+    }
+
+    /// #2450 FR-004: a live unit on the worktree means the session is that unit's: no new row.
+    #[tokio::test]
+    async fn a_session_beside_a_live_unit_records_nothing() {
+        use micold_core::orchestrator::{MemoryUnitStore, NewUnit, UnitStore};
+        let (directory, _saving) = bare();
+        let store = Arc::new(MemoryUnitStore::default());
+        let live = store
+            .start_unit(NewUnit::new("p", "w1", "d").unwrap())
+            .unwrap();
+        let directory = directory.with_units(Some(store.clone()));
+        directory.record_unit("d1", "p", "w1").await;
+        assert_eq!(store.units().unwrap(), [live]);
+        // Another worktree of the project has no live unit: it is recorded.
+        directory.record_unit("d1", "p", "w2").await;
+        assert_eq!(store.units().unwrap().len(), 2);
     }
 }

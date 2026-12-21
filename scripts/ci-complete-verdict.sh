@@ -21,7 +21,7 @@
 # and may only be skipped otherwise. The core alone, doctests and budgets run in the last `test` leg (#2619).
 # `real-runtime-build` (#2623) archives the tests `sandbox-runtime` and `ssh-remote` run; when it
 # fails they are skipped, so its own failure is what blocks.
-# E2E jobs (#2475, #2633): `client-e2e-stack`, `e2e-images` (#2473, the images the next five load), `kube-e2e`, `kube-prod-e2e`, `kube-policy`, `compose-example` and `local-stack-kind` run on every pull request that is
+# E2E jobs (#2475, #2633): `client-e2e-stack`, `e2e-images` (#2473, the images the next five load), `kube-e2e`, `kube-prod-e2e`, `kube-policy` and `compose-example` run on every pull request that is
 # not documentation-only (RUN_E2E=true; the `run-e2e` label still forces it). Skipped is fine on a
 # documentation-only change, and on a pull request whose RUN_E2E is not true, and the verdict names the skipped ones. A skip on any other event (main, nightly, dispatch) is BLOCKED:
 # main and the nightly must run them. Unset RUN_E2E reads as "not asked for" on a pull request.
@@ -147,7 +147,6 @@ e2e_check kube-e2e "${KUBEE2E:-}"
 e2e_check kube-prod-e2e "${KUBEPRODE2E:-}"
 e2e_check kube-policy "${KUBEPOLICY:-}"
 e2e_check compose-example "${COMPOSEEXAMPLE:-}"
-e2e_check local-stack-kind "${LOCALSTACKKIND:-}"
 check docs "${DOCS:-}"
 check assertions "${ASSERTIONS:-}"
 guardrail diff-coverage "${DIFFCOVERAGE:-}" "${GUARDRAIL_COVERAGE_BLOCK:-false}"
@@ -169,7 +168,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "shell suites:${SHELLSUITES:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
       "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" "test-build:${TESTBUILD:-}" "linux-daemons:${LINUXDAEMONS:-}" \
       "real-runtime-build:${REALRUNTIMEBUILD:-}" "sandbox-runtime:${SANDBOX:-}" "ssh-remote:${SSHREMOTE:-}" "kube-chart:${KUBECHART:-}" \
-      "e2e-images:${E2EIMAGES:-}" "kube-e2e:${KUBEE2E:-}" "kube-prod-e2e:${KUBEPRODE2E:-}" "kube-policy:${KUBEPOLICY:-}" "compose-example:${COMPOSEEXAMPLE:-}" "local-stack-kind:${LOCALSTACKKIND:-}" "docs:${DOCS:-}" \
+      "e2e-images:${E2EIMAGES:-}" "kube-e2e:${KUBEE2E:-}" "kube-prod-e2e:${KUBEPRODE2E:-}" "kube-policy:${KUBEPOLICY:-}" "compose-example:${COMPOSEEXAMPLE:-}" "docs:${DOCS:-}" \
       "assertions:${ASSERTIONS:-}"; do
       echo "| ${row%%:*} | \`${row#*:}\` | yes |"
     done

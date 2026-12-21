@@ -5,7 +5,8 @@
 //! session's state or a daemon's status alone is sent as the small kind.
 
 use super::messages::{
-    ChangeKind, Daemon, Entity, EntityRef, Location, Project, ProvisionedSummary, Session, Snapshot,
+    ChangeKind, CoordinatorView, Daemon, Entity, EntityRef, Location, Project, ProjectRepositories,
+    ProvisionedSummary, QuestionRow, Session, Snapshot,
 };
 
 /// A row of one of the snapshot's lists.
@@ -99,6 +100,42 @@ impl Row for ProvisionedSummary {
     }
 }
 
+impl Row for CoordinatorView {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::Coordinator(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Coordinator(id)
+    }
+}
+
+impl Row for ProjectRepositories {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::ProjectRepositories(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::ProjectRepositories(id)
+    }
+}
+
+impl Row for QuestionRow {
+    fn id(&self) -> &str {
+        &self.request_id
+    }
+    fn entity(self) -> Entity {
+        Entity::Question(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Question(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -168,6 +205,19 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
         &mut removes,
         &mut upserts,
     );
+    list(
+        &old.coordinators,
+        &new.coordinators,
+        &mut removes,
+        &mut upserts,
+    );
+    list(
+        &old.project_repositories,
+        &new.project_repositories,
+        &mut removes,
+        &mut upserts,
+    );
+    list(&old.questions, &new.questions, &mut removes, &mut upserts);
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -207,6 +257,11 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     Entity::Location(r) => upsert(&mut out.locations, r, after),
                     Entity::Session(r) => upsert(&mut out.sessions, r, after),
                     Entity::Provisioned(r) => upsert(&mut out.provisioned, r, after),
+                    Entity::Coordinator(r) => upsert(&mut out.coordinators, r, after),
+                    Entity::ProjectRepositories(r) => {
+                        upsert(&mut out.project_repositories, r, after);
+                    }
+                    Entity::Question(r) => upsert(&mut out.questions, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -215,6 +270,11 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 EntityRef::Location(id) => out.locations.retain(|r| r.id != id),
                 EntityRef::Session(id) => out.sessions.retain(|r| r.id != id),
                 EntityRef::Provisioned(id) => out.provisioned.retain(|r| r.id != id),
+                EntityRef::Coordinator(id) => out.coordinators.retain(|r| r.id != id),
+                EntityRef::ProjectRepositories(id) => {
+                    out.project_repositories.retain(|r| r.id != id);
+                }
+                EntityRef::Question(id) => out.questions.retain(|r| r.request_id != id),
             },
         }
     }
@@ -272,6 +332,7 @@ mod tests {
             failure: None,
             daemon_version: None,
             supported_versions: Vec::new(),
+            coordinator: None,
         }
     }
 
