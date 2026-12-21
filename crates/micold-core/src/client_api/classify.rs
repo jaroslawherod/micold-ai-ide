@@ -106,6 +106,9 @@ pub const KINDS: &[&str] = &[
     "remove_project_repository",
     "set_project_harness",
     "list_project_warnings",
+    "list_questions",
+    "answer_question",
+    "dismiss_question",
     "update_project",
     "delete_project",
     "set_project_jira_token",
@@ -175,6 +178,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         // #2778: the coordinator list and a project's warnings are reads, a viewer's too.
         | RequestBody::ListCoordinators
         | RequestBody::ListProjectWarnings { .. }
+        | RequestBody::ListQuestions { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
         | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
@@ -239,7 +243,10 @@ pub fn classify(request: &ClientRequest) -> Access {
         // The coordinator runtime (#2460): starting a session and removing are user-only writes.
         | RequestBody::StartCoordinatorSession { .. }
         | RequestBody::StartCoordinator { .. }
-        | RequestBody::RemoveCoordinator { .. } => Access::Write,
+        | RequestBody::RemoveCoordinator { .. }
+        // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
+        | RequestBody::AnswerQuestion { .. }
+        | RequestBody::DismissQuestion { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
@@ -351,6 +358,9 @@ pub fn sample(kind: &str) -> ClientRequest {
         "remove_project_repository" | "set_project_harness" => {
             r#","project":"remote:x/y","repository":"r1""#
         }
+        "list_questions" => "",
+        "answer_question" => r#","request_id":"q","text":"yes""#,
+        "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
         "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
         "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
@@ -511,6 +521,7 @@ mod tests {
             "list_project_registry",
             "list_coordinators",
             "list_project_warnings",
+            "list_questions",
             "list_interrupted_tasks",
             "list_provisioners",
             "list_provisioned_daemons",
@@ -566,6 +577,17 @@ mod tests {
             assert_eq!(classify(&request), Access::Write, "{kind}");
             assert_eq!(request.body.daemon(), None, "{kind}");
         }
+    }
+
+    /// #2778 M3 (T037): answering and dismissing a question are writes, so a viewer is refused
+    /// `forbidden`; listing them is a read. None names a daemon.
+    #[test]
+    fn the_question_requests_are_classified() {
+        for kind in ["answer_question", "dismiss_question"] {
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+            assert_eq!(sample(kind).body.daemon(), None, "{kind}");
+        }
+        assert_eq!(classify(&sample("list_questions")), Access::Read);
     }
 
     /// #2460 (contracts/coordinator-api.md): starting a coordinator session and removing a

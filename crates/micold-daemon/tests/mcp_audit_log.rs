@@ -290,6 +290,16 @@ impl Fixture {
     }
 }
 
+/// The messaging tools (#2778 M3), served by the orchestrator.
+const MESSAGE_TOOLS: &[&str] = &[
+    "ask_coordinator",
+    "report_done",
+    "read_inbox",
+    "answer_question",
+    "escalate_question",
+    "close_unit",
+];
+
 /// Arguments with which `tool` succeeds for `caller`, a session in worktree `b`.
 fn good_call(tool: &str, caller: SessionId) -> Value {
     match tool {
@@ -376,6 +386,10 @@ fn failing_call(tool: &str, caller: SessionId) -> Vec<(Value, ErrorCategory)> {
                 ErrorCategory::NotFound,
             ),
         ],
+        // Checked against the schema before the call leaves the daemon.
+        message if MESSAGE_TOOLS.contains(&message) => {
+            vec![(json!({"daemon": "d1"}), ErrorCategory::InvalidInput)]
+        }
         other => panic!("no failing call for the mutating tool {other}: add one here"),
     }
 }
@@ -400,7 +414,12 @@ async fn every_successful_mutating_call_writes_one_info_line() {
     let f = fixture(caller).await;
     let tools = f.mutating_tools(caller).await;
     assert!(!tools.is_empty(), "M3 ships mutating tools");
-    for tool in &tools {
+    // The messaging tools succeed only against an orchestrator, which this daemon has none of;
+    // their failures are counted below.
+    for tool in tools
+        .iter()
+        .filter(|t| !MESSAGE_TOOLS.contains(&t.as_str()))
+    {
         let prepared = f.prepare(tool, caller).await;
         let before = audit_lines(caller).len();
         let args = prepared.unwrap_or_else(|| good_call(tool, caller));

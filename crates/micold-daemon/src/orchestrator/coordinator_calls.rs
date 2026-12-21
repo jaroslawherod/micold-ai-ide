@@ -353,6 +353,12 @@ pub async fn answer(
             .await
             .map_err(internal)?;
     let rows = rows.map_err(store_error)?;
+    if super::messages::MESSAGE_TOOLS.contains(&tool.as_str())
+        || tool == super::messages::PARENT_INPUT
+    {
+        let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
+        return serve_messages(tokens, directory, caller, session, tool, args, now).await;
+    }
     if tool != "create_worktree" {
         let projects: Vec<ProjectFacts> = rows
             .iter()
@@ -373,6 +379,7 @@ pub async fn answer(
                 units: &*tokens.units,
                 directory: &*directory,
                 projects: &projects,
+                messages: Some(&*tokens.messages),
             };
             serve_tool(&env, &handle, &caller, &tool, &args)
         })
@@ -522,6 +529,114 @@ pub async fn answer(
     .map_err(internal)?
 }
 
+/// Serve a messaging tool (#2778 M3) for `session`: a coordinator by its runtime row, a worker
+/// by the unit it runs as; then type the due pointers into their readers' sessions.
+async fn serve_messages(
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+    caller: CallerRole,
+    session: String,
+    tool: String,
+    args: String,
+    now: i64,
+) -> Result<String, CoordinatorCallError> {
+    use super::messages::{serve, Caller, MessageEnv};
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let who = match caller {
+            CallerRole::Coordinator(id) => Caller::Coordinator {
+                id: id.as_str().to_owned(),
+                session,
+            },
+            CallerRole::Worker => {
+                let unit = tokens
+                    .units
+                    .units()
+                    .map_err(internal)?
+                    .into_iter()
+                    .rev()
+                    .find(|u| u.session_id.as_deref() == Some(session.as_str()))
+                    .ok_or_else(|| {
+                        refusal(
+                            "not_found",
+                            "this session is not a coordinator's worker: it has no coordinator to message",
+                        )
+                    })?;
+                Caller::Worker {
+                    unit: Box::new(unit),
+                    session,
+                }
+            }
+        };
+        let env = MessageEnv {
+            messages: &*tokens.messages,
+            units: &*tokens.units,
+            now,
+        };
+        let served = serve(&env, &who, &tool, &args);
+        tokens.messages_changed();
+        let (value, pointers) = served?;
+        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        Ok(value.to_string())
+    })
+    .await
+    .map_err(internal)?
+}
+
+/// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's
+/// session, or the coordinator's from its runtime row, on whichever daemon the snapshot places
+/// it. A failed delivery is logged; the message stays stored for the reader's next `read_inbox`.
+/// **Blocking.**
+pub(super) fn deliver_pointers(
+    tokens: &super::tokens::TokenService,
+    directory: &dyn super::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    pointers: &[super::messages::Pointer],
+) {
+    if pointers.is_empty() {
+        return;
+    }
+    let snapshot = handle.block_on(directory.list());
+    let live = tokens.coordinator_runtime.live().unwrap_or_default();
+    for pointer in pointers {
+        let session = pointer.session.clone().or_else(|| {
+            live.iter()
+                .find(|r| r.coordinator == pointer.coordinator)
+                .and_then(|r| r.session.clone())
+        });
+        let Some(session) = session else {
+            tracing::info!(coordinator = %pointer.coordinator, "no live session for a pointer");
+            continue;
+        };
+        let Some(daemon) = daemon_of_session(&snapshot, &session) else {
+            tracing::info!(coordinator = %pointer.coordinator, "a pointer's session is not placed");
+            continue;
+        };
+        if let Err(error) =
+            handle.block_on(directory.send_prompt(&daemon, &session, &pointer.text, Vec::new()))
+        {
+            tracing::warn!(coordinator = %pointer.coordinator, error = %error.message, "pointer not delivered");
+        }
+    }
+}
+
+/// The daemon whose snapshot rows hold `session`.
+fn daemon_of_session(
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    session: &str,
+) -> Option<String> {
+    let session = snapshot.sessions.iter().find(|s| s.id == session)?;
+    let location = snapshot
+        .locations
+        .iter()
+        .find(|l| l.id == session.location_id)?;
+    snapshot
+        .projects
+        .iter()
+        .find(|p| p.id == location.project_id)
+        .map(|p| p.daemon_id.clone())
+}
+
 /// A project as `neighbourhood` lists it: no daemon, no path (FR-085).
 pub struct ProjectFacts {
     pub name: String,
@@ -536,6 +651,9 @@ pub struct ToolEnv<'a> {
     pub units: &'a dyn UnitStore,
     pub directory: &'a dyn super::directory::LinkDirectory,
     pub projects: &'a [ProjectFacts],
+    /// The messages, so a deleted worker's questions close `asker gone` (FR-036); `None` in
+    /// tests that do not message.
+    pub messages: Option<&'a dyn micold_core::orchestrator::message::MessageStore>,
 }
 
 fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
@@ -761,9 +879,24 @@ pub fn serve_tool(
                     )
                     .map_err(api)?;
             }
-            env.units
-                .set_state(&unit.record.id, UnitState::Stopped)
-                .map_err(internal)?;
+            match env.messages {
+                // A unit that reported done stays `running` for `close_unit` (FR-026).
+                Some(messages) => {
+                    let now = std::time::SystemTime::now()
+                        .duration_since(std::time::UNIX_EPOCH)
+                        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+                    let env = super::messages::MessageEnv {
+                        messages,
+                        units: env.units,
+                        now,
+                    };
+                    super::messages::session_ended(&env, &unit, UnitState::Stopped)?;
+                }
+                None => env
+                    .units
+                    .set_state(&unit.record.id, UnitState::Stopped)
+                    .map_err(internal)?,
+            }
             serde_json::json!({
                 "ref": unit_ref(env.projects, &unit),
                 "deleted": true,

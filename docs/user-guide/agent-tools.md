@@ -479,6 +479,55 @@ session at all). Everything else is as for `send_session_input`: the
 option above, the folder-trust check and the one submission apply in the same way, and at
 **Confirm each send** you are asked about the parent session by its name.
 
+## Messages between a coordinator and its workers
+
+A session that a [coordinator](coordinators.md) started (a *worker*) and the coordinator's own
+session talk through messages the orchestrator stores. A message outlives a restart of either
+session and of the orchestrator, and each one is read once.
+
+| Tool | Who calls it | What it does |
+|---|---|---|
+| `ask_coordinator` | a worker | Asks its coordinator a question: `subject`, `body`, and optionally `options` to pick from. Returns the question's `request_id`; asking again with the same `request_id` and the same text returns the same question. |
+| `report_done` | a worker | Reports the unit finished: `outcome` is `succeeded` or `failed`, with a `body` and optionally the pull requests (`prs`, each a `number` and, when the project has several repositories, its `repository`). |
+| `read_inbox` | both | Returns what has not been acknowledged yet, oldest first: answers and events for a worker; questions, dones, events and notices for the coordinator. Pass the ids you handled in `ack`. |
+| `answer_question` | the coordinator | Answers a question with `text` or one of its `option`s. |
+| `escalate_question` | the coordinator | Flags a question for you; the coordinator may still answer it. |
+| `close_unit` | the coordinator | Ends a worker's unit (`session`): its state becomes `done`. |
+
+A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
+`report_done`, is refused (`worker_answer`, `coordinator_ask`).
+
+### Being told a message is waiting
+
+When a message arrives, the orchestrator types one line into the reader's session, telling it to
+call `read_inbox`. It types at most one such line until the reader acknowledges what is waiting, so
+ten questions are one line, not ten. If the line cannot be typed (the session is not running), the
+message stays stored and the next `read_inbox` returns it.
+
+### Who answers first
+
+You can answer a question from the web client too (the *Needs you* inbox). The first answer, yours
+or the coordinator's, is the one stored; a later answer is refused `already_answered`, naming who
+answered and what. An answer that arrives after the worker reported done goes to the coordinator as
+a *notice* rather than to the worker.
+
+When a worker's session ends, or its coordinator is removed, its open questions close as *asker
+gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
+
+### Refusal codes
+
+| Code | Meaning |
+|---|---|
+| `already_answered` | someone answered first; the message says who and what |
+| `question_closed` | the asker is gone, or the question was dismissed |
+| `too_large` | the subject is over 200 bytes or the body over 16 KiB |
+| `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
+| `request_mismatch` | the `request_id` was used before with other content |
+| `not_found` | no such question, unit or coordinator |
+
+You answer only from the web client: no daemon and no tool can answer or dismiss a question on your
+behalf.
+
 ## Reporting on review comments
 
 When you send a review from the Review tab

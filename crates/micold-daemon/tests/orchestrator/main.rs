@@ -31,6 +31,7 @@ mod heartbeat;
 mod link;
 mod link_and_list;
 mod link_bandwidth;
+mod messages;
 mod metrics;
 mod netns;
 mod no_outbound;

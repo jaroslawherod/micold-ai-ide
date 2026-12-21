@@ -6,7 +6,7 @@
 
 use super::messages::{
     ChangeKind, CoordinatorView, Daemon, Entity, EntityRef, Location, Project, ProjectRepositories,
-    ProvisionedSummary, Session, Snapshot,
+    ProvisionedSummary, QuestionRow, Session, Snapshot,
 };
 
 /// A row of one of the snapshot's lists.
@@ -124,6 +124,18 @@ impl Row for ProjectRepositories {
     }
 }
 
+impl Row for QuestionRow {
+    fn id(&self) -> &str {
+        &self.request_id
+    }
+    fn entity(self) -> Entity {
+        Entity::Question(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Question(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -205,6 +217,7 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
         &mut removes,
         &mut upserts,
     );
+    list(&old.questions, &new.questions, &mut removes, &mut upserts);
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -248,6 +261,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     Entity::ProjectRepositories(r) => {
                         upsert(&mut out.project_repositories, r, after);
                     }
+                    Entity::Question(r) => upsert(&mut out.questions, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -260,6 +274,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 EntityRef::ProjectRepositories(id) => {
                     out.project_repositories.retain(|r| r.id != id);
                 }
+                EntityRef::Question(id) => out.questions.retain(|r| r.request_id != id),
             },
         }
     }

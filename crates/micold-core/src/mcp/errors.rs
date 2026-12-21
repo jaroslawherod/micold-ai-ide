@@ -150,6 +150,42 @@ pub const REFUSALS: &[Refusal] = &[
         "retry later; report the message to the user if it repeats",
     ),
     row(
+        "request_mismatch",
+        ErrorCategory::InvalidInput,
+        "the request id was used before with other input (FR-033); nothing was stored",
+        "use a new request_id, or repeat the first call's input exactly",
+    ),
+    row(
+        "already_answered",
+        ErrorCategory::Conflict,
+        "the question was answered first by someone else (FR-033); the message names who and what",
+        "read the answer the message gives; nothing more to do",
+    ),
+    row(
+        "question_closed",
+        ErrorCategory::Conflict,
+        "the question's asker is gone or it was dismissed",
+        "nothing to answer; call read_inbox for open questions",
+    ),
+    row(
+        "too_large",
+        ErrorCategory::InvalidInput,
+        "the subject is over 200 bytes or the body over 16 KiB",
+        "shorten it; put longer text in a file and give its path",
+    ),
+    row(
+        "worker_answer",
+        ErrorCategory::RefusedByPolicy,
+        "only a coordinator answers, escalates questions or closes units",
+        "ask your coordinator with ask_coordinator",
+    ),
+    row(
+        "coordinator_ask",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator does not ask itself or report done",
+        "ask the user with escalate_question, or answer the worker",
+    ),
+    row(
         "worker_create_session",
         ErrorCategory::RefusedByPolicy,
         "a worker may not create sessions",
@@ -459,6 +495,10 @@ mod tests {
             "project_not_assigned",
             "invalid_argument",
             "internal",
+            "request_mismatch",
+            "already_answered",
+            "question_closed",
+            "too_large",
         ] {
             assert!(refusal(code).is_some(), "{code}");
         }

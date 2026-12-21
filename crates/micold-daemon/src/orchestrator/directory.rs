@@ -4830,6 +4830,16 @@ impl LinkDirectory for InProcess {
                 }
                 None => Some(Vec::new()),
             };
+            // #2778 M3 FR-032: the coordinators' questions; `None` keeps the last.
+            let questions = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => {
+                    tokio::task::spawn_blocking(move || tokens.question_views(None, None).ok())
+                        .await
+                        .ok()
+                        .flatten()
+                }
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
@@ -4839,6 +4849,7 @@ impl LinkDirectory for InProcess {
             next.coordinators = coordinators.unwrap_or_else(|| last.coordinators.clone());
             next.project_repositories =
                 project_repositories.unwrap_or_else(|| last.project_repositories.clone());
+            next.questions = questions.unwrap_or_else(|| last.questions.clone());
             *last = next;
             last.clone()
         }

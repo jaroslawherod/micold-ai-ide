@@ -1128,6 +1128,39 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * Only this coordinator's; absent: every coordinator's.
+       */
+      coordinator?: string | null;
+      /**
+       * Only questions in this status; absent: all.
+       */
+      status?: QuestionStatus | null;
+      type: "list_questions";
+    }
+  | {
+      /**
+       * One of the question's options.
+       */
+      option?: string | null;
+      /**
+       * The question's request id.
+       */
+      request_id: string;
+      /**
+       * A free-text answer.
+       */
+      text?: string | null;
+      type: "answer_question";
+    }
+  | {
+      /**
+       * The question's request id.
+       */
+      request_id: string;
+      type: "dismiss_question";
+    }
+  | {
+      /**
        * What changes; an absent field is kept.
        */
       patch: ProjectPatch;
@@ -1537,6 +1570,10 @@ export type StartupScriptSource =
  * encoded as the `String` it holds.
  */
 export type SecretText = string;
+/**
+ * A question's status as the user sees it.
+ */
+export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed";
 /**
  * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
  */
@@ -2200,6 +2237,20 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The questions.
+       */
+      questions: QuestionRow[];
+      type: "questions";
+    }
+  | {
+      /**
+       * The question as stored now.
+       */
+      question: QuestionRow;
+      type: "question";
+    }
+  | {
+      /**
        * The coordinator's runtime.
        */
       runtime: CoordinatorRuntimeView;
@@ -2560,6 +2611,10 @@ export type Entity =
   | {
       type: "project_repositories";
       value: ProjectRepositories;
+    }
+  | {
+      type: "question";
+      value: QuestionRow;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2592,6 +2647,10 @@ export type EntityRef =
   | {
       id: string;
       type: "project_repositories";
+    }
+  | {
+      id: string;
+      type: "question";
     };
 /**
  * Why a resume cannot be served.
@@ -3723,6 +3782,10 @@ export interface Snapshot {
    */
   provisioned?: ProvisionedSummary[];
   /**
+   * The coordinators' questions, oldest first (#2778 M3, FR-032).
+   */
+  questions?: QuestionRow[];
+  /**
    * The last change this snapshot includes.
    */
   seq: number;
@@ -3880,6 +3943,73 @@ export interface Project {
    * Its display name.
    */
   name: string;
+}
+/**
+ * A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by
+ * `request_id`; the asker is a session id the client joins to the snapshot (D5).
+ */
+export interface QuestionRow {
+  /**
+   * The answer.
+   */
+  answer?: string | null;
+  /**
+   * Who answered.
+   */
+  answered_by?: Answerer | null;
+  /**
+   * The asking worker's session.
+   */
+  asker_session: string;
+  /**
+   * The asking worker's unit.
+   */
+  asker_unit?: string | null;
+  /**
+   * The detail.
+   */
+  body: string;
+  /**
+   * The coordinator it was asked of.
+   */
+  coordinator: string;
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The coordinator escalated it to the user.
+   */
+  escalated: boolean;
+  /**
+   * The answers to pick from; empty: free text.
+   */
+  options: string[];
+  /**
+   * The question's request id.
+   */
+  request_id: string;
+  /**
+   * Its status.
+   */
+  status: QuestionStatus;
+  /**
+   * One line.
+   */
+  subject: string;
+}
+/**
+ * Who answered a question (#2778 M3).
+ */
+export interface Answerer {
+  /**
+   * `coordinator` or `user`.
+   */
+  kind: string;
+  /**
+   * The user's name; absent for the coordinator.
+   */
+  name?: string | null;
 }
 /**
  * One command of a session's own list, as the web menu gets it (FR-003).

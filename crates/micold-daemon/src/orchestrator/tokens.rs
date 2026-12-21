@@ -217,6 +217,8 @@ pub struct TokenService {
     pub(super) coordinators: Arc<super::db::coordinators::SqlCoordinatorStore>,
     /// The coordinators' runtime and state areas (#2460, migration 0019), on the same store.
     pub(super) coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore,
+    /// The coordinators' messages (#2778 M3, migration 0023), on the same store.
+    pub(super) messages: Arc<super::db::messages::SqlMessageStore>,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
@@ -256,6 +258,10 @@ impl TokenService {
                 tenant.clone(),
             )),
             coordinators: Arc::new(super::db::coordinators::SqlCoordinatorStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            )),
+            messages: Arc::new(super::db::messages::SqlMessageStore::new(
                 Arc::clone(&db),
                 tenant.clone(),
             )),

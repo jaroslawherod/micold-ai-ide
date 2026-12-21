@@ -345,6 +345,7 @@ impl World {
             units: &self.units,
             directory: &*self.dir,
             projects: &projects,
+            messages: None,
         };
         serve_tool(&env, &self.handle(), caller, tool, args)
     }

@@ -22,9 +22,9 @@ const SECOND_REPOSITORY: &str = "https://github.com/octo/second";
 const SECOND_IDENTITY: &str = "remote:github.com/octo/second";
 
 /// A coordinator made through the client API, removed when the test ends, passed or not.
-struct Made<'a> {
+pub(crate) struct Made<'a> {
     api: &'a Api,
-    id: String,
+    pub(crate) id: String,
 }
 
 impl Drop for Made<'_> {
@@ -41,14 +41,14 @@ impl Drop for Made<'_> {
 
 /// A coordinator with its session running on the first daemon, and the tool server as that
 /// session's MCP client reaches it.
-struct Running<'a> {
-    tools: Tools,
+pub(crate) struct Running<'a> {
+    pub(crate) tools: Tools,
     _forward: PortForward,
-    made: Made<'a>,
+    pub(crate) made: Made<'a>,
 }
 
 impl<'a> Running<'a> {
-    fn start(cluster: &Cluster, api: &'a Api, name: &str, projects: &[&str]) -> Self {
+    pub(crate) fn start(cluster: &Cluster, api: &'a Api, name: &str, projects: &[&str]) -> Self {
         let before: BTreeSet<String> = binding_files(cluster).into_iter().collect();
         let mut ws = api.connect();
         let created = ok(
@@ -106,7 +106,7 @@ impl<'a> Running<'a> {
 }
 
 /// The project both daemons hold a clone of, so a worker can be placed on either.
-fn clone_on_both(api: &Api) {
+pub(crate) fn clone_on_both(api: &Api) {
     let mut ws = api.connect();
     for daemon in DAEMONS {
         cloned_project(api, &mut ws, daemon, REPOSITORY);
@@ -115,7 +115,7 @@ fn clone_on_both(api: &Api) {
 }
 
 /// The error of a refused call: its code and message.
-fn refusal(result: &Value) -> (String, String) {
+pub(crate) fn refusal(result: &Value) -> (String, String) {
     assert_eq!(result["isError"], json!(true), "{result}");
     let error = &result["structuredContent"]["error"];
     (
@@ -142,7 +142,7 @@ fn daemon_of_worker(api: &Api, branch: &str) -> &'static str {
         .unwrap_or_else(|| panic!("{project} is on no known daemon"))
 }
 
-fn assert_no_daemon_names(what: &str, result: &Value) {
+pub(crate) fn assert_no_daemon_names(what: &str, result: &Value) {
     let text = result.to_string();
     for daemon in DAEMONS {
         assert!(!text.contains(daemon), "{what} names {daemon}: {text}");

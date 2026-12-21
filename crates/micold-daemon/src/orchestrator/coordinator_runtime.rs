@@ -462,6 +462,16 @@ pub async fn remove(
         }
     }
     let removed = blocking(move || {
+        // Its open questions close `asker gone` and its running units are `done` (FR-026,
+        // FR-036). After the pod's release: the units that went with its pod stay `stopped`.
+        let env = super::messages::MessageEnv {
+            messages: &*tokens.messages,
+            units: &*tokens.units,
+            now: tokens.now(),
+        };
+        if let Err(error) = super::messages::close_coordinator(&env, &coordinator) {
+            tracing::warn!(error = %error.message, "coordinator removal: messages not closed");
+        }
         let removed = RuntimeRow {
             state: PodState::Removed,
             session: None,

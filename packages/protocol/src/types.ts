@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ClientPermissionMode, CoordinatorView, ProjectRepositories, ProvisionedSummary, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ClientPermissionMode, CoordinatorView, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -133,6 +133,8 @@ export interface Snapshot {
   coordinators?: CoordinatorView[];
   /** Each registry project's repositories, keyed by identity (#2778, SC-014). */
   projectRepositories?: ProjectRepositories[];
+  /** The coordinators' questions, oldest first, keyed by `request_id` (#2778 M3, FR-032). */
+  questions?: QuestionRow[];
 }
 
 export type Entity =
@@ -142,7 +144,8 @@ export type Entity =
   | { type: "session"; value: Session }
   | { type: "provisioned"; value: ProvisionedSummary }
   | { type: "coordinator"; value: CoordinatorView }
-  | { type: "project-repositories"; value: ProjectRepositories };
+  | { type: "project-repositories"; value: ProjectRepositories }
+  | { type: "question"; value: QuestionRow };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
@@ -151,7 +154,8 @@ export type EntityRef =
   | { type: "session"; id: SessionId }
   | { type: "provisioned"; id: string }
   | { type: "coordinator"; id: string }
-  | { type: "project-repositories"; id: string };
+  | { type: "project-repositories"; id: string }
+  | { type: "question"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

@@ -1,0 +1,778 @@
+//! Durable coordinator messages in the store (#2778 M3, T037): migration 0023 on both dialects, the
+//! conditional first-answer update, replay and `request_mismatch`, and rows that survive a reopen.
+
+use std::sync::Arc;
+
+use micold_core::orchestrator::message::{
+    inbox, AnsweredBy, Insert, MessageKind, MessageStore, NewMessage, Outcome, PrRef, StatePatch,
+};
+use micold_core::orchestrator::TenantId;
+use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+use micold_daemon::orchestrator::db::StoreHandle;
+
+use super::store_support::dialect_handles;
+
+fn store(handle: &Arc<StoreHandle>) -> SqlMessageStore {
+    SqlMessageStore::new(handle.clone(), TenantId::default())
+}
+
+fn question(from: &str, request: &str) -> NewMessage {
+    NewMessage {
+        coordinator: "c1".into(),
+        kind: MessageKind::Question,
+        from_session: from.into(),
+        to_session: None,
+        unit: Some("u1".into()),
+        request_id: request.into(),
+        reply_to: None,
+        subject: "Which base?".into(),
+        body: "main or next".into(),
+        options: vec!["main".into(), "next".into()],
+        outcome: None,
+        prs: vec![],
+        event_type: None,
+    }
+}
+
+#[test]
+fn migration_0023_creates_both_tables_on_each_dialect() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let columns = super::store_support::tables_and_columns(&handle, dialect == "postgres");
+        for (table, column) in [
+            ("messages", "request_id"),
+            ("messages", "event_type"),
+            ("message_state", "answered_by"),
+            ("message_state", "pointer_pending"),
+        ] {
+            assert!(
+                columns.iter().any(|(t, c)| t == table && c == column),
+                "{dialect}: {table}.{column}"
+            );
+        }
+    }
+}
+
+#[test]
+fn a_message_round_trips_and_a_replay_finds_its_row() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let s = store(&handle);
+        let first = match s.insert(question("w1", "r1"), 10).unwrap() {
+            Insert::New(m) => m,
+            other => panic!("{dialect}: {other:?}"),
+        };
+        assert_eq!(
+            s.insert(question("w1", "r1"), 11).unwrap(),
+            Insert::Replay(first.clone()),
+            "{dialect}"
+        );
+        let mut other = question("w1", "r1");
+        other.body = "changed".into();
+        assert_eq!(s.insert(other, 12).unwrap(), Insert::Mismatch, "{dialect}");
+        let done = NewMessage {
+            kind: MessageKind::Done,
+            outcome: Some(Outcome::Succeeded),
+            options: vec![],
+            prs: vec![PrRef {
+                project: "octo/app".into(),
+                repository: "api".into(),
+                number: 7,
+            }],
+            ..question("w1", "d1")
+        };
+        let second = match s.insert(done.clone(), 13).unwrap() {
+            Insert::New(m) => m,
+            other => panic!("{dialect}: {other:?}"),
+        };
+        assert!(second.seq > first.seq, "{dialect}");
+        let all = s.list("c1").unwrap();
+        assert_eq!(all.len(), 2, "{dialect}");
+        assert_eq!(all[0].0, first, "{dialect}");
+        assert_eq!(all[1].0.message, done, "{dialect}");
+        assert!(s.list("other").unwrap().is_empty(), "{dialect}");
+    }
+}
+
+#[test]
+fn the_first_answer_wins_by_a_conditional_update() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let s = store(&handle);
+        let Insert::New(q) = s.insert(question("w1", "r1"), 1).unwrap() else {
+            panic!("{dialect}")
+        };
+        assert!(s
+            .claim_answer(&q.id, &AnsweredBy::User("u1".into()), "a1")
+            .unwrap());
+        assert!(!s
+            .claim_answer(&q.id, &AnsweredBy::Coordinator, "a2")
+            .unwrap());
+        let (_, state) = s.list("c1").unwrap().remove(0);
+        assert_eq!(
+            state.answered_by,
+            Some(AnsweredBy::User("u1".into())),
+            "{dialect}"
+        );
+        assert_eq!(state.answer_id.as_deref(), Some("a1"), "{dialect}");
+    }
+}
+
+#[test]
+fn state_survives_a_reopen_and_a_set_time_is_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let id = {
+        let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let s = store(&handle);
+        let Insert::New(q) = s.insert(question("w1", "r1"), 1).unwrap() else {
+            panic!()
+        };
+        let patch = StatePatch {
+            escalated_at: Some(5),
+            pointer_pending: Some(true),
+            ..Default::default()
+        };
+        assert!(s.patch(&q.id, &patch).unwrap());
+        let later = StatePatch {
+            escalated_at: Some(9),
+            ..Default::default()
+        };
+        assert!(s.patch(&q.id, &later).unwrap());
+        assert!(!s.patch("missing", &later).unwrap());
+        q.id
+    };
+    let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+    let all = store(&handle).list_all().unwrap();
+    assert_eq!(all.len(), 1);
+    assert_eq!(all[0].0.id, id);
+    assert_eq!(all[0].1.escalated_at, Some(5));
+    assert!(all[0].1.pointer_pending);
+    // Still in the coordinator's inbox after the restart, and listed once.
+    assert_eq!(inbox(&all, None).questions.len(), 1);
+}
+
+#[test]
+fn a_closed_question_cannot_be_claimed() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let s = store(&handle);
+        for (request, patch) in [
+            (
+                "gone",
+                StatePatch {
+                    asker_gone_at: Some(3),
+                    ..Default::default()
+                },
+            ),
+            (
+                "dismissed",
+                StatePatch {
+                    dismissed_at: Some(3),
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let Insert::New(q) = s.insert(question("w1", request), 1).unwrap() else {
+                panic!("{dialect}")
+            };
+            assert!(s.patch(&q.id, &patch).unwrap());
+            assert!(
+                !s.claim_answer(&q.id, &AnsweredBy::Coordinator, "a1")
+                    .unwrap(),
+                "{dialect}: {request}"
+            );
+        }
+    }
+}
+
+mod service {
+    use micold_core::orchestrator::message::{MemoryMessageStore, MessageStore};
+    use micold_core::orchestrator::{
+        CoordinatorId, MemoryUnitStore, NewUnit, UnitState, UnitStore,
+    };
+    use micold_daemon::orchestrator::messages::{
+        close_coordinator, serve, session_ended, settle_exited, Caller, MessageEnv, Pointer,
+        PARENT_INPUT, PARENT_INPUT_EVENT,
+    };
+    use serde_json::{json, Value};
+
+    struct World {
+        messages: MemoryMessageStore,
+        units: MemoryUnitStore,
+    }
+
+    impl World {
+        fn new() -> Self {
+            let w = Self {
+                messages: MemoryMessageStore::default(),
+                units: MemoryUnitStore::default(),
+            };
+            for (worktree, session) in [("feat", "w1"), ("fix", "w2")] {
+                w.units
+                    .start_unit(
+                        NewUnit::new("remote:github.com/octo/app", worktree, "d1")
+                            .unwrap()
+                            .for_coordinator(CoordinatorId::new("c1"))
+                            .with_session(session),
+                    )
+                    .unwrap();
+            }
+            w
+        }
+
+        fn env(&self, now: i64) -> MessageEnv<'_> {
+            MessageEnv {
+                messages: &self.messages,
+                units: &self.units,
+                now,
+            }
+        }
+
+        fn worker(&self, session: &str) -> Caller {
+            let unit = self
+                .units
+                .units()
+                .unwrap()
+                .into_iter()
+                .find(|u| u.session_id.as_deref() == Some(session))
+                .unwrap();
+            Caller::Worker {
+                unit: Box::new(unit),
+                session: session.into(),
+            }
+        }
+
+        fn call(
+            &self,
+            caller: &Caller,
+            tool: &str,
+            args: Value,
+        ) -> Result<(Value, Vec<Pointer>), String> {
+            serve(&self.env(10), caller, tool, &args.to_string()).map_err(|e| e.code)
+        }
+    }
+
+    fn coordinator() -> Caller {
+        Caller::Coordinator {
+            id: "c1".into(),
+            session: "cs".into(),
+        }
+    }
+
+    #[test]
+    fn ask_answer_and_read_once_with_one_pointer_per_batch() {
+        let w = World::new();
+        let ask = json!({"subject": "Base?", "body": "main or next", "request_id": "r1"});
+        let (out, pointers) = w
+            .call(&w.worker("w1"), "ask_coordinator", ask.clone())
+            .unwrap();
+        assert_eq!(out["request_id"], "r1");
+        assert_eq!(pointers.len(), 1);
+        assert_eq!(pointers[0].session, None);
+        // A second message while the pointer is outstanding types none.
+        let (_, more) = w
+            .call(
+                &w.worker("w2"),
+                "ask_coordinator",
+                json!({"subject": "Tests?"}),
+            )
+            .unwrap();
+        assert!(more.is_empty());
+        // Replay: same id and input is a no-op; other input is a mismatch.
+        let (_, replay) = w.call(&w.worker("w1"), "ask_coordinator", ask).unwrap();
+        assert!(replay.is_empty());
+        let other = json!({"subject": "Other", "request_id": "r1"});
+        assert_eq!(
+            w.call(&w.worker("w1"), "ask_coordinator", other)
+                .unwrap_err(),
+            "request_mismatch"
+        );
+        let (inbox, _) = w.call(&coordinator(), "read_inbox", json!({})).unwrap();
+        assert_eq!(inbox["questions"].as_array().unwrap().len(), 2);
+        let (_, to_worker) = w
+            .call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "r1", "text": "main"}),
+            )
+            .unwrap();
+        assert_eq!(to_worker[0].session.as_deref(), Some("w1"));
+        assert_eq!(
+            w.call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "r1", "option": "next"})
+            )
+            .unwrap_err(),
+            "already_answered"
+        );
+        // The worker reads it until it acks, then never again.
+        let (got, _) = w.call(&w.worker("w1"), "read_inbox", json!({})).unwrap();
+        let answers = got["answers"].as_array().unwrap().clone();
+        assert_eq!(answers.len(), 1);
+        assert_eq!(answers[0]["body"], "main");
+        let (again, _) = w.call(&w.worker("w1"), "read_inbox", json!({})).unwrap();
+        assert_eq!(again["answers"].as_array().unwrap().len(), 1);
+        let id = answers[0]["id"].clone();
+        let (after, _) = w
+            .call(&w.worker("w1"), "read_inbox", json!({"ack": [id]}))
+            .unwrap();
+        assert!(after["answers"].as_array().unwrap().is_empty());
+        // The other worker never sees it.
+        let (other, _) = w.call(&w.worker("w2"), "read_inbox", json!({})).unwrap();
+        assert!(other["answers"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_workers_with_the_same_request_id_do_not_collide() {
+        let w = World::new();
+        let ask = json!({"subject": "Base?", "request_id": "q1"});
+        w.call(&w.worker("w1"), "ask_coordinator", ask.clone())
+            .unwrap();
+        // The second worker's question would be ambiguous to answer by request id: refused.
+        assert_eq!(
+            w.call(&w.worker("w2"), "ask_coordinator", ask).unwrap_err(),
+            "request_mismatch"
+        );
+        let (_, to_worker) = w
+            .call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "q1", "text": "main"}),
+            )
+            .unwrap();
+        assert_eq!(to_worker[0].session.as_deref(), Some("w1"));
+        let (got, _) = w.call(&w.worker("w1"), "read_inbox", json!({})).unwrap();
+        assert_eq!(got["answers"][0]["body"], "main");
+    }
+
+    /// A store whose answer rows fail to insert.
+    struct FailingAnswers(MemoryMessageStore);
+
+    impl MessageStore for FailingAnswers {
+        fn insert(
+            &self,
+            message: micold_core::orchestrator::message::NewMessage,
+            now: i64,
+        ) -> Result<micold_core::orchestrator::message::Insert, micold_core::orchestrator::StoreError>
+        {
+            if message.kind == micold_core::orchestrator::message::MessageKind::Answer {
+                return Err(micold_core::orchestrator::StoreError::Unavailable {
+                    target: "test".into(),
+                    reason: "down".into(),
+                });
+            }
+            self.0.insert(message, now)
+        }
+        fn list(
+            &self,
+            c: &str,
+        ) -> Result<
+            Vec<(
+                micold_core::orchestrator::message::StoredMessage,
+                micold_core::orchestrator::message::MessageState,
+            )>,
+            micold_core::orchestrator::StoreError,
+        > {
+            self.0.list(c)
+        }
+        fn list_all(
+            &self,
+        ) -> Result<
+            Vec<(
+                micold_core::orchestrator::message::StoredMessage,
+                micold_core::orchestrator::message::MessageState,
+            )>,
+            micold_core::orchestrator::StoreError,
+        > {
+            self.0.list_all()
+        }
+        fn patch(
+            &self,
+            id: &str,
+            patch: &micold_core::orchestrator::message::StatePatch,
+        ) -> Result<bool, micold_core::orchestrator::StoreError> {
+            self.0.patch(id, patch)
+        }
+        fn claim_answer(
+            &self,
+            id: &str,
+            by: &micold_core::orchestrator::message::AnsweredBy,
+            answer_id: &str,
+        ) -> Result<bool, micold_core::orchestrator::StoreError> {
+            self.0.claim_answer(id, by, answer_id)
+        }
+        fn release_answer(
+            &self,
+            id: &str,
+            answer_id: &str,
+        ) -> Result<bool, micold_core::orchestrator::StoreError> {
+            self.0.release_answer(id, answer_id)
+        }
+    }
+
+    #[test]
+    fn a_failed_answer_store_leaves_the_question_open() {
+        let w = World::new();
+        let failing = FailingAnswers(MemoryMessageStore::default());
+        let env = MessageEnv {
+            messages: &failing,
+            units: &w.units,
+            now: 10,
+        };
+        let ask = json!({"subject": "Base?", "request_id": "q1"}).to_string();
+        serve(&env, &w.worker("w1"), "ask_coordinator", &ask).unwrap();
+        let answer = json!({"request_id": "q1", "text": "main"}).to_string();
+        assert!(serve(&env, &coordinator(), "answer_question", &answer).is_err());
+        let all = failing.list("c1").unwrap();
+        assert_eq!(all[0].1.answered_by, None);
+        assert_eq!(all[0].1.answer_id, None);
+    }
+
+    #[test]
+    fn an_answer_after_done_is_a_notice_for_the_coordinator() {
+        let w = World::new();
+        w.call(
+            &w.worker("w1"),
+            "ask_coordinator",
+            json!({"subject": "Q", "request_id": "r1"}),
+        )
+        .unwrap();
+        w.call(
+            &w.worker("w1"),
+            "report_done",
+            json!({"outcome": "succeeded", "body": "ok", "prs": [{"number": 4}]}),
+        )
+        .unwrap();
+        w.call(
+            &coordinator(),
+            "answer_question",
+            json!({"request_id": "r1", "text": "late"}),
+        )
+        .unwrap();
+        let (worker, _) = w.call(&w.worker("w1"), "read_inbox", json!({})).unwrap();
+        assert!(worker["answers"].as_array().unwrap().is_empty());
+        let (coord, _) = w.call(&coordinator(), "read_inbox", json!({})).unwrap();
+        assert_eq!(coord["notices"].as_array().unwrap().len(), 1);
+        assert_eq!(coord["notices"][0]["answer"], "late");
+        let dones = coord["dones"].as_array().unwrap();
+        assert_eq!(dones.len(), 1);
+        assert_eq!(dones[0]["prs"][0]["repository"], "app");
+        assert_eq!(dones[0]["prs"][0]["number"], 4);
+    }
+
+    #[test]
+    fn a_session_end_after_done_leaves_the_unit_running_and_close_unit_ends_it() {
+        let w = World::new();
+        w.call(
+            &w.worker("w1"),
+            "report_done",
+            json!({"outcome": "succeeded", "body": ""}),
+        )
+        .unwrap();
+        let Caller::Worker { unit, .. } = w.worker("w1") else {
+            panic!()
+        };
+        assert_eq!(
+            session_ended(&w.env(11), &unit, UnitState::Stopped).unwrap(),
+            None
+        );
+        w.call(&coordinator(), "close_unit", json!({"session": "w1"}))
+            .unwrap();
+        let Caller::Worker { unit, .. } = w.worker("w1") else {
+            panic!()
+        };
+        assert_eq!(unit.record.state, UnitState::Done);
+        assert_eq!(
+            w.call(&coordinator(), "close_unit", json!({"session": "nope"}))
+                .unwrap_err(),
+            "not_found"
+        );
+    }
+
+    #[test]
+    fn a_worker_that_exits_by_itself_is_stopped_and_its_question_closed() {
+        let w = World::new();
+        w.call(
+            &w.worker("w1"),
+            "ask_coordinator",
+            json!({"subject": "Q", "request_id": "r1"}),
+        )
+        .unwrap();
+        w.call(
+            &w.worker("w2"),
+            "report_done",
+            json!({"outcome": "succeeded"}),
+        )
+        .unwrap();
+        let stopped = vec!["w1".to_owned(), "w2".to_owned(), "other".to_owned()];
+        let changed = settle_exited(&w.env(11), &stopped).unwrap();
+        let Caller::Worker { unit, .. } = w.worker("w1") else {
+            panic!()
+        };
+        assert_eq!(changed, vec![unit.record.id.as_str().to_owned()]);
+        assert_eq!(unit.record.state, UnitState::Stopped);
+        // w2 reported done: it stays `running` for close_unit (FR-026).
+        let Caller::Worker { unit, .. } = w.worker("w2") else {
+            panic!()
+        };
+        assert_eq!(unit.record.state, UnitState::Running);
+        assert_eq!(
+            w.call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "r1", "text": "x"})
+            )
+            .unwrap_err(),
+            "question_closed"
+        );
+        // A second pass changes nothing.
+        assert!(settle_exited(&w.env(12), &stopped).unwrap().is_empty());
+    }
+
+    #[test]
+    fn send_parent_input_is_recorded_as_history_not_an_inbox_item() {
+        let w = World::new();
+        let (out, pointers) = w
+            .call(&w.worker("w1"), PARENT_INPUT, json!({"text": "rebased"}))
+            .unwrap();
+        assert!(pointers.is_empty(), "the text was typed already");
+        let all = w.messages.list("c1").unwrap();
+        let (m, state) = all.iter().find(|(m, _)| m.id == out["id"]).unwrap();
+        assert_eq!(m.message.event_type.as_deref(), Some(PARENT_INPUT_EVENT));
+        assert_eq!(m.message.body, "rebased");
+        assert_eq!(m.message.from_session, "w1");
+        assert!(state.acked_at.is_some());
+        let (coord, _) = w.call(&coordinator(), "read_inbox", json!({})).unwrap();
+        assert!(
+            coord["events"].as_array().is_none_or(Vec::is_empty),
+            "{coord}"
+        );
+        // A later question still gets its pointer.
+        let (_, pointers) = w
+            .call(&w.worker("w1"), "ask_coordinator", json!({"subject": "Q"}))
+            .unwrap();
+        assert_eq!(pointers.len(), 1);
+        assert_eq!(
+            w.call(&coordinator(), PARENT_INPUT, json!({"text": "x"}))
+                .unwrap_err(),
+            "not_found"
+        );
+    }
+
+    #[test]
+    fn asker_gone_and_removal_close_questions() {
+        let w = World::new();
+        w.call(
+            &w.worker("w1"),
+            "ask_coordinator",
+            json!({"subject": "Q", "request_id": "r1"}),
+        )
+        .unwrap();
+        w.call(
+            &w.worker("w2"),
+            "ask_coordinator",
+            json!({"subject": "Q", "request_id": "r2"}),
+        )
+        .unwrap();
+        let Caller::Worker { unit, .. } = w.worker("w1") else {
+            panic!()
+        };
+        assert_eq!(
+            session_ended(&w.env(11), &unit, UnitState::Stopped).unwrap(),
+            Some(UnitState::Stopped)
+        );
+        assert_eq!(
+            w.call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "r1", "text": "x"})
+            )
+            .unwrap_err(),
+            "question_closed"
+        );
+        close_coordinator(&w.env(12), "c1").unwrap();
+        let states: Vec<_> = w.messages.list("c1").unwrap();
+        assert!(states.iter().all(|(_, s)| s.asker_gone_at.is_some()));
+        let Caller::Worker { unit, .. } = w.worker("w2") else {
+            panic!()
+        };
+        assert_eq!(unit.record.state, UnitState::Done);
+    }
+
+    #[test]
+    fn role_rows_refuse_the_wrong_caller() {
+        let w = World::new();
+        assert_eq!(
+            w.call(&coordinator(), "ask_coordinator", json!({"subject": "x"}))
+                .unwrap_err(),
+            "coordinator_ask"
+        );
+        assert_eq!(
+            w.call(&w.worker("w1"), "close_unit", json!({"session": "w2"}))
+                .unwrap_err(),
+            "worker_answer"
+        );
+        assert_eq!(
+            w.call(
+                &w.worker("w1"),
+                "ask_coordinator",
+                json!({"subject": "x".repeat(201)})
+            )
+            .unwrap_err(),
+            "too_large"
+        );
+    }
+}
+
+/// The user's side over `/api/ws` (#2778 M3, T037, T042): `list_questions` a read,
+/// `answer_question` and `dismiss_question` writes a viewer is forbidden; each refusal typed.
+mod ws {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use micold_core::orchestrator::message::MessageStore;
+    use micold_core::orchestrator::{Role, TenantId};
+    use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+    use micold_daemon::orchestrator::db::StoreHandle;
+    use micold_daemon::orchestrator::ws::ApiOptions;
+    use serde_json::{json, Value};
+
+    use crate::ws_coordinators::register;
+    use crate::ws_support::{authed, Api, Ws};
+
+    const A: &str = "remote:github.com/acme/a";
+
+    async fn start(role: Role) -> Api {
+        let options = ApiOptions {
+            poll: Duration::from_millis(50),
+            ..authed(role)
+        };
+        Api::start_with_tokens(options, |_, _| {}).await
+    }
+
+    /// A coordinator on `A` with one question `q1` stored for it; its id.
+    async fn seeded(api: &Api, ws: &mut Ws) -> String {
+        register(ws, &[A]).await;
+        let made = ws
+            .ask(json!({"id":2,"type":"create_coordinator","name":"api","projects":[A]}))
+            .await;
+        let id = made["coordinator"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_owned();
+        let data = api.orchestrator.dir.path().to_path_buf();
+        let coordinator = id.clone();
+        tokio::task::spawn_blocking(move || {
+            let store = SqlMessageStore::new(
+                StoreHandle::open_sqlite(&data).unwrap(),
+                TenantId::default(),
+            );
+            let mut q = super::question("w1", "q1");
+            q.coordinator = coordinator;
+            store.insert(q, 5).unwrap();
+        })
+        .await
+        .unwrap();
+        id
+    }
+
+    fn refused(reply: &Value, reason: &str) {
+        assert_eq!(reply["type"], "error", "{reply}");
+        assert_eq!(reply["reason"], reason, "{reply}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_user_lists_answers_first_and_is_refused_after() {
+        let api = start(Role::Owner).await;
+        let mut ws = api.client().await;
+        let coordinator = seeded(&api, &mut ws).await;
+        let listed = ws
+            .ask(json!({"id":3,"type":"list_questions","coordinator":coordinator}))
+            .await;
+        assert_eq!(listed["type"], "questions", "{listed}");
+        let row = &listed["questions"][0];
+        assert_eq!(
+            (&row["request_id"], &row["status"], &row["asker_session"]),
+            (&json!("q1"), &json!("pending"), &json!("w1")),
+            "{listed}"
+        );
+        refused(
+            &ws.ask(json!({"id":4,"type":"list_questions","coordinator":"nobody"}))
+                .await,
+            "not_found",
+        );
+        refused(
+            &ws.ask(json!({"id":5,"type":"answer_question","request_id":"q1"}))
+                .await,
+            "invalid_answer",
+        );
+        refused(
+            &ws.ask(json!({"id":6,"type":"answer_question","request_id":"q1","text":"a","option":"main"}))
+                .await,
+            "invalid_answer",
+        );
+        refused(
+            &ws.ask(json!({"id":7,"type":"answer_question","request_id":"none","text":"a"}))
+                .await,
+            "not_found",
+        );
+        let answered = ws
+            .ask(json!({"id":8,"type":"answer_question","request_id":"q1","option":"main"}))
+            .await;
+        assert_eq!(answered["type"], "question", "{answered}");
+        assert_eq!(answered["question"]["status"], "answered", "{answered}");
+        assert_eq!(answered["question"]["answer"], "main", "{answered}");
+        assert_eq!(
+            answered["question"]["answered_by"]["kind"], "user",
+            "{answered}"
+        );
+        refused(
+            &ws.ask(json!({"id":9,"type":"answer_question","request_id":"q1","text":"next"}))
+                .await,
+            "already_answered",
+        );
+        refused(
+            &ws.ask(json!({"id":10,"type":"dismiss_question","request_id":"q1"}))
+                .await,
+            "question_closed",
+        );
+        let pending = ws
+            .ask(json!({"id":11,"type":"list_questions","status":"pending"}))
+            .await;
+        assert_eq!(pending["questions"], json!([]), "{pending}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_viewer_lists_questions_and_is_forbidden_to_answer_or_dismiss() {
+        let api = start(Role::Viewer).await;
+        let mut ws = api.client().await;
+        for (id, kind) in [(1, "answer_question"), (2, "dismiss_question")] {
+            let reply = ws
+                .ask(json!({"id":id,"type":kind,"request_id":"q1","text":"x"}))
+                .await;
+            assert_eq!(reply["code"], "forbidden", "{reply}");
+        }
+        let listed = ws.ask(json!({"id":3,"type":"list_questions"})).await;
+        assert_eq!(listed["type"], "questions", "{listed}");
+    }
+
+    /// FR-039: no daemon link message, peer relay kind or MCP tool carries a user-only request.
+    #[test]
+    fn no_link_message_or_tool_carries_a_user_only_request() {
+        let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src");
+        let mut sources: Vec<_> = std::fs::read_dir(core.join("protocol"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        sources.push(core.join("mcp").join("peer.rs"));
+        sources.push(core.join("mcp").join("tools.rs"));
+        for source in sources {
+            let text = std::fs::read_to_string(&source).unwrap();
+            for name in [
+                "AnswerQuestion",
+                "DismissQuestion",
+                "dismiss_question",
+                "list_questions",
+            ] {
+                assert!(!text.contains(name), "{} names {name}", source.display());
+            }
+        }
+    }
+}
