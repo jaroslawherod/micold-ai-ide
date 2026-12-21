@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M2: continue from handover (wiring of T029-T031, T019/T020/T022/T023, T032, T033)"
+next_step: "M3: durable messages (see handover)"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -24,6 +24,11 @@ prs:
     milestone: M1
     state: merged
     merge_sha: 919122cc6e653d710a6f8e4f25ff105b89b02988
+  - pr: 2787
+    kind: milestone
+    milestone: M2
+    state: merged
+    merge_sha: ed3a848dbaeaffad1ec82871d0febec4ec07e2f3
 milestones:
   - id: M1
     tasks: T001-T018
@@ -34,12 +39,14 @@ milestones:
     tasks: T019-T033
     tier: full
     deliverable: "The coordinator works in selected projects, in a workspace"
-    state: running
+    state: merged
+    pr: 2787
+    merge_sha: ed3a848dbaeaffad1ec82871d0febec4ec07e2f3
   - id: M3
     tasks: TBD
     tier: full
     deliverable: "Durable messages (question, answer, done, event): first answer wins, restart-safe"
-    state: queued
+    state: next
   - id: M4
     tasks: TBD
     tier: full
@@ -346,13 +353,7 @@ reviews:
     scope: "origin/main...HEAD at 7b0f00fb0"
     verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed: F1 as A1; F2 kind e2e adds project second (seeded octo/second, deploy/e2e/fake-github.yaml) at US7 s1 and asserts the workers land on both daemons through the client API; F3 one selects() rule for create and neighbourhood; F4 internal refusals carry a fixed message, detail logged. Residual: room is computed before the reservation, so two starts racing in the same instant can both see the last slot (the daemon's own gate refuses the second). Re-review prompt /tmp/scratch-2778/rereview-prompt.txt, sonnet"
 declined: []
-handover: |
-  M2 part 12: all tasks T019-T033 ticked and pushed. Done: T022 kind e2e (tests/coordinator/tools.rs, shared
-  micold_e2e::mcp_tools, suite runs in the tokens shard), refusal rows invalid_argument/internal and docs, drift-M2.md,
-  PR text /tmp/scratch-2778/pr-{title,body}.txt. US12 stale-confirm (project-repositories.spec.ts) and repository-id
-  (project_repositories.rs) were already covered by M1 tests. NEXT: milestone diff review (A code-review high on
-  origin/main...HEAD, B conformance prompt /tmp/scratch-2778/review-b-prompt.txt), fix findings, update the PR body's
-  Agent review lines, mark PR #2787 ready.
+handover: "M2 merged (PR #2787, ed3a848). Next: M3 (durable messages). jaro 2026-12-21: bundle more work per PR to cut CI round trips (M3+M4 together if the plan allows) and keep going without stopping for questions; merge-on-green approved for #2778. Open M2 follow-ups: placement room computed before reservation (daemon gate refuses the second); coordinator_calls answer()/role_of lacked direct tests; workspace name uses identity key; harness probe hook case unverified headless."
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
