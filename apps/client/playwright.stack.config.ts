@@ -13,7 +13,9 @@ export default defineConfig({
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 1 : 0,
   reporter: process.env.CI ? [["list"], ["html", { open: "never", outputFolder: "playwright-report-stack" }]] : "list",
-  use: { trace: "retain-on-failure" },
+  // A missing element fails after `actionTimeout`, with a screenshot, not after the whole 180 s test timeout
+  // twice (the jira-worktree and structured-default hangs of 2026-12-18..21 cost 6 minutes with no picture).
+  use: { trace: "retain-on-failure", screenshot: "only-on-failure", actionTimeout: 90_000 },
   projects: [
     { name: "chromium", use: { ...devices["Desktop Chrome"], ...(channel ? { channel } : {}) } },
     { name: "firefox", use: { ...devices["Desktop Firefox"] } },
