@@ -283,9 +283,10 @@ pub fn answer(
             answer_text(&all, &question.id).as_deref(),
         ));
     }
+    let reply_id = format!("reply:{}", question.id);
     if !env
         .messages
-        .claim_answer(&question.id, by, &format!("reply:{}", question.id))
+        .claim_answer(&question.id, by, &reply_id)
         .map_err(internal)?
     {
         let all = env.messages.list(coordinator).map_err(internal)?;
@@ -310,7 +311,7 @@ pub fn answer(
         from_session: from_session.to_owned(),
         to_session: reader,
         unit: question.message.unit.clone(),
-        request_id: request_id.to_owned(),
+        request_id: reply_id.clone(),
         reply_to: Some(question.id.clone()),
         subject: String::new(),
         body: text.to_owned(),
@@ -319,8 +320,16 @@ pub fn answer(
         prs: vec![],
         event_type: None,
     };
-    let (_, pointer) = store(env, reply)?;
-    Ok(pointer)
+    match store(env, reply) {
+        Ok((_, pointer)) => Ok(pointer),
+        Err(error) => {
+            // The answer row is not stored: give the question back so it can be answered again.
+            env.messages
+                .release_answer(&question.id, &reply_id)
+                .map_err(internal)?;
+            Err(error)
+        }
+    }
 }
 
 /// Close every open question of `coordinator` `asker gone` and move its running units to `done`
@@ -624,6 +633,23 @@ pub fn serve(
                 prs: vec![],
                 event_type: None,
             };
+            // Questions are answered by request id, so it names one asker per coordinator.
+            let taken = env
+                .messages
+                .list(&question.coordinator)
+                .map_err(internal)?
+                .into_iter()
+                .any(|(m, _)| {
+                    m.message.kind == MessageKind::Question
+                        && m.message.request_id == request_id
+                        && m.message.from_session != *session
+                });
+            if taken {
+                return Err(refusal(
+                    "request_mismatch",
+                    "another worker's question uses this request id",
+                ));
+            }
             let (_, pointer) = store(env, question)?;
             Ok((
                 json!({ "request_id": request_id }),

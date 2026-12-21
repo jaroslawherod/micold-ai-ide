@@ -289,11 +289,28 @@ impl MessageStore for SqlMessageStore {
         let changed = self.db.run(async {
             sqlx::query(
                 "UPDATE message_state SET answered_by = $3, answer_id = $4 \
-                 WHERE tenant_id = $1 AND message_id = $2 AND answered_by IS NULL",
+                 WHERE tenant_id = $1 AND message_id = $2 AND answered_by IS NULL \
+                 AND asker_gone_at IS NULL AND dismissed_at IS NULL",
             )
             .bind(self.tenant())
             .bind(id.to_owned())
             .bind(by.to_text())
+            .bind(answer_id.to_owned())
+            .execute(self.db.pool())
+            .await
+            .map(|r| r.rows_affected())
+        })?;
+        Ok(changed == 1)
+    }
+
+    fn release_answer(&self, id: &str, answer_id: &str) -> Result<bool, StoreError> {
+        let changed = self.db.run(async {
+            sqlx::query(
+                "UPDATE message_state SET answered_by = NULL, answer_id = NULL \
+                 WHERE tenant_id = $1 AND message_id = $2 AND answer_id = $3",
+            )
+            .bind(self.tenant())
+            .bind(id.to_owned())
             .bind(answer_id.to_owned())
             .execute(self.db.pool())
             .await

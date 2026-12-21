@@ -420,6 +420,9 @@ pub trait MessageStore: Send + Sync {
     /// Record `by` and `answer_id` on question `id` when nobody answered it yet (the conditional
     /// update of FR-033); false when someone did.
     fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str) -> Result<bool, StoreError>;
+    /// Undo the claim `answer_id` on question `id` (its answer row could not be stored); false when
+    /// the question holds another claim or none.
+    fn release_answer(&self, id: &str, answer_id: &str) -> Result<bool, StoreError>;
 }
 
 /// An in-memory [`MessageStore`] (tests and the file backend).
@@ -498,11 +501,27 @@ impl MessageStore for MemoryMessageStore {
         let Some((_, state)) = inner.rows.get_mut(id) else {
             return Ok(false);
         };
-        if state.answered_by.is_some() {
+        if state.answered_by.is_some()
+            || state.asker_gone_at.is_some()
+            || state.dismissed_at.is_some()
+        {
             return Ok(false);
         }
         state.answered_by = Some(by.clone());
         state.answer_id = Some(answer_id.to_owned());
+        Ok(true)
+    }
+
+    fn release_answer(&self, id: &str, answer_id: &str) -> Result<bool, StoreError> {
+        let mut inner = self.lock();
+        let Some((_, state)) = inner.rows.get_mut(id) else {
+            return Ok(false);
+        };
+        if state.answer_id.as_deref() != Some(answer_id) {
+            return Ok(false);
+        }
+        state.answered_by = None;
+        state.answer_id = None;
         Ok(true)
     }
 }

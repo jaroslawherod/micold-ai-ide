@@ -148,6 +148,39 @@ fn state_survives_a_reopen_and_a_set_time_is_kept() {
     assert_eq!(inbox(&all, None).questions.len(), 1);
 }
 
+#[test]
+fn a_closed_question_cannot_be_claimed() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let s = store(&handle);
+        for (request, patch) in [
+            (
+                "gone",
+                StatePatch {
+                    asker_gone_at: Some(3),
+                    ..Default::default()
+                },
+            ),
+            (
+                "dismissed",
+                StatePatch {
+                    dismissed_at: Some(3),
+                    ..Default::default()
+                },
+            ),
+        ] {
+            let Insert::New(q) = s.insert(question("w1", request), 1).unwrap() else {
+                panic!("{dialect}")
+            };
+            assert!(s.patch(&q.id, &patch).unwrap());
+            assert!(
+                !s.claim_answer(&q.id, &AnsweredBy::Coordinator, "a1")
+                    .unwrap(),
+                "{dialect}: {request}"
+            );
+        }
+    }
+}
+
 mod service {
     use micold_core::orchestrator::message::{MemoryMessageStore, MessageStore};
     use micold_core::orchestrator::{
@@ -284,6 +317,112 @@ mod service {
         // The other worker never sees it.
         let (other, _) = w.call(&w.worker("w2"), "read_inbox", json!({})).unwrap();
         assert!(other["answers"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn two_workers_with_the_same_request_id_do_not_collide() {
+        let w = World::new();
+        let ask = json!({"subject": "Base?", "request_id": "q1"});
+        w.call(&w.worker("w1"), "ask_coordinator", ask.clone())
+            .unwrap();
+        // The second worker's question would be ambiguous to answer by request id: refused.
+        assert_eq!(
+            w.call(&w.worker("w2"), "ask_coordinator", ask).unwrap_err(),
+            "request_mismatch"
+        );
+        let (_, to_worker) = w
+            .call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "q1", "text": "main"}),
+            )
+            .unwrap();
+        assert_eq!(to_worker[0].session.as_deref(), Some("w1"));
+        let (got, _) = w.call(&w.worker("w1"), "read_inbox", json!({})).unwrap();
+        assert_eq!(got["answers"][0]["body"], "main");
+    }
+
+    /// A store whose answer rows fail to insert.
+    struct FailingAnswers(MemoryMessageStore);
+
+    impl MessageStore for FailingAnswers {
+        fn insert(
+            &self,
+            message: micold_core::orchestrator::message::NewMessage,
+            now: i64,
+        ) -> Result<micold_core::orchestrator::message::Insert, micold_core::orchestrator::StoreError>
+        {
+            if message.kind == micold_core::orchestrator::message::MessageKind::Answer {
+                return Err(micold_core::orchestrator::StoreError::Unavailable {
+                    target: "test".into(),
+                    reason: "down".into(),
+                });
+            }
+            self.0.insert(message, now)
+        }
+        fn list(
+            &self,
+            c: &str,
+        ) -> Result<
+            Vec<(
+                micold_core::orchestrator::message::StoredMessage,
+                micold_core::orchestrator::message::MessageState,
+            )>,
+            micold_core::orchestrator::StoreError,
+        > {
+            self.0.list(c)
+        }
+        fn list_all(
+            &self,
+        ) -> Result<
+            Vec<(
+                micold_core::orchestrator::message::StoredMessage,
+                micold_core::orchestrator::message::MessageState,
+            )>,
+            micold_core::orchestrator::StoreError,
+        > {
+            self.0.list_all()
+        }
+        fn patch(
+            &self,
+            id: &str,
+            patch: &micold_core::orchestrator::message::StatePatch,
+        ) -> Result<bool, micold_core::orchestrator::StoreError> {
+            self.0.patch(id, patch)
+        }
+        fn claim_answer(
+            &self,
+            id: &str,
+            by: &micold_core::orchestrator::message::AnsweredBy,
+            answer_id: &str,
+        ) -> Result<bool, micold_core::orchestrator::StoreError> {
+            self.0.claim_answer(id, by, answer_id)
+        }
+        fn release_answer(
+            &self,
+            id: &str,
+            answer_id: &str,
+        ) -> Result<bool, micold_core::orchestrator::StoreError> {
+            self.0.release_answer(id, answer_id)
+        }
+    }
+
+    #[test]
+    fn a_failed_answer_store_leaves_the_question_open() {
+        let w = World::new();
+        let failing = FailingAnswers(MemoryMessageStore::default());
+        let env = MessageEnv {
+            messages: &failing,
+            units: &w.units,
+            now: 10,
+        };
+        let ask = json!({"subject": "Base?", "request_id": "q1"}).to_string();
+        serve(&env, &w.worker("w1"), "ask_coordinator", &ask).unwrap();
+        let answer = json!({"request_id": "q1", "text": "main"}).to_string();
+        assert!(serve(&env, &coordinator(), "answer_question", &answer).is_err());
+        let all = failing.list("c1").unwrap();
+        assert_eq!(all[0].1.answered_by, None);
+        assert_eq!(all[0].1.answer_id, None);
     }
 
     #[test]

@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M3 review A/B on origin/main...HEAD, then PR (M3 only, T034-T044); M4 T045-T055 in the next thread"
+next_step: "M3 round-2 re-review (sonnet, /tmp/scratch-2778/review-r2-prompt.txt), then PR (M3 only); T044 ticks when CI kind run is green; M4 in the next thread"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -186,7 +186,16 @@ tasks:
         result: "14 messages tests pass (2 new: settle_exited, send_parent_input record); clippy, fmt clean"
       - gate: "kind e2e coordinator::messages (T034, T044)"
         status: excluded
-        reason: "not runnable in the cloud container; CI runs it (T044 ticked on that basis)"
+        reason: "not runnable in the cloud container; CI runs it (T044 unticked until it is green)"
+  - id: "M3 review-1 fixes"
+    unit: "milestone unit M3 part 5"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator messages::; cargo test -p micold-core --lib orchestrator::message; cargo test -p micold-core --test main mcp_tools_catalog; cargo fmt"
+        status: run
+        result: "red 14/3 before the fixes; green 17, 11, 69"
   - id: S
     unit: spec unit
     model: opus
@@ -429,7 +438,11 @@ reviews:
     round: 1
     scope: "origin/main...HEAD at 36a718667"
     snapshot: "d04245310a0c151a28051eba16b05e4ee42dc330:36a71866714fecd8dc3419bea5670ab2228cc07b"
-    verdict: "pending: prompt /tmp/scratch-2778/review-prompt.txt; PR title/body /tmp/scratch-2778/pr-title.txt, pr-body.md"
+    verdict: "CHANGES: A F1-F3 MAJOR, F4 MINOR; B F1-F2 BLOCKER, F3-F5 MAJOR; all fixed in part 5: questions unique per (coordinator, request_id) across workers (request_mismatch) and answer rows use reply:<question id>; claim released when the answer row fails to store (MessageStore::release_answer); claim requires asker_gone_at and dismissed_at null; catalog test lists the six tools; T044 unticked until CI kind run; drift-M3.md; tdd/cycle-log.md (parts 1-4 test-after, fixes test-first)"
+  - review: "Re-review M3 2778 (sonnet)"
+    round: 2
+    scope: "round-1 findings only"
+    verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
 declined: []
 handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
