@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: feat/1727_triage-mcp-across-daemons
 started: 2026-12-08
 phase: milestones
-next_step: "M2 PR 2683 open, main merged in (b3fbb7522) and semantic merge fixes reviewed CLEAN at 141c22055; CI then merge by the orchestrator"
+next_step: "M2 PR 2683 open; CI red run 50863203404 triaged not ours: local-a L09 known flake #2738, upgrade-a M9 one-shot online check, both green on rerun; coordinator shard C7/C8 fails the same on unrelated branch run 50858232195. CI then merge by the orchestrator"
 prs:
   - pr: 2290
     purpose: Design
