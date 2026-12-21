@@ -41,3 +41,11 @@ None.
 | Plan | 2 | design | f90cc6690e4f25b7268a4465ac4f457ebef4170a | 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce | CHANGES: 1 MAJOR, 2 MINOR (fixed; test-plan wording only, no new behavior claim) |
 | Plan | 3 | design | b1ea88d3c324aa0360f1be416e79b89ab2f7ec48 | c9f76ecc54a75589c722445eaf13e7e2887e4678:996e35a721c64d341e5c221ae32f6b72cd2d1233 | CHANGES: 1 MAJOR, 2 MINOR (all fixed, prose only: Layer column and test cases added to plan text, no behavior claim changed) |
 | Plan | 4 | design | - | - | SKIPPED: the user chose to merge after the prose fixes (2026-12-12); decisions Q1 to Q5 recorded verbatim, no review run |
+
+## Follow-ups (M9/M10, 2026-12-21)
+
+- Real daemon shutdown/rollout signal instead of treating every SIGTERM exit as a rollout (`supervision.rs`).
+- Daemon kill message so a stuck unit's second window kills the session (KillAndResume has no channel).
+- `context_tokens` / `context_full`: the daemon gets no structured usage today; stuck detection is idle-time only.
+- Units e2e has never run on kind; template-patch step not covered.
+- PR2: retire `scripts/autopilot/supervisor*.sh` and the coordinator skill "Wake and recover".

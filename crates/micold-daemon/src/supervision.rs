@@ -45,6 +45,7 @@ impl ExitOutcome {
             return ExitOutcome::Clean;
         }
         match status.signal() {
+            // TODO(#2286): heuristic; a manual kill -TERM also stops counting. Replace with a real daemon shutdown/rollout signal.
             Some(signal) if signal.contains("Terminated") => ExitOutcome::Rollout,
             Some(signal) => ExitOutcome::crashed(format!("killed by {signal}")),
             None => ExitOutcome::crashed(format!("exit status {}", status.exit_code())),
