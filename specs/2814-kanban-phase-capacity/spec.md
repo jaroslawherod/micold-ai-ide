@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Draft
+**Status**: Approved by jaro on 2026-12-21 with four changes, all applied here; see [Changes at approval](#changes-at-approval)
 
 **Input**: issue #2814, verbatim in [Input](#input-issue-2814-verbatim) at the end.
 
@@ -22,6 +22,10 @@
   session that does one item.
 - **Return**: a backward move, to IMPLEMENT or PLAN. **Pull**: a start from TODO.
 - **Bounce**: a return from CI or REVIEW/SHIP to IMPLEMENT because checks failed.
+- **Slot**: one place in a phase. An item in a phase holds one of its slots, except as FR-019 says. `n` in `n/limit` counts
+  the slots held.
+- **Paused**: the item is ready to go on and waits, for a free slot or for its `after` dependency. Its worker is parked and it
+  goes on by itself. An item paused for a slot keeps the slot it has; one paused for its dependency gives it up (FR-019).
 - **Bound**: the count up to which a phase admits returns: for IMPLEMENT the limit plus
   `return_overflow`, for every other phase its limit.
 - **Parked**: the worker's session is stopped by the runtime because its item needs none now. The
@@ -29,26 +33,34 @@
 
 ## Decisions on the issue's open questions
 
-The spec is written as if each recommendation were accepted. Every row marked **jaro** needs his
-decision and is a question for the clarify step; a different answer changes the requirements named.
+jaro accepted Q1 to Q7 on 2026-12-21 and approved the design the same day. Q5 carries his later note on approval. These are
+decisions, not assumptions.
 
-Clarify, 2026-12-21: Q1 to Q7 stand as recommended. jaro was asked on a card; until he answers, the recommendations are
-working assumptions, not his decision, and an answer that differs amends this spec and the plan.
+**The issue's four open questions, answered:**
 
-| # | Question | Recommendation, applied in this spec | Why | Decision | Changes |
-|---|---|---|---|---|---|
-| Q1 | Limits per project or global? | **Per project, plus one global cap.** A project's limits count the items of all coordinators in it. The global cap bounds the items in PLAN and IMPLEMENT over all projects (default 8) and stops new pulls only. | Review and CI pressure belong to a project; tokens and memory are shared by the install. Counting per coordinator would let two coordinators double a project's limit. | **jaro** | FR-010 to FR-015 |
-| Q2 | Is the PLAN output a reviewable artifact on the issue? | **Yes, a comment on the item's GitHub issue**, also shown on the board. It needs no approval: the item advances once the plan is recorded and no question is open. | The user can read and object early at no cost to flow. A second approval gate would double the reviewer's queue. | **jaro** | FR-020 to FR-023 |
-| Q3 | Who moves items? | **Workers report events; the coordinator side applies the transitions.** Moves that follow from an event and the limits are applied by the runtime on the coordinator's behalf. The coordinator session decides what is pulled from TODO and handles blocked items. | A worker cannot see the limits. A mechanical move should cost no tokens and still happen while the coordinator is busy. It keeps the #2778 decision that only `start_task` starts a task. | **jaro** | FR-004 to FR-007 |
-| Q4 | A fast path TODO to IMPLEMENT for small tasks? | **Yes, by label.** An item whose GitHub issue has the fast-path label (default `fast-path`, configurable) skips PLAN. It still needs a free IMPLEMENT slot. | A label is visible, set by people or triage before work starts, and leaves no judgement to the worker that profits from it. | **jaro** | FR-024 |
+| # | Question in the issue | Answer | Why | Requirements |
+|---|---|---|---|---|
+| Q1 | Are limits per project or global? | **Per project, plus one global cap.** A project's limits count the items of all coordinators in it. The global cap bounds the items in PLAN and IMPLEMENT over all projects (default 8) and stops new pulls only. | Review and CI pressure belong to a project; tokens and memory are shared by the install. Counting per coordinator would let two coordinators double a project's limit. | FR-010 to FR-015 |
+| Q2 | Must the PLAN output be a reviewable artifact on the issue? | **Yes: one comment on the item's GitHub issue**, also shown on the board. It needs no approval: the item advances once the plan is recorded and no question is open. | The user can read and object early at no cost to flow. A second approval gate would double the reviewer's queue. | FR-020 to FR-023 |
+| Q3 | Who moves items? | **Workers report events; the coordinator side applies the transitions.** Moves that follow from an event and the limits are applied by the runtime on the coordinator's behalf. The coordinator session decides what is pulled from TODO and handles blocked items. | A worker cannot see the limits. A mechanical move should cost no tokens and still happen while the coordinator is busy. It keeps the #2778 decision that only `start_task` starts a task. | FR-004 to FR-007 |
+| Q4 | Is there a fast path TODO to IMPLEMENT for small tasks? | **Yes, by label.** An item whose GitHub issue has the fast-path label (default `fast-path`, configurable) skips PLAN. It still needs a free IMPLEMENT slot. | A label is visible, set by people or triage before work starts, and leaves no judgement to the worker that profits from it. | FR-024 |
 
-Writing the spec raised three more questions where the issue conflicts with what is built:
+**Three more, where the issue conflicts with what is built:**
 
-| # | Question | Recommendation, applied in this spec | Why | Decision | Changes |
-|---|---|---|---|---|---|
-| Q5 | May a standing "merge on green" permission replace the approval of each item? Today the coordinator skill lets a worker merge its own green PR. | **No: one explicit approval per item**, given in Micold. The standing permission planned in epic milestone M11 stays out. | The issue says nothing merges without explicit human approval. A GitHub approval cannot be the gate, because GitHub does not let a PR's author approve it and workers open PRs with the user's token. | **jaro** | FR-040 to FR-047 |
-| Q6 | Does a BLOCKED item keep its slot? The coordinator skill says blocked units hold none. | **Yes, it counts** in its phase. | BLOCKED is a flag, so the item stays in its column; freeing the slot would let blocked work pile up unseen. The cost: two blocked items stop IMPLEMENT until answered. | **jaro** | FR-036 |
-| Q7 | Where is the configuration? The issue sketches `coordinator.toml`. | **Install-wide defaults in the operator's configuration (the issue's `[kanban]` table), overridden per project in the project settings.** Not in `coordinator.toml`. | `coordinator.toml` is written by the runtime in one coordinator's state area and never read back, and limits belong to a project that several coordinators share. | **jaro** | FR-011, FR-012 |
+| # | Question | Answer | Why | Requirements |
+|---|---|---|---|---|
+| Q5 | May an item merge without an approval of its own? Today the coordinator skill lets a worker merge its own green PR. | **Not by default: one explicit approval per item, given in Micold by an owner. A project can switch that off;** then the runtime merges an item once its checks are green. A second person's approval, where a project needs one, is a rule of GitHub (required reviews); Micold waits for it and shows it. | The issue says nothing merges without explicit human approval, so that is the default. A GitHub approval cannot replace the owner's, because GitHub does not let a PR's author approve it and workers open PRs with the user's token. | FR-040 to FR-049 |
+| Q6 | Does a BLOCKED item keep its slot? The coordinator skill says blocked units hold none. | **Yes, it counts** in its phase. | BLOCKED is a flag, so the item stays in its column; freeing the slot would let blocked work pile up unseen. The cost: two blocked items stop IMPLEMENT until answered. | FR-036 |
+| Q7 | Where is the configuration? The issue sketches `coordinator.toml`. | **Install-wide defaults in the operator's configuration (the issue's `[kanban]` table), overridden per project in the project settings.** Not in `coordinator.toml`. | `coordinator.toml` is written by the runtime in one coordinator's state area and never read back, and limits belong to a project that several coordinators share. | FR-011, FR-012 |
+
+### Changes at approval
+
+| | Change by jaro | Where |
+|---|---|---|
+| A | No item passes a full phase because others depend on it. Items without a free slot are paused and wait. Only the issue's own `return_overflow` goes over a limit. | FR-019 (new text), FR-009, FR-010, FR-013 to FR-017; US4 scenarios 13, 15 and 16 |
+| B | The kind end-to-end tests drive the backend API, without a browser. The web client is tested beside them against a fake backend, and a contract check keeps the two the same. | FR-060, FR-062 |
+| C | A project decides whether a merge needs an explicit approval (default: it does). The owner approves in Micold; GitHub enforces a second person. | Q5, FR-040, FR-043, FR-044, FR-047, FR-049; US4 scenarios 17 to 20 |
+| D | The four open questions of the issue are answered in one place. | the table above |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -72,8 +84,8 @@ refused naming PLAN and `1/1`. Record the first's plan; it moves to IMPLEMENT an
    and the runtime starts nothing by itself.
 3. **Given** an item in PLAN, **When** its worker records a plan, no question is open and IMPLEMENT has room,
    **Then** the item moves to IMPLEMENT and the same worker is told to go on.
-4. **Given** an item in PLAN with a recorded plan and IMPLEMENT full, **Then** it stays in PLAN, keeps its
-   slot and shows that it waits for IMPLEMENT; **When** a slot frees, **Then** it moves without a call by
+4. **Given** an item in PLAN with a recorded plan and IMPLEMENT full, **Then** it is paused: it stays in PLAN, keeps
+   its slot and shows that it waits for IMPLEMENT; **When** a slot frees, **Then** it moves without a call by
    the coordinator.
 5. **Given** two coordinators with items in one project, **Then** the project's limits count the items of
    both, and two starts for the last slot give one start and one refusal.
@@ -152,8 +164,9 @@ summary the worker reads, the bounce count, and that the third return blocks the
 
 ### User Story 4 - Nothing merges without the user's approval (Priority: P1)
 
-An item whose checks are green waits in REVIEW/SHIP. The user approves, asks for changes or rejects it on the
-board. Only an approval leads to a merge, and only of the commits the user saw.
+An item whose checks are green waits in REVIEW/SHIP. The owner approves it, or a user asks for changes or rejects it, on the
+board. Only an approval leads to a merge, and only of the commits the owner saw, unless the project is set to merge
+without one.
 
 **Why this priority**: it is the safety gate of the whole flow and what lets the user trust the other columns
 to run unattended.
@@ -166,9 +179,9 @@ exactly one merge was requested.
 
 1. **Given** an item in CI with green checks and room in REVIEW/SHIP, **Then** it moves there, has no live
    session, and shows its PRs and how long it waits.
-2. **Given** REVIEW/SHIP full, **When** checks turn green, **Then** the item stays in CI marked as waiting for
-   review, and moves when a slot frees.
-3. **Given** an item in REVIEW/SHIP, **When** the user approves it, **Then** the runtime merges the approved
+2. **Given** REVIEW/SHIP full, **When** checks turn green, **Then** the item is paused in CI, marked as waiting
+   for review, and moves when a slot frees.
+3. **Given** an item in REVIEW/SHIP, **When** the owner approves it, **Then** the runtime merges the approved
    commits, the item is DONE and its unit is closed, with no session started.
 4. **Given** the user asks for changes with a note, or a GitHub reviewer requests changes, **Then** the item
    returns to IMPLEMENT and its worker reads the note or the review.
@@ -188,10 +201,28 @@ exactly one merge was requested.
     and merges only when they are green.
 12. **Given** requested changes that need no commit, **When** the worker reports the PR again with the same green head
     commit, **Then** the item goes through CI to REVIEW/SHIP on the existing checks and needs a new approval.
-13. **Given** REVIEW/SHIP with limit 1 holding approved item B, which is `after` item A, **When** A in CI turns green,
-    **Then** A enters REVIEW/SHIP, which shows `2/1`; once A is approved and merged, B merges.
+13. **Given** REVIEW/SHIP and CI with limit 1, and item B `after` item A, **When** A returned from CI to IMPLEMENT and B turns
+    green in CI, **Then** B does not enter REVIEW/SHIP: it is paused for A and gives up its slot, and CI shows `0/1` and one
+    paused item. A enters CI, then REVIEW/SHIP; **When** A is approved and merged, **Then** B enters REVIEW/SHIP. No column
+    ever shows more than `1/1`.
 14. **Given** a started item B `after` item A, **When** A is rejected and closed, **Then** B is marked BLOCKED with that
     cause; **When** the coordinator or the user removes the dependency, **Then** the mark clears and B goes on.
+15. **Given** REVIEW/SHIP with limit 2 holding A and approved item B, which is `after` A, **When** A returns to IMPLEMENT,
+    **Then** B stays in the column, paused for A, keeps its approval and gives up its slot; other items may take both slots.
+    **When** A is DONE and a slot is free, **Then** B takes it and merges.
+16. **Given** B and C, both started, B `after` A and C `after` B, **When** A leaves REVIEW/SHIP backwards, **Then** B and C are
+    both paused, although B is still in REVIEW/SHIP.
+17. **Given** a project that does not require an approval, **When** an item in REVIEW/SHIP is green and its dependency is DONE,
+    **Then** the runtime merges it without a decision, once, and the board and the audit log say that it was merged under the
+    project's setting.
+18. **Given** a repository whose GitHub rules require a review by a second person, **When** the owner has approved the item in
+    Micold, **Then** nothing merges, the item keeps its approval and its slot and shows that GitHub waits for a review; **When**
+    that review is given on GitHub, **Then** the runtime merges without a further action in Micold. The same holds when the
+    project requires no approval in Micold.
+19. **Given** an operator, **Then** they can ask for changes, reject and try a merge again, but approving an item and
+    switching the approval off or on are refused; a viewer is refused all of them.
+20. **Given** an item merged on GitHub past Micold, **Then** it is marked "merged without approval" when the project requires
+    one, and is DONE without a mark when it does not.
 
 ---
 
@@ -238,10 +269,12 @@ advances, while another project still shows `n/2`.
    told of the free slot, without a restart.
 3. **Given** the user lowers a limit below the current count, **Then** no item is moved or stopped, the
    column shows for example `3/2`, and no pull or forward move is admitted until the count is below the limit. Only the
-   exchange of FR-009, a return within the bound (FR-014) and a needed item (FR-019) are.
+   exchange of FR-009 and a return within the bound (FR-014) are.
 4. **Given** a value that is not a whole number in range, **Then** it is refused with a message naming the
    field and nothing changes.
 5. **Given** a coordinator or worker session, **Then** it can read the limits and cannot change them.
+6. **Given** a new project, **Then** "require approval before merge" is on. **When** the owner switches it off, **Then** the
+   settings say how many items now in REVIEW/SHIP this would merge, and ask to confirm.
 
 ---
 
@@ -259,8 +292,8 @@ advances, while another project still shows `n/2`.
 - A PR with no checks: the item stays in CI, shows "no checks", and after 10 minutes the coordinator gets
   one event. A project can set that no checks count as green, for repositories without CI.
 - GitHub cannot be read: the item stays in its phase with the reason; the bounce count does not change.
-- The merge is refused for another reason (permission, protection rule, draft): the item stays in REVIEW/SHIP,
-  keeps its approval and shows the reason; the user can try again.
+- The merge is refused for another reason (permission, draft): the item stays in REVIEW/SHIP, keeps its approval and
+  shows the reason; the user can try again. For a rule of GitHub (a required review) it goes on by itself (FR-044).
 - A returning item finds IMPLEMENT open but no memory for a session: it is in IMPLEMENT, shows that it waits for
   a machine slot, and its worker goes on when one frees.
 - The workspace of a returning item is gone (its daemon was lost): the item is marked BLOCKED with that
@@ -275,15 +308,21 @@ advances, while another project still shows `n/2`.
 - The user approves in the moment a commit arrives: an approval names the commits that were shown, and one
   for other commits is refused.
 - The orchestrator restarts between an approval and the merge: the merge happens once.
-- A person merges the PR on GitHub, past the board: the item becomes DONE, marked "merged without approval",
-  and the user is told. Micold does not prevent this (see Out of scope).
+- A person merges the PR on GitHub, past the board: the item becomes DONE and, when the project requires an approval, is
+  marked "merged without approval" and the user is told. Micold does not prevent this (see Out of scope).
 - A person closes the PR on GitHub: the item is marked BLOCKED with that cause; a replacement PR for the
   repository clears it.
 - A dependency returns from CI to IMPLEMENT: a dependent already started goes on; one still in TODO waits
   again. If the dependency ends failed, cancelled or rejected, every dependent is marked BLOCKED, in TODO as today and
   also when started, and the coordinator is told (FR-017).
 - An approved item whose `after` dependency is not DONE: the approval is kept and the merge waits. The dependency is
-  not held up by a REVIEW/SHIP that such items fill (FR-019), also when it was sent back to TODO.
+  never held up by items that wait for it, because they hold no slot once their work is done (FR-019), also when it was
+  sent back to TODO.
+- A paused item's checks fail or a reviewer asks for changes: it returns like any other item and takes a slot in IMPLEMENT.
+- The approval requirement is switched on while items wait: whatever is not yet merged needs an approval. A merge
+  request that is already on its way to GitHub is not called back.
+- A project counts "no checks" as green and requires no approval: its items merge with neither. The settings say so
+  before either is saved.
 
 **Several repositories**
 
@@ -335,7 +374,7 @@ keyboard and with a screen reader; no action depends on dragging.
   | REVIEW/SHIP | rejected | rejected with "close" |
   | TODO | cancelled | the user or the coordinator cancels it, or the coordinator is removed |
   | IMPLEMENT | PLAN | the worker or the coordinator reports the plan as invalid, with a reason |
-  | REVIEW/SHIP | DONE | approved and merged |
+  | REVIEW/SHIP | DONE | merged by the runtime: approved, or in a project that requires no approval (FR-049) |
   | PLAN, IMPLEMENT | DONE | `done` with outcome `succeeded` and no linked PR |
   | any started phase | DONE | every PR of the item was merged on GitHub |
   | any started phase | failed | the coordinator closes the unit while a PR is unmerged, or without a succeeded `done` |
@@ -344,17 +383,19 @@ keyboard and with a screen reader; no action depends on dragging.
 - **FR-007**: A worker MUST be able to report only events about its own item (plan, invalid plan, PRs, done,
   question) and MUST NOT name a phase to move to. A report that does not fit the item's phase, such as a PR while in
   PLAN, is refused with a code that names the phase and what to do first.
-- **FR-008**: When several items wait for one slot, returning items MUST go first; then the item with the best
+- **FR-008**: When several items wait for one slot, returning items MUST go first; then items already in the phase that gave
+  up their slot (FR-019); then the item with the best
   queue position of each coordinator, the longest waiting of these first. A BLOCKED item is passed over.
-- **FR-009**: When waiting moves form a closed chain, each entering the phase that the next one leaves and the last
-  entering the phase that the first leaves, the runtime MUST apply them together, so that items never wait for each
-  other for ever. Every phase then keeps its count, so the chain is applied also when a phase is over its bound (a
-  lowered limit, the upgrade) and never raises one further.
+- **FR-009**: When waiting moves of items that hold slots form a closed chain, each entering the phase that the next one
+  leaves and the last entering the phase that the first leaves, the runtime MUST apply them together, so that items never
+  wait for each other for ever. Every phase then keeps its count, so the chain is applied also when a phase is over its
+  bound (a lowered limit, the upgrade) and never raises one further.
 
 **Limits**
 
 - **FR-010**: Each project MUST have a limit for PLAN, IMPLEMENT, CI and REVIEW/SHIP that counts every item in that
-  phase, of every coordinator, including waiting and BLOCKED ones. TODO has no limit beyond the queue's size.
+  phase, of every coordinator, including waiting and BLOCKED ones, except those paused for their dependency (FR-019). TODO
+  has no limit beyond the queue's size.
 - **FR-011**: The defaults MUST be PLAN 3, IMPLEMENT 2, CI 6, REVIEW/SHIP 10, `max_ci_bounces` 3 and
   `return_overflow` 1, as in the issue; the global cap 8, the review reminder 24 hours, the fast-path label
   `fast-path`, and "no checks count as green" off. An operator can change the defaults of the install.
@@ -364,18 +405,18 @@ keyboard and with a screen reader; no action depends on dragging.
   sessions can read the values and cannot change them.
 - **FR-013**: `start_task` MUST refuse an item whose target phase is at or over its limit with `no_capacity`, naming
   the phase, the count and the limit, and leave it in TODO. A refusal by the global cap names the cap; one by
-  the machine capacity of today says so and names no phase. No refusal names a daemon. FR-019 names the one exception.
+  the machine capacity of today says so and names no phase. No refusal names a daemon. There is no exception.
 - **FR-014**: A return MUST be admitted while the target's count is below its bound; otherwise the item waits in its
-  phase, marked as returning. Only IMPLEMENT has an overflow; a return to PLAN or CI has none. Pulls and forward moves
-  are admitted only below the limit. The only exceptions are the exchange of FR-009 and the needed item of FR-019.
+  phase, paused and marked as returning. Only IMPLEMENT has an overflow; a return to PLAN or CI has none. Pulls and forward
+  moves are admitted only below the limit. The one exception is the exchange of FR-009, which leaves every count as it is.
 - **FR-015**: The global cap MUST bound the items in PLAN and IMPLEMENT over all projects for new pulls only; it never
   stops a return or a planned item.
 - **FR-016**: When a slot opens for a pull, the runtime MUST send `capacity_free` as today (once per transition, only
-  to a running coordinator that can start something), naming for each startable item its project and target phase. An
-  item in TODO that becomes needed (FR-019) counts as such a slot.
-- **FR-017**: An item with `after` MUST NOT be started before that item is in CI, REVIEW/SHIP or DONE, and MUST NOT be
-  merged before that item is DONE. When that item ends without DONE, the dependent is BLOCKED in whatever phase it is.
-  The coordinator (`set_task_after`) MUST be able to clear or change the edge of a started item, with the checks of
+  to a running coordinator that can start something), naming for each startable item its project and target phase.
+- **FR-017**: An item with `after` MUST NOT be started before that item is in CI, REVIEW/SHIP or DONE, and MUST NOT
+  enter REVIEW/SHIP before that item is ready (FR-019) or be merged before it is DONE. When that item ends without DONE,
+  the dependent is BLOCKED in whatever phase it is. The coordinator (`set_task_after`) MUST be able to clear or change the
+  edge of a started item, with the checks of
   #2778 FR-061, and the user (owner or operator) to remove the edge of a BLOCKED one on the board.
 - **FR-018**: An item in CI MUST count as green when the latest PR of every repository that has one reports all its checks
   as passed for its head commit, and as failed when any reports a failed check. No checks at all counts as green only when
@@ -383,10 +424,12 @@ keyboard and with a screen reader; no action depends on dragging.
   that caused a return MUST NOT cause another. Everything else counts once the worker reports the PRs again: after
   requested changes, a conflict or a new plan, existing green checks of the current head commits move the item on. After
   failed checks, a report without a new commit or a newer check run is refused, naming the failed checks.
-- **FR-019**: A *needed* item is one that an item in a full REVIEW/SHIP, of any project, waits for by `after`, directly or
-  through further edges, and that has not ended. No phase limit and no global cap MUST hold a needed item, whether it
-  starts, advances or returns, so that a full REVIEW/SHIP never waits for an item it keeps out. The machine capacity
-  still applies.
+- **FR-019**: A dependency is *ready* when it is DONE, or when it holds a slot in REVIEW/SHIP. An item whose `after` dependency
+  is not ready MUST NOT enter REVIEW/SHIP. When such an item is green in CI, or is in REVIEW/SHIP because its dependency was
+  ready and then went back, it is *paused for its dependency*: it stays in its column, is shown there apart from the count,
+  and holds no slot, so that it never keeps out the item it waits for. It holds a slot again only by entering a phase that
+  has room, or, in REVIEW/SHIP, once its dependency is ready and a slot is free there. Until then it does not merge; an
+  approval it has is kept. No item ever passes a full phase because others wait for it.
 
 **Plan and fast path**
 
@@ -420,42 +463,56 @@ keyboard and with a screen reader; no action depends on dragging.
 - **FR-036**: An item MUST be marked BLOCKED, with its cause, while: a question of its worker is unanswered; its
   dependency ended without DONE (any phase); its project is not selected (TODO); the bounce limit was reached; its worker
   failed or stopped; its workspace is lost; or its PR was closed unmerged. The mark clears when the cause is gone. A
-  BLOCKED item keeps its slot and does not move forward or merge; an approval it has is kept.
+  BLOCKED item keeps its slot, unless FR-019 took it, and does not move forward or merge; an approval it has is kept.
 
 **Human approval**
 
-- **FR-040**: The runtime MUST merge an item's PRs only after an explicit approval of that item by a user with the
-  owner or operator role, given in Micold. No agent tool, no setting and no GitHub approval replaces it.
-- **FR-041**: An item in REVIEW/SHIP MUST offer: approve; request changes with a required note; reject with a required
-  note and the choice between close and back to TODO. The first decision wins; a later one is refused, naming who
-  decided what.
+- **FR-040**: In a project that requires approval (the default, FR-049), the runtime MUST merge an item's PRs only after an
+  explicit approval of that item by a user with the owner role, given in Micold. No agent tool and no GitHub approval
+  replaces it.
+- **FR-041**: An item in REVIEW/SHIP MUST offer, to the owner: approve; to the owner and operators: request changes with a
+  required note; reject with a required note and the choice between close and back to TODO. The first decision wins; a
+  later one is refused, naming who decided what.
 - **FR-042**: An approval MUST be bound to the head commit of every PR shown to the user. An approval for other commits
   is refused. A new head commit, and every move out of REVIEW/SHIP, makes a given one void.
-- **FR-043**: After an approval the runtime MUST merge exactly the approved commits, once, also across a restart, with a
+- **FR-043**: After an approval, or at once when the project requires none, the runtime MUST merge exactly the approved commits
+  (without an approval: the commits it just read as green), once, also across a restart, with a
   merge method the repository allows (squash when allowed). It MUST merge only while every unmerged PR of the item is green
-  (FR-018), read at the merge: with checks pending or unreadable, or with no checks while the project's setting does not count
-  that as green, the merge waits and the item shows why (for no checks the coordinator gets one event after 10 minutes, as
-  in FR-018); with a failed check the item returns (FR-006). On success the item is DONE and its unit is closed without a further call.
+  (FR-018), read at the merge, the item is neither BLOCKED nor paused, and its dependency is DONE: with checks pending or
+  unreadable, or with no checks while the project's setting does not count that as green, the merge waits and the item
+  shows why (for no checks the coordinator gets one event after 10 minutes, as in FR-018); with a failed check the item
+  returns (FR-006). On success the item is DONE and its unit is closed without a further call.
 - **FR-044**: A conflict, or a branch the repository requires to be up to date and is not, MUST void the approval and
-  return the item to IMPLEMENT with that cause. Any other refusal keeps the item in REVIEW/SHIP with its reason and
-  offers to try again.
+  return the item to IMPLEMENT with that cause. When a rule of GitHub does not allow the merge yet, for example a review by a
+  second person is required, the item MUST stay in REVIEW/SHIP with its approval, show what GitHub waits for, and merge by
+  itself once GitHub allows it. Micold MUST NOT use an administrator's right to pass such a rule. Any other refusal keeps the
+  item in REVIEW/SHIP with its reason and offers to try again.
 - **FR-045**: A rejection MUST close the item's open PRs unmerged and keep their branches. An item sent back to TODO keeps
   its position, brief, plan and note, and its next start is a new worker that gets all of them.
 - **FR-046**: The board MUST show how long an item is in REVIEW/SHIP. When it exceeds the reminder time the item appears
-  under "Needs you" and the coordinator gets one event, once per stay.
-- **FR-047**: An item merged outside this gate MUST be marked "merged without approval" and the user and coordinator told
-  once.
+  under "Needs you" with what it waits for (a decision, or a review on GitHub) and the coordinator gets one event, once per
+  stay. Time in which the item is paused for its dependency does not count.
+- **FR-047**: In a project that requires approval, an item merged by anything but the runtime MUST be marked "merged without
+  approval" and the user and coordinator told once. A merge by the runtime under FR-049 is no such case: the item shows
+  "merged automatically". In a project that requires none, a merge on GitHub ends the item as DONE without a mark.
 - **FR-048**: Every approval, request for changes, rejection and merge MUST be in the audit log with the user, the item,
-  the commits and the time.
+  the commits and the time. A merge under FR-049 is recorded as Micold's, naming the setting; a change of the setting is
+  recorded with the user.
+- **FR-049**: Each project MUST have the setting "require approval before merge", on by default. It has no install-wide
+  default to change. Only the owner can switch it, and switching it off asks for a confirmation that names the items now in
+  REVIEW/SHIP. While it is off the item still passes through CI and REVIEW/SHIP and takes a slot there; a user can still
+  decide on it before it merges. The board MUST show that the project merges without approval. Agent sessions can read the
+  setting and cannot change it.
 
 **Board**
 
 - **FR-050**: The coordinator page MUST show, in place of the queue region, one board per project the coordinator has
   selected, with the columns TODO, PLAN, IMPLEMENT, CI, REVIEW/SHIP and a collapsed DONE column that also holds the other
-  endings. Each limited column shows `n/limit` and a full or over-full mark that is not colour alone.
+  endings. Each limited column shows `n/limit`, the number of items paused for a dependency when there are any, and a
+  full or over-full mark that is not colour alone.
 - **FR-051**: An item MUST show its title, issue, PRs with their state, time in phase, bounce count when above 0, its
-  marks (BLOCKED with the cause, returning, waiting for a phase or the machine, fast path), a link to its worker's
-  transcript, and the coordinator when it is another one.
+  marks (BLOCKED with the cause, returning, paused with what it waits for, waiting for the machine or for GitHub, fast
+  path), a link to its worker's transcript, and the coordinator when it is another one.
 - **FR-052**: The board MUST change by the live feed in every open window, with no timer that reads the server.
 - **FR-053**: The TODO column MUST keep the queue's reorder and cancel. The user cannot move an item between columns by
   hand; the only decisions are those of FR-041 and removing a dead dependency (FR-017).
@@ -465,10 +522,16 @@ keyboard and with a screen reader; no action depends on dragging.
 
 **Delivery**
 
-- **FR-060**: Every milestone MUST ship an end-to-end test on the kind stack that drives its behaviour through the web
-  client, the orchestrator and a daemon (label `run-e2e`), with a fake GitHub for PRs and issues.
+- **FR-060**: Every milestone MUST ship an end-to-end test on the kind stack that drives its behaviour through the backend API:
+  the client API as a user and the agent tools as a coordinator and a worker, with the real orchestrator, store and daemons
+  and a fake GitHub for PRs and issues. It uses no browser. The web client MUST be tested in the same pull request against a
+  fake backend, in Chromium, Firefox and WebKit, in jobs that run beside the kind tests.
 - **FR-061**: Each milestone MUST update the user guide and the coordinator skill for what it changes; the skill no longer
   tells a worker to merge its own PR once the approval gate ships.
+- **FR-062**: The fake backend and the orchestrator MUST be held to one contract: one checked-in set of scenarios
+  (request, answer or refusal, feed changes) that covers every request, phase, mark, cause and refusal of this feature.
+  The orchestrator and the fake backend MUST both pass it, and a change to either side alone MUST fail a check that runs
+  on every pull request.
 
 ### What changes from #2778
 
@@ -476,7 +539,7 @@ keyboard and with a screen reader; no action depends on dragging.
 |---|---|
 | FR-025: child state | For the worker of an item: `ready_for_review` while the item is in REVIEW/SHIP, `working` in CI, also when parked; parked is never `stopped`. `waiting_on_user`, `failed` and `stopped` keep their precedence and `done` its meaning. The six values stay. |
 | FR-060: task states `queued`, `running`, `done`, `failed`, `cancelled`, `blocked` | The phases and endings of FR-001: `queued` is TODO, `running` is any started phase, `rejected` is new, and `blocked` is a mark in any phase. A task can name one issue (FR-020). |
-| FR-061, SC-010: `after` waits for `done` | It waits for CI; the merge waits for DONE (FR-017). A dependency that ends without DONE also blocks a started dependent. |
+| FR-061, SC-010: `after` waits for `done` | It waits for CI; REVIEW/SHIP waits until it is ready and the merge until it is DONE (FR-017, FR-019). A dependency that ends without DONE also blocks a started dependent. |
 | FR-062: `no_capacity` when no machine slot | Also for a full phase or the global cap, named (FR-013). |
 | FR-026, FR-063, FR-076: a unit is done only on `close_unit` | A merge, or a succeeded `done` without PRs, closes the unit of an item. `close_unit` stays for the coordinator; with an unmerged PR the item ends failed. |
 | FR-063: a task is `failed` when its unit ends `failed` or `stopped` without `close_unit` | The item keeps its phase and is BLOCKED (FR-036); it ends failed only on `close_unit`. Its dependents wait and are blocked only when it ends. |
@@ -487,13 +550,14 @@ keyboard and with a screen reader; no action depends on dragging.
 | FR-062: a task starts at most once | At most once per stay in TODO (a rejected item can come back). |
 | FR-073, FR-074: PR events go to the live worker; `asker gone` when it ended | A parked worker's item returns and the worker reads the event on resume. |
 | FR-066: the queue region | Replaced by the board. |
-| FR-079: PRs are read-only in the client; the coordinator merges by its own means | The user decides on the board and the runtime merges. |
+| FR-079: PRs are read-only in the client; the coordinator merges by its own means | The user decides on the board, or the project's setting does, and the runtime merges. |
 
 ### Key Entities
 
-- **Item**: a queue task with a phase, the time it entered it, marks with causes, a bounce count, an optional issue, an
-  optional plan, and once started its unit and PRs.
+- **Item**: a queue task with a phase, the time it entered it, whether it holds a slot, marks with causes, a bounce count,
+  an optional issue, an optional plan, and once started its unit and PRs.
 - **Phase limits**: per project, each value its own or the install's default; one global cap for the install.
+- **Approval requirement**: per project, on or off; on by default.
 - **Move**: a record of one transition: item, from, to, cause, time.
 - **Plan**: the latest text a worker recorded, and the state of its comment on the issue.
 - **Decision**: a user's approve, request for changes or reject on one item: who, when, which commits, note, and whether
@@ -503,13 +567,14 @@ keyboard and with a screen reader; no action depends on dragging.
 
 ### Measurable Outcomes
 
-- **SC-001**: In a run of 12 items without `after` through a project with default limits, no phase ever holds more than its limit,
-  IMPLEMENT never more than 3 and that only through returns, and all 12 items end.
+- **SC-001**: In a run of 12 items, some with `after`, through a project with default limits, no phase ever has more slots held
+  than its limit, IMPLEMENT never more than 3 and that only through returns, and all 12 items end.
 - **SC-002**: 100% of the starts refused by a phase limit or the global cap name what is full with its count and limit.
-- **SC-003**: A failed check shows its item in IMPLEMENT within 60 seconds of GitHub reporting it, and the worker
-  names the failing check in its first reply without having asked GitHub.
-- **SC-004**: 0 merges without a valid approval by a user for exactly the merged commits, over all approval tests including
-  a late commit, a restart between approval and merge and two users deciding at once.
+- **SC-003**: A failed check shows its item in IMPLEMENT within 60 seconds of GitHub reporting it, and the resumed
+  worker is told the name of the failing check without having asked GitHub.
+- **SC-004**: In a project that requires approval, 0 merges without a valid approval by the owner for exactly the merged
+  commits, over all approval tests including a late commit, a restart between approval and merge and two users deciding at
+  once. In any project, 0 merges of a commit that was not green, twice, or past a rule of GitHub.
 - **SC-005**: An item in CI or REVIEW/SHIP has 0 live sessions from 60 seconds after its worker's last turn, and uses 0
   tokens while it waits.
 - **SC-006**: A move shows in every open window within 5 seconds.
@@ -518,10 +583,13 @@ keyboard and with a screen reader; no action depends on dragging.
 - **SC-008**: Every reachable full board where at least one check result, decision or answer is pending moves again when that
   arrives, and moves that wait only for each other are resolved without one (checked over generated boards that include
   `after` edges within and across projects, limits of 1, phases over their bound and items sent back to TODO; a start the
-  coordinator can make counts as pending).
+  coordinator can make counts as pending). Apart from `return_overflow`, no move on any of them raises a phase above its
+  limit.
 - **SC-009**: The board passes the existing accessibility, pseudo-locale, right-to-left and screenshot checks in both themes
-  on the three browser engines.
+  on the three browser engines, against the fake backend.
 - **SC-010**: An install upgraded with tasks in every state shows each once, in the phase FR-003 names, and stops none.
+- **SC-011**: Renaming or dropping a field, or changing a refusal, in the orchestrator or in the fake backend alone turns a
+  required check red.
 
 ## Dependencies
 
@@ -529,23 +597,25 @@ keyboard and with a screen reader; no action depends on dragging.
   workers. This feature uses its resume for returns (FR-032) and adds two things to agree with it: a parked worker is neither
   exited nor stuck (FR-031), nor is one that waits in PLAN for a slot; and a merge through the approval gate satisfies
   the precondition of cleanup that a `done` with outcome `succeeded` was received, because an item can reach DONE from
-  `report_pr` alone. This feature builds no second recovery or cleanup. Work on parking and returns starts after #2812 is merged; phases, limits and the board do not
-  depend on it.
-- **#2286 M11 (approvals and runtime merge)**: this feature delivers its per-PR approval and runtime merge. The standing
-  merge permission and approval of worker permission prompts stay in M11.
+  `report_pr` alone. This feature builds no second recovery or cleanup. Work on parking and returns starts after #2812 is
+  merged; phases, limits and the board do not depend on it.
+- **#2286 M11 (approvals and runtime merge)**: this feature delivers its per-PR approval and runtime merge, and, as the
+  setting of FR-049, its standing merge permission per project. Approval of worker permission prompts stays in M11.
 - **#2778**: queue, PR monitors, messages, "Needs you" and the coordinator page, on main.
 
 ## Delivery outline
 
-The plan decides; three milestones are intended, each with its kind end-to-end test (FR-060):
+The plan decides; three milestones are intended, each with its kind end-to-end test through the API (FR-060) and its web
+client tests against the fake backend:
 
 | Milestone | Stories | End-to-end proof | Needs #2812 |
 |---|---|---|---|
-| 1. Phases, limits, plan, fast path and the board | US1, US2, US5, US6 | full phase refused by name, plan comment, fast path, `n/limit` on the board | no |
-| 2. CI loop: parking, returns, bounces, BLOCKED | US3 | red checks three times, summary read by the worker, then blocked | yes |
-| 3. Approval gate and merge | US4 | approve, request changes, reject, void approval, one merge | through 2 |
+| 1. Phases, limits, plan, fast path and the board | US1, US2, US5, US6 | full phase refused by name, plan comment, fast path, `n/limit` for a second client | no |
+| 2. CI loop: parking, returns, bounces, BLOCKED | US3 | red checks three times, summary read by the worker, then blocked; a paused dependent | yes |
+| 3. Approval gate and merge | US4 | approve, request changes, reject, void approval, one merge; a project without approval; a review required by GitHub | through 2 |
 
-Until milestone 2 ships, a planned worker that waits for IMPLEMENT keeps its session. Until milestone 3 ships, an item in REVIEW/SHIP is merged as today and becomes DONE on the merge.
+Until milestone 2 ships, a planned worker that waits for IMPLEMENT keeps its session. Until milestone 3 ships, an item in
+REVIEW/SHIP is merged as today and becomes DONE on the merge.
 
 ## Assumptions
 
@@ -560,9 +630,13 @@ Until milestone 2 ships, a planned worker that waits for IMPLEMENT keeps its ses
   shows the reason (FR-022, FR-044).
 - The issue allows a worker session in the merge step. None is needed: the runtime merges (FR-043), and a conflict returns
   the item to IMPLEMENT, where its worker resolves it.
-- The issue lets only returning items exceed a limit, and only by 1. The needed item of FR-019 is a deliberate exception:
-  without it, approved items that wait for a dependency could fill REVIEW/SHIP and keep that dependency out for ever.
-- The existing roles suffice: owner and operator act, viewer reads.
+- The issue lets only returning items exceed a limit, and only by 1; so does this spec (jaro, 2026-12-21). An item that is
+  paused for its dependency gives up its slot instead (FR-019). It costs no tokens and no reviewer time while it waits, only
+  its workspace.
+- Items over a limit that was lowered, or that the upgrade placed, are not stopped in the middle of their work; they keep
+  their place, and nothing enters until the count is below the limit (US6 scenario 3).
+- "The owner approves" is read as the role owner. Operators run the board but do not approve.
+- The existing roles suffice: owner and operator act, only the owner approves, viewer reads.
 - The machine capacity of today (start gate) stays in force under the phase limits.
 - The issue and the plan comment are on GitHub only. An item whose project uses another tracker has no issue link and
   no fast path.
@@ -570,7 +644,8 @@ Until milestone 2 ships, a planned worker that waits for IMPLEMENT keeps its ses
 
 ## Out of scope
 
-- A standing merge permission, approval of worker permission prompts (rest of M11), and an approval gate on plans.
+- Approval of worker permission prompts (rest of M11), and an approval gate on plans.
+- Rules on who may approve as a second person. GitHub's branch protection sets and enforces them (FR-044).
 - Preventing a merge done on GitHub past the board by a person or by a session that holds the token; branch protection does
   that. Micold detects and reports it (FR-047).
 - Workers a coordinator creates directly, without a queued task: they are not on the board and not counted; machine

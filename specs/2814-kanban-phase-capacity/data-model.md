@@ -13,6 +13,7 @@ Storage is the orchestrator's SQL store, both dialects. Every table has `tenant_
 | `want` | text, null | the phase the item is ready for and waits to enter |
 | `want_cause` | text, null | why (`MoveCause`) |
 | `want_since` | bigint, null | since when; the waiting order of FR-008 |
+| `holds_slot` | bigint 0/1, default 1 | 0 while the item is paused for its dependency (FR-019); such an item is not counted |
 | `issue_repository`, `issue_number` | text, bigint, null | the item's GitHub issue (FR-020) |
 | `fast_path` | bigint 0/1 | it skipped PLAN |
 | `reported_at` | bigint, null | Unix milliseconds of the worker's last report of its PRs |
@@ -31,7 +32,7 @@ Placement on upgrade (FR-003), in this order:
 | any other `running` | `implement` |
 | `done`, `failed`, `cancelled` | the same |
 
-`phase_since` is `updated_at`. Nothing is stopped and no limit is checked.
+`phase_since` is `updated_at` and `holds_slot` is 1. Nothing is stopped and no limit is checked.
 
 New tables:
 
@@ -74,29 +75,35 @@ one transaction.
 ## Migration 0028 (M3)
 
 - `task_decisions (tenant_id, id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, void_cause,
-  merging_at, merging_pr, finished_at, error)`: `kind` is `approve`, `changes`, `reject_close` or `reject_todo`; `heads` is
-  JSON, one `{repository, number, head, result?, result_at?, reason?}` per PR shown, where `result` is `merged`, `refused`
-  or `closed` and stays when the decision is voided. `merging_at` and `merging_pr` are the claim and the hold of one merge
-  request. `finished_at` is set when the last PR is merged, or with the move of any other kind; a PR of a rejected item is
-  closed until its entry says `closed`. A unique index on `(tenant_id, task_id)` where `void_at` and `finished_at`
-  are null makes the first decision win.
+  merging_at, merging_pr, finished_at, error)`: `kind` is `approve`, `auto`, `changes`, `reject_close` or `reject_todo`;
+  `auto` is the runtime's own under FR-049 and has no `by_user`; `heads` is JSON, one `{repository, number, head, result?,
+  result_at?, reason?, refused_facts?}` per PR shown, where `result` is `merged`, `refused` or `closed` and stays when the
+  decision is voided; `refused_facts` are the PR facts of a refusal, so the request is sent again only when they change.
+  `merging_at` and `merging_pr` are the claim and the hold of one merge request. `finished_at` is set when the last PR is
+  merged, or with the move of any other kind; a PR of a rejected item is closed until its entry says `closed`. A unique
+  index on `(tenant_id, task_id)` where `void_at` and `finished_at` are null makes the first decision win. A user's
+  decision voids an open `auto` one first, unless `merging_at` is set.
 - `queue_tasks`: `attempt` (bigint, default 1), `reject_note` (text, null), `review_reminded_at` (bigint, null),
   `merged_without_approval` (bigint 0/1).
-- `pr_monitors`: `merge_methods` (text), `merged_head` (text, null: the head it was merged at).
+- `project_registry.require_approval` (bigint 0/1, default 1): FR-049; not part of the `kanban` overrides, because only the
+  owner may change it.
+- `pr_monitors`: `merge_methods` (text), `merged_head` (text, null: the head it was merged at), `review_required` (bigint 0/1:
+  GitHub waits for a review).
 
 ## Types (`micold-core`)
 
 ```text
 Phase       = Todo | Plan | Implement | Ci | ReviewShip
 Ending      = Done | Failed | Cancelled | Rejected
-ItemState   = Open { phase, want: Option<Want>, blocks: Set<BlockCause> } | Ended(Ending)
+ItemState   = Open { phase, holds_slot, want: Option<Want>, blocks: Set<BlockCause> } | Ended(Ending)
 Want        = { to: Phase, cause: MoveCause, since }
 MoveCause   = Started | FastPath | Planned | Reported | Green | Merged
             | ChecksFailed | ChangesRequested | Conflict | PlanInvalid          (returns)
             | NewHead | RejectedToTodo | ...endings
 BlockCause  = Question | Dependency | ProjectUnselected | ProjectRemoved                (M1)
             | BounceLimit | WorkerFailed | WorkerStopped | WorkspaceLost | PrClosed     (M2)
-WaitCause   = Phase(Phase) | Machine | Checks | NoChecks | GithubUnreadable(CiReason) | Dependency | MergeRefused
+WaitCause   = Phase(Phase) | Machine | Checks | NoChecks | GithubUnreadable(CiReason) | Dependency | GithubReview
+            | GithubRule | MergeRefused
 Limits      = { plan, implement, ci, review_ship, max_ci_bounces, return_overflow,
                 review_reminder_hours, fast_path_label, no_checks_green }
 ```
@@ -107,18 +114,21 @@ An ended item has no `want` and no blocks by construction. `WaitCause` is derive
 
 | Rule | Where |
 |---|---|
-| `count(phase)` = open items of the project in it, of every coordinator, waiting and BLOCKED ones too | `Occupancy` |
+| `count(phase)` = open items of the project in it with `holds_slot`, of every coordinator, waiting and BLOCKED ones too | `Occupancy` |
 | `bound(implement) = limit + return_overflow`; any other phase: its limit | `Limits::bound` |
 | pull: `count < limit` and `plan + implement` over all projects `< global_cap` | `start_check` |
-| forward: `count < limit`; return: `count < bound`; needed: always | `settle` |
-| needed: reached by `after` from an open item in a REVIEW/SHIP that is at or over its limit, and not ended | `needed` |
+| forward: `count < limit`; return: `count < bound`; no other way in but the closed chain | `settle` |
+| ready: the dependency is DONE, or in REVIEW/SHIP with `holds_slot`; an item without one is always free to go on | `ready` |
+| an item enters REVIEW/SHIP only when its dependency is ready | `settle` |
+| `holds_slot` becomes 0 when the dependency is not ready and the item is green in CI or in REVIEW/SHIP; 1 on entering a phase, or in REVIEW/SHIP when ready and `count < limit` | `settle` |
+| a merge needs: approval or `require_approval` off; not BLOCKED; `holds_slot`; dependency DONE; green; GitHub reports no missing review and no blocked merge | `observe`, `merge_gate.rs` |
 | no move, ending or void while the item's decision has `merging_at` | `observe` |
 | a claim is taken by an update that requires it to be null or older than 60 s | `db/board.rs` |
 | a move clears `want`, sets `phase_since`, adds a `board_moves` row | `db/board.rs` |
 | a return needs evidence that `return_evidence` does not hold | `observe` |
 | `bounces` + 1 on `ChecksFailed` from CI or REVIEW/SHIP; 0 on the user's answer or on green | `observe` |
 | an approval is void on a new head and on every move out of REVIEW/SHIP; its results stay | `db/board.rs` |
-| a merged PR is "without approval" when no decision, void or not, has `merged` for that PR and head, and no claim is open | `observe` |
+| a merged PR is "without approval" when no decision, void or not, has `merged` for that PR and head, no claim is open, and the project requires an approval | `observe` |
 | `review_reminded_at` is cleared on entering REVIEW/SHIP | `db/board.rs` |
 
 ## Configuration
@@ -141,4 +151,4 @@ no_checks_green = false
 
 Ranges: limits 1 to 100, `global_cap` 1 to 1000, `return_overflow` 0 to 10, `max_ci_bounces` 1 to 20,
 `review_reminder_hours` 1 to 720, `fast_path_label` 1 to 50 characters. An override holds the same fields but
-`global_cap`, each optional.
+`global_cap`, each optional. `require_approval` is no key here: it has no install-wide default (FR-049).

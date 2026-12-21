@@ -11,7 +11,7 @@ the service calls them around single conditional updates (`src/orchestrator/queu
 **Decision.** `board.rs` in core: `start_check`, `observe`, `settle`. The service only loads, calls and stores.
 
 **Rejected.** Rules in SQL (two dialects, no table tests, no chain). A handler per event that moves its own item (the
-exchange of FR-009 and the needed items of FR-019 need the whole board). A workflow library (a dependency for one table).
+exchange of FR-009 and the slot rule of FR-019 need the whole board). A workflow library (a dependency for one table).
 
 ### R2. A row lock per tenant serializes the board
 
@@ -62,7 +62,8 @@ written before the stop. The two readers, the stuck rule of #2812 and `apply_roo
 when the snapshot shows it live. When it is still not live after 60 s the item shows the cause and the next run tries
 again (`resume_started_at`, `resume_failures`). After three failures a new session starts in the same location through
 `create_session`. Messages are addressed to a session id (`inbox` in core `message.rs`) and `units.session_id` is written
-only on insert today, so one transaction moves both to the new session before brief, plan and cause are sent. Crashes after a successful resume belong to the ladder of #2812.
+only on insert today, so one transaction moves both to the new session before brief, plan and cause are sent. Crashes
+after a successful resume belong to the ladder of #2812.
 
 **Rejected.** Storing the event a second time for the new session (two messages for one cause, and answers would still
 be lost). Always a new session (loses the conversation, costs tokens). A second backoff ladder (the spec forbids it).
@@ -119,26 +120,27 @@ closed; its workspace is left to the cleanup of #2812.
 **Rejected.** Reusing the branch (the closed PR's commits would be in the new work). A new task (the spec says the item
 keeps its position, brief, plan and note).
 
-### R9. The kind end-to-end test drives a browser
+### R9. The kind end-to-end tests drive the API
 
-**Finding.** No kind suite drives the web client: `crates/micold-e2e/tests/ui/main.rs` is an ignored placeholder, and
-`playwright.stack.config.ts` runs on the process-mode stack. The kind-mode local stack (`scripts/local-stack-kind.sh`
-with `MICOLD_LOCAL_FAKES=1`) already runs the web pod, daemon pods, coordinator pods, the fake GitHub, and a stand-in
-`claude` read first from `/tmp/fake-bin`. The daemon image is built on Node 24, which the stand-in CLI
-`apps/client/e2e/stack/fake-cli/claude` needs; that CLI runs MCP tools from an `@tool` prompt. Its `@await` steps are held
-in memory, so they do not survive parking.
+**Decision of jaro (2026-12-21).** The end-to-end tests run against the backend API. No browser: it takes too long. The UI is
+tested in parallel against a fake backend. He asked for another approach if this risks many regressions; R12 answers that.
 
-**Decision.** `scripts/e2e-kind-board.sh` starts that stack, copies the stand-in CLI and its recorded fixtures into the
-pods, forwards web, API and fake GitHub, and runs `apps/client/e2e/kind/board.spec.ts` in Chromium with
-`playwright.kind.config.ts`. It is a new shard `board` of `kube-prod-e2e` with rows K1 to K3 in `scripts/e2e-inventory.txt`.
-`ci/local-fakes.yaml` sets `MICOLD_PR_POLL_SECS` to 5. The three engines run on the process-mode stack, whose helper
-gains `github: true` to start `micold-fake-github`, as `idp: true` starts the fake identity provider.
-For K2 the stand-in CLI learns one thing: started with `--resume`, it answers the first message pointer by calling
-`read_inbox`, acknowledging what it read, and replying with the failing checks or the answer it found.
-**To check first**: that the coordinator's own pod sees `/tmp/fake-bin`; row L17 runs a session there today.
+**Finding.** The Rust suite `crates/micold-e2e/tests/coordinator` already does this for #2778: a client connection
+(`src/ws.rs`), the agent tools through the token of a real session's MCP binding file (`src/mcp_tools.rs`), a fake GitHub
+scripted by `POST /__pr`, PR polls every 5 s (`ci/tokens.yaml`). It runs in shard `tokens` of the job `kube-e2e` on every pull
+request with code. The daemons there run the image's real `claude`, not signed in. `binding_files` reads one of the two
+daemon containers, so a worker placed on the other one cannot be driven by its tools today.
 
-**Rejected.** A Rust test over the client API (FR-060 asks for the web client). Three engines on kind (three times the
-cluster time; browser differences do not depend on the runtime).
+**Decision.** `board.rs` in that suite holds K1 to K3. `binding_files` takes the daemon's container, so the tests reach a worker
+on either. "The board shows" becomes: `list_queue` answers it and a second client connection gets the row within 5 s. The
+content a worker reads (`returned`, answers) is read from the inbox of its session's new process.
+
+**To check first in M2**: a `claude` that is not signed in has no conversation to resume. If the restarted process does not stay
+live, the runtime must replace the session (R5), which K2 then proves; the resume with a conversation is proved in
+`board_sessions.rs`.
+
+**Rejected.** A browser on kind with a shard of its own (the first version of this plan). New specs on the process-mode
+stack: they are UI tests against the real backend too, and each one runs in three engines.
 
 ### R10. Generated boards without a new dependency
 
@@ -158,3 +160,60 @@ as `jira` is stored. The global cap has no override (FR-012).
 
 **Rejected.** `coordinator.toml` (written by the runtime, never read back; per coordinator). A table with a column per
 value (each new rule would need a migration).
+
+### R12. One contract for the real and the fake backend
+
+**Finding.** The client has a fake backend: `packages/protocol/src/mock`, built into the mock export and driven in three
+engines by `apps/client/e2e/*.spec.ts` (job `client-e2e`). Its types come from the Rust types through the JSON schema, and a
+stale schema or a stale TypeScript file fails CI. `mockContract.test.ts` checks some of its answers through the real decoder.
+So names and shapes cannot differ. Behaviour can: which refusal, which rows change, which field is absent. Nothing
+compares that with the orchestrator today.
+
+**Decision.** Contract scenarios in one JSON file, read by three tests (contracts/client-api.md, *Contract scenarios*):
+the Rust types, the real orchestrator and the fake backend. Nobody writes an expectation twice. A change of the
+orchestrator turns `ws_board_contract.rs` red until the scenarios change, and changed scenarios turn the fake red until it
+follows. CI's selection fits: a file under `packages/protocol` selects the whole Rust workspace and all of jest
+(`scripts/ci-plan.sh`), and a change in `micold-daemon` or `micold-core` selects the tests of the daemon.
+
+The fake backend does not repeat the engine. It answers the user's requests, and everything the runtime would do comes as
+pushed rows, so there is no second set of flow rules to keep right.
+
+**Risk that is left, and what lowers it.** Splitting the tests removes the only new test of browser and orchestrator together.
+Order and timing of frames, reconnects and sign-in are shared by all features and stay covered by the existing stack specs.
+`coordinator-queue` and `coordinator-journey` among them must change anyway, because the board replaces the queue region.
+They are moved to the new ids and not deleted, so one real path through the board (queue, refused start, reorder, cancel)
+stays, at no extra run. This is the approach we recommend; dropping those two as well would save little and lose that path.
+
+**Rejected.** Recording real frames into fixtures (recorded values differ per run, and nobody reviews them). Validating against
+the JSON schema only (does not see behaviour). A consumer contract tool such as Pact (a dependency and a broker for one
+repository). The orchestrator's engine compiled to WebAssembly as the fake (the UI tests would then test the engine again).
+
+### R13. No item passes a full phase
+
+**Decision of jaro (2026-12-21).** Items over the capacity of a phase are paused and wait for a free slot. This replaces the
+*needed item* of the first version, which passed full phases.
+
+**The lock-up to avoid** (spec review round 1, F1). B is `after` A. A returns, B is approved and fills REVIEW/SHIP; A cannot
+enter, B cannot merge.
+
+**Decision.** B enters REVIEW/SHIP only when A is DONE or holds a slot there. B gives up its slot in CI once it is green, and in
+REVIEW/SHIP when A goes back. The argument is in plan.md, *The engine*; the generated boards of SC-008 check it.
+
+**Rejected.** The entry rule without giving up the slot: green dependents fill CI, and A cannot come back through it. The
+same rule at the entry of CI: finished dependents fill IMPLEMENT, and A cannot return there when `return_overflow` is 0. A
+start only when the dependency is DONE: safe, but against flow rule 5 of the issue. Moving dependents back to TODO: loses
+their work and approval.
+
+### R14. Merging without an approval, and GitHub's own rules
+
+**Decision.** A project setting, on by default, changed by the owner only (FR-049). It is a column of its own and not a key of
+`[kanban]`: a default for the whole install would switch the gate off in projects nobody looked at. The runtime's own
+decision is a row of kind `auto`, so an automatic merge has the same claim, hold and restart as an approved one.
+
+**GitHub.** From knowledge of the API, **to check** in M3: a merge over REST with a token of an administrator can pass a
+required review when the rule does not include administrators. So waiting for GitHub to refuse is not enough. The runtime
+reads `reviewDecision` (`REVIEW_REQUIRED`) and `mergeStateStatus` (`BLOCKED`) first and sends nothing while either says
+no.
+
+**Rejected.** A role or a list of second approvers in Micold (GitHub has it, and it also holds outside Micold). GitHub's
+auto-merge (it would merge a later commit, FR-042).

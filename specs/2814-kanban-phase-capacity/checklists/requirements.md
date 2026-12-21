@@ -31,7 +31,7 @@
 
 ## Notes
 
-- There are no markers, but Q1 to Q7 in the spec's *Decisions on the issue's open questions* are recommendations that
-  wait for jaro's decision. The clarify step asks them; the spec is written as if each were accepted.
+- There are no markers. jaro accepted Q1 to Q7 and approved the design with four changes on 2026-12-21; the spec's *Changes at
+  approval* lists them.
 - Agent tool names (`start_task`, `report_pr`, `no_capacity` and others) are the product's existing agent-facing contract,
   named by the issue and #2778, not implementation choices of this spec.
