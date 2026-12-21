@@ -49,7 +49,7 @@ decisions, not assumptions.
 
 | # | Question | Answer | Why | Requirements |
 |---|---|---|---|---|
-| Q5 | May an item merge without an approval of its own? Today the coordinator skill lets a worker merge its own green PR. | **Not by default: one explicit approval per item, given in Micold by an owner. A project can switch that off;** then the runtime merges an item once its checks are green. A second person's approval, where a project needs one, is a rule of GitHub (required reviews); Micold waits for it and shows it. | The issue says nothing merges without explicit human approval, so that is the default. A GitHub approval cannot replace the owner's, because GitHub does not let a PR's author approve it and workers open PRs with the user's token. | FR-040 to FR-049 |
+| Q5 | May an item merge without an approval of its own? Today the coordinator skill lets a worker merge its own green PR. | **Not by default: one explicit approval per item, given in Micold by an owner. A project can switch that off;** then the item follows GitHub's rules: it merges once its checks are green when GitHub requires no approval. A second person's approval, where a project needs one, is a rule of GitHub (required reviews); Micold waits for it and shows it. **With the setting off, the item follows GitHub's rules** (FR-049). The owner's first approval also makes the item's draft PRs ready for review (FR-056). | The issue says nothing merges without explicit human approval, so that is the default. A GitHub approval cannot replace the owner's, because GitHub does not let a PR's author approve it and workers open PRs with the user's token. | FR-040 to FR-049, FR-056 |
 | Q6 | Does a BLOCKED item keep its slot? The coordinator skill says blocked units hold none. | **Yes, it counts** in its phase. | BLOCKED is a flag, so the item stays in its column; freeing the slot would let blocked work pile up unseen. The cost: two blocked items stop IMPLEMENT until answered. | FR-036 |
 | Q7 | Where is the configuration? The issue sketches `coordinator.toml`. | **Install-wide defaults in the operator's configuration (the issue's `[kanban]` table), overridden per project in the project settings.** Not in `coordinator.toml`. | `coordinator.toml` is written by the runtime in one coordinator's state area and never read back, and limits belong to a project that several coordinators share. | FR-011, FR-012 |
 
@@ -61,6 +61,8 @@ decisions, not assumptions.
 | B | The kind end-to-end tests drive the backend API, without a browser. The web client is tested beside them against a fake backend, and a contract check keeps the two the same. | FR-060, FR-062 |
 | C | A project decides whether a merge needs an explicit approval (default: it does). The owner approves in Micold; GitHub enforces a second person. | Q5, FR-040, FR-043, FR-044, FR-047, FR-049; US4 scenarios 17 to 20 |
 | D | The four open questions of the issue are answered in one place. | the table above |
+| E | The owner's first approval in Micold moves the item's draft PRs from draft to ready for review (jaro, 2026-12-21 20:29). | FR-056; US4 scenario 21 |
+| F | When the approval setting is off, the item follows GitHub's rules: it waits for a review GitHub requires, and merges once CI is green when GitHub requires none (jaro, 2026-12-21 20:30). | FR-040, FR-043, FR-044, FR-047, FR-049; US4 scenarios 17, 18, 22 |
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -166,7 +168,7 @@ summary the worker reads, the bounce count, and that the third return blocks the
 
 An item whose checks are green waits in REVIEW/SHIP. The owner approves it, or a user asks for changes or rejects it, on the
 board. Only an approval leads to a merge, and only of the commits the owner saw, unless the project is set to merge
-without one.
+without one; then GitHub's rules decide. The first approval also makes draft PRs ready for review.
 
 **Why this priority**: it is the safety gate of the whole flow and what lets the user trust the other columns
 to run unattended.
@@ -223,6 +225,14 @@ exactly one merge was requested.
     switching the approval off or on are refused; a viewer is refused all of them.
 20. **Given** an item merged on GitHub past Micold, **Then** it is marked "merged without approval" when the project requires
     one, and is DONE without a mark when it does not.
+21. **Given** an item in REVIEW/SHIP whose PRs are drafts, **When** the owner gives the first approval in Micold, **Then** the
+    approval is recorded and the runtime marks each draft PR ready for review through GitHub; a PR that is already ready is
+    left alone; **When** GitHub refuses or cannot be reached, **Then** the approval stays recorded, the item shows the failure
+    and the runtime tries again on the next cycle, and no merge is sent for a PR that is still a draft.
+22. **Given** a project whose approval setting is off, **Then** the item follows GitHub's rules: **When** GitHub requires an
+    approval (required reviews or branch protection) and it is missing, **Then** the item waits in REVIEW/SHIP and shows what
+    GitHub waits for; **When** GitHub requires none and CI is green, **Then** the runtime merges it. A PR that is still a
+    draft is marked ready for review first (FR-056).
 
 ---
 
@@ -469,7 +479,7 @@ keyboard and with a screen reader; no action depends on dragging.
 
 - **FR-040**: In a project that requires approval (the default, FR-049), the runtime MUST merge an item's PRs only after an
   explicit approval of that item by a user with the owner role, given in Micold. No agent tool and no GitHub approval
-  replaces it.
+  replaces it. In a project that does not, GitHub's rules decide (FR-049, table).
 - **FR-041**: An item in REVIEW/SHIP MUST offer, to the owner: approve; to the owner and operators: request changes with a
   required note; reject with a required note and the choice between close and back to TODO. The first decision wins; a
   later one is refused, naming who decided what.
@@ -482,7 +492,7 @@ keyboard and with a screen reader; no action depends on dragging.
   unreadable, or with no checks while the project's setting does not count that as green, the merge waits and the item
   shows why (for no checks the coordinator gets one event after 10 minutes, as in FR-018); with a failed check the item
   returns (FR-006). On success the item is DONE and its unit is closed without a further call.
-- **FR-044**: A conflict, or a branch the repository requires to be up to date and is not, MUST void the approval and
+- **FR-044**: (This holds whether the project's approval setting is on or off.) A conflict, or a branch the repository requires to be up to date and is not, MUST void the approval and
   return the item to IMPLEMENT with that cause. When a rule of GitHub does not allow the merge yet, for example a review by a
   second person is required, the item MUST stay in REVIEW/SHIP with its approval, show what GitHub waits for, and merge by
   itself once GitHub allows it. Micold MUST NOT use an administrator's right to pass such a rule. Any other refusal keeps the
@@ -494,15 +504,33 @@ keyboard and with a screen reader; no action depends on dragging.
   stay. Time in which the item is paused for its dependency does not count.
 - **FR-047**: In a project that requires approval, an item merged by anything but the runtime MUST be marked "merged without
   approval" and the user and coordinator told once. A merge by the runtime under FR-049 is no such case: the item shows
-  "merged automatically". In a project that requires none, a merge on GitHub ends the item as DONE without a mark.
+  "merged automatically" (setting off, GitHub requires no approval). In a project that requires none, a merge on GitHub ends the item as DONE without a mark.
 - **FR-048**: Every approval, request for changes, rejection and merge MUST be in the audit log with the user, the item,
   the commits and the time. A merge under FR-049 is recorded as Micold's, naming the setting; a change of the setting is
   recorded with the user.
-- **FR-049**: Each project MUST have the setting "require approval before merge", on by default. It has no install-wide
-  default to change. Only the owner can switch it, and switching it off asks for a confirmation that names the items now in
-  REVIEW/SHIP. While it is off the item still passes through CI and REVIEW/SHIP and takes a slot there; a user can still
-  decide on it before it merges. The board MUST show that the project merges without approval. Agent sessions can read the
-  setting and cannot change it.
+- **FR-049**: Each project MUST have the setting "require approval before merge", on by default; "off" and "auto-approve" mean
+  the same. It has no install-wide default to change. Only the owner can switch it, and switching it off asks for a
+  confirmation that names the items now in REVIEW/SHIP. The item always passes through CI and REVIEW/SHIP and takes a slot
+  there, and a user can still decide on it before it merges. The runtime MUST act by this one table, with the other
+  conditions of FR-043 holding in every row:
+
+  | Micold setting | GitHub requires an approval (required reviews, branch protection) | What happens |
+  |---|---|---|
+  | on | no | waits for the owner's approval in Micold, then merges |
+  | on | yes | waits for the owner's approval in Micold **and** for GitHub's; merges when both are there (FR-044) |
+  | off or auto-approve | yes | no decision is asked; the item waits in REVIEW/SHIP and shows what GitHub waits for; merges once GitHub allows it (FR-044) |
+  | off or auto-approve | no | the runtime merges once CI is green, under a decision of kind `auto` (FR-043) |
+
+  "GitHub requires an approval" is read from the PR's `reviewDecision` and `mergeStateStatus` at the moment of the merge, never
+  from a stored copy. The board MUST show which row applies to an item, and that the project merges without approval. Agent
+  sessions can read the setting and cannot change it.
+
+- **FR-056**: The first approval of an item by the owner in Micold MUST make each of the item's PRs that is a draft ready for
+  review, through GitHub (the call the coordinator skill names `ready_for_review`), once per PR. A PR already ready is left
+  alone. A failure or an unreadable GitHub MUST be shown on the item and tried again on the next cycle; it MUST NOT void or
+  delay the approval record, and no merge request is sent for a PR still a draft. In a project without approval there is no
+  owner's approval: the runtime marks a draft PR ready only just before a merge that GitHub's rules allow (FR-049, last row).
+  Both actions are in the audit log (FR-048).
 
 **Board**
 

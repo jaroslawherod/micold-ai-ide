@@ -295,6 +295,16 @@ The answer resets the count, clears the mark and is what the worker reads.
 - `DecideTask` carries the decision, a note, and the head of each PR the user saw. In the board transaction it is
   refused `heads_changed` for other heads and `already_decided`, naming who decided what, after a first decision.
   `authz::may_approve` (role owner) guards `approve`; the other decisions are for owner and operator (FR-041).
+- **One table** (FR-049): setting on or off x GitHub rule present or absent. The rule is read from the fresh read's
+  `reviewDecision` and `mergeStateStatus` (below); the setting only decides whether a decision of the owner is also needed. Setting
+  off and a rule present: no `auto` claim until the fresh read clears the rule, the item shows what GitHub waits for.
+- **Ready for review** (FR-056). The first `approve` decision of an item, in the `DecideTask` transaction, sets
+  `task_decisions.ready` entry for each PR whose stored `draft` is 1. `merge_gate.rs` then calls GitHub's ready-for-review
+  mutation (`markPullRequestReadyForReview`, GraphQL) once per PR, in the same cycle, outside the transaction, and stores the
+  result per PR (done, already ready, failed with reason). A PR already ready is skipped without a call. A failure never
+  touches the decision: it is shown on the item and repeated on the next cycle, and the claim needs `draft` = 0. For an `auto`
+  decision the mutation runs in the claim step, just before the merge request, only when the rules allow the merge.
+  `github_writes.rs` gets `mark_ready` with an audit entry (FR-048).
 - **Without approval** (FR-049). `project_registry.require_approval` is on by default and changed by the owner only. While it
   is off, `merge_gate.rs` makes the decision itself: when an item meets the conditions below, the claim transaction reads the
   setting again and inserts a decision of kind `auto` with the heads of the fresh read. From there claim, hold, outcome and
@@ -416,6 +426,7 @@ dependents can already keep their dependency out.
 | FR-044, 045 | merge refusal classes, GitHub's rules, `RetryMerge`; close and `attempt` | M3 |
 | FR-046, 047 | `review_reminded_at`; `merged_without_approval` against the results on the decisions; "Needs you" | M3 |
 | FR-048 | `NewAuditEntry` for decisions, merges and the setting | M3 |
+| FR-056 | the `ready` field of `heads`, `mark_ready` in `github_writes.rs`, `merge_gate.rs` | M3 |
 | FR-049 | `project_registry.require_approval`, decision kind `auto`, `ProjectKanbanGroup` | M3 |
 | FR-050, 051, 053 | `BoardPane`, `BoardItem`, `BoardColumn`; marks and actions grow with their milestone | M1 to M3 |
 | FR-052, 054, 055 | feed rows, `classify.rs`, i18n keys | M1 to M3 |

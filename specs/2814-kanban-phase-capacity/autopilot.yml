@@ -130,6 +130,18 @@ decisions:
     answer: Plainly in the decision section of the spec
     by: user
     evidence: "Design approval of jaro, 2026-12-21 20:28; spec.md, Decisions on the issue's open questions"
+  - id: D15
+    phase: tasks
+    question: "Does the owner's first approval make draft PRs ready for review?"
+    answer: "Yes. The runtime does it through GitHub; a ready PR is left alone; a failure is shown on the item and never blocks the approval record"
+    by: user
+    evidence: "jaro, 2026-12-21 20:29; spec.md FR-056, US4 scenario 21, Changes at approval E"
+  - id: D16
+    phase: tasks
+    question: "What happens when the project's human approval in Micold is off or auto-approve?"
+    answer: "The item follows GitHub's rules: waits for a review GitHub requires and shows why; merges once CI is green when GitHub requires none. One table, setting x GitHub rule"
+    by: user
+    evidence: "jaro, 2026-12-21 20:30; spec.md FR-049 table, US4 scenarios 17, 18, 22, Changes at approval F"
 reviews:
   - review: Spec review
     round: 1
