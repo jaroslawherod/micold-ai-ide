@@ -116,7 +116,7 @@ from M to M2; the running worker stays on M; the next worker the coordinator sta
 2. **Given** a running coordinator on M, **When** the user changes the coordinator's model to M2,
    **Then** the coordinator session is neither restarted nor switched: it keeps running on M, and its
    next start ("Start again", a recovery or a restore) uses M2 (FR-003). The running session's model
-   is changed only from its own chat's Model chip, as for any session.]
+   is changed only from its own chat's Model chip, as for any session.
 3. **Given** a queued task, **When** the worker default changes before the task is started,
    **Then** the worker started for it runs on the default in force when it starts.
 
@@ -208,9 +208,10 @@ default.
   coordinator from its page. A change is stored at once, applies to sessions started afterwards, and
   never restarts or changes a running session, the coordinator's own included.
 - **FR-006**: The pickers offer "Default" and only the models and effort levels the AI CLI of the
-  sessions they apply to accepts, the same lists a session's own pickers offer today (the reported
-  ones, or the fallback list when the CLI reports none); an effort level is offered only when the
-  chosen model supports it, where the CLI reports that. A request naming a value outside those
+  sessions they apply to accepts, the same lists a session's own chips offer today (the fixed model and
+  effort lists, research R3); an effort is not filtered by the chosen model, since nothing reports
+  a model's supported levels before a session of it runs (research R4), and a pair the model does
+  not support is handled at launch as today (FR-003a). A request naming a value outside those
   lists, or a malformed one, is refused with a reason and changes nothing.
 - **FR-007**: Setting or changing the choices is a user-only write: an owner or operator may do it; a
   viewer is refused as forbidden with nothing changed; no coordinator or worker tool can do it.
@@ -218,7 +219,10 @@ default.
   workers' default; each child row shows that worker's current model and effort. "Current" means
   what the session runs (as its CLI last reported) and, before the CLI has reported, the stored
   choice. A value with no choice and nothing reported shows "Default"; once the CLI has reported
-  the model or effort a session runs, that reported value is shown.
+  the model a session runs, that reported model is shown (the CLI reports no running effort, so the
+  effort shown is the stored choice, research R6). A worker start that names `"default"` for a value
+  keeps the CLI's own and is not replaced by the worker default. A daemon that does not announce
+  `session-picks/1` starts sessions as today, so SC-001 and SC-002 apply to daemons that do.
 - **FR-009**: The shown values update without a reload when a choice is changed by anyone or a
   running session's model or effort changes.
 - **FR-010**: Every change of a coordinator's choices appends one audit entry naming the actor, the
