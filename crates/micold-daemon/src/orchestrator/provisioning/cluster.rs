@@ -73,6 +73,8 @@ pub struct ObjectView {
     pub generation: Option<i64>,
     /// Its `spec.replicas`, for a workload.
     pub replicas: Option<i64>,
+    /// Its `spec` (`null` when it has none; a Secret's data is never here).
+    pub spec: Value,
 }
 
 /// Why a cluster call failed.

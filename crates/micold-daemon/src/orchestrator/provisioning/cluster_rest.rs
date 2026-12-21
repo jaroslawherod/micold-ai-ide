@@ -165,6 +165,7 @@ fn view_of(object: &Value) -> ObjectView {
         status: object["status"].clone(),
         generation: object["metadata"]["generation"].as_i64(),
         replicas: object["spec"]["replicas"].as_i64(),
+        spec: object["spec"].clone(),
     }
 }
 

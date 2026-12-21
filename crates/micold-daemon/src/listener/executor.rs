@@ -10,7 +10,7 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 
 use micold_core::daemon_instance::crd::{GROUP, INSTANCE_KIND, VERSION};
-use micold_core::daemon_instance::reconcile::{plan, Action, Observed, PodState};
+use micold_core::daemon_instance::reconcile::{plan, Action, Claim, Observed, PodState};
 use micold_core::daemon_instance::{names, retry, workload};
 use micold_core::daemon_instance::{DaemonInstanceStatus, Phase, Reason, TemplateEnv};
 use micold_core::orchestrator::provisioning::pod::{self, EnrollInputs, PodInputs};
@@ -132,33 +132,52 @@ impl Executor {
         mut still_leading: impl FnMut() -> BoxFuture<'static, bool>,
     ) -> Result<Option<Duration>, String> {
         let templates = self.store.templates().await?;
-        let instances = self.store.instances().await?;
+        let mut instances = self.store.instances().await?;
         let mut next = RESYNC;
-        for (i, instance) in instances.iter().enumerate() {
+        for i in 0..instances.len() {
             if i > 0 && !still_leading().await {
                 return Ok(None);
             }
-            let wait = match self.reconcile(instance, &instances, &templates).await {
+            let mut written = None;
+            let wait = match self
+                .reconcile(&instances[i], &instances, &templates, &mut written)
+                .await
+            {
                 Ok(wait) => wait,
                 Err(e) => {
-                    tracing::warn!(instance = %instance.name, "listener: reconcile failed: {e}");
+                    let name = &instances[i].name;
+                    tracing::warn!(instance = %name, "listener: reconcile failed: {e}");
                     RETRY
                 }
             };
+            // Later instances of this pass see it: a rollout started here counts against
+            // `rolloutConcurrency` at once.
+            if written.is_some() {
+                instances[i].status = written;
+            }
             next = next.min(wait);
         }
         Ok(Some(next))
     }
 
-    async fn exists(&self, kind: ObjectKind, name: &str, instance: &str) -> Result<bool, String> {
+    /// The object `name` of `kind`, when it exists and carries the label of `instance`.
+    async fn owned(
+        &self,
+        kind: ObjectKind,
+        name: &str,
+        instance: &str,
+    ) -> Result<Option<ObjectView>, String> {
         let view = self
             .cluster
             .get(kind, name)
             .await
             .map_err(|e| format!("{e:?}"))?;
-        Ok(view.is_some_and(|v| {
-            v.labels.get(names::INSTANCE_LABEL).map(String::as_str) == Some(instance)
-        }))
+        Ok(view
+            .filter(|v| v.labels.get(names::INSTANCE_LABEL).map(String::as_str) == Some(instance)))
+    }
+
+    async fn exists(&self, kind: ObjectKind, name: &str, instance: &str) -> Result<bool, String> {
+        Ok(self.owned(kind, name, instance).await?.is_some())
     }
 
     async fn reconcile(
@@ -166,17 +185,17 @@ impl Executor {
         instance: &InstanceObject,
         all: &[InstanceObject],
         templates: &[TemplateObject],
+        written: &mut Option<DaemonInstanceStatus>,
     ) -> Result<Duration, String> {
         let objects = pod::names(&instance.spec.daemon_id);
         let template = templates
             .iter()
             .find(|t| t.name == instance.spec.template_ref.name);
-        let workload = self
-            .cluster
-            .get(ObjectKind::Deployment, &objects.pod)
-            .await
-            .map_err(|e| format!("{e:?}"))?
-            .filter(|v| v.labels.get(names::INSTANCE_LABEL) == Some(&instance.name))
+        let deployment = self
+            .owned(ObjectKind::Deployment, &objects.pod, &instance.name)
+            .await?;
+        let workload = deployment
+            .as_ref()
             .map(|v| workload::observe(v.generation, v.replicas, &v.status));
         let pods = self
             .cluster
@@ -192,27 +211,38 @@ impl Executor {
             || self
                 .exists(ObjectKind::Secret, &objects.enroll, &instance.name)
                 .await?;
-        let pvc = self
-            .exists(ObjectKind::Pvc, &objects.pvc, &instance.name)
+        let claim_view = self
+            .owned(ObjectKind::Pvc, &objects.pvc, &instance.name)
             .await?;
-        let others_counted = all
-            .iter()
-            .filter(|o| o.name != instance.name && !o.deleting)
-            .filter(|o| o.spec.template_ref.name == instance.spec.template_ref.name)
-            .filter(|o| o.status.as_ref().is_some_and(DaemonInstanceStatus::counts))
-            .count() as u32;
+        let claim = claim_view.as_ref().and_then(|v| {
+            Some(Claim {
+                size: v.spec["resources"]["requests"]["storage"].as_str()?,
+                class_name: v.spec["storageClassName"].as_str(),
+            })
+        });
+        let siblings = || {
+            all.iter()
+                .filter(|o| o.name != instance.name && !o.deleting)
+                .filter(|o| o.spec.template_ref.name == instance.spec.template_ref.name)
+                .filter_map(|o| o.status.as_ref())
+        };
+        let others_counted = siblings().filter(|s| s.counts()).count() as u32;
+        let others_rolling = siblings().filter(|s| rolling(s)).count() as u32;
         let observed = Observed {
             generation: instance.generation,
             deleting: instance.deleting,
             has_finalizer: instance.has_finalizer,
             template: template.map(|t| (&t.spec, t.generation)),
             others_counted,
+            others_rolling,
             workload,
+            workload_hash: deployment.as_ref().and_then(|v| workload::hash_of(&v.spec)),
+            claim,
             pod,
             pod_name: pod_name.as_deref(),
             bare_pod,
             secrets,
-            pvc,
+            pvc: claim_view.is_some(),
         };
         let mut wait = RESYNC;
         for action in plan(&instance.spec, instance.status.as_ref(), &observed) {
@@ -241,24 +271,58 @@ impl Executor {
                     settings,
                     pvc,
                     replicas,
+                    hash,
                 } => {
                     let env = template.map_or(&[][..], |t| t.spec.env.as_slice());
-                    if let Err(reason) = self.apply(instance, &settings, env, pvc, replicas).await {
-                        let attempts = instance.status.as_ref().map_or(0, |s| s.attempts) + 1;
-                        let failed = DaemonInstanceStatus {
-                            attempts,
-                            observed_generation: Some(instance.generation),
-                            ..DaemonInstanceStatus::new(Phase::Pending).with_reason(reason)
-                        };
-                        self.write_status(instance, failed).await?;
-                        return Ok(retry::backoff(attempts));
+                    let target = Target::Create { pvc, replicas };
+                    if let Err(reason) = self.apply(instance, &settings, env, &hash, target).await {
+                        return self
+                            .apply_failed(instance, Phase::Pending, reason, written)
+                            .await;
                     }
                 }
-                Action::SetStatus(status) => self.write_status(instance, status).await?,
+                Action::UpdateWorkload { settings, hash } => {
+                    let env = template.map_or(&[][..], |t| t.spec.env.as_slice());
+                    let old = deployment.as_ref().map_or(&Value::Null, |v| &v.spec);
+                    let target = Target::Update(old);
+                    if let Err(reason) = self.apply(instance, &settings, env, &hash, target).await {
+                        return self
+                            .apply_failed(instance, Phase::Updating, reason, written)
+                            .await;
+                    }
+                }
+                Action::SetStatus(status) => {
+                    self.write_status(instance, status.clone()).await?;
+                    *written = Some(status);
+                }
                 Action::RequeueAfter(after) => wait = wait.min(after),
             }
         }
         Ok(wait)
+    }
+
+    /// An apply or update that failed for `reason`: the instance stays in `phase` with the reason,
+    /// one more attempt counted, and is tried again after the backoff.
+    async fn apply_failed(
+        &self,
+        instance: &InstanceObject,
+        phase: Phase,
+        reason: Reason,
+        written: &mut Option<DaemonInstanceStatus>,
+    ) -> Result<Duration, String> {
+        let prev = instance.status.as_ref();
+        let attempts = prev.map_or(0, |s| s.attempts) + 1;
+        let failed = DaemonInstanceStatus {
+            attempts,
+            observed_generation: Some(instance.generation),
+            workload_name: prev.and_then(|s| s.workload_name.clone()),
+            template_generation: prev.and_then(|s| s.template_generation),
+            template_hash: prev.and_then(|s| s.template_hash.clone()),
+            ..DaemonInstanceStatus::new(phase).with_reason(reason)
+        };
+        self.write_status(instance, failed.clone()).await?;
+        *written = Some(failed);
+        Ok(retry::backoff(attempts))
     }
 
     async fn write_status(
@@ -287,15 +351,16 @@ impl Executor {
         }
     }
 
-    /// Make the Secrets, the claim when `pvc`, and the Deployment with `replicas`; `Err` names why
+    /// Make the Secrets, then the claim and the Deployment ([`Target::Create`]) or the
+    /// Deployment's new pod template ([`Target::Update`]), labelled with `hash`; `Err` names why
     /// not.
     async fn apply(
         &self,
         instance: &InstanceObject,
         settings: &KubernetesSettings,
         env: &[TemplateEnv],
-        pvc: bool,
-        replicas: u32,
+        hash: &str,
+        target: Target<'_>,
     ) -> Result<(), Reason> {
         let answer = self
             .tokens
@@ -344,17 +409,42 @@ impl Executor {
         }
         // The claim gets no owner reference: the garbage collector would delete it with the
         // instance and break retention `keep` (US3.5). The finalizer deletes it under `delete`.
+        let (pvc, replicas) = match target {
+            Target::Create { pvc, replicas } => (pvc, replicas),
+            Target::Update(_) => (false, 1),
+        };
         if pvc {
             bodies.push((ObjectKind::Pvc, labelled(manifest.pvc)));
         }
-        bodies.push((
-            ObjectKind::Deployment,
-            owned(workload::deployment(
-                &manifest.pod,
-                &instance.name,
-                replicas,
-            )),
+        let deployment = owned(workload::deployment(
+            &manifest.pod,
+            &instance.name,
+            replicas,
+            hash,
         ));
+        match target {
+            Target::Create { .. } => bodies.push((ObjectKind::Deployment, deployment)),
+            Target::Update(old) => {
+                self.create_all(instance, bodies).await?;
+                let patch = workload::template_patch(old, &deployment);
+                return self
+                    .cluster
+                    .patch(ObjectKind::Deployment, &instance.name, &patch)
+                    .await
+                    .map(|_| ())
+                    .map_err(|e| reason_of(&e));
+            }
+        }
+        self.create_all(instance, bodies).await
+    }
+
+    /// Create `bodies` in order; an object of ours that exists is kept, except a Secret, which is
+    /// made again (a new token).
+    async fn create_all(
+        &self,
+        instance: &InstanceObject,
+        bodies: Vec<(ObjectKind, Value)>,
+    ) -> Result<(), Reason> {
         for (kind, body) in bodies {
             match self.cluster.create(kind, &body).await {
                 Ok(_) => {}
@@ -381,6 +471,24 @@ impl Executor {
             }
         }
         Ok(())
+    }
+}
+
+/// What [`Executor::apply`] does with the Deployment.
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    /// Create it (and the claim when `pvc`) with `replicas`.
+    Create { pvc: bool, replicas: u32 },
+    /// Replace the pod template of the Deployment whose `spec` this is.
+    Update(&'a Value),
+}
+
+/// Whether `status` holds a rollout slot of its template: rolling out, or not ready yet.
+fn rolling(status: &DaemonInstanceStatus) -> bool {
+    match status.phase {
+        Phase::Creating | Phase::Starting => true,
+        Phase::Updating => status.reason != Some(Reason::RolloutPending),
+        _ => false,
     }
 }
 
@@ -411,6 +519,7 @@ mod tests {
             status,
             generation: None,
             replicas: None,
+            spec: Value::Null,
         }
     }
 

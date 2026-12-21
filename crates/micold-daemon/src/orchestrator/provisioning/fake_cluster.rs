@@ -138,6 +138,7 @@ impl FakeCluster {
             status,
             generation: None,
             replicas: None,
+            spec: Value::Null,
         }
     }
 
@@ -174,6 +175,22 @@ impl FakeCluster {
         }
         for (name, body) in deployments {
             let want = usize::try_from(body["spec"]["replicas"].as_i64().unwrap_or(1)).unwrap_or(0);
+            let template = &body["spec"]["template"];
+            // `Recreate`: a pod of an older template goes before the new one is made.
+            let outdated: Vec<(ObjectKind, String)> = inner
+                .objects
+                .iter()
+                .filter(|((k, _), (_, b))| {
+                    *k == ObjectKind::Pod
+                        && owner_of(b).as_deref() == Some(&name)
+                        && (b["spec"] != template["spec"]
+                            || b["metadata"]["annotations"] != template["metadata"]["annotations"])
+                })
+                .map(|(key, _)| key.clone())
+                .collect();
+            for key in outdated {
+                inner.objects.remove(&key);
+            }
             let mut pods: Vec<String> = inner
                 .objects
                 .iter()
@@ -187,11 +204,11 @@ impl FakeCluster {
                 inner.objects.remove(&(ObjectKind::Pod, gone));
             }
             while pods.len() < want {
-                let template = &body["spec"]["template"];
                 let pod_name = format!("{name}-rs-{}", inner.next_uid + 1);
                 let pod_body = json!({
                     "apiVersion": "v1", "kind": "Pod",
                     "metadata": {"name": pod_name, "labels": template["metadata"]["labels"],
+                        "annotations": template["metadata"]["annotations"],
                         "ownerReferences": [{"kind": "ReplicaSet", "name": format!("{name}-rs")}]},
                     "spec": template["spec"],
                 });
@@ -199,7 +216,8 @@ impl FakeCluster {
                     .pod_status
                     .clone()
                     .unwrap_or_else(|| json!({"phase": "Running"}));
-                let view = Self::view(inner, &pod_name, labels_of(&pod_body), status);
+                let mut view = Self::view(inner, &pod_name, labels_of(&pod_body), status);
+                view.spec = pod_body["spec"].clone();
                 inner
                     .objects
                     .insert((ObjectKind::Pod, pod_name.clone()), (view, pod_body));
@@ -283,6 +301,7 @@ impl Cluster for FakeCluster {
                 Value::Null
             };
             let mut view = Self::view(&mut inner, &name, labels, status);
+            view.spec = body["spec"].clone();
             if kind == ObjectKind::Deployment {
                 view.generation = Some(1);
                 view.replicas = Some(body["spec"]["replicas"].as_i64().unwrap_or(1));
@@ -354,6 +373,7 @@ impl Cluster for FakeCluster {
             let before = body["spec"].clone();
             merge(body, patch);
             view.labels = labels_of(body);
+            view.spec = body["spec"].clone();
             if kind == ObjectKind::Deployment {
                 if body["spec"] != before {
                     view.generation = Some(view.generation.unwrap_or(0) + 1);

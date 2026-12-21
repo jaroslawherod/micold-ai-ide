@@ -82,6 +82,32 @@ pub fn hash_of(spec: &Value) -> Option<&str> {
     spec["template"]["metadata"]["annotations"][TEMPLATE_HASH].as_str()
 }
 
+/// The JSON merge patch (RFC 7386) that turns `old` into `new`: `new`'s values, with every object
+/// key `old` has and `new` lacks set to `null` (a merge patch keeps keys it does not name, and
+/// replaces arrays whole).
+pub fn merge_patch(old: &Value, new: &Value) -> Value {
+    match (old.as_object(), new.as_object()) {
+        (Some(old), Some(new)) => {
+            let mut patch = serde_json::Map::new();
+            for key in old.keys().filter(|k| !new.contains_key(*k)) {
+                patch.insert(key.clone(), Value::Null);
+            }
+            for (key, value) in new {
+                patch.insert(key.clone(), merge_patch(&old[key.as_str()], value));
+            }
+            Value::Object(patch)
+        }
+        _ => new.clone(),
+    }
+}
+
+/// The patch that replaces the pod template of a Deployment whose `spec` is `old_spec` with the
+/// one of `deployment` (a [`deployment`]), leaving its replicas, selector and strategy.
+pub fn template_patch(old_spec: &Value, deployment: &Value) -> Value {
+    let template = &deployment["spec"]["template"];
+    json!({"spec": {"template": merge_patch(&old_spec["template"], template)}})
+}
+
 /// The workload from the Deployment's `metadata.generation`, `spec.replicas` and `status`.
 pub fn observe(generation: Option<i64>, replicas: Option<i64>, status: &Value) -> Workload {
     let replicas = replicas.unwrap_or(1).max(0);
@@ -210,6 +236,25 @@ mod tests {
         let suspended = observe(Some(2), Some(0), &json!({"observedGeneration": 2}));
         assert_eq!((suspended.replicas, suspended.ready), (0, false));
         assert_eq!(observe(None, None, &Value::Null).replicas, 1);
+    }
+
+    #[test]
+    fn the_template_patch_nulls_what_the_new_template_drops() {
+        let mut with_init = pod();
+        with_init["spec"]["initContainers"] = json!([{"name": "enroll"}]);
+        with_init["spec"]["containers"] = json!([{"name": "daemon", "image": "a"}]);
+        let old = deployment(&with_init, "micold-d1", 1, "old");
+        let mut plain = pod();
+        plain["spec"]["containers"] = json!([{"name": "daemon", "image": "b"}]);
+        let new = deployment(&plain, "micold-d1", 1, "new");
+        let patch = template_patch(&old["spec"], &new);
+        assert!(patch["spec"].get("replicas").is_none(), "{patch}");
+        let t = &patch["spec"]["template"];
+        assert_eq!(t["spec"]["initContainers"], Value::Null);
+        assert!(t["spec"].as_object().unwrap().contains_key("initContainers"));
+        assert_eq!(t["spec"]["containers"], json!([{"name": "daemon", "image": "b"}]));
+        assert_eq!(hash_of(&patch["spec"]), Some("new"));
+        assert_eq!(merge_patch(&Value::Null, &json!({"a": 1})), json!({"a": 1}));
     }
 
     #[test]

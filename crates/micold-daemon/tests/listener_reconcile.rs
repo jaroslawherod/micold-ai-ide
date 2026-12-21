@@ -2,7 +2,9 @@
 //! #2794 M1): create a Deployment, a killed pod replaced by Kubernetes alone, worker left alone,
 //! two listeners make one Deployment, delete while the listener is down then resumed, retention
 //! `keep`, suspend as replicas 0 then resume on the same claim, token endpoint unavailable then
-//! available, already enrolled builds no enrol Secret, a #2689 bare pod migrated.
+//! available, already enrolled builds no enrol Secret, a #2689 bare pod migrated. #2794 M2: a
+//! template edit rolls the pod out, unchanged inputs roll nothing, `rolloutConcurrency` paces a
+//! rollout and a failed one holds the queue, a storage change is reported, not rolled out.
 
 use std::sync::{Arc, Mutex};
 
@@ -732,4 +734,175 @@ async fn run_reconciles_at_once_and_again_on_a_watch_wake_up() {
     }
     assert!(w.cluster.calls().len() > calls, "requeued passes follow");
     task.abort();
+}
+
+/// The Deployment `name`'s pod template.
+fn pod_template(w: &World, name: &str) -> serde_json::Value {
+    w.cluster.body(ObjectKind::Deployment, name).unwrap()["spec"]["template"].clone()
+}
+
+fn status_of(w: &World, name: &str) -> DaemonInstanceStatus {
+    w.store.get(name).unwrap().status.unwrap()
+}
+
+#[tokio::test]
+async fn a_template_edit_replaces_the_pod_on_the_same_claim() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    let before = pod_template(&w, "micold-d1");
+    let old_pods = w.pods_of("micold-d1");
+    let old_hash = status_of(&w, &name).template_hash.unwrap();
+    assert_eq!(
+        before["metadata"]["annotations"]["micold.dev/template-hash"],
+        old_hash.as_str()
+    );
+    // Enrolled by now: the new pod template has no enrol init container.
+    *w.tokens.enrolled.lock().unwrap() = true;
+    let mut t = template(Retention::Delete);
+    t.image = "micold-daemon:next".into();
+    t.roles.coordinator.cpu_milli = 500;
+    w.store.put_template("default", 2, t);
+    w.passes(1).await;
+    assert_eq!(w.count("patch deployments micold-d1"), 1);
+    assert_eq!(w.phase(&name), Some((Phase::Updating, None)));
+    w.passes(2).await;
+    let after = pod_template(&w, "micold-d1");
+    let daemon = &after["spec"]["containers"][0];
+    assert_eq!(daemon["image"], "micold-daemon:next");
+    assert_eq!(daemon["resources"]["requests"]["cpu"], "500m");
+    assert!(
+        after["spec"]["initContainers"].as_array().unwrap().len()
+            < before["spec"]["initContainers"].as_array().unwrap().len(),
+        "the patch replaces the init containers whole: {after}"
+    );
+    let now = w.pods_of("micold-d1");
+    assert_eq!(now.len(), 1);
+    assert_ne!(now, old_pods, "Kubernetes replaced the pod");
+    let status = status_of(&w, &name);
+    assert_eq!((status.phase, status.reason), (Phase::Ready, None));
+    assert_eq!(status.template_generation, Some(2));
+    assert_ne!(status.template_hash, Some(old_hash));
+    assert_eq!(
+        after["metadata"]["annotations"]["micold.dev/template-hash"],
+        status.template_hash.unwrap().as_str()
+    );
+    assert_eq!(w.count("patch deployments"), 1, "rolled once");
+    assert_eq!(w.count("create persistentvolumeclaims"), 1);
+    assert_eq!(w.count("create deployments"), 1);
+}
+
+#[tokio::test]
+async fn a_listener_restart_or_an_edit_outside_the_inputs_rolls_nothing_out() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    let pods = w.pods_of("micold-d1");
+    let restarted = executor(&w.store, &w.cluster, &w.tokens);
+    restarted.reconcile_all().await.unwrap();
+    let mut t = template(Retention::Delete);
+    t.max_instances = 3;
+    w.store.put_template("default", 2, t);
+    w.passes(2).await;
+    assert_eq!(w.count("patch "), 0, "{:?}", w.cluster.calls());
+    assert_eq!(w.pods_of("micold-d1"), pods);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+    assert_eq!(status_of(&w, &name).template_generation, Some(2));
+}
+
+#[tokio::test]
+async fn rollout_concurrency_one_rolls_one_instance_at_a_time() {
+    let w = world(Retention::Delete);
+    let names = [
+        w.store.create(coordinator("d1")),
+        w.store.create(coordinator("d2")),
+    ];
+    w.passes(2).await;
+    // New pods stay not ready until the test lets them run.
+    w.cluster.set_pod_status(json!({"phase": "Pending"}));
+    let mut t = template(Retention::Delete);
+    t.image = "micold-daemon:next".into();
+    w.store.put_template("default", 2, t);
+    let in_flight = |w: &World| {
+        names
+            .iter()
+            .filter(|n| {
+                matches!(
+                    w.phase(n),
+                    Some((Phase::Updating, None)) | Some((Phase::Starting, _))
+                )
+            })
+            .count()
+    };
+    for _ in 0..3 {
+        w.passes(1).await;
+        assert_eq!(in_flight(&w), 1, "{:?}", names.map(|n| w.phase(&n)));
+    }
+    assert_eq!(w.count("patch deployments"), 1);
+    assert_eq!(
+        w.phase(&names[1]),
+        Some((Phase::Updating, Some(Reason::RolloutPending)))
+    );
+    // The first one's new pod runs: the second follows.
+    w.cluster.set_pod_status(json!({"phase": "Running"}));
+    let first = w.pods_of("micold-d1");
+    w.cluster
+        .delete(ObjectKind::Pod, &first[0], None)
+        .await
+        .unwrap();
+    w.passes(1).await;
+    assert_eq!(w.phase(&names[0]), Some((Phase::Ready, None)));
+    assert_eq!(w.count("patch deployments micold-d2"), 1);
+    w.passes(2).await;
+    for n in &names {
+        assert_eq!(w.phase(n), Some((Phase::Ready, None)));
+    }
+}
+
+#[tokio::test]
+async fn a_failed_rollout_holds_the_queue() {
+    let w = world(Retention::Delete);
+    let names = [
+        w.store.create(coordinator("d1")),
+        w.store.create(coordinator("d2")),
+    ];
+    w.passes(2).await;
+    w.cluster
+        .set_pod_status(json!({"phase": "Pending", "containerStatuses": [
+        {"name": "daemon", "state": {"waiting": {"reason": "ImagePullBackOff"}}}]}));
+    let mut t = template(Retention::Delete);
+    t.image = "micold-daemon:missing".into();
+    w.store.put_template("default", 2, t);
+    w.passes(4).await;
+    assert_eq!(
+        w.phase(&names[0]),
+        Some((Phase::Updating, Some(Reason::ImagePull)))
+    );
+    assert_eq!(
+        w.phase(&names[1]),
+        Some((Phase::Updating, Some(Reason::RolloutPending)))
+    );
+    assert_eq!(w.count("patch deployments"), 1, "{:?}", w.cluster.calls());
+}
+
+#[tokio::test]
+async fn a_storage_change_is_reported_and_not_rolled_out() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    let pods = w.pods_of("micold-d1");
+    let mut t = template(Retention::Delete);
+    t.storage.size = "2Gi".into();
+    w.store.put_template("default", 2, t);
+    w.passes(2).await;
+    assert_eq!(w.count("patch "), 0, "{:?}", w.cluster.calls());
+    assert_eq!(w.pods_of("micold-d1"), pods);
+    let status = status_of(&w, &name);
+    assert_eq!(
+        (status.phase, status.reason),
+        (Phase::Ready, Some(Reason::StorageDrift))
+    );
+    assert!(status.message.unwrap().contains("2Gi"));
+    let claim = w.cluster.body(ObjectKind::Pvc, "micold-d1-data").unwrap();
+    assert_eq!(claim["spec"]["resources"]["requests"]["storage"], "1Gi");
 }
