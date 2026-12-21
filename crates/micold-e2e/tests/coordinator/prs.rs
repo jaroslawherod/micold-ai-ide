@@ -217,6 +217,9 @@ fn one_monitor_per_pr_tells_each_party_once_and_a_merge_is_ready_to_close() {
         );
     }
     assert!(merged_at.elapsed() <= Duration::from_secs(40));
+    // The first connection sat idle through the 25 s wait and the polls, and the port-forward
+    // dropped it (UnexpectedEof on the next ask): read the client API over a fresh one.
+    let mut ws = api.connect();
     let children = ok(
         ws.ask(json!({"type":"list_children","coordinator":coordinator.made.id}))
             .expect("list_children"),
