@@ -493,3 +493,52 @@ pub fn reselect(
     }
     Ok(any)
 }
+
+/// The coordinators whose runtime is `running` (FR-068): the only ones `capacity_free` reaches.
+pub(super) fn running_coordinators(
+    tokens: &super::tokens::TokenService,
+) -> Result<Vec<String>, CoordinatorCallError> {
+    Ok(tokens
+        .coordinator_runtime
+        .live()
+        .map_err(internal)?
+        .into_iter()
+        .filter(|r| r.state == micold_core::orchestrator::coordinator_pod::PodState::Running)
+        .map(|r| r.coordinator)
+        .collect())
+}
+
+/// A capacity transition may have happened (a unit ended, a coordinator runs again, a daemon
+/// came or went; research R18): settle the tasks whose unit ended, record a transition when
+/// `bump`, send `capacity_free` to the running coordinators with a startable task and type the
+/// pointers. Errors are logged: the next transition retries. **Blocking.**
+pub(super) fn capacity_changed(
+    tokens: &super::tokens::TokenService,
+    directory: &dyn super::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    bump: bool,
+) {
+    let env = QueueEnv {
+        queue: &tokens.queue,
+        messages: &*tokens.messages,
+        units: &*tokens.units,
+        now: tokens.now(),
+    };
+    let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
+        if bump {
+            env.queue.bump_capacity().map_err(internal)?;
+        }
+        let mut pointers = settle(&env)?;
+        pointers.extend(emit_capacity_free(&env, &running_coordinators(tokens)?)?);
+        Ok(pointers)
+    };
+    match run() {
+        Ok(pointers) => {
+            tokens.messages_changed();
+            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+        }
+        Err(error) => {
+            tracing::warn!(code = %error.code, "queue: capacity change not handled: {}", error.message);
+        }
+    }
+}

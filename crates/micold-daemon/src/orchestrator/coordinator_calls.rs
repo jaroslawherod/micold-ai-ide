@@ -338,8 +338,6 @@ pub async fn answer(
     args: String,
 ) -> Result<String, CoordinatorCallError> {
     use super::directory::{InProcess, LinkDirectory};
-    use micold_core::orchestrator::Health;
-    use micold_core::project_identity::ProjectIdentity;
     let Some(tokens) = shared.token_store().map(std::sync::Arc::clone) else {
         return Err(refusal("internal", "the orchestrator keeps no store"));
     };
@@ -357,7 +355,25 @@ pub async fn answer(
         || tool == super::messages::PARENT_INPUT
     {
         let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
-        return serve_messages(tokens, directory, caller, session, tool, args, now).await;
+        let closing = tool == "close_unit";
+        let served = serve_messages(
+            std::sync::Arc::clone(&tokens),
+            std::sync::Arc::clone(&directory),
+            caller,
+            session,
+            tool,
+            args,
+            now,
+        )
+        .await;
+        if closing && served.is_ok() {
+            // A closed unit frees a slot (FR-063): its task settles, `capacity_free` goes out.
+            capacity_changed_in_background(tokens, directory);
+        }
+        return served;
+    }
+    if super::queue::QUEUE_TOOLS.contains(&tool.as_str()) {
+        return serve_queue(shared, tokens, directory, caller, rows, tool, args).await;
     }
     if tool != "create_worktree" {
         let projects: Vec<ProjectFacts> = rows
@@ -381,11 +397,42 @@ pub async fn answer(
                 projects: &projects,
                 messages: Some(&*tokens.messages),
             };
-            serve_tool(&env, &handle, &caller, &tool, &args)
+            let served = serve_tool(&env, &handle, &caller, &tool, &args);
+            if tool == "delete_worktree" && served.is_ok() {
+                super::queue::capacity_changed(&tokens, &*directory, &handle, false);
+            }
+            served
         })
         .await
         .map_err(internal)?;
     }
+    start_worktree(shared, tokens, directory, rows, caller, args).await
+}
+
+/// Run [`super::queue::capacity_changed`] off the caller's path (no bump: a settled task bumps).
+fn capacity_changed_in_background(
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+) {
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        super::queue::capacity_changed(&tokens, &*directory, &handle, false);
+    });
+}
+
+/// `create_worktree`'s start (contracts/mcp-tools.md) over `rows`, the registry's projects: place
+/// on a candidate daemon, create the workspace, record the unit.
+async fn start_worktree(
+    shared: &std::sync::Arc<super::Shared>,
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+    rows: Vec<super::db::projects::ProjectRow>,
+    caller: CallerRole,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    use super::directory::InProcess;
+    use micold_core::orchestrator::Health;
+    use micold_core::project_identity::ProjectIdentity;
     // Repository ids are per project: only the named project's decide where a daemon is placed.
     let named = serde_json::from_str::<serde_json::Value>(&args)
         .ok()
@@ -524,6 +571,152 @@ pub async fn answer(
             now,
         };
         create_worktree(&env, &caller, &args)
+    })
+    .await
+    .map_err(internal)?
+}
+
+/// Serve a queue tool (#2778 M5, contracts/mcp-tools.md *Queue tools*) for a coordinator; a
+/// worker is refused `worker_queue`. `start_task` claims the task, runs `create_worktree`'s start
+/// on the task's project and branch, links the unit and types the brief as its first prompt; a
+/// refused start puts the task back to `queued` with the start's cause (`no_capacity`).
+async fn serve_queue(
+    shared: &std::sync::Arc<super::Shared>,
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+    caller: CallerRole,
+    rows: Vec<super::db::projects::ProjectRow>,
+    tool: String,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    use super::queue::{claim, serve, task_branch, QueueEnv};
+    let CallerRole::Coordinator(id) = caller.clone() else {
+        return Err(CallRefusal::Role("worker_queue").into());
+    };
+    let identity_of = {
+        let rows: Vec<(String, String)> = rows
+            .iter()
+            .map(|r| (r.identity.clone(), r.name.clone()))
+            .collect();
+        move |named: &str| -> Option<String> {
+            rows.iter()
+                .find(|(identity, name)| names_project(identity, name, named))
+                .map(|(identity, _)| identity.clone())
+        }
+    };
+    let now = tokens.now();
+    let handle = tokio::runtime::Handle::current();
+    let blocking_tokens = std::sync::Arc::clone(&tokens);
+    let blocking_directory = std::sync::Arc::clone(&directory);
+    let (tool_name, call_args) = (tool.clone(), args.clone());
+    // The rules and the claim; `Some(task)` when a start must follow.
+    let first = tokio::task::spawn_blocking(move || {
+        let tokens = blocking_tokens;
+        let record = tokens
+            .coordinators
+            .get(&id)
+            .map_err(store_error)?
+            .ok_or(CallRefusal::NotFound)?;
+        let selection: Vec<String> = record
+            .projects
+            .iter()
+            .map(|entry| identity_of(entry).unwrap_or_else(|| entry.clone()))
+            .collect();
+        let env = QueueEnv {
+            queue: &tokens.queue,
+            messages: &*tokens.messages,
+            units: &*tokens.units,
+            now,
+        };
+        let coordinator = id.as_str();
+        if tool_name == "start_task" {
+            let task = serde_json::from_str::<serde_json::Value>(&call_args)
+                .ok()
+                .and_then(|v| v.get("task").and_then(|t| t.as_str().map(str::to_owned)))
+                .filter(|t| !t.trim().is_empty())
+                .ok_or_else(|| refusal("invalid_argument", "task must be one non-empty string"))?;
+            let claimed = claim(&env, coordinator, &selection, &task);
+            tokens.messages_changed();
+            return claimed.map(|t| (None, Some(t)));
+        }
+        let served = serve(
+            &env,
+            coordinator,
+            &selection,
+            &identity_of,
+            &tool_name,
+            &call_args,
+        );
+        tokens.messages_changed();
+        let (value, pointers) = served?;
+        deliver_pointers(&tokens, &*blocking_directory, &handle, &pointers);
+        Ok((Some(value.to_string()), None))
+    })
+    .await
+    .map_err(internal)??;
+    let task = match first {
+        (Some(answer), _) => return Ok(answer),
+        (None, Some(task)) => task,
+        (None, None) => return Err(internal("start_task claimed nothing")),
+    };
+    let branch = task_branch(&task.task.id);
+    let start_args =
+        serde_json::json!({ "project": task.task.project, "branch": branch }).to_string();
+    let started = start_worktree(
+        shared,
+        std::sync::Arc::clone(&tokens),
+        std::sync::Arc::clone(&directory),
+        rows,
+        caller,
+        start_args,
+    )
+    .await;
+    let handle = tokio::runtime::Handle::current();
+    tokio::task::spawn_blocking(move || {
+        let id = task.task.id.as_str();
+        let started = match started {
+            Ok(started) => started,
+            Err(refused) => {
+                // FR-062: a refused start leaves the task `queued`; the cause names no daemon.
+                if let Err(error) = tokens.queue.unclaim(id) {
+                    tracing::warn!(%error, task = id, "queue: a refused start not unclaimed");
+                }
+                tokens.messages_changed();
+                return Err(refused);
+            }
+        };
+        let unit = tokens
+            .units
+            .live_unit(&task.task.project, &branch)
+            .map_err(internal)?
+            .ok_or_else(|| internal("the started unit is not recorded"))?;
+        tokens
+            .queue
+            .link_unit(id, unit.record.id.as_str())
+            .map_err(internal)?;
+        tokens.messages_changed();
+        // The brief is the worker's first prompt (FR-062).
+        let snapshot = handle.block_on(directory.list());
+        if let Ok((session, _, _)) = session_place(&snapshot, &unit) {
+            if let Err(error) = handle.block_on(directory.send_prompt(
+                &unit.daemon,
+                &session,
+                &task.brief,
+                Vec::new(),
+            )) {
+                tracing::warn!(task = id, error = %error.message, "queue: the brief was not typed");
+            }
+        } else {
+            tracing::warn!(
+                task = id,
+                "queue: the started session is not in the snapshot"
+            );
+        }
+        let unit_ref = serde_json::from_str::<serde_json::Value>(&started)
+            .ok()
+            .and_then(|v| v.get("ref").cloned())
+            .unwrap_or(serde_json::Value::Null);
+        Ok(serde_json::json!({ "task": id, "unit": unit_ref }).to_string())
     })
     .await
     .map_err(internal)?

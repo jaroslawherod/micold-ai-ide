@@ -16,7 +16,7 @@ use micold_core::orchestrator::message::{
     AnsweredBy, Inbox, Insert, MessageError, MessageKind, MessageState, MessageStore, NewMessage,
     Outcome, PrRef, StatePatch, StoredMessage,
 };
-use micold_core::orchestrator::{StoredUnit, UnitState, UnitStore};
+use micold_core::orchestrator::{CoordinatorStore, StoredUnit, UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
@@ -450,55 +450,179 @@ pub fn settle_exited(
     Ok(changed)
 }
 
-/// How often [`watch_worker_exits`] looks, while a worker runs.
-const EXIT_WATCH: std::time::Duration = std::time::Duration::from_secs(10);
+/// How often [`watch_worker_exits`] looks for a capacity change (research R18): a coordinator
+/// running again, a daemon coming or going, a selection changing. Within SC-009's 5 s.
+const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 
-/// Watch for workers whose session exited by itself (#2778 M3, FR-036): while a `running` unit
-/// has a session, list the directory every [`EXIT_WATCH`] and [`settle_exited`] the stopped
-/// ones. Ends when `shared` is dropped; nothing is listed while no worker runs.
+/// Every how many [`CAPACITY_WATCH`] ticks the exit watch lists the directory, while a worker runs.
+const EXIT_EVERY: u32 = 5;
+
+/// The sessions of `running` units that `snapshot` no longer lists although their daemon is
+/// online: ended from a window (the session row is gone, not `stopped`). `missing` holds those
+/// seen missing on the previous look: a session counts only when missing twice, so a session the
+/// snapshot has not caught up with is not ended (M4 follow-up: a worker ended from the UI).
+pub fn gone_sessions(
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    units: &[StoredUnit],
+    missing: &mut std::collections::BTreeSet<String>,
+) -> Vec<String> {
+    use micold_core::client_api::messages::DaemonStatus;
+    let now_missing: std::collections::BTreeSet<String> = units
+        .iter()
+        .filter(|u| u.record.state == UnitState::Running)
+        .filter(|u| {
+            snapshot
+                .daemons
+                .iter()
+                .any(|d| d.id == u.daemon && d.status == DaemonStatus::Online)
+        })
+        .filter_map(|u| u.session_id.clone())
+        .filter(|s| !snapshot.sessions.iter().any(|x| &x.id == s))
+        .collect();
+    let gone = now_missing.intersection(missing).cloned().collect();
+    *missing = now_missing;
+    gone
+}
+
+/// What the capacity watch compares between ticks: the running coordinators, each coordinator's
+/// selection and the online daemons. **Blocking.**
+fn capacity_fingerprint(tokens: &super::tokens::TokenService, online: &[String]) -> Option<String> {
+    let running = super::queue::running_coordinators(tokens).ok()?;
+    let selections: Vec<(String, Vec<String>)> = tokens
+        .coordinators
+        .list()
+        .ok()?
+        .into_iter()
+        .map(|c| (c.id.as_str().to_owned(), c.projects))
+        .collect();
+    Some(format!("{running:?}|{selections:?}|{online:?}"))
+}
+
+/// A selection or a running coordinator may have changed: tasks blocked for an unselected project
+/// that is selected again go back to `queued` (US10 s11). **Blocking.**
+fn reselect_all(tokens: &super::tokens::TokenService) {
+    let Ok(coordinators) = tokens.coordinators.list() else {
+        return;
+    };
+    let identities: Vec<(String, String)> = tokens
+        .projects
+        .list()
+        .map(|rows| rows.into_iter().map(|r| (r.identity, r.name)).collect())
+        .unwrap_or_default();
+    let env = super::queue::QueueEnv {
+        queue: &tokens.queue,
+        messages: &*tokens.messages,
+        units: &*tokens.units,
+        now: tokens.now(),
+    };
+    for c in coordinators {
+        let selection: Vec<String> = c
+            .projects
+            .iter()
+            .map(|entry| {
+                identities
+                    .iter()
+                    .find(|(identity, name)| {
+                        identity == entry
+                            || name == entry
+                            || micold_core::orchestrator::repository::identity_label(identity)
+                                == *entry
+                    })
+                    .map_or_else(|| entry.clone(), |(identity, _)| identity.clone())
+            })
+            .collect();
+        if let Err(error) = super::queue::reselect(&env, c.id.as_str(), &selection) {
+            tracing::warn!(code = %error.code, "queue: reselect failed: {}", error.message);
+        }
+    }
+}
+
+/// Watch for workers whose session exited by itself or was ended from a window (#2778 M3,
+/// FR-036), and for capacity changes (#2778 M5, research R18). Every [`CAPACITY_WATCH`] the
+/// running coordinators, selections and online daemons are compared with the last look; a change
+/// is a capacity transition. While a `running` unit has a session, every [`EXIT_EVERY`] ticks the
+/// directory is listed and the stopped or gone ones are [`settle_exited`]; their tasks settle and
+/// `capacity_free` goes out. Ends when `shared` is dropped.
 pub(crate) fn watch_worker_exits(
     shared: std::sync::Weak<super::Shared>,
     tokens: std::sync::Arc<super::tokens::TokenService>,
 ) {
     tokio::spawn(async move {
-        let mut every = tokio::time::interval(EXIT_WATCH);
+        let mut every = tokio::time::interval(CAPACITY_WATCH);
+        let mut tick: u32 = 0;
+        let mut last: Option<String> = None;
+        let mut missing = std::collections::BTreeSet::new();
         loop {
             every.tick().await;
+            tick = tick.wrapping_add(1);
             let Some(strong) = shared.upgrade() else {
                 return;
             };
+            let online: Vec<String> = {
+                let registry = strong.registry();
+                let mut ids: Vec<String> = registry
+                    .list()
+                    .into_iter()
+                    .filter(|d| d.health == micold_core::orchestrator::Health::Online)
+                    .map(|d| d.id.as_str().to_owned())
+                    .collect();
+                ids.sort();
+                ids
+            };
+            let directory: std::sync::Arc<dyn super::directory::LinkDirectory> =
+                std::sync::Arc::new(super::directory::InProcess::new(std::sync::Arc::clone(
+                    &strong,
+                )));
+            let handle = tokio::runtime::Handle::current();
             let store = std::sync::Arc::clone(&tokens);
-            let any = tokio::task::spawn_blocking(move || {
-                store.units.units().is_ok_and(|units| {
+            let dir = std::sync::Arc::clone(&directory);
+            let (print, any) = tokio::task::spawn_blocking(move || {
+                let print = capacity_fingerprint(&store, &online);
+                let any = store.units.units().is_ok_and(|units| {
                     units
                         .iter()
                         .any(|u| u.record.state == UnitState::Running && u.session_id.is_some())
-                })
+                });
+                (print, any)
             })
             .await
-            .unwrap_or(false);
-            if !any {
+            .unwrap_or((None, false));
+            if print.is_some() && print != last {
+                // The first look is a boot: a transition too, so a waiting coordinator hears.
+                last = print;
+                let store = std::sync::Arc::clone(&tokens);
+                let _ = tokio::task::spawn_blocking(move || {
+                    reselect_all(&store);
+                    super::queue::capacity_changed(&store, &*dir, &handle, true);
+                })
+                .await;
+            }
+            if !any || tick % EXIT_EVERY != 0 {
                 continue;
             }
-            let directory = super::directory::InProcess::new(strong);
-            let stopped =
-                stopped_sessions(&super::directory::LinkDirectory::list(&directory).await);
+            let snapshot = directory.list().await;
+            let mut stopped = stopped_sessions(&snapshot);
+            let store = std::sync::Arc::clone(&tokens);
+            let units =
+                tokio::task::spawn_blocking(move || store.units.units().unwrap_or_default())
+                    .await
+                    .unwrap_or_default();
+            stopped.extend(gone_sessions(&snapshot, &units, &mut missing));
             if stopped.is_empty() {
                 continue;
             }
             let store = std::sync::Arc::clone(&tokens);
+            let handle = tokio::runtime::Handle::current();
             let settled = tokio::task::spawn_blocking(move || {
-                let now = std::time::SystemTime::now()
-                    .duration_since(std::time::UNIX_EPOCH)
-                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
                 let env = MessageEnv {
                     messages: &*store.messages,
                     units: &*store.units,
-                    now,
+                    now: store.now(),
                 };
                 let done = settle_exited(&env, &stopped);
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
+                    super::queue::capacity_changed(&store, &*directory, &handle, false);
                 }
                 done
             })

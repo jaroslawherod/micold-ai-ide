@@ -599,6 +599,35 @@ mod service {
     }
 
     #[test]
+    fn a_session_ended_from_a_window_is_gone_only_when_missing_twice_on_an_online_daemon() {
+        use micold_core::client_api::messages::{Daemon, DaemonStatus, Snapshot};
+        use micold_daemon::orchestrator::messages::gone_sessions;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let online = |status| Snapshot {
+            daemons: vec![Daemon {
+                id: "d1".into(),
+                name: "d1".into(),
+                status,
+            }],
+            ..Snapshot::default()
+        };
+        let mut missing = std::collections::BTreeSet::new();
+        // First look: both sessions missing, none gone yet (the snapshot may lag a start).
+        assert!(gone_sessions(&online(DaemonStatus::Online), &units, &mut missing).is_empty());
+        // Second look: still missing on an online daemon, so ended.
+        assert_eq!(
+            gone_sessions(&online(DaemonStatus::Online), &units, &mut missing),
+            vec!["w1".to_owned(), "w2".to_owned()]
+        );
+        // An offline daemon's sessions are unknown, never ended.
+        let mut missing = std::collections::BTreeSet::new();
+        for _ in 0..3 {
+            assert!(gone_sessions(&online(DaemonStatus::Offline), &units, &mut missing).is_empty());
+        }
+    }
+
+    #[test]
     fn send_parent_input_is_recorded_as_history_not_an_inbox_item() {
         let w = World::new();
         let (out, pointers) = w
