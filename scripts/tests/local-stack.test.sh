@@ -94,6 +94,10 @@ SEED_NAME=none sh deploy/helm/micold/files/seed-catalog.sh "$empty" >/dev/null 2
 [ "$(cat "$empty/daemon/projects.json")" = "$legacy" ] && pass "the default seed leaves an existing projects.json alone" || fail "default seed touched projects.json"
 SEED_DEMO=1 SEED_NAME=none sh deploy/helm/micold/files/seed-catalog.sh "$tmp/seed-demo" >/dev/null 2>&1
 grep -q '^\[\[projects\]\]' "$tmp/seed-demo/daemon.toml" && [ -d "$tmp/seed-demo/seed/demo/.claude/worktrees/feature" ] && pass "SEED_DEMO=1 seeds the demo project and lists it" || fail "SEED_DEMO=1 output"
+# #2778: the start gate's load limit is seeded like its mode (kind: the runner's load average is the whole host's).
+SEED_NAME=gate SEED_START_GATE_MAX_LOAD=1000000.0 sh deploy/helm/micold/files/seed-catalog.sh "$tmp/seed-gate" >/dev/null 2>&1
+grep -q '^\[session.start_gate\]$' "$tmp/seed-gate/daemon.toml" && grep -q '^max_load = 1000000.0$' "$tmp/seed-gate/daemon.toml" \
+  && pass "SEED_START_GATE_MAX_LOAD seeds [session.start_gate] max_load" || fail "max_load seed: $(cat "$tmp/seed-gate/daemon.toml")"
 
 if MICOLD_LOCAL_DIR="$tmp/second" scripts/local-stack.sh >"$tmp/second.out" 2>&1; then
   fail "a second copy started"

@@ -24,5 +24,10 @@ orchestrator:
 # #2449: the start gate refuses a start the daemon cannot hold (default `warn` until M5 of #2286 makes it `block`); the suites run
 # sessions side by side on one daemon, so they keep the `warn` pin for when the default switches. The gate itself is proved in
 # crates/micold-daemon/tests/mcp/mcp_start_gate.rs.
+# #2778: the orchestrator's placement refuses a start on a daemon whose one minute load is above its
+# limit, whatever the gate mode, and a daemon reads the whole host's load average: on the kind runner
+# that is the cluster's, the builds' and every other suite's load, so the limit is raised out of reach.
+# The load check itself is proved in crates/micold-core/src/orchestrator/placement.rs.
 daemons:
   startGateMode: warn
+  startGateMaxLoad: "1000000.0"

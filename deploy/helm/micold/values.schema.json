@@ -465,6 +465,10 @@
         "startGateMode": {
           "enum": ["", "warn", "block"]
         },
+        "startGateMaxLoad": {
+          "type": "string",
+          "pattern": "^([0-9]+(\\.[0-9]+)?)?$"
+        },
         "env": {
           "type": "array",
           "items": {

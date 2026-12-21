@@ -13,6 +13,7 @@
 #                             a kubernetes daemon has no socket to serve, its link dials out
 #   SEED_START_GATE_MODE      [session.start_gate] mode, `warn` or `block` (#2449; unset: the daemon's default)
 #   SEED_START_GATE_PER_UNIT_MIB [session.start_gate] per_unit_mib (#2778 M5, tests: above the host's memory caps it at 1 worker)
+#   SEED_START_GATE_MAX_LOAD  [session.start_gate] max_load, a number (#2778, tests: the kind runner's load is the whole host's)
 #   SEED_ORCHESTRATOR_SOCKET  [orchestrator_link] socket; unset derives it from the daemon's endpoint
 #   SEED_ORCHESTRATOR_URL     the orchestrator's https link URL (#2456): writes [orchestrator] with the
 #                             files `micold-daemon enroll` leaves in $dir/enrollment, not [orchestrator_link]
@@ -91,7 +92,8 @@ $listen
 $link
 
 TOML
-[ -z "${SEED_START_GATE_MODE:-}${SEED_START_GATE_PER_UNIT_MIB:-}" ] || printf '\n[session.start_gate]\n' >>"$dir/daemon.toml"
+[ -z "${SEED_START_GATE_MODE:-}${SEED_START_GATE_PER_UNIT_MIB:-}${SEED_START_GATE_MAX_LOAD:-}" ] || printf '\n[session.start_gate]\n' >>"$dir/daemon.toml"
 [ -z "${SEED_START_GATE_MODE:-}" ] || printf 'mode = "%s"\n' "$SEED_START_GATE_MODE" >>"$dir/daemon.toml"
 [ -z "${SEED_START_GATE_PER_UNIT_MIB:-}" ] || printf 'per_unit_mib = %s\n' "$SEED_START_GATE_PER_UNIT_MIB" >>"$dir/daemon.toml"
+[ -z "${SEED_START_GATE_MAX_LOAD:-}" ] || printf 'max_load = %s\n' "$SEED_START_GATE_MAX_LOAD" >>"$dir/daemon.toml"
 [ -z "$demo" ] || printf '\n[[projects]]\npath = "%s"\n' "$repo" >>"$dir/daemon.toml"

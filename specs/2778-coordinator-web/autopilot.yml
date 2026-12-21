@@ -504,6 +504,12 @@ decisions:
     answer: "prs: the poller found no repository for a project registered from a daemon's clone (no stored URL) and sent nothing; pr_watch::repository_url_of falls back to the URL the remote: identity names. queue: after a ends failed, b is blocked and c runs, so no task was startable and capacity_free (correctly) never went out; the case enqueues an independent task first and asserts the event names it. tools: earlier cases (prs, queue, messages' misses) left worker sessions running on local-0, so placement by load put all three on local-1; those cases now end their workers (tools::end_workers)."
     by: agent
     evidence: "pr_watch::tests::a_project_with_no_stored_url_is_read_at_the_repository_its_identity_names (compile red, then green); fake-github request log showed no /graphql; daemon-0 log: both queue tasks started, a deleted"
+  - id: D27
+    phase: implement
+    question: "Kind run 50793434521 (job 156765399518, head 9ab0bddc4): all five coordinator cases refused no_capacity at their first start"
+    answer: "Not e468bb2e2 (own_cgroup): 526388323 carried it and its kind run placed workers; the code up to each first start is unchanged since, so a reading that varies by runner refused. Placement room() refuses above the daemon's load limit whatever the gate mode, and a daemon reads the whole host's /proc/loadavg against its 4 cores, which a kind runner busy with the cluster and the previous suites exceeds. ci/e2e.yaml now seeds max_load 1000000.0 (daemons.startGateMaxLoad -> SEED_START_GATE_MAX_LOAD -> [session.start_gate] max_load), as it pins the gate mode; own_cgroup is kept for the process-stack US10 cap on GitHub runners."
+    by: agent
+    evidence: "kt logs of runs 50786299418 and 50793434521: identical chart, suites and timing; local-stack.test.sh seed check red then green; cause not observable in the job log (no daemon facts printed), so unverified until the next kind run"
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1
