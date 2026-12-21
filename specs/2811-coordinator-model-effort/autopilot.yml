@@ -27,7 +27,10 @@ tasks:
     effort: high
     executes: unit
     state: done
-    gates: []
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: spec unit changes no code; the spec review (round 2 CLEAN) is its check
 decisions:
   - id: D1
     phase: spec
