@@ -55,13 +55,13 @@ decisions:
     phase: clarify
     question: Is a change of the coordinator's own model or effort applied live to its running session?
     answer: No, stored for its next start only; the running session is changed from its own chat chips
-    by: agent
+    by: agent-resolved
     evidence: "issue #2811 Acceptance; apps/client/src/features/coordinators/CoordinatorPage.tsx:222"
   - id: D3
     phase: clarify
     question: Does a model or effort the CLI refuses at start fail the start?
     answer: No, a stored choice never fails a start; the daemon's existing refused-choice handling applies (FR-003a)
-    by: agent
+    by: agent-resolved
     evidence: "specs/1554-structured-effort-switch/spec.md FR-010a; specs/1737-web-model-picker/spec.md Clarifications"
 reviews:
   - review: Spec review
