@@ -339,27 +339,33 @@ reviews:
 
 declined: []
 handover: |
-  M2 part 10 (claude/project-thread-9f072k, pushed, PR #2787 draft). Ticked: T021, T024-T032 (T029-T031 now).
-  Done: protocol 122 WorkspaceProvision/WorkspaceProvisioned + workspace-provision/1 (daemon-announced),
-  daemon handler (server.rs, Origin::Link only) -> state.start_workspace_session (root <data>/workspaces/<unit>,
-  tagged project, worker depth 0 session at root, guard off, HookReceiver::set_workspace_deny ->
-  with_workspace_deny in the settings file), orchestrator LinkDirectory::provision_workspace,
-  LinkStartOps start over >1 worktrees, StartOps prepare_workspace/take_workspace_plan, CallEnv.warnings
-  records plan warnings. Tests: one_session_per_worktree (provision), hooks_receiver, start_flow, protocol.
-  T019 probe result (real CLI 2.1.353 against a local scripted Messages API, no model; spec
-  apps/client/e2e/stack/coordinator-harness.spec.ts, written, not runnable here: no client node_modules):
-  (a) nested .claude/skills found on demand through the link; nested CLAUDE.md NOT loaded through a
-  link (CLI resolves it outside cwd); FALLBACK verified: --add-dir <worktree> per repository plus env
-  CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1 delivers it, deny still holds. (b) subdirectory
-  settings.json deny not applied. (c) root skill shadows nested, --settings deny under ./web blocks only
-  there. Project-level hooks do not load headless in this sandbox even with persisted trust (env
-  CLAUDE_CODE_IGNORE_PERSISTED_TRUST), so the hook case is unverified; hooks in --settings do run.
-  NEXT: (1) daemon: pass --add-dir per worktree and the env for a workspace session (state.rs
-  start_workspace_session records the worktrees; launch args where the claude command is built), test it;
-  (2) T020 stays [~] until the hook/harness-switch/skills-clash cases run in CI; (3) T022 kind e2e
-  (crates/micold-e2e/tests/coordinator/tools.rs, stub only); (4) US12 stale-confirm and repository-id
-  e2es; (5) T033; (6) PR text (/tmp/scratch-2778/pr-title.txt, pr-body.txt). T023 stays [~].
-  Other gaps: Candidate headroom/load, LinkStartOps provider "claude" and no prompt, worker neighbourhood caller.
+  M2 part 11 (claude/project-thread-9f072k, pushed, PR #2787 draft). Ticked: T019, T020, T021, T023-T032.
+  Done this part: daemon passes --add-dir <worktree> per repository + CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1
+  for a workspace session (state.rs workspace_launch_for; test in one_session_per_worktree.rs). Web e2e run
+  locally and GREEN: coordinator-harness.spec.ts (6 cases, real CLI 2.1.353) and coordinator-worker.spec.ts
+  (chromium). To run: `pnpm install --frozen-lockfile` in apps/client, `EXPO_PUBLIC_E2E=1
+  EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws pnpm --filter @micold/client web:export`, cargo build
+  micold-daemon --features auth-test-control + micold-fake-idp, then env MICOLD_LOCAL_DAEMON_BIN,
+  MICOLD_LOCAL_FAKE_IDP_BIN, MICOLD_LOCAL_WEB_DIR=apps/client/dist, PW_CHROMIUM_CHANNEL=chrome (preinstalled
+  chromium build is the wrong revision), `npx playwright test e2e/stack/<spec> --config playwright.stack.config.ts
+  --project chromium`. The worker e2e found and fixed real bugs in coordinator_calls.rs answer(): store called on
+  the async runtime (role_of, projects.list) -> spawn_blocking; role_of looked only at dedicated runtime rows (new
+  CoordinatorRuntimeStore::live(), both placements); the selection holds identities but calls name the
+  identity_label (names_project); URL-less repositories are placed by the project identity (placed_id) and
+  candidates' placements come from the project's placements; provider id "claude_code" (directory::provider_id).
+  The worker spec uses branch coord-one (the demo seed already has branch feature) and the tool arg ref+prompt.
+  NEXT: (1) T022 kind e2e crates/micold-e2e/tests/coordinator/tools.rs (still the stub, runs only on kind; model
+  on tests/tokens mcp_depth.rs/mcp_structured.rs: claude_caller-style binding file -> Tools; coordinator via ws
+  create_coordinator{name,projects:[registry identity e.g. remote:github.com/octo/repo]} +
+  start_coordinator_session; the tokens helpers (support.rs, relay.rs in_daemon/binding_files, Tools) are in the
+  tokens test binary: share by #[path] of support.rs and extract the Tools/in_daemon helpers into
+  micold-e2e src rather than copying (duplication budget); cases: unselected refused (message "is not in your
+  selection; ask the user to add it"), selection change obeyed, other coordinator's unit unreachable, no daemon
+  names in results; retry/no_capacity/three-repository are covered by tests/orchestrator start_flow); (2) US12
+  stale-confirm and repository-id e2es; (3) T033 (tick, errors rows for new MCP codes, Verify lines); (4) PR text
+  /tmp/scratch-2778/pr-title.txt, pr-body.txt; (5) milestone diff review is then due (REVIEW-NEEDED).
+  Not yet run: coordinator-worker in firefox/webkit; start_flow/clippy for micold-daemon pass.
+  Other gaps: Candidate headroom/load (true/0), LinkStartOps no prompt, worker neighbourhood caller.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
