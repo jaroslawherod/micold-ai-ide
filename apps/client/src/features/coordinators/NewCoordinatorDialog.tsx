@@ -5,7 +5,11 @@
 import React, { useEffect, useState } from "react";
 import { View } from "react-native";
 import { Button, Dialog, Text, TextInput } from "react-native-paper";
-import type { CoordinatorRow, CoordinatorView, RegistryProjectEntry } from "@micold/protocol";
+import type {
+  CoordinatorRow,
+  CoordinatorView,
+  RegistryProjectEntry,
+} from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { AppDialog } from "../../components/AppDialog";
 import { Choice } from "../../components/Choice";
@@ -21,12 +25,20 @@ export interface NewCoordinatorDialogProps {
   onDone(row: CoordinatorRow): void;
 }
 
-export function NewCoordinatorDialog({ editing, onDismiss, onDone }: NewCoordinatorDialogProps) {
+export function NewCoordinatorDialog({
+  editing,
+  onDismiss,
+  onDone,
+}: NewCoordinatorDialogProps) {
   const t = useT();
   const { orchestrator } = useApi();
-  const [projects, setProjects] = useState<RegistryProjectEntry[] | undefined>();
+  const [projects, setProjects] = useState<
+    RegistryProjectEntry[] | undefined
+  >();
   const [name, setName] = useState(editing?.name ?? "");
-  const [ticked, setTicked] = useState<Set<string>>(() => new Set(editing?.projects ?? []));
+  const [ticked, setTicked] = useState<Set<string>>(
+    () => new Set(editing?.projects ?? []),
+  );
   const [local, setLocal] = useState<MessageId | null>(null);
   const { busy, failure, run } = useRequest();
   useEffect(() => {
@@ -36,7 +48,10 @@ export function NewCoordinatorDialog({ editing, onDismiss, onDone }: NewCoordina
         if (!current) return;
         setProjects(list);
         // A project removed from the registry since cannot be shown, so it is not kept ticked (it would refuse every save).
-        setTicked((old) => new Set([...old].filter((p) => list.some((e) => e.identity === p))));
+        setTicked(
+          (old) =>
+            new Set([...old].filter((p) => list.some((e) => e.identity === p))),
+        );
       },
       () => current && setProjects([]),
     );
@@ -52,11 +67,18 @@ export function NewCoordinatorDialog({ editing, onDismiss, onDone }: NewCoordina
     });
   const submit = () => {
     if (busy) return;
-    if (!editing && name.trim() === "") return setLocal("coordinator.form.emptyName");
+    if (!editing && name.trim() === "")
+      return setLocal("coordinator.form.emptyName");
     if (ticked.size === 0) return setLocal("coordinator.form.noProject");
     setLocal(null);
     const selection = [...ticked].sort();
-    run(() => (editing ? orchestrator.setCoordinatorProjects(editing.id, selection) : orchestrator.createCoordinator(name.trim(), selection)), onDone);
+    run(
+      () =>
+        editing
+          ? orchestrator.setCoordinatorProjects(editing.id, selection)
+          : orchestrator.createCoordinator(name.trim(), selection),
+      onDone,
+    );
   };
   const dismiss = () => {
     if (!busy) onDismiss();
@@ -74,18 +96,37 @@ export function NewCoordinatorDialog({ editing, onDismiss, onDone }: NewCoordina
           <Button onPress={dismiss} disabled={busy}>
             {t("coordinator.form.cancel")}
           </Button>
-          <Button onPress={submit} disabled={busy || none} testID="new-coordinator-submit">
+          <Button
+            onPress={submit}
+            disabled={busy || none}
+            testID="new-coordinator-submit"
+          >
             {editing ? t("settings.save") : t("coordinator.form.create")}
           </Button>
         </>
       }
     >
-      <Dialog.Title>{editing ? t("coordinator.edit.title", { name: editing.name }) : t("coordinator.new.title")}</Dialog.Title>
+      <Dialog.Title>
+        {editing
+          ? t("coordinator.edit.title", { name: editing.name })
+          : t("coordinator.new.title")}
+      </Dialog.Title>
       <Dialog.Content style={{ gap: spacing.sm }}>
         {editing ? null : (
-          <TextInput label={t("coordinator.form.name")} accessibilityLabel={t("coordinator.form.name")} value={name} onChangeText={setName} autoCapitalize="none" autoCorrect={false} disabled={busy} testID="new-coordinator-name" />
+          <TextInput
+            label={t("coordinator.form.name")}
+            accessibilityLabel={t("coordinator.form.name")}
+            value={name}
+            onChangeText={setName}
+            autoCapitalize="none"
+            autoCorrect={false}
+            disabled={busy}
+            testID="new-coordinator-name"
+          />
         )}
-        {none ? <Text variant="bodyMedium">{t("coordinator.form.noProjects")}</Text> : null}
+        {none ? (
+          <Text variant="bodyMedium">{t("coordinator.form.noProjects")}</Text>
+        ) : null}
         {projects && projects.length > 0 ? (
           <>
             <Text variant="labelLarge">{t("coordinator.form.projects")}</Text>
@@ -104,7 +145,11 @@ export function NewCoordinatorDialog({ editing, onDismiss, onDone }: NewCoordina
           </>
         ) : null}
         {shown ? (
-          <Text accessibilityRole="alert" variant="bodySmall" testID="new-coordinator-failure">
+          <Text
+            accessibilityRole="alert"
+            variant="bodySmall"
+            testID="new-coordinator-failure"
+          >
             {t(shown)}
           </Text>
         ) : null}

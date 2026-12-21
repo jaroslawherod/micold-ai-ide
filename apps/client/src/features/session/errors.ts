@@ -144,6 +144,11 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   invalid_name: "refusal.coordinator.invalidName",
   invalid_project: "refusal.coordinator.invalidProject",
   too_many_projects: "refusal.coordinator.tooManyProjects",
+  // A question's answer (#2778 M3, FR-033, FR-036).
+  already_answered: "refusal.question.alreadyAnswered",
+  question_closed: "refusal.question.closed",
+  invalid_answer: "refusal.question.invalidAnswer",
+  too_large: "refusal.question.tooLarge",
   no_capacity: "refusal.coordinator.noCapacity",
   unknown_project: "refusal.coordinator.unknownProject",
   invalid_repository_url: "refusal.repository.invalidUrl",

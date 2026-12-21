@@ -1,7 +1,12 @@
 // A coordinator's runtime in words (#2778, FR-006, FR-007, data-model.md *Cause strings*): the
 // server sends a daemon-free cause; the client maps it, and the state, to catalog keys. No text
 // here can name a daemon or a pod.
-import { userProjects, type CoordinatorCause, type CoordinatorRuntime, type Project } from "@micold/protocol";
+import {
+  userProjects,
+  type CoordinatorCause,
+  type CoordinatorRuntime,
+  type Project,
+} from "@micold/protocol";
 import type { MessageId } from "../../i18n/catalog";
 
 const CAUSES: Readonly<Record<CoordinatorCause, MessageId>> = {
@@ -19,7 +24,9 @@ export const COORDINATOR_CAUSES = Object.keys(CAUSES) as CoordinatorCause[];
 
 /** The catalog key of a cause; one this build does not know reads as unknown. */
 export function coordinatorCauseKey(cause: string): MessageId {
-  return Object.hasOwn(CAUSES, cause) ? CAUSES[cause as CoordinatorCause] : "coordinator.cause.unknown";
+  return Object.hasOwn(CAUSES, cause)
+    ? CAUSES[cause as CoordinatorCause]
+    : "coordinator.cause.unknown";
 }
 
 const STATES: Readonly<Record<string, MessageId>> = {
@@ -34,7 +41,9 @@ const STATES: Readonly<Record<string, MessageId>> = {
 
 /** The catalog key of a runtime state. */
 export function coordinatorStateKey(state: string): MessageId {
-  return Object.hasOwn(STATES, state) ? STATES[state]! : "coordinator.state.unknown";
+  return Object.hasOwn(STATES, state)
+    ? STATES[state]!
+    : "coordinator.state.unknown";
 }
 
 /** What the coordinator's chat offers in a runtime state (FR-006, US2 s2). */
@@ -51,11 +60,14 @@ export interface ComposerState {
 
 export function composerState(runtime: CoordinatorRuntime): ComposerState {
   const state = coordinatorStateKey(runtime.state);
-  if (runtime.state === "running" && runtime.session) return { enabled: true, startAgain: false, start: false };
+  if (runtime.state === "running" && runtime.session)
+    return { enabled: true, startAgain: false, start: false };
   const cause = runtime.cause ? coordinatorCauseKey(runtime.cause) : undefined;
   return {
     enabled: false,
-    reason: cause ? { id: "coordinator.composer.disabledCause", state, cause } : { id: "coordinator.composer.disabled", state },
+    reason: cause
+      ? { id: "coordinator.composer.disabledCause", state, cause }
+      : { id: "coordinator.composer.disabled", state },
     startAgain: runtime.state === "failed",
     start: runtime.state === "not_started",
   };
@@ -66,8 +78,13 @@ export function composerState(runtime: CoordinatorRuntime): ComposerState {
  * one the snapshot does not hold, its identity with a local project's daemon left out
  * (`local:<daemon>:<path>` shows as `<path>`).
  */
-export function projectLabel(identity: string, projects: readonly Project[] | undefined): string {
-  const named = userProjects(projects ?? []).find((p) => p.identity === identity);
+export function projectLabel(
+  identity: string,
+  projects: readonly Project[] | undefined,
+): string {
+  const named = userProjects(projects ?? []).find(
+    (p) => p.identity === identity,
+  );
   if (named) return named.name;
   const local = /^local:[^:]*:(.*)$/.exec(identity);
   return local ? local[1]! : identity;

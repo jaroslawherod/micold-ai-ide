@@ -5,7 +5,12 @@
 // running one after a recovery says its earlier conversation is not restored (US2 s3).
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
-import { locationId, projectId, sessionId, type CoordinatorView } from "@micold/protocol";
+import {
+  locationId,
+  projectId,
+  sessionId,
+  type CoordinatorView,
+} from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { CoordinatorPage } from "../../src/features/coordinators/CoordinatorPage";
 import { SnapshotProvider } from "../../src/features/sidebar/SnapshotProvider";
@@ -105,13 +110,36 @@ describe("CoordinatorPage", () => {
   it("shows the transcript of its session in the coordinator's state area", async () => {
     const { mock, id, runtime } = await mounted();
     const snap = await mock.api.orchestrator.getSnapshot();
-    const project = { ...snap.projects[0]!, id: projectId("area"), name: "payments area", coordinator: id };
-    const location = { ...snap.locations[0]!, id: locationId("area-l"), projectId: project.id };
-    const session = { ...snap.sessions[0]!, id: sessionId("area-s"), locationId: location.id, state: "idle" as const };
+    const project = {
+      ...snap.projects[0]!,
+      id: projectId("area"),
+      name: "payments area",
+      coordinator: id,
+    };
+    const location = {
+      ...snap.locations[0]!,
+      id: locationId("area-l"),
+      projectId: project.id,
+    };
+    const session = {
+      ...snap.sessions[0]!,
+      id: sessionId("area-s"),
+      locationId: location.id,
+      state: "idle" as const,
+    };
     await act(async () => {
-      mock.control.pushChange({ kind: "upsert", entity: { type: "project", value: project } });
-      mock.control.pushChange({ kind: "upsert", entity: { type: "location", value: location } });
-      mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: session } });
+      mock.control.pushChange({
+        kind: "upsert",
+        entity: { type: "project", value: project },
+      });
+      mock.control.pushChange({
+        kind: "upsert",
+        entity: { type: "location", value: location },
+      });
+      mock.control.pushChange({
+        kind: "upsert",
+        entity: { type: "session", value: session },
+      });
     });
     await runtime({ state: "running", attempts: 0, session: session.id });
     expect(screen.queryByTestId("coordinator-composer-disabled")).toBeNull();
