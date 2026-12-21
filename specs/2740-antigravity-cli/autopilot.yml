@@ -64,12 +64,17 @@ reviews:
     verdict: CHANGES (2 major, 3 minor)
     outcome: F1 switch_locked refuses a kind the CLI cannot run (KindRefused), test first; F2 drift-M1.md; F3 provider::offered() filters the MCP ai_cli enum and parser and the orchestrator lookup until T027, test first; F4 doc comment moved; F5 string-id fake_agy test, gates-excluded on T002/T005-T007, tdd/cycle-log.md. Round 2 (sonnet, scoped to 868b7d048..HEAD) pending.
     state: applied
+  - round: M1b-1
+    verdict: CHANGES (0 high, 2 medium, 5 low)
+    outcome: "M1 interrupt before the ACP session exists drops the held prompt and the handshake answer ends the turn as cancelled (e2e with FAKE_AGY_SLOW_NEW); M2 daemon refuses a CLI outside provider::offered() on create_session, create_session_of_kind, create_session_in_mode and new_session_kind (KindRefusal::NotOffered, daemon-level test in structured_default.rs); L1 signed-out test asserts at least one notice, retry-after-failure test added; L3 known unmapped session/update variants are silent; L4 interrupt/cancel and retry tests added, daemon refusal via M2 (spawn-time unavailable refusal not testable: the fake is on PATH for the whole test process); L5 reply write errors are logged and surface as an Info Notice; L2 followup only. Round 2 (sonnet, scoped to the fix commit) pending."
+    state: applied
 declined: []
 handover: "None."
 escalation: "None."
 followups:
   - "M1 part 3 CI-red fix: available_here, cli_reason (2), mcp_tools_catalog tests expected AiCli::ALL, now provider::offered() (Antigravity hidden until T027); fake_agy.rs got its `// unix-only:` reason line. Local root-only failures (settings_*, worktree_leftovers: file-permission tests) are environment, not this change."
   - "M1 part B-generic (T009-T011) follow-ups: wire provider_session_id through state.rs restarts (spawn_resuming); ACP permission prompts replace the decline in M2; Claude-only deferred set_model/effort writes in structured.rs need a backend gate for ACP (T014); model catalog, version probe and image blocks not built; every ACP fixture is unverified until T001."
+  - "M1b round 1 L2 (T001 recheck): ACP tool lifecycle assumes the fake's shape: a tool_call arriving already completed/failed never closes its tool_use, rawInput/title arriving only on a tool_call_update are dropped, the tool name is the human title not kind. M1b R1 leftovers: an initialize error is always Info (not AuthRequired); an interrupt during a handshake the agent never answers still needs a kill."
 supervised: false
 tasks:
   - id: S

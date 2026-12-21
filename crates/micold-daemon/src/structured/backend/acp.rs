@@ -36,6 +36,15 @@ pub struct AcpOptions {
     pub escape_leading_slash: bool,
 }
 
+/// `session/update` variants of the protocol that carry nothing to show until M2 maps them.
+const KNOWN_UNMAPPED: [&str; 5] = [
+    "plan",
+    "available_commands_update",
+    "current_mode_update",
+    "config_option_update",
+    "session_info_update",
+];
+
 #[derive(Default)]
 struct State {
     next_id: u64,
@@ -50,6 +59,9 @@ struct State {
     pending: Option<String>,
     /// The handshake failed; the next message starts it again.
     failed: bool,
+    /// The user interrupted the held message before the session existed: the handshake's answer
+    /// ends the turn as cancelled instead of sending the prompt.
+    cancelled: bool,
     text: String,
     thought: String,
     used: Option<u64>,
@@ -126,11 +138,18 @@ impl State {
         self.failed = true;
         self.loading = false;
         out.events.push(notice(kind, text));
+        let session = self.session.clone().unwrap_or_default();
         if self.pending.take().is_some() {
-            let session = self.session.clone().unwrap_or_default();
             out.events
                 .push(parse_line(&result_line("error", true, None, &session)));
+        } else if self.take_cancelled() {
+            out.events
+                .push(parse_line(&result_line("cancelled", false, None, &session)));
         }
+    }
+
+    fn take_cancelled(&mut self) -> bool {
+        std::mem::take(&mut self.cancelled)
     }
 
     fn flush_text(&mut self, out: &mut LineOutcome) {
@@ -180,6 +199,13 @@ impl State {
                             self.session = Some(session);
                             if let Some(text) = self.pending.take() {
                                 out.writes.extend(self.send_prompt(o, &text));
+                            } else if self.take_cancelled() {
+                                out.events.push(parse_line(&result_line(
+                                    "cancelled",
+                                    false,
+                                    None,
+                                    self.session.as_deref().unwrap_or_default(),
+                                )));
                             }
                         }
                         None => {
@@ -264,6 +290,9 @@ impl State {
                 ToolStatus::Pending | ToolStatus::InProgress => {}
             },
             Update::Usage { used } => self.used = Some(used),
+            // Variants the protocol defines but nothing maps yet (M2: modes, commands): agents
+            // send them at every session start, so they are not transcript rows.
+            Update::Other(name) if KNOWN_UNMAPPED.contains(&name.as_str()) => {}
             Update::Other(name) => out
                 .events
                 .push(notice(NoticeKind::Info, format!("agent update: {name}"))),
@@ -347,12 +376,19 @@ impl StructuredBackend for AcpBackend {
         encode_initialize(id)
     }
 
+    /// `session/cancel` once the session exists. Before that, the held message is dropped and the
+    /// handshake's answer ends the turn as cancelled, so the prompt never runs.
     fn encode_interrupt(&self, _request_id: &str) -> String {
-        lock(&self.state)
-            .session
-            .as_deref()
-            .map(encode_cancel)
-            .unwrap_or_default()
+        let mut state = lock(&self.state);
+        match state.session.as_deref() {
+            Some(session) => encode_cancel(session),
+            None => {
+                if state.pending.take().is_some() {
+                    state.cancelled = true;
+                }
+                String::new()
+            }
+        }
     }
 
     fn encode_initialize(&self, _request_id: &str) -> Option<String> {

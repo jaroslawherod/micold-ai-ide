@@ -142,3 +142,47 @@ fn a_cli_without_a_structured_mode_is_terminal_and_refuses_an_explicit_true() {
         );
     }
 }
+
+/// #2740 (jaro's rule): Claude Code stays the only backend a user can pick until Antigravity's
+/// sign-in lands (T027), so the daemon refuses a CLI outside `provider::offered()` on every create
+/// path, whatever a client puts on the wire, and writes nothing.
+#[test]
+fn a_cli_that_is_not_offered_is_refused_on_every_create_path() {
+    let (store, project) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    let state = daemon(store.path(), project.path());
+    let cli = AiCli::Antigravity;
+    assert!(!micold_core::provider::offered().any(|offered| offered == cli));
+    for structured in [None, Some(true), Some(false)] {
+        let refused = state.create_session(
+            project.path(),
+            "",
+            cli,
+            structured,
+            Additional::Yes,
+            Standing::worker(Depth(0)),
+        );
+        assert!(
+            matches!(refused, Err(CreateSessionError::Kind(KindRefusal::NotOffered(c))) if c == cli),
+            "{structured:?}: {refused:?}"
+        );
+    }
+    for kind in [SessionKind::Structured, SessionKind::Terminal] {
+        let refused = state.create_session_of_kind(
+            project.path(),
+            "",
+            cli,
+            kind,
+            Additional::Yes,
+            Standing::worker(Depth(0)),
+        );
+        assert!(
+            matches!(refused, Err(CreateSessionError::Kind(KindRefusal::NotOffered(c))) if c == cli),
+            "{kind:?}: {refused:?}"
+        );
+    }
+    assert_eq!(count(store.path(), project.path()), 0, "no record written");
+    assert!(
+        micold_daemon::catalog::new_session_kind(cli, None).is_err(),
+        "a recovered conversation is not adopted either"
+    );
+}

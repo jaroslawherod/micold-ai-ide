@@ -127,6 +127,9 @@ pub enum KindRefusal {
     TerminalNotSupported(AiCli),
     /// A plain shell runs no AI CLI, so it cannot be structured (#2225 FR-005).
     PlainShell,
+    /// The CLI is not one a client may pick yet ([`crate::provider::offered`], #2740): the daemon
+    /// refuses it on every create path.
+    NotOffered(AiCli),
 }
 
 /// The kind of a **new** session (#2225 FR-001, FR-003, FR-005; data-model *New-session kind
@@ -168,6 +171,11 @@ impl fmt::Display for KindRefusal {
                 provider.provider().display_name()
             ),
             Self::PlainShell => f.write_str("a terminal session cannot be structured"),
+            Self::NotOffered(provider) => write!(
+                f,
+                "{} is not available yet",
+                provider.provider().display_name()
+            ),
         }
     }
 }

@@ -28,8 +28,8 @@ use micold_core::structured::effort::{EffortChoice, EffortLevel};
 use micold_core::structured::input::Message;
 use micold_core::structured::model::ModelChoice;
 use micold_core::structured::{
-    ControlOutcome, EventHistory, InterruptAsk, LineSplitter, SequencedEvent, StructuredEvent,
-    Turn, TurnId, TurnState, UserMessageRefusal,
+    ControlOutcome, EventHistory, InterruptAsk, LineSplitter, NoticeKind, SequencedEvent,
+    StructuredEvent, Turn, TurnId, TurnState, UserMessageRefusal,
 };
 use micold_core::terminal::{launch_args, LaunchSpec};
 use tokio::sync::{broadcast, oneshot};
@@ -714,6 +714,7 @@ impl StructuredSession {
             sending: None,
         }));
         let reader_emit = Arc::clone(&emit);
+        let reader_emit_reply = Arc::clone(&emit);
         let stdout_ended = Arc::new(AtomicBool::new(false));
         let reader_ended = Arc::clone(&stdout_ended);
         let serial = NEXT_SERIAL.fetch_add(1, Ordering::Relaxed);
@@ -734,7 +735,16 @@ impl StructuredSession {
                         &reader_stop_asked,
                         // What the backend asks of the daemon in answer to a line (#2740).
                         |line| {
-                            let _ = write_whole(&mut lock(&reader_stdin), line);
+                            let written = write_whole(&mut lock(&reader_stdin), line);
+                            if let Err(err) = written {
+                                // A lost reply (a held prompt, a permission answer) leaves the
+                                // agent waiting: say so rather than stall the turn unexplained.
+                                tracing::warn!(session = %id.0, %err, "a reply to the agent could not be written");
+                                lock(&reader_emit_reply).emit(StructuredEvent::Notice {
+                                    kind: NoticeKind::Info,
+                                    text: format!("A reply to the agent could not be sent: {err}"),
+                                });
+                            }
                         },
                         |turn, by, interrupted| {
                             if by == ClosedBy::Exit {

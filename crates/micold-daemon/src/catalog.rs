@@ -90,6 +90,16 @@ fn mark_conversation_archived(project: &Path, session: &Session, conversation: u
     }
 }
 
+/// Refuse a CLI outside [`micold_core::provider::offered`] (#2740): a client can put any
+/// `AiCli` on the wire, so the daemon does not rely on the picker leaving one out.
+fn check_offered(provider: AiCli) -> Result<(), CreateSessionError> {
+    if micold_core::provider::offered().any(|offered| offered == provider) {
+        Ok(())
+    } else {
+        Err(CreateSessionError::Kind(KindRefusal::NotOffered(provider)))
+    }
+}
+
 /// The kind and permission mode of a new session of `provider` asked with `structured` (#2225):
 /// a structured Claude Code session is recorded in Auto (FR-008, never Bypass); every other
 /// session in Default. Whether Auto is available is known only once the CLI starts: an `init` that
@@ -99,6 +109,7 @@ pub fn new_session_kind(
     provider: AiCli,
     structured: Option<bool>,
 ) -> Result<(SessionKind, PermissionMode), CreateSessionError> {
+    check_offered(provider)?;
     let kind = resolve_new_kind(Some(provider), structured).map_err(CreateSessionError::Kind)?;
     let mode = if kind == SessionKind::Structured && provider == AiCli::ClaudeCode {
         PermissionMode::Auto
@@ -1104,6 +1115,7 @@ impl Catalog {
         additional: Additional,
         standing: Standing,
     ) -> Result<SessionId, CreateSessionError> {
+        check_offered(provider)?;
         kind.check(provider).map_err(CreateSessionError::Kind)?;
         kind.check_mode(mode).map_err(CreateSessionError::Mode)?;
         let location = location_of(worktree_dir);

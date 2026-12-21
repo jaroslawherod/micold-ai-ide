@@ -95,6 +95,22 @@ impl Run {
         self.session.write_user_message(turn, &message).unwrap();
     }
 
+    /// [`Self::say`] for a turn the session's own state has open, as the daemon opens it.
+    fn say_in_turn(&self, text: &str) {
+        let turn = self.next_turn.load(Ordering::Relaxed);
+        self.session
+            .turn()
+            .accept(TurnId(turn), true)
+            .expect("the turn opens");
+        self.say(text);
+    }
+
+    /// Interrupt the turn [`Self::say_in_turn`] opened.
+    fn interrupt(&self) -> Option<bool> {
+        let turn = TurnId(self.next_turn.load(Ordering::Relaxed) - 1);
+        self.session.write_interrupt(turn).ok()
+    }
+
     fn until(&self, what: &str, done: impl Fn(&[StructuredEvent]) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(15);
         while Instant::now() < deadline {
@@ -271,12 +287,70 @@ fn a_signed_out_agent_says_sign_in_needed_and_the_turn_fails() {
     let run = Run::start(&[("FAKE_AGY_SIGNED_OUT", "1")], None);
     run.say("hello");
     run.results(1);
-    assert_eq!(run.notices(NoticeKind::AuthRequired).len(), 1);
+    // The agent may refuse `session/new` before the message is written, then once more on the
+    // restart the message makes: at least one notice, never a prompt.
+    assert!(!run.notices(NoticeKind::AuthRequired).is_empty());
     assert!(run
         .events()
         .iter()
         .any(|e| matches!(e, StructuredEvent::Result { is_error: true, .. })));
     assert_eq!(count(&run.methods(), "session/prompt"), 0);
+}
+
+#[test]
+fn a_message_after_a_failed_handshake_starts_it_again_and_fails_once_more() {
+    let run = Run::start(&[("FAKE_AGY_SIGNED_OUT", "1")], None);
+    run.say("one");
+    run.results(1);
+    run.say("two");
+    run.results(2);
+    let methods = run.methods();
+    assert!(count(&methods, "initialize") >= 2, "{methods:?}");
+    assert_eq!(count(&methods, "session/prompt"), 0);
+}
+
+fn cancelled_results(events: &[StructuredEvent]) -> usize {
+    events
+        .iter()
+        .filter(|e| matches!(e, StructuredEvent::Result { subtype, .. } if subtype == "cancelled"))
+        .count()
+}
+
+#[test]
+fn an_interrupt_before_the_session_opens_cancels_the_turn_and_the_prompt_never_runs() {
+    let run = Run::start(&[("FAKE_AGY_SLOW_NEW", "1")], None);
+    run.say_in_turn("slow one");
+    assert_eq!(run.interrupt(), Some(true));
+    run.until("the cancelled result", |events| {
+        cancelled_results(events) == 1
+    });
+    assert_eq!(count(&run.methods(), "session/prompt"), 0);
+    // The process and the session survive for the next turn.
+    run.say("again");
+    run.until("the next result", |events| {
+        events
+            .iter()
+            .any(|e| matches!(e, StructuredEvent::Result { subtype, .. } if subtype == "success"))
+    });
+    assert_eq!(count(&run.methods(), "session/prompt"), 1);
+    assert_eq!(count(&run.methods(), "session/new"), 1);
+}
+
+#[test]
+fn an_interrupt_ends_a_slow_turn_as_cancelled_and_keeps_the_process() {
+    let run = Run::start(&[], None);
+    run.say_in_turn("slow one");
+    run.until("the agent working", |_| {
+        run.methods().contains(&"session/prompt".to_string())
+    });
+    assert_eq!(run.interrupt(), Some(true));
+    run.until("the cancelled result", |events| {
+        cancelled_results(events) == 1
+    });
+    assert_eq!(count(&run.methods(), "session/cancel"), 1);
+    run.say("again");
+    run.results(2);
+    assert_eq!(count(&run.methods(), "session/new"), 1);
 }
 
 #[test]
