@@ -325,7 +325,8 @@ mod tests {
     #[test]
     fn cleanup_refuses_each_missing_check() {
         assert_eq!(check_cleanup(&clean_facts()), Ok(()));
-        let cases: [(fn(&mut CleanupFacts), &str); 6] = [
+        type Case = (fn(&mut CleanupFacts), &'static str);
+        let cases: [Case; 6] = [
             (|f| f.owned = false, "not_owner"),
             (|f| f.done_received = false, "not_done_succeeded"),
             (|f| f.succeeded = false, "not_done_succeeded"),
