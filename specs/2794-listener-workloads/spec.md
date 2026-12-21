@@ -70,8 +70,8 @@ Deployment wins on migration cost and on reuse of tested retention code. Nothing
 
 If M1 alone is small after the build, merge both into one PR (jaro 2026-12-20: fewer, larger PRs).
 
-## Open questions for jaro
+## Decided (jaro, 2026-12-21)
 
-1. Deployment (recommended) or StatefulSet?
-2. Roll all instances of a template at once, or one at a time by default (recommended: one at a time)?
-3. Should a rollout wait for an instance's session to be idle, or interrupt it (recommended: interrupt; #2309 recovers)?
+1. Deployment, one replica, `Recreate`.
+2. Rolling update, one instance at a time (`rolloutConcurrency` default 1).
+3. A rollout interrupts running sessions; #2309 recovery restores them.
