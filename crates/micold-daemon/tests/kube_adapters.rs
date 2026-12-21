@@ -76,8 +76,8 @@ fn spec_json(id: &str) -> Value {
 
 fn template_json() -> Value {
     json!({"image": "micold-daemon:local",
-           "roles": {"coordinator": {"cpuMilli": 250, "memoryBytes": 268435456},
-                     "worker": {"cpuMilli": 100, "memoryBytes": 134217728}},
+           "roles": {"coordinator": {"cpu": {"requests": "250m"}, "memory": {"requests": "256Mi"}},
+                     "worker": {"cpu": {"requests": "100m"}, "memory": {"requests": "128Mi"}}},
            "storage": {"size": "1Gi"}})
 }
 
