@@ -55,7 +55,7 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
-- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 1 to 8 (default 2, kind mode only). Any other
+- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 0 to 8 (default 2; 0 runs none, kind mode only). Any other
   value is refused before the cluster is touched. Lowering it keeps the removed daemons' data
   directories, and those daemons show offline.
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).

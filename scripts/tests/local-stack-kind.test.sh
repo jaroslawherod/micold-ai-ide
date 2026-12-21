@@ -403,20 +403,23 @@ kill -KILL "$holder"; wait "$holder" 2>/dev/null
 run_stack "$tmp/after" MICOLD_LOCAL_DATA_DIR="$tmp/lk"
 has "$tmp/after" "helm upgrade" && pass "a run after a killed holder proceeds" || fail "after killed holder: $(cat "$tmp/after.out")"
 
-# MICOLD_LOCAL_DAEMONS sets daemons.count and the pod directories (1 to 8, default 2).
+# MICOLD_LOCAL_DAEMONS sets daemons.count and the pod directories (0 to 8, default 2).
 run_stack "$tmp/d-one" MICOLD_LOCAL_DAEMONS=1 MICOLD_LOCAL_DATA_DIR="$tmp/d-one-data"
 all "MICOLD_LOCAL_DAEMONS=1 gives daemons.count=1 and only daemon-pvc-0" 'has "$tmp/d-one" "--set daemons.count=1 "' '[ -d "$tmp/d-one-data/daemon-pvc-0" ]' '[ ! -e "$tmp/d-one-data/daemon-pvc-1" ]' 'has "$tmp/d-one" "enroll.mjs --api $api --count 1"'
+run_stack "$tmp/d-zero" MICOLD_LOCAL_DAEMONS=0 MICOLD_LOCAL_DATA_DIR="$tmp/d-zero-data"
+all "MICOLD_LOCAL_DAEMONS=0 gives daemons.count=0, no daemon-pvc and no enrollment" 'has "$tmp/d-zero" "--set daemons.count=0 "' '[ ! -e "$tmp/d-zero-data/daemon-pvc-0" ]' '! has "$tmp/d-zero" "enroll.mjs"'
+grep -q 'memoryBytes: 8589934592' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "local coordinator memory is 8Gi" || fail "local coordinator memory is not 8Gi"
 run_stack "$tmp/d-three" MICOLD_LOCAL_DAEMONS=3 MICOLD_LOCAL_DATA_DIR="$tmp/d-three-data"
 all "MICOLD_LOCAL_DAEMONS=3 gives three sign-in lines in index order" 'has "$tmp/d-three" "--set daemons.count=3 "' '[ -d "$tmp/d-three-data/daemon-pvc-2" ]' \
   '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "pod/micold-daemon-[0-9]" | tr "\n" " ")" = "pod/micold-daemon-0 pod/micold-daemon-1 pod/micold-daemon-2 " ]'
 run_stack "$tmp/d-empty" MICOLD_LOCAL_DAEMONS= MICOLD_LOCAL_DATA_DIR="$tmp/d-empty-data"
 has "$tmp/d-empty" "--set daemons.count=2 " && pass "an empty MICOLD_LOCAL_DAEMONS is the default of 2" || fail "empty daemons"
-for v in 0 9 02 -1 two 1.5; do
+for v in 9 02 -1 two 1.5; do
   rm -rf "$tmp/d-bad-home"; mkdir "$tmp/d-bad-home"
   : >"$tmp/d-bad"
   rc=0
   env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp/d-bad-home" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/d-bad" MICOLD_LOCAL_DAEMONS="$v" timeout 60 "$SCRIPT" >"$tmp/d-bad.out" 2>&1 || rc=$?
-  [ "$rc" = 2 ] && grep -qxF "local-stack: MICOLD_LOCAL_DAEMONS=$v is not a whole number from 1 to 8" "$tmp/d-bad.out" && only_probe "$tmp/d-bad" && [ -z "$(ls -A "$tmp/d-bad-home")" ] \
+  [ "$rc" = 2 ] && grep -qxF "local-stack: MICOLD_LOCAL_DAEMONS=$v is not a whole number from 0 to 8" "$tmp/d-bad.out" && only_probe "$tmp/d-bad" && [ -z "$(ls -A "$tmp/d-bad-home")" ] \
     && pass "MICOLD_LOCAL_DAEMONS=$v is refused with exit 2 before any change" || fail "MICOLD_LOCAL_DAEMONS=$v: rc=$rc $(cat "$tmp/d-bad.out" "$tmp/d-bad")"
 done
 
