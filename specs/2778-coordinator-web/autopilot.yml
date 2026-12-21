@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M3 part 4: T040 worker-exit watcher, FR-031 send_parent_input message (see handover)"
+next_step: "M3 review A/B on origin/main...HEAD, then PR (M3 only, T034-T044); M4 T045-T055 in the next thread"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -47,7 +47,7 @@ milestones:
     tier: full
     deliverable: "Durable messages (question, answer, done, event): first answer wins, restart-safe"
     state: running
-    bundled_with: M4
+    scope_note: "M3 ships alone (T034-T044); M4 moved to the next thread (orchestrator, part 4)"
   - id: M4
     tasks: T045-T055
     tier: full
@@ -175,6 +175,18 @@ tasks:
       - gate: "kind e2e coordinator::messages (T034, T044)"
         status: excluded
         reason: "not runnable in the cloud container; CI runs it"
+  - id: T040-rest,T041-rest,T034,T044
+    unit: "milestone unit M3 part 4"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator messages::; cargo clippy -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "14 messages tests pass (2 new: settle_exited, send_parent_input record); clippy, fmt clean"
+      - gate: "kind e2e coordinator::messages (T034, T044)"
+        status: excluded
+        reason: "not runnable in the cloud container; CI runs it (T044 ticked on that basis)"
   - id: S
     unit: spec unit
     model: opus
@@ -192,6 +204,12 @@ decisions:
     answer: "Claim first with answer_id = `reply:<question id>`; the answer text is found by the answer row's reply_to. pointer_pending is BIGINT 0/1 (sqlx Any reads no bool from SQLite); messages gain a unique (tenant_id, seq) index and the insert retries a lost race. New MCP refusal rows request_mismatch, already_answered, question_closed, too_large, and role codes coordinator_ask (ask/report_done from a coordinator) and worker_answer (answer/escalate/close from a worker) in place of RoleRows, enforced in the orchestrator service."
     by: agent
     evidence: "crates/micold-daemon/src/orchestrator/messages.rs answer(); db/messages.rs; tests/orchestrator/messages.rs"
+  - id: D24
+    phase: implement
+    question: "How a worker exiting by itself and send_parent_input reach the message store (T040 gap, FR-031)"
+    answer: "Exit: watch_worker_exits polls the directory every 10 s only while a running unit has a session, and settle_exited runs session_ended on units whose session shows stopped on a reachable daemon (offline is unknown, not ended). send_parent_input: after a delivered send the worker's daemon sends a best-effort coordinator_call send_parent_input; the orchestrator stores an event (type parent_input, body clipped to 16 KiB) already acknowledged, so it is history, never an inbox item or a pointer; a non-worker caller answers not_found and is only logged. Scope: this PR ships M3 only; M4 goes to the next thread."
+    by: agent
+    evidence: "orchestrator/messages.rs record_parent_input, settle_exited, watch_worker_exits; mcp/tools.rs record_parent_input; tests/orchestrator/messages.rs"
   - id: D23
     phase: implement
     question: "Which question a user may dismiss, how AnswerQuestion finds its coordinator, and who the answer names"
@@ -408,7 +426,7 @@ reviews:
     scope: "origin/main...HEAD at 7b0f00fb0"
     verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed: F1 as A1; F2 kind e2e adds project second (seeded octo/second, deploy/e2e/fake-github.yaml) at US7 s1 and asserts the workers land on both daemons through the client API; F3 one selects() rule for create and neighbourhood; F4 internal refusals carry a fixed message, detail logged. Residual: room is computed before the reservation, so two starts racing in the same instant can both see the last slot (the daemon's own gate refuses the second). Re-review prompt /tmp/scratch-2778/rereview-prompt.txt, sonnet"
 declined: []
-handover: "M3+M4 part 3 done, pushed on claude/project-thread-165p6l, no PR yet. Done in part 3: T042 (ListQuestions/AnswerQuestion/DismissQuestion, QuestionRow/Answerer, Entity/EntityRef::Question, Snapshot.questions fed by the directory list, feed woken by TokenService::messages_changed on every message change, ws.rs messages() helper delivering the answer's pointer; TS types regenerated, order.ts keys a question by request_id), T037 rest (ws tests + FR-039 enumeration in tests/orchestrator/messages.rs; classify test), T043 docs section in docs/user-guide/agent-tools.md. NEXT (M3 remainder, D23): T040 gap a worker session exiting by itself calls messages::session_ended (no orchestrator watcher yet: hook the session-state feed where a unit's session goes stopped); FR-031 send_parent_input also writes a message record; then T044 (CI kind e2e) and tick T034, T040, T041; then M4 T045-T055."
+handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

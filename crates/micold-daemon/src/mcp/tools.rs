@@ -179,7 +179,12 @@ pub async fn call(
                 })
         }
         Ok((Operation::SendParentInput { text }, asking)) => {
-            send_parent_input(&state, caller, text, &asking, &mut reached).await
+            let typed = text.as_str().to_owned();
+            let sent = send_parent_input(&state, caller, text, &asking, &mut reached).await;
+            if sent.is_ok() {
+                record_parent_input(state.peer_gateway().as_deref(), caller, &typed).await;
+            }
+            sent
         }
         Ok((operation, asking)) => {
             dispatch(Arc::clone(&state), caller, operation, asked, &asking).await
@@ -2796,6 +2801,22 @@ async fn deliver_structured(
     })
     .await?;
     Ok(json!({}))
+}
+
+/// After a `send_parent_input` typed `text`, the orchestrator records it as a message when the
+/// caller is a coordinator's worker (#2778 FR-031). Best effort: the text was delivered, so a
+/// failed record (no gateway, or the caller is no worker) is logged and the reply stands.
+async fn record_parent_input(gateway: Option<&dyn PeerGateway>, caller: SessionId, text: &str) {
+    let Some(gateway) = gateway else {
+        return;
+    };
+    let args = json!({ "text": text }).to_string();
+    if let Err(error) = gateway
+        .coordinator_call(caller.0.to_string(), "send_parent_input".to_owned(), args)
+        .await
+    {
+        tracing::debug!(code = %error.code, "send_parent_input not recorded: {}", error.message);
+    }
 }
 
 /// `send_parent_input` (spec 1945, contracts/mcp-neighbourhood.md, D4): the caller's parent and its

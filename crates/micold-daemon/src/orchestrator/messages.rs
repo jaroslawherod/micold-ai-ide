@@ -371,6 +371,99 @@ pub fn session_ended(
     Ok(next)
 }
 
+/// The sessions `snapshot` shows as not running on a reachable daemon: a worker whose process
+/// exited by itself (a session of an offline daemon is unknown, not ended).
+pub fn stopped_sessions(snapshot: &micold_core::client_api::messages::Snapshot) -> Vec<String> {
+    use micold_core::client_api::messages::SessionState;
+    snapshot
+        .sessions
+        .iter()
+        .filter(|s| s.reachable && s.state == SessionState::Stopped)
+        .map(|s| s.id.clone())
+        .collect()
+}
+
+/// Settle every `running` unit whose session is in `stopped` as [`session_ended`] does (FR-026,
+/// FR-036): its questions close `asker gone`, and it goes `stopped` unless it reported done. The
+/// units whose state changed.
+pub fn settle_exited(
+    env: &MessageEnv<'_>,
+    stopped: &[String],
+) -> Result<Vec<String>, CoordinatorCallError> {
+    let mut changed = Vec::new();
+    for unit in env.units.units().map_err(internal)? {
+        let ended = unit.record.state == UnitState::Running
+            && unit
+                .session_id
+                .as_ref()
+                .is_some_and(|s| stopped.contains(s));
+        if ended && session_ended(env, &unit, UnitState::Stopped)?.is_some() {
+            changed.push(unit.record.id.as_str().to_owned());
+        }
+    }
+    Ok(changed)
+}
+
+/// How often [`watch_worker_exits`] looks, while a worker runs.
+const EXIT_WATCH: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// Watch for workers whose session exited by itself (#2778 M3, FR-036): while a `running` unit
+/// has a session, list the directory every [`EXIT_WATCH`] and [`settle_exited`] the stopped
+/// ones. Ends when `shared` is dropped; nothing is listed while no worker runs.
+pub(crate) fn watch_worker_exits(
+    shared: std::sync::Weak<super::Shared>,
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+) {
+    tokio::spawn(async move {
+        let mut every = tokio::time::interval(EXIT_WATCH);
+        loop {
+            every.tick().await;
+            let Some(strong) = shared.upgrade() else {
+                return;
+            };
+            let store = std::sync::Arc::clone(&tokens);
+            let any = tokio::task::spawn_blocking(move || {
+                store.units.units().is_ok_and(|units| {
+                    units
+                        .iter()
+                        .any(|u| u.record.state == UnitState::Running && u.session_id.is_some())
+                })
+            })
+            .await
+            .unwrap_or(false);
+            if !any {
+                continue;
+            }
+            let directory = super::directory::InProcess::new(strong);
+            let stopped =
+                stopped_sessions(&super::directory::LinkDirectory::list(&directory).await);
+            if stopped.is_empty() {
+                continue;
+            }
+            let store = std::sync::Arc::clone(&tokens);
+            let settled = tokio::task::spawn_blocking(move || {
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+                let env = MessageEnv {
+                    messages: &*store.messages,
+                    units: &*store.units,
+                    now,
+                };
+                let done = settle_exited(&env, &stopped);
+                if done.as_ref().is_ok_and(|c| !c.is_empty()) {
+                    store.messages_changed();
+                }
+                done
+            })
+            .await;
+            if let Ok(Err(error)) = settled {
+                tracing::warn!(code = %error.code, "settling exited workers failed: {}", error.message);
+            }
+        }
+    });
+}
+
 fn close_questions(
     env: &MessageEnv<'_>,
     coordinator: &str,
@@ -431,6 +524,59 @@ fn prs_of(unit: &StoredUnit, args: &Value) -> Result<Vec<PrRef>, CoordinatorCall
             })
         })
         .collect()
+}
+
+/// The tool a worker's daemon reports after `send_parent_input` typed `text` into the
+/// coordinator's session (FR-031): recorded, never a pointer (the text is already there).
+pub const PARENT_INPUT: &str = "send_parent_input";
+
+/// The `event` type of a [`PARENT_INPUT`] record.
+pub const PARENT_INPUT_EVENT: &str = "parent_input";
+
+/// Record a worker's `send_parent_input` of `text` (FR-031): one `event` to its coordinator,
+/// stored already acknowledged, so it is history and never an inbox item or a pointer.
+pub fn record_parent_input(
+    env: &MessageEnv<'_>,
+    unit: &StoredUnit,
+    session: &str,
+    text: &str,
+) -> Result<StoredMessage, CoordinatorCallError> {
+    let event = NewMessage {
+        coordinator: unit.record.coordinator.as_str().to_owned(),
+        kind: MessageKind::Event,
+        from_session: session.to_owned(),
+        to_session: None,
+        unit: Some(unit.record.id.as_str().to_owned()),
+        request_id: new_id(),
+        reply_to: None,
+        subject: PARENT_INPUT_EVENT.to_owned(),
+        body: clipped(text, micold_core::orchestrator::message::MAX_BODY_BYTES).to_owned(),
+        options: vec![],
+        outcome: None,
+        prs: vec![],
+        event_type: Some(PARENT_INPUT_EVENT.to_owned()),
+    };
+    validate(&event).map_err(message_error)?;
+    let stored = match env.messages.insert(event, env.now).map_err(internal)? {
+        Insert::New(stored) | Insert::Replay(stored) => stored,
+        Insert::Mismatch => return Err(refusal("internal", "a fresh request id clashed")),
+    };
+    let patch = StatePatch {
+        acked_at: Some(env.now),
+        ..Default::default()
+    };
+    env.messages.patch(&stored.id, &patch).map_err(internal)?;
+    Ok(stored)
+}
+
+/// `text` cut to at most `max` bytes on a character boundary: the record keeps the start of a
+/// longer input.
+fn clipped(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 /// Serve messaging `tool` for `caller` with JSON `args`: the result and the pointers to deliver.
@@ -509,6 +655,14 @@ pub fn serve(
             let (stored, pointer) = store(env, done)?;
             Ok((json!({ "id": stored.id }), pointer.into_iter().collect()))
         }
+        (PARENT_INPUT, Caller::Worker { unit, session }) => {
+            let stored = record_parent_input(env, unit, session, required(&args, "text")?)?;
+            Ok((json!({ "id": stored.id }), vec![]))
+        }
+        (PARENT_INPUT, Caller::Coordinator { .. }) => Err(refusal(
+            "not_found",
+            "a coordinator has no parent to record input for",
+        )),
         ("read_inbox", _) => {
             let (coordinator, reader) = match caller {
                 Caller::Coordinator { id, .. } => (id.clone(), None),

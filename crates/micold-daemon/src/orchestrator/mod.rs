@@ -1486,6 +1486,8 @@ async fn serve_all(
     }
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
+        // A worker whose process exits by itself settles its unit and questions (#2778 FR-036).
+        messages::watch_worker_exits(Arc::downgrade(&shared), Arc::clone(tokens));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
         // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
         let store = Arc::clone(&tokens.task_book);

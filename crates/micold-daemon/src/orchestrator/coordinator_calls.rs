@@ -353,7 +353,9 @@ pub async fn answer(
             .await
             .map_err(internal)?;
     let rows = rows.map_err(store_error)?;
-    if super::messages::MESSAGE_TOOLS.contains(&tool.as_str()) {
+    if super::messages::MESSAGE_TOOLS.contains(&tool.as_str())
+        || tool == super::messages::PARENT_INPUT
+    {
         let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
         return serve_messages(tokens, directory, caller, session, tool, args, now).await;
     }

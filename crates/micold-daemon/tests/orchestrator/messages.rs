@@ -154,7 +154,8 @@ mod service {
         CoordinatorId, MemoryUnitStore, NewUnit, UnitState, UnitStore,
     };
     use micold_daemon::orchestrator::messages::{
-        close_coordinator, serve, session_ended, Caller, MessageEnv, Pointer,
+        close_coordinator, serve, session_ended, settle_exited, Caller, MessageEnv, Pointer,
+        PARENT_INPUT, PARENT_INPUT_EVENT,
     };
     use serde_json::{json, Value};
 
@@ -341,6 +342,76 @@ mod service {
         assert_eq!(unit.record.state, UnitState::Done);
         assert_eq!(
             w.call(&coordinator(), "close_unit", json!({"session": "nope"}))
+                .unwrap_err(),
+            "not_found"
+        );
+    }
+
+    #[test]
+    fn a_worker_that_exits_by_itself_is_stopped_and_its_question_closed() {
+        let w = World::new();
+        w.call(
+            &w.worker("w1"),
+            "ask_coordinator",
+            json!({"subject": "Q", "request_id": "r1"}),
+        )
+        .unwrap();
+        w.call(
+            &w.worker("w2"),
+            "report_done",
+            json!({"outcome": "succeeded"}),
+        )
+        .unwrap();
+        let stopped = vec!["w1".to_owned(), "w2".to_owned(), "other".to_owned()];
+        let changed = settle_exited(&w.env(11), &stopped).unwrap();
+        let Caller::Worker { unit, .. } = w.worker("w1") else {
+            panic!()
+        };
+        assert_eq!(changed, vec![unit.record.id.as_str().to_owned()]);
+        assert_eq!(unit.record.state, UnitState::Stopped);
+        // w2 reported done: it stays `running` for close_unit (FR-026).
+        let Caller::Worker { unit, .. } = w.worker("w2") else {
+            panic!()
+        };
+        assert_eq!(unit.record.state, UnitState::Running);
+        assert_eq!(
+            w.call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "r1", "text": "x"})
+            )
+            .unwrap_err(),
+            "question_closed"
+        );
+        // A second pass changes nothing.
+        assert!(settle_exited(&w.env(12), &stopped).unwrap().is_empty());
+    }
+
+    #[test]
+    fn send_parent_input_is_recorded_as_history_not_an_inbox_item() {
+        let w = World::new();
+        let (out, pointers) = w
+            .call(&w.worker("w1"), PARENT_INPUT, json!({"text": "rebased"}))
+            .unwrap();
+        assert!(pointers.is_empty(), "the text was typed already");
+        let all = w.messages.list("c1").unwrap();
+        let (m, state) = all.iter().find(|(m, _)| m.id == out["id"]).unwrap();
+        assert_eq!(m.message.event_type.as_deref(), Some(PARENT_INPUT_EVENT));
+        assert_eq!(m.message.body, "rebased");
+        assert_eq!(m.message.from_session, "w1");
+        assert!(state.acked_at.is_some());
+        let (coord, _) = w.call(&coordinator(), "read_inbox", json!({})).unwrap();
+        assert!(
+            coord["events"].as_array().is_none_or(Vec::is_empty),
+            "{coord}"
+        );
+        // A later question still gets its pointer.
+        let (_, pointers) = w
+            .call(&w.worker("w1"), "ask_coordinator", json!({"subject": "Q"}))
+            .unwrap();
+        assert_eq!(pointers.len(), 1);
+        assert_eq!(
+            w.call(&coordinator(), PARENT_INPUT, json!({"text": "x"}))
                 .unwrap_err(),
             "not_found"
         );
