@@ -2,7 +2,7 @@
 //! created, can refuse a create and reports a scripted pod status. It also plays the Deployment
 //! controller (#2794): before every call, each Deployment has `spec.replicas` pods named
 //! `<deployment>-rs-<n>` (made and deleted without a call of their own) and a status that counts
-//! them.
+//! them. A claim a pod uses is only marked deleted, and goes once none does (`pvc-protection`).
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -139,7 +139,20 @@ impl FakeCluster {
             generation: None,
             replicas: None,
             spec: Value::Null,
+            deleting: false,
         }
+    }
+
+    /// Whether a pod uses the claim `name` (`kubernetes.io/pvc-protection` keeps it while one does).
+    fn claim_in_use(inner: &Inner, name: &str) -> bool {
+        inner.objects.iter().any(|((k, _), (_, body))| {
+            *k == ObjectKind::Pod
+                && body["spec"]["volumes"]
+                    .as_array()
+                    .into_iter()
+                    .flatten()
+                    .any(|v| v["persistentVolumeClaim"]["claimName"] == name)
+        })
     }
 
     /// The Deployment controller's work: pods to match `spec.replicas`, orphans gone, status set.
@@ -236,6 +249,18 @@ impl FakeCluster {
                 view.status = json!({"observedGeneration": view.generation, "replicas": pods.len(),
                     "updatedReplicas": pods.len(), "readyReplicas": ready});
             }
+        }
+        // A deleted claim goes once no pod uses it.
+        let released: Vec<(ObjectKind, String)> = inner
+            .objects
+            .iter()
+            .filter(|((k, n), (v, _))| {
+                *k == ObjectKind::Pvc && v.deleting && !Self::claim_in_use(inner, n)
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in released {
+            inner.objects.remove(&key);
         }
     }
 }
@@ -344,11 +369,18 @@ impl Cluster for FakeCluster {
             if inner.refuse_delete.iter().any(|n| n == name) {
                 return Err(ClusterError::Other("delete refused".into()));
             }
+            Self::converge(&mut inner);
+            let in_use = kind == ObjectKind::Pvc && Self::claim_in_use(&inner, name);
             let key = (kind, name.to_owned());
-            match inner.objects.get(&key) {
+            match inner.objects.get_mut(&key) {
                 None => Ok(()),
                 Some((view, _)) if uid.is_some_and(|u| u != view.uid) => {
                     Err(ClusterError::Other("uid precondition failed".into()))
+                }
+                // `Terminating` until no pod uses it.
+                Some((view, _)) if in_use => {
+                    view.deleting = true;
+                    Ok(())
                 }
                 Some(_) => {
                     inner.objects.remove(&key);

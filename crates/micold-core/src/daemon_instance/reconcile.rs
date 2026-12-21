@@ -64,6 +64,8 @@ pub struct Observed<'a> {
     pub secrets: bool,
     /// Whether the instance's volume claim exists.
     pub pvc: bool,
+    /// Whether that claim is being deleted (`Terminating` while a pod still uses it).
+    pub pvc_deleting: bool,
 }
 
 /// What an existing volume claim asked for.
@@ -106,6 +108,8 @@ pub enum Action {
     },
     /// Delete the bare pod #2689 made; the claim and Secrets stay for the Deployment (migration).
     DeleteBarePod,
+    /// Delete the Deployment only: its claim was deleted, and its pods would hold it.
+    DeleteWorkload,
     /// Delete the Deployment, any bare pod and the Secrets, and the volume claim unless `keep_pvc`.
     DeleteOwned {
         /// Retention `keep`.
@@ -180,6 +184,24 @@ pub fn plan(
             out.push(Action::ScaleWorkload { replicas: 0 });
         }
         set(&mut out, carry(&prev, Phase::Suspended, None));
+        return out;
+    }
+    // The claim deleted under the instance (#2460 C7): Kubernetes would start the replacement pod
+    // on the `Terminating` claim, which then stays, so the daemon came back on its old area. The
+    // workload goes instead and the instance is made again on a new, empty claim once the old one
+    // is gone, as the bare-pod listener did: the daemon's state is lost, the orchestrator rebuilds.
+    if observed.pvc_deleting || (observed.workload.is_some() && !observed.pvc) {
+        if observed.workload.is_some() {
+            out.push(Action::DeleteWorkload);
+        }
+        let mut next = carry(&prev, Phase::Creating, Some(Reason::StorageFailed));
+        next.message = Some(
+            "the volume claim was deleted: the instance is made again on a new, empty claim once \
+             the old one is gone"
+                .to_owned(),
+        );
+        set(&mut out, next);
+        out.push(Action::RequeueAfter(STARTING_POLL));
         return out;
     }
     let Some(workload) = observed.workload else {
@@ -399,7 +421,9 @@ mod tests {
             pod_name: None,
             bare_pod: false,
             secrets: false,
-            pvc: false,
+            // A workload runs on its claim; a new instance's tests take it away.
+            pvc: true,
+            pvc_deleting: false,
         }
     }
 
@@ -459,6 +483,7 @@ mod tests {
         let t = template();
         let mut o = observed(&t);
         o.has_finalizer = false;
+        o.pvc = false;
         let actions = plan(&spec(), None, &o);
         assert_eq!(actions[0], Action::AddFinalizer);
         assert_eq!(applies(&actions), Some((true, 1)));
@@ -521,6 +546,47 @@ mod tests {
         let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
         assert_eq!(applies(&a), Some((false, 1)));
         assert_eq!(phase_set(&a), Some((Phase::Creating, None)));
+    }
+
+    /// #2460 C7: the claim deleted under a workload. The workload goes, so no pod holds the
+    /// `Terminating` claim; once the claim is gone it is applied again on a new, empty one.
+    #[test]
+    fn a_deleted_claim_drops_the_workload_and_is_made_again_once_gone() {
+        let t = template();
+        let mut o = observed(&t);
+        o.workload = workload(1, true);
+        o.pod = PodState::Running;
+        o.secrets = true;
+        o.pvc = true;
+        o.pvc_deleting = true;
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        assert!(a.contains(&Action::DeleteWorkload), "{a:?}");
+        assert!(applies(&a).is_none() && updates(&a).is_none(), "{a:?}");
+        assert_eq!(
+            phase_set(&a),
+            Some((Phase::Creating, Some(Reason::StorageFailed)))
+        );
+        assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)));
+        // The workload gone, the claim still going: nothing is applied on it.
+        o.workload = None;
+        o.pod = PodState::Absent;
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        assert!(
+            applies(&a).is_none() && !a.contains(&Action::DeleteWorkload),
+            "{a:?}"
+        );
+        // The claim gone: a new one with the workload.
+        o.pvc = false;
+        o.pvc_deleting = false;
+        assert_eq!(
+            applies(&plan(&spec(), Some(&status(Phase::Ready)), &o)),
+            Some((true, 1))
+        );
+        // A workload whose claim is gone altogether is dropped the same way.
+        o.workload = workload(0, false);
+        let a = plan(&spec(), Some(&status(Phase::Suspended)), &o);
+        assert!(a.contains(&Action::DeleteWorkload), "{a:?}");
+        assert!(!a.contains(&Action::ScaleWorkload { replicas: 1 }), "{a:?}");
     }
 
     #[test]

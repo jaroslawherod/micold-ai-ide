@@ -281,6 +281,69 @@ async fn a_deleted_deployment_is_applied_again_on_the_same_volume() {
     );
 }
 
+/// #2460 C7 under #2794: the pod and its claim deleted together. The Deployment's replacement pod
+/// would hold the `Terminating` claim forever and bring the daemon back on its old area; the
+/// listener drops the workload instead, waits for the claim to go and makes the instance again on a
+/// new, empty claim, as the bare-pod listener did, so the orchestrator sees the area lost.
+#[tokio::test]
+async fn a_claim_deleted_with_its_pod_is_made_again_empty_not_held_by_the_new_pod() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    let claim_uid = |w: &World| {
+        futures_util::FutureExt::now_or_never(w.cluster.get(ObjectKind::Pvc, "micold-d1-data"))
+            .unwrap()
+            .unwrap()
+            .map(|v| (v.uid, v.deleting))
+    };
+    let (old_uid, _) = claim_uid(&w).unwrap();
+    let old_pods = w.pods_of("micold-d1");
+    w.cluster
+        .delete(ObjectKind::Pod, &old_pods[0], None)
+        .await
+        .unwrap();
+    w.cluster
+        .delete(ObjectKind::Pvc, "micold-d1-data", None)
+        .await
+        .unwrap();
+    assert_eq!(
+        claim_uid(&w),
+        Some((old_uid.clone(), true)),
+        "the replacement pod holds the deleted claim"
+    );
+    w.passes(4).await;
+    let (new_uid, deleting) = claim_uid(&w).expect("a claim");
+    assert!(
+        new_uid != old_uid && !deleting,
+        "a new claim: {:?}",
+        w.cluster.calls()
+    );
+    let pods = w.pods_of("micold-d1");
+    assert_eq!(pods.len(), 1, "{pods:?}");
+    assert!(!old_pods.contains(&pods[0]));
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+}
+
+/// A claim gone while its Deployment stays (the pod could never start again): made again empty.
+#[tokio::test]
+async fn a_missing_claim_under_a_workload_is_made_again() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    w.store.suspend(&name, true);
+    w.passes(2).await;
+    w.cluster
+        .delete(ObjectKind::Pvc, "micold-d1-data", None)
+        .await
+        .unwrap();
+    assert!(!w.has(ObjectKind::Pvc, "micold-d1-data"));
+    w.store.suspend(&name, false);
+    w.passes(4).await;
+    assert!(w.has(ObjectKind::Pvc, "micold-d1-data"));
+    assert_eq!(w.pods_of("micold-d1").len(), 1);
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+}
+
 #[tokio::test]
 async fn a_failing_pod_is_reported_and_left_to_kubernetes() {
     let w = world(Retention::Delete);

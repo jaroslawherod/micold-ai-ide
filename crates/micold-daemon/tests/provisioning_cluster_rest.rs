@@ -131,6 +131,36 @@ async fn the_service_account_token_is_read_at_every_call_and_the_namespace_is_pi
     );
 }
 
+/// #2460 C7 under #2794: a claim a pod still uses is `Terminating`, and the listener must see it.
+#[tokio::test]
+async fn a_deletion_timestamp_reads_as_deleting() {
+    let stub = stub(Box::new(|_| {
+        let mut claim = object("v", "u1");
+        claim["metadata"]["deletionTimestamp"] = json!("2026-12-21T09:57:43Z");
+        (200, claim)
+    }));
+    let (_dir, path) = token_file("t");
+    let cluster = adapter(&stub, &path);
+    assert!(
+        cluster
+            .get(ObjectKind::Pvc, "v")
+            .await
+            .unwrap()
+            .unwrap()
+            .deleting
+    );
+    let stub = self::stub(Box::new(|_| (200, object("v", "u1"))));
+    let cluster = adapter(&stub, &path);
+    assert!(
+        !cluster
+            .get(ObjectKind::Pvc, "v")
+            .await
+            .unwrap()
+            .unwrap()
+            .deleting
+    );
+}
+
 #[tokio::test]
 async fn create_posts_the_object_and_a_missing_object_is_none() {
     let stub = stub(Box::new(|s| {

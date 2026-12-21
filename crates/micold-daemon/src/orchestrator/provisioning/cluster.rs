@@ -75,6 +75,8 @@ pub struct ObjectView {
     pub replicas: Option<i64>,
     /// Its `spec` (`null` when it has none; a Secret's data is never here).
     pub spec: Value,
+    /// Whether `metadata.deletionTimestamp` is set: a claim a pod still uses stays, `Terminating`.
+    pub deleting: bool,
 }
 
 /// Why a cluster call failed.

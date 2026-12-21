@@ -243,6 +243,7 @@ impl Executor {
             bare_pod,
             secrets,
             pvc: claim_view.is_some(),
+            pvc_deleting: claim_view.as_ref().is_some_and(|v| v.deleting),
         };
         let mut wait = RESYNC;
         for action in plan(&instance.spec, instance.status.as_ref(), &observed) {
@@ -250,6 +251,10 @@ impl Executor {
                 Action::AddFinalizer => self.store.set_finalizer(&instance.name, true).await?,
                 Action::RemoveFinalizer => self.store.set_finalizer(&instance.name, false).await?,
                 Action::DeleteBarePod => self.delete(ObjectKind::Pod, &objects.pod).await,
+                Action::DeleteWorkload => {
+                    self.delete(ObjectKind::Deployment, &objects.pod).await;
+                    wait = wait.min(Duration::from_secs(2));
+                }
                 Action::DeleteOwned { keep_pvc } => {
                     self.delete(ObjectKind::Deployment, &objects.pod).await;
                     self.delete(ObjectKind::Pod, &objects.pod).await;
@@ -520,6 +525,7 @@ mod tests {
             generation: None,
             replicas: None,
             spec: Value::Null,
+            deleting: false,
         }
     }
 
