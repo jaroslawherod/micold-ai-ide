@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The daemon listener in the micold chart (#2689, FR-011, FR-013, FR-015, SC-003, SC-004): off with
 # the provisioner; backend pod renders #1957's pod Role only; backend crd (the default) renders the
-# listener, its Role (Deployments, read-only pods: #2794), the orchestrator's instance Role, the
+# listener, its Role (Deployments, pods read and deleted, never created: #2794), the orchestrator's instance Role, the
 # credential Secret and a DaemonTemplate, and no pod Role; listener.enabled=false with backend crd is refused. Skips without helm.
 
 set -uo pipefail
@@ -40,11 +40,12 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   check "template Role verbs" "$c" 'verbs: \["get", "list"\]'
   check "lease read" "$c" 'verbs: \["get"\]'
   check "listener claim verbs" "$c" 'verbs: \["get", "list", "watch", "create", "delete"\]'
-  # #2794: an instance is a Deployment; Kubernetes makes its pods, the listener only reads them.
+  # #2794: an instance is a Deployment; Kubernetes makes its pods, the listener never creates one
+  # (it deletes the bare pod of a #2689 instance).
   grep -q 'verbs: \["get", "list", "watch", "create", "patch", "delete"\]' <<<"$(grep -A2 'resources: \["deployments"\]' "$c")" &&
     ok "listener deployments verbs" || fail "listener deployments verbs"
-  grep -q 'verbs: \["get", "list", "watch"\]$' <<<"$(grep -A1 'resources: \["pods"\]' "$c")" &&
-    ok "listener pods are read-only" || fail "listener pods are read-only"
+  grep -q 'verbs: \["get", "list", "watch", "delete"\]$' <<<"$(grep -A1 'resources: \["pods"\]' "$c")" &&
+    ok "listener pods: read and delete, no create" || fail "listener pods: read and delete, no create"
   check "listener secrets verbs" "$c" 'verbs: \["get", "list", "create", "update", "delete"\]'
   check "listener status verbs" "$c" 'verbs: \["get", "patch", "update"\]'
   check "listener lease verbs" "$c" 'verbs: \["get", "list", "watch", "create", "update"\]'

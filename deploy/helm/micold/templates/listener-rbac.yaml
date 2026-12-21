@@ -1,7 +1,8 @@
 {{- /*
 #2689 FR-011: the daemon listener's ServiceAccount and its Role in the sessions namespace only:
-the Deployments (#2794: an instance runs as one; Kubernetes makes its pods, so pods are read-only),
-PVCs and secrets of the instances it reconciles, the micold.dev objects, events and its Lease. No
+the Deployments (#2794: an instance runs as one; Kubernetes makes its pods, so the listener never
+creates one; it deletes only the bare pod #2689 made, which an instance migrating to its Deployment
+or removed still has), PVCs and secrets of the instances it reconciles, the micold.dev objects, events and its Lease. No
 ClusterRole.
 */}}
 {{- if include "micold.crdBackend" . }}
@@ -27,7 +28,7 @@ rules:
     verbs: ["get", "list", "watch", "create", "patch", "delete"]
   - apiGroups: [""]
     resources: ["pods"]
-    verbs: ["get", "list", "watch"]
+    verbs: ["get", "list", "watch", "delete"]
   - apiGroups: [""]
     resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "watch", "create", "delete"]

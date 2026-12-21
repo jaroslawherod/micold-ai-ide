@@ -72,6 +72,15 @@ impl FakeCluster {
             .insert((kind, name.to_owned()), (view, Value::Null));
     }
 
+    /// `name` of `kind` is being deleted (`deletionTimestamp` set) but still there, as a pod in its
+    /// termination grace period is.
+    pub fn set_deleting(&self, kind: ObjectKind, name: &str) {
+        let mut inner = self.inner.lock().unwrap();
+        if let Some((view, _)) = inner.objects.get_mut(&(kind, name.to_owned())) {
+            view.deleting = true;
+        }
+    }
+
     /// Names of the objects of `kind` that exist.
     pub fn names(&self, kind: ObjectKind) -> Vec<String> {
         let mut inner = self.inner.lock().unwrap();

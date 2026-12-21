@@ -91,8 +91,8 @@ fn pod_state(status: &Value) -> PodState {
     }
 }
 
-/// The state and name of the instance's current pod among `pods`: a failing one first, so its
-/// reason is reported.
+/// The state and name of the instance's current pod among the live `pods`: a failing one first,
+/// so its reason is reported.
 fn current_pod<'a>(pods: impl Iterator<Item = &'a ObjectView>) -> (PodState, Option<String>) {
     let mut found = (PodState::Absent, None);
     for view in pods {
@@ -204,7 +204,10 @@ impl Executor {
             .map_err(|e| format!("{e:?}"))?;
         // #2689 named its bare pod like the instance; a Deployment's pods carry a suffix.
         let bare_pod = pods.iter().any(|p| p.name == objects.pod);
-        let (pod, pod_name) = current_pod(pods.iter().filter(|p| p.name != objects.pod));
+        // A killed pod terminates while Kubernetes starts its replacement: only the live one is
+        // the instance's pod (#2794 B2).
+        let (pod, pod_name) =
+            current_pod(pods.iter().filter(|p| p.name != objects.pod && !p.deleting));
         let secrets = self
             .exists(ObjectKind::Secret, &objects.config, &instance.name)
             .await?

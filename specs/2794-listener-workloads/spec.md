@@ -45,7 +45,7 @@ Deployment wins on migration cost and on reuse of tested retention code. Nothing
 
 ## RBAC and chart
 
-- Listener Role (sessions namespace): add `apps/deployments` get, list, watch, create, patch, delete; `daemontemplates` add watch; `pods` drop create and delete, keep get, list, watch. Still no cluster-wide rights.
+- Listener Role (sessions namespace): add `apps/deployments` get, list, watch, create, patch, delete; `daemontemplates` add watch; `pods` drop create, keep get, list, watch, delete (delete only for the bare pod of an M7 instance, migrating or removed). Still no cluster-wide rights.
 - Orchestrator Role unchanged: instances only, no workload or pod rights (#2689 FR-011 holds).
 - Chart: CRD status gains `workloadName`, `templateHash`, phase `Updating`; template gains `rolloutConcurrency`; listener Deployment env unchanged. Plain Helm chart and values files, no kustomize.
 

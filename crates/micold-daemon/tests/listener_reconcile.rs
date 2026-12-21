@@ -260,6 +260,29 @@ async fn a_killed_pod_is_replaced_by_kubernetes_without_a_listener_action() {
     );
 }
 
+/// #2794 B2: a killed pod terminates while its replacement starts; the status names the live pod,
+/// not the terminating one, even when that one is listed first.
+#[tokio::test]
+async fn the_status_names_the_live_pod_not_a_terminating_one() {
+    let w = world(Retention::Delete);
+    let name = w.store.create(coordinator("d1"));
+    w.passes(2).await;
+    let live = w.pods_of("micold-d1");
+    let ours = [
+        ("micold.dev/instance", "micold-d1"),
+        ("micold.dev/daemon", "d1"),
+    ];
+    w.cluster.seed(ObjectKind::Pod, "micold-d1-a-killed", &ours);
+    w.cluster
+        .set_deleting(ObjectKind::Pod, "micold-d1-a-killed");
+    w.passes(1).await;
+    assert_eq!(
+        w.store.get(&name).unwrap().status.unwrap().pod_name,
+        Some(live[0].clone())
+    );
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
+}
+
 #[tokio::test]
 async fn a_deleted_deployment_is_applied_again_on_the_same_volume() {
     let w = world(Retention::Delete);

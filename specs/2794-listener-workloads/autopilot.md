@@ -25,9 +25,10 @@
 - Delete: `DeleteOwned` deletes the Deployment explicitly (owner ref also set) plus any bare pod;
   the finalizer waits until no workload, pod, bare pod, Secret (or claim) is left.
 - Chart: listener Role gains `apps/deployments` get/list/watch/create/patch/delete; pods are
-  get/list/watch only; orchestrator Role unchanged. `scripts/tests/chart-listener.test.sh` checks it.
+  get/list/watch/delete, never create (delete: the bare pod of a migrating or removed M7 instance;
+  CI run 156681338216 B4 showed the migration stuck on a forbidden delete); orchestrator Role unchanged. `scripts/tests/chart-listener.test.sh` checks it.
 - e2e `scripts/e2e-kind-listener.sh`: B1 (after A4), B2 and B3 (after A7), B4 (after A8); A2 checks
-  the listener cannot create/delete pods; A7 counts live (non-terminating) pods; delete loops wait
+  the listener cannot create pods (and may delete them, for M7); A7 counts live (non-terminating) pods; delete loops wait
   for the Deployment too. Not run (no kind here): first CI run of the listener shard is the proof.
 - Docs: `docs/user-guide/daemon-templates.md` (upgrade note, watching it).
 - Open check (spec): nothing addresses a daemon by pod name. The crd backend's `target_ref` is the

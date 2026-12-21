@@ -28,7 +28,8 @@ listener_fails=0
 # with no word of where: say the line and the command first.
 trap 'say "listener: ERR exit $? at line $LINENO: $BASH_COMMAND" >&2' ERR
 listener_step_mark=0
-lis_sa="system:serviceaccount:$lis_ns:micold-listener"
+# The listener's ServiceAccount lives in the release namespace; its Role is in the sessions one.
+lis_sa="system:serviceaccount:$ns:micold-listener"
 prov_sa_name="system:serviceaccount:$ns:micold-provisioner"
 # The release's values: the listener file plus postgres in the release (no database in kind).
 # The templates run the daemon image built for this run (ci/listener.yaml's is a placeholder).
@@ -186,10 +187,13 @@ listener_wait_rolled() {
   [ -n "$uid" ] && [ "$uid" != "$3" ] && [ "$(listener_phase "$1")" = "Ready/" ]
 }
 
-# listener_template_patch <json>: merge-patch the default DaemonTemplate (a later helm upgrade
-# puts the chart's back).
+# listener_template_patch <json>: merge-patch the default DaemonTemplate, then clear its field
+# owners: kubectl-patch would own the patched fields, and the next helm upgrade (server-side
+# apply) would fail on the conflict; with no owner, helm takes them back and puts the chart's back.
 listener_template_patch() {
-  lisk patch daemontemplate default --type merge -p "$1" >/dev/null
+  lisk patch daemontemplate default --type merge -p "$1" >/dev/null &&
+    lisk patch daemontemplate default --type json \
+      -p '[{"op": "replace", "path": "/metadata/managedFields", "value": [{}]}]' >/dev/null
 }
 
 listener_setup() {
@@ -228,9 +232,9 @@ else
   # #2794: the listener makes Deployments; Kubernetes makes their pods.
   [ "$(k auth can-i create deployments.apps -n "$lis_ns" --as="$lis_sa")" = yes ] ||
     listener_fail "A2 the listener may not create deployments"
-  for verb in create delete; do
-    [ "$(k auth can-i "$verb" pods -n "$lis_ns" --as="$lis_sa")" = no ] || listener_fail "A2 the listener may $verb pods"
-  done
+  # It deletes pods only for the bare pod of an M7 instance (B4), and never creates one.
+  [ "$(k auth can-i create pods -n "$lis_ns" --as="$lis_sa")" = no ] || listener_fail "A2 the listener may create pods"
+  [ "$(k auth can-i delete pods -n "$lis_ns" --as="$lis_sa")" = yes ] || listener_fail "A2 the listener may not delete pods"
   [ "$(k auth can-i create daemoninstances.micold.dev -n "$lis_ns" --as="$prov_sa_name")" = yes ] ||
     listener_fail "A2 the orchestrator may not create daemoninstances"
   [ "$(k auth can-i get pods -n kube-system --as="$lis_sa")" = no ] || listener_fail "A2 the listener may read kube-system"
@@ -238,7 +242,8 @@ else
     '[.items[].subjects[]? | select(.kind == "ServiceAccount" and (.name == $a or .name == $b))] | length > 0' >/dev/null; then
     listener_fail "A2 a ClusterRoleBinding names a micold ServiceAccount"
   fi
-  lis_token="$(lisk create token micold-listener 2>/dev/null || true)"
+  lis_token="$(k -n "$ns" create token micold-listener 2>/dev/null || true)"
+  [ -n "$lis_token" ] || listener_fail "A2 no token for the listener's ServiceAccount"
   api="$(k config view --minify -o jsonpath='{.clusters[0].cluster.server}')"
   code="$(curl -sk -o /dev/null -w '%{http_code}' -X POST "$api/api/v1/namespaces/kube-system/pods" \
     -H "Authorization: Bearer $lis_token" -H 'Content-Type: application/json' \
@@ -392,8 +397,15 @@ EOF
     fi
     listener_scale 2 || listener_fail "B2 scale the listener back to 2"
     listener_wait_phase "$inst" "Ready/" 30 || { listener_fail "B2 instance is $(listener_phase "$inst")"; listener_show "$inst" "$did"; }
-    [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.podName}' 2>/dev/null)" = "$replaced" ] ||
-      listener_fail "B2 status.podName is not $replaced"
+    # The phase was Ready before the listener left, so it proves no pass yet: the new leader takes
+    # the Lease once the old one lapses, and nothing watches pods, so a later pass (resync 30 s)
+    # may be the one that names the replacement.
+    for _ in $(seq 1 45); do
+      named="$(lisk get daemoninstance "$inst" -o jsonpath='{.status.podName}' 2>/dev/null || true)"
+      [ "$named" = "$replaced" ] && break
+      sleep 2
+    done
+    [ "$named" = "$replaced" ] || listener_fail "B2 status.podName is '$named', not $replaced"
     listener_wait_state "$did" running || listener_fail "B2 $did not running after the pod was replaced"
     listener_ok B2
 
