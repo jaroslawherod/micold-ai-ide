@@ -23,6 +23,8 @@ pub trait StartOps {
     ) -> Result<String, String>;
     /// Delete a worktree made by this start.
     fn remove_worktree(&self, daemon: &str, path: &str);
+    /// End a session this start made, when the unit could not be recorded after it.
+    fn stop_session(&self, daemon: &str, session: &str);
     /// Start the session over the workspace's worktrees: its session id.
     fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String>;
     /// Before a start over several repositories: the unit's key, the repositories' labels in
@@ -34,6 +36,9 @@ pub trait StartOps {
         None
     }
 }
+
+/// What a caller reads of an internal failure; the detail goes to the log (FR-013).
+pub const INTERNAL_CAUSE: &str = "the orchestrator could not complete the call";
 
 /// A started unit; `daemon` stays on the orchestrator side (the unit record's placement).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -82,7 +87,8 @@ impl StartRefusal {
                 "no host has room for another session".to_owned()
             }
             StartRefusal::InFlight => "a start of this unit is already in flight".to_owned(),
-            StartRefusal::Store(e) => format!("store: {e}"),
+            // The detail is logged where the refusal is made; a store message may carry anything.
+            StartRefusal::Store(_) => INTERNAL_CAUSE.to_owned(),
         }
     }
 }
@@ -128,7 +134,9 @@ pub fn start_unit(
         if !failed {
             match ops.start_session(&daemon, &made) {
                 Ok(session) => {
-                    reservations.release(&reservation)?;
+                    // The session and its worktrees exist: a store error here must not report a
+                    // failed start. The reservation expires on its own.
+                    release(reservations, &reservation);
                     return Ok(Started {
                         daemon,
                         session,
@@ -144,9 +152,17 @@ pub fn start_unit(
         for path in made.iter().rev() {
             ops.remove_worktree(&daemon, path);
         }
-        reservations.release(&reservation)?;
+        release(reservations, &reservation);
     }
     Err(StartRefusal::NoCapacity {
         repository: failed_repository,
     })
+}
+
+/// Release `id`, logging a store error: the reservation expires after
+/// [`super::db::reservations::RESERVATION_SECS`] anyway.
+fn release(reservations: &SqlReservationStore, id: &str) {
+    if let Err(error) = reservations.release(id) {
+        tracing::warn!(%error, "placement reservation not released; it expires on its own");
+    }
 }

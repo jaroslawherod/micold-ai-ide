@@ -239,6 +239,15 @@ impl StartOps for LinkStartOps {
         }
     }
 
+    fn stop_session(&self, daemon: &str, session: &str) {
+        if let Err(error) = self
+            .handle
+            .block_on(self.directory.end_session(daemon, session))
+        {
+            tracing::warn!(%daemon, %session, error = %error.message, "session of a failed start not stopped");
+        }
+    }
+
     fn start_session(&self, daemon: &str, worktrees: &[String]) -> Result<String, String> {
         let [location] = worktrees else {
             return self.start_workspace_session(daemon, worktrees);

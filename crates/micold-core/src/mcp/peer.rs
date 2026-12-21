@@ -249,6 +249,31 @@ pub fn coordinator_parent(name: &str, session: &str) -> Value {
 /// The keys an answer to a coordinator never carries (FR-013).
 const DAEMON_KEYS: [&str; 3] = ["daemon", "daemon_id", "daemon_name"];
 
+/// `text` with each whole-token occurrence of `name` replaced: one touching no letter, digit, `-`
+/// or `_`, so a daemon `api` leaves `feat-api` and `apiary` alone.
+fn replace_token(text: &str, name: &str, with: &str) -> String {
+    if name.is_empty() {
+        return text.to_owned();
+    }
+    let word = |c: char| c.is_alphanumeric() || c == '-' || c == '_';
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find(name) {
+        let (before, after) = (&rest[..at], &rest[at + name.len()..]);
+        let whole = !out
+            .chars()
+            .chain(before.chars())
+            .next_back()
+            .is_some_and(word)
+            && !after.chars().next().is_some_and(word);
+        out.push_str(before);
+        out.push_str(if whole { with } else { name });
+        rest = after;
+    }
+    out.push_str(rest);
+    out
+}
+
 /// Strip every daemon from an answer before it reaches a coordinator (FR-013, research R3): the
 /// daemon keys go, a `<daemon>:` ref prefix of a known daemon goes, and any other mention of a
 /// known daemon's id becomes `a host`.
@@ -274,10 +299,7 @@ pub fn redact_daemons(value: &mut Value, daemons: &[WireDaemonId]) {
                 }
             }
             for daemon in daemons {
-                let name = daemon.to_string();
-                if text.contains(&name) {
-                    *text = text.replace(&name, "a host");
-                }
+                *text = replace_token(text, &daemon.to_string(), "a host");
             }
         }
         _ => {}
@@ -288,6 +310,15 @@ pub fn redact_daemons(value: &mut Value, daemons: &[WireDaemonId]) {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn only_whole_token_daemon_ids_are_redacted() {
+        let known = [daemon("api")];
+        let mut v = json!({"a":"feat-api on api, apiary, api: ok", "b":"api"});
+        redact_daemons(&mut v, &known);
+        assert_eq!(v["a"], "feat-api on a host, apiary, a host: ok");
+        assert_eq!(v["b"], "a host");
+    }
 
     #[test]
     fn project_refs_name_no_daemon_and_split_back() {

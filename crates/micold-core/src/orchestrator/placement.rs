@@ -3,6 +3,9 @@
 
 use std::collections::BTreeSet;
 
+use super::facts::DaemonFacts;
+use crate::start_gate::{COORDINATOR_THIRDS, WORKER_THIRDS};
+
 /// One daemon the orchestrator could place a session on, as the daemon crate observed it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Candidate {
@@ -37,6 +40,43 @@ pub enum NoCandidate {
     /// Every repository is reachable somewhere, but no healthy, current daemon with headroom
     /// reaches all of them.
     NoCapacity,
+}
+
+/// What a daemon has left for one more session (FR-012, SC-006).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Room {
+    /// The start gate would take one more worker, counting the starts in flight.
+    pub headroom: bool,
+    /// Sessions on it plus the starts in flight; the least loaded wins.
+    pub load: u64,
+}
+
+/// The room of one daemon from its fresh `facts` (none: unreported or stale, which reads as room,
+/// the daemon's own gate being the check), the `recorded` running units the orchestrator placed on
+/// it (the facts lag a start by up to a report interval) and the `held` unexpired reservations.
+/// The same cap, memory and load checks as the daemon's start gate ([`crate::start_gate::decide`]).
+#[must_use]
+pub fn room(facts: Option<&DaemonFacts>, recorded: u64, held: u32) -> Room {
+    let Some(f) = facts else {
+        return Room {
+            headroom: true,
+            load: recorded + u64::from(held),
+        };
+    };
+    let workers = f.live_workers.max(recorded) + u64::from(held);
+    let used = workers * WORKER_THIRDS + f.live_coordinators * COORDINATOR_THIRDS;
+    let by_cap = f
+        .capacity_thirds()
+        .is_none_or(|total| used + WORKER_THIRDS <= total);
+    let by_memory = match (f.memory, f.memory_floor_mib) {
+        (Some(m), Some(floor)) => m.available_mib >= floor,
+        _ => true,
+    };
+    let by_load = f.load1.is_none_or(|l| l <= f.load_limit);
+    Room {
+        headroom: by_cap && by_memory && by_load,
+        load: workers + f.live_coordinators,
+    }
 }
 
 fn reaches(candidate: &Candidate, repository: &PlacedRepository) -> bool {
@@ -89,6 +129,73 @@ mod tests {
             placements: placed.iter().map(|s| s.to_string()).collect(),
             clonable: clonable.iter().map(|s| s.to_string()).collect(),
         }
+    }
+
+    fn facts(workers: u64, coordinators: u64, cap: u64) -> DaemonFacts {
+        DaemonFacts {
+            memory: Some(crate::start_gate::MemoryFigures {
+                limit_mib: 6144,
+                available_mib: 4000,
+            }),
+            live_workers: workers,
+            live_coordinators: coordinators,
+            worker_cap: Some(cap),
+            memory_floor_mib: Some(1536),
+            load_limit: 4.0,
+            load1: Some(0.5),
+            cores: 4,
+        }
+    }
+
+    #[test]
+    fn room_counts_live_sessions_recorded_units_and_reservations_against_the_cap() {
+        // A cap of 3 workers and one coordinator.
+        assert!(room(Some(&facts(2, 1, 3)), 0, 0).headroom);
+        assert!(!room(Some(&facts(3, 1, 3)), 0, 0).headroom, "full");
+        assert!(
+            !room(Some(&facts(2, 1, 3)), 0, 1).headroom,
+            "a start in flight takes the slot"
+        );
+        assert!(
+            !room(Some(&facts(1, 1, 3)), 3, 0).headroom,
+            "recorded units the facts lag"
+        );
+        assert_eq!(room(Some(&facts(2, 1, 3)), 0, 0).load, 3);
+        assert_eq!(
+            room(None, 2, 1),
+            Room {
+                headroom: true,
+                load: 3
+            }
+        );
+    }
+
+    #[test]
+    fn room_refuses_on_memory_and_load_like_the_start_gate() {
+        let mut low = facts(0, 0, 3);
+        low.memory = Some(crate::start_gate::MemoryFigures {
+            limit_mib: 6144,
+            available_mib: 100,
+        });
+        assert!(!room(Some(&low), 0, 0).headroom);
+        let mut busy = facts(0, 0, 3);
+        busy.load1 = Some(9.0);
+        assert!(!room(Some(&busy), 0, 0).headroom);
+    }
+
+    #[test]
+    fn a_full_daemon_is_skipped_for_the_one_with_room() {
+        let repos = [repo("a", true)];
+        let mut first = daemon("d1", 0, &["a"], &[]);
+        let r = room(Some(&facts(3, 1, 3)), 0, 0);
+        (first.headroom, first.load) = (r.headroom, r.load);
+        let mut second = daemon("d2", 0, &["a"], &[]);
+        let r = room(Some(&facts(0, 1, 3)), 0, 0);
+        (second.headroom, second.load) = (r.headroom, r.load);
+        assert_eq!(
+            choose_daemon(&[first, second], &repos),
+            Ok(vec!["d2".into()])
+        );
     }
 
     #[test]

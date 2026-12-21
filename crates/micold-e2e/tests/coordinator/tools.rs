@@ -16,6 +16,10 @@ use serde_json::{json, Value};
 use crate::support::{claude_sessions_lock, cloned_project, ok, tools_of, Api, DAEMONS, IDENTITY};
 
 const REPOSITORY: &str = "https://github.com/octo/repo";
+/// A second project both daemons can clone (`deploy/e2e/fake-github.yaml`), added to a selection
+/// after the first (US7 s1).
+const SECOND_REPOSITORY: &str = "https://github.com/octo/second";
+const SECOND_IDENTITY: &str = "remote:github.com/octo/second";
 
 /// A coordinator made through the client API, removed when the test ends, passed or not.
 struct Made<'a> {
@@ -106,6 +110,7 @@ fn clone_on_both(api: &Api) {
     let mut ws = api.connect();
     for daemon in DAEMONS {
         cloned_project(api, &mut ws, daemon, REPOSITORY);
+        cloned_project(api, &mut ws, daemon, SECOND_REPOSITORY);
     }
 }
 
@@ -117,6 +122,24 @@ fn refusal(result: &Value) -> (String, String) {
         error["code"].as_str().unwrap_or_default().to_owned(),
         error["message"].as_str().unwrap_or_default().to_owned(),
     )
+}
+
+/// The daemon the worktree on `branch` was made on, from the client API's view (the tool results
+/// name none): the project id of its location starts with its daemon's id.
+fn daemon_of_worker(api: &Api, branch: &str) -> &'static str {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"subscribe"}))
+        .expect("subscribe");
+    let project = reply["snapshot"]["locations"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|l| l["branch"] == json!(branch)))
+        .and_then(|l| l["project_id"].as_str())
+        .unwrap_or_else(|| panic!("no location on {branch}"));
+    DAEMONS
+        .into_iter()
+        .find(|d| project.starts_with(d))
+        .unwrap_or_else(|| panic!("{project} is on no known daemon"))
 }
 
 fn assert_no_daemon_names(what: &str, result: &Value) {
@@ -185,7 +208,8 @@ fn a_coordinator_works_in_its_selection_and_the_next_call_follows_a_change() {
     );
     assert_no_daemon_names("list_sessions", &listed);
 
-    // US7 s1: the project added back is accepted by the next call.
+    // US7 s1: the project added back is accepted by the next call, and so is a new project
+    // added to the selection (refused until it is).
     coordinator.select(&[IDENTITY]);
     let again = tools.result(
         "create_worktree",
@@ -193,6 +217,31 @@ fn a_coordinator_works_in_its_selection_and_the_next_call_follows_a_change() {
     );
     assert_eq!(again["isError"], json!(false), "{again}");
     assert_no_daemon_names("create_worktree", &again);
+    let not_yet = tools.result(
+        "create_worktree",
+        json!({"project":"second","branch":branch("d")}),
+    );
+    assert_eq!(refusal(&not_yet).0, "project_not_assigned", "{not_yet}");
+    coordinator.select(&[IDENTITY, SECOND_IDENTITY]);
+    let added = tools.result(
+        "create_worktree",
+        json!({"project":"second","branch":branch("d")}),
+    );
+    assert_eq!(added["isError"], json!(false), "{added}");
+    assert_eq!(
+        added["structuredContent"]["ref"],
+        json!(format!("second / {}", branch("d"))),
+        "{added}"
+    );
+    assert_no_daemon_names("create_worktree", &added);
+
+    // FR-012, SC-006: both daemons hold the clones and the placement spreads the workers over
+    // them by load, so the three workers do not all land on one.
+    let placed: BTreeSet<&str> = ["a", "c", "d"]
+        .into_iter()
+        .map(|n| daemon_of_worker(&api, &branch(n)))
+        .collect();
+    assert_eq!(placed.len(), DAEMONS.len(), "workers landed on {placed:?}");
 
     // The neighbourhood lists the selection and names no daemon.
     let near = tools.call("neighbourhood", json!({}));

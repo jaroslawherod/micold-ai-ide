@@ -337,6 +337,14 @@ reviews:
     head: 75b1270f7
     verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
+  - review: "Review A M2 2778 (code-review high)"
+    round: 1
+    scope: "origin/main...HEAD at 7b0f00fb0"
+    verdict: "6 findings, all fixed: placement reads room (start-gate cap, memory, load from daemon facts, running units, held reservations; placement::room, apply_room); orphan session stopped when the unit record fails (StartOps::stop_session); release error after a start logged, start stays Ok; units stored and reserved under the project's identity, refs resolved through it; redact_daemons whole-token only; harness read once"
+  - review: "Review B M2 2778 (conformance)"
+    round: 1
+    scope: "origin/main...HEAD at 7b0f00fb0"
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed: F1 as A1; F2 kind e2e adds project second (seeded octo/second, deploy/e2e/fake-github.yaml) at US7 s1 and asserts the workers land on both daemons through the client API; F3 one selects() rule for create and neighbourhood; F4 internal refusals carry a fixed message, detail logged. Residual: room is computed before the reservation, so two starts racing in the same instant can both see the last slot (the daemon's own gate refuses the second). Re-review prompt /tmp/scratch-2778/rereview-prompt.txt, sonnet"
 declined: []
 handover: |
   M2 part 12: all tasks T019-T033 ticked and pushed. Done: T022 kind e2e (tests/coordinator/tools.rs, shared

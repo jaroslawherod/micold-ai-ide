@@ -233,6 +233,8 @@ mod service {
     struct Fake {
         fail_worktree: Vec<(&'static str, &'static str)>,
         fail_start: Vec<&'static str>,
+        /// Breaks the reservation store once the session has started.
+        drop_reservations_on_start: Option<Arc<StoreHandle>>,
         calls: Mutex<Vec<String>>,
     }
 
@@ -270,7 +272,16 @@ mod service {
             if self.fail_start.contains(&daemon) {
                 return Err("start failed".into());
             }
+            if let Some(handle) = &self.drop_reservations_on_start {
+                exec(handle, "DROP TABLE placement_reservations").unwrap();
+            }
             Ok(format!("s-{daemon}"))
+        }
+        fn stop_session(&self, daemon: &str, session: &str) {
+            self.calls
+                .lock()
+                .unwrap()
+                .push(format!("stop {daemon} {session}"));
         }
     }
 
@@ -361,6 +372,35 @@ mod service {
     }
 
     /// SC-006: a failing session start retries on the next daemon.
+    /// A store error on release, after the session started, is not a failed start.
+    #[test]
+    fn a_release_error_after_a_start_leaves_the_start_a_success() {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let res = reservations(&handle);
+        let fake = Fake {
+            drop_reservations_on_start: Some(Arc::clone(&handle)),
+            ..Fake::default()
+        };
+        let started = start_unit(
+            &res,
+            &fake,
+            &[daemon("d1", 0, &["api"])],
+            &repos(&["api"]),
+            "p / feat",
+            "feat",
+            10,
+        )
+        .expect("the session and its worktrees exist");
+        assert_eq!(started.session, "s-d1");
+        assert!(!fake
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .any(|c| c.starts_with("remove")));
+    }
+
     #[test]
     fn a_failing_start_retries_on_the_next_daemon() {
         let (res, _dir) = store();
@@ -452,7 +492,7 @@ mod service {
 mod calls {
     use micold_core::orchestrator::{CoordinatorStore, NewCoordinator, NewUnit, UnitStore};
     use micold_daemon::orchestrator::coordinator_calls::{
-        authorize_create, resolve_unit, CallRefusal, CallerRole,
+        authorize_create, resolve_unit, CallRefusal, CallerRole, ProjectKey,
     };
     use micold_daemon::orchestrator::db::coordinators::SqlCoordinatorStore;
     use micold_daemon::orchestrator::db::units::SqlUnitStore;
@@ -484,29 +524,42 @@ mod calls {
         let me = CallerRole::Coordinator(mine.id.clone());
         let other = CallerRole::Coordinator(theirs.id.clone());
 
-        assert_eq!(authorize_create(&coords, &me, "a").unwrap().id, mine.id);
+        let key = |name: &str| ProjectKey {
+            identity: name.into(),
+            name: name.into(),
+        };
         assert_eq!(
-            authorize_create(&coords, &me, "c").unwrap_err(),
+            authorize_create(&coords, &me, &key("a")).unwrap().id,
+            mine.id
+        );
+        assert_eq!(
+            authorize_create(&coords, &me, &key("c")).unwrap_err(),
             CallRefusal::ProjectNotAssigned("c".into())
         );
-        let worker = authorize_create(&coords, &CallerRole::Worker, "a").unwrap_err();
+        let worker = authorize_create(&coords, &CallerRole::Worker, &key("a")).unwrap_err();
         assert_eq!(worker.code(), "worker_create_worktree");
 
-        let unit = resolve_unit(&units, &me, "read_session_output", "a / feat").unwrap();
+        let unit = resolve_unit(&units, &me, "read_session_output", "a / feat", &|_| None).unwrap();
         assert_eq!(unit.record.worktree, "feat");
         assert_eq!(
-            resolve_unit(&units, &other, "read_session_output", "a / feat").unwrap_err(),
+            resolve_unit(&units, &other, "read_session_output", "a / feat", &|_| None).unwrap_err(),
             CallRefusal::NotFound,
             "another coordinator's unit is unreachable"
         );
         assert_eq!(
-            resolve_unit(&units, &CallerRole::Worker, "create_session", "a / feat")
-                .unwrap_err()
-                .code(),
+            resolve_unit(
+                &units,
+                &CallerRole::Worker,
+                "create_session",
+                "a / feat",
+                &|_| None
+            )
+            .unwrap_err()
+            .code(),
             "worker_create_session"
         );
         assert_eq!(
-            resolve_unit(&units, &me, "get_session", "d1:feat").unwrap_err(),
+            resolve_unit(&units, &me, "get_session", "d1:feat", &|_| None).unwrap_err(),
             CallRefusal::NotFound,
             "a daemon-qualified ref names no unit"
         );
@@ -535,6 +588,12 @@ mod calls {
                 .unwrap()
                 .push(format!("session {daemon} {}", worktrees.len()));
             Ok("s1".into())
+        }
+        fn stop_session(&self, daemon: &str, session: &str) {
+            self.0
+                .lock()
+                .unwrap()
+                .push(format!("stop {daemon} {session}"));
         }
         fn prepare_workspace(&self, unit: &str, labels: &[String], harness: Option<&str>) {
             self.0
@@ -605,6 +664,7 @@ mod calls {
             reservations: &rs,
             ops: &ops,
             candidates: &[candidate],
+            project: &|_| None,
             repositories: &repos,
             harness: &|_| Some("api".to_owned()),
             warnings: Some(&warnings),
@@ -673,6 +733,181 @@ mod calls {
             "the multi-repository start and the duplicate each started a session"
         );
         assert!(ops.0.lock().unwrap().iter().any(|l| l.starts_with("rm d1")));
+        assert!(
+            ops.0.lock().unwrap().iter().any(|l| l == "stop d1 s1"),
+            "the session started for a unit that could not be recorded is stopped"
+        );
+    }
+
+    fn one_repo_env_parts() -> (
+        tempfile::TempDir,
+        Arc<StoreHandle>,
+        SqlCoordinatorStore,
+        SqlUnitStore,
+    ) {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = StoreHandle::open_sqlite(dir.path()).unwrap();
+        let coords = SqlCoordinatorStore::new(Arc::clone(&handle), TenantId::default());
+        let units = SqlUnitStore::new(Arc::clone(&handle), TenantId::default());
+        (dir, handle, coords, units)
+    }
+
+    fn placed_on(daemon: &str) -> micold_core::orchestrator::placement::Candidate {
+        micold_core::orchestrator::placement::Candidate {
+            daemon: daemon.into(),
+            healthy: true,
+            current_version: true,
+            headroom: true,
+            load: 0,
+            placements: ["r1".to_owned()].into(),
+            clonable: Default::default(),
+        }
+    }
+
+    /// FR-012, SC-006: a daemon's room is its gate's cap less its live sessions, the units placed
+    /// on it and the starts in flight, so two daemons share the starts and a full one is skipped.
+    #[test]
+    fn placement_reads_room_from_facts_units_and_held_reservations() {
+        use micold_core::orchestrator::facts::DaemonFacts;
+        use micold_core::orchestrator::placement::choose_daemon;
+        use micold_core::orchestrator::placement::PlacedRepository;
+        use micold_daemon::orchestrator::coordinator_calls::apply_room;
+        let (_dir, handle, coords, units) = one_repo_env_parts();
+        let rs = reservations(&handle);
+        let facts = |workers: u64| DaemonFacts {
+            memory: None,
+            live_workers: workers,
+            live_coordinators: 0,
+            worker_cap: Some(2),
+            memory_floor_mib: None,
+            load_limit: 4.0,
+            load1: None,
+            cores: 4,
+        };
+        let by_daemon = [("d1".to_owned(), facts(2)), ("d2".to_owned(), facts(0))].into();
+        let repo = [PlacedRepository {
+            id: "r1".into(),
+            label: "api".into(),
+            url: None,
+        }];
+        let mut cands = [placed_on("d1"), placed_on("d2")];
+        apply_room(&mut cands, &by_daemon, &units, &rs, 10).unwrap();
+        assert!(!cands[0].headroom, "d1 is at its cap");
+        assert_eq!(choose_daemon(&cands, &repo), Ok(vec!["d2".to_owned()]));
+
+        // Held reservations and recorded units take d2's slots too, and show as load.
+        let me = coords
+            .create(NewCoordinator::new("me", vec!["a".into()]).unwrap(), "t")
+            .unwrap();
+        units
+            .start_unit(
+                NewUnit::new("a", "w1", "d2")
+                    .unwrap()
+                    .for_coordinator(me.id.clone()),
+            )
+            .unwrap();
+        rs.reserve("d2", "a / w2", 10).unwrap();
+        let mut cands = [placed_on("d1"), placed_on("d2")];
+        apply_room(&mut cands, &by_daemon, &units, &rs, 11).unwrap();
+        assert_eq!(cands[1].load, 2, "one unit and one start in flight");
+        assert!(!cands[1].headroom, "d2 is full once both count");
+        // An unreported daemon reads as having room, its own gate being the check.
+        let mut cands = [placed_on("d3")];
+        apply_room(&mut cands, &Default::default(), &units, &rs, 11).unwrap();
+        assert!(cands[0].headroom);
+        // The reservation expires after 120 s.
+        let mut cands = [placed_on("d2")];
+        apply_room(&mut cands, &by_daemon, &units, &rs, 200).unwrap();
+        assert_eq!(cands[0].load, 1);
+        assert!(cands[0].headroom);
+    }
+
+    /// FR-097: a project named by identity, by name or by label is one project: one unit key, one
+    /// stored unit, found by any spelling; the same branch cannot start twice. The harness is read
+    /// once per start.
+    #[test]
+    fn a_project_is_one_unit_key_whichever_way_the_call_names_it() {
+        use micold_core::orchestrator::placement::PlacedRepository;
+        use micold_daemon::orchestrator::coordinator_calls::{create_worktree, CallEnv};
+        let (_dir, handle, coords, units) = one_repo_env_parts();
+        let rs = reservations(&handle);
+        let identity = "remote:github.com/o/api";
+        let me = coords
+            .create(
+                NewCoordinator::new("me", vec![identity.into()]).unwrap(),
+                "t",
+            )
+            .unwrap();
+        let ops = Ops(Default::default());
+        let key = |p: &str| {
+            (p == identity || p == "Shop" || p == "api").then(|| ProjectKey {
+                identity: identity.into(),
+                name: "api".into(),
+            })
+        };
+        let repos = |_: &str| {
+            vec![PlacedRepository {
+                id: "r1".into(),
+                label: "api".into(),
+                url: None,
+            }]
+        };
+        let reads = std::cell::Cell::new(0);
+        let harness = |_: &str| {
+            reads.set(reads.get() + 1);
+            Some("api".to_owned())
+        };
+        let env = CallEnv {
+            coordinators: &coords,
+            units: &units,
+            reservations: &rs,
+            ops: &ops,
+            candidates: &[placed_on("d1")],
+            project: &key,
+            repositories: &repos,
+            harness: &harness,
+            warnings: None,
+            now: 10,
+        };
+        let caller = CallerRole::Coordinator(me.id.clone());
+        let made = create_worktree(
+            &env,
+            &caller,
+            &format!(r#"{{"project":"{identity}","branch":"feat"}}"#),
+        )
+        .unwrap();
+        assert_eq!(
+            made, r#"{"ref":"api / feat"}"#,
+            "named as the client shows it"
+        );
+        assert_eq!(reads.get(), 1, "the harness is read once per start");
+        for spelling in ["api", "Shop"] {
+            let again = create_worktree(
+                &env,
+                &caller,
+                &format!(r#"{{"project":"{spelling}","branch":"feat"}}"#),
+            )
+            .unwrap_err();
+            assert_eq!(again.code, "internal", "{spelling}: the same unit twice");
+        }
+        assert!(units.live_unit(identity, "feat").unwrap().is_some());
+        assert!(units.live_unit("api", "feat").unwrap().is_none());
+        let found = resolve_unit(&units, &caller, "get_session", "api / feat", &key).unwrap();
+        assert_eq!(found.record.project, identity);
+    }
+
+    /// FR-013: an internal failure's detail is logged, never sent to the coordinator.
+    #[test]
+    fn an_internal_refusal_carries_a_fixed_message() {
+        let error: micold_core::protocol::messages::CoordinatorCallError =
+            CallRefusal::Store("host local-1 timed out".into()).into();
+        assert_eq!(error.code, "internal");
+        assert!(!error.message.contains("local-1"), "{}", error.message);
+        let cause = micold_daemon::orchestrator::start_flow::StartRefusal::Store(
+            "host local-1 timed out".into(),
+        )
+        .cause();
+        assert!(!cause.contains("local-1"), "{cause}");
     }
 
     /// A directory with one session in one worktree; records what it is asked.
