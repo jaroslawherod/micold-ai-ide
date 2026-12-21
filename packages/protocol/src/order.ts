@@ -22,7 +22,7 @@ const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned"
 
 /** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), else `id`. */
 export const keyOf = (row: object): string => {
-  const r = row as { id?: string; request_id?: string; unit?: string; asker_unit?: string };
+  const r = row as { id?: string; request_id?: string; unit?: string };
   if (r.request_id !== undefined) return r.request_id;
   if (r.unit !== undefined && r.id === undefined) return r.unit;
   return r.id ?? "";

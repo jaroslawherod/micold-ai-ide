@@ -4859,6 +4859,8 @@ impl LinkDirectory for InProcess {
                 project_repositories.unwrap_or_else(|| last.project_repositories.clone());
             next.questions = questions.unwrap_or_else(|| last.questions.clone());
             next.children = children.unwrap_or_else(|| last.children.clone());
+            let prompting = super::messages::prompting_sessions(&next.sessions);
+            super::messages::mark_prompting(&mut next.children, |s| prompting.contains(s));
             *last = next;
             last.clone()
         }

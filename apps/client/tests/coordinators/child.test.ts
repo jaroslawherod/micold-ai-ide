@@ -104,6 +104,19 @@ describe("needsYouQuestions (FR-032, US4 s5, US6)", () => {
     ]);
   });
 
+  it.each(["starting", "recovering", "not_started", "removing"])(
+    "a %s coordinator cannot answer, so its pending questions wait for the user",
+    (state) => {
+      const snapshot = {
+        coordinators: [coordinator("c1", state)],
+        questions: [question("q1", { escalated: false })],
+      };
+      expect(needsYouQuestions(snapshot).map((q) => q.request_id)).toEqual([
+        "q1",
+      ]);
+    },
+  );
+
   it("the inbox keeps answered and asker-gone questions after the waiting ones and drops dismissed ones", () => {
     const snapshot = {
       coordinators: [coordinator("c1")],

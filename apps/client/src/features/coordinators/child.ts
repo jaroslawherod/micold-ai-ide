@@ -70,12 +70,8 @@ export function waitsForUser(
   if (question.status !== "pending") return false;
   if (question.escalated) return true;
   const c = coordinators?.find((x) => x.id === question.coordinator);
-  return (
-    c === undefined ||
-    c.runtime.state === "failed" ||
-    c.runtime.state === "removed" ||
-    c.runtime.state === "removing"
-  );
+  // Only a running coordinator answers; starting, recovering, failed or removed ones leave it to the user.
+  return c === undefined || c.runtime.state !== "running";
 }
 
 /** The questions under "Needs you", oldest first; of one coordinator when given (FR-032, US6). */

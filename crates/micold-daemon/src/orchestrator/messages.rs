@@ -7,7 +7,9 @@
 use micold_core::client_api::messages::{
     Answerer, ChildPr, ChildRow, QuestionRow, QuestionStatus, CHILDREN_PAGE,
 };
-use micold_core::orchestrator::child_state::{child_state, on_session_end, ChildFacts, LatestDone};
+use micold_core::orchestrator::child_state::{
+    child_state, on_session_end, ChildFacts, ChildState, LatestDone,
+};
 use micold_core::orchestrator::message::question_status;
 use micold_core::orchestrator::message::{
     answer_reader, check_answer, inbox, needs_pointer, pointer_text, validate, AnswerRefusal,
@@ -930,11 +932,39 @@ pub fn child_rows(
     Ok(out)
 }
 
+/// Marks `waiting_on_user` each row whose session waits for the user, a permission prompt
+/// (#2778 M4, FR-025): `prompting` answers for a session id. That state wins over every other
+/// (`child_state`), so setting it after the fact equals deriving it with the prompt.
+pub fn mark_prompting(rows: &mut [ChildRow], prompting: impl Fn(&str) -> bool) {
+    for row in rows {
+        if row.session.as_deref().is_some_and(&prompting) {
+            row.state = ChildState::WaitingOnUser;
+        }
+    }
+}
+
+/// The ids of `sessions` that wait for the user (a permission prompt).
+pub fn prompting_sessions(
+    sessions: &[micold_core::client_api::messages::Session],
+) -> std::collections::HashSet<String> {
+    sessions
+        .iter()
+        .filter(|s| s.state == micold_core::client_api::messages::SessionState::Waiting)
+        .map(|s| s.id.clone())
+        .collect()
+}
+
 /// One page of `rows` after `cursor` (a unit id), and the next page's cursor.
 pub fn child_page(rows: Vec<ChildRow>, cursor: Option<&str>) -> (Vec<ChildRow>, Option<String>) {
-    let start = cursor
-        .and_then(|c| rows.iter().position(|r| r.unit == c))
-        .map_or(0, |at| at + 1);
+    // An unknown cursor (the unit was closed meanwhile) ends the listing: restarting at 0 would
+    // repeat rows already shown.
+    let start = match cursor {
+        None => 0,
+        Some(c) => match rows.iter().position(|r| r.unit == c) {
+            Some(at) => at + 1,
+            None => return (Vec::new(), None),
+        },
+    };
     let page: Vec<ChildRow> = rows
         .into_iter()
         .skip(start)

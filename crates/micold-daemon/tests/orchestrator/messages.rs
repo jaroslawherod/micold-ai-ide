@@ -187,8 +187,8 @@ mod service {
         CoordinatorId, MemoryUnitStore, NewUnit, UnitState, UnitStore,
     };
     use micold_daemon::orchestrator::messages::{
-        child_page, child_rows, close_coordinator, serve, session_ended, settle_exited, Caller,
-        MessageEnv, Pointer, PARENT_INPUT, PARENT_INPUT_EVENT,
+        child_page, child_rows, close_coordinator, mark_prompting, serve, session_ended,
+        settle_exited, Caller, MessageEnv, Pointer, PARENT_INPUT, PARENT_INPUT_EVENT,
     };
     use serde_json::{json, Value};
 
@@ -543,6 +543,19 @@ mod service {
         assert_eq!((page.len(), next), (2, None));
         let (rest, _) = child_page(rows.clone(), Some(&rows[0].unit));
         assert_eq!(rest, vec![rows[1].clone()]);
+        // A cursor naming a unit no longer listed ends the listing, never restarts it.
+        assert_eq!(child_page(rows, Some("gone")), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_child_whose_session_shows_a_permission_prompt_waits_on_the_user() {
+        use micold_core::client_api::messages::ChildState;
+        let w = World::new();
+        let mut rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+        let prompting = rows[0].session.clone().unwrap();
+        mark_prompting(&mut rows, |s| s == prompting);
+        assert_eq!(rows[0].state, ChildState::WaitingOnUser);
+        assert_ne!(rows[1].state, ChildState::WaitingOnUser);
     }
 
     #[test]
