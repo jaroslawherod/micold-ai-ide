@@ -128,6 +128,7 @@ fn worker(w: &World, branch: &str) -> StoredUnit {
 fn project_of(named: &str) -> Option<ProjectRepos> {
     (named == "p").then(|| ProjectRepos {
         identity: "p".into(),
+        name: "p".into(),
         labels: vec!["p".into(), "web".into()],
     })
 }
@@ -266,7 +267,8 @@ fn the_tools_refuse_by_role_and_repository() {
         Err("unknown_pr".into())
     );
     let listed = call(&w, &coordinator(), "list_prs", serde_json::json!({})).unwrap();
-    assert_eq!(listed["prs"][0]["units"][0]["unit"], u.record.id.as_str());
+    // The unit by the ref the coordinator's other tools take (`close_unit`), not the store's id.
+    assert_eq!(listed["prs"][0]["units"][0]["unit"], "p / b1");
     // Another coordinator's PR: refused for report_pr; a done carrying it links nothing.
     w.prs.register("c2", "p", "p", 40, None, 1).unwrap();
     assert_eq!(

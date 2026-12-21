@@ -516,6 +516,12 @@ decisions:
     answer: "messages/prs: D26's end_workers in worker_on_first_daemon ended each worker that landed on local-1 at once. The coordinator runs on local-0, so local-1 was back to the lighter daemon at every start and placement (least loaded, ties by id) put all four there. The helper now keeps those workers running until a start lands on local-0 (local-1's load ties or passes local-0's; the tie goes to local-0), reads the landing daemon from the client API instead of waiting 60 s for a binding file, ends the extras after, and names where each start landed when it fails (six starts). queue: test expectation wrong, not a runtime bug: beta's task_blocked (a failed) is still unacknowledged when epsilon's arrives, so blocked[0] is beta's. The case waits for the event naming epsilon and asserts one event each for epsilon and beta."
     by: agent
     evidence: "kt3 log: messages and prs each took ~4 min (4 x 60 s binding waits, no landing); placement.rs choose_daemon sorts by load then id; tools::Running::start pins DAEMONS[0]; queue panic payload lists beta's event (after_state failed) before epsilon's (after_state cancelled). Unverified until the next kind run."
+  - id: D29
+    phase: implement
+    question: "Kind run 50818741376 (job 156841754550, head e1d2ee6b0): only prs red, 'ready to close after the merge did not happen within 40s'"
+    answer: "Runtime bug: list_prs/get_pr named each linked unit by the store's unit id, while every other coordinator tool (create_worktree, start_task, close_unit) speaks the ref '<project name> / <worktree>'; the case compared the ref from create_worktree, so it could never match, and a coordinator could not close the unit the tool said was ready. The PR tools now return the ref (pr_watch::unit_ref; ProjectRepos carries the project name); the client API's ChildRow keeps the id. agent-tools.md says so."
+    by: agent
+    evidence: "pr_monitors::the_tools_refuse_by_role_and_repository red (left unit-1, right 'p / b1') then green; coordinator_calls.rs unit_ref/close_unit resolve_unit take the ref. Readiness itself (merged read, ended monitor, unit not done) unverified on kind until the next run."
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1

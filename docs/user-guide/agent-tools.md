@@ -527,7 +527,7 @@ changes; no agent reads GitHub for it.
 |---|---|---|
 | `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. |
 | `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported. |
-| `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit with `ready_to_close`. |
+| `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref, the one `close_unit` takes) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |
 
 When CI fails, a reviewer asks for changes, or the pull request merges or closes, each linked worker

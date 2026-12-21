@@ -50,6 +50,8 @@ impl PrEnv<'_> {
 pub struct ProjectRepos {
     /// The registry identity.
     pub identity: String,
+    /// The name a unit's ref starts with (`<name> / <worktree>`).
+    pub name: String,
     /// Its repositories' labels (one, the identity's label, for a project with none recorded).
     pub labels: Vec<String>,
 }
@@ -102,6 +104,26 @@ fn unit_labels(unit: &StoredUnit) -> Vec<String> {
     }
 }
 
+/// The ref of unit `id` as the coordinator's tools name it, `<project name> / <worktree>`; the id
+/// itself for a unit no longer stored.
+fn unit_ref(
+    units: &[StoredUnit],
+    project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
+    id: &str,
+) -> String {
+    units
+        .iter()
+        .find(|u| u.record.id.as_str() == id)
+        .map_or_else(
+            || id.to_owned(),
+            |u| {
+                let name = project_of(&u.record.project)
+                    .map_or_else(|| u.record.project.clone(), |p| p.name);
+                format!("{name} / {}", u.record.worktree)
+            },
+        )
+}
+
 /// Whether each unit linked to a monitor of `monitors` is ready to close (FR-076), by unit id.
 pub fn readiness(
     monitors: &[Monitor],
@@ -130,12 +152,23 @@ pub fn readiness(
         .collect()
 }
 
-/// A monitor as `list_prs` and `get_pr` return it: no daemon (FR-071).
-pub fn monitor_value(m: &Monitor, links: &[Link], ready: &BTreeMap<String, bool>) -> Value {
+/// A monitor as `list_prs` and `get_pr` return it: no daemon (FR-071). Each linked unit by its ref
+/// (`ref_of`), the one `close_unit` takes.
+pub fn monitor_value(
+    m: &Monitor,
+    links: &[Link],
+    ready: &BTreeMap<String, bool>,
+    ref_of: &dyn Fn(&str) -> String,
+) -> Value {
     let units: Vec<Value> = links
         .iter()
         .filter(|l| l.monitor == m.id)
-        .map(|l| json!({ "unit": l.unit, "ready_to_close": ready.get(&l.unit).copied().unwrap_or(false) }))
+        .map(|l| {
+            json!({
+                "unit": ref_of(&l.unit),
+                "ready_to_close": ready.get(&l.unit).copied().unwrap_or(false),
+            })
+        })
         .collect();
     json!({
         "project": m.project,
@@ -218,9 +251,10 @@ pub fn serve(
             let links = env.prs.links().map_err(internal)?;
             let units = env.units.units().map_err(internal)?;
             let ready = readiness(&monitors, &links, &units);
+            let ref_of = |id: &str| unit_ref(&units, project_of, id);
             let rows: Vec<Value> = monitors
                 .iter()
-                .map(|m| monitor_value(m, &links, &ready))
+                .map(|m| monitor_value(m, &links, &ready, &ref_of))
                 .collect();
             Ok((json!({ "prs": rows }), false))
         }
@@ -235,7 +269,8 @@ pub fn serve(
             let links = env.prs.links().map_err(internal)?;
             let units = env.units.units().map_err(internal)?;
             let ready = readiness(&monitors, &links, &units);
-            Ok((monitor_value(m, &links, &ready), false))
+            let ref_of = |id: &str| unit_ref(&units, project_of, id);
+            Ok((monitor_value(m, &links, &ready, &ref_of), false))
         }
         _ => Err(refusal("not_found", "no such tool")),
     }

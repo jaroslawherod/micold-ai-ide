@@ -901,6 +901,7 @@ async fn serve_prs(
                 .find(|r| names_project(&r.identity, &r.name, named))
                 .map(|r| ProjectRepos {
                     identity: r.identity.clone(),
+                    name: r.name.clone(),
                     labels: if r.repositories.is_empty() {
                         vec![micold_core::orchestrator::repository::identity_label(
                             &r.identity,
