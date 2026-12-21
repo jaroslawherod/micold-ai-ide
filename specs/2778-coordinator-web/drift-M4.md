@@ -4,6 +4,8 @@ Paths the diff touches that no task line of M4 names, with the reason each is ne
 
 ## UNPLANNED
 
+- `apps/client/e2e/{helpers.ts,pseudo.spec.ts,rtl.spec.ts,screenshots.spec.ts}`: T053 names pseudo, rtl and screenshots without the `e2e/` path the script matches. `helpers.ts` gains `seedChildren`, shared by the three specs to seed children and a question.
+
 - `crates/micold-daemon/src/orchestrator/messages.rs`: T049 "served in ws.rs/feed.rs": the child rows (`child_row`, `child_rows`, `child_page`, `mark_prompting`) are built beside the question rows, from the same message store; `ws.rs` and the feed only call them.
 - `crates/micold-daemon/src/orchestrator/directory.rs`: T049 the feed serves `children` through the directory snapshot (as M3's questions), and marks a child whose session shows a permission prompt `waiting_on_user` from the snapshot's sessions (FR-025). `feed.rs` is touched only to box the larger snapshot (clippy `large_enum_variant`).
 - `crates/micold-core/src/client_api/diff.rs`, `classify.rs`: T049 `Entity::Child` takes part in the snapshot diff and the request classification of `list_children`, `answer_question`, `dismiss_question`.
