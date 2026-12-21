@@ -157,6 +157,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   unknown_repository: "refusal.repository.unknown",
   last_repository: "refusal.repository.last",
   harness_repository: "refusal.repository.harness",
+  // The user's reorder and cancel of a queued task (#2778 M5, FR-065).
+  task_running: "refusal.queue.taskRunning",
+  task_finished: "refusal.queue.taskFinished",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

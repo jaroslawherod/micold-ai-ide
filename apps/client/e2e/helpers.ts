@@ -139,3 +139,21 @@ export async function seedChildren(page: Page): Promise<void> {
   });
   await expect(page.getByTestId("question-rq-1")).toBeVisible();
 }
+
+/**
+ * Gives the mock's first coordinator (`coord-1`) a queue of three tasks (#2778 T065): one running,
+ * one blocked on the failed first and one queued, so the queue pane shows each state and its cause.
+ */
+export async function seedQueue(page: Page): Promise<void> {
+  const task = (id: string, position: number, extra: Record<string, unknown>) => ({
+    kind: "upsert",
+    entity: {
+      type: "task",
+      value: { id, coordinator: "coord-1", title: `Task ${id}`, project: "p1", position, ...extra },
+    },
+  });
+  await pushChange(page, task("t1", 0, { state: "failed", unit: "u9" }));
+  await pushChange(page, task("t2", 1, { state: "blocked", cause: "dependency", after: "t1" }));
+  await pushChange(page, task("t3", 2, { state: "queued" }));
+  await expect(page.getByTestId("task-t3")).toBeVisible();
+}
