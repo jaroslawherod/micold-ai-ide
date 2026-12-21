@@ -90,7 +90,7 @@ Phases are the order of work; the `## Milestones` section at the end says what s
 - [x] T064 [US10] `ListQueue`, `ReorderQueueTask`, `CancelQueueTask`, `Entity::Task`, `EntityRef::Task(String)` in `crates/micold-core/src/client_api/messages.rs`, `crates/micold-daemon/src/orchestrator/{ws.rs,feed.rs}`; protocol types and client in `packages/protocol/src/`. Verify: ws test green.
 - [x] T065 [US10] `QueuePane` and tab (drag reorder, cancel, `after`, blocked cause), en and pl keys, matrix specs in `apps/client/src/features/coordinators/`, `apps/client/src/i18n/`, `apps/client/e2e/{pseudo,rtl,screenshots}.spec.ts`. Verify: T058 green.
 - [x] T066 [US10] User guide `docs/user-guide/{coordinators.md,agent-tools.md}`. Verify: links resolve.
-- [ ] T067 [US10] Run T057, T058 green. Verify: `mise run e2e-kind`; `mise run client-e2e-stack`.
+- [x] T067 [US10] Run T057, T058 green. Verify: `mise run e2e-kind`; `mise run client-e2e-stack`.
 
 ## Phase 6: M6, PR monitors and the journey (US11, all)
 
@@ -100,11 +100,11 @@ Phases are the order of work; the `## Milestones` section at the end says what s
 - [x] T071 [P] [US11] Failing store tests in `crates/micold-daemon/tests/orchestrator/pr_monitors.rs`: migration 0025 both dialects, event key `<type>:<project>/<repository>#<number>:v<version>:<recipient>`, record and events in one transaction. Verify: red.
 - [x] T072 [US11] Scripted PR state endpoint counting reads in `crates/micold-e2e/src/fake_github.rs`. Verify: used by T068.
 - [x] T073 [US11] `pr_monitor.rs` pure rules; migration `0025_pr_monitors.sql`, `crates/micold-daemon/src/orchestrator/db/pr_monitors.rs`, shared poller and service in `crates/micold-daemon/src/orchestrator/pr_watch.rs` (token per repository, reductions in `github_reads.rs`, refusals by `HttpGh::explain`). Verify: T070, T071 green.
-- [ ] T074 [US11] Tools `report_pr`, `watch_pr`, `list_prs`, `get_pr`; `report_done` PR links (`pr_link: not_linked` when watched elsewhere) in `crates/micold-daemon/src/mcp/tools.rs`. Verify: T068 green.
+- [x] T074 [US11] Tools `report_pr`, `watch_pr`, `list_prs`, `get_pr`; `report_done` PR links (`pr_link: not_linked` when watched elsewhere) in `crates/micold-daemon/src/mcp/tools.rs`. Verify: T068 green.
 - [x] T075 [US11] `ChildRow.ready_to_close`, `Entity::Pr`, `EntityRef::Pr(String)`, `ListPrs` in `crates/micold-core/src/client_api/messages.rs` and `crates/micold-daemon/src/orchestrator/{ws.rs,feed.rs}`; PR chip and read-only view in `apps/client/src/features/coordinators/`; en and pl keys. Verify: T069 `coordinator-prs.spec.ts` green.
 - [x] T076 [P] [US11] `.claude/skills/coordinator/SKILL.md` names `start_task`, `capacity_free` and the PR tools. Verify: grep each name.
 - [x] T077 [US11] User guide `docs/user-guide/{coordinators.md,agent-tools.md,web-client.md}`. Verify: links resolve.
-- [ ] T078 [US11] Run T068, T069 and the matrix specs green; quickstart sections A and B. Verify: `mise run e2e-kind`; `mise run client-e2e-stack`.
+- [x] T078 [US11] Run T068, T069 and the matrix specs green; quickstart sections A and B. Verify: `mise run e2e-kind`; `mise run client-e2e-stack`.
 
 ## Dependencies and order
 
