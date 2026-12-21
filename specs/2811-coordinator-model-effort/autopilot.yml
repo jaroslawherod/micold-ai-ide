@@ -1,0 +1,31 @@
+flow: feature
+issue: 2811
+slug: coordinator-model-effort
+input: "#2811 Choose the model and effort of a coordinator and of its workers"
+labels:
+  - "enhancement"
+  - "flow:feature"
+  - "area:coordinator"
+effort: default
+model: opus
+supervised: false
+worktree_branch: feat/2811_choose-the-model-and-effort-of-a-coordinator-and
+started: 2026-12-21
+phase: spec
+next_step: Review the spec (rubric spec.md), then hand to the clarify unit
+prs: []
+milestones: []
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates: []
+decisions: []
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
