@@ -441,7 +441,7 @@ reviews:
     verdict: "CHANGES: A F1-F3 MAJOR, F4 MINOR; B F1-F2 BLOCKER, F3-F5 MAJOR; all fixed in part 5: questions unique per (coordinator, request_id) across workers (request_mismatch) and answer rows use reply:<question id>; claim released when the answer row fails to store (MessageStore::release_answer); claim requires asker_gone_at and dismissed_at null; catalog test lists the six tools; T044 unticked until CI kind run; drift-M3.md; tdd/cycle-log.md (parts 1-4 test-after, fixes test-first)"
   - review: "Re-review M3 2778 (sonnet)"
     round: 2
-    scope: "round-1 findings only"
+    scope: "round-1 findings only, fix commit 00c9aecd4"
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
 declined: []
 handover: None.
