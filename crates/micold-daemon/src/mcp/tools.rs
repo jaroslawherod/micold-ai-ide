@@ -336,6 +336,16 @@ const COORDINATOR_TOOLS: &[&str] = &[
     "neighbourhood",
 ];
 
+/// The messaging tools (contracts/mcp-tools.md, *Messaging tools*), served by the orchestrator.
+const MESSAGE_TOOLS: &[&str] = &[
+    "ask_coordinator",
+    "report_done",
+    "read_inbox",
+    "answer_question",
+    "escalate_question",
+    "close_unit",
+];
+
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a
 /// `CoordinatorCall`; its refusal row becomes the MCP error. `None`: not a coordinator's call.
 async fn coordinator_route(
@@ -345,18 +355,28 @@ async fn coordinator_route(
     name: &str,
     arguments: &Value,
 ) -> Option<Result<Value, OpError>> {
-    if !COORDINATOR_TOOLS.contains(&name) {
+    // The messaging tools go to the orchestrator from any session: it tells a coordinator from a
+    // worker by its records (#2778 M3).
+    let message = MESSAGE_TOOLS.contains(&name);
+    if !message && !COORDINATOR_TOOLS.contains(&name) {
         return None;
     }
-    let st = Arc::clone(state);
-    let is_coordinator = blocking(move || {
-        let (who, _) = resolve_caller(&st, caller)?;
-        Ok(who.role == micold_core::depth::Role::Coordinator)
-    })
-    .await
-    .unwrap_or(false);
-    if !is_coordinator {
-        return None;
+    if message {
+        // Checked against the tool's schema first: a malformed call never leaves the daemon.
+        if let Err(error) = parse_tool_call(name, arguments) {
+            return Some(Err(error));
+        }
+    } else {
+        let st = Arc::clone(state);
+        let is_coordinator = blocking(move || {
+            let (who, _) = resolve_caller(&st, caller)?;
+            Ok(who.role == micold_core::depth::Role::Coordinator)
+        })
+        .await
+        .unwrap_or(false);
+        if !is_coordinator {
+            return None;
+        }
     }
     let done = gateway
         .coordinator_call(caller.0.to_string(), name.to_owned(), arguments.to_string())
@@ -640,6 +660,11 @@ async fn dispatch(
             outcome,
             reply,
         } => report_review_comment(&state, caller, comment, outcome, reply).await,
+        // Served by the orchestrator through `coordinator_route`: a daemon with no gateway has
+        // no coordinator to message.
+        Operation::Message { tool, .. } => Err(OpError::service_error(format!(
+            "{tool} needs this daemon linked to an orchestrator"
+        ))),
         read => {
             blocking(move || {
                 let requester = Requester::Local(resolve_caller(&state, caller)?.0);
@@ -886,6 +911,7 @@ fn read_call(
         | Operation::InterruptSession { .. }
         | Operation::DeleteSession { .. }
         | Operation::DeleteWorktree { .. }
+        | Operation::Message { .. }
         | Operation::ReportReviewComment { .. } => {
             unreachable!("mutating tools are dispatched by call")
         }

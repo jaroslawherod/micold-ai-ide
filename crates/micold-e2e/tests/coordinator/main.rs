@@ -7,4 +7,5 @@
 #[path = "../tokens/support.rs"]
 mod support;
 
+mod messages;
 mod tools;

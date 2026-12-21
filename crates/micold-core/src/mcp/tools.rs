@@ -250,6 +250,12 @@ pub enum Operation {
         stop_sessions: bool,
         delete_branch: bool,
     },
+    /// A coordinator messaging tool (#2778 M3, contracts/mcp-tools.md *Messaging tools*): the
+    /// orchestrator serves it, with the arguments as checked against the tool's schema.
+    Message {
+        tool: &'static str,
+        arguments: Value,
+    },
 }
 
 /// The session `create_worktree` defines at the worktree's start (feature 776, FR-006): given when
@@ -561,6 +567,7 @@ impl Operation {
             Operation::ListResumableSessions { .. } => "list_resumable_sessions",
             Operation::RenameWorktree { .. } => "rename_worktree",
             Operation::DeleteWorktree { .. } => "delete_worktree",
+            Operation::Message { tool, .. } => tool,
         }
     }
 
@@ -580,7 +587,8 @@ impl Operation {
             Operation::Whoami
             | Operation::Neighbourhood
             | Operation::StartCapacity
-            | Operation::ListBranches => String::new(),
+            | Operation::ListBranches
+            | Operation::Message { .. } => String::new(),
             // The session is chosen later, by the daemon, which names it here once chosen (with a
             // `parent` field); the line never holds the text.
             Operation::SendParentInput { .. } => "parent".to_string(),
@@ -1079,6 +1087,98 @@ const TOOLS: &[Tool] = &[
         destructive: true,
         shipped: true,
     },
+    Tool {
+        name: "ask_coordinator",
+        description: "Ask your coordinator a question (workers only). Returns request_id at \
+            once; the answer arrives later: a line \"N messages, call read_inbox\" is typed into \
+            your session, then read_inbox returns it. Pass the same request_id and input again to \
+            replay safely.",
+        properties: || {
+            json!({
+                "subject": {"type": "string", "minLength": 1, "description": "One line, at most 200 bytes."},
+                "body": {"type": "string", "description": "The question, at most 16 KiB."},
+                "options": {"type": "array", "items": {"type": "string"},
+                    "description": "Choices the answerer may pick from."},
+                "request_id": {"type": "string", "description": "Your own id, for replay."},
+            })
+        },
+        required: &["subject", "body"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "report_done",
+        description: "Report your unit's outcome to your coordinator (workers only), with the \
+            pull requests you opened. The unit stays running until the coordinator closes it.",
+        properties: || {
+            json!({
+                "outcome": {"type": "string", "enum": ["succeeded", "failed"]},
+                "prs": {"type": "array", "items": {"type": "object", "properties": {
+                    "repository": {"type": "string"}, "number": {"type": "integer", "minimum": 1}},
+                    "required": ["number"]},
+                    "description": "repository is required when the project has several."},
+                "body": {"type": "string", "description": "What was done."},
+                "request_id": {"type": "string", "description": "Your own id, for replay."},
+            })
+        },
+        required: &["outcome", "body"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "read_inbox",
+        description: "Read the messages not yet acknowledged, oldest first: answers and events \
+            for a worker; questions, dones, events and notices for a coordinator. Pass ack with \
+            the ids you handled.",
+        properties: || {
+            json!({
+                "ack": {"type": "array", "items": {"type": "string"},
+                    "description": "Message ids to acknowledge."},
+            })
+        },
+        required: &[],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "answer_question",
+        description: "Answer a worker's question (coordinators only). The first answer wins: \
+            already_answered names who answered first and what.",
+        properties: || {
+            json!({
+                "request_id": {"type": "string", "minLength": 1},
+                "text": {"type": "string"},
+                "option": {"type": "string", "description": "One of the question's options."},
+            })
+        },
+        required: &["request_id"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "escalate_question",
+        description: "Flag a worker's question for the user (coordinators only); you may still \
+            answer it.",
+        properties: || json!({"request_id": {"type": "string", "minLength": 1}}),
+        required: &["request_id"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "close_unit",
+        description: "Move one of your workers' units to done (coordinators only), by its \
+            session.",
+        properties: session_property,
+        required: &["session"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
 ];
 
 /// The `tools/list` result: the shipped tools.
@@ -1313,6 +1413,11 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
             worktree: named_worktree(args, "worktree", "deleted")?,
             stop_sessions: optional_bool(args, "stop_sessions")?.unwrap_or(false),
             delete_branch: optional_bool(args, "delete_branch")?.unwrap_or(true),
+        },
+        "ask_coordinator" | "report_done" | "read_inbox" | "answer_question"
+        | "escalate_question" | "close_unit" => Operation::Message {
+            tool: tool.name,
+            arguments: Value::Object(args.clone()),
         },
         _ => unreachable!("every catalog entry is parsed above"),
     })
@@ -1771,6 +1876,40 @@ mod tests {
             extra["depth"] = json!(9);
             extra["coordinator"] = json!(true);
             assert_eq!(parse_call(tool, &extra).unwrap(), plain, "{tool}");
+        }
+    }
+
+    #[test]
+    fn a_messaging_tool_parses_its_arguments_for_the_orchestrator() {
+        let args = json!({"subject": "which db?", "body": "sqlite or postgres", "options": ["a"]});
+        assert_eq!(
+            parse_call("ask_coordinator", &args).unwrap(),
+            Operation::Message {
+                tool: "ask_coordinator",
+                arguments: args.clone(),
+            }
+        );
+        assert!(!Operation::Message {
+            tool: "read_inbox",
+            arguments: json!({})
+        }
+        .audit_target()
+        .contains("sqlite"));
+        let unknown = parse_call("read_inbox", &json!({"daemon": "d1"})).unwrap_err();
+        assert!(
+            unknown.message.contains("no argument"),
+            "{}",
+            unknown.message
+        );
+        for tool in [
+            "ask_coordinator",
+            "report_done",
+            "read_inbox",
+            "answer_question",
+            "escalate_question",
+            "close_unit",
+        ] {
+            assert!(is_mutating_tool(tool), "{tool} is audited");
         }
     }
 

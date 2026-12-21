@@ -399,6 +399,15 @@ pub async fn remove(
             let (_, row) = live(&tokens, &coordinator)?;
             let removing = row.ok_or_else(|| ApiError::new(ErrorCode::NotFound, "no runtime"))?;
             let areas = store.areas_of(&coordinator).map_err(internal)?;
+            // Its open questions close `asker gone` and its running units are `done` (FR-036).
+            let env = super::messages::MessageEnv {
+                messages: &*tokens.messages,
+                units: &*tokens.units,
+                now,
+            };
+            if let Err(error) = super::messages::close_coordinator(&env, &coordinator) {
+                tracing::warn!(error = %error.message, "coordinator removal: messages not closed");
+            }
             Ok((record, areas, removing))
         }
     })

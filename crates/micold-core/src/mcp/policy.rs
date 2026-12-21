@@ -249,7 +249,8 @@ fn writes_repo(operation: &Operation) -> bool {
         | Operation::DeleteSession { .. }
         | Operation::ListResumableSessions { .. }
         | Operation::RenameWorktree { .. }
-        | Operation::DeleteWorktree { .. } => false,
+        | Operation::DeleteWorktree { .. }
+        | Operation::Message { .. } => false,
     }
 }
 
