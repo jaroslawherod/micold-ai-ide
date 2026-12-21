@@ -181,6 +181,39 @@ fn store(
     ))
 }
 
+/// Store a runtime `event` of `event_type` for `coordinator`'s own session under `request_id` (its
+/// transition key, so a replay stores nothing twice; #2778 M5, M6), and the pointer to type when it
+/// is new and the coordinator has none outstanding.
+pub fn store_event(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    request_id: &str,
+    event_type: &str,
+    subject: &str,
+    body: &str,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let event = NewMessage {
+        coordinator: coordinator.to_owned(),
+        kind: MessageKind::Event,
+        from_session: micold_core::orchestrator::message::RUNTIME_SENDER.to_owned(),
+        to_session: None,
+        unit: None,
+        request_id: request_id.to_owned(),
+        reply_to: None,
+        subject: clipped(
+            subject,
+            micold_core::orchestrator::message::MAX_SUBJECT_BYTES,
+        )
+        .to_owned(),
+        body: clipped(body, micold_core::orchestrator::message::MAX_BODY_BYTES).to_owned(),
+        options: vec![],
+        outcome: None,
+        prs: vec![],
+        event_type: Some(event_type.to_owned()),
+    };
+    Ok(store(env, event)?.1)
+}
+
 fn row(message: &StoredMessage) -> Value {
     let m = &message.message;
     json!({

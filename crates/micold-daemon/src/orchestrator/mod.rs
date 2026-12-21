@@ -65,6 +65,7 @@ pub mod peer;
 pub mod projects;
 pub mod provisioning;
 pub mod query;
+pub mod queue;
 mod review_relay;
 mod save;
 pub mod setup;

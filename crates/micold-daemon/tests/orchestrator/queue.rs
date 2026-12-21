@@ -176,3 +176,257 @@ fn positions_and_the_capacity_counter_persist_across_a_reopen() {
     assert_eq!(order, [b, a]);
     assert_eq!(s.capacity_version().unwrap(), 2);
 }
+
+mod service {
+    use micold_core::orchestrator::message::{MessageKind, MessageStore, StatePatch};
+    use micold_core::orchestrator::queue::{TaskState, CAPACITY_FREE_EVENT, TASK_BLOCKED_EVENT};
+    use micold_core::orchestrator::{
+        CoordinatorId, MemoryUnitStore, NewUnit, TenantId, UnitState, UnitStore,
+    };
+    use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+    use micold_daemon::orchestrator::db::queue::SqlQueueStore;
+    use micold_daemon::orchestrator::queue::{
+        boot, claim, emit_capacity_free, serve, settle, task_branch, QueueEnv,
+    };
+
+    struct World {
+        queue: SqlQueueStore,
+        messages: SqlMessageStore,
+        units: MemoryUnitStore,
+        _dir: tempfile::TempDir,
+    }
+
+    fn world() -> World {
+        let dir = tempfile::tempdir().unwrap();
+        let handle = micold_daemon::orchestrator::db::StoreHandle::open_sqlite(dir.path()).unwrap();
+        World {
+            queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
+            messages: SqlMessageStore::new(handle, TenantId::default()),
+            units: MemoryUnitStore::default(),
+            _dir: dir,
+        }
+    }
+
+    fn env(w: &World) -> QueueEnv<'_> {
+        QueueEnv {
+            queue: &w.queue,
+            messages: &w.messages,
+            units: &w.units,
+            now: 100,
+        }
+    }
+
+    fn call(w: &World, tool: &str, args: serde_json::Value) -> Result<serde_json::Value, String> {
+        let sel = vec!["a".to_owned()];
+        serve(
+            &env(w),
+            "c1",
+            &sel,
+            &|p| Some(p.to_owned()),
+            tool,
+            &args.to_string(),
+        )
+        .map(|(v, _)| v)
+        .map_err(|e| e.code)
+    }
+
+    fn enqueue(w: &World, title: &str, after: Option<&str>) -> String {
+        let v = call(
+            w,
+            "enqueue_task",
+            serde_json::json!({"project": "a", "title": title, "brief": "go", "after": after}),
+        )
+        .unwrap();
+        v["id"].as_str().unwrap().to_owned()
+    }
+
+    fn events(w: &World, kind: &str) -> Vec<String> {
+        w.messages
+            .list("c1")
+            .unwrap()
+            .into_iter()
+            .filter(|(m, _)| {
+                m.message.kind == MessageKind::Event
+                    && m.message.event_type.as_deref() == Some(kind)
+            })
+            .map(|(m, _)| m.message.request_id)
+            .collect()
+    }
+
+    fn start(w: &World, task: &str) -> String {
+        let sel = vec!["a".to_owned()];
+        claim(&env(w), "c1", &sel, task).unwrap();
+        let unit = w
+            .units
+            .start_unit(
+                NewUnit::new("a", task_branch(task), "d1")
+                    .unwrap()
+                    .for_coordinator(CoordinatorId::new("c1"))
+                    .with_session(format!("s-{task}")),
+            )
+            .unwrap();
+        w.queue.link_unit(task, unit.record.id.as_str()).unwrap();
+        unit.record.id.as_str().to_owned()
+    }
+
+    #[test]
+    fn capacity_free_is_once_per_transition_and_not_doubled_while_undelivered() {
+        let w = world();
+        let first = enqueue(&w, "one", None);
+        enqueue(&w, "two", None);
+        let running = vec!["c1".to_owned()];
+        assert!(
+            events(&w, CAPACITY_FREE_EVENT).is_empty(),
+            "an enqueue is not a capacity transition"
+        );
+        assert!(
+            emit_capacity_free(&env(&w), &[]).unwrap().is_empty(),
+            "a coordinator not running gets none"
+        );
+        emit_capacity_free(&env(&w), &running).unwrap();
+        emit_capacity_free(&env(&w), &running).unwrap();
+        assert_eq!(
+            events(&w, CAPACITY_FREE_EVENT),
+            ["capacity_free:c1:v0"],
+            "not doubled while undelivered"
+        );
+        let unit = start(&w, &first);
+        w.units
+            .set_state(
+                &micold_core::orchestrator::UnitId::new(unit),
+                UnitState::Done,
+            )
+            .unwrap();
+        settle(&env(&w)).unwrap();
+        emit_capacity_free(&env(&w), &running).unwrap();
+        assert_eq!(
+            events(&w, CAPACITY_FREE_EVENT).len(),
+            1,
+            "still undelivered: none added"
+        );
+        for (m, _) in w.messages.list("c1").unwrap() {
+            let patch = StatePatch {
+                acked_at: Some(101),
+                ..Default::default()
+            };
+            w.messages.patch(&m.id, &patch).unwrap();
+        }
+        emit_capacity_free(&env(&w), &running).unwrap();
+        emit_capacity_free(&env(&w), &running).unwrap();
+        assert_eq!(
+            events(&w, CAPACITY_FREE_EVENT),
+            ["capacity_free:c1:v0", "capacity_free:c1:v1"],
+            "the same version is replayed, not stored twice"
+        );
+    }
+
+    #[test]
+    fn a_failed_task_blocks_its_dependent_and_blocked_twice_gives_two_events() {
+        let w = world();
+        let a = enqueue(&w, "a", None);
+        let b = enqueue(&w, "b", Some(&a));
+        let sel = vec!["a".to_owned()];
+        assert_eq!(
+            claim(&env(&w), "c1", &sel, &b).unwrap_err().code,
+            "task_waiting"
+        );
+        let unit = start(&w, &a);
+        assert_eq!(
+            claim(&env(&w), "c1", &sel, &a).unwrap_err().code,
+            "task_running"
+        );
+        w.units
+            .set_state(
+                &micold_core::orchestrator::UnitId::new(unit),
+                UnitState::Failed,
+            )
+            .unwrap();
+        settle(&env(&w)).unwrap();
+        let state = |id: &str| w.queue.get(id).unwrap().unwrap().task.state;
+        assert_eq!(
+            (state(&a), state(&b)),
+            (TaskState::Failed, TaskState::Blocked)
+        );
+        let c = enqueue(&w, "c", None);
+        call(
+            &w,
+            "set_task_after",
+            serde_json::json!({"task": b, "after": c}),
+        )
+        .unwrap();
+        assert_eq!(state(&b), TaskState::Queued, "a changed edge unblocks it");
+        call(&w, "cancel_task", serde_json::json!({"task": c})).unwrap();
+        assert_eq!(state(&b), TaskState::Blocked);
+        assert_eq!(
+            events(&w, TASK_BLOCKED_EVENT).len(),
+            2,
+            "blocked twice, two events"
+        );
+        assert_eq!(
+            call(
+                &w,
+                "set_task_after",
+                serde_json::json!({"task": c, "after": b})
+            )
+            .unwrap_err(),
+            "task_finished"
+        );
+        assert_eq!(
+            call(
+                &w,
+                "set_task_after",
+                serde_json::json!({"task": b, "after": b})
+            )
+            .unwrap_err(),
+            "dependency_cycle"
+        );
+    }
+
+    #[test]
+    fn boot_links_or_requeues_a_claimed_task_and_starts_nothing() {
+        let w = world();
+        let linked = enqueue(&w, "one", None);
+        let lost = enqueue(&w, "two", None);
+        let sel = vec!["a".to_owned()];
+        claim(&env(&w), "c1", &sel, &linked).unwrap();
+        claim(&env(&w), "c1", &sel, &lost).unwrap();
+        w.units
+            .start_unit(
+                NewUnit::new("a", task_branch(&linked), "d1")
+                    .unwrap()
+                    .for_coordinator(CoordinatorId::new("c1")),
+            )
+            .unwrap();
+        let before = w.units.units().unwrap().len();
+        boot(&env(&w)).unwrap();
+        let got = |id: &str| w.queue.get(id).unwrap().unwrap();
+        assert_eq!(got(&linked).task.state, TaskState::Running);
+        assert!(got(&linked).unit.is_some());
+        assert_eq!(got(&lost).task.state, TaskState::Queued);
+        assert_eq!(
+            w.units.units().unwrap().len(),
+            before,
+            "boot starts nothing"
+        );
+    }
+
+    #[test]
+    fn a_project_outside_the_selection_blocks_the_task_until_it_is_selected_again() {
+        let w = world();
+        let t = enqueue(&w, "one", None);
+        let err = claim(&env(&w), "c1", &["b".to_owned()], &t).unwrap_err();
+        assert_eq!(err.code, "project_not_assigned");
+        assert_eq!(
+            w.queue.get(&t).unwrap().unwrap().task.state,
+            TaskState::Blocked
+        );
+        assert!(
+            micold_daemon::orchestrator::queue::reselect(&env(&w), "c1", &["a".to_owned()])
+                .unwrap()
+        );
+        assert_eq!(
+            w.queue.get(&t).unwrap().unwrap().task.state,
+            TaskState::Queued
+        );
+    }
+}
