@@ -61,7 +61,7 @@ Phases are the order of work; the `## Milestones` section at the end says what s
 - [x] T041 [US8] Tools `ask_coordinator`, `report_done`, `read_inbox`, `answer_question`, `escalate_question`, `close_unit` and cross-daemon delivery in `crates/micold-daemon/src/mcp/tools.rs`, `crates/micold-core/src/mcp/peer.rs`. Verify: T034 green.
 - [x] T042 [US8] `ListQuestions`, `AnswerQuestion`, `DismissQuestion`, `Entity::Question`, `EntityRef::Question(String)`, refusal codes in `crates/micold-core/src/client_api/{messages.rs,classify.rs}` and `crates/micold-daemon/src/orchestrator/{ws.rs,feed.rs}`; regenerate protocol types. Verify: ws test green.
 - [x] T043 [US8] User guide `docs/user-guide/agent-tools.md`. Verify: links resolve.
-- [ ] T044 [US8] Run T034 green on kind. Verify: `mise run e2e-kind` suite `coordinator`.
+- [x] T044 [US8] Run T034 green on kind. Verify: `mise run e2e-kind` suite `coordinator`.
 
 ## Phase 4: M4, children, "Needs you" and the shell (US3, US4, US6, US9)
 
