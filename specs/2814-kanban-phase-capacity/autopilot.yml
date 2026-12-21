@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-yfjizu
 started: 2026-12-21
 phase: plan
-next_step: "Dispatch round 1 of the plan review (opus) with /tmp/scratch-2814/plan-review-r1-prompt.txt, act on it, record the verdict; then the tasks unit"
+next_step: "Dispatch round 1 of the plan review (opus) with /tmp/scratch-2814/plan-review-r1-prompt.txt, act on it, record the verdict (round 1 snapshot bd0ab3743158accd4d0008baf52093ef56e452f8:b1ab6b20178f36417f667ce8f5679e397394b998); then the tasks unit"
 prs: []
 milestones: []
 tasks:
