@@ -324,7 +324,7 @@ fn register(
         )
         .map_err(internal)?
     {
-        Registered::Monitor(m) => Ok(Some(m)),
+        Registered::Monitor(m) => Ok(Some(*m)),
         Registered::Elsewhere => Ok(None),
     }
 }

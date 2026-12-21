@@ -36,6 +36,7 @@ mod metrics;
 mod netns;
 mod no_outbound;
 mod one_link_per_id;
+mod pr_monitors;
 mod project_registry;
 mod project_repositories;
 mod queue;

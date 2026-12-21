@@ -60,7 +60,7 @@ pub struct Link {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Registered {
     /// The monitor (new or found), linked to the unit when one was named.
-    Monitor(Monitor),
+    Monitor(Box<Monitor>),
     /// The PR is monitored for another coordinator: nothing linked (FR-070).
     Elsewhere,
 }
@@ -265,7 +265,7 @@ impl SqlPrStore {
             None => Ok(Registered::Elsewhere),
             Some(id) => self
                 .get(&id)?
-                .map(Registered::Monitor)
+                .map(|m| Registered::Monitor(Box::new(m)))
                 .ok_or_else(|| self.db.corrupt("a registered PR monitor is gone")),
         }
     }
