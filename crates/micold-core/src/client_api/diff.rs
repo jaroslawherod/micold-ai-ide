@@ -5,8 +5,8 @@
 //! session's state or a daemon's status alone is sent as the small kind.
 
 use super::messages::{
-    ChangeKind, CoordinatorView, Daemon, Entity, EntityRef, Location, Project, ProjectRepositories,
-    ProvisionedSummary, QuestionRow, Session, Snapshot,
+    ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, Project,
+    ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot,
 };
 
 /// A row of one of the snapshot's lists.
@@ -136,6 +136,18 @@ impl Row for QuestionRow {
     }
 }
 
+impl Row for ChildRow {
+    fn id(&self) -> &str {
+        &self.unit
+    }
+    fn entity(self) -> Entity {
+        Entity::Child(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Child(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -218,6 +230,7 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
         &mut upserts,
     );
     list(&old.questions, &new.questions, &mut removes, &mut upserts);
+    list(&old.children, &new.children, &mut removes, &mut upserts);
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -262,6 +275,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                         upsert(&mut out.project_repositories, r, after);
                     }
                     Entity::Question(r) => upsert(&mut out.questions, r, after),
+                    Entity::Child(r) => upsert(&mut out.children, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -275,6 +289,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     out.project_repositories.retain(|r| r.id != id);
                 }
                 EntityRef::Question(id) => out.questions.retain(|r| r.request_id != id),
+                EntityRef::Child(id) => out.children.retain(|r| r.unit != id),
             },
         }
     }

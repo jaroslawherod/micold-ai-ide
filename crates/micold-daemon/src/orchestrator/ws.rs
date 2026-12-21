@@ -1722,6 +1722,18 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::ListChildren {
+                coordinator,
+                cursor,
+            } => {
+                self.messages(id, move |s| {
+                    s.child_views(Some(&coordinator)).map(|rows| {
+                        let (children, next) = super::messages::child_page(rows, cursor.as_deref());
+                        (ServerBody::Children { children, next }, None)
+                    })
+                })
+                .await?
+            }
             RequestBody::AnswerQuestion {
                 request_id,
                 text,

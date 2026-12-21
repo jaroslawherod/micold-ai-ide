@@ -3,6 +3,7 @@
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
 use crate::mcp::binding::BindingNotice;
+pub use crate::orchestrator::child_state::ChildState;
 pub use crate::orchestrator::message::QuestionStatus;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -831,6 +832,16 @@ pub enum RequestBody {
         /// Only questions in this status; absent: all.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         status: Option<QuestionStatus>,
+    },
+    /// A coordinator's children, one row per unit it started (#2778 M4, FR-020); answered
+    /// `children`, at most [`CHILDREN_PAGE`] rows, `next` the cursor of the following page.
+    /// Refused `not_found` for an unknown coordinator.
+    ListChildren {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The `next` of the previous page.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
     },
     /// Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of
     /// `text` and `option`; answered `question`. Refused `not_found`, `already_answered`,
@@ -1807,6 +1818,7 @@ impl RequestBody {
             | Self::SetProjectHarness { .. }
             | Self::ListProjectWarnings { .. }
             | Self::ListQuestions { .. }
+            | Self::ListChildren { .. }
             | Self::AnswerQuestion { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
@@ -2364,6 +2376,14 @@ pub enum ServerBody {
         /// The questions.
         questions: Vec<QuestionRow>,
     },
+    /// The answer to `list_children` (#2778 M4).
+    Children {
+        /// The children of this page.
+        children: Vec<ChildRow>,
+        /// The cursor of the next page; absent on the last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
+    },
     /// The answer to `answer_question` and `dismiss_question` (#2778 M3).
     Question {
         /// The question as stored now.
@@ -2762,6 +2782,45 @@ pub struct QuestionRow {
     pub answer: Option<String>,
 }
 
+/// The most rows one `list_children` answer carries (contracts/client-api.md).
+pub const CHILDREN_PAGE: usize = 200;
+
+/// A pull request of a child: its repository's label and number (#2778 M4, FR-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChildPr {
+    /// The repository's label within the child's project.
+    pub repository: String,
+    /// The pull request number.
+    pub number: u64,
+}
+
+/// A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChildRow {
+    /// The unit's id.
+    pub unit: String,
+    /// The coordinator that started it.
+    pub coordinator: String,
+    /// The session the unit runs as, once started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The project's registry identity.
+    pub project: String,
+    /// The repositories' labels, in label order.
+    pub workspace: Vec<String>,
+    /// Its state (FR-025).
+    pub state: ChildState,
+    /// Unix seconds of its latest message, or 0.
+    pub last_activity: i64,
+    /// Its pull requests, one per repository where known.
+    pub prs: Vec<ChildPr>,
+    /// The unit may be closed (FR-076, M6); false before.
+    pub ready_to_close: bool,
+    /// The request id of its pending question, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+}
+
 /// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
 /// and no instance, so no answer names where the coordinator runs (SC-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2981,6 +3040,9 @@ pub struct Snapshot {
     /// The coordinators' questions, oldest first (#2778 M3, FR-032).
     #[serde(default)]
     pub questions: Vec<QuestionRow>,
+    /// The coordinators' children (#2778 M4, FR-020).
+    #[serde(default)]
+    pub children: Vec<ChildRow>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -3656,6 +3718,8 @@ pub enum Entity {
     ProjectRepositories(ProjectRepositories),
     /// A coordinator's question (#2778 M3).
     Question(QuestionRow),
+    /// A coordinator's child (#2778 M4).
+    Child(ChildRow),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3678,6 +3742,8 @@ pub enum EntityRef {
     ProjectRepositories(String),
     /// A question, by request id (#2778 M3).
     Question(String),
+    /// A child, by unit id (#2778 M4).
+    Child(String),
 }
 
 /// Who wrote a [`ContentEntry`].
