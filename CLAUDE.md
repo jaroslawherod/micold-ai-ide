@@ -16,10 +16,18 @@ a paragraph over a bulleted essay, when either communicates the same information
 Do not reply in a finished cloud thread to ask a follow-up: after more than an hour idle, one reply
 re-writes the whole cache. Ask in the project chat, or start a fresh thread.
 
+## Reporting an issue: load `autopilot-issue` first
+
+Mandatory for every issue you file, edit or report, whatever the reason (a bug found mid-task, a
+follow-up, a flaky test, a user request, a review finding, a plan task): load the `autopilot-issue`
+skill before `gh issue create` or `gh issue edit`. It sets the type, `flow:*`, `effort:*` and
+`area:*` labels and the outcome-only body (goal, scope, acceptance) a worker thread needs. Never
+file an issue from raw `gh issue create` without it.
+
 ## "Start work on issue": worktree and autopilot session
 
 When the user says to start work on an issue (`#<issue>`), do not work on it in the current
-session. Create a worktree for the issue with `create_worktree` (`github_issue: <issue>`), then
+session. Create a worktree for the issue with `create_worktree` (`github_issue: <issue>`, plus `type` — `feat`, `fix`, `docs` or `chore` — when the issue has no type label), then
 `create_session` in that worktree with the prompt `/speckit-autopilot #<issue>`. Report the
 worktree and session id.
 
