@@ -597,7 +597,7 @@ pub(crate) fn watch_worker_exits(
                 })
                 .await;
             }
-            if !any || tick % EXIT_EVERY != 0 {
+            if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }
             let snapshot = directory.list().await;

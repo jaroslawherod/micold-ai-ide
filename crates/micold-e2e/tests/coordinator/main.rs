@@ -8,4 +8,5 @@
 mod support;
 
 mod messages;
+mod queue;
 mod tools;
