@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: feat/1727_triage-mcp-across-daemons
 started: 2026-12-08
 phase: milestones
-next_step: "M2 PR open; CI then merge by the orchestrator"
+next_step: "M2 PR 2683 open, main merged in (b3fbb7522) and semantic merge fixes reviewed CLEAN at 141c22055; CI then merge by the orchestrator"
 prs:
   - pr: 2290
     purpose: Design
@@ -19,6 +19,10 @@ prs:
     sha: 6c0f2f4feb8cb77d6582d0a6182a4d1c08d011d9
   - pr: 2490
     purpose: "M1 sessions of every daemon listed and read"
+    state: merged
+    sha: 6768880f6550cc2ce71bfce3d74deee415832dfd
+  - pr: 2683
+    purpose: "M2 per-daemon opt-out"
     state: open
 milestones:
   - id: M1
@@ -26,12 +30,13 @@ milestones:
     tier: full
     deliverable: "Sessions of every daemon listed and read"
     pr: 2490
-    state: open
+    state: merged
   - id: M2
     tasks: T019-T023
     tier: full
     deliverable: "Per-daemon opt-out"
-    state: queued
+    pr: 2683
+    state: open
   - id: M3
     tasks: T024-T026
     tier: full
@@ -53,7 +58,7 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: open
+    state: done
     pr: 2490
     gates:
       - gate: review
@@ -73,10 +78,10 @@ decisions:
     by: user
     evidence: "orchestrator prompt 2026-12-11"
   - id: D3
-    phase: review
+    phase: milestones
     question: "Were part 8's Review A/B round 6 and Review B (merge delta) round 4 rows genuine?"
     answer: "No: they were recorded without a fresh reviewer run (the real Review B on merge 1ef9a5363 returned CHANGES, 2 MAJOR + 1 MINOR, prose fix never re-reviewed). Superseded by Review A/B round 7, scope 2490, fresh reviewers, both CLEAN"
-    by: unit
+    by: agent-resolved
     evidence: part 9 honest re-review
 reviews:
   - review: Spec review
@@ -343,6 +348,66 @@ reviews:
     snapshot: "unknown:37d0876c884543fb32cac2cf181f58074c883d7b"
     head: 37d0876c884543fb32cac2cf181f58074c883d7b
     verdict: "CLEAN (sonnet, scoped on a8743b254..HEAD: main merge and docs only, M2 intact)"
+  - review: Review A
+    round: 4
+    scope: M2
+    snapshot: "3c0f9913e3d8dc0ad9a36c3c9478df1c41040828:b3fbb75222f570f6dfe061e10554093e46b2c41c"
+    head: b3fbb75222f570f6dfe061e10554093e46b2c41c
+    verdict: "CLEAN (sonnet, scoped on the main-merge conflict resolution in orchestrator_link dial.rs/mod.rs)"
+  - review: Review A
+    round: 5
+    scope: M2
+    snapshot: "189bf349a5ce8e0db99694c28a148c800a6e73ab:12d4bcfd40d3cdd3da2e44649bcd746bb637245c"
+    head: 12d4bcfd40d3cdd3da2e44649bcd746bb637245c
+    verdict: "CLEAN (sonnet, scoped on 12d4bcfd4: semantic merge fixes, hidden_from_peers in facts test, prepare before serve_tool_server)"
+  - review: Review A
+    round: 4
+    scope: "2683"
+    snapshot: "3c0f9913e3d8dc0ad9a36c3c9478df1c41040828:b3fbb75222f570f6dfe061e10554093e46b2c41c"
+    head: b3fbb75222f570f6dfe061e10554093e46b2c41c
+    verdict: "CLEAN (sonnet, scoped on the main-merge conflict resolution in orchestrator_link dial.rs/mod.rs)"
+  - review: Review A
+    round: 5
+    scope: "2683"
+    snapshot: "189bf349a5ce8e0db99694c28a148c800a6e73ab:12d4bcfd40d3cdd3da2e44649bcd746bb637245c"
+    head: 12d4bcfd40d3cdd3da2e44649bcd746bb637245c
+    verdict: "CLEAN (sonnet, scoped on 12d4bcfd4: semantic merge fixes, hidden_from_peers in facts test, prepare before serve_tool_server)"
+  - review: Review B
+    round: 4
+    scope: M2
+    snapshot: "189bf349a5ce8e0db99694c28a148c800a6e73ab:12d4bcfd40d3cdd3da2e44649bcd746bb637245c"
+    head: 12d4bcfd40d3cdd3da2e44649bcd746bb637245c
+    verdict: "CHANGES (sonnet, 1 MAJOR: facts.rs unrecorded in drift-M2.md; fixed by a drift line 141c22055, plan-drift.sh clean; Verify 11 passed)"
+  - review: Review B
+    round: 4
+    scope: "2683"
+    snapshot: "189bf349a5ce8e0db99694c28a148c800a6e73ab:12d4bcfd40d3cdd3da2e44649bcd746bb637245c"
+    head: 12d4bcfd40d3cdd3da2e44649bcd746bb637245c
+    verdict: "CHANGES (sonnet, 1 MAJOR: facts.rs unrecorded in drift-M2.md; fixed by a drift line 141c22055, plan-drift.sh clean; Verify 11 passed)"
+  - review: Review B
+    round: 5
+    scope: M2
+    snapshot: "e12d9c67fffb431e2236465c7445c623f3fc485a:141c2205524a11c94dec506250ab0dca65467faa"
+    head: 141c2205524a11c94dec506250ab0dca65467faa
+    verdict: "CLEAN (sonnet, scoped on the drift-M2 facts.rs line; plan-drift clean; Verify 11 passed)"
+  - review: Review A
+    round: 6
+    scope: M2
+    snapshot: "e12d9c67fffb431e2236465c7445c623f3fc485a:141c2205524a11c94dec506250ab0dca65467faa"
+    head: 141c2205524a11c94dec506250ab0dca65467faa
+    verdict: "CLEAN (no new round: 12d4bcfd4..HEAD is one drift-M2.md line, prose only, checked by Review B round 5; round 5 CLEAN on the code)"
+  - review: Review B
+    round: 5
+    scope: "2683"
+    snapshot: "e12d9c67fffb431e2236465c7445c623f3fc485a:141c2205524a11c94dec506250ab0dca65467faa"
+    head: 141c2205524a11c94dec506250ab0dca65467faa
+    verdict: "CLEAN (sonnet, scoped on the drift-M2 facts.rs line; plan-drift clean; Verify 11 passed)"
+  - review: Review A
+    round: 6
+    scope: "2683"
+    snapshot: "e12d9c67fffb431e2236465c7445c623f3fc485a:141c2205524a11c94dec506250ab0dca65467faa"
+    head: 141c2205524a11c94dec506250ab0dca65467faa
+    verdict: "CLEAN (no new round: 12d4bcfd4..HEAD is one drift-M2.md line, prose only, checked by Review B round 5; round 5 CLEAN on the code)"
 declined:
   - milestone: M1
     review: A
