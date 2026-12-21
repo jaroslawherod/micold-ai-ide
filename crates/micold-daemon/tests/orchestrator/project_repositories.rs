@@ -7,21 +7,6 @@ use micold_core::orchestrator::TenantId;
 use micold_daemon::orchestrator::db::projects::{RepositoryChange, RowChange, SqlProjectStore};
 use micold_daemon::orchestrator::db::StoreHandle;
 
-/// Each configured dialect: SQLite always, PostgreSQL when a server is set.
-fn handles() -> Vec<(&'static str, Arc<StoreHandle>, Box<dyn std::any::Any>)> {
-    let dir = tempfile::tempdir().unwrap();
-    let mut out: Vec<(&'static str, Arc<StoreHandle>, Box<dyn std::any::Any>)> = vec![(
-        "sqlite",
-        StoreHandle::open_sqlite(dir.path()).unwrap(),
-        Box::new(dir),
-    )];
-    if let Some(db) = super::store_support::PostgresDatabase::create() {
-        let handle = db.open();
-        out.push(("postgres", handle, Box::new(db)));
-    }
-    out
-}
-
 fn exec(handle: &StoreHandle, sql: &str) {
     let sql = sql.to_owned();
     let pool = handle.pool().clone();
@@ -66,7 +51,7 @@ fn repos(store: &SqlProjectStore, identity: &str) -> Vec<(String, String, Option
 
 #[test]
 fn migration_0021_gives_every_project_one_harness_repository_and_a_second_run_changes_nothing() {
-    for (dialect, handle, _keep) in handles() {
+    for (dialect, handle, _keep) in super::store_support::dialect_handles() {
         let tenant = TenantId::default().as_str().to_owned();
         // A pre-0021 registry: two projects sharing one URL, one with no URL, one placed.
         exec(
@@ -120,7 +105,7 @@ fn migration_0021_gives_every_project_one_harness_repository_and_a_second_run_ch
 
 #[test]
 fn repository_requests_refuse_with_their_code_and_keep_exactly_one_harness() {
-    for (dialect, handle, _keep) in handles() {
+    for (dialect, handle, _keep) in super::store_support::dialect_handles() {
         let s = store(&handle);
         let a = "example.invalid/acme/a";
         let change = RowChange {
@@ -251,7 +236,7 @@ fn placement_repositories(handle: &StoreHandle, identity: &str) -> Vec<(String, 
 /// project's own repository (the registry URL's), not whichever repository is the harness now.
 #[test]
 fn repository_ids_are_never_reused_and_placements_follow_their_repository() {
-    for (dialect, handle, _keep) in handles() {
+    for (dialect, handle, _keep) in super::store_support::dialect_handles() {
         let s = store(&handle);
         let a = "example.invalid/acme/a";
         s.update(

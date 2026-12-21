@@ -430,3 +430,19 @@ pub fn through_port(url: &str, port: u16) -> (String, String) {
     let out = format!("{}{user}127.0.0.1:{port}{}", &url[..start], &rest[end..]);
     (out, upstream)
 }
+
+/// Each configured dialect: SQLite always, PostgreSQL when a server is set.
+pub fn dialect_handles() -> Vec<(&'static str, Arc<StoreHandle>, Box<dyn std::any::Any>)> {
+    let dir = tempfile::tempdir().unwrap();
+    let mut out: Vec<(&'static str, Arc<StoreHandle>, Box<dyn std::any::Any>)> = vec![(
+        "sqlite",
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        Box::new(dir),
+    )];
+    if let Some(db) = PostgresDatabase::create() {
+        let handle = db.open();
+        out.push(("postgres", handle, Box::new(db)));
+    }
+    out
+}
+
