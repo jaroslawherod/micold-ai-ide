@@ -16,11 +16,7 @@ spec:
     {{- range $role := list "coordinator" "worker" }}
     {{- $r := index $t.roles $role }}
     {{ $role }}:
-      {{- /* The CRD holds one value per resource: limits, when given, must equal requests. */}}
-      {{- if and $r.cpu.limits (ne (toString $r.cpu.limits) (toString $r.cpu.requests)) }}{{ fail (printf "daemonTemplates.%s.roles.%s.cpu: limits must equal requests" $name $role) }}{{ end }}
-      {{- if and $r.memory.limits (ne (toString $r.memory.limits) (toString $r.memory.requests)) }}{{ fail (printf "daemonTemplates.%s.roles.%s.memory: limits must equal requests" $name $role) }}{{ end }}
-      cpuMilli: {{ include "micold.milli" $r.cpu.requests }}
-      memoryBytes: {{ include "micold.bytes" $r.memory.requests }}
+      {{- toYaml (pick $r "cpu" "memory") | nindent 6 }}
     {{- end }}
   storage:
     size: {{ $t.storage.size | quote }}

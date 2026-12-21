@@ -50,8 +50,8 @@ fn template() -> DaemonTemplateSpec {
     serde_json::from_value(json!({
         "image": "micold-daemon:dev",
         "roles": {
-            "coordinator": {"cpuMilli": 250, "memoryBytes": 268435456},
-            "worker": {"cpuMilli": 100, "memoryBytes": 134217728}
+            "coordinator": {"cpu": {"requests": "250m"}, "memory": {"requests": "256Mi"}},
+            "worker": {"cpu": {"requests": "100m"}, "memory": {"requests": "128Mi"}}
         },
         "storage": {"size": "1Gi"}
     }))

@@ -387,20 +387,3 @@ fails the render on the first unmet one; false is off (SC-004). An unknown backe
 {{- define "micold.provisionAdvertiseUrl" -}}
 {{- default (printf "https://%s-orchestrator-link.%s.svc:%d" (include "micold.fullname" .) .Release.Namespace (int .Values.link.port)) .Values.provisioner.advertiseUrl -}}
 {{- end }}
-
-{{/* A Kubernetes cpu quantity ("500m", "2", "0.5") as whole millicpus. */}}
-{{- define "micold.milli" -}}
-{{- $q := toString . -}}
-{{- if hasSuffix "m" $q -}}{{ int64 (trimSuffix "m" $q) }}{{- else -}}{{ int64 (mulf (float64 $q) 1000) }}{{- end -}}
-{{- end }}
-
-{{/* A Kubernetes memory quantity ("8Gi", "512Mi", "1G", "1073741824") as bytes. */}}
-{{- define "micold.bytes" -}}
-{{- $q := toString . -}}
-{{- $units := dict "Ki" 1024 "Mi" 1048576 "Gi" 1073741824 "Ti" 1099511627776 "K" 1000 "M" 1000000 "G" 1000000000 "T" 1000000000000 -}}
-{{- $n := int64 $q -}}
-{{- range $u, $m := $units -}}
-{{- if and (hasSuffix $u $q) (or (eq (len $u) 2) (not (hasSuffix "i" $q))) -}}{{- $n = mul (int64 (trimSuffix $u $q)) (int64 $m) -}}{{- end -}}
-{{- end -}}
-{{ $n }}
-{{- end }}
