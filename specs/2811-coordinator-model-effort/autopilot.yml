@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: feat/2811_choose-the-model-and-effort-of-a-coordinator-and
 started: 2026-12-21
-phase: tasks
-next_step: tasks unit
+phase: design-pr
+next_step: wait for design PR merge, then M1
 prs: []
 milestones:
   - id: M1
@@ -85,6 +85,12 @@ reviews:
     snapshot: "2cc6e7ffb56f407c5560df22d738bdf7bd054f35:235b7cb0ca27bc57e819d52148aaa2c845b1da75"
     head: 80d14cda67ec9eab2d079b43e7327f7b400798d3
     verdict: "CLEAN (1 MINOR fixed, prose only)"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "a619f72f4c30d2846e07cbec87b9284275005f11:66306dc4866137fec07e3db88b0c810fd3421993"
+    head: 4c0b5355d87f5f6abf20dcced545b07b95561ce8
+    verdict: "CLEAN (3 MINOR fixed)"
 declined: []
 handover: None.
 escalation: None.
