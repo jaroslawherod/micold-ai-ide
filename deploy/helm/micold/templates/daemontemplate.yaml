@@ -42,5 +42,8 @@ spec:
   {{- if $t.maxInstances }}
   maxInstances: {{ int64 $t.maxInstances }}
   {{- end }}
+  {{- if $t.rolloutConcurrency }}
+  rolloutConcurrency: {{ int64 $t.rolloutConcurrency }}
+  {{- end }}
 {{- end }}
 {{- end }}

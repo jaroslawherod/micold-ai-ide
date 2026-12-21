@@ -131,6 +131,36 @@ async fn the_service_account_token_is_read_at_every_call_and_the_namespace_is_pi
     );
 }
 
+/// #2460 C7 under #2794: a claim a pod still uses is `Terminating`, and the listener must see it.
+#[tokio::test]
+async fn a_deletion_timestamp_reads_as_deleting() {
+    let stub = stub(Box::new(|_| {
+        let mut claim = object("v", "u1");
+        claim["metadata"]["deletionTimestamp"] = json!("2026-12-21T09:57:43Z");
+        (200, claim)
+    }));
+    let (_dir, path) = token_file("t");
+    let cluster = adapter(&stub, &path);
+    assert!(
+        cluster
+            .get(ObjectKind::Pvc, "v")
+            .await
+            .unwrap()
+            .unwrap()
+            .deleting
+    );
+    let stub = self::stub(Box::new(|_| (200, object("v", "u1"))));
+    let cluster = adapter(&stub, &path);
+    assert!(
+        !cluster
+            .get(ObjectKind::Pvc, "v")
+            .await
+            .unwrap()
+            .unwrap()
+            .deleting
+    );
+}
+
 #[tokio::test]
 async fn create_posts_the_object_and_a_missing_object_is_none() {
     let stub = stub(Box::new(|s| {
@@ -223,6 +253,46 @@ async fn a_delete_carries_the_uid_precondition_and_a_missing_object_is_fine() {
         serde_json::from_str::<Value>(&seen[0].body).unwrap()["preconditions"]["uid"],
         "u9"
     );
+}
+
+/// #2794: the listener's Deployments live in the `apps` group; a patch is a JSON merge patch and
+/// the view carries the generation and replicas the workload status is read against.
+#[tokio::test]
+async fn deployments_are_in_the_apps_group_and_a_patch_is_a_merge_patch() {
+    let stub = stub(Box::new(|_| {
+        (
+            200,
+            json!({"metadata": {"name": "micold-d1", "uid": "u3", "generation": 4},
+                "spec": {"replicas": 0}, "status": {"observedGeneration": 4}}),
+        )
+    }));
+    let (_dir, path) = token_file("t");
+    let cluster = adapter(&stub, &path);
+    let got = cluster
+        .get(ObjectKind::Deployment, "micold-d1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((got.generation, got.replicas), (Some(4), Some(0)));
+    let patch = json!({"spec": {"replicas": 0}});
+    let patched = cluster
+        .patch(ObjectKind::Deployment, "micold-d1", &patch)
+        .await
+        .unwrap();
+    assert_eq!(patched.uid, "u3");
+    let seen = stub.seen.lock().unwrap().clone();
+    assert_eq!(
+        seen[0].path,
+        "/apis/apps/v1/namespaces/sessions/deployments/micold-d1"
+    );
+    assert_eq!(
+        (seen[1].method.as_str(), seen[1].path.as_str()),
+        (
+            "PATCH",
+            "/apis/apps/v1/namespaces/sessions/deployments/micold-d1"
+        )
+    );
+    assert_eq!(serde_json::from_str::<Value>(&seen[1].body).unwrap(), patch);
 }
 
 #[tokio::test]

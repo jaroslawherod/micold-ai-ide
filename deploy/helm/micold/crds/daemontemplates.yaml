@@ -201,6 +201,12 @@
                     ],
                     "type": "object"
                   },
+                  "rolloutConcurrency": {
+                    "description": "How many instances of the template roll out a template change at once (#2794).",
+                    "format": "uint32",
+                    "minimum": 1,
+                    "type": "integer"
+                  },
                   "storage": {
                     "description": "The volume.",
                     "properties": {

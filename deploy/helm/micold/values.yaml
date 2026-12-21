@@ -94,6 +94,8 @@ daemonTemplates:
     # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
     env: []
     maxInstances: 4
+    # Instances of this template that roll out a template change at once (#2794); the rest wait.
+    rolloutConcurrency: 1
 
 orchestrator:
   # 1, or 0 only while the local stack restores a database (#2657 M4): an orchestrator started on

@@ -143,6 +143,14 @@ fn default_max_instances() -> u32 {
     DEFAULT_MAX_INSTANCES
 }
 
+fn default_rollout_concurrency() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
+}
+
 /// The desired shape of every instance made from a template.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "camelCase")]
@@ -164,6 +172,13 @@ pub struct DaemonTemplateSpec {
     #[serde(default = "default_max_instances")]
     #[schemars(range(min = 1))]
     pub max_instances: u32,
+    /// How many instances of the template roll out a template change at once (#2794).
+    #[serde(
+        default = "default_rollout_concurrency",
+        skip_serializing_if = "is_one"
+    )]
+    #[schemars(range(min = 1))]
+    pub rollout_concurrency: u32,
 }
 
 fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
@@ -215,6 +230,9 @@ impl DaemonTemplateSpec {
         }
         if self.max_instances == 0 {
             return Some("maxInstances must be at least 1".into());
+        }
+        if self.rollout_concurrency == 0 {
+            return Some("rolloutConcurrency must be at least 1".into());
         }
         let mut seen = std::collections::BTreeSet::new();
         for secret in &self.allowed_secrets {
@@ -342,6 +360,8 @@ pub enum Phase {
     Starting,
     /// The pod runs.
     Ready,
+    /// A template change is rolling out to the instance, or waits its turn (#2794).
+    Updating,
     /// The pod is deleted, the volume kept.
     Suspended,
     /// The listener gave up; terminal until replaced.
@@ -355,7 +375,7 @@ impl Phase {
     pub fn counts(self) -> bool {
         matches!(
             self,
-            Phase::Creating | Phase::Starting | Phase::Ready | Phase::Suspended
+            Phase::Creating | Phase::Starting | Phase::Ready | Phase::Updating | Phase::Suspended
         )
     }
 }
@@ -387,6 +407,10 @@ pub enum Reason {
     NameClash,
     /// Something unexpected.
     Internal,
+    /// A template change waits for other instances of the template to finish rolling out.
+    RolloutPending,
+    /// The template's storage differs from the instance's claim, which is not changed.
+    StorageDrift,
 }
 
 impl DaemonInstanceStatus {
@@ -411,7 +435,7 @@ impl DaemonInstanceStatus {
 
 impl Reason {
     /// Every reason.
-    pub const ALL: [Reason; 12] = [
+    pub const ALL: [Reason; 14] = [
         Reason::TemplateMissing,
         Reason::TemplateInvalid,
         Reason::TemplateFull,
@@ -424,6 +448,8 @@ impl Reason {
         Reason::EnrollmentTokenUnavailable,
         Reason::NameClash,
         Reason::Internal,
+        Reason::RolloutPending,
+        Reason::StorageDrift,
     ];
 
     /// The reason in plain words.
@@ -443,6 +469,12 @@ impl Reason {
             }
             Reason::NameClash => "an object of the daemon's name belongs to something else",
             Reason::Internal => "the listener failed unexpectedly",
+            Reason::RolloutPending => {
+                "a template change waits for other instances of the template to roll out"
+            }
+            Reason::StorageDrift => {
+                "the template's storage differs from the volume claim, which is not changed"
+            }
         }
     }
 }
@@ -459,12 +491,18 @@ pub struct DaemonInstanceStatus {
     /// Why, in plain words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// The pod, once created.
+    /// The instance's current pod, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_name: Option<String>,
+    /// The instance's Deployment (#2794), once applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workload_name: Option<String>,
     /// The template generation the pod was built from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_generation: Option<i64>,
+    /// The hash of the template inputs the Deployment's pod template was built from (#2794).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub template_hash: Option<String>,
     /// Failed attempts so far.
     #[serde(default)]
     pub attempts: u32,
@@ -484,7 +522,9 @@ impl DaemonInstanceStatus {
             reason: None,
             message: None,
             pod_name: None,
+            workload_name: None,
             template_generation: None,
+            template_hash: None,
             attempts: 0,
             last_transition_time: None,
             observed_generation: None,

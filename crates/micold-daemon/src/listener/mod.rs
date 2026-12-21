@@ -103,17 +103,23 @@ async fn serve(config: ListenerConfig) -> std::io::Result<()> {
         ca.as_deref(),
     );
     let wake = Arc::new(tokio::sync::Notify::new());
-    let watched = store::instances_api(client.clone(), &config.namespace);
-    let notify = wake.clone();
-    tokio::spawn(async move {
-        let mut events =
-            kube::runtime::watcher(watched, kube::runtime::watcher::Config::default()).boxed();
-        while let Some(event) = events.next().await {
-            if event.is_ok() {
-                notify.notify_one();
+    // An instance or a template event wakes a pass; a pass reconciles every instance, so a
+    // template edit reaches every instance that names it.
+    for watched in [
+        store::instances_api(client.clone(), &config.namespace),
+        store::templates_api(client.clone(), &config.namespace),
+    ] {
+        let notify = wake.clone();
+        tokio::spawn(async move {
+            let mut events =
+                kube::runtime::watcher(watched, kube::runtime::watcher::Config::default()).boxed();
+            while let Some(event) = events.next().await {
+                if event.is_ok() {
+                    notify.notify_one();
+                }
             }
-        }
-    });
+        });
+    }
     let listener = run::Listener {
         exec: executor::Executor {
             store: Arc::new(store::KubeStore::new(client.clone(), &config.namespace)),

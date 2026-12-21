@@ -2,7 +2,8 @@
 
 From #2689 the chart runs provisioned daemons through Kubernetes objects by default (the `crd`
 backend): the orchestrator writes a `DaemonInstance` for each daemon you start, and the **daemon
-listener**, a small Deployment in your release, turns it into the pod, volume claim and Secrets.
+listener**, a small Deployment in your release, turns it into a one-replica Deployment (whose pod
+Kubernetes makes and restarts), volume claim and Secrets.
 What a pod may be is set by the cluster administrator in a `DaemonTemplate`, never by the owner's
 settings.
 
@@ -29,6 +30,16 @@ settings.
   with `provisioner.enabled: false`.
 - Installs that used #1957's pod provisioner must pin `provisioner.backend: pod` before upgrading;
   the default backend is now `crd`. The two backends are never mixed.
+- From #2794 each instance runs as a Deployment (`micold-<id>`, one replica, strategy `Recreate`),
+  and the listener may no longer create or delete pods. On upgrade the listener moves an instance
+  that still has a bare pod `micold-<id>` once: it deletes that pod first (so two pods never share
+  the daemon's identity or its `ReadWriteOnce` claim), then applies the Deployment on the same claim
+  and Secrets. The daemon is offline for that restart. Re-apply the CRDs (step 1) first: the status
+  gains `workloadName`.
+- From #2794 M2 a template change rolls out to running daemons (see [Template changes](#template-changes)).
+  The first listener of that version rolls every instance once, since earlier Deployments carry no
+  template hash. Re-apply the CRDs (step 1) first: the template gains `rolloutConcurrency`, the
+  status `templateHash` and the phase `Updating`.
 
 ## Values
 
@@ -45,10 +56,29 @@ settings.
 
 A template sets the image, the CPU and memory of each role (`coordinator`, `worker`), the
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may
-mount (`allowedSecrets`) and `maxInstances`, the number of running daemons it allows.
+mount (`allowedSecrets`), `maxInstances`, the number of running daemons it allows, and
+`rolloutConcurrency` (default 1), how many of its daemons take a template change at once.
 
 A coordinator's own daemon ([Coordinators](coordinators.md#a-daemon-of-its-own)) is made from the
 template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`.
+
+## Template changes
+
+The listener watches templates. When a template's image, role resources, `env` or `allowedSecrets`
+change, it replaces each running daemon's pod template; Kubernetes stops the old pod, then starts
+the new one on the same volume claim. The daemon is offline for that restart, and its running
+sessions are interrupted and recovered as after any daemon restart. At most `rolloutConcurrency`
+daemons of a template roll at once; the others are `Updating` with reason `RolloutPending` until
+an earlier one is `Ready`. A rollout whose pod never runs (`ImagePull`, `CrashLoop`) holds the rest:
+fix the template and the queue moves on.
+
+A new Micold version reaches the daemons the same way: the chart renders each template's `image`
+from `daemons.image` (when the template sets none), so `helm upgrade` edits the templates. A
+listener restart, or an upgrade that changes none of these inputs, replaces no pod.
+
+`storage.size` and `storage.className` are not rolled out: a volume claim keeps what it was made
+with. A daemon whose claim differs from its template stays as it is and shows reason `StorageDrift`
+with the difference; remove and add the daemon to get the new volume.
 
 ## Retention
 
@@ -66,7 +96,11 @@ a kept claim would only pile up. With `keep` no coordinator daemon is made and t
 kubectl get daemoninstances -n <sessions namespace>
 ```
 
-lists each instance with its role, phase and reason. `TemplateFull` means the template's
+lists each instance with its role, phase, reason and current pod; `status.workloadName` names its
+Deployment, and `status.templateGeneration` and `status.templateHash` the template it runs, so an
+instance that lags its template shows there. Stopping a daemon scales the Deployment to 0 replicas; a pod that crashes or cannot
+pull its image is retried by Kubernetes, and the instance stays `Starting` with the reason
+(`CrashLoop`, `ImagePull`) until it runs. `TemplateFull` means the template's
 `maxInstances` is reached; `Unsupported` is a worker instance (workers run inside a coordinator's
 pod). A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
 attempt.
