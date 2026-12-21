@@ -1,14 +1,15 @@
-//! The listener's decision for one instance (FR-003, FR-008, FR-010, FR-017): from the instance,
-//! its template and what the cluster holds, the actions to take. Pure; the listener's executor
-//! runs the actions and stamps `lastTransitionTime`.
+//! The listener's decision for one instance (FR-003, FR-008, FR-010, FR-017; #2794 M1): from the
+//! instance, its template and what the cluster holds, the actions to take. Pure; the listener's
+//! executor runs the actions and stamps `lastTransitionTime`. An instance runs as one Deployment
+//! ([`super::workload`]); Kubernetes, not the listener, replaces its pod.
 
 use std::time::Duration;
 
-use super::retry;
 use super::spec::{
     settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason,
     Retention, Role,
 };
+pub use super::workload::Workload;
 use crate::orchestrator::provisioning::KubernetesSettings;
 
 /// How soon an instance whose pod is being made or starting is looked at again, so `Ready`
@@ -41,8 +42,14 @@ pub struct Observed<'a> {
     pub template: Option<(&'a DaemonTemplateSpec, i64)>,
     /// Other instances of the template that count against `maxInstances`.
     pub others_counted: u32,
-    /// The pod.
+    /// The instance's Deployment, when it exists.
+    pub workload: Option<Workload>,
+    /// The Deployment's pod, only for failure reasons.
     pub pod: PodState,
+    /// That pod's name.
+    pub pod_name: Option<&'a str>,
+    /// A bare pod #2689 made (M7), which the Deployment replaces.
+    pub bare_pod: bool,
     /// Whether any of the instance's Secrets exist.
     pub secrets: bool,
     /// Whether the instance's volume claim exists.
@@ -54,16 +61,23 @@ pub struct Observed<'a> {
 pub enum Action {
     /// Add the listener's finalizer.
     AddFinalizer,
-    /// Create the Secrets, the volume claim when absent, and the pod from `settings`.
-    Create {
+    /// Create the Secrets, the volume claim when absent, and the Deployment from `settings`.
+    ApplyWorkload {
         /// The pod's settings, from the template only (FR-005).
         settings: KubernetesSettings,
         /// Whether the volume claim must be created (absent) or reused.
         pvc: bool,
+        /// The Deployment's replicas.
+        replicas: u32,
     },
-    /// Delete the pod; Secrets and the volume stay.
-    DeletePod,
-    /// Delete the pod and Secrets, and the volume claim unless `keep_pvc`.
+    /// Set the Deployment's replicas: 0 suspends, 1 resumes on the same claim.
+    ScaleWorkload {
+        /// The replicas.
+        replicas: u32,
+    },
+    /// Delete the bare pod #2689 made; the claim and Secrets stay for the Deployment (migration).
+    DeleteBarePod,
+    /// Delete the Deployment, any bare pod and the Secrets, and the volume claim unless `keep_pvc`.
     DeleteOwned {
         /// Retention `keep`.
         keep_pvc: bool,
@@ -88,6 +102,7 @@ pub fn plan(
     let mut out = Vec::new();
     let mut set = |out: &mut Vec<Action>, mut next: DaemonInstanceStatus| {
         next.observed_generation = Some(observed.generation);
+        next.pod_name = observed.pod_name.map(str::to_owned);
         if next.phase == prev.phase {
             next.last_transition_time = prev.last_transition_time.clone();
         }
@@ -100,8 +115,11 @@ pub fn plan(
         let keep_pvc = observed
             .template
             .is_some_and(|(t, _)| t.storage.retention == Retention::Keep);
-        let leftovers =
-            observed.pod != PodState::Absent || observed.secrets || (observed.pvc && !keep_pvc);
+        let leftovers = observed.workload.is_some()
+            || observed.bare_pod
+            || observed.pod != PodState::Absent
+            || observed.secrets
+            || (observed.pvc && !keep_pvc);
         if leftovers {
             set(&mut out, carry(&prev, Phase::Terminating, None));
             out.push(Action::DeleteOwned { keep_pvc });
@@ -123,38 +141,44 @@ pub fn plan(
         );
         return out;
     }
+    // Migration (M7 to M1): the bare pod goes first, so two pods of one daemon never share its
+    // identity or its `ReadWriteOnce` claim; the Deployment follows on the same claim and Secrets.
+    if observed.bare_pod {
+        out.push(Action::DeleteBarePod);
+    }
     if spec.suspended {
-        if observed.pod != PodState::Absent {
-            out.push(Action::DeletePod);
+        if observed.workload.is_some_and(|w| w.replicas != 0) {
+            out.push(Action::ScaleWorkload { replicas: 0 });
         }
         set(&mut out, carry(&prev, Phase::Suspended, None));
         return out;
     }
-    match observed.pod {
-        PodState::Running => set(&mut out, carry(&prev, Phase::Ready, None)),
-        PodState::Pending => {
-            set(&mut out, carry(&prev, Phase::Starting, None));
+    let Some(workload) = observed.workload else {
+        apply(spec, &prev, observed, &mut out, &mut set);
+        return out;
+    };
+    if workload.replicas == 0 {
+        out.push(Action::ScaleWorkload { replicas: 1 });
+        set(&mut out, carry(&prev, Phase::Starting, None));
+        out.push(Action::RequeueAfter(STARTING_POLL));
+    } else if workload.ready {
+        set(&mut out, carry(&prev, Phase::Ready, None));
+    } else {
+        // Kubernetes retries a crash loop or a pull failure; the listener only names it.
+        let reason = match observed.pod {
+            PodState::Failing(reason) => Some(reason),
+            _ if workload.stalled => Some(Reason::Unschedulable),
+            _ => None,
+        };
+        set(&mut out, carry(&prev, Phase::Starting, reason));
+        if reason.is_none() {
             out.push(Action::RequeueAfter(STARTING_POLL));
         }
-        PodState::Failing(reason) => {
-            let mut next = carry(&prev, Phase::Creating, Some(reason));
-            next.attempts = prev.attempts + 1;
-            if retry::exhausted(next.attempts) {
-                next.phase = Phase::Failed;
-                set(&mut out, next);
-            } else {
-                let wait = retry::backoff(next.attempts);
-                out.push(Action::DeletePod);
-                set(&mut out, next);
-                out.push(Action::RequeueAfter(wait));
-            }
-        }
-        PodState::Absent => create(spec, &prev, observed, &mut out, &mut set),
     }
     out
 }
 
-fn create(
+fn apply(
     spec: &DaemonInstanceSpec,
     prev: &DaemonInstanceStatus,
     observed: &Observed<'_>,
@@ -174,25 +198,26 @@ fn create(
     if !prev.counts() && observed.others_counted >= template.max_instances {
         return set(out, pending(Reason::TemplateFull));
     }
-    out.push(Action::Create {
+    out.push(Action::ApplyWorkload {
         settings: settings_for(template, spec.role),
         pvc: !observed.pvc,
+        replicas: 1,
     });
     let mut next = carry(prev, Phase::Creating, None);
-    next.pod_name = Some(super::names::instance_name(&spec.daemon_id));
+    next.workload_name = Some(super::names::instance_name(&spec.daemon_id));
     next.template_generation = Some(generation);
     set(out, next);
     out.push(Action::RequeueAfter(STARTING_POLL));
 }
 
-/// `prev` moved to `phase` with `reason`, keeping the pod, generation and attempts.
+/// `prev` moved to `phase` with `reason`, keeping the workload, generation and attempts.
 fn carry(
     prev: &DaemonInstanceStatus,
     phase: Phase,
     reason: Option<Reason>,
 ) -> DaemonInstanceStatus {
     let base = DaemonInstanceStatus {
-        pod_name: prev.pod_name.clone(),
+        workload_name: prev.workload_name.clone(),
         template_generation: prev.template_generation,
         attempts: prev.attempts,
         ..DaemonInstanceStatus::new(phase)
@@ -242,15 +267,26 @@ mod tests {
             has_finalizer: true,
             template: Some((t, 3)),
             others_counted: 0,
+            workload: None,
             pod: PodState::Absent,
+            pod_name: None,
+            bare_pod: false,
             secrets: false,
             pvc: false,
         }
     }
 
+    fn workload(replicas: u32, ready: bool) -> Option<Workload> {
+        Some(Workload {
+            replicas,
+            ready,
+            stalled: false,
+        })
+    }
+
     fn status(phase: Phase) -> DaemonInstanceStatus {
         DaemonInstanceStatus {
-            pod_name: Some("micold-d1".into()),
+            workload_name: Some("micold-d1".into()),
             template_generation: Some(3),
             observed_generation: Some(1),
             ..DaemonInstanceStatus::new(phase)
@@ -264,73 +300,143 @@ mod tests {
         })
     }
 
-    fn creates(actions: &[Action]) -> Option<bool> {
+    fn applies(actions: &[Action]) -> Option<(bool, u32)> {
         actions.iter().find_map(|a| match a {
-            Action::Create { pvc, .. } => Some(*pvc),
+            Action::ApplyWorkload { pvc, replicas, .. } => Some((*pvc, *replicas)),
             _ => None,
         })
     }
 
+    fn deletes_a_pod(actions: &[Action]) -> bool {
+        actions
+            .iter()
+            .any(|a| matches!(a, Action::DeleteBarePod | Action::DeleteOwned { .. }))
+    }
+
     #[test]
-    fn a_new_instance_gets_the_finalizer_and_its_objects() {
+    fn a_new_instance_gets_the_finalizer_and_a_one_replica_workload() {
         let t = template();
         let mut o = observed(&t);
         o.has_finalizer = false;
         let actions = plan(&spec(), None, &o);
         assert_eq!(actions[0], Action::AddFinalizer);
-        assert_eq!(creates(&actions), Some(true));
+        assert_eq!(applies(&actions), Some((true, 1)));
         assert_eq!(phase_set(&actions), Some((Phase::Creating, None)));
         let Some(Action::SetStatus(s)) = actions.iter().find(|a| matches!(a, Action::SetStatus(_)))
         else {
             panic!("{actions:?}")
         };
-        assert_eq!(s.pod_name.as_deref(), Some("micold-d1"));
+        assert_eq!(s.workload_name.as_deref(), Some("micold-d1"));
+        assert_eq!(s.pod_name, None);
         assert_eq!(s.template_generation, Some(3));
     }
 
     #[test]
-    fn the_phase_follows_the_pod() {
+    fn the_phase_follows_the_workload_and_names_its_pod() {
         let t = template();
         let mut o = observed(&t);
+        o.workload = workload(1, false);
         o.pod = PodState::Pending;
         let a = plan(&spec(), Some(&status(Phase::Creating)), &o);
         assert_eq!(phase_set(&a), Some((Phase::Starting, None)));
         assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)));
+        assert!(
+            applies(&a).is_none(),
+            "an existing workload is not applied again"
+        );
         let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
         assert_eq!(a, vec![Action::RequeueAfter(STARTING_POLL)]);
+        o.workload = workload(1, true);
         o.pod = PodState::Running;
+        o.pod_name = Some("micold-d1-7c9f-abcde");
         let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
-        assert_eq!(phase_set(&a), Some((Phase::Ready, None)));
-        assert!(plan(&spec(), Some(&status(Phase::Ready)), &o).is_empty());
+        let Some(Action::SetStatus(s)) = a.first() else {
+            panic!("{a:?}")
+        };
+        assert_eq!((s.phase, s.reason), (Phase::Ready, None));
+        assert_eq!(s.pod_name.as_deref(), Some("micold-d1-7c9f-abcde"));
+        assert!(plan(&spec(), Some(s), &o).is_empty());
     }
 
     #[test]
-    fn a_ready_instance_whose_pod_is_gone_is_repaired_on_the_same_volume() {
+    fn a_ready_instance_whose_pod_is_gone_waits_for_kubernetes() {
+        let t = template();
+        let mut o = observed(&t);
+        o.pvc = true;
+        o.secrets = true;
+        o.workload = workload(1, false);
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        assert!(applies(&a).is_none());
+        assert!(!deletes_a_pod(&a));
+        assert_eq!(phase_set(&a), Some((Phase::Starting, None)));
+    }
+
+    #[test]
+    fn a_missing_workload_is_applied_again_on_the_same_volume() {
         let t = template();
         let mut o = observed(&t);
         o.pvc = true;
         o.secrets = true;
         let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
-        assert_eq!(creates(&a), Some(false));
+        assert_eq!(applies(&a), Some((false, 1)));
         assert_eq!(phase_set(&a), Some((Phase::Creating, None)));
     }
 
     #[test]
-    fn suspend_deletes_the_pod_and_resume_reuses_the_volume() {
+    fn suspend_scales_to_zero_and_resume_scales_back_on_the_volume() {
         let t = template();
         let mut o = observed(&t);
+        o.workload = workload(1, true);
         o.pod = PodState::Running;
         o.pvc = true;
         let mut s = spec();
         s.suspended = true;
         let a = plan(&s, Some(&status(Phase::Ready)), &o);
-        assert!(a.contains(&Action::DeletePod));
-        assert!(creates(&a).is_none());
+        assert!(a.contains(&Action::ScaleWorkload { replicas: 0 }));
+        assert!(!deletes_a_pod(&a), "no pod delete: {a:?}");
+        assert!(applies(&a).is_none());
         assert_eq!(phase_set(&a), Some((Phase::Suspended, None)));
+        o.workload = workload(0, false);
         o.pod = PodState::Absent;
+        assert!(plan(&s, Some(&status(Phase::Suspended)), &o).is_empty());
         s.suspended = false;
         let a = plan(&s, Some(&status(Phase::Suspended)), &o);
-        assert_eq!(creates(&a), Some(false));
+        assert!(a.contains(&Action::ScaleWorkload { replicas: 1 }));
+        assert!(applies(&a).is_none());
+        assert_eq!(phase_set(&a), Some((Phase::Starting, None)));
+    }
+
+    #[test]
+    fn a_bare_pod_is_deleted_before_the_workload_is_applied_once() {
+        let t = template();
+        let mut o = observed(&t);
+        o.bare_pod = true;
+        o.pod = PodState::Running;
+        o.pvc = true;
+        o.secrets = true;
+        let mut m7 = status(Phase::Ready);
+        m7.workload_name = None;
+        m7.pod_name = Some("micold-d1".into());
+        let a = plan(&spec(), Some(&m7), &o);
+        let delete = a.iter().position(|x| *x == Action::DeleteBarePod);
+        let apply = a
+            .iter()
+            .position(|x| matches!(x, Action::ApplyWorkload { .. }));
+        assert!(delete.is_some() && delete < apply, "{a:?}");
+        assert_eq!(applies(&a), Some((false, 1)), "the claim is reused");
+        // Migrated: no bare pod, the workload runs; nothing is deleted again.
+        o.bare_pod = false;
+        o.workload = workload(1, true);
+        let a = plan(&spec(), Some(&status(Phase::Creating)), &o);
+        assert!(!deletes_a_pod(&a) && applies(&a).is_none(), "{a:?}");
+        // A suspended M7 instance loses only its bare pod, if any.
+        let mut s = spec();
+        s.suspended = true;
+        o.bare_pod = true;
+        o.workload = None;
+        let a = plan(&s, Some(&m7), &o);
+        assert!(a.contains(&Action::DeleteBarePod));
+        assert!(applies(&a).is_none());
     }
 
     #[test]
@@ -342,7 +448,7 @@ mod tests {
             name: "micold-c".into(),
         });
         let a = plan(&s, None, &observed(&t));
-        assert!(creates(&a).is_none());
+        assert!(applies(&a).is_none());
         assert_eq!(
             phase_set(&a),
             Some((Phase::Pending, Some(Reason::Unsupported)))
@@ -362,14 +468,14 @@ mod tests {
         // Admitted but waiting on its token: it keeps its slot and is not turned away.
         let waiting = DaemonInstanceStatus::new(Phase::Pending)
             .with_reason(Reason::EnrollmentTokenUnavailable);
-        assert_eq!(creates(&plan(&spec(), Some(&waiting), &o)), Some(true));
-        assert!(creates(&a).is_none());
+        assert!(applies(&plan(&spec(), Some(&waiting), &o)).is_some());
+        assert!(applies(&a).is_none());
         let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
-        assert!(creates(&a).is_some(), "a counted instance is repaired");
+        assert!(applies(&a).is_some(), "a counted instance is repaired");
     }
 
     #[test]
-    fn a_missing_or_invalid_template_holds_creation_and_leaves_a_running_pod() {
+    fn a_missing_or_invalid_template_holds_creation_and_leaves_a_running_workload() {
         let mut bad = template();
         bad.image = String::new();
         let mut o = observed(&bad);
@@ -384,15 +490,15 @@ mod tests {
             phase_set(&a),
             Some((Phase::Pending, Some(Reason::TemplateMissing)))
         );
-        o.pod = PodState::Running;
+        o.workload = workload(1, true);
         assert!(plan(&spec(), Some(&status(Phase::Ready)), &o).is_empty());
         let t = template();
         let mut changed = observed(&t);
         changed.template = Some((&t, 9));
-        changed.pod = PodState::Running;
+        changed.workload = workload(1, true);
         assert!(
             plan(&spec(), Some(&status(Phase::Ready)), &changed).is_empty(),
-            "a template change leaves the running pod"
+            "a template change leaves the running workload (M2 rolls it out)"
         );
     }
 
@@ -401,15 +507,26 @@ mod tests {
         let t = template();
         let mut o = observed(&t);
         o.deleting = true;
-        o.pod = PodState::Running;
+        o.workload = workload(1, true);
         o.secrets = true;
         o.pvc = true;
         let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
         assert!(a.contains(&Action::DeleteOwned { keep_pvc: false }));
         assert_eq!(phase_set(&a), Some((Phase::Terminating, None)));
-        o.pod = PodState::Absent;
+        o.workload = None;
         o.secrets = false;
         o.pvc = false;
+        o.pod = PodState::Running;
+        let a = plan(&spec(), Some(&status(Phase::Terminating)), &o);
+        assert!(
+            a.contains(&Action::DeleteOwned { keep_pvc: false }),
+            "the workload's pod is still going"
+        );
+        o.pod = PodState::Absent;
+        o.bare_pod = true;
+        let a = plan(&spec(), Some(&status(Phase::Terminating)), &o);
+        assert!(a.contains(&Action::DeleteOwned { keep_pvc: false }));
+        o.bare_pod = false;
         let a = plan(&spec(), Some(&status(Phase::Terminating)), &o);
         assert_eq!(a, [Action::RemoveFinalizer]);
     }
@@ -442,25 +559,38 @@ mod tests {
     }
 
     #[test]
-    fn a_failing_pod_is_retried_with_backoff_then_failed() {
+    fn a_failing_pod_is_named_and_left_to_kubernetes() {
         let t = template();
         let mut o = observed(&t);
+        o.workload = workload(1, false);
         o.pod = PodState::Failing(Reason::ImagePull);
-        let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
-        assert!(a.contains(&Action::DeletePod));
-        assert!(a.contains(&Action::RequeueAfter(Duration::from_secs(5))));
-        assert_eq!(
-            phase_set(&a),
-            Some((Phase::Creating, Some(Reason::ImagePull)))
-        );
         let mut last = status(Phase::Starting);
         last.attempts = 4;
         let a = plan(&spec(), Some(&last), &o);
         assert_eq!(
             phase_set(&a),
-            Some((Phase::Failed, Some(Reason::ImagePull)))
+            Some((Phase::Starting, Some(Reason::ImagePull)))
         );
-        assert!(!a.contains(&Action::DeletePod));
+        assert!(!deletes_a_pod(&a) && applies(&a).is_none(), "{a:?}");
+        let Some(Action::SetStatus(s)) = a.first() else {
+            panic!("{a:?}")
+        };
+        assert_eq!(s.attempts, 4, "attempts count apply errors only");
+        o.pod = PodState::Pending;
+        o.workload = Some(Workload {
+            replicas: 1,
+            ready: false,
+            stalled: true,
+        });
+        let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
+        assert_eq!(
+            phase_set(&a),
+            Some((Phase::Starting, Some(Reason::Unschedulable)))
+        );
+        o.workload = workload(1, true);
+        o.pod = PodState::Running;
+        let a = plan(&spec(), Some(&status(Phase::Starting)), &o);
+        assert_eq!(phase_set(&a), Some((Phase::Ready, None)));
     }
 
     #[test]

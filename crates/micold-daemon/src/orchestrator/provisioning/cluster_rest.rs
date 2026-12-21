@@ -83,8 +83,9 @@ impl RestCluster {
 impl Inner {
     fn collection(&self, kind: ObjectKind) -> String {
         format!(
-            "{}/api/v1/namespaces/{}/{}",
+            "{}/{}/namespaces/{}/{}",
             self.base,
+            kind.api(),
             self.namespace,
             kind.plural()
         )
@@ -116,6 +117,12 @@ impl Inner {
                 .post(url)
                 .header("Authorization", &auth)
                 .header("Content-Type", "application/json")
+                .send(body),
+            ("PATCH", Some(body)) => self
+                .agent
+                .patch(url)
+                .header("Authorization", &auth)
+                .header("Content-Type", "application/merge-patch+json")
                 .send(body),
             ("DELETE", body) => self
                 .agent
@@ -156,6 +163,8 @@ fn view_of(object: &Value) -> ObjectView {
             })
             .unwrap_or_default(),
         status: object["status"].clone(),
+        generation: object["metadata"]["generation"].as_i64(),
+        replicas: object["spec"]["replicas"].as_i64(),
     }
 }
 
@@ -214,6 +223,24 @@ impl Cluster for RestCluster {
                 200..=299 => Ok(Some(view_of(&reply))),
                 404 => Ok(None),
                 _ => Err(error_of("get", kind, status, &reply)),
+            }
+        }))
+    }
+
+    fn patch<'a>(
+        &'a self,
+        kind: ObjectKind,
+        name: &'a str,
+        patch: &'a Value,
+    ) -> BoxFuture<'a, Result<ObjectView, ClusterError>> {
+        let (name, body) = (name.to_owned(), patch.to_string());
+        Box::pin(blocking(&self.inner, move |c| {
+            let url = format!("{}/{name}", c.collection(kind));
+            let (status, reply) = c.send("PATCH", &url, Some(body))?;
+            if (200..300).contains(&status) {
+                Ok(view_of(&reply))
+            } else {
+                Err(error_of("patch", kind, status, &reply))
             }
         }))
     }

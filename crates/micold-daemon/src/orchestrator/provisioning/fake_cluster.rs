@@ -1,5 +1,8 @@
 //! A [`Cluster`] in memory for the pod provisioner's tests (#1957, T030): it keeps what was
-//! created, can refuse a create and reports a scripted pod status.
+//! created, can refuse a create and reports a scripted pod status. It also plays the Deployment
+//! controller (#2794): before every call, each Deployment has `spec.replicas` pods named
+//! `<deployment>-rs-<n>` (made and deleted without a call of their own) and a status that counts
+//! them.
 
 use std::collections::BTreeMap;
 use std::sync::Mutex;
@@ -71,7 +74,8 @@ impl FakeCluster {
 
     /// Names of the objects of `kind` that exist.
     pub fn names(&self, kind: ObjectKind) -> Vec<String> {
-        let inner = self.inner.lock().unwrap();
+        let mut inner = self.inner.lock().unwrap();
+        Self::converge(&mut inner);
         inner
             .objects
             .keys()
@@ -82,9 +86,9 @@ impl FakeCluster {
 
     /// The body `name` was created with.
     pub fn body(&self, kind: ObjectKind, name: &str) -> Option<Value> {
-        self.inner
-            .lock()
-            .unwrap()
+        let mut inner = self.inner.lock().unwrap();
+        Self::converge(&mut inner);
+        inner
             .objects
             .get(&(kind, name.to_owned()))
             .map(|(_, b)| b.clone())
@@ -132,6 +136,119 @@ impl FakeCluster {
             uid: format!("uid-{}", inner.next_uid),
             labels,
             status,
+            generation: None,
+            replicas: None,
+        }
+    }
+
+    /// The Deployment controller's work: pods to match `spec.replicas`, orphans gone, status set.
+    fn converge(inner: &mut Inner) {
+        let deployments: Vec<(String, Value)> = inner
+            .objects
+            .iter()
+            .filter(|((k, _), (_, body))| *k == ObjectKind::Deployment && body.is_object())
+            .map(|((_, n), (_, body))| (n.clone(), body.clone()))
+            .collect();
+        let owner_of = |body: &Value| -> Option<String> {
+            let owner = &body["metadata"]["ownerReferences"][0];
+            (owner["kind"] == "ReplicaSet")
+                .then(|| {
+                    owner["name"]
+                        .as_str()?
+                        .strip_suffix("-rs")
+                        .map(str::to_owned)
+                })
+                .flatten()
+        };
+        let orphans: Vec<(ObjectKind, String)> = inner
+            .objects
+            .iter()
+            .filter(|((k, _), (_, body))| {
+                *k == ObjectKind::Pod
+                    && owner_of(body).is_some_and(|d| !deployments.iter().any(|(n, _)| *n == d))
+            })
+            .map(|(key, _)| key.clone())
+            .collect();
+        for key in orphans {
+            inner.objects.remove(&key);
+        }
+        for (name, body) in deployments {
+            let want = usize::try_from(body["spec"]["replicas"].as_i64().unwrap_or(1)).unwrap_or(0);
+            let mut pods: Vec<String> = inner
+                .objects
+                .iter()
+                .filter(|((k, _), (_, b))| {
+                    *k == ObjectKind::Pod && owner_of(b).as_deref() == Some(&name)
+                })
+                .map(|((_, n), _)| n.clone())
+                .collect();
+            while pods.len() > want {
+                let gone = pods.pop().unwrap_or_default();
+                inner.objects.remove(&(ObjectKind::Pod, gone));
+            }
+            while pods.len() < want {
+                let template = &body["spec"]["template"];
+                let pod_name = format!("{name}-rs-{}", inner.next_uid + 1);
+                let pod_body = json!({
+                    "apiVersion": "v1", "kind": "Pod",
+                    "metadata": {"name": pod_name, "labels": template["metadata"]["labels"],
+                        "ownerReferences": [{"kind": "ReplicaSet", "name": format!("{name}-rs")}]},
+                    "spec": template["spec"],
+                });
+                let status = inner
+                    .pod_status
+                    .clone()
+                    .unwrap_or_else(|| json!({"phase": "Running"}));
+                let view = Self::view(inner, &pod_name, labels_of(&pod_body), status);
+                inner
+                    .objects
+                    .insert((ObjectKind::Pod, pod_name.clone()), (view, pod_body));
+                pods.push(pod_name);
+            }
+            let ready = pods
+                .iter()
+                .filter(|p| {
+                    inner
+                        .objects
+                        .get(&(ObjectKind::Pod, (*p).clone()))
+                        .is_some_and(|(v, _)| v.status["phase"] == "Running")
+                })
+                .count();
+            if let Some((view, _)) = inner.objects.get_mut(&(ObjectKind::Deployment, name)) {
+                view.status = json!({"observedGeneration": view.generation, "replicas": pods.len(),
+                    "updatedReplicas": pods.len(), "readyReplicas": ready});
+            }
+        }
+    }
+}
+
+fn labels_of(body: &Value) -> BTreeMap<String, String> {
+    body["metadata"]["labels"]
+        .as_object()
+        .map(|m| {
+            m.iter()
+                .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// `patch` merged into `target` (RFC 7386).
+fn merge(target: &mut Value, patch: &Value) {
+    let Some(fields) = patch.as_object() else {
+        *target = patch.clone();
+        return;
+    };
+    if !target.is_object() {
+        *target = json!({});
+    }
+    for (key, value) in fields {
+        if value.is_null() {
+            if let Some(map) = target.as_object_mut() {
+                map.remove(key);
+            }
+        } else {
+            merge(&mut target[key], value);
         }
     }
 }
@@ -156,14 +273,7 @@ impl Cluster for FakeCluster {
             if inner.objects.contains_key(&(kind, name.clone())) {
                 return Err(ClusterError::AlreadyExists);
             }
-            let labels = body["metadata"]["labels"]
-                .as_object()
-                .map(|m| {
-                    m.iter()
-                        .filter_map(|(k, v)| Some((k.clone(), v.as_str()?.to_owned())))
-                        .collect()
-                })
-                .unwrap_or_default();
+            let labels = labels_of(body);
             let status = if kind == ObjectKind::Pod {
                 inner
                     .pod_status
@@ -172,11 +282,16 @@ impl Cluster for FakeCluster {
             } else {
                 Value::Null
             };
-            let view = Self::view(&mut inner, &name, labels, status);
+            let mut view = Self::view(&mut inner, &name, labels, status);
+            if kind == ObjectKind::Deployment {
+                view.generation = Some(1);
+                view.replicas = Some(body["spec"]["replicas"].as_i64().unwrap_or(1));
+            }
             inner
                 .objects
-                .insert((kind, name), (view.clone(), body.clone()));
-            Ok(view)
+                .insert((kind, name.clone()), (view, body.clone()));
+            Self::converge(&mut inner);
+            Ok(inner.objects[&(kind, name)].0.clone())
         })
     }
 
@@ -188,6 +303,7 @@ impl Cluster for FakeCluster {
         Box::pin(async move {
             self.gate().await?;
             let mut inner = self.inner.lock().unwrap();
+            Self::converge(&mut inner);
             inner.calls.push(format!("get {} {name}", kind.plural()));
             Ok(inner
                 .objects
@@ -223,6 +339,32 @@ impl Cluster for FakeCluster {
         })
     }
 
+    fn patch<'a>(
+        &'a self,
+        kind: ObjectKind,
+        name: &'a str,
+        patch: &'a Value,
+    ) -> BoxFuture<'a, Result<ObjectView, ClusterError>> {
+        Box::pin(async move {
+            self.gate().await?;
+            let mut inner = self.inner.lock().unwrap();
+            inner.calls.push(format!("patch {} {name}", kind.plural()));
+            let key = (kind, name.to_owned());
+            let (view, body) = inner.objects.get_mut(&key).ok_or(ClusterError::NotFound)?;
+            let before = body["spec"].clone();
+            merge(body, patch);
+            view.labels = labels_of(body);
+            if kind == ObjectKind::Deployment {
+                if body["spec"] != before {
+                    view.generation = Some(view.generation.unwrap_or(0) + 1);
+                }
+                view.replicas = Some(body["spec"]["replicas"].as_i64().unwrap_or(1));
+            }
+            Self::converge(&mut inner);
+            Ok(inner.objects[&key].0.clone())
+        })
+    }
+
     fn list<'a>(
         &'a self,
         kind: ObjectKind,
@@ -230,7 +372,8 @@ impl Cluster for FakeCluster {
     ) -> BoxFuture<'a, Result<Vec<ObjectView>, ClusterError>> {
         Box::pin(async move {
             self.gate().await?;
-            let inner = self.inner.lock().unwrap();
+            let mut inner = self.inner.lock().unwrap();
+            Self::converge(&mut inner);
             let wanted: Vec<(&str, &str)> = selector
                 .split(',')
                 .filter_map(|p| p.split_once('='))

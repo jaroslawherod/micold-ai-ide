@@ -1,7 +1,8 @@
-//! Runs `reconcile::plan` for every instance (FR-003, FR-008, FR-010, FR-017): reads the pod,
-//! Secrets and volume claim through the [`Cluster`] port, builds objects only with `pod::build`
-//! from the template's settings (FR-005), and writes the status. One pass is [`reconcile_all`];
-//! the listener runs it on every watch wake-up and at least every [`RESYNC`].
+//! Runs `reconcile::plan` for every instance (FR-003, FR-008, FR-010, FR-017): reads the
+//! Deployment, its pod, Secrets and volume claim through the [`Cluster`] port, builds objects only
+//! with `pod::build` from the template's settings (FR-005), the pod wrapped in the instance's
+//! Deployment (#2794), and writes the status. One pass is [`reconcile_all`]; the listener runs it
+//! on every watch wake-up and at least every [`RESYNC`].
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,8 +10,8 @@ use std::time::Duration;
 use futures_util::future::BoxFuture;
 
 use micold_core::daemon_instance::crd::{GROUP, INSTANCE_KIND, VERSION};
-use micold_core::daemon_instance::names;
 use micold_core::daemon_instance::reconcile::{plan, Action, Observed, PodState};
+use micold_core::daemon_instance::{names, retry, workload};
 use micold_core::daemon_instance::{DaemonInstanceStatus, Phase, Reason, TemplateEnv};
 use micold_core::orchestrator::provisioning::pod::{self, EnrollInputs, PodInputs};
 use micold_core::orchestrator::provisioning::{FailureCause, KubernetesSettings};
@@ -18,7 +19,7 @@ use serde_json::{json, Value};
 
 use super::store::{InstanceObject, InstanceStore, TemplateObject};
 use super::token_client::{TokenAnswer, TokenSource};
-use crate::orchestrator::provisioning::cluster::{Cluster, ClusterError, ObjectKind};
+use crate::orchestrator::provisioning::cluster::{Cluster, ClusterError, ObjectKind, ObjectView};
 use crate::orchestrator::provisioning::pod::{classify_pod, PodProgress};
 
 /// The longest wait between two full passes (research D4).
@@ -31,7 +32,7 @@ pub const RETRY: Duration = Duration::from_secs(5);
 pub struct Executor {
     /// The custom resources.
     pub store: Arc<dyn InstanceStore>,
-    /// Pods, volume claims and Secrets.
+    /// Deployments, pods, volume claims and Secrets.
     pub cluster: Arc<dyn Cluster>,
     /// Enrolment tokens.
     pub tokens: Arc<dyn TokenSource>,
@@ -88,6 +89,22 @@ fn pod_state(status: &Value) -> PodState {
         }
         PodProgress::Failed(_) => PodState::Failing(Reason::CrashLoop),
     }
+}
+
+/// The state and name of the instance's current pod among `pods`: a failing one first, so its
+/// reason is reported.
+fn current_pod<'a>(pods: impl Iterator<Item = &'a ObjectView>) -> (PodState, Option<String>) {
+    let mut found = (PodState::Absent, None);
+    for view in pods {
+        let state = pod_state(&view.status);
+        if found.1.is_none() || matches!(state, PodState::Failing(_)) {
+            found = (state, Some(view.name.clone()));
+        }
+        if matches!(state, PodState::Failing(_)) {
+            break;
+        }
+    }
+    found
 }
 
 fn reason_of(error: &ClusterError) -> Reason {
@@ -154,13 +171,21 @@ impl Executor {
         let template = templates
             .iter()
             .find(|t| t.name == instance.spec.template_ref.name);
-        let pod = match self.cluster.get(ObjectKind::Pod, &objects.pod).await {
-            Ok(Some(view)) if view.labels.get(names::INSTANCE_LABEL) == Some(&instance.name) => {
-                pod_state(&view.status)
-            }
-            Ok(_) => PodState::Absent,
-            Err(e) => return Err(format!("{e:?}")),
-        };
+        let workload = self
+            .cluster
+            .get(ObjectKind::Deployment, &objects.pod)
+            .await
+            .map_err(|e| format!("{e:?}"))?
+            .filter(|v| v.labels.get(names::INSTANCE_LABEL) == Some(&instance.name))
+            .map(|v| workload::observe(v.generation, v.replicas, &v.status));
+        let pods = self
+            .cluster
+            .list(ObjectKind::Pod, &names::selector(&instance.name))
+            .await
+            .map_err(|e| format!("{e:?}"))?;
+        // #2689 named its bare pod like the instance; a Deployment's pods carry a suffix.
+        let bare_pod = pods.iter().any(|p| p.name == objects.pod);
+        let (pod, pod_name) = current_pod(pods.iter().filter(|p| p.name != objects.pod));
         let secrets = self
             .exists(ObjectKind::Secret, &objects.config, &instance.name)
             .await?
@@ -182,7 +207,10 @@ impl Executor {
             has_finalizer: instance.has_finalizer,
             template: template.map(|t| (&t.spec, t.generation)),
             others_counted,
+            workload,
             pod,
+            pod_name: pod_name.as_deref(),
+            bare_pod,
             secrets,
             pvc,
         };
@@ -191,8 +219,9 @@ impl Executor {
             match action {
                 Action::AddFinalizer => self.store.set_finalizer(&instance.name, true).await?,
                 Action::RemoveFinalizer => self.store.set_finalizer(&instance.name, false).await?,
-                Action::DeletePod => self.delete(ObjectKind::Pod, &objects.pod).await,
+                Action::DeleteBarePod => self.delete(ObjectKind::Pod, &objects.pod).await,
                 Action::DeleteOwned { keep_pvc } => {
+                    self.delete(ObjectKind::Deployment, &objects.pod).await;
                     self.delete(ObjectKind::Pod, &objects.pod).await;
                     self.delete(ObjectKind::Secret, &objects.config).await;
                     self.delete(ObjectKind::Secret, &objects.enroll).await;
@@ -201,20 +230,28 @@ impl Executor {
                     }
                     wait = wait.min(Duration::from_secs(2));
                 }
-                Action::Create { settings, pvc } => {
+                Action::ScaleWorkload { replicas } => {
+                    let patch = json!({"spec": {"replicas": replicas}});
+                    self.cluster
+                        .patch(ObjectKind::Deployment, &objects.pod, &patch)
+                        .await
+                        .map_err(|e| format!("{e:?}"))?;
+                }
+                Action::ApplyWorkload {
+                    settings,
+                    pvc,
+                    replicas,
+                } => {
                     let env = template.map_or(&[][..], |t| t.spec.env.as_slice());
-                    if let Err(reason) = self.create(instance, &settings, env, pvc).await {
-                        let status = instance
-                            .status
-                            .clone()
-                            .unwrap_or_else(|| DaemonInstanceStatus::new(Phase::Pending));
+                    if let Err(reason) = self.apply(instance, &settings, env, pvc, replicas).await {
+                        let attempts = instance.status.as_ref().map_or(0, |s| s.attempts) + 1;
                         let failed = DaemonInstanceStatus {
-                            attempts: status.attempts,
+                            attempts,
                             observed_generation: Some(instance.generation),
                             ..DaemonInstanceStatus::new(Phase::Pending).with_reason(reason)
                         };
                         self.write_status(instance, failed).await?;
-                        return Ok(RETRY);
+                        return Ok(retry::backoff(attempts));
                     }
                 }
                 Action::SetStatus(status) => self.write_status(instance, status).await?,
@@ -250,13 +287,15 @@ impl Executor {
         }
     }
 
-    /// Make the Secrets, the claim when `pvc`, and the pod; `Err` names why not.
-    async fn create(
+    /// Make the Secrets, the claim when `pvc`, and the Deployment with `replicas`; `Err` names why
+    /// not.
+    async fn apply(
         &self,
         instance: &InstanceObject,
         settings: &KubernetesSettings,
         env: &[TemplateEnv],
         pvc: bool,
+        replicas: u32,
     ) -> Result<(), Reason> {
         let answer = self
             .tokens
@@ -308,7 +347,14 @@ impl Executor {
         if pvc {
             bodies.push((ObjectKind::Pvc, labelled(manifest.pvc)));
         }
-        bodies.push((ObjectKind::Pod, owned(manifest.pod)));
+        bodies.push((
+            ObjectKind::Deployment,
+            owned(workload::deployment(
+                &manifest.pod,
+                &instance.name,
+                replicas,
+            )),
+        ));
         for (kind, body) in bodies {
             match self.cluster.create(kind, &body).await {
                 Ok(_) => {}
@@ -355,5 +401,34 @@ mod tests {
         );
         assert_eq!(pod_state(&json!({"phase": "Running"})), PodState::Running);
         assert_eq!(pod_state(&json!({"phase": "Pending"})), PodState::Pending);
+    }
+
+    fn view(name: &str, status: Value) -> ObjectView {
+        ObjectView {
+            name: name.into(),
+            uid: String::new(),
+            labels: Default::default(),
+            status,
+            generation: None,
+            replicas: None,
+        }
+    }
+
+    #[test]
+    fn the_current_pod_is_a_failing_one_first() {
+        assert_eq!(current_pod([].iter()), (PodState::Absent, None));
+        let running = view("a", json!({"phase": "Running"}));
+        let failing = view(
+            "b",
+            json!({"phase": "Pending", "containerStatuses": [{"state": {"waiting": {"reason": "CrashLoopBackOff"}}}]}),
+        );
+        assert_eq!(
+            current_pod([running.clone()].iter()),
+            (PodState::Running, Some("a".into()))
+        );
+        assert_eq!(
+            current_pod([running, failing].iter()),
+            (PodState::Failing(Reason::CrashLoop), Some("b".into()))
+        );
     }
 }

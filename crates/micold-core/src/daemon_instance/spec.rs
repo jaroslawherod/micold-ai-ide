@@ -394,9 +394,12 @@ pub struct DaemonInstanceStatus {
     /// Why, in plain words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub message: Option<String>,
-    /// The pod, once created.
+    /// The instance's current pod, when there is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pod_name: Option<String>,
+    /// The instance's Deployment (#2794), once applied.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub workload_name: Option<String>,
     /// The template generation the pod was built from.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub template_generation: Option<i64>,
@@ -419,6 +422,7 @@ impl DaemonInstanceStatus {
             reason: None,
             message: None,
             pod_name: None,
+            workload_name: None,
             template_generation: None,
             attempts: 0,
             last_transition_time: None,

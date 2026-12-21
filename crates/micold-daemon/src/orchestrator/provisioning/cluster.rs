@@ -1,5 +1,6 @@
 //! The port the pod provisioner talks to the cluster through (#1957, research D6): create, get,
-//! delete and list-by-label on pods, volume claims and Secrets in the one sessions namespace.
+//! patch, delete and list-by-label on pods, volume claims, Secrets and (the listener's, #2794)
+//! Deployments in the one sessions namespace.
 //! `cluster_rest.rs` is the production adapter, `fake_cluster.rs` the test double.
 
 use std::collections::BTreeMap;
@@ -16,6 +17,8 @@ pub enum ObjectKind {
     Pvc,
     /// A Secret.
     Secret,
+    /// A Deployment (`apps/v1`), the listener's workload of an instance (#2794).
+    Deployment,
 }
 
 impl ObjectKind {
@@ -25,6 +28,15 @@ impl ObjectKind {
             Self::Pod => "pods",
             Self::Pvc => "persistentvolumeclaims",
             Self::Secret => "secrets",
+            Self::Deployment => "deployments",
+        }
+    }
+
+    /// The API path of the resource's group and version.
+    pub fn api(self) -> &'static str {
+        match self {
+            Self::Deployment => "apis/apps/v1",
+            Self::Pod | Self::Pvc | Self::Secret => "api/v1",
         }
     }
 
@@ -34,12 +46,13 @@ impl ObjectKind {
             Self::Pod => "pod",
             Self::Pvc => "pvc",
             Self::Secret => "secret",
+            Self::Deployment => "deployment",
         }
     }
 
     /// The kind a ledger word names.
     pub fn from_ledger(word: &str) -> Option<Self> {
-        [Self::Pod, Self::Pvc, Self::Secret]
+        [Self::Pod, Self::Pvc, Self::Secret, Self::Deployment]
             .into_iter()
             .find(|k| k.ledger_name() == word)
     }
@@ -56,6 +69,10 @@ pub struct ObjectView {
     pub labels: BTreeMap<String, String>,
     /// Its `status`, as the cluster reports it (`null` when it has none).
     pub status: Value,
+    /// Its `metadata.generation`, when the kind has one.
+    pub generation: Option<i64>,
+    /// Its `spec.replicas`, for a workload.
+    pub replicas: Option<i64>,
 }
 
 /// Why a cluster call failed.
@@ -94,6 +111,13 @@ pub trait Cluster: Send + Sync {
         kind: ObjectKind,
         name: &'a str,
     ) -> BoxFuture<'a, Result<Option<ObjectView>, ClusterError>>;
+    /// Merge `patch` (a JSON merge patch, RFC 7386) into the object; `NotFound` when absent.
+    fn patch<'a>(
+        &'a self,
+        kind: ObjectKind,
+        name: &'a str,
+        patch: &'a Value,
+    ) -> BoxFuture<'a, Result<ObjectView, ClusterError>>;
     /// Delete the object, only when its UID is `uid` when given. A missing object is `Ok`.
     fn delete<'a>(
         &'a self,

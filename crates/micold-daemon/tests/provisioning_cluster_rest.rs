@@ -225,6 +225,46 @@ async fn a_delete_carries_the_uid_precondition_and_a_missing_object_is_fine() {
     );
 }
 
+/// #2794: the listener's Deployments live in the `apps` group; a patch is a JSON merge patch and
+/// the view carries the generation and replicas the workload status is read against.
+#[tokio::test]
+async fn deployments_are_in_the_apps_group_and_a_patch_is_a_merge_patch() {
+    let stub = stub(Box::new(|_| {
+        (
+            200,
+            json!({"metadata": {"name": "micold-d1", "uid": "u3", "generation": 4},
+                "spec": {"replicas": 0}, "status": {"observedGeneration": 4}}),
+        )
+    }));
+    let (_dir, path) = token_file("t");
+    let cluster = adapter(&stub, &path);
+    let got = cluster
+        .get(ObjectKind::Deployment, "micold-d1")
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!((got.generation, got.replicas), (Some(4), Some(0)));
+    let patch = json!({"spec": {"replicas": 0}});
+    let patched = cluster
+        .patch(ObjectKind::Deployment, "micold-d1", &patch)
+        .await
+        .unwrap();
+    assert_eq!(patched.uid, "u3");
+    let seen = stub.seen.lock().unwrap().clone();
+    assert_eq!(
+        seen[0].path,
+        "/apis/apps/v1/namespaces/sessions/deployments/micold-d1"
+    );
+    assert_eq!(
+        (seen[1].method.as_str(), seen[1].path.as_str()),
+        (
+            "PATCH",
+            "/apis/apps/v1/namespaces/sessions/deployments/micold-d1"
+        )
+    );
+    assert_eq!(serde_json::from_str::<Value>(&seen[1].body).unwrap(), patch);
+}
+
 #[tokio::test]
 async fn list_selects_by_label() {
     let stub = stub(Box::new(|_| {

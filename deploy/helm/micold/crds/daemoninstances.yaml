@@ -164,7 +164,7 @@
                     "type": "string"
                   },
                   "podName": {
-                    "description": "The pod, once created.",
+                    "description": "The instance's current pod, when there is one.",
                     "nullable": true,
                     "type": "string"
                   },
@@ -192,6 +192,11 @@
                     "format": "int64",
                     "nullable": true,
                     "type": "integer"
+                  },
+                  "workloadName": {
+                    "description": "The instance's Deployment (#2794), once applied.",
+                    "nullable": true,
+                    "type": "string"
                   }
                 },
                 "required": [
