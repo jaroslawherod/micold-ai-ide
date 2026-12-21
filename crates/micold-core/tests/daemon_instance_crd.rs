@@ -219,8 +219,14 @@ fn the_template_defaults_and_bounds_are_in_the_schema() {
     assert_eq!(spec["properties"]["maxInstances"]["default"], 4);
     assert_eq!(spec["properties"]["maxInstances"]["minimum"], 1);
     let coordinator = &spec["properties"]["roles"]["properties"]["coordinator"]["properties"];
-    assert_eq!(coordinator["cpu"]["properties"]["requests"]["type"], "string");
-    assert_eq!(coordinator["memory"]["properties"]["limits"]["type"], "string");
+    assert_eq!(
+        coordinator["cpu"]["properties"]["requests"]["type"],
+        "string"
+    );
+    assert_eq!(
+        coordinator["memory"]["properties"]["limits"]["type"],
+        "string"
+    );
     assert_eq!(
         spec["properties"]["storage"]["properties"]["retention"]["enum"],
         json!(["delete", "keep"])

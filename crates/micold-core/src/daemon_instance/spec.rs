@@ -168,16 +168,27 @@ pub struct DaemonTemplateSpec {
 
 fn resources_refusal(role: &str, r: &Resources) -> Option<String> {
     let Some(cpu) = r.cpu_milli() else {
-        return Some(format!("roles.{role}.cpu.requests must be a quantity like 500m"));
+        return Some(format!(
+            "roles.{role}.cpu.requests must be a quantity like 500m"
+        ));
     };
     let Some(memory) = r.memory_bytes() else {
-        return Some(format!("roles.{role}.memory.requests must be a quantity like 8Gi"));
+        return Some(format!(
+            "roles.{role}.memory.requests must be a quantity like 8Gi"
+        ));
     };
     if !(CPU_MILLI_MIN..=CPU_MILLI_MAX).contains(&cpu) {
         Some(format!("roles.{role}.cpu.requests must be 50m to 64"))
     } else if memory < MEMORY_BYTES_MIN {
-        Some(format!("roles.{role}.memory.requests must be at least 64Mi"))
-    } else if r.cpu.limits.as_deref().is_some_and(|l| parse_cpu_milli(l) != Some(cpu)) {
+        Some(format!(
+            "roles.{role}.memory.requests must be at least 64Mi"
+        ))
+    } else if r
+        .cpu
+        .limits
+        .as_deref()
+        .is_some_and(|l| parse_cpu_milli(l) != Some(cpu))
+    {
         Some(format!("roles.{role}.cpu.limits must equal requests"))
     } else if r.memory.limits.as_deref().is_some_and(|l| {
         crate::kube_settings::Quantity::parse_k8s(l.trim()).map(|q| q.0) != Some(memory)
