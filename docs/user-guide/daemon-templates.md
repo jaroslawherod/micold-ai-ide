@@ -36,6 +36,10 @@ settings.
   the daemon's identity or its `ReadWriteOnce` claim), then applies the Deployment on the same claim
   and Secrets. The daemon is offline for that restart. Re-apply the CRDs (step 1) first: the status
   gains `workloadName`.
+- From #2794 M2 a template change rolls out to running daemons (see [Template changes](#template-changes)).
+  The first listener of that version rolls every instance once, since earlier Deployments carry no
+  template hash. Re-apply the CRDs (step 1) first: the template gains `rolloutConcurrency`, the
+  status `templateHash` and the phase `Updating`.
 
 ## Values
 
@@ -52,10 +56,29 @@ settings.
 
 A template sets the image, the CPU and memory of each role (`coordinator`, `worker`), the
 volume (`storage.size`, `storage.className`, `storage.retention`), the sign-in Secrets a pod may
-mount (`allowedSecrets`) and `maxInstances`, the number of running daemons it allows.
+mount (`allowedSecrets`), `maxInstances`, the number of running daemons it allows, and
+`rolloutConcurrency` (default 1), how many of its daemons take a template change at once.
 
 A coordinator's own daemon ([Coordinators](coordinators.md#a-daemon-of-its-own)) is made from the
 template `provisioner.crd.template` with its `coordinator` entry, and counts toward `maxInstances`.
+
+## Template changes
+
+The listener watches templates. When a template's image, role resources, `env` or `allowedSecrets`
+change, it replaces each running daemon's pod template; Kubernetes stops the old pod, then starts
+the new one on the same volume claim. The daemon is offline for that restart, and its running
+sessions are interrupted and recovered as after any daemon restart. At most `rolloutConcurrency`
+daemons of a template roll at once; the others are `Updating` with reason `RolloutPending` until
+an earlier one is `Ready`. A rollout whose pod never runs (`ImagePull`, `CrashLoop`) holds the rest:
+fix the template and the queue moves on.
+
+A new Micold version reaches the daemons the same way: the chart renders each template's `image`
+from `daemons.image` (when the template sets none), so `helm upgrade` edits the templates. A
+listener restart, or an upgrade that changes none of these inputs, replaces no pod.
+
+`storage.size` and `storage.className` are not rolled out: a volume claim keeps what it was made
+with. A daemon whose claim differs from its template stays as it is and shows reason `StorageDrift`
+with the difference; remove and add the daemon to get the new volume.
 
 ## Retention
 
@@ -74,7 +97,8 @@ kubectl get daemoninstances -n <sessions namespace>
 ```
 
 lists each instance with its role, phase, reason and current pod; `status.workloadName` names its
-Deployment. Stopping a daemon scales the Deployment to 0 replicas; a pod that crashes or cannot
+Deployment, and `status.templateGeneration` and `status.templateHash` the template it runs, so an
+instance that lags its template shows there. Stopping a daemon scales the Deployment to 0 replicas; a pod that crashes or cannot
 pull its image is retried by Kubernetes, and the instance stays `Starting` with the reason
 (`CrashLoop`, `ImagePull`) until it runs. `TemplateFull` means the template's
 `maxInstances` is reached; `Unsupported` is a worker instance (workers run inside a coordinator's

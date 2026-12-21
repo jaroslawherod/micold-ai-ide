@@ -50,6 +50,11 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   check "listener lease verbs" "$c" 'verbs: \["get", "list", "watch", "create", "update"\]'
   check "a DaemonTemplate default" "$c" '^kind: DaemonTemplate$'
   check "the template runs the daemon image" "$c" 'image: "micold-daemon:ci"'
+  # #2794 M2: a template edit rolls out, one instance at a time by default; the listener watches
+  # templates for it.
+  check "the template's rolloutConcurrency" "$c" '^  rolloutConcurrency: 1$'
+  grep -q 'verbs: \["get", "list", "watch"\]' <<<"$(grep -A1 'resources: \["daemoninstances", "daemontemplates"\]' "$c")" &&
+    ok "listener watches templates" || fail "listener watches templates"
   check "the credential Secret" "$c" '^  name: micold-listener-credential$'
   [ "$(grep -c 'secretName: micold-listener-credential$' "$c")" = 2 ] && ok "credential mounted in both Deployments" || fail "credential mounted in both Deployments"
   for v in BACKEND CRD_TEMPLATE LISTENER_CREDENTIAL_FILE LISTENER_LEASE; do
@@ -73,6 +78,14 @@ if render townenv "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd --set 'd
   check "the template's own env wins" "$work/townenv.yaml" 'value: "template"'
 else
   fail "template own env renders ($(cat "$work/townenv.err"))"
+fi
+
+# #2794 M2: a new Micold version reaches instances through daemons.image: the template's image
+# renders from it when the template sets none, so `helm upgrade` edits the template.
+if render dimage "${ON[@]}" --set provisioner.backend=crd --set daemons.image=micold-daemon:next; then
+  check "the template's image follows daemons.image" "$work/dimage.yaml" 'image: "micold-daemon:next"'
+else
+  fail "daemons.image renders ($(cat "$work/dimage.err"))"
 fi
 
 rejects "an inherited reserved env name is refused" reservedenv 'must not set HOME' \

@@ -2,7 +2,8 @@
 # backend's daemon listener on kind. Sourced by scripts/e2e-kind.sh with MICOLD_E2E_LISTENER=1, after
 # the other suites; uses its cluster, ns, CHART, install_chart, make_ca_and_link_secrets, note_rc
 # and the scripts/e2e-kind-common.sh helpers. Every miss is a `listener_fail`; the run goes on.
-# Steps A1..A10 (with A8b), #2794 M1's B1..B4 (an instance is a Deployment) and the leak check.
+# Steps A1..A10 (with A8b), #2794 M1's B1..B4 (an instance is a Deployment), M2's B5..B9 (a
+# template change rolls out, paced; storage drift is reported) and the leak check.
 
 lis_ns="${MICOLD_E2E_LISTENER_NAMESPACE:-$ns-sessions}"
 lisk() { e2e_ns_kubectl "$lis_ns" "$@"; }
@@ -157,6 +158,38 @@ listener_scale() {
   else
     k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null
   fi
+}
+
+# listener_hash <instance>: the template hash on its Deployment's pod template.
+listener_hash() {
+  lisk get deployment "$1" -o jsonpath='{.spec.template.metadata.annotations.micold\.dev/template-hash}' 2>/dev/null || true
+}
+
+# listener_pod_uid <selector>: the uid of the selector's live pod(s).
+listener_pod_uid() {
+  lisk get pods -l "$1" -o json 2>/dev/null |
+    jq -r '[.items[] | select(.metadata.deletionTimestamp == null) | .metadata.uid] | join(" ")' || true
+}
+
+# listener_wait_rolled <instance> <selector> <old pod uid> <step> [tries]: the instance's pod is
+# replaced and the instance Ready again within tries*2 s; a second live pod at any time is a miss
+# (Recreate on a ReadWriteOnce claim).
+listener_wait_rolled() {
+  local uid two=0
+  for _ in $(seq 1 "${5:-120}"); do
+    uid="$(listener_pod_uid "$2")"
+    [ "$(wc -w <<<"$uid")" -le 1 ] || two=1
+    [ -n "$uid" ] && [ "$uid" != "$3" ] && [ "$(listener_phase "$1")" = "Ready/" ] && break
+    sleep 2
+  done
+  [ "$two" = 0 ] || listener_fail "$4 two live pods of $1 during the rollout"
+  [ -n "$uid" ] && [ "$uid" != "$3" ] && [ "$(listener_phase "$1")" = "Ready/" ]
+}
+
+# listener_template_patch <json>: merge-patch the default DaemonTemplate (a later helm upgrade
+# puts the chart's back).
+listener_template_patch() {
+  lisk patch daemontemplate default --type merge -p "$1" >/dev/null
 }
 
 listener_setup() {
@@ -363,6 +396,123 @@ EOF
       listener_fail "B2 status.podName is not $replaced"
     listener_wait_state "$did" running || listener_fail "B2 $did not running after the pod was replaced"
     listener_ok B2
+
+    # B7 (#2794 M2): a listener restart with unchanged inputs rolls nothing out: the same pod.
+    uid="$(listener_pod_uid "$sel")"
+    hash="$(listener_hash "$inst")"
+    [ -n "$hash" ] || listener_fail "B7 no template hash on the Deployment $inst"
+    { k -n "$ns" rollout restart deployment/micold-listener >/dev/null &&
+      k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null; } ||
+      listener_fail "B7 listener restart"
+    # The new leader takes the Lease, then passes over every instance at least once (resync 30 s).
+    sleep 45
+    [ "$(listener_pod_uid "$sel")" = "$uid" ] || listener_fail "B7 the pod of $did was replaced with no input changed"
+    [ "$(listener_hash "$inst")" = "$hash" ] || listener_fail "B7 the template hash changed: $(listener_hash "$inst")"
+    listener_wait_phase "$inst" "Ready/" 15 || listener_fail "B7 instance is $(listener_phase "$inst")"
+    listener_ok B7
+
+    # B5: a template resources edit replaces the pod (never two), with the new request; the
+    # instance is Ready, the daemon runs, the orchestrator's project and session and the volume's
+    # repository are still there.
+    uid="$(listener_pod_uid "$sel")"
+    claim="$(listener_claim_uid "$sel")"
+    listener_template_patch '{"spec":{"roles":{"coordinator":{"cpuMilli":300}}}}' || listener_fail "B5 template edit"
+    listener_wait_rolled "$inst" "$sel" "$uid" B5 ||
+      { listener_fail "B5 the pod of $did was not replaced, instance $(listener_phase "$inst")"; listener_show "$inst" "$did"; }
+    rolled="$(listener_live_pods "$sel" | head -n1)"
+    cpu="$(lisk get pod "$rolled" -o jsonpath='{.spec.containers[0].resources.requests.cpu}' 2>/dev/null || true)"
+    [ "$cpu" = 300m ] || listener_fail "B5 pod $rolled requests cpu '$cpu', expected 300m"
+    [ "$(listener_hash "$inst")" != "$hash" ] || listener_fail "B5 the template hash did not change"
+    [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.templateHash}')" = "$(listener_hash "$inst")" ] ||
+      listener_fail "B5 status.templateHash is not the Deployment's"
+    [ "$(listener_claim_uid "$sel")" = "$claim" ] || listener_fail "B5 the claim of $did changed"
+    listener_wait_state "$did" running || listener_fail "B5 $did not running after the rollout"
+    lisk exec "$rolled" -c daemon -- test -d "$repo/.git" || listener_fail "B5 the repository on the volume is gone"
+    snap="$(e2e_client_call '{"id": 19, "type": "subscribe"}')" || listener_fail "B5 subscribe"
+    jq -e --arg p "$project" '[.snapshot.projects[] | select(.id == $p)] | length == 1' >/dev/null 2>&1 <<<"$snap" ||
+      listener_fail "B5 project $project is gone from the orchestrator"
+    session="$(jq -r '.session | if type == "object" then .id else . end // empty' <<<"$created" 2>/dev/null || true)"
+    [ -z "$session" ] || grep -qF "$session" <<<"$snap" || listener_fail "B5 session $session is gone from the orchestrator"
+    listener_ok B5
+
+    # B9: a storage.size change rolls nothing out; the instance reports StorageDrift.
+    uid="$(listener_pod_uid "$sel")"
+    listener_template_patch '{"spec":{"storage":{"size":"2Gi"}}}' || listener_fail "B9 template edit"
+    listener_wait_phase "$inst" "Ready/StorageDrift" 30 ||
+      { listener_fail "B9 instance is $(listener_phase "$inst"), not Ready/StorageDrift"; listener_show "$inst" "$did"; }
+    [ "$(listener_pod_uid "$sel")" = "$uid" ] || listener_fail "B9 the pod of $did was replaced"
+    size="$(lisk get pvc -l "$sel" -o jsonpath='{.items[*].spec.resources.requests.storage}')"
+    [ "$size" = 1Gi ] || listener_fail "B9 the claim asks for '$size', expected 1Gi"
+    msg="$(lisk get daemoninstance "$inst" -o jsonpath='{.status.message}')"
+    case "$msg" in *2Gi*) ;; *) listener_fail "B9 message '$msg' does not name 2Gi" ;; esac
+    listener_template_patch '{"spec":{"storage":{"size":"1Gi"}}}' || listener_fail "B9 template edit back"
+    listener_wait_phase "$inst" "Ready/" 30 || listener_fail "B9 the drift stayed after the edit back: $(listener_phase "$inst")"
+    listener_ok B9
+
+    # B8: two instances, rolloutConcurrency 1: never both rolling out or not ready at once.
+    if pid="$(listener_add_start e2e-pace)" && listener_wait_state "$pid" running; then
+      pinst="micold-$pid"
+      listener_wait_phase "$pinst" "Ready/" 30 || listener_fail "B8 $pinst is $(listener_phase "$pinst")"
+      listener_template_patch '{"spec":{"rolloutConcurrency":1,"roles":{"coordinator":{"cpuMilli":350}}}}' ||
+        listener_fail "B8 template edit"
+      want="" both=0 done=0
+      for _ in $(seq 1 180); do
+        busy=0
+        for x in "$inst" "$pinst"; do
+          case "$(listener_phase "$x")" in "Ready/" | "Updating/RolloutPending" | "Ready/StorageDrift") ;; *) busy=$((busy + 1)) ;; esac
+        done
+        [ "$busy" -lt 2 ] || both=1
+        want="$(lisk get daemontemplate default -o json | jq -r '.metadata.generation')"
+        if [ "$(listener_phase "$inst")" = "Ready/" ] && [ "$(listener_phase "$pinst")" = "Ready/" ] &&
+          [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.templateGeneration}')" = "$want" ] &&
+          [ "$(lisk get daemoninstance "$pinst" -o jsonpath='{.status.templateGeneration}')" = "$want" ] &&
+          [ "$(listener_hash "$inst")" = "$(listener_hash "$pinst")" ]; then
+          done=1
+          break
+        fi
+        sleep 1
+      done
+      [ "$both" = 0 ] || listener_fail "B8 both instances were rolling out or not ready at once"
+      [ "$done" = 1 ] || { listener_fail "B8 the rollout did not finish: $(listener_phase "$inst"), $(listener_phase "$pinst")"; listener_show "$pinst" "$pid"; }
+      for x in "$sel" "micold.dev/daemon=$pid"; do
+        rolled="$(listener_live_pods "$x" | head -n1)"
+        cpu="$(lisk get pod "$rolled" -o jsonpath='{.spec.containers[0].resources.requests.cpu}' 2>/dev/null || true)"
+        [ "$cpu" = 350m ] || listener_fail "B8 pod $rolled requests cpu '$cpu', expected 350m"
+      done
+      listener_wait_state "$did" running || listener_fail "B8 $did not running after the rollout"
+      listener_wait_state "$pid" running || listener_fail "B8 $pid not running after the rollout"
+      e2e_client_call "{\"id\": 20, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$pid\", \"confirm\": true}" >/dev/null ||
+        listener_fail "B8 remove request"
+      for kind in deployment pod pvc secret daemoninstance; do
+        e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$pid" 60 || listener_fail "B8 a $kind of $pid is left after remove"
+      done
+    else
+      listener_fail "B8 add and start the second instance"
+    fi
+    listener_ok B8
+
+    # B6: a helm upgrade with a new daemons.image (the template's image empty, so the chart renders
+    # it from daemons.image) rolls the instance onto that image; the release's own values come back.
+    b6_image="${DAEMON_IMAGE%:*}:e2e-b6"
+    uid="$(listener_pod_uid "$sel")"
+    if "$CONTAINER_RT" tag "$DAEMON_IMAGE" "$b6_image" && kind_load_image "$cluster" "$b6_image" &&
+      listener_install --set daemonTemplates.default.image= --set "daemons.image=$b6_image"; then
+      [ "$(lisk get daemontemplate default -o jsonpath='{.spec.image}')" = "$b6_image" ] ||
+        listener_fail "B6 the template's image is $(lisk get daemontemplate default -o jsonpath='{.spec.image}')"
+      listener_wait_rolled "$inst" "$sel" "$uid" B6 ||
+        { listener_fail "B6 the pod of $did was not replaced, instance $(listener_phase "$inst")"; listener_show "$inst" "$did"; }
+      image="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].spec.containers[0].image}')"
+      case "$image" in *"$b6_image") ;; *) listener_fail "B6 pod image '$image', expected $b6_image" ;; esac
+      e2e_owner_signin "$ns" || listener_fail "B6 owner sign-in after the upgrade"
+      listener_wait_state "$did" running || listener_fail "B6 $did not running on $b6_image"
+    else
+      listener_fail "B6 tag, load $b6_image or helm upgrade"
+    fi
+    uid="$(listener_pod_uid "$sel")"
+    { listener_install && e2e_owner_signin "$ns"; } || listener_fail "B6 restoring the release's values"
+    listener_wait_rolled "$inst" "$sel" "$uid" B6 || listener_fail "B6 the instance did not roll back to $DAEMON_IMAGE"
+    listener_wait_state "$did" running || listener_fail "B6 $did not running after the restore"
+    listener_ok B6
 
     # B3: stop scales the Deployment to 0 and keeps the claim; start scales it back on that claim.
     claim="$(listener_claim_uid "$sel")"
