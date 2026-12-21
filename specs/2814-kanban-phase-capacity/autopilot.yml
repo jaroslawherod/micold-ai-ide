@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-yfjizu
 started: 2026-12-21
 phase: tasks
-next_step: "Dispatch the re-review (sonnet) of the plan fixes and tasks.md with /tmp/scratch-2814/tasks-review-prompt.txt, act on it, record both verdicts; then the orchestrator opens the design PR from /tmp/scratch-2814/pr-title.txt and pr-body.md"
+next_step: "Dispatch the re-review (sonnet) of the plan fixes and tasks.md with /tmp/scratch-2814/tasks-review-prompt.txt, act on it, record both verdicts (Plan review round 2 and Tasks review round 1, snapshot 7ff740bf282dab2690a1539d9eab1585d0f00732:2e7c3326c27ca2e88c325f2a0eb10f6b76530b89); then the orchestrator opens the design PR from /tmp/scratch-2814/pr-title.txt and pr-body.md"
 prs: []
 milestones:
   - id: M1
