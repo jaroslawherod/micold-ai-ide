@@ -11,7 +11,7 @@ model: opus
 supervised: false
 worktree_branch: feat/2811_choose-the-model-and-effort-of-a-coordinator-and
 started: 2026-12-21
-phase: design-pr
+phase: milestones
 next_step: wait for design PR merge, then M1
 prs:
   - 2813
