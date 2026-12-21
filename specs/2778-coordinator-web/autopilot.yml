@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M3 part 3: T042 client API (see handover)"
+next_step: "M3 part 4: T040 worker-exit watcher, FR-031 send_parent_input message (see handover)"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -163,6 +163,18 @@ tasks:
       - gate: "kind e2e coordinator::messages (T034)"
         status: excluded
         reason: "not runnable in the cloud container; written and compiled, CI runs it; red until T042 (answer_question client request)"
+  - id: T042,T037-rest,T043
+    unit: "milestone unit M3+M4 part 3"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo check --workspace --all-targets; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; cargo fmt; cargo test -p micold-core --lib client_api; cargo test -p micold-daemon --test orchestrator messages::; scripts/api-types.sh; pnpm typecheck (protocol, client); protocol jest suite"
+        status: run
+        result: "12 messages tests (3 new ws), 105 client_api, 402 protocol jest tests pass; clippy, fmt, tsc clean; generated types regenerated"
+      - gate: "kind e2e coordinator::messages (T034, T044)"
+        status: excluded
+        reason: "not runnable in the cloud container; CI runs it"
   - id: S
     unit: spec unit
     model: opus
@@ -180,6 +192,12 @@ decisions:
     answer: "Claim first with answer_id = `reply:<question id>`; the answer text is found by the answer row's reply_to. pointer_pending is BIGINT 0/1 (sqlx Any reads no bool from SQLite); messages gain a unique (tenant_id, seq) index and the insert retries a lost race. New MCP refusal rows request_mismatch, already_answered, question_closed, too_large, and role codes coordinator_ask (ask/report_done from a coordinator) and worker_answer (answer/escalate/close from a worker) in place of RoleRows, enforced in the orchestrator service."
     by: agent
     evidence: "crates/micold-daemon/src/orchestrator/messages.rs answer(); db/messages.rs; tests/orchestrator/messages.rs"
+  - id: D23
+    phase: implement
+    question: "Which question a user may dismiss, how AnswerQuestion finds its coordinator, and who the answer names"
+    answer: "Only an asker-gone question is dismissed; any other is refused question_closed. AnswerQuestion carries no coordinator: the orchestrator searches every coordinator's questions for the request id (first match). The answer is stored AnsweredBy::User(<role>) (the connection's role until sign-in names a user, as actor() does). invalid_answer covers neither/both/blank; the coordinator's MCP tool keeps invalid_argument."
+    by: agent
+    evidence: "crates/micold-daemon/src/orchestrator/messages.rs user_answer, dismiss; ws.rs AnswerQuestion"
   - id: D22
     phase: implement
     question: "How the six messaging tools reach the orchestrator from a worker, and where a unit's session end is observed"
@@ -390,7 +408,7 @@ reviews:
     scope: "origin/main...HEAD at 7b0f00fb0"
     verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed: F1 as A1; F2 kind e2e adds project second (seeded octo/second, deploy/e2e/fake-github.yaml) at US7 s1 and asserts the workers land on both daemons through the client API; F3 one selects() rule for create and neighbourhood; F4 internal refusals carry a fixed message, detail logged. Residual: room is computed before the reservation, so two starts racing in the same instant can both see the last slot (the daemon's own gate refuses the second). Re-review prompt /tmp/scratch-2778/rereview-prompt.txt, sonnet"
 declined: []
-handover: "M3+M4 part 2 done, pushed on claude/project-thread-165p6l, no PR yet. Done in part 2: T041 tool wiring (core Operation::Message and six tool definitions, daemon coordinator_route for any caller, orchestrator serve_messages + deliver_pointers in coordinator_calls.rs, TokenService.messages), T040 rest (session_ended on delete_worktree, close_coordinator on removal), T034 kind e2e crates/micold-e2e/tests/coordinator/messages.rs written and compiling (Made/Running/refusal/clone_on_both made pub(crate) in tools.rs). NEXT: T042 client API: AnswerQuestion {request_id, text?, option?} -> messages::answer with AnsweredBy::User then deliver_pointers (both in orchestrator; e2e asks type answer_question and expects type question), ListQuestions, DismissQuestion, Entity::Question/EntityRef::Question in client_api/messages.rs + classify.rs, ws.rs and feed.rs, regenerate protocol types; then T037 rest (ws classes Write, viewer forbidden, FR-039 enumeration in tests/orchestrator/messages.rs); FR-031 send_parent_input also writes a message; a worker session exiting by itself should call session_ended (no watcher yet); T043 docs/user-guide/agent-tools.md; then M4 T045-T055. Tick T041 in tasks.md once T034 is green in CI."
+handover: "M3+M4 part 3 done, pushed on claude/project-thread-165p6l, no PR yet. Done in part 3: T042 (ListQuestions/AnswerQuestion/DismissQuestion, QuestionRow/Answerer, Entity/EntityRef::Question, Snapshot.questions fed by the directory list, feed woken by TokenService::messages_changed on every message change, ws.rs messages() helper delivering the answer's pointer; TS types regenerated, order.ts keys a question by request_id), T037 rest (ws tests + FR-039 enumeration in tests/orchestrator/messages.rs; classify test), T043 docs section in docs/user-guide/agent-tools.md. NEXT (M3 remainder, D23): T040 gap a worker session exiting by itself calls messages::session_ended (no orchestrator watcher yet: hook the session-state feed where a unit's session goes stopped); FR-031 send_parent_input also writes a message record; then T044 (CI kind e2e) and tick T034, T040, T041; then M4 T045-T055."
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

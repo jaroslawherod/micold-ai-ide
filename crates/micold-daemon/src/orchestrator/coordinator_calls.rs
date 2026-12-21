@@ -571,7 +571,9 @@ async fn serve_messages(
             units: &*tokens.units,
             now,
         };
-        let (value, pointers) = serve(&env, &who, &tool, &args)?;
+        let served = serve(&env, &who, &tool, &args);
+        tokens.messages_changed();
+        let (value, pointers) = served?;
         deliver_pointers(&tokens, &*directory, &handle, &pointers);
         Ok(value.to_string())
     })

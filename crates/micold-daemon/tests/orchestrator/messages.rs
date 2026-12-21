@@ -410,3 +410,159 @@ mod service {
         );
     }
 }
+
+/// The user's side over `/api/ws` (#2778 M3, T037, T042): `list_questions` a read,
+/// `answer_question` and `dismiss_question` writes a viewer is forbidden; each refusal typed.
+mod ws {
+    use std::path::Path;
+    use std::time::Duration;
+
+    use micold_core::orchestrator::message::MessageStore;
+    use micold_core::orchestrator::{Role, TenantId};
+    use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+    use micold_daemon::orchestrator::db::StoreHandle;
+    use micold_daemon::orchestrator::ws::ApiOptions;
+    use serde_json::{json, Value};
+
+    use crate::ws_coordinators::register;
+    use crate::ws_support::{authed, Api, Ws};
+
+    const A: &str = "remote:github.com/acme/a";
+
+    async fn start(role: Role) -> Api {
+        let options = ApiOptions {
+            poll: Duration::from_millis(50),
+            ..authed(role)
+        };
+        Api::start_with_tokens(options, |_, _| {}).await
+    }
+
+    /// A coordinator on `A` with one question `q1` stored for it; its id.
+    async fn seeded(api: &Api, ws: &mut Ws) -> String {
+        register(ws, &[A]).await;
+        let made = ws
+            .ask(json!({"id":2,"type":"create_coordinator","name":"api","projects":[A]}))
+            .await;
+        let id = made["coordinator"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_owned();
+        let data = api.orchestrator.dir.path().to_path_buf();
+        let coordinator = id.clone();
+        tokio::task::spawn_blocking(move || {
+            let store = SqlMessageStore::new(
+                StoreHandle::open_sqlite(&data).unwrap(),
+                TenantId::default(),
+            );
+            let mut q = super::question("w1", "q1");
+            q.coordinator = coordinator;
+            store.insert(q, 5).unwrap();
+        })
+        .await
+        .unwrap();
+        id
+    }
+
+    fn refused(reply: &Value, reason: &str) {
+        assert_eq!(reply["type"], "error", "{reply}");
+        assert_eq!(reply["reason"], reason, "{reply}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_user_lists_answers_first_and_is_refused_after() {
+        let api = start(Role::Owner).await;
+        let mut ws = api.client().await;
+        let coordinator = seeded(&api, &mut ws).await;
+        let listed = ws
+            .ask(json!({"id":3,"type":"list_questions","coordinator":coordinator}))
+            .await;
+        assert_eq!(listed["type"], "questions", "{listed}");
+        let row = &listed["questions"][0];
+        assert_eq!(
+            (&row["request_id"], &row["status"], &row["asker_session"]),
+            (&json!("q1"), &json!("pending"), &json!("w1")),
+            "{listed}"
+        );
+        refused(
+            &ws.ask(json!({"id":4,"type":"list_questions","coordinator":"nobody"}))
+                .await,
+            "not_found",
+        );
+        refused(
+            &ws.ask(json!({"id":5,"type":"answer_question","request_id":"q1"}))
+                .await,
+            "invalid_answer",
+        );
+        refused(
+            &ws.ask(json!({"id":6,"type":"answer_question","request_id":"q1","text":"a","option":"main"}))
+                .await,
+            "invalid_answer",
+        );
+        refused(
+            &ws.ask(json!({"id":7,"type":"answer_question","request_id":"none","text":"a"}))
+                .await,
+            "not_found",
+        );
+        let answered = ws
+            .ask(json!({"id":8,"type":"answer_question","request_id":"q1","option":"main"}))
+            .await;
+        assert_eq!(answered["type"], "question", "{answered}");
+        assert_eq!(answered["question"]["status"], "answered", "{answered}");
+        assert_eq!(answered["question"]["answer"], "main", "{answered}");
+        assert_eq!(
+            answered["question"]["answered_by"]["kind"], "user",
+            "{answered}"
+        );
+        refused(
+            &ws.ask(json!({"id":9,"type":"answer_question","request_id":"q1","text":"next"}))
+                .await,
+            "already_answered",
+        );
+        refused(
+            &ws.ask(json!({"id":10,"type":"dismiss_question","request_id":"q1"}))
+                .await,
+            "question_closed",
+        );
+        let pending = ws
+            .ask(json!({"id":11,"type":"list_questions","status":"pending"}))
+            .await;
+        assert_eq!(pending["questions"], json!([]), "{pending}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_viewer_lists_questions_and_is_forbidden_to_answer_or_dismiss() {
+        let api = start(Role::Viewer).await;
+        let mut ws = api.client().await;
+        for (id, kind) in [(1, "answer_question"), (2, "dismiss_question")] {
+            let reply = ws
+                .ask(json!({"id":id,"type":kind,"request_id":"q1","text":"x"}))
+                .await;
+            assert_eq!(reply["code"], "forbidden", "{reply}");
+        }
+        let listed = ws.ask(json!({"id":3,"type":"list_questions"})).await;
+        assert_eq!(listed["type"], "questions", "{listed}");
+    }
+
+    /// FR-039: no daemon link message, peer relay kind or MCP tool carries a user-only request.
+    #[test]
+    fn no_link_message_or_tool_carries_a_user_only_request() {
+        let core = Path::new(env!("CARGO_MANIFEST_DIR")).join("../micold-core/src");
+        let mut sources: Vec<_> = std::fs::read_dir(core.join("protocol"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        sources.push(core.join("mcp").join("peer.rs"));
+        sources.push(core.join("mcp").join("tools.rs"));
+        for source in sources {
+            let text = std::fs::read_to_string(&source).unwrap();
+            for name in [
+                "AnswerQuestion",
+                "DismissQuestion",
+                "dismiss_question",
+                "list_questions",
+            ] {
+                assert!(!text.contains(name), "{} names {name}", source.display());
+            }
+        }
+    }
+}

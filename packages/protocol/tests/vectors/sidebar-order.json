@@ -211,6 +211,7 @@
           }
         ],
         "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -448,6 +449,7 @@
           }
         ],
         "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -751,6 +753,7 @@
           }
         ],
         "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -946,6 +949,7 @@
           }
         ],
         "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {

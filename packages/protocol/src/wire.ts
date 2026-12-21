@@ -68,6 +68,8 @@ function entity(e: Wire.Entity): Entity {
       return { type: "coordinator", value: e.value };
     case "project_repositories":
       return { type: "project-repositories", value: e.value };
+    case "question":
+      return { type: "question", value: e.value };
   }
 }
 
@@ -87,6 +89,8 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "coordinator", id: e.id };
     case "project_repositories":
       return { type: "project-repositories", id: e.id };
+    case "question":
+      return { type: "question", id: e.id };
   }
 }
 
@@ -101,6 +105,7 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     ...(s.provisioned?.length ? { provisioned: s.provisioned } : {}),
     ...(s.coordinators?.length ? { coordinators: s.coordinators } : {}),
     ...(s.project_repositories?.length ? { projectRepositories: s.project_repositories } : {}),
+    ...(s.questions?.length ? { questions: s.questions } : {}),
   };
 }
 

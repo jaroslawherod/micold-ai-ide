@@ -1712,6 +1712,37 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::ListQuestions {
+                coordinator,
+                status,
+            } => {
+                self.messages(id, move |s| {
+                    s.question_views(coordinator.as_deref(), status)
+                        .map(|questions| (ServerBody::Questions { questions }, None))
+                })
+                .await?
+            }
+            RequestBody::AnswerQuestion {
+                request_id,
+                text,
+                option,
+            } => {
+                let user = self.role().as_str().to_owned();
+                let now = unix_now();
+                self.messages(id, move |s| {
+                    s.answer_as_user(&user, &request_id, text.as_deref(), option.as_deref(), now)
+                        .map(|(question, pointer)| (ServerBody::Question { question }, pointer))
+                })
+                .await?
+            }
+            RequestBody::DismissQuestion { request_id } => {
+                let now = unix_now();
+                self.messages(id, move |s| {
+                    s.dismiss_question(&request_id, now)
+                        .map(|question| (ServerBody::Question { question }, None))
+                })
+                .await?
+            }
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
                 let changed = project.trim().to_owned();
@@ -2355,6 +2386,51 @@ impl Connection {
         }
     }
 
+    /// A question request (#2778 M3) on the message store off the runtime's thread; a pointer it
+    /// returns is typed into its reader's session. A refusal answers its code.
+    async fn messages(
+        &self,
+        id: u64,
+        call: impl FnOnce(
+                &TokenService,
+            ) -> Result<
+                (ServerBody, Option<super::messages::Pointer>),
+                micold_core::protocol::messages::CoordinatorCallError,
+            > + Send
+            + 'static,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
+        let store = self.coordinator_tokens(id)?;
+        let directory = Arc::clone(&self.directory);
+        let handle = tokio::runtime::Handle::current();
+        let done = tokio::task::spawn_blocking(move || {
+            let (body, pointer) = call(&store)?;
+            if let Some(pointer) = pointer {
+                super::coordinator_calls::deliver_pointers(
+                    &store,
+                    &*directory,
+                    &handle,
+                    &[pointer],
+                );
+            }
+            Ok(body)
+        })
+        .await
+        .map_err(|_| {
+            Box::new(ServerMessage::error(
+                Some(id),
+                ErrorCode::Internal,
+                "the message store failed",
+            ))
+        })?;
+        done.map_err(|e: micold_core::protocol::messages::CoordinatorCallError| {
+            Box::new(if e.code == "internal" {
+                ServerMessage::error(Some(id), ErrorCode::Internal, e.message)
+            } else {
+                ServerMessage::refused(id, e.code, e.message)
+            })
+        })
+    }
+
     /// The directory's list, on its own task so a panic there is an internal failure.
     async fn list(&self) -> Result<micold_core::client_api::messages::Snapshot, ()> {
         let directory = Arc::clone(&self.directory);
@@ -2551,6 +2627,13 @@ async fn github_tokens(
             saved: state.saved,
         })
         .map_err(|e| Box::new(e.to_message(id)))
+}
+
+/// Unix seconds now.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 #[cfg(test)]

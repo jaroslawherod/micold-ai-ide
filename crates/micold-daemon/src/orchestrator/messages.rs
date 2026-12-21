@@ -4,7 +4,9 @@
 //! [`UnitStore`], so the rules are tested on the in-memory stores; the caller delivers the
 //! returned [`Pointer`]s (data-model.md, *Pointer rule*).
 
+use micold_core::client_api::messages::{Answerer, QuestionRow, QuestionStatus};
 use micold_core::orchestrator::child_state::on_session_end;
+use micold_core::orchestrator::message::question_status;
 use micold_core::orchestrator::message::{
     answer_reader, check_answer, inbox, needs_pointer, pointer_text, validate, AnswerRefusal,
     AnsweredBy, Inbox, Insert, MessageError, MessageKind, MessageState, MessageStore, NewMessage,
@@ -597,5 +599,210 @@ pub fn serve(
             Ok((json!({ "session": session, "state": "done" }), vec![]))
         }
         _ => Err(not_found("tool")),
+    }
+}
+
+/// `question` with `state` as the client sees it (#2778 M3, FR-032).
+pub fn question_row(
+    all: &[(StoredMessage, MessageState)],
+    question: &StoredMessage,
+    state: &MessageState,
+) -> QuestionRow {
+    let m = &question.message;
+    QuestionRow {
+        request_id: m.request_id.clone(),
+        coordinator: m.coordinator.clone(),
+        asker_session: m.from_session.clone(),
+        asker_unit: m.unit.clone(),
+        subject: m.subject.clone(),
+        body: m.body.clone(),
+        options: m.options.clone(),
+        created_at: question.created_at,
+        escalated: state.escalated_at.is_some(),
+        status: question_status(state),
+        answered_by: state.answered_by.as_ref().map(|by| match by {
+            AnsweredBy::Coordinator => Answerer {
+                kind: "coordinator".to_owned(),
+                name: None,
+            },
+            AnsweredBy::User(name) => Answerer {
+                kind: "user".to_owned(),
+                name: Some(name.clone()),
+            },
+        }),
+        answer: answer_text(all, &question.id),
+    }
+}
+
+/// The questions of each of `coordinators`, in their order and oldest first within one; only
+/// those in `status` when it is given.
+pub fn question_rows(
+    env: &MessageEnv<'_>,
+    coordinators: &[String],
+    status: Option<QuestionStatus>,
+) -> Result<Vec<QuestionRow>, CoordinatorCallError> {
+    let mut out = Vec::new();
+    for coordinator in coordinators {
+        let all = env.messages.list(coordinator).map_err(internal)?;
+        out.extend(
+            all.iter()
+                .filter(|(m, _)| m.message.kind == MessageKind::Question)
+                .map(|(m, s)| question_row(&all, m, s))
+                .filter(|row| status.is_none_or(|want| row.status == want)),
+        );
+    }
+    Ok(out)
+}
+
+/// Which of `coordinators` holds question `request_id`.
+pub fn locate_question(
+    env: &MessageEnv<'_>,
+    coordinators: &[String],
+    request_id: &str,
+) -> Result<String, CoordinatorCallError> {
+    for coordinator in coordinators {
+        if find_question(env, coordinator, request_id).is_ok() {
+            return Ok(coordinator.clone());
+        }
+    }
+    Err(not_found("question"))
+}
+
+/// The user `user` answers question `request_id` (FR-033, contracts/client-api.md): exactly one
+/// of `text` and `option`, refused `invalid_answer` otherwise or when blank. The question as stored
+/// now and the pointer due to its reader.
+pub fn user_answer(
+    env: &MessageEnv<'_>,
+    coordinators: &[String],
+    request_id: &str,
+    user: &str,
+    text: Option<&str>,
+    option: Option<&str>,
+) -> Result<(QuestionRow, Option<Pointer>), CoordinatorCallError> {
+    let invalid = || {
+        refusal(
+            "invalid_answer",
+            "give exactly one non-blank text or option",
+        )
+    };
+    let text = match (text, option) {
+        (Some(t), None) | (None, Some(t)) if !t.trim().is_empty() => t,
+        _ => return Err(invalid()),
+    };
+    let coordinator = locate_question(env, coordinators, request_id)?;
+    let pointer = answer(
+        env,
+        &coordinator,
+        request_id,
+        &AnsweredBy::User(user.to_owned()),
+        &format!("user:{user}"),
+        text,
+    )?;
+    Ok((current_row(env, &coordinator, request_id)?, pointer))
+}
+
+/// Dismiss question `request_id` (FR-036): only an `asker gone` question is dismissed; any other
+/// is refused `question_closed` (an open one is answered, not dismissed).
+pub fn dismiss(
+    env: &MessageEnv<'_>,
+    coordinators: &[String],
+    request_id: &str,
+) -> Result<QuestionRow, CoordinatorCallError> {
+    let coordinator = locate_question(env, coordinators, request_id)?;
+    let (question, state) = find_question(env, &coordinator, request_id)?;
+    if question_status(&state) != QuestionStatus::AskerGone {
+        return Err(refusal(
+            "question_closed",
+            "only a question whose asker is gone is dismissed",
+        ));
+    }
+    let patch = StatePatch {
+        dismissed_at: Some(env.now),
+        ..Default::default()
+    };
+    env.messages.patch(&question.id, &patch).map_err(internal)?;
+    current_row(env, &coordinator, request_id)
+}
+
+fn current_row(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    request_id: &str,
+) -> Result<QuestionRow, CoordinatorCallError> {
+    let all = env.messages.list(coordinator).map_err(internal)?;
+    let (question, state) = find_question(env, coordinator, request_id)?;
+    Ok(question_row(&all, &question, &state))
+}
+
+impl super::tokens::TokenService {
+    /// Every coordinator's id, `implicit` included, in the store's order.
+    fn coordinator_ids(&self) -> Result<Vec<String>, CoordinatorCallError> {
+        use micold_core::orchestrator::CoordinatorStore;
+        Ok(self
+            .coordinators
+            .list()
+            .map_err(internal)?
+            .into_iter()
+            .map(|c| c.id.to_string())
+            .collect())
+    }
+
+    fn message_env(&self, now: i64) -> MessageEnv<'_> {
+        MessageEnv {
+            messages: &*self.messages,
+            units: &*self.units,
+            now,
+        }
+    }
+
+    /// The questions of `coordinator`, or of every coordinator, in `status` when given (#2778
+    /// M3, `list_questions`, the feed's `questions`). **Blocking.**
+    pub fn question_views(
+        &self,
+        coordinator: Option<&str>,
+        status: Option<QuestionStatus>,
+    ) -> Result<Vec<QuestionRow>, CoordinatorCallError> {
+        let mut ids = self.coordinator_ids()?;
+        if let Some(only) = coordinator {
+            if !ids.iter().any(|id| id == only) {
+                return Err(not_found("coordinator"));
+            }
+            ids = vec![only.to_owned()];
+        }
+        question_rows(&self.message_env(0), &ids, status)
+    }
+
+    /// The user's answer (`answer_question`, FR-033); wakes the feed. **Blocking.**
+    pub fn answer_as_user(
+        &self,
+        user: &str,
+        request_id: &str,
+        text: Option<&str>,
+        option: Option<&str>,
+        now: i64,
+    ) -> Result<(QuestionRow, Option<Pointer>), CoordinatorCallError> {
+        let ids = self.coordinator_ids()?;
+        let done = user_answer(&self.message_env(now), &ids, request_id, user, text, option);
+        self.messages_changed();
+        done
+    }
+
+    /// Dismiss an `asker gone` question (`dismiss_question`, FR-036); wakes the feed.
+    /// **Blocking.**
+    pub fn dismiss_question(
+        &self,
+        request_id: &str,
+        now: i64,
+    ) -> Result<QuestionRow, CoordinatorCallError> {
+        let ids = self.coordinator_ids()?;
+        let done = dismiss(&self.message_env(now), &ids, request_id);
+        self.messages_changed();
+        done
+    }
+
+    /// A message was stored or changed: the feed lists again (contracts/client-api.md, *Feed*:
+    /// a `Question` upsert on store, escalate, answer, ack, asker-gone, dismiss).
+    pub fn messages_changed(&self) {
+        self.coordinator_runtime.changes().notify_waiters();
     }
 }

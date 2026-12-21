@@ -3,6 +3,7 @@
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
 use crate::mcp::binding::BindingNotice;
+pub use crate::orchestrator::message::QuestionStatus;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -820,6 +821,35 @@ pub enum RequestBody {
     ListProjectWarnings {
         /// The project's identity.
         project: String,
+    },
+    /// The coordinators' questions, oldest first; answered `questions` (#2778 M3, FR-032).
+    /// Refused `not_found` for an unknown coordinator.
+    ListQuestions {
+        /// Only this coordinator's; absent: every coordinator's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coordinator: Option<String>,
+        /// Only questions in this status; absent: all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<QuestionStatus>,
+    },
+    /// Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of
+    /// `text` and `option`; answered `question`. Refused `not_found`, `already_answered`,
+    /// `question_closed`, `too_large` or `invalid_answer`.
+    AnswerQuestion {
+        /// The question's request id.
+        request_id: String,
+        /// A free-text answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// One of the question's options.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<String>,
+    },
+    /// Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused
+    /// `not_found` or `question_closed`.
+    DismissQuestion {
+        /// The question's request id.
+        request_id: String,
     },
     /// Change one registry project, adding it when its identity is new; answered
     /// `project_registry` (#2126 M4, FR-005). Owner only (FR-004).
@@ -1776,6 +1806,9 @@ impl RequestBody {
             | Self::RemoveProjectRepository { .. }
             | Self::SetProjectHarness { .. }
             | Self::ListProjectWarnings { .. }
+            | Self::ListQuestions { .. }
+            | Self::AnswerQuestion { .. }
+            | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
             | Self::DeleteProject { .. }
@@ -2326,6 +2359,16 @@ pub enum ServerBody {
         /// The warnings.
         warnings: Vec<ProjectWarning>,
     },
+    /// The answer to `list_questions` (#2778 M3), oldest first.
+    Questions {
+        /// The questions.
+        questions: Vec<QuestionRow>,
+    },
+    /// The answer to `answer_question` and `dismiss_question` (#2778 M3).
+    Question {
+        /// The question as stored now.
+        question: QuestionRow,
+    },
     /// The answer to `start_coordinator_session`, `remove_coordinator` and
     /// `get_coordinator_runtime` (#2460).
     CoordinatorRuntime {
@@ -2676,6 +2719,49 @@ pub struct ProjectRepositories {
     pub repositories: Vec<RepositoryView>,
 }
 
+/// Who answered a question (#2778 M3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Answerer {
+    /// `coordinator` or `user`.
+    pub kind: String,
+    /// The user's name; absent for the coordinator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by
+/// `request_id`; the asker is a session id the client joins to the snapshot (D5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QuestionRow {
+    /// The question's request id.
+    pub request_id: String,
+    /// The coordinator it was asked of.
+    pub coordinator: String,
+    /// The asking worker's session.
+    pub asker_session: String,
+    /// The asking worker's unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asker_unit: Option<String>,
+    /// One line.
+    pub subject: String,
+    /// The detail.
+    pub body: String,
+    /// The answers to pick from; empty: free text.
+    pub options: Vec<String>,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// The coordinator escalated it to the user.
+    pub escalated: bool,
+    /// Its status.
+    pub status: QuestionStatus,
+    /// Who answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<Answerer>,
+    /// The answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+}
+
 /// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
 /// and no instance, so no answer names where the coordinator runs (SC-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2892,6 +2978,9 @@ pub struct Snapshot {
     /// Each registry project's repositories, by identity (#2778, SC-014).
     #[serde(default)]
     pub project_repositories: Vec<ProjectRepositories>,
+    /// The coordinators' questions, oldest first (#2778 M3, FR-032).
+    #[serde(default)]
+    pub questions: Vec<QuestionRow>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -3565,6 +3654,8 @@ pub enum Entity {
     Coordinator(CoordinatorView),
     /// A registry project's repositories (#2778, SC-014).
     ProjectRepositories(ProjectRepositories),
+    /// A coordinator's question (#2778 M3).
+    Question(QuestionRow),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3585,6 +3676,8 @@ pub enum EntityRef {
     Coordinator(String),
     /// A registry project's repositories, by the project's identity (#2778).
     ProjectRepositories(String),
+    /// A question, by request id (#2778 M3).
+    Question(String),
 }
 
 /// Who wrote a [`ContentEntry`].
