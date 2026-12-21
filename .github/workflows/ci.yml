@@ -1277,6 +1277,12 @@ jobs:
             suites: ops
             matrix: "0"
             coordinator: "1"
+          # #2286 M9, M10: the unit restart ladder on the coordinator shard's release (scripts/e2e-kind-units.sh).
+          - shard: units
+            suites: ops
+            matrix: "0"
+            coordinator: "1"
+            units: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -1301,6 +1307,7 @@ jobs:
           MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
           MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}
           MICOLD_E2E_COORDINATOR: ${{ matrix.coordinator || '0' }}
+          MICOLD_E2E_UNITS: ${{ matrix.units || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
           MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}

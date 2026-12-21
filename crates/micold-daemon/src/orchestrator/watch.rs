@@ -357,7 +357,7 @@ async fn run(
             }
             Ok(conversation) => {
                 let opened = Instant::now();
-                read(conversation, &seen, &changed).await;
+                read(conversation, &seen, &changed, &shared, daemon.as_str()).await;
                 settle(&seen, &changed, Phase::Down);
                 let lived = opened.elapsed();
                 if lived >= HEALTHY {
@@ -388,7 +388,13 @@ fn settle(seen: &watch::Sender<Seen>, changed: &Notify, phase: Phase) {
 
 /// Read `conversation` until it ends: rows from the `Welcome` and each `CatalogChanged`, a
 /// session's summary from each `SessionChanged`; the rest is drained.
-async fn read(mut conversation: Conversation, seen: &watch::Sender<Seen>, changed: &Notify) {
+async fn read(
+    mut conversation: Conversation,
+    seen: &watch::Sender<Seen>,
+    changed: &Notify,
+    shared: &Arc<Shared>,
+    daemon: &str,
+) {
     while let Ok(msg) = conversation.recv().await {
         if matches!(
             msg,
@@ -413,10 +419,19 @@ async fn read(mut conversation: Conversation, seen: &watch::Sender<Seen>, change
                 });
                 differs
             }
-            DaemonMsg::SessionChanged { session, summary } => seen.send_if_modified(|s| {
-                let held = s.rows.iter_mut().flatten().flat_map(|p| &mut p.sessions);
-                replace_summary(held, session, &summary)
-            }),
+            DaemonMsg::SessionChanged { session, summary } => {
+                // The unit ladder reads each live summary (#2286 M9); it does store IO.
+                let (shared, daemon, observed) =
+                    (Arc::clone(shared), daemon.to_owned(), summary.clone());
+                let _ = tokio::task::spawn_blocking(move || {
+                    shared.observe_unit(&daemon, &observed);
+                })
+                .await;
+                seen.send_if_modified(|s| {
+                    let held = s.rows.iter_mut().flatten().flat_map(|p| &mut p.sessions);
+                    replace_summary(held, session, &summary)
+                })
+            }
             _ => continue,
         };
         if differs {
@@ -440,7 +455,7 @@ fn replace_summary<'a>(
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     /// SC-009: delays grow 1 s, 2 s, 4 s … to a 30 s cap, and a healthy watch starts over.
@@ -636,7 +651,7 @@ mod tests {
         );
     }
 
-    fn summary(session: SessionId, title: SessionLabel) -> SessionSummary {
+    pub(crate) fn summary(session: SessionId, title: SessionLabel) -> SessionSummary {
         SessionSummary {
             daemon: Default::default(),
             id: session,

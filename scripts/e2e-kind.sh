@@ -33,6 +33,7 @@
 #            stop, remove and the kube-system refusal below. Without the variable the block prints a skip line.
 #   listener #2689: with MICOLD_E2E_LISTENER=1, after the other suites: CRDs applied, ci/listener.yaml
 #            installed, the listener's steps A1..A10 and the leak check (scripts/e2e-kind-listener.sh)
+#   units        #2286: MICOLD_E2E_UNITS=1 beside MICOLD_E2E_COORDINATOR=1 also runs scripts/e2e-kind-units.sh on the unit of C5
 #   coordinator  #2460: with MICOLD_E2E_COORDINATOR=1, after the other suites: CRDs applied,
 #            ci/listener.yaml + ci/coordinator.yaml installed, coordinators' dedicated pods, steps C4..C6
 #            (scripts/e2e-kind-coordinator.sh)

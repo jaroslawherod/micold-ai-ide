@@ -112,7 +112,7 @@ co_create() {
 
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
-  local d7 briefing most count head backup committed note
+  local d7 briefing most count head backup committed note unit
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -176,6 +176,18 @@ coordinator_steps() {
   units="$(co_psql "select coordinator_id from units where daemon_id = '$d2'")"
   [ "$units" = "$c2" ] || coord_fail "C5 the units on $d2 are '$units', not one of $c2"
   [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C5 a new instance of c2"
+  if [ "${MICOLD_E2E_UNITS:-0}" = 1 ]; then
+    # #2286 M9, M10 (scripts/e2e-kind-units.sh): the ladder, stuck detection and cleanup on this unit.
+    # shellcheck source=e2e-kind-units.sh
+    . "$ROOT/scripts/e2e-kind-units.sh"
+    unit="$(co_psql "select id from units where daemon_id = '$d2' and state = 'running' limit 1")"
+    if [ -n "$unit" ]; then
+      unit_ladder_steps "$unit" "$c2"
+      unit_cleanup_steps "$unit"
+    else
+      coord_fail "units: no running unit on $d2"
+    fi
+  fi
 
   say "coordinator: C6 a template image that never enrols: three instances, then failed"
   cok patch daemontemplate default --type merge -p '{"spec":{"image":"micold-daemon:does-not-exist"}}' >/dev/null ||

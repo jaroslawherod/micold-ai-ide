@@ -15,6 +15,10 @@
 use std::collections::HashMap;
 use std::sync::Mutex;
 
+use micold_core::orchestrator::unit::{StoredUnit, UnitState};
+use micold_core::protocol::messages::{ActivitySignal, SessionSummary, WireLifecycle};
+
+use super::messages::{store_event_for, MessageEnv};
 use micold_core::orchestrator::unit_ladder::{
     assess, check_cleanup, check_reset, ladder_step, refuse_restart_while_alive, stable,
     ActivityReport, ActivityVerdict, CleanupFacts, Ladder, LadderCause, LadderStep, ResetFacts,
@@ -167,6 +171,80 @@ impl UnitSupervisor {
         }
     }
 
+    /// The live path (#2286 M9): one session summary the watch read from `daemon`. A summary of a
+    /// session that is no `running` unit's is ignored. A restart the daemon began feeds the ladder
+    /// an exit; a give-up fails the unit and sends its one `escalated`; a running session's last
+    /// activity feeds the stuck rule. Returns the action taken for a test or a log.
+    ///
+    /// Stub: the daemon already owns the crash counter and the resume (and backoff), so a `Resume`
+    /// is not acted on here, and `KillAndResume` has no kill channel to the daemon yet; `context_tokens`
+    /// is `None` (the daemon has no structured usage report), so stuck detection is idle time only.
+    pub fn observe(
+        &self,
+        env: &MessageEnv<'_>,
+        daemon: &str,
+        summary: &SessionSummary,
+    ) -> UnitAction {
+        let Ok(units) = env.units.units() else {
+            return UnitAction::None;
+        };
+        let session = summary.id.0.to_string();
+        let Some(unit) = units.iter().find(|u| is_live_unit_of(u, daemon, &session)) else {
+            return UnitAction::None;
+        };
+        let key = unit.record.id.to_string();
+        let action = match &summary.lifecycle {
+            WireLifecycle::Restarting { attempts } => self.catch_up(&key, *attempts, env.now),
+            WireLifecycle::Failed { .. } => self.catch_up(&key, u8::MAX, env.now),
+            WireLifecycle::Running => match summary.last_activity_at {
+                Some(last_activity_at) => {
+                    let report = ActivityReport {
+                        context_tokens: None,
+                        context_window: 0,
+                        last_activity_at,
+                        open_question: summary.paused_on_user
+                            || summary.activity == ActivitySignal::AwaitingInput,
+                    };
+                    self.on_report(&key, &report, env.now)
+                }
+                None => UnitAction::None,
+            },
+            _ => UnitAction::None,
+        };
+        let coordinator = unit.record.coordinator.to_string();
+        match &action {
+            UnitAction::Fail(e) | UnitAction::Emit(e) => {
+                if matches!(action, UnitAction::Fail(_)) {
+                    let _ = env.units.set_state(&unit.record.id, UnitState::Failed);
+                }
+                let _ = store_event_for(
+                    env,
+                    &coordinator,
+                    None,
+                    Some(&key),
+                    &e.request_id,
+                    e.event_type,
+                    &e.subject,
+                    &e.body,
+                );
+            }
+            _ => {}
+        }
+        action
+    }
+
+    /// Count the daemon's exits not yet on the ladder: `attempts` of them (all up to the breaker
+    /// when `attempts` is `u8::MAX`, a give-up). The last action decides.
+    fn catch_up(&self, key: &str, attempts: u8, now: i64) -> UnitAction {
+        let mut action = UnitAction::None;
+        while self.ladder(key).failures < attempts.min(self.breaker)
+            && !matches!(action, UnitAction::Fail(_))
+        {
+            action = self.on_exit(key, LadderCause::Exited, now);
+        }
+        action
+    }
+
     /// A request to restart `unit` while its process is up is refused (M23).
     pub fn restart_requested(&self, process_up: bool) -> Result<(), &'static str> {
         refuse_restart_while_alive(process_up)
@@ -192,6 +270,12 @@ impl UnitSupervisor {
         self.rows().remove(unit);
         Ok(())
     }
+}
+
+fn is_live_unit_of(unit: &StoredUnit, daemon: &str, session: &str) -> bool {
+    unit.record.state == UnitState::Running
+        && unit.daemon == daemon
+        && unit.session_id.as_deref() == Some(session)
 }
 
 fn escalated(unit: &str, ladder: &Ladder) -> UnitEvent {
@@ -311,6 +395,126 @@ mod tests {
         assert_eq!(s.cleanup("u", &c), Err("worktree_dirty"));
         c.clean = true;
         assert_eq!(s.cleanup("u", &c), Ok(()));
+    }
+
+    mod live {
+        use super::*;
+        use crate::orchestrator::watch::tests::summary;
+        use micold_core::orchestrator::message::MemoryMessageStore;
+        use micold_core::orchestrator::message::MessageStore;
+        use micold_core::orchestrator::store::MemoryUnitStore;
+        use micold_core::orchestrator::store::UnitStore;
+        use micold_core::orchestrator::unit::NewUnit;
+        use micold_core::session::{SessionId, SessionLabel};
+
+        struct Rig {
+            messages: MemoryMessageStore,
+            units: MemoryUnitStore,
+            sup: UnitSupervisor,
+            id: SessionId,
+        }
+
+        fn rig() -> Rig {
+            let units = MemoryUnitStore::default();
+            let id = SessionId(uuid::Uuid::new_v4());
+            let new = NewUnit::new("p", "w", "d1")
+                .unwrap()
+                .with_session(id.0.to_string());
+            units.start_unit(new).unwrap();
+            Rig {
+                messages: MemoryMessageStore::default(),
+                units,
+                sup: UnitSupervisor::new(BREAKER, 60),
+                id,
+            }
+        }
+
+        impl Rig {
+            fn observe(
+                &self,
+                daemon: &str,
+                lifecycle: WireLifecycle,
+                last: Option<i64>,
+                now: i64,
+            ) -> UnitAction {
+                let env = MessageEnv {
+                    messages: &self.messages,
+                    units: &self.units,
+                    now,
+                };
+                let mut s = summary(self.id, SessionLabel::Pending);
+                s.lifecycle = lifecycle;
+                s.last_activity_at = last;
+                self.sup.observe(&env, daemon, &s)
+            }
+            fn state(&self) -> UnitState {
+                self.units.units().unwrap()[0].record.state
+            }
+            fn events(&self) -> usize {
+                self.messages.list_all().unwrap().len()
+            }
+        }
+
+        #[test]
+        fn a_give_up_fails_the_unit_with_one_escalated() {
+            let r = rig();
+            let failed = || WireLifecycle::Failed {
+                reason: "x".into(),
+                attempts: 3,
+            };
+            assert!(matches!(
+                r.observe("d1", failed(), None, 100),
+                UnitAction::Fail(_)
+            ));
+            assert_eq!(r.state(), UnitState::Failed);
+            assert_eq!(r.events(), 1);
+        }
+
+        #[test]
+        fn restarts_feed_the_ladder_and_a_rollout_does_not() {
+            let r = rig();
+            let a = r.observe("d1", WireLifecycle::Restarting { attempts: 2 }, None, 5);
+            assert_eq!(a, UnitAction::Resume { at: 35 });
+            assert_eq!(
+                r.sup
+                    .ladder(&r.units.units().unwrap()[0].record.id.to_string())
+                    .failures,
+                2
+            );
+            // A rollout leaves the daemon at no spent attempt: the ladder is not moved.
+            let r = rig();
+            assert_eq!(
+                r.observe("d1", WireLifecycle::Restarting { attempts: 0 }, None, 5),
+                UnitAction::None
+            );
+            assert_eq!(r.state(), UnitState::Running);
+        }
+
+        #[test]
+        fn silence_sends_stuck_and_another_daemon_or_session_is_ignored() {
+            let r = rig();
+            assert_eq!(
+                r.observe("d1", WireLifecycle::Running, Some(0), 30),
+                UnitAction::None
+            );
+            assert!(matches!(
+                r.observe("d1", WireLifecycle::Running, Some(0), 61),
+                UnitAction::Emit(_)
+            ));
+            assert_eq!(r.events(), 1);
+            assert_eq!(
+                r.observe("d2", WireLifecycle::Running, Some(0), 200),
+                UnitAction::None
+            );
+            assert_eq!(
+                r.observe("d1", WireLifecycle::Running, None, 200),
+                UnitAction::None
+            );
+            assert_eq!(
+                r.observe("d1", WireLifecycle::Idle, Some(0), 200),
+                UnitAction::None
+            );
+        }
     }
 
     #[test]
