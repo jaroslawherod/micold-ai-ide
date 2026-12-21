@@ -44,7 +44,7 @@ fn migration_0022_adds_unit_session_and_workspace_reservations_and_warnings_in_b
         exec(
             &handle,
             "INSERT INTO placement_reservations \
-             (tenant_id, id, daemon_id, unit_key, created_at, expires_at) \
+             (tenant_id, id, daemon_id, unit_ref, created_at, expires_at) \
              VALUES ('t', 'r1', 'd1', 'c/p/w', 1, 121)",
         )
         .unwrap_or_else(|e| panic!("{dialect}: reservation: {e}"));
@@ -52,7 +52,7 @@ fn migration_0022_adds_unit_session_and_workspace_reservations_and_warnings_in_b
             exec(
                 &handle,
                 "INSERT INTO placement_reservations \
-                 (tenant_id, id, daemon_id, unit_key, created_at, expires_at) \
+                 (tenant_id, id, daemon_id, unit_ref, created_at, expires_at) \
                  VALUES ('t', 'r2', 'd2', 'c/p/w', 1, 121)",
             )
             .is_err(),

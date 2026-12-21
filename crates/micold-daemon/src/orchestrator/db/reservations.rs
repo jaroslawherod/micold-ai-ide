@@ -45,7 +45,7 @@ impl SqlReservationStore {
             let mut tx = self.db.begin_write().await?;
             sqlx::query(
                 "DELETE FROM placement_reservations \
-                 WHERE tenant_id = $1 AND unit_key = $2 AND expires_at <= $3",
+                 WHERE tenant_id = $1 AND unit_ref = $2 AND expires_at <= $3",
             )
             .bind(self.tenant())
             .bind(unit_key.to_owned())
@@ -54,7 +54,7 @@ impl SqlReservationStore {
             .await?;
             let inserted = sqlx::query(
                 "INSERT INTO placement_reservations \
-                 (tenant_id, id, daemon_id, unit_key, created_at, expires_at) \
+                 (tenant_id, id, daemon_id, unit_ref, created_at, expires_at) \
                  VALUES ($1, $2, $3, $4, $5, $6) ON CONFLICT DO NOTHING",
             )
             .bind(self.tenant())

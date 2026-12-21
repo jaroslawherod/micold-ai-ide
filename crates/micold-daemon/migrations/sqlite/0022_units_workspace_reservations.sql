@@ -10,11 +10,11 @@ ALTER TABLE units ADD COLUMN session_id TEXT;
 ALTER TABLE units ADD COLUMN workspace TEXT;
 -- A claim on a daemon's start-gate headroom while a start is in flight (FR-012).
 CREATE TABLE placement_reservations (
-  tenant_id TEXT NOT NULL, id TEXT NOT NULL, daemon_id TEXT NOT NULL, unit_key TEXT NOT NULL,
+  tenant_id TEXT NOT NULL, id TEXT NOT NULL, daemon_id TEXT NOT NULL, unit_ref TEXT NOT NULL,
   created_at BIGINT NOT NULL, expires_at BIGINT NOT NULL,
   PRIMARY KEY (tenant_id, id));
 CREATE UNIQUE INDEX placement_reservations_one_per_key
-  ON placement_reservations (tenant_id, unit_key);
+  ON placement_reservations (tenant_id, unit_ref);
 -- Project settings warnings of a workspace (FR-095), one row per distinct warning.
 CREATE TABLE project_settings_warnings (
   tenant_id TEXT NOT NULL, project TEXT NOT NULL, key TEXT NOT NULL, kind TEXT NOT NULL,
