@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: feat/2811_choose-the-model-and-effort-of-a-coordinator-and
 started: 2026-12-21
-phase: plan
-next_step: Plan unit - write plan.md for the whole feature as one milestone M1 (one PR)
+phase: tasks
+next_step: tasks unit
 prs: []
 milestones:
   - id: M1
@@ -31,6 +31,16 @@ tasks:
       - gate: scoped-gate
         status: excluded
         reason: spec unit changes no code; the spec review (round 2 CLEAN) is its check
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: scoped-gate
+        status: excluded
+        reason: plan unit changes no code; the plan review (round 2 CLEAN) is its check
 decisions:
   - id: D1
     phase: spec
@@ -69,6 +79,12 @@ reviews:
     snapshot: "3f339b5806ae7bf65934a5c8c1f9f19fa7f34c45:34dbc311715c8ff8c2f49699cf0c1f4a7542fd76"
     head: 235b7cb0ca27bc57e819d52148aaa2c845b1da75
     verdict: "CHANGES: 1 MAJOR, 2 MINOR (all fixed)"
+  - review: Plan review
+    round: 2
+    scope: plan
+    snapshot: "2cc6e7ffb56f407c5560df22d738bdf7bd054f35:235b7cb0ca27bc57e819d52148aaa2c845b1da75"
+    head: 80d14cda67ec9eab2d079b43e7327f7b400798d3
+    verdict: "CLEAN (1 MINOR fixed, prose only)"
 declined: []
 handover: None.
 escalation: None.
