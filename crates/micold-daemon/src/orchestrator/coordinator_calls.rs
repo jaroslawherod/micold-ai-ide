@@ -74,7 +74,12 @@ pub fn authorize_create(
         .get(id)
         .map_err(store_error)?
         .ok_or(CallRefusal::NotFound)?;
-    if !record.projects.iter().any(|p| p == project) {
+    // The selection holds identities; a call names a project as the client shows it, by the
+    // identity's last segment (`identity_label`), or by the identity.
+    let selected = |p: &String| {
+        p == project || micold_core::orchestrator::repository::identity_label(p) == project
+    };
+    if !record.projects.iter().any(selected) {
         return Err(CallRefusal::ProjectNotAssigned(project.to_owned()));
     }
     Ok(record)
@@ -216,16 +221,30 @@ pub fn create_worktree(
     Ok(serde_json::json!({ "ref": format!("{project} / {branch}") }).to_string())
 }
 
+/// The id a repository is placed by: its own, or, with no URL, its project's identity, which is
+/// what `project_holding` finds its placement by (R16).
+fn placed_id(identity: &str, repo: &micold_core::orchestrator::repository::Repository) -> String {
+    if repo.url.is_none() {
+        identity.to_owned()
+    } else {
+        repo.id.clone()
+    }
+}
+
+/// Whether a call's `project` names the project of `identity` and `name`: by either, or by the
+/// label the client shows (the identity's last segment).
+fn names_project(identity: &str, name: &str, project: &str) -> bool {
+    identity == project
+        || name == project
+        || micold_core::orchestrator::repository::identity_label(identity) == project
+}
+
 /// The coordinator whose runtime row holds `session`, or a worker.
 fn role_of(tokens: &super::tokens::TokenService, session: &str) -> CallerRole {
-    let row = tokens
-        .coordinator_runtime
-        .dedicated_live()
-        .ok()
-        .and_then(|rows| {
-            rows.into_iter()
-                .find(|r| r.session.as_deref() == Some(session))
-        });
+    let row = tokens.coordinator_runtime.live().ok().and_then(|rows| {
+        rows.into_iter()
+            .find(|r| r.session.as_deref() == Some(session))
+    });
     match row {
         Some(row) => tokens
             .coordinators
@@ -251,15 +270,25 @@ pub async fn answer(
     let Some(tokens) = shared.token_store().map(std::sync::Arc::clone) else {
         return Err(refusal("internal", "the orchestrator keeps no store"));
     };
-    let caller = role_of(&tokens, &session);
     let directory: std::sync::Arc<dyn LinkDirectory> =
         std::sync::Arc::new(InProcess::new(std::sync::Arc::clone(shared)));
-    let rows = tokens.projects.list().map_err(store_error)?;
+    // The store blocks: never on the async runtime.
+    let store = std::sync::Arc::clone(&tokens);
+    let who = session.clone();
+    let (caller, rows) =
+        tokio::task::spawn_blocking(move || (role_of(&store, &who), store.projects.list()))
+            .await
+            .map_err(|e| refusal("internal", e.to_string()))?;
+    let rows = rows.map_err(store_error)?;
     if tool != "create_worktree" {
         let projects: Vec<ProjectFacts> = rows
             .iter()
             .map(|r| ProjectFacts {
-                name: r.name.clone(),
+                name: if r.name.is_empty() {
+                    micold_core::orchestrator::repository::identity_label(&r.identity)
+                } else {
+                    r.name.clone()
+                },
                 identity: r.identity.clone(),
                 repositories: r
                     .repositories
@@ -281,6 +310,11 @@ pub async fn answer(
         .await
         .map_err(|e| refusal("internal", e.to_string()))?;
     }
+    // Repository ids are per project: only the named project's decide where a daemon is placed.
+    let named = serde_json::from_str::<serde_json::Value>(&args)
+        .ok()
+        .and_then(|v| v.get("project").and_then(|p| p.as_str().map(str::to_owned)))
+        .unwrap_or_default();
     let projects = directory.list().await.projects;
     let candidates: Vec<Candidate> = shared
         .registry()
@@ -292,16 +326,21 @@ pub async fn answer(
             current_version: d.protocol_version == micold_core::protocol::version::PROTOCOL_VERSION,
             headroom: true,
             load: 0,
+            // A repository is placed where its URL's identity is held; one with no URL (a migrated
+            // project) where its project has a placement (R16).
             placements: rows
                 .iter()
-                .flat_map(|r| r.repositories.iter())
-                .filter(|repo| {
-                    repo.url
-                        .as_deref()
-                        .and_then(ProjectIdentity::from_remote_url)
-                        .is_some_and(|i| d.project_identities.contains(&i))
+                .filter(|r| names_project(&r.identity, &r.name, &named))
+                .flat_map(|r| r.repositories.iter().map(move |repo| (r, repo)))
+                .filter(|(r, repo)| match repo.url.as_deref() {
+                    Some(url) => ProjectIdentity::from_remote_url(url)
+                        .is_some_and(|i| d.project_identities.contains(&i)),
+                    None => r
+                        .placements
+                        .iter()
+                        .any(|(daemon, _)| daemon == d.id.as_str()),
                 })
-                .map(|repo| repo.id.clone())
+                .map(|(r, repo)| placed_id(&r.identity, repo))
                 .collect(),
             clonable: Default::default(),
         })
@@ -321,12 +360,12 @@ pub async fn answer(
         .collect();
     let repositories = move |project: &str| -> Vec<PlacedRepository> {
         rows.iter()
-            .find(|r| r.identity == project || r.name == project)
+            .find(|r| names_project(&r.identity, &r.name, project))
             .map(|r| {
                 r.repositories
                     .iter()
                     .map(|repo| PlacedRepository {
-                        id: repo.id.clone(),
+                        id: placed_id(&r.identity, repo),
                         label: repo.label.clone(),
                         url: repo.url.clone(),
                     })
@@ -338,7 +377,7 @@ pub async fn answer(
     let harness = move |project: &str| -> Option<String> {
         harness_rows
             .iter()
-            .find(|(identity, name, _)| identity == project || name == project)
+            .find(|(identity, name, _)| names_project(identity, name, project))
             .and_then(|(_, _, label)| label.clone())
     };
     let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
@@ -355,7 +394,7 @@ pub async fn answer(
             std::sync::Arc::new(InProcess::new(shared)),
             handle,
             projects,
-            "claude",
+            super::directory::provider_id(micold_core::session::AiCli::ClaudeCode),
             None,
         );
         let warnings = super::workspace_warnings::WorkspaceWarnings::new(
@@ -606,4 +645,31 @@ pub fn serve_tool(
         _ => return Err(CallRefusal::NotFound.into()),
     };
     Ok(result.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_call_names_a_project_by_identity_name_or_the_label_the_client_shows() {
+        let identity = "local:local:/srv/seed/Demo";
+        assert!(names_project(identity, "", identity));
+        assert!(names_project(identity, "shop", "shop"));
+        assert!(names_project(identity, "", "demo"));
+        assert!(!names_project(identity, "", "other"));
+    }
+
+    #[test]
+    fn a_repository_with_no_url_is_placed_by_its_projects_identity() {
+        let repo = |url: Option<&str>| micold_core::orchestrator::repository::Repository {
+            id: "r1".into(),
+            label: "demo".into(),
+            url: url.map(str::to_owned),
+            default_branch: None,
+            harness: true,
+        };
+        assert_eq!(placed_id("local:x", &repo(None)), "local:x");
+        assert_eq!(placed_id("local:x", &repo(Some("https://h/o/r"))), "r1");
+    }
 }

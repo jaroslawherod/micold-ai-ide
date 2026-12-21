@@ -215,10 +215,20 @@ impl SqlCoordinatorRuntimeStore {
 
     /// Every dedicated coordinator not yet removed, for the reconcile on start (FR-014).
     pub fn dedicated_live(&self) -> Result<Vec<RuntimeRow>, StoreError> {
+        self.live_where(" AND placement = 'dedicated'")
+    }
+
+    /// Every coordinator not yet removed, of either placement: the one whose session made a call
+    /// is found among them (#2778 M2).
+    pub fn live(&self) -> Result<Vec<RuntimeRow>, StoreError> {
+        self.live_where("")
+    }
+
+    fn live_where(&self, filter: &str) -> Result<Vec<RuntimeRow>, StoreError> {
         let rows = self.db.run(async {
             sqlx::query(&format!(
                 "SELECT {RUNTIME_COLUMNS} FROM coordinator_runtime \
-                 WHERE tenant_id = $1 AND placement = 'dedicated' AND state <> 'removed' \
+                 WHERE tenant_id = $1 AND state <> 'removed'{filter} \
                  ORDER BY coordinator_id"
             ))
             .bind(self.tenant())

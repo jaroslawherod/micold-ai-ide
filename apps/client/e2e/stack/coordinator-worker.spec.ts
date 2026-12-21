@@ -1,7 +1,7 @@
 // #2778 M2 (T023, US5, FR-010 to FR-014, SC-004): a coordinator's scripted `create_worktree` and
 // `create_session` (the fake CLI's `@tool <name> <json>` trigger) against the real stack: in a
 // selected project they succeed and the reply names `project / worktree`, never a daemon; in an
-// unselected project they are refused `project_not_assigned`; the next call obeys a changed
+// unselected project they are refused (not in the selection); the next call obeys a changed
 // selection. Chromium, Firefox and WebKit (playwright.stack.config.ts).
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -109,14 +109,14 @@ test("US5: a coordinator's worker calls work in a selected project and are refus
   // A selected project: the worktree is made and its ref is `project / worktree`.
   const made = await say(
     page,
-    `@tool create_worktree ${JSON.stringify({ project: selected, branch: "feature/one" })}`,
+    `@tool create_worktree ${JSON.stringify({ project: selected, branch: "coord-one" })}`,
     /tool create_worktree (=>|refused)/,
   );
   expect(made).toContain("tool create_worktree =>");
   expect(made).toContain(`${selected} / `);
   const session = await say(
     page,
-    `@tool create_session ${JSON.stringify({ worktree: `${selected} / feature-one` })}`,
+    `@tool create_session ${JSON.stringify({ ref: `${selected} / coord-one`, prompt: "hello" })}`,
     /tool create_session (=>|refused)/,
   );
   expect(session).toContain("tool create_session =>");
@@ -124,10 +124,10 @@ test("US5: a coordinator's worker calls work in a selected project and are refus
   // An unselected project: refused in words that say what to do, changing nothing.
   const refused = await say(
     page,
-    `@tool create_worktree ${JSON.stringify({ project: basename(unselected), branch: "feature/two" })}`,
+    `@tool create_worktree ${JSON.stringify({ project: basename(unselected), branch: "coord-two" })}`,
     /tool create_worktree refused/,
   );
-  expect(refused).toContain("project_not_assigned");
+  expect(refused).toContain("is not in your selection; ask the user to add it");
 
   // SC-004, FR-013: no result names a daemon.
   for (const name of daemons.map((n) => n.trim()).filter((n) => n !== "")) {
