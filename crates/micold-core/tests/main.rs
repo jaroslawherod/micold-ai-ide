@@ -21,6 +21,7 @@ mod test_wiring;
 
 mod agent_run;
 mod ai_cli_registry;
+mod acp_decode;
 mod antigravity_kind;
 mod attach_discovery;
 mod branch_candidates;
