@@ -8,7 +8,7 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-vj56up
+worktree_branch: claude/project-thread-92jxgq
 started: 2026-12-20
 phase: milestones
 next_step: "M4 review round 2 (prompts /tmp/scratch-2778/review-r2-*-prompt.txt), then open the M4 PR; T055 ticks when CI runs Firefox and WebKit green"
@@ -60,16 +60,39 @@ milestones:
     state: running
     previous_merge_sha: b72e33fd31a8205327e83263c51ec5334a42bd7a
   - id: M5
-    tasks: TBD
+    tasks: T056-T067
     tier: full
     deliverable: "Task queue: durable, ordered (priority hint), started by the coordinator with start_task, capacity_free event without polling, queue tab"
-    state: queued
+    state: running
+    scope_note: "M5 and M6 ship in one branch and one PR (jaro: fewer CI round trips); built on M4 (PR 2789, unmerged)"
+    start_gate_note: "T056: Playwright and the process stack lower the start gate with MICOLD_LOCAL_START_GATE_PER_UNIT_MIB (local-stack.sh), seeded as [session.start_gate] per_unit_mib by seed-catalog.sh SEED_START_GATE_PER_UNIT_MIB; a value above the host's memory (10000000) gives worker_cap 1 (max(1, (limit - reserve) / per_unit)), and the orchestrator's placement room() refuses a second worker with no_capacity whatever the gate mode; kind e2e sets the same per_unit_mib per daemon"
   - id: M6
-    tasks: TBD
+    tasks: T068-T078
     tier: full
     deliverable: "PR monitors (shared poller, events, ready to close) and the full journey"
     state: queued
 tasks:
+  - id: T056,T059,T061
+    unit: milestone unit M5+M6
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-core --lib orchestrator::queue"
+        status: run
+        result: 8 passed
+      - gate: "scripts/tests/chart-local.test.sh"
+        status: excluded
+        reason: "needs helm and kind; the seed lines all carry SEED_START_GATE_ and are stripped from the production comparison; CI runs it"
+  - id: T060
+    unit: milestone unit M5+M6
+    model: opus
+    effort: high
+    state: running
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator queue::"
+        status: run
+        result: "5 passed on SQLite (migration, enqueue, claim once, version, positions and capacity counter); PostgreSQL skipped locally, CI runs it; service-level cases (event key replayed once, capacity_free not doubled, boot) come with T062"
   - id: T003,T004,T008
     unit: milestone unit M1
     model: opus

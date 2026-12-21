@@ -23,6 +23,7 @@ pub mod message;
 pub mod metrics;
 pub mod placement;
 pub mod provisioning;
+pub mod queue;
 pub mod ratelimit;
 pub mod record;
 pub mod redact;

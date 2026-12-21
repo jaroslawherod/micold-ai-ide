@@ -34,6 +34,7 @@ pub mod messages;
 pub mod migrate;
 pub mod projects;
 pub mod provisioned;
+pub mod queue;
 mod registry;
 pub mod reservations;
 pub mod setup;
