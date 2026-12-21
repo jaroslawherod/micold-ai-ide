@@ -71,8 +71,10 @@ impl Peer {
             )],
             store.path(),
         );
-        let addr = mcp::serve_tool_server(&state, store.path().join("bind")).await;
+        // Before the tool server: it installs a default configuration when none is set, and a
+        // configuration is set once.
         prepare(&state, store.path());
+        let addr = mcp::serve_tool_server(&state, store.path().join("bind")).await;
         let daemon = Daemon::link_state(orchestrator, id, Arc::clone(&state));
         daemon.listed_online(orchestrator).await;
         within("the gateway is installed", async {
