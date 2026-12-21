@@ -1105,6 +1105,10 @@
           "maxInstances": {
             "type": "integer",
             "minimum": 1
+          },
+          "rolloutConcurrency": {
+            "type": "integer",
+            "minimum": 1
           }
         }
       }

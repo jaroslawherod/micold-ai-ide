@@ -3,8 +3,19 @@
 //! it; [`observe`] reads what the Deployment controller reports back.
 
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use super::names::INSTANCE_LABEL;
+use super::spec::TemplateEnv;
+use crate::orchestrator::provisioning::KubernetesSettings;
+
+/// The pod template annotation holding [`template_hash`] (#2794 M2).
+pub const TEMPLATE_HASH: &str = "micold.dev/template-hash";
+
+/// The pod builder's own version, part of [`template_hash`]: bump it when `pod::build` or
+/// [`deployment`] makes a different pod from the same inputs, so a listener upgrade rolls every
+/// instance once; unchanged, a new listener leaves running pods alone.
+pub const POD_BUILDER_VERSION: u32 = 1;
 
 /// How long Kubernetes keeps the old ReplicaSets of an instance.
 pub const REVISION_HISTORY: u32 = 2;
@@ -20,10 +31,26 @@ pub struct Workload {
     pub stalled: bool,
 }
 
+/// The hash of what a template gives an instance's pod: the settings `settings_for` makes (image,
+/// role resources, allowed secrets), the template's env and [`POD_BUILDER_VERSION`]. Not the built
+/// pod, whose enrol init container depends on a token grant; not the storage, which a claim never
+/// takes after it is made. Same inputs, same hash: a listener restart rolls nothing out.
+pub fn template_hash(settings: &KubernetesSettings, env: &[TemplateEnv]) -> String {
+    let mut settings = serde_json::to_value(settings).unwrap_or(Value::Null);
+    if let Some(fields) = settings.as_object_mut() {
+        fields.remove("storage_size");
+        fields.remove("storage_class");
+    }
+    let inputs = json!({"builder": POD_BUILDER_VERSION, "settings": settings, "env": env});
+    let digest = Sha256::digest(inputs.to_string().as_bytes());
+    digest[..8].iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The Deployment of `instance` running `pod` (a `pod::build` pod) with `replicas`: the pod's
 /// labels plus the instance label, selected by the instance label alone, `Recreate` so the old pod
-/// lets go of the `ReadWriteOnce` claim before the new one starts.
-pub fn deployment(pod: &Value, instance: &str, replicas: u32) -> Value {
+/// lets go of the `ReadWriteOnce` claim before the new one starts. `hash` ([`template_hash`]) goes
+/// on the pod template as [`TEMPLATE_HASH`].
+pub fn deployment(pod: &Value, instance: &str, replicas: u32, hash: &str) -> Value {
     let mut labels = pod["metadata"]["labels"].clone();
     if !labels.is_object() {
         labels = json!({});
@@ -43,11 +70,16 @@ pub fn deployment(pod: &Value, instance: &str, replicas: u32) -> Value {
             "revisionHistoryLimit": REVISION_HISTORY,
             "selector": {"matchLabels": {INSTANCE_LABEL: instance}},
             "template": {
-                "metadata": {"labels": labels},
+                "metadata": {"labels": labels, "annotations": {TEMPLATE_HASH: hash}},
                 "spec": pod["spec"],
             },
         },
     })
+}
+
+/// The [`TEMPLATE_HASH`] of a Deployment's `spec`, when it has one (an M1 Deployment has none).
+pub fn hash_of(spec: &Value) -> Option<&str> {
+    spec["template"]["metadata"]["annotations"][TEMPLATE_HASH].as_str()
 }
 
 /// The workload from the Deployment's `metadata.generation`, `spec.replicas` and `status`.
@@ -93,7 +125,7 @@ mod tests {
 
     #[test]
     fn the_deployment_wraps_the_pod_with_one_replica_and_recreate() {
-        let d = deployment(&pod(), "micold-d1", 1);
+        let d = deployment(&pod(), "micold-d1", 1, "abc");
         assert_eq!(d["kind"], "Deployment");
         assert_eq!(d["apiVersion"], "apps/v1");
         assert_eq!(d["metadata"]["name"], "micold-d1");
@@ -111,7 +143,59 @@ mod tests {
             assert_eq!(labels["micold.dev/instance"], "micold-d1");
             assert_eq!(labels["micold.dev/daemon"], "d1");
         }
-        assert_eq!(deployment(&pod(), "micold-d1", 0)["spec"]["replicas"], 0);
+        assert_eq!(
+            deployment(&pod(), "micold-d1", 0, "abc")["spec"]["replicas"],
+            0
+        );
+        assert_eq!(hash_of(&d["spec"]), Some("abc"));
+        assert_eq!(hash_of(&json!({"template": {}})), None);
+    }
+
+    /// The settings of a template, mutated by `edit` first.
+    fn settings(edit: impl FnOnce(&mut Value)) -> KubernetesSettings {
+        let mut t = json!({
+            "image": "micold-daemon:1",
+            "roles": {
+                "coordinator": {"cpuMilli": 250, "memoryBytes": 268435456},
+                "worker": {"cpuMilli": 100, "memoryBytes": 134217728}
+            },
+            "storage": {"size": "1Gi"}
+        });
+        edit(&mut t);
+        let t = serde_json::from_value(t).unwrap();
+        super::super::spec::settings_for(&t, super::super::spec::Role::Coordinator)
+    }
+
+    #[test]
+    fn the_hash_follows_image_resources_and_env_but_not_storage() {
+        let base = template_hash(&settings(|_| {}), &[]);
+        assert_eq!(base, template_hash(&settings(|_| {}), &[]), "stable");
+        assert_eq!(base.len(), 16);
+        let storage = settings(|t| t["storage"] = json!({"size": "9Gi", "className": "fast"}));
+        assert_eq!(
+            template_hash(&storage, &[]),
+            base,
+            "storage is never rolled out"
+        );
+        let image = settings(|t| t["image"] = json!("micold-daemon:2"));
+        let cpu = settings(|t| t["roles"]["coordinator"]["cpuMilli"] = json!(500));
+        let worker = settings(|t| t["roles"]["worker"]["cpuMilli"] = json!(500));
+        assert_eq!(
+            template_hash(&worker, &[]),
+            base,
+            "another role's resources"
+        );
+        let env = [TemplateEnv {
+            name: "A".into(),
+            value: "1".into(),
+        }];
+        for other in [
+            template_hash(&image, &[]),
+            template_hash(&cpu, &[]),
+            template_hash(&settings(|_| {}), &env),
+        ] {
+            assert_ne!(other, base);
+        }
     }
 
     #[test]

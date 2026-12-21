@@ -1,7 +1,9 @@
 //! The listener's decision for one instance (FR-003, FR-008, FR-010, FR-017; #2794 M1): from the
 //! instance, its template and what the cluster holds, the actions to take. Pure; the listener's
 //! executor runs the actions and stamps `lastTransitionTime`. An instance runs as one Deployment
-//! ([`super::workload`]); Kubernetes, not the listener, replaces its pod.
+//! ([`super::workload`]); Kubernetes, not the listener, replaces its pod. A template change rolls
+//! out by patching the Deployment's pod template, at most `rolloutConcurrency` instances of a
+//! template at once (#2794 M2).
 
 use std::time::Duration;
 
@@ -9,6 +11,7 @@ use super::spec::{
     settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec, Phase, Reason,
     Retention, Role,
 };
+use super::workload::template_hash;
 pub use super::workload::Workload;
 use crate::orchestrator::provisioning::KubernetesSettings;
 
@@ -42,8 +45,15 @@ pub struct Observed<'a> {
     pub template: Option<(&'a DaemonTemplateSpec, i64)>,
     /// Other instances of the template that count against `maxInstances`.
     pub others_counted: u32,
+    /// Other instances of the template that are rolling out or not ready yet: `Creating`,
+    /// `Starting`, or `Updating` without `RolloutPending`. Paces a rollout.
+    pub others_rolling: u32,
     /// The instance's Deployment, when it exists.
     pub workload: Option<Workload>,
+    /// The template hash on that Deployment's pod template (none on an M1 Deployment).
+    pub workload_hash: Option<&'a str>,
+    /// The instance's volume claim as made, when it exists, for storage drift.
+    pub claim: Option<Claim<'a>>,
     /// The Deployment's pod, only for failure reasons.
     pub pod: PodState,
     /// That pod's name.
@@ -54,6 +64,15 @@ pub struct Observed<'a> {
     pub secrets: bool,
     /// Whether the instance's volume claim exists.
     pub pvc: bool,
+}
+
+/// What an existing volume claim asked for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Claim<'a> {
+    /// `spec.resources.requests.storage`.
+    pub size: &'a str,
+    /// `spec.storageClassName`.
+    pub class_name: Option<&'a str>,
 }
 
 /// One step for the executor.
@@ -69,6 +88,16 @@ pub enum Action {
         pvc: bool,
         /// The Deployment's replicas.
         replicas: u32,
+        /// The template hash for the pod template.
+        hash: String,
+    },
+    /// Replace the Deployment's pod template with one built from `settings`: Kubernetes rolls the
+    /// pod (`Recreate`). The Secrets are made again as for `ApplyWorkload`; the claim is kept.
+    UpdateWorkload {
+        /// The pod's settings, from the template only (FR-005).
+        settings: KubernetesSettings,
+        /// The template hash for the pod template.
+        hash: String,
     },
     /// Set the Deployment's replicas: 0 suspends, 1 resumes on the same claim.
     ScaleWorkload {
@@ -161,8 +190,32 @@ pub fn plan(
         out.push(Action::ScaleWorkload { replicas: 1 });
         set(&mut out, carry(&prev, Phase::Starting, None));
         out.push(Action::RequeueAfter(STARTING_POLL));
-    } else if workload.ready {
-        set(&mut out, carry(&prev, Phase::Ready, None));
+        return out;
+    }
+    let usable = observed
+        .template
+        .filter(|(t, _)| t.refusal().is_none())
+        .map(|(t, generation)| {
+            let settings = settings_for(t, spec.role);
+            let hash = template_hash(&settings, &t.env);
+            (t, generation, settings, hash)
+        });
+    if let Some((t, generation, settings, hash)) = &usable {
+        if observed.workload_hash != Some(hash.as_str()) {
+            roll_out(
+                &prev,
+                observed,
+                (t, *generation),
+                settings,
+                hash,
+                &mut out,
+                &mut set,
+            );
+            return out;
+        }
+    }
+    let mut next = if workload.ready {
+        carry(&prev, Phase::Ready, None)
     } else {
         // Kubernetes retries a crash loop or a pull failure; the listener only names it.
         let reason = match observed.pod {
@@ -170,12 +223,78 @@ pub fn plan(
             _ if workload.stalled => Some(Reason::Unschedulable),
             _ => None,
         };
-        set(&mut out, carry(&prev, Phase::Starting, reason));
+        let phase = if prev.phase == Phase::Updating {
+            Phase::Updating
+        } else {
+            Phase::Starting
+        };
         if reason.is_none() {
             out.push(Action::RequeueAfter(STARTING_POLL));
         }
+        carry(&prev, phase, reason)
+    };
+    if let Some((t, generation, _, hash)) = &usable {
+        next.template_generation = Some(*generation);
+        next.template_hash = Some(hash.clone());
+        if let (None, Some(message)) = (next.reason, drift(t, observed.claim)) {
+            next = next.with_reason(Reason::StorageDrift);
+            next.message = Some(message);
+        }
     }
+    set(&mut out, next);
     out
+}
+
+/// A template change for a running instance: its pod template is replaced now, or it waits
+/// (`RolloutPending`) while `rolloutConcurrency` other instances of the template roll out or are
+/// not ready. A failed rollout never becomes ready, so it holds the queue.
+fn roll_out(
+    prev: &DaemonInstanceStatus,
+    observed: &Observed<'_>,
+    (template, generation): (&DaemonTemplateSpec, i64),
+    settings: &KubernetesSettings,
+    hash: &str,
+    out: &mut Vec<Action>,
+    set: &mut impl FnMut(&mut Vec<Action>, DaemonInstanceStatus),
+) {
+    if observed.others_rolling >= template.rollout_concurrency {
+        return set(
+            out,
+            carry(prev, Phase::Updating, Some(Reason::RolloutPending)),
+        );
+    }
+    out.push(Action::UpdateWorkload {
+        settings: settings.clone(),
+        hash: hash.to_owned(),
+    });
+    let mut next = carry(prev, Phase::Updating, None);
+    next.template_generation = Some(generation);
+    next.template_hash = Some(hash.to_owned());
+    set(out, next);
+    out.push(Action::RequeueAfter(STARTING_POLL));
+}
+
+/// Why the template's storage is not the claim's, in plain words: a claim is never resized or
+/// moved to another class by the listener, so the difference is only reported.
+fn drift(template: &DaemonTemplateSpec, claim: Option<Claim<'_>>) -> Option<String> {
+    let claim = claim?;
+    let want = &template.storage;
+    if want.size.trim() != claim.size {
+        return Some(format!(
+            "the template asks for storage.size {}, the volume claim has {}; a claim is not \
+             resized: recreate the instance to apply it",
+            want.size.trim(),
+            claim.size
+        ));
+    }
+    match want.class_name.as_deref() {
+        Some(class) if Some(class) != claim.class_name => Some(format!(
+            "the template asks for storage.className {class}, the volume claim has {}; a claim \
+             is not moved: recreate the instance to apply it",
+            claim.class_name.unwrap_or("the cluster default")
+        )),
+        _ => None,
+    }
 }
 
 fn apply(
@@ -198,14 +317,18 @@ fn apply(
     if !prev.counts() && observed.others_counted >= template.max_instances {
         return set(out, pending(Reason::TemplateFull));
     }
+    let settings = settings_for(template, spec.role);
+    let hash = template_hash(&settings, &template.env);
     out.push(Action::ApplyWorkload {
-        settings: settings_for(template, spec.role),
+        settings,
         pvc: !observed.pvc,
         replicas: 1,
+        hash: hash.clone(),
     });
     let mut next = carry(prev, Phase::Creating, None);
     next.workload_name = Some(super::names::instance_name(&spec.daemon_id));
     next.template_generation = Some(generation);
+    next.template_hash = Some(hash);
     set(out, next);
     out.push(Action::RequeueAfter(STARTING_POLL));
 }
@@ -219,6 +342,7 @@ fn carry(
     let base = DaemonInstanceStatus {
         workload_name: prev.workload_name.clone(),
         template_generation: prev.template_generation,
+        template_hash: prev.template_hash.clone(),
         attempts: prev.attempts,
         ..DaemonInstanceStatus::new(phase)
     };
@@ -267,13 +391,22 @@ mod tests {
             has_finalizer: true,
             template: Some((t, 3)),
             others_counted: 0,
+            others_rolling: 0,
             workload: None,
+            workload_hash: Some(hash(t)),
+            claim: None,
             pod: PodState::Absent,
             pod_name: None,
             bare_pod: false,
             secrets: false,
             pvc: false,
         }
+    }
+
+    /// The hash `t` gives a coordinator, as a running workload carries it.
+    fn hash(t: &DaemonTemplateSpec) -> &'static str {
+        let settings = settings_for(t, Role::Coordinator);
+        Box::leak(template_hash(&settings, &t.env).into_boxed_str())
     }
 
     fn workload(replicas: u32, ready: bool) -> Option<Workload> {
@@ -288,6 +421,7 @@ mod tests {
         DaemonInstanceStatus {
             workload_name: Some("micold-d1".into()),
             template_generation: Some(3),
+            template_hash: Some(hash(&template()).into()),
             observed_generation: Some(1),
             ..DaemonInstanceStatus::new(phase)
         }
@@ -303,6 +437,13 @@ mod tests {
     fn applies(actions: &[Action]) -> Option<(bool, u32)> {
         actions.iter().find_map(|a| match a {
             Action::ApplyWorkload { pvc, replicas, .. } => Some((*pvc, *replicas)),
+            _ => None,
+        })
+    }
+
+    fn updates(actions: &[Action]) -> Option<&str> {
+        actions.iter().find_map(|a| match a {
+            Action::UpdateWorkload { hash, .. } => Some(hash.as_str()),
             _ => None,
         })
     }
@@ -491,14 +632,161 @@ mod tests {
             Some((Phase::Pending, Some(Reason::TemplateMissing)))
         );
         o.workload = workload(1, true);
-        assert!(plan(&spec(), Some(&status(Phase::Ready)), &o).is_empty());
-        let t = template();
-        let mut changed = observed(&t);
-        changed.template = Some((&t, 9));
-        changed.workload = workload(1, true);
+        o.workload_hash = Some("old");
         assert!(
-            plan(&spec(), Some(&status(Phase::Ready)), &changed).is_empty(),
-            "a template change leaves the running workload (M2 rolls it out)"
+            plan(&spec(), Some(&status(Phase::Ready)), &o).is_empty(),
+            "a missing template rolls nothing out"
+        );
+        o.template = Some((&bad, 4));
+        assert!(
+            plan(&spec(), Some(&status(Phase::Ready)), &o).is_empty(),
+            "an invalid template rolls nothing out"
+        );
+    }
+
+    #[test]
+    fn a_changed_template_rolls_out_and_the_instance_is_updating_until_ready() {
+        let mut t = template();
+        t.image = "micold-daemon:2".into();
+        let mut o = observed(&t);
+        o.template = Some((&t, 4));
+        o.workload = workload(1, true);
+        o.pod = PodState::Running;
+        o.workload_hash = Some(hash(&template()));
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        assert_eq!(updates(&a), Some(hash(&t)));
+        let Some(Action::UpdateWorkload { settings, .. }) = a
+            .iter()
+            .find(|x| matches!(x, Action::UpdateWorkload { .. }))
+        else {
+            panic!("{a:?}")
+        };
+        assert_eq!(settings.image, "micold-daemon:2");
+        assert!(applies(&a).is_none() && !deletes_a_pod(&a), "{a:?}");
+        let Some(Action::SetStatus(s)) = a.iter().find(|x| matches!(x, Action::SetStatus(_)))
+        else {
+            panic!("{a:?}")
+        };
+        assert_eq!((s.phase, s.reason), (Phase::Updating, None));
+        assert_eq!(s.template_generation, Some(4));
+        assert_eq!(s.template_hash.as_deref(), Some(hash(&t)));
+        assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)));
+        // Applied: the controller rolls the pod; the instance stays Updating, then Ready.
+        let updating = s.clone();
+        o.workload_hash = Some(hash(&t));
+        o.workload = workload(1, false);
+        o.pod = PodState::Pending;
+        let a = plan(&spec(), Some(&updating), &o);
+        assert!(updates(&a).is_none());
+        assert_eq!(a, vec![Action::RequeueAfter(STARTING_POLL)]);
+        o.pod = PodState::Failing(Reason::ImagePull);
+        assert_eq!(
+            phase_set(&plan(&spec(), Some(&updating), &o)),
+            Some((Phase::Updating, Some(Reason::ImagePull)))
+        );
+        o.workload = workload(1, true);
+        o.pod = PodState::Running;
+        let a = plan(&spec(), Some(&updating), &o);
+        assert_eq!(phase_set(&a), Some((Phase::Ready, None)));
+    }
+
+    #[test]
+    fn unchanged_inputs_roll_nothing_out() {
+        // A listener restart, a resync, a template edit outside the hash (maxInstances).
+        let mut t = template();
+        t.max_instances = 9;
+        let mut o = observed(&t);
+        o.template = Some((&t, 3));
+        o.workload = workload(1, true);
+        o.pod = PodState::Running;
+        assert!(plan(&spec(), Some(&status(Phase::Ready)), &o).is_empty());
+        // An M1 Deployment carries no hash: it rolls out once.
+        o.workload_hash = None;
+        assert!(updates(&plan(&spec(), Some(&status(Phase::Ready)), &o)).is_some());
+    }
+
+    #[test]
+    fn a_rollout_waits_while_concurrency_others_roll_and_a_failed_one_holds_the_queue() {
+        let mut t = template();
+        t.image = "micold-daemon:2".into();
+        let mut o = observed(&t);
+        o.workload = workload(1, true);
+        o.pod = PodState::Running;
+        o.workload_hash = Some(hash(&template()));
+        o.others_rolling = 1;
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        assert!(updates(&a).is_none(), "{a:?}");
+        assert_eq!(
+            phase_set(&a),
+            Some((Phase::Updating, Some(Reason::RolloutPending)))
+        );
+        let Some(Action::SetStatus(pending)) = a.first() else {
+            panic!("{a:?}")
+        };
+        assert_eq!(
+            pending.template_hash,
+            status(Phase::Ready).template_hash,
+            "the hash it runs is kept until it rolls"
+        );
+        assert!(
+            plan(&spec(), Some(pending), &o).is_empty(),
+            "it waits quietly"
+        );
+        let mut wide = t.clone();
+        wide.rollout_concurrency = 2;
+        let mut o2 = o.clone();
+        o2.template = Some((&wide, 3));
+        assert!(updates(&plan(&spec(), Some(pending), &o2)).is_some());
+        o.others_rolling = 0;
+        let a = plan(&spec(), Some(pending), &o);
+        assert!(updates(&a).is_some());
+        assert_eq!(phase_set(&a), Some((Phase::Updating, None)));
+    }
+
+    #[test]
+    fn a_storage_change_is_reported_not_rolled_out() {
+        let mut t = template();
+        t.storage.size = "2Gi".into();
+        let mut o = observed(&t);
+        o.workload = workload(1, true);
+        o.pod = PodState::Running;
+        o.pvc = true;
+        o.claim = Some(Claim {
+            size: "1Gi",
+            class_name: Some("standard"),
+        });
+        let a = plan(&spec(), Some(&status(Phase::Ready)), &o);
+        assert!(updates(&a).is_none() && applies(&a).is_none(), "{a:?}");
+        let Some(Action::SetStatus(s)) = a.first() else {
+            panic!("{a:?}")
+        };
+        assert_eq!(
+            (s.phase, s.reason),
+            (Phase::Ready, Some(Reason::StorageDrift))
+        );
+        let message = s.message.as_deref().unwrap_or_default();
+        assert!(
+            message.contains("2Gi") && message.contains("1Gi"),
+            "{message}"
+        );
+        assert!(plan(&spec(), Some(s), &o).is_empty(), "reported once");
+        let mut fast = template();
+        fast.storage.class_name = Some("fast".into());
+        let mut o = o.clone();
+        o.template = Some((&fast, 3));
+        let a = plan(&spec(), Some(s), &o);
+        let message = match a.first() {
+            Some(Action::SetStatus(s)) => s.message.clone().unwrap_or_default(),
+            _ => panic!("{a:?}"),
+        };
+        assert!(message.contains("fast"), "{message}");
+        let default_class = template();
+        let mut o = o.clone();
+        o.template = Some((&default_class, 3));
+        assert_eq!(
+            phase_set(&plan(&spec(), Some(s), &o)),
+            Some((Phase::Ready, None)),
+            "the cluster default class is no drift"
         );
     }
 
