@@ -275,6 +275,12 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "answer_question",
         "escalate_question",
         "close_unit",
+        "enqueue_task",
+        "list_queue",
+        "start_task",
+        "reorder_task",
+        "set_task_after",
+        "cancel_task",
     ];
     expected.sort_unstable();
     assert_eq!(names, expected, "tools/list names the full catalog");

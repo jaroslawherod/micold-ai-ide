@@ -1179,6 +1179,85 @@ const TOOLS: &[Tool] = &[
         destructive: false,
         shipped: true,
     },
+    Tool {
+        name: "enqueue_task",
+        description: "Add a task to your queue (coordinators only): one project of your \
+            selection, a title and the brief the worker starts with. after names a task it waits \
+            for. Nothing starts: call start_task when you want it running.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "title": {"type": "string", "minLength": 1, "description": "At most 200 bytes."},
+                "brief": {"type": "string", "minLength": 1,
+                    "description": "The worker's first prompt, at most 16 KiB."},
+                "after": {"type": "string", "description": "A task of your queue it waits for."},
+            })
+        },
+        required: &["project", "title", "brief"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "list_queue",
+        description: "List your queue in position order (coordinators only): each task's state, \
+            cause, after, project and unit. The order is a priority hint; nothing starts by itself.",
+        properties: || json!({}),
+        required: &[],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "start_task",
+        description: "Start a queued task (coordinators only): a worker on its project, its \
+            brief as the first prompt. no_capacity leaves it queued; a capacity_free event in \
+            your inbox tells you when to try again, so do not poll.",
+        properties: || json!({"task": {"type": "string", "minLength": 1}}),
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "reorder_task",
+        description: "Move a queued or blocked task to a position in your queue (coordinators \
+            only). Starts nothing.",
+        properties: || {
+            json!({
+                "task": {"type": "string", "minLength": 1},
+                "position": {"type": "integer", "minimum": 0},
+            })
+        },
+        required: &["task", "position"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "set_task_after",
+        description: "Set or clear the task a queued or blocked task waits for (coordinators \
+            only); omit after to clear it. A blocked task whose cause is gone returns to queued.",
+        properties: || {
+            json!({
+                "task": {"type": "string", "minLength": 1},
+                "after": {"type": "string"},
+            })
+        },
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "cancel_task",
+        description: "Cancel a queued or blocked task of your queue (coordinators only).",
+        properties: || json!({"task": {"type": "string", "minLength": 1}}),
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
 ];
 
 /// The `tools/list` result: the shipped tools.
@@ -1415,7 +1494,8 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
             delete_branch: optional_bool(args, "delete_branch")?.unwrap_or(true),
         },
         "ask_coordinator" | "report_done" | "read_inbox" | "answer_question"
-        | "escalate_question" | "close_unit" => Operation::Message {
+        | "escalate_question" | "close_unit" | "enqueue_task" | "list_queue" | "start_task"
+        | "reorder_task" | "set_task_after" | "cancel_task" => Operation::Message {
             tool: tool.name,
             arguments: Value::Object(args.clone()),
         },

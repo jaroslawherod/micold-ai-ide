@@ -349,6 +349,13 @@ const MESSAGE_TOOLS: &[&str] = &[
     "answer_question",
     "escalate_question",
     "close_unit",
+    // The queue tools (#2778 M5): the orchestrator refuses a worker `worker_queue`.
+    "enqueue_task",
+    "list_queue",
+    "start_task",
+    "reorder_task",
+    "set_task_after",
+    "cancel_task",
 ];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a
