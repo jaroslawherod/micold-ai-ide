@@ -67,7 +67,7 @@ listener_diagnose() {
 
 # listener_install [helm args...]: the listener release with extra arguments, then both rollouts.
 listener_install() {
-  install_chart wait 300s "${lis_values[@]}" "$@" || return 1
+  install_chart wait 300s "${lis_values[@]}" --force-conflicts "$@" || return 1
   k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null &&
     k -n "$ns" rollout status deployment/micold-orchestrator --timeout=180s >/dev/null
 }
