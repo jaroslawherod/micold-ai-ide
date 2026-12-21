@@ -130,6 +130,18 @@ coordinator is told. A viewer reads the queue but cannot change it. On a phone t
 When a worker ends and a slot frees, the coordinator gets one *capacity free* message naming the
 tasks it could start; it never has to check by itself.
 
+### Pull requests
+
+A child's pull request chip reads `project/repository #number · state · CI status` once a worker
+reported it ([the PR tools](agent-tools.md#pull-requests-the-runtime-watches)). The runtime reads
+each pull request from GitHub with the project's token, about every 20 seconds while one is open,
+and keeps the chip current. When GitHub cannot be read, CI shows *unknown* and **Pull requests**
+under the children says why (for example, the project has no GitHub token for the repository).
+When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
+changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
+its failing checks and whether a reviewer asked for changes. A child whose latest pull request in
+each repository merged shows **Ready to close**; it becomes *done* when the coordinator closes it.
+
 ### Needs you
 
 **Needs you** holds the questions waiting for you: the ones the coordinator escalated, and every
