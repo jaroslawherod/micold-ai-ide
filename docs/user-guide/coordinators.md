@@ -115,7 +115,20 @@ you, or a permission prompt), *ready for review* (it reported done with a pull r
 (the coordinator closed it), *failed* and *stopped*. Rows that need you come first, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
-to give the coordinator a goal. On a phone the chat, the children and **Needs you** are tabs.
+to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the queue are tabs.
+
+### Queue
+
+**Queue** lists the tasks the coordinator queued, top first: each with its title, its state
+(*queued*, *running*, *done*, *failed*, *cancelled* or *blocked*), why it is blocked (the task it
+waits for did not succeed, or its project left the coordinator's selection) and the task it waits
+for. The coordinator adds the tasks and starts them; nothing starts by itself. The order is a
+priority hint: **Up** and **Down** move a queued or blocked task, and **Cancel task** cancels it.
+Moving a task starts nothing. A task that waits for one you cancel becomes *blocked*, and the
+coordinator is told. A viewer reads the queue but cannot change it. On a phone the queue is a tab.
+
+When a worker ends and a slot frees, the coordinator gets one *capacity free* message naming the
+tasks it could start; it never has to check by itself.
 
 ### Needs you
 

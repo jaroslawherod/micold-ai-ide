@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-92jxgq
 started: 2026-12-20
 phase: milestones
-next_step: "M5 T065 QueuePane, T057, T058, M4 follow-up e2e case, T066; then M6 T068..T078; see handover"
+next_step: "M6 T068..T078 on the same branch, then PR body and review prompts; see handover"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -71,6 +71,7 @@ milestones:
     tier: full
     deliverable: "PR monitors (shared poller, events, ready to close) and the full journey"
     state: queued
+    previous_merge_sha: b38e7406f
 tasks:
   - id: T056,T059,T061
     unit: milestone unit M5+M6
@@ -539,9 +540,10 @@ reviews:
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
 declined: []
 handover: |
-  Unit "milestone unit M5+M6 2778 part 2" in progress (branch claude/project-thread-92jxgq pushed, no PR yet).
-  Done in part 2: T062 wiring (start_task via start_worktree, capacity watch every 2 s in messages::watch_worker_exits: fingerprint of running coordinators, selections, online daemons; settle and capacity_free after close_unit, delete_worktree, settle_exited, coordinator removal; queue boot at start; reselect), M4 follow-up server side (gone_sessions: a running unit's session missing twice from an online daemon's snapshot is ended), T063 (six tools in the core catalog as Operation::Message, refusal rows incl. worker_queue), T064 (ListQueue/ReorderQueueTask/CancelQueueTask, TaskRow, Entity::Task, snapshot tasks, protocol real+mock, ws tests).
-  Next: T065 QueuePane, T057 kind e2e, T058 Playwright, M4 follow-up Playwright case, T066 docs, then M6 T068-T078.
+  Unit "milestone unit M5+M6 2778 part 2" handed over at the context cap. Branch claude/project-thread-92jxgq pushed (head after this commit), no PR opened yet (M5 and M6 ship as one PR).
+  Done: M5 T056-T066 (T067 is CI's kind and stack run; T057 residuals in drift-M5.md: gate N, stop/enqueue/start again, restart and unreachable repository not on kind), M4 follow-up (gone_sessions in messages.rs; stack case in coordinator-children.spec.ts, green on chromium). Decision D25, drift-M5.md.
+  Local runs here: PLAYWRIGHT_BROWSERS_PATH=/tmp/pwb (symlinks of /opt/pw-browsers *-1243 as *-1255); stack needs web:export with EXPO_PUBLIC_E2E=1, cargo build -p micold-daemon --features auth-test-control, micold-fake-idp, then MICOLD_LOCAL_DAEMON_BIN/FAKE_IDP_BIN/WEB_DIR as in mise.toml client-e2e-stack.
+  Next: M6 T068-T078 (PR monitors: shared poller, events, ready to close, full journey) on the same branch; then cycle-log rows for M5 (tdd/cycle-log.md, test-after for T062-T065 wiring), PR body /tmp/scratch-2778/pr-body.md, reviewer prompts /tmp/scratch-2778/*-prompt.txt, return REVIEW-NEEDED.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

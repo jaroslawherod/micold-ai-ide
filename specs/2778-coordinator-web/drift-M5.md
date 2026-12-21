@@ -13,3 +13,10 @@
 - **A worker ended from a window (M4 follow-up).** A running unit whose session is missing from an
   online daemon's snapshot on two looks in a row (10 s apart) is settled as exited
   (`messages::gone_sessions`); a session that the snapshot has not caught up with is never ended.
+- **Kind queue e2e coverage (T057).** `coordinator/queue.rs` covers enqueue order and refusals,
+  reorder starts nothing, each `start_task` refusal but `no_capacity`, at most one start for two
+  calls at once, one `capacity_free` on a unit's end not doubled while unacknowledged, and
+  `task_blocked` on a cancelled prerequisite. Gate N with `no_capacity`, the stop/enqueue/start
+  again case and restart are covered by the stack spec (gate of one) and the SQL store tests, not
+  on kind: setting `per_unit_mib` per kind daemon was not wired. The unreachable-repository cause
+  has no case yet.

@@ -497,6 +497,27 @@ session and of the orchestrator, and each one is read once.
 A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
 `report_done`, is refused (`worker_answer`, `coordinator_ask`).
 
+### The coordinator's task queue
+
+A coordinator keeps a queue of tasks, each for one of its projects. The runtime never starts a task
+by itself: the coordinator calls `start_task` when it wants one running.
+
+| Tool | What it does |
+|---|---|
+| `enqueue_task` | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it waits for. |
+| `list_queue` | Lists the queue top first, each task with its state, cause, `after`, project and unit. |
+| `start_task` | Starts a worker for a queued `task` with its brief as the first prompt; returns its `unit`. |
+| `reorder_task` | Moves a queued or blocked `task` to `position`; starts nothing. |
+| `set_task_after` | Sets or clears the task a queued or blocked `task` waits for. |
+| `cancel_task` | Cancels a queued or blocked `task`. |
+
+`start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
+`task_waiting` (naming the task it waits for), `project_not_assigned` (the task becomes blocked
+until the project is selected again) or `no_capacity` (the task stays queued). After a
+`no_capacity`, wait: when a slot frees, a `capacity_free` event arrives in `read_inbox` naming the
+tasks that could start. A task whose prerequisite fails or is cancelled becomes blocked and a
+`task_blocked` event says so. A worker has none of these tools (`worker_queue`).
+
 ### Being told a message is waiting
 
 When a message arrives, the orchestrator types one line into the reader's session, telling it to
@@ -524,6 +545,12 @@ gone*: an answer is refused `question_closed`, and you can dismiss the question 
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
+| `unknown_task` | no such task in the coordinator's queue |
+| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
+| `task_blocked`, `task_waiting` | the task is blocked, or waits for a task that has not succeeded |
+| `dependency_cycle` | `after` would make the task wait for itself |
+| `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
+| `worker_queue` | a worker called a queue tool |
 
 You answer only from the web client: no daemon and no tool can answer or dismiss a question on your
 behalf.
