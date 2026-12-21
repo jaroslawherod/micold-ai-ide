@@ -41,7 +41,7 @@ Deployment wins on migration cost and on reuse of tested retention code. Nothing
 - Rollout pacing: at most `rolloutConcurrency` instances of one template are applied at once (default 1, set on the template). The rest stay `Updating`/`RolloutPending` and are applied as earlier ones become Ready; a rollout that fails stops the queue.
 - Storage fields (`size`, `className`) are not rolled out: a claim cannot change that way. A change is reported on the instance (`StorageDrift` message), not applied.
 - New Micold version: the chart renders `DaemonTemplate.spec.image` from `daemons.image`, so `helm upgrade` edits the template and the same path applies. A new listener version changes the pod builder's version in the hash, so it rolls instances once, at upgrade.
-- Migration: on first sight of an M7 instance with a bare pod (label without Deployment owner), the listener applies the Deployment, then deletes the bare pod once the Deployment's pod is Ready or the claim is free (RWO). The claim and Secrets are reused. Runs once per instance.
+- Migration: on first sight of an M7 instance with a bare pod (label without Deployment owner), the listener deletes the bare pod first and applies the Deployment only once the bare pod is gone, terminating included: the claim is RWO and one daemon identity must never run twice. The claim and Secrets are reused. Runs once per instance.
 
 ## RBAC and chart
 

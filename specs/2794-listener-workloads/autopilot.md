@@ -16,8 +16,9 @@
 - Status: `workloadName` (set on apply, carried); `podName` = the current pod's name (None when
   suspended). CRD regenerated.
 - Migration choice: the bare pod (`micold-<id>` with the instance label; a Deployment's pods carry a
-  suffix) is deleted **before** the Deployment is applied, in the same pass: never two pods with one
-  daemon identity or on one RWO claim; costs one restart. Claim reused; Secrets re-made as #2689's
+  suffix) is deleted **before** the Deployment is applied: while it exists, terminating included,
+  the pass only deletes it (once) and requeues; the Deployment is applied in a later pass once it is
+  gone. Never two pods with one daemon identity or on one RWO claim; costs one restart. Claim reused; Secrets re-made as #2689's
   repair did (new token only if not enrolled).
 - `Cluster` port: `ObjectKind::Deployment` (`apis/apps/v1`, `deployments`), `patch` (JSON merge
   patch), `ObjectView.generation` and `.replicas`. `FakeCluster` plays the Deployment controller

@@ -203,7 +203,8 @@ impl Executor {
             .await
             .map_err(|e| format!("{e:?}"))?;
         // #2689 named its bare pod like the instance; a Deployment's pods carry a suffix.
-        let bare_pod = pods.iter().any(|p| p.name == objects.pod);
+        // A terminating one still counts: the Deployment waits until it is gone (one identity).
+        let bare = pods.iter().find(|p| p.name == objects.pod);
         // A killed pod terminates while Kubernetes starts its replacement: only the live one is
         // the instance's pod (#2794 B2).
         let (pod, pod_name) =
@@ -243,7 +244,8 @@ impl Executor {
             claim,
             pod,
             pod_name: pod_name.as_deref(),
-            bare_pod,
+            bare_pod: bare.is_some(),
+            bare_pod_deleting: bare.is_some_and(|p| p.deleting),
             secrets,
             pvc: claim_view.is_some(),
             pvc_deleting: claim_view.as_ref().is_some_and(|v| v.deleting),
@@ -491,10 +493,14 @@ enum Target<'a> {
     Update(&'a Value),
 }
 
-/// Whether `status` holds a rollout slot of its template: rolling out, or not ready yet.
+/// Whether `status` holds a rollout slot of its template: rolling out (a failed rollout too, which
+/// never becomes ready), or starting without a failure. A start that fails (a crash loop) is not a
+/// rollout and would otherwise block the template's queue.
 fn rolling(status: &DaemonInstanceStatus) -> bool {
     match status.phase {
-        Phase::Creating | Phase::Starting => true,
+        Phase::Creating | Phase::Starting => {
+            status.reason.is_none_or(|r| r == Reason::StorageDrift)
+        }
         Phase::Updating => status.reason != Some(Reason::RolloutPending),
         _ => false,
     }
@@ -503,6 +509,27 @@ fn rolling(status: &DaemonInstanceStatus) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A crash-looping instance that is not rolling out does not hold its template's queue; a
+    /// failed rollout does (it never becomes ready).
+    #[test]
+    fn only_a_healthy_start_or_a_rollout_holds_a_rollout_slot() {
+        let s = |phase, reason: Option<Reason>| {
+            let s = DaemonInstanceStatus::new(phase);
+            match reason {
+                Some(r) => s.with_reason(r),
+                None => s,
+            }
+        };
+        assert!(rolling(&s(Phase::Starting, None)));
+        assert!(rolling(&s(Phase::Creating, None)));
+        assert!(!rolling(&s(Phase::Starting, Some(Reason::CrashLoop))));
+        assert!(!rolling(&s(Phase::Creating, Some(Reason::StorageFailed))));
+        assert!(rolling(&s(Phase::Updating, None)));
+        assert!(rolling(&s(Phase::Updating, Some(Reason::CrashLoop))));
+        assert!(!rolling(&s(Phase::Updating, Some(Reason::RolloutPending))));
+        assert!(!rolling(&s(Phase::Ready, None)));
+    }
 
     #[test]
     fn container_waiting_reasons_map_to_reasons() {

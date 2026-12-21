@@ -58,8 +58,10 @@ pub struct Observed<'a> {
     pub pod: PodState,
     /// That pod's name.
     pub pod_name: Option<&'a str>,
-    /// A bare pod #2689 made (M7), which the Deployment replaces.
+    /// A bare pod #2689 made (M7), which the Deployment replaces; a terminating one counts.
     pub bare_pod: bool,
+    /// Whether that bare pod is already terminating.
+    pub bare_pod_deleting: bool,
     /// Whether any of the instance's Secrets exist.
     pub secrets: bool,
     /// Whether the instance's volume claim exists.
@@ -174,10 +176,15 @@ pub fn plan(
         );
         return out;
     }
-    // Migration (M7 to M1): the bare pod goes first, so two pods of one daemon never share its
-    // identity or its `ReadWriteOnce` claim; the Deployment follows on the same claim and Secrets.
+    // Migration (M7 to M1): the bare pod goes first and nothing else is done while it exists,
+    // terminating included, so two pods of one daemon never share its identity or its
+    // `ReadWriteOnce` claim; once it is gone the Deployment follows on the same claim and Secrets.
     if observed.bare_pod {
-        out.push(Action::DeleteBarePod);
+        if !observed.bare_pod_deleting {
+            out.push(Action::DeleteBarePod);
+        }
+        out.push(Action::RequeueAfter(STARTING_POLL));
+        return out;
     }
     if spec.suspended {
         if observed.workload.is_some_and(|w| w.replicas != 0) {
@@ -239,7 +246,8 @@ pub fn plan(
     let mut next = if workload.ready {
         carry(&prev, Phase::Ready, None)
     } else {
-        // Kubernetes retries a crash loop or a pull failure; the listener only names it.
+        // Kubernetes retries a crash loop or a pull failure; the listener only names it, and
+        // looks again soon so a recovery is seen before the resync.
         let reason = match observed.pod {
             PodState::Failing(reason) => Some(reason),
             _ if workload.stalled => Some(Reason::Unschedulable),
@@ -250,9 +258,6 @@ pub fn plan(
         } else {
             Phase::Starting
         };
-        if reason.is_none() {
-            out.push(Action::RequeueAfter(STARTING_POLL));
-        }
         carry(&prev, phase, reason)
     };
     if let Some((t, generation, _, hash)) = &usable {
@@ -264,6 +269,9 @@ pub fn plan(
         }
     }
     set(&mut out, next);
+    if !workload.ready {
+        out.push(Action::RequeueAfter(STARTING_POLL));
+    }
     out
 }
 
@@ -420,6 +428,7 @@ mod tests {
             pod: PodState::Absent,
             pod_name: None,
             bare_pod: false,
+            bare_pod_deleting: false,
             secrets: false,
             // A workload runs on its claim; a new instance's tests take it away.
             pvc: true,
@@ -624,12 +633,25 @@ mod tests {
         let mut m7 = status(Phase::Ready);
         m7.workload_name = None;
         m7.pod_name = Some("micold-d1".into());
+        // The bare pod goes first; nothing is applied while it is there (one identity, RWO claim).
         let a = plan(&spec(), Some(&m7), &o);
-        let delete = a.iter().position(|x| *x == Action::DeleteBarePod);
-        let apply = a
-            .iter()
-            .position(|x| matches!(x, Action::ApplyWorkload { .. }));
-        assert!(delete.is_some() && delete < apply, "{a:?}");
+        assert!(a.contains(&Action::DeleteBarePod), "{a:?}");
+        assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)), "{a:?}");
+        assert!(
+            applies(&a).is_none(),
+            "no workload beside the bare pod: {a:?}"
+        );
+        // Terminating: not deleted again, and still no workload beside it.
+        o.bare_pod_deleting = true;
+        let a = plan(&spec(), Some(&m7), &o);
+        assert!(!a.contains(&Action::DeleteBarePod), "{a:?}");
+        assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)), "{a:?}");
+        assert!(applies(&a).is_none(), "{a:?}");
+        // Gone: the workload is applied on the same claim.
+        o.bare_pod = false;
+        o.bare_pod_deleting = false;
+        o.pod = PodState::Absent;
+        let a = plan(&spec(), Some(&m7), &o);
         assert_eq!(applies(&a), Some((false, 1)), "the claim is reused");
         // Migrated: no bare pod, the workload runs; nothing is deleted again.
         o.bare_pod = false;
@@ -644,6 +666,20 @@ mod tests {
         let a = plan(&s, Some(&m7), &o);
         assert!(a.contains(&Action::DeleteBarePod));
         assert!(applies(&a).is_none());
+    }
+
+    /// A failing pod is looked at again soon, so its recovery is not left to the resync.
+    #[test]
+    fn a_failing_pod_is_polled_for_its_recovery() {
+        let t = template();
+        let mut o = observed(&t);
+        o.workload = workload(1, false);
+        o.pod = PodState::Failing(Reason::CrashLoop);
+        for prev in [Phase::Starting, Phase::Updating] {
+            let a = plan(&spec(), Some(&status(prev)), &o);
+            assert_eq!(phase_set(&a), Some((prev, Some(Reason::CrashLoop))));
+            assert!(a.contains(&Action::RequeueAfter(STARTING_POLL)), "{a:?}");
+        }
     }
 
     #[test]
