@@ -5,10 +5,10 @@ import type { Change, Snapshot } from "./types";
 /** A row's identity: `daemon/project/location` for a location, `.../session` for a session. */
 export type RowKey = string;
 
-type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "questions">;
+type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "questions" | "children">;
 type ListName = keyof Lists;
 
-const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "question", ListName> = {
+const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "question" | "child", ListName> = {
   daemon: "daemons",
   project: "projects",
   location: "locations",
@@ -17,12 +17,15 @@ const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned"
   coordinator: "coordinators",
   "project-repositories": "projectRepositories",
   question: "questions",
+  child: "children",
 };
 
-/** A row's key in its list: `request_id` for a question (#2778 M3), else `id`. */
-const keyOf = (row: object): string => {
-  const r = row as { id?: string; request_id?: string };
-  return r.request_id ?? r.id ?? "";
+/** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), else `id`. */
+export const keyOf = (row: object): string => {
+  const r = row as { id?: string; request_id?: string; unit?: string; asker_unit?: string };
+  if (r.request_id !== undefined) return r.request_id;
+  if (r.unit !== undefined && r.id === undefined) return r.unit;
+  return r.id ?? "";
 };
 
 function patch<T extends { id: string }>(list: T[], id: string, edit: (old: T) => T): T[] {

@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning } from "./generated/client-api";
+import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -250,6 +250,12 @@ export interface OrchestratorApi {
   startCoordinator(coordinator: string): Promise<void>;
   /** Removes a coordinator (#2460). */
   removeCoordinator(coordinator: string): Promise<void>;
+  /** A coordinator's children, every page (#2778 M4, FR-020). Refused `not_found`. The feed keeps the snapshot's `children` current. */
+  listChildren(coordinator: string): Promise<ChildRow[]>;
+  /** Answers a question as the user; the first answer wins (#2778 FR-033). Refused `already_answered` (the message names who answered first), `question_closed`, `not_found`, `too_large`, `invalid_answer`. */
+  answerQuestion(requestId: string, answer: QuestionAnswer): Promise<QuestionRow>;
+  /** Dismisses an `asker gone` question (#2778 FR-036). Refused `not_found`, `question_closed`. */
+  dismissQuestion(requestId: string): Promise<QuestionRow>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
@@ -373,7 +379,10 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning };
+export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus };
+
+/** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
+export type QuestionAnswer = { text: string } | { option: string };
 
 /** How `deleteProject` names a project's saved Jira API token among the credentials it removes (#2341, FR-015); the orchestrator's `jira_tokens::CREDENTIAL_NAME`. */
 export const JIRA_TOKEN_CREDENTIAL = "Jira API token";
