@@ -20,8 +20,7 @@ This session chooses the flow, keeps the issue, dispatches units, asks the human
 merges. It never runs a Spec Kit skill and never reads a unit's task files or transcript.
 Everything it reads is re-read on every later call: batch independent probes into one message.
 
-Each unit is a fresh subagent that reads [rules/unit.md](rules/unit.md) and the task files its
-flow lists. Overview for humans: [README.md](README.md).
+Each unit is a fresh subagent that reads [rules/unit.md](rules/unit.md) and the task files its flow lists. Overview for humans: [README.md](README.md).
 
 ## Route
 
