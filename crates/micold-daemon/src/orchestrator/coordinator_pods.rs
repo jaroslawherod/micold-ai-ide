@@ -249,6 +249,16 @@ pub async fn tick(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds) -> T
     if next == record {
         return Ticked::Stored(next);
     }
+    if next.attempts != record.attempts {
+        tracing::info!(
+            coordinator,
+            from = from.as_str(),
+            to = next.state.as_str(),
+            attempts = next.attempts,
+            cause = next.cause.as_deref().unwrap_or(""),
+            "coordinator pod: an attempt was counted"
+        );
+    }
     store(ports, coordinator, next, from).await
 }
 
