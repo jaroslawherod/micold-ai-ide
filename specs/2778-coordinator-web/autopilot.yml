@@ -8,10 +8,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-9f072k
+worktree_branch: claude/project-thread-vj56up
 started: 2026-12-20
 phase: milestones
-next_step: "M4: children, Needs you and the shell (T045-T055); see handover"
+next_step: "M4 review: run /tmp/scratch-2778 review prompts on the pushed branch, then T053 (pseudo/rtl/screenshots/axe for the new panes) and T055 (Firefox, WebKit), then open the M4 PR; see handover"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -57,7 +57,8 @@ milestones:
     tasks: T045-T055
     tier: full
     deliverable: "Children, Needs-you inbox and the shell (badge, status bar, notifications) in the web client"
-    state: queued
+    state: running
+    previous_merge_sha: b72e33fd31a8205327e83263c51ec5334a42bd7a
   - id: M5
     tasks: TBD
     tier: full
@@ -462,7 +463,7 @@ reviews:
     scope: "round-1 findings only, fix commit 00c9aecd4"
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
 declined: []
-handover: "M3 merged (PR #2788, b72e33fd3; kind e2e coordinator::messages green in CI, T044 done). Next: M4 (T045-T055) in a fresh thread; M3 alone took 6 unit parts so M4 is its own PR. M3 follow-ups: an acked-but-unanswered, unescalated question leaves read_inbox for good (document ack-after-answer in mcp-tools.md or add test); success-path audit line for the six message tools untested; worker-exit watcher polls every 10s; send_parent_input record is best-effort."
+handover: "M4 unit 1 (branch claude/project-thread-vj56up, no PR yet): T045-T052 and T054 done and committed. Rust: list_children, ChildRow/ChildPr, Entity::Child, snapshot children (daemon messages.rs child_row/child_rows/child_page; tests messages::children_* and ws list_children). Protocol: child entity, listChildren/answerQuestion/dismissQuestion (real+mock), tests/children.test.ts. Client: child.ts, ChildrenPane, InboxPane, phone tabs, sidebar badge, status bar Questions, Overview questions group, one notification per question; jest 2262 green. e2e coordinator-children.spec.ts green in Chromium locally (Firefox/WebKit browsers not installable here). Open: T053 pseudo/rtl/screenshots/axe specs for the new panes (en/pl keys done); T055 three engines; reviews A and B (prompts in /tmp/scratch-2778). Gaps: child permission_prompt is always false (no session attention joined); last_activity is the latest message time, 0 before any; e2e does not cover coordinator-first refusal, failed-coordinator routing, asker-gone dismiss or close_unit (covered by jest and Rust tests). M5 not started."
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
