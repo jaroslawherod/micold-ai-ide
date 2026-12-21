@@ -1726,11 +1726,22 @@ impl Connection {
                 coordinator,
                 cursor,
             } => {
-                // FR-025: a child whose session shows a permission prompt waits on the user.
-                let prompting = self
+                // FR-025: a child whose session shows a permission prompt waits on the user; the
+                // directory's snapshot already joined the sessions' live state.
+                let prompting: std::collections::HashSet<String> = self
                     .list()
                     .await
-                    .map(|snapshot| super::messages::prompting_sessions(&snapshot.sessions))
+                    .map(|snapshot| {
+                        snapshot
+                            .children
+                            .into_iter()
+                            .filter(|c| {
+                                c.state
+                                    == micold_core::client_api::messages::ChildState::WaitingOnUser
+                            })
+                            .filter_map(|c| c.session)
+                            .collect()
+                    })
                     .unwrap_or_default();
                 self.messages(id, move |s| {
                     s.child_views(Some(&coordinator)).map(|mut rows| {

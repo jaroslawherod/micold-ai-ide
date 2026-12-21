@@ -194,6 +194,84 @@ test("US6: two coordinators keep their children and questions apart", async ({
   await expect(page.getByTestId("coordinator-row-badge-second")).toHaveCount(0);
 });
 
+/** The session id that the last `create_session` result in `transcript` names. */
+function lastSession(transcript: string): string {
+  const results = transcript.split("tool create_session =>");
+  const id = /"?session(?:_id)?"?\s*[:=]\s*"?([A-Za-z0-9_-]{6,})/.exec(
+    results[results.length - 1] ?? "",
+  )?.[1];
+  if (!id) throw new Error(`no session id in: ${results[results.length - 1]}`);
+  return id;
+}
+
+test("US3, US4: a PR chip, close_unit's done row, a permission prompt, the coordinator answering first", async ({
+  page,
+}) => {
+  await signIn(page, false);
+  const project = await coordinator(page, "third");
+  const list = page.getByTestId("children-list");
+
+  // US3 s5: report_done with a PR reads ready for review with the PR's repository label; close_unit
+  // makes the row done (FR-026), greyed under the finished toggle.
+  const done = { outcome: "succeeded", body: "shipped", prs: [{ number: 41 }] };
+  await worker(
+    page,
+    project,
+    "kid-pr",
+    `@tool report_done ${JSON.stringify(done)}`,
+  );
+  const transcript = await page
+    .getByTestId("coordinator-chat")
+    .getByTestId("transcript-view")
+    .innerText();
+  const prSession = lastSession(transcript);
+  await expect(list).toContainText("ready for review", { timeout: 30_000 });
+  const chip = list.locator('[data-testid^="child-pr-"]').first();
+  await expect(chip).toContainText(`${project}/`);
+  await expect(chip).toContainText("#41");
+  await say(
+    page,
+    `@tool close_unit ${JSON.stringify({ session: prSession })}`,
+    "tool close_unit",
+  );
+  const toggle = page.getByTestId("children-finished-toggle");
+  await expect(toggle).toBeVisible({ timeout: 5_000 });
+  await toggle.click();
+  await expect(list).toContainText("done");
+
+  // US4 s3: the coordinator answers first; the card shows its answer and offers the user none.
+  const first = { subject: "Tabs?", body: "", request_id: "rq-first" };
+  await worker(
+    page,
+    project,
+    "kid-first",
+    `@tool ask_coordinator ${JSON.stringify(first)}`,
+  );
+  await say(
+    page,
+    `@tool escalate_question ${JSON.stringify({ request_id: first.request_id })}`,
+    "tool escalate_question",
+  );
+  await expect(page.getByTestId(`question-${first.request_id}`)).toBeVisible({
+    timeout: 30_000,
+  });
+  await say(
+    page,
+    `@tool answer_question ${JSON.stringify({ request_id: first.request_id, text: "spaces" })}`,
+    "tool answer_question",
+  );
+  await expect(
+    page.getByTestId(`question-answered-${first.request_id}`),
+  ).toContainText("Answered by the coordinator: spaces", { timeout: 30_000 });
+  await expect(
+    page.getByTestId(`question-${first.request_id}`).getByLabel("Your answer"),
+  ).toHaveCount(0);
+
+  // FR-025: a child whose session shows a permission prompt waits on the user.
+  await worker(page, project, "kid-perm", "permission please");
+  await expect(list).toContainText("waiting on you", { timeout: 30_000 });
+});
+
 async function secondWindow(browser: Browser): Promise<Page> {
   const context = await browser.newContext();
   const page = await context.newPage();

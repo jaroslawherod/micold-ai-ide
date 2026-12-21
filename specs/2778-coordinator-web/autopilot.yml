@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-vj56up
 started: 2026-12-20
 phase: milestones
-next_step: "M4 review: run /tmp/scratch-2778 review prompts on the pushed branch, then T053 (pseudo/rtl/screenshots/axe for the new panes) and T055 (Firefox, WebKit), then open the M4 PR; see handover"
+next_step: "M4 review round 2 (prompts /tmp/scratch-2778/review-r2-*-prompt.txt), then open the M4 PR; T055 ticks when CI runs Firefox and WebKit green"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -202,6 +202,28 @@ tasks:
       - gate: "cargo test -p micold-daemon --test orchestrator messages::; cargo test -p micold-core --lib orchestrator::message; cargo test -p micold-core --test main mcp_tools_catalog; cargo fmt"
         status: run
         result: "red 14/3 before the fixes; green 17, 11, 69"
+  - id: "T045-T055 (M4), review-1 fixes"
+    unit: "milestone unit M4 part 2"
+    model: opus
+    effort: high
+    state: done
+    note: "Review r1: child permission prompt from the sessions' paused_on_user (mark_prompting; directory snapshot and list_children); non-running coordinators route to the user; unknown children cursor ends the listing; keyOf cast; Subscribed::Snapshot boxed (clippy large_enum_variant); drift-M4.md; cycle-log M4 rows; e2e third test (PR chip with repository label, close_unit done row, permission prompt, coordinator-first); T053 pseudo/rtl/screenshots with seeded children and a question."
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator children permission_prompt_waits; cargo clippy -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "4 pass; clippy, fmt clean"
+      - gate: "jest apps/client tests/coordinators; protocol tests"
+        status: run
+        result: "54 and 408 pass"
+      - gate: "playwright stack coordinator-children.spec.ts, chromium"
+        status: run
+        result: "3 passed"
+      - gate: "playwright pseudo, rtl, screenshots (coordinator tests), chromium"
+        status: run
+        result: "4 passed (axe in light and dark, rtl)"
+      - gate: "playwright stack on firefox and webkit (T055)"
+        status: excluded
+        reason: "Firefox and WebKit browsers are not installable in the cloud container; CI runs them"
   - id: "M3 CI red 1 fixes"
     unit: "milestone unit M3 part 6"
     model: opus
@@ -463,10 +485,12 @@ reviews:
     scope: "round-1 findings only, fix commit 00c9aecd4"
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
 declined: []
-handover: "M4 unit 1 (branch claude/project-thread-vj56up, no PR yet): T045-T052 and T054 done and committed. Rust: list_children, ChildRow/ChildPr, Entity::Child, snapshot children (daemon messages.rs child_row/child_rows/child_page; tests messages::children_* and ws list_children). Protocol: child entity, listChildren/answerQuestion/dismissQuestion (real+mock), tests/children.test.ts. Client: child.ts, ChildrenPane, InboxPane, phone tabs, sidebar badge, status bar Questions, Overview questions group, one notification per question; jest 2262 green. e2e coordinator-children.spec.ts green in Chromium locally (Firefox/WebKit browsers not installable here). Open: T053 pseudo/rtl/screenshots/axe specs for the new panes (en/pl keys done); T055 three engines; reviews A and B (prompts in /tmp/scratch-2778). Gaps: child permission_prompt is always false (no session attention joined); last_activity is the latest message time, 0 before any; e2e does not cover coordinator-first refusal, failed-coordinator routing, asker-gone dismiss or close_unit (covered by jest and Rust tests). M5 not started."
+handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
+  - "M4: ending a worker's session from the page did not close its escalated question as asker_gone in the process stack within 60 s (exit watch, messages.rs watch_worker_exits); check that a UI-ended session reaches settle_exited, then add the asker-gone dismiss case to coordinator-children.spec.ts."
+  - "M4: coordinator_failed/removed routing to the user has no stack e2e (fake CLI cannot fail a coordinator); covered by child.test.ts."
   - "M1 review A: LinkDirectory::list() now reads coordinator_views and project_repository_views on every call; cache them and refresh on their Notify (crates/micold-daemon/src/orchestrator/directory.rs)."
   - "M1 review A: update_project's repository_url writes the harness row without check_repository_url or duplicate/in-use checks; a UNIQUE clash answers internal (db/projects.rs update)."
   - "M1 review A: add_project_repository with default_branch is two writes; make it one transaction."

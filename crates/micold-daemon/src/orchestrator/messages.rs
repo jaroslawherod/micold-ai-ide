@@ -943,14 +943,16 @@ pub fn mark_prompting(rows: &mut [ChildRow], prompting: impl Fn(&str) -> bool) {
     }
 }
 
-/// The ids of `sessions` that wait for the user (a permission prompt).
+/// The ids of the sessions in `projects` stopped mid-turn on a permission prompt or a question
+/// for the user (`paused_on_user`); a session merely idle after its turn is not one.
 pub fn prompting_sessions(
-    sessions: &[micold_core::client_api::messages::Session],
+    projects: &[micold_core::protocol::messages::ProjectSnapshot],
 ) -> std::collections::HashSet<String> {
-    sessions
+    projects
         .iter()
-        .filter(|s| s.state == micold_core::client_api::messages::SessionState::Waiting)
-        .map(|s| s.id.clone())
+        .flat_map(|p| &p.sessions)
+        .filter(|s| s.paused_on_user)
+        .map(|s| s.id.to_string())
         .collect()
 }
 
