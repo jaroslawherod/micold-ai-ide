@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: feat/2811_choose-the-model-and-effort-of-a-coordinator-and
 started: 2026-12-21
-phase: spec
-next_step: Review the spec (rubric spec.md), then hand to the clarify unit
+phase: clarify
+next_step: Clarify unit - resolve the 2 NEEDS CLARIFICATION markers in spec.md (live change of the coordinator's own choice; CLI refusing a stored choice at start)
 prs: []
 milestones: []
 tasks:
@@ -21,10 +21,22 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates: []
 decisions: []
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec
+    snapshot: "d229ea59848f4691b58d53bb3ca5b5dfd2668b4d:9c59c64247ad77a886ff1b8b8dd7d4f90edee192"
+    head: c5ea130d9027ff3f969282280278a7451dbba4ad
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (all fixed)"
+  - review: Spec review
+    round: 2
+    scope: spec
+    snapshot: "c5f2e8e9dfcdfa45058e81bcbef6fac311ce5bd0:c5ea130d9027ff3f969282280278a7451dbba4ad"
+    head: c5ea130d9027ff3f969282280278a7451dbba4ad
+    verdict: CLEAN
 declined: []
 handover: None.
 escalation: None.
