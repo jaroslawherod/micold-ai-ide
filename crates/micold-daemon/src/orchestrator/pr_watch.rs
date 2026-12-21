@@ -56,6 +56,32 @@ pub struct ProjectRepos {
     pub labels: Vec<String>,
 }
 
+/// The project of `rows` that `named` names (its identity, name or identity's label), as the PR
+/// tools see it.
+pub fn project_repos(
+    rows: &[super::db::projects::ProjectRow],
+    named: &str,
+) -> Option<ProjectRepos> {
+    rows.iter()
+        .find(|r| super::coordinator_calls::names_project(&r.identity, &r.name, named))
+        .map(|r| ProjectRepos {
+            identity: r.identity.clone(),
+            // The name `create_worktree`'s ref starts with: a project registered from a daemon's
+            // clone stores none, and its identity's label stands in.
+            name: super::coordinator_calls::display_name(&r.identity, &r.name),
+            labels: if r.repositories.is_empty() {
+                vec![micold_core::orchestrator::repository::identity_label(
+                    &r.identity,
+                )]
+            } else {
+                r.repositories
+                    .iter()
+                    .map(|repo| repo.label.clone())
+                    .collect()
+            },
+        })
+}
+
 fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
     CoordinatorCallError {
         code: code.to_owned(),

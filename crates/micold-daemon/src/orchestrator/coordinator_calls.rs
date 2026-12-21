@@ -272,7 +272,7 @@ fn create_worktree_unit(
 }
 
 /// The name a coordinator reads for a project: its name, else its identity's label.
-fn display_name(identity: &str, name: &str) -> String {
+pub(crate) fn display_name(identity: &str, name: &str) -> String {
     if name.is_empty() {
         micold_core::orchestrator::repository::identity_label(identity)
     } else {
@@ -374,7 +374,7 @@ fn placed_id(identity: &str, repo: &micold_core::orchestrator::repository::Repos
 
 /// Whether a call's `project` names the project of `identity` and `name`: by either, or by the
 /// label the client shows (the identity's last segment).
-fn names_project(identity: &str, name: &str, project: &str) -> bool {
+pub(crate) fn names_project(identity: &str, name: &str, project: &str) -> bool {
     identity == project
         || name == project
         || micold_core::orchestrator::repository::identity_label(identity) == project
@@ -896,24 +896,8 @@ async fn serve_prs(
     use super::pr_watch::{serve, PrEnv, ProjectRepos};
     tokio::task::spawn_blocking(move || {
         let who = caller_of(&tokens, caller, session)?;
-        let project_of = |named: &str| -> Option<ProjectRepos> {
-            rows.iter()
-                .find(|r| names_project(&r.identity, &r.name, named))
-                .map(|r| ProjectRepos {
-                    identity: r.identity.clone(),
-                    name: r.name.clone(),
-                    labels: if r.repositories.is_empty() {
-                        vec![micold_core::orchestrator::repository::identity_label(
-                            &r.identity,
-                        )]
-                    } else {
-                        r.repositories
-                            .iter()
-                            .map(|repo| repo.label.clone())
-                            .collect()
-                    },
-                })
-        };
+        let project_of =
+            |named: &str| -> Option<ProjectRepos> { super::pr_watch::project_repos(&rows, named) };
         let selection: Vec<String> = match &who {
             super::messages::Caller::Coordinator { id, .. } => tokens
                 .coordinators

@@ -574,3 +574,141 @@ fn one_cycle_reads_every_pr_of_a_token_in_one_request_and_a_missing_token_is_one
         .count();
     assert_eq!(notices, 1);
 }
+
+/// The fake GitHub's answer for one PR (alias `pr0`), as `micold-e2e`'s fake scripts it.
+fn scripted(state: &str, conclusion: &str, head: &str) -> String {
+    serde_json::json!({"data": {"pr0": {"pullRequest": {
+        "state": state, "merged": state == "MERGED",
+        "url": "https://github.com/octo/repo/pull/1012", "headRefOid": head,
+        "commits": {"nodes": [{"commit": {"statusCheckRollup": {"contexts": {"nodes": [
+            {"__typename": "CheckRun", "name": "build", "status": "COMPLETED",
+             "conclusion": conclusion}]}}}}]}}}}})
+    .to_string()
+}
+
+#[test]
+fn the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_ready_to_close() {
+    // kind `coordinator::prs`: a project registered from a daemon's clone (no name stored, the
+    // identity `remote:...`), `create_worktree {"project":"repo"}`, `report_pr` from the worker,
+    // `watch_pr`/`get_pr` by the identity, the poller reading open, failing, then merged at h3.
+    const IDENTITY: &str = "remote:github.com/octo/repo";
+    let rows = vec![micold_daemon::orchestrator::db::projects::ProjectRow {
+        identity: IDENTITY.into(),
+        ..Default::default()
+    }];
+    let project_of =
+        |named: &str| micold_daemon::orchestrator::pr_watch::project_repos(&rows, named);
+    let w = world();
+    let u = w
+        .units
+        .start_unit(
+            NewUnit::new(IDENTITY, "msg-0-1", "d1")
+                .unwrap()
+                .for_coordinator(CoordinatorId::new("c1"))
+                .with_session("s-worker"),
+        )
+        .unwrap();
+    // The ref `create_worktree` answers for it: the identity's label stands in for no name.
+    let unit = "repo / msg-0-1";
+    let call = |caller: &Caller, tool: &str, args: serde_json::Value| {
+        serve(
+            &env(&w),
+            caller,
+            &[IDENTITY.to_owned()],
+            &project_of,
+            tool,
+            &args.to_string(),
+        )
+        .map(|(v, _)| v)
+        .unwrap_or_else(|e| panic!("{tool}: {}", e.code))
+    };
+    let number = 1012;
+    call(
+        &as_worker(&u),
+        "report_pr",
+        serde_json::json!({"number": number}),
+    );
+    call(
+        &coordinator(),
+        "watch_pr",
+        serde_json::json!({"project": IDENTITY, "number": number}),
+    );
+    let listed = call(&coordinator(), "list_prs", serde_json::json!({}));
+    assert_eq!(
+        listed["prs"].as_array().unwrap().len(),
+        1,
+        "one monitor: {listed}"
+    );
+
+    let answer = Arc::new(Mutex::new(String::new()));
+    let source_of = |m: &micold_daemon::orchestrator::db::pr_monitors::Monitor| Source {
+        repo: micold_daemon::orchestrator::pr_watch::repository_url_of(
+            &m.project,
+            &m.repository,
+            &rows,
+        )
+        .as_deref()
+        .and_then(micold_core::github::GithubRepo::from_remote_url),
+        token: Some(micold_core::scoped_credential::SecretToken::new(
+            "fake-good",
+        )),
+    };
+    let current = Arc::clone(&answer);
+    let runner_of = move |_| -> Box<dyn GhRunner> {
+        Box::new(Fake {
+            answer: current.lock().unwrap().clone(),
+            calls: Mutex::new(0),
+        })
+    };
+    let get_pr = || {
+        call(
+            &coordinator(),
+            "get_pr",
+            serde_json::json!({"project": IDENTITY, "number": number}),
+        )
+    };
+    let cycle = |state: &str, conclusion: &str, head: &str| {
+        *answer.lock().unwrap() = scripted(state, conclusion, head);
+        let open = w.prs.open().unwrap();
+        poll_once(&env(&w), &open, &source_of, &runner_of).unwrap();
+    };
+    cycle("OPEN", "SUCCESS", "h1");
+    assert_eq!(get_pr()["ci"], "passing", "{}", get_pr());
+    cycle("OPEN", "FAILURE", "h2");
+    cycle("OPEN", "FAILURE", "h2");
+    let failed = events(&w)
+        .into_iter()
+        .filter(|(k, _, _)| k.starts_with("ci_failed:"))
+        .count();
+    assert_eq!(failed, 2, "the worker's and the coordinator's, once");
+    cycle("MERGED", "SUCCESS", "h3");
+
+    let got = get_pr();
+    assert_eq!(got["state"], "merged", "{got}");
+    assert_eq!(
+        got["units"],
+        serde_json::json!([{"unit": unit, "ready_to_close": true}]),
+        "{got}"
+    );
+    let listed = call(&coordinator(), "list_prs", serde_json::json!({}));
+    assert_eq!(listed["prs"][0]["units"][0]["unit"], unit, "{listed}");
+    // The client API's child row: ready to close, not done, carrying the PR.
+    let units = w.units.units().unwrap();
+    let mut children = vec![micold_daemon::orchestrator::messages::child_row(
+        &w.messages.list("c1").unwrap(),
+        &units[0],
+    )];
+    mark_children(
+        &mut children,
+        &w.prs.list(None).unwrap(),
+        &w.prs.links().unwrap(),
+        &units,
+    );
+    assert!(children[0].ready_to_close);
+    assert_eq!(children[0].prs[0].number, number);
+    let merged = events(&w)
+        .into_iter()
+        .filter(|(k, _, _)| k.starts_with("pr_merged:"))
+        .count();
+    assert_eq!(merged, 1);
+}

@@ -181,20 +181,41 @@ fn one_monitor_per_pr_tells_each_party_once_and_a_merge_is_ready_to_close() {
         "h3",
     );
     let merged_at = std::time::Instant::now();
-    api.until(
-        "ready to close after the merge",
-        Duration::from_secs(40),
-        || {
-            let got = coordinator
-                .tools
-                .call("get_pr", json!({"project": IDENTITY, "number": number}));
-            let ready = got["units"].as_array().is_some_and(|u| {
-                u.iter()
-                    .any(|l| l["unit"] == json!(unit) && l["ready_to_close"] == json!(true))
-            });
-            (got["state"] == json!("merged") && ready).then_some(())
-        },
-    );
+    {
+        // On a timeout: the last get_pr, and list_children and list_prs on the client API and the
+        // tool, so a red run names what was missing.
+        let last = std::cell::RefCell::new(Value::Null);
+        let client = std::cell::RefCell::new(&mut ws);
+        let explain = || {
+            let mut ws = client.borrow_mut();
+            let children =
+                ws.ask(json!({"type":"list_children","coordinator":coordinator.made.id}));
+            let prs_of = ws.ask(json!({"type":"list_prs","coordinator":coordinator.made.id}));
+            let listed = coordinator.tools.call("list_prs", json!({}));
+            format!(
+                "unit {unit}\nlast get_pr: {}\nlist_children: {children:?}\nlist_prs (client): \
+                 {prs_of:?}\nlist_prs (tool): {listed}",
+                last.borrow()
+            )
+        };
+        api.until_explained(
+            "ready to close after the merge",
+            Duration::from_secs(40),
+            explain,
+            || {
+                let got = coordinator
+                    .tools
+                    .call("get_pr", json!({"project": IDENTITY, "number": number}));
+                let ready = got["units"].as_array().is_some_and(|u| {
+                    u.iter()
+                        .any(|l| l["unit"] == json!(unit) && l["ready_to_close"] == json!(true))
+                });
+                let done = got["state"] == json!("merged") && ready;
+                *last.borrow_mut() = got;
+                done.then_some(())
+            },
+        );
+    }
     assert!(merged_at.elapsed() <= Duration::from_secs(40));
     let children = ok(
         ws.ask(json!({"type":"list_children","coordinator":coordinator.made.id}))

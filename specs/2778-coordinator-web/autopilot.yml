@@ -522,6 +522,12 @@ decisions:
     answer: "Runtime bug: list_prs/get_pr named each linked unit by the store's unit id, while every other coordinator tool (create_worktree, start_task, close_unit) speaks the ref '<project name> / <worktree>'; the case compared the ref from create_worktree, so it could never match, and a coordinator could not close the unit the tool said was ready. The PR tools now return the ref (pr_watch::unit_ref; ProjectRepos carries the project name); the client API's ChildRow keeps the id. agent-tools.md says so."
     by: agent
     evidence: "pr_monitors::the_tools_refuse_by_role_and_repository red (left unit-1, right 'p / b1') then green; coordinator_calls.rs unit_ref/close_unit resolve_unit take the ref. Readiness itself (merged read, ended monitor, unit not done) unverified on kind until the next run."
+  - id: D30
+    phase: implement
+    question: "Kind run 50824609880 (job 156861756528, head 964b917a4): prs still red at the same wait after D29"
+    answer: "Runtime bug: the PR tools named a unit '<stored project name> / <worktree>', but a project registered from a daemon's clone (kind's) stores no name, so they answered ' / <worktree>' while create_worktree answers '<identity label> / <worktree>' (display_name). pr_watch::project_repos now builds the PR tools' project with display_name. The in-process repro of the kind flow (identity as project, report_pr + watch_pr, poller reads open/failing x2/merged h3, get_pr, list_prs, child row) showed everything else correct: get_pr takes the identity, the merge after failing CI is applied and ends the monitor, ready_to_close true for the running unit, one ci_failed each, one pr_merged. The kind case prints the last get_pr, list_children and list_prs on a timeout."
+    by: agent
+    evidence: "pr_monitors::the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_ready_to_close red (left ' / msg-0-1', right 'repo / msg-0-1') then green; that kind's project row has an empty name is inferred from display_name/projects.rs, not observed. Unverified on kind until the next run."
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1
