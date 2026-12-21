@@ -68,7 +68,7 @@ daemonTemplates:
     image: micold-daemon:local
     roles:
       coordinator: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 8Gi, limits: 8Gi}}
-      worker: {cpu: {requests: 1, limits: 1}, memory: {requests: 2Gi, limits: 2Gi}}
+      worker: {cpu: {requests: "1", limits: "1"}, memory: {requests: 2Gi, limits: 2Gi}}
     storage: {size: 2Gi, className: "", retention: delete}
     allowedSecrets: []
     maxInstances: 2
