@@ -295,6 +295,17 @@ fn another_coordinators_unit_is_not_found() {
     // The owner reaches its unit; the other coordinator, with the same project selected, does not.
     let own = first.tools.result("get_session", json!({"ref":unit}));
     assert_eq!(own["isError"], json!(false), "{own}");
+    // #2815: the schema's `session` argument takes the unit ref and the session id.
+    let session_id = first.tools.call("get_session", json!({"ref":unit}))["session"]
+        .as_str()
+        .expect("a session id")
+        .to_owned();
+    for target in [unit.as_str(), session_id.as_str()] {
+        let read = first
+            .tools
+            .result("read_session_output", json!({"session":target}));
+        assert_eq!(read["isError"], json!(false), "{target}: {read}");
+    }
     for tool in ["get_session", "read_session_output"] {
         let theirs = second.tools.result(tool, json!({"ref":unit}));
         assert_eq!(refusal(&theirs).0, "not_found", "{tool}: {theirs}");

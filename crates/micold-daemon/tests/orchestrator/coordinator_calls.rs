@@ -878,6 +878,43 @@ fn the_last_lines_of_a_session_are_read_up_to_the_requested_count() {
     assert_eq!(w.dir.log()[0], "read_session d1 p-api s1");
 }
 
+/// #2815: the published schemas name the target `session`, a session id or a unit ref.
+#[test]
+fn a_session_argument_names_the_unit_by_its_session_id_or_its_ref() {
+    let w = World::new();
+    w.running_unit();
+    *w.dir.output.lock().unwrap() = (1..=2).map(entry).collect();
+    for target in ["s1", "shop / feat"] {
+        let read = w
+            .tool(
+                &w.caller(),
+                "read_session_output",
+                &serde_json::json!({ "session": target }).to_string(),
+            )
+            .unwrap();
+        assert_eq!(
+            json(&read)["output"].as_array().unwrap().len(),
+            2,
+            "{target}"
+        );
+        w.tool(
+            &w.caller(),
+            "send_session_input",
+            &serde_json::json!({ "session": target, "text": "hi" }).to_string(),
+        )
+        .unwrap();
+    }
+    let unknown = w
+        .tool(&w.caller(), "read_session_output", r#"{"session":"nope"}"#)
+        .unwrap_err();
+    assert_eq!(unknown.code, "not_found");
+    let none = w
+        .tool(&w.caller(), "read_session_output", "{}")
+        .unwrap_err();
+    assert_eq!(none.code, "invalid_argument");
+    assert!(none.message.contains("session"), "{}", none.message);
+}
+
 #[test]
 fn input_and_a_new_prompt_with_a_model_reach_the_units_session() {
     let w = World::new();
