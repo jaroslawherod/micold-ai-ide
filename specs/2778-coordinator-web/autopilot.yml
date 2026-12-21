@@ -510,6 +510,12 @@ decisions:
     answer: "Not e468bb2e2 (own_cgroup): 526388323 carried it and its kind run placed workers; the code up to each first start is unchanged since, so a reading that varies by runner refused. Placement room() refuses above the daemon's load limit whatever the gate mode, and a daemon reads the whole host's /proc/loadavg against its 4 cores, which a kind runner busy with the cluster and the previous suites exceeds. ci/e2e.yaml now seeds max_load 1000000.0 (daemons.startGateMaxLoad -> SEED_START_GATE_MAX_LOAD -> [session.start_gate] max_load), as it pins the gate mode; own_cgroup is kept for the process-stack US10 cap on GitHub runners."
     by: agent
     evidence: "kt logs of runs 50786299418 and 50793434521: identical chart, suites and timing; local-stack.test.sh seed check red then green; cause not observable in the job log (no daemon facts printed), so unverified until the next kind run"
+  - id: D28
+    phase: implement
+    question: "Kind run 50802896467 (job 156812154765, head f9b8dcc88): messages and prs panicked 'no worker landed on the first daemon in four starts'; queue failed at queue.rs:177 on a task_blocked event for beta"
+    answer: "messages/prs: D26's end_workers in worker_on_first_daemon ended each worker that landed on local-1 at once. The coordinator runs on local-0, so local-1 was back to the lighter daemon at every start and placement (least loaded, ties by id) put all four there. The helper now keeps those workers running until a start lands on local-0 (local-1's load ties or passes local-0's; the tie goes to local-0), reads the landing daemon from the client API instead of waiting 60 s for a binding file, ends the extras after, and names where each start landed when it fails (six starts). queue: test expectation wrong, not a runtime bug: beta's task_blocked (a failed) is still unacknowledged when epsilon's arrives, so blocked[0] is beta's. The case waits for the event naming epsilon and asserts one event each for epsilon and beta."
+    by: agent
+    evidence: "kt3 log: messages and prs each took ~4 min (4 x 60 s binding waits, no landing); placement.rs choose_daemon sorts by load then id; tools::Running::start pins DAEMONS[0]; queue panic payload lists beta's event (after_state failed) before epsilon's (after_state cancelled). Unverified until the next kind run."
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1

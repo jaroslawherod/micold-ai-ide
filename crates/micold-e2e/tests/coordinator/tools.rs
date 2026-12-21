@@ -143,6 +143,11 @@ pub(crate) fn refusal(result: &Value) -> (String, String) {
 /// The daemon the worktree on `branch` was made on, from the client API's view (the tool results
 /// name none): the project id of its location starts with its daemon's id.
 fn daemon_of_worker(api: &Api, branch: &str) -> &'static str {
+    placed_on(api, branch).unwrap_or_else(|| panic!("no location on {branch}"))
+}
+
+/// The daemon the worktree on `branch` was made on, once the client API lists its location.
+pub(crate) fn placed_on(api: &Api, branch: &str) -> Option<&'static str> {
     let reply = api
         .connect()
         .ask(json!({"type":"subscribe"}))
@@ -150,12 +155,10 @@ fn daemon_of_worker(api: &Api, branch: &str) -> &'static str {
     let project = reply["snapshot"]["locations"]
         .as_array()
         .and_then(|rows| rows.iter().find(|l| l["branch"] == json!(branch)))
-        .and_then(|l| l["project_id"].as_str())
-        .unwrap_or_else(|| panic!("no location on {branch}"));
-    DAEMONS
-        .into_iter()
-        .find(|d| project.starts_with(d))
-        .unwrap_or_else(|| panic!("{project} is on no known daemon"))
+        .and_then(|l| l["project_id"].as_str())?
+        .to_owned();
+    let daemon = DAEMONS.into_iter().find(|d| project.starts_with(d));
+    Some(daemon.unwrap_or_else(|| panic!("{project} is on no known daemon")))
 }
 
 pub(crate) fn assert_no_daemon_names(what: &str, result: &Value) {
