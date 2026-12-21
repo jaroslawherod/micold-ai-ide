@@ -46,6 +46,8 @@ pub(crate) fn worker_on_first_daemon(
             let (tools, forward) = tools_of(cluster, api, &file);
             return (tools, forward, unit);
         }
+        // Landed on the other daemon: ended, so its load does not skew a later case's placement.
+        crate::tools::end_workers(coordinator, &[unit]);
     }
     panic!("no worker landed on the first daemon in four starts");
 }

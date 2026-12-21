@@ -105,6 +105,22 @@ impl<'a> Running<'a> {
     }
 }
 
+/// End the workers `units` of `coordinator` (their sessions and worktrees), so the next case's
+/// placement does not see this one's load (`tools` asserts the spread over the daemons). Removing
+/// a coordinator marks its units done but leaves their sessions running.
+pub(crate) fn end_workers(coordinator: &Running<'_>, units: &[String]) {
+    for unit in units {
+        let ended = coordinator
+            .tools
+            .result("delete_worktree", json!({"ref": unit}));
+        assert_eq!(
+            ended["isError"],
+            json!(false),
+            "delete_worktree {unit}: {ended}"
+        );
+    }
+}
+
 /// The project both daemons hold a clone of, so a worker can be placed on either.
 pub(crate) fn clone_on_both(api: &Api) {
     let mut ws = api.connect();

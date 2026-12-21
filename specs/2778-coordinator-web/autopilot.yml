@@ -498,6 +498,12 @@ decisions:
     answer: "Follow spec US12 s6 (approved by jaro): a viewer sees the read-only notice and then Settings > Projects read only, each registry project's repositories group alone with the harness marked and no control (SettingsPage ViewerSettings, OrchestratorProjects ViewerProjectRepositories); jest tests/sidebar/readOnly.test.tsx."
     by: orchestrator
     evidence: "spec.md US12 s6; PR 2786 CI run 50666281107"
+  - id: D26
+    phase: implement
+    question: "First kind run of the coordinator suite (run 50786299418, job 156731261112): prs, queue and tools red"
+    answer: "prs: the poller found no repository for a project registered from a daemon's clone (no stored URL) and sent nothing; pr_watch::repository_url_of falls back to the URL the remote: identity names. queue: after a ends failed, b is blocked and c runs, so no task was startable and capacity_free (correctly) never went out; the case enqueues an independent task first and asserts the event names it. tools: earlier cases (prs, queue, messages' misses) left worker sessions running on local-0, so placement by load put all three on local-1; those cases now end their workers (tools::end_workers)."
+    by: agent
+    evidence: "pr_watch::tests::a_project_with_no_stored_url_is_read_at_the_repository_its_identity_names (compile red, then green); fake-github request log showed no /graphql; daemon-0 log: both queue tasks started, a deleted"
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1

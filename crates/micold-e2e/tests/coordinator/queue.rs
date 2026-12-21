@@ -13,7 +13,7 @@ use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
-use crate::tools::{assert_no_daemon_names, clone_on_both, refusal, Running};
+use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
 fn enqueue(coordinator: &Running<'_>, title: &str, after: Option<&str>) -> String {
     let mut args = json!({"project":"repo","title":title,"brief":"say hello"});
@@ -130,7 +130,10 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     }
 
     // FR-063, FR-066: the unit of `a` ends; `a` settles and one capacity_free arrives, naming the
-    // startable tasks and no daemon; nothing more while it is unacknowledged.
+    // startable tasks and no daemon; nothing more while it is unacknowledged. `a` ends failed, so
+    // `b` (after it) is blocked and `c` runs: `zeta` is the task left to start, since an event goes
+    // out only to a coordinator with a startable task (FR-062).
+    let zeta = enqueue(&coordinator, "zeta", None);
     let inbox = coordinator.tools.call("read_inbox", json!({}));
     let seen: Vec<Value> = events(&inbox, "capacity_free");
     if !seen.is_empty() {
@@ -150,6 +153,7 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
         },
     );
     assert_eq!(free.len(), 1, "{free:?}");
+    assert!(free[0].to_string().contains(&zeta), "names zeta: {free:?}");
     assert_no_daemon_names("capacity_free", &free[0]);
     assert_ne!(state(&coordinator, &a), "running");
     std::thread::sleep(Duration::from_secs(5));
@@ -173,4 +177,10 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     assert!(blocked[0].to_string().contains(&e), "{blocked:?}");
     let refused = coordinator.tools.result("start_task", json!({"task":e}));
     assert_eq!(refusal(&refused).0, "task_blocked", "{refused}");
+    let started: Vec<String> = [&one, &two]
+        .iter()
+        .filter(|r| r["isError"] != json!(true))
+        .filter_map(|r| r["structuredContent"]["unit"].as_str().map(str::to_owned))
+        .collect();
+    end_workers(&coordinator, &started);
 }

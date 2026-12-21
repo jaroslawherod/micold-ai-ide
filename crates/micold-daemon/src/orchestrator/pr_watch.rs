@@ -684,6 +684,29 @@ pub fn poll_interval() -> std::time::Duration {
     std::time::Duration::from_secs(secs)
 }
 
+/// The URL of repository `label` of project `identity`: its stored URL, else the project's, else
+/// the one a `remote:` identity names (a project registered from a daemon's clone stores none).
+pub fn repository_url_of(
+    identity: &str,
+    label: &str,
+    rows: &[super::db::projects::ProjectRow],
+) -> Option<String> {
+    let row = rows.iter().find(|r| r.identity == identity);
+    row.and_then(|row| {
+        row.repositories
+            .iter()
+            .find(|r| r.label == label)
+            .and_then(|r| r.url.clone())
+            .or_else(|| row.repository_url.clone())
+    })
+    .filter(|url| !url.trim().is_empty())
+    .or_else(|| {
+        identity
+            .strip_prefix("remote:")
+            .map(|rest| format!("https://{rest}"))
+    })
+}
+
 /// One cycle of the shared poller over the orchestrator's stores: reads every open monitor, stores
 /// the events, types the pointers. Whether a monitor is still open. **Blocking.**
 fn cycle(
@@ -701,20 +724,9 @@ fn cycle(
     };
     let rows = tokens.projects.list().unwrap_or_default();
     let source_of = |m: &Monitor| -> Source {
-        let Some(row) = rows.iter().find(|r| r.identity == m.project) else {
-            return Source {
-                repo: None,
-                token: None,
-            };
-        };
-        let url = row
-            .repositories
-            .iter()
-            .find(|r| r.label == m.repository)
-            .and_then(|r| r.url.clone())
-            .or_else(|| row.repository_url.clone());
+        let url = repository_url_of(&m.project, &m.repository, &rows);
         let repo = url.as_deref().and_then(GithubRepo::from_remote_url);
-        let token = match tokens.resolve_for_repository(&row.identity, url.as_deref()) {
+        let token = match tokens.resolve_for_repository(&m.project, url.as_deref()) {
             Ok(super::tokens::ChosenToken::Token { value, .. }) => Some(value),
             _ => None,
         };
@@ -770,4 +782,64 @@ pub(crate) fn watch(
             }
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::db::projects::ProjectRow;
+    use super::*;
+    use micold_core::orchestrator::repository::Repository;
+
+    fn row(identity: &str, url: Option<&str>, repositories: Vec<Repository>) -> ProjectRow {
+        ProjectRow {
+            identity: identity.to_owned(),
+            repository_url: url.map(str::to_owned),
+            repositories,
+            ..ProjectRow::default()
+        }
+    }
+
+    #[test]
+    fn a_project_with_no_stored_url_is_read_at_the_repository_its_identity_names() {
+        // A project registered from a daemon's clone has no repository URL of its own (#2778 M6,
+        // kind `prs`): the poller still reads its PRs where its identity points.
+        let rows = [row("remote:github.com/octo/repo", None, Vec::new())];
+        let url = repository_url_of("remote:github.com/octo/repo", "repo", &rows);
+        assert_eq!(
+            url.as_deref().and_then(GithubRepo::from_remote_url),
+            GithubRepo::from_remote_url("https://github.com/octo/repo")
+        );
+        let unregistered = repository_url_of("remote:github.com/octo/repo", "repo", &[]);
+        assert!(unregistered.is_some());
+        let local = repository_url_of(
+            "local:d1:/srv/p",
+            "p",
+            &[row("local:d1:/srv/p", None, Vec::new())],
+        );
+        assert_eq!(local, None);
+    }
+
+    #[test]
+    fn a_stored_repository_url_wins_over_the_identity() {
+        let extra = Repository {
+            id: "r2".into(),
+            label: "lib".into(),
+            url: Some("https://github.com/octo/lib".into()),
+            default_branch: None,
+            harness: false,
+        };
+        let rows = [row(
+            "remote:github.com/octo/repo",
+            Some("https://github.com/acme/repo.git"),
+            vec![extra],
+        )];
+        assert_eq!(
+            repository_url_of("remote:github.com/octo/repo", "lib", &rows).as_deref(),
+            Some("https://github.com/octo/lib")
+        );
+        assert_eq!(
+            repository_url_of("remote:github.com/octo/repo", "repo", &rows).as_deref(),
+            Some("https://github.com/acme/repo.git")
+        );
+    }
 }

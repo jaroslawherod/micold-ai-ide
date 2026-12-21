@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 
 use crate::messages::worker_on_first_daemon;
 use crate::support::{claude_sessions_lock, map_project, ok, token_id, Api, IDENTITY};
-use crate::tools::{assert_no_daemon_names, clone_on_both, refusal, Running};
+use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
 /// The fake GitHub repository behind `IDENTITY`.
 const REPO: &str = "octo/repo";
@@ -227,4 +227,5 @@ fn one_monitor_per_pr_tells_each_party_once_and_a_merge_is_ready_to_close() {
         },
     );
     assert_eq!(merged.len(), 1, "{merged:?}");
+    end_workers(&coordinator, &[unit]);
 }
