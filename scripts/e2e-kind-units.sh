@@ -25,14 +25,12 @@
 # un_sql_quote <text>: the text as a SQL string literal.
 un_sql_quote() { printf "'%s'" "${1//\'/\'\'}"; }
 
-# un_pod <unit>: the pod of the daemon the unit runs on (the DaemonInstance whose name the pod starts with).
+# un_pod <unit>: the pod of the daemon the unit runs on (label micold.dev/daemon, as C4 does).
 un_pod() {
-  local daemon inst
+  local daemon
   daemon="$(co_psql "select daemon_id from units where id = $(un_sql_quote "$1")")" || return 1
-  inst="$(cok get daemoninstances -o json | jq -r --arg d "$daemon" \
-    '[.items[] | select((.status.daemonId // .metadata.name) == $d or .metadata.name == $d)][0].metadata.name // empty')"
-  [ -n "$inst" ] || return 1
-  cok get pods -o name | sed 's|^pod/||' | grep -m1 -- "^$inst" || return 1
+  [ -n "$daemon" ] || return 1
+  cok get pods -l "micold.dev/daemon=$daemon" -o name | head -n1 | sed 's|^pod/||' | grep . || return 1
 }
 
 # un_kill <unit>: kill the unit's claude child in its pod (the daemon sees an unexpected exit).
