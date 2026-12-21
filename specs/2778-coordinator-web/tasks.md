@@ -94,16 +94,16 @@ Phases are the order of work; the `## Milestones` section at the end says what s
 
 ## Phase 6: M6, PR monitors and the journey (US11, all)
 
-- [ ] T068 [US11] Write failing kind e2e `crates/micold-e2e/tests/coordinator/prs.rs` (add `mod prs;`) against the fake GitHub: the plan M6 gate cases (one monitor for two units, head change, ended worker session, restart reconcile, ready to close within 30 s, three-repository readiness by latest PR per repository, `not_in_unit`, `unknown_repository`, `unknown`, token notices, `pr_watched_elsewhere`). Verify: red.
+- [x] T068 [US11] Write failing kind e2e `crates/micold-e2e/tests/coordinator/prs.rs` (add `mod prs;`) against the fake GitHub: the plan M6 gate cases (one monitor for two units, head change, ended worker session, restart reconcile, ready to close within 30 s, three-repository readiness by latest PR per repository, `not_in_unit`, `unknown_repository`, `unknown`, token notices, `pr_watched_elsewhere`). Verify: red.
 - [ ] T069 [US11] Write failing Playwright `apps/client/e2e/stack/coordinator-prs.spec.ts` (process mode, no GitHub: scripted `report_pr`, chip with number, repository and `unknown`, no write control, link when the record has a url; FR-079) and `apps/client/e2e/stack/coordinator-journey.spec.ts` (create, goal, task, `start_task`, child, report PR, question, answer, done in under 60 s of user time; FR-051). Verify: red.
 - [x] T070 [P] [US11] Failing table tests for `pr_transitions` and `ready_to_close` in `crates/micold-core/src/orchestrator/pr_monitor.rs`. Verify: red.
 - [x] T071 [P] [US11] Failing store tests in `crates/micold-daemon/tests/orchestrator/pr_monitors.rs`: migration 0025 both dialects, event key `<type>:<project>/<repository>#<number>:v<version>:<recipient>`, record and events in one transaction. Verify: red.
-- [ ] T072 [US11] Scripted PR state endpoint counting reads in `crates/micold-e2e/src/fake_github.rs`. Verify: used by T068.
+- [x] T072 [US11] Scripted PR state endpoint counting reads in `crates/micold-e2e/src/fake_github.rs`. Verify: used by T068.
 - [x] T073 [US11] `pr_monitor.rs` pure rules; migration `0025_pr_monitors.sql`, `crates/micold-daemon/src/orchestrator/db/pr_monitors.rs`, shared poller and service in `crates/micold-daemon/src/orchestrator/pr_watch.rs` (token per repository, reductions in `github_reads.rs`, refusals by `HttpGh::explain`). Verify: T070, T071 green.
 - [ ] T074 [US11] Tools `report_pr`, `watch_pr`, `list_prs`, `get_pr`; `report_done` PR links (`pr_link: not_linked` when watched elsewhere) in `crates/micold-daemon/src/mcp/tools.rs`. Verify: T068 green.
-- [ ] T075 [US11] `ChildRow.ready_to_close`, `Entity::Pr`, `EntityRef::Pr(String)`, `ListPrs` in `crates/micold-core/src/client_api/messages.rs` and `crates/micold-daemon/src/orchestrator/{ws.rs,feed.rs}`; PR chip and read-only view in `apps/client/src/features/coordinators/`; en and pl keys. Verify: T069 `coordinator-prs.spec.ts` green.
-- [ ] T076 [P] [US11] `.claude/skills/coordinator/SKILL.md` names `start_task`, `capacity_free` and the PR tools. Verify: grep each name.
-- [ ] T077 [US11] User guide `docs/user-guide/{coordinators.md,agent-tools.md,web-client.md}`. Verify: links resolve.
+- [x] T075 [US11] `ChildRow.ready_to_close`, `Entity::Pr`, `EntityRef::Pr(String)`, `ListPrs` in `crates/micold-core/src/client_api/messages.rs` and `crates/micold-daemon/src/orchestrator/{ws.rs,feed.rs}`; PR chip and read-only view in `apps/client/src/features/coordinators/`; en and pl keys. Verify: T069 `coordinator-prs.spec.ts` green.
+- [x] T076 [P] [US11] `.claude/skills/coordinator/SKILL.md` names `start_task`, `capacity_free` and the PR tools. Verify: grep each name.
+- [x] T077 [US11] User guide `docs/user-guide/{coordinators.md,agent-tools.md,web-client.md}`. Verify: links resolve.
 - [ ] T078 [US11] Run T068, T069 and the matrix specs green; quickstart sections A and B. Verify: `mise run e2e-kind`; `mise run client-e2e-stack`.
 
 ## Dependencies and order

@@ -43,3 +43,17 @@ M4 parts 1 and 2 wrote the failing tests (T045 to T048) in their own commits bef
 | A-F2 non-running coordinator | `child.test.ts` starting/recovering/not_started/removing cases | test-after | pass |
 | A-F3 unknown cursor | `service::children_page_by_unit_cursor` | test-after | pass |
 | B-F4 e2e gaps | third test of `coordinator-children.spec.ts` | test-after | see ledger gates |
+
+## M5 and M6 (parts 2 to 4)
+
+| Behavior | Test | Order | Result |
+|---|---|---|---|
+| Queue in the client API and feed (T064) | `tests/orchestrator/queue.rs` ws cases; protocol `queue.test.ts` | test-after | pass |
+| Queue pane (T065) | `tests/coordinators/queuePane.test.tsx`; stack `coordinator-queue.spec.ts` | test-after | pass (chromium) |
+| PR rules (T070) | `pr_monitor.rs` `pr_transitions_table`, ready to close table | test-first | pass |
+| PR store and service (T071, T073) | `tests/orchestrator/pr_monitors.rs` | test-after | pass (SQLite) |
+| PR row, child PRs, ready to close (T075) | `pr_monitors::the_client_row_and_the_child_carry_the_pr_and_ready_to_close`; `tests/coordinators/prChip.test.tsx` | test-after | pass |
+| Scripted PR state (T072) | `fake_github::a_monitor_read_answers_each_alias_from_its_script` | test-after | pass |
+| PR monitors on kind (T068) | `coordinator::prs` | written, not run here | CI |
+| PR chip in the stack (T069) | `coordinator-prs.spec.ts` | test-after | pass (chromium) |
+| Journey (T069) | `coordinator-journey.spec.ts` | written first | red: the answer's pointer does not reach a queue-started worker |

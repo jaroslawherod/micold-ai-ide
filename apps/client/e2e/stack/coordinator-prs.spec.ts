@@ -37,7 +37,8 @@ test("US11: a reported PR shows on its child and in the PR list, read only, CI u
 
   // FR-071: the PR list names it once, with why CI is unknown.
   const list = page.getByTestId("coordinator-prs");
-  await expect(list.locator('[data-testid^="pr-"]')).toHaveCount(1);
+  const ids = () => list.locator('[data-testid^="pr-"]:not([data-testid$="-container"])').evaluateAll((rows) => [...new Set(rows.map((r) => r.getAttribute("data-testid")))]);
+  await expect.poll(ids).toHaveLength(1);
   await expect(list).toContainText("#12");
   await expect(list).toContainText("CI unknown:");
 

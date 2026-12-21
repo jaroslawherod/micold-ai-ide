@@ -10,8 +10,9 @@
 // calls the daemon's `stop_session` tool on its own session and replies with the outcome. One that
 // is `@tool <name> <json>` (#2778) calls that MCP tool and replies with its result or refusal. One
 // that is `@tools [[<name>, <json>], ...]` (#2778 M6) calls them in order and replies once with every
-// outcome; a step `["@await", "<text>"]` pauses the rest until a later prompt contains that text (an
-// answer's pointer names its request id), so one brief plays a worker's whole run.
+// outcome; a step `["@await", "<text>"]` pauses the rest: each later prompt (a message pointer) makes
+// it call `read_inbox`, acknowledge what it read, and go on once that held the text (an answer names
+// its request id), so one brief plays a worker's whole run.
 "use strict";
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -56,10 +57,26 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
     return;
   }
   if (message.type !== "user") return;
-  if (awaiting && textOf(message).includes(awaiting.text)) {
-    const rest = awaiting.steps;
-    awaiting = null;
-    runSteps(rest, [`resumed on ${textOf(message).trim().slice(0, 80)}`]);
+  if (awaiting) {
+    const held = awaiting;
+    callTool("read_inbox", {}, undefined, (result) => {
+      const text = result?.content?.[0]?.text ?? "";
+      let ids = [];
+      try {
+        const inbox = JSON.parse(text);
+        ids = Object.values(inbox).flatMap((rows) => (Array.isArray(rows) ? rows.map((r) => r?.id).filter(Boolean) : []));
+      } catch {}
+      const go = () => {
+        if (!text.includes(held.text)) {
+          echo(`still awaiting ${held.text}`);
+          return;
+        }
+        awaiting = null;
+        runSteps(held.steps, [`resumed on ${held.text}`]);
+      };
+      if (ids.length > 0) callTool("read_inbox", { ack: ids }, undefined, go);
+      else go();
+    });
     return;
   }
   const steps = /^@tools (.*)$/s.exec(textOf(message).trim());

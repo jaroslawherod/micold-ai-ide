@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-92jxgq
 started: 2026-12-20
 phase: milestones
-next_step: "M6 part 4 running: T072/T068 kind, T069 Playwright, T076, T077 after T075"
+next_step: "M6 part 5: fix the journey (answer pointer to a queue-started worker), T067/T078 gaps, final cheap checks, review prompts, REVIEW-NEEDED; see handover"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -297,6 +297,27 @@ tasks:
       - gate: "kind e2e coordinator::prs (T068), Playwright (T069)"
         status: excluded
         reason: "not written yet; next unit"
+  - id: "T075,T072,T068,T069-written,T076,T077"
+    unit: "milestone unit M5+M6 2778 part 4"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator pr_monitors; cargo test -p micold-core --lib client_api; cargo test -p micold-core --test main client_api; cargo test -p micold-e2e --lib fake_github; cargo clippy -p micold-e2e --all-targets -D warnings; cargo check --workspace --all-targets; cargo fmt --check; scripts/api-types.sh"
+        status: run
+        result: "7, 105, 11, 4 pass; clippy, check, fmt clean; schema and TS regenerated"
+      - gate: "jest protocol project; jest apps/client tests/coordinators tests/i18n; client lint, typecheck"
+        status: run
+        result: "413 protocol, 225 client pass (prChip.test.tsx new); lint, tsc clean"
+      - gate: "playwright stack coordinator-prs.spec.ts, coordinator-children.spec.ts, chromium"
+        status: run
+        result: "5 passed"
+      - gate: "playwright stack coordinator-journey.spec.ts, chromium"
+        status: run
+        result: "RED: after the user answers, the queue-started worker gets no read_inbox pointer, so its @await step never resumes and report_done never runs (child stays working)"
+      - gate: "kind e2e coordinator::prs (T068)"
+        status: excluded
+        reason: "not runnable in the cloud container; written and clippy-clean, CI runs it"
   - id: S
     unit: spec unit
     model: opus
@@ -551,7 +572,10 @@ reviews:
     scope: "round-1 findings only, fix commit 00c9aecd4"
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
 declined: []
-handover: None.
+handover: |
+  Unit "milestone unit M5+M6 2778 part 4" handed over near the context cap. Branch claude/project-thread-92jxgq pushed, draft PR #2793 (M5+M6).
+  Done: T075 (PrRow wire with key/ended, ListPrs, Snapshot.prs, Entity/EntityRef::Pr, child PRs and ready_to_close from pr_watch::mark_children, feed, protocol TS, PrChip.tsx + PrsList under the children, en/pl keys, jest prChip.test.tsx); T072 (fake GitHub POST /__pr, GET /__pr_reads, pr_targets parser); T068 (crates/micold-e2e/tests/coordinator/prs.rs, mod prs; Api::fake_control; ci/tokens.yaml MICOLD_PR_POLL_SECS=5); T069 written (coordinator-prs.spec.ts green on chromium; coordinator-journey.spec.ts red); fake CLI `@tools [[name,args],...]` with an `["@await", text]` step that calls read_inbox and acks on each later prompt; T076 SKILL.md section; T077 docs; cycle-log M5/M6 rows; /tmp/scratch-2778/pr-body-m6.md. Commit e32dc37fa also carries the two specs and the fake CLI change.
+  Next: (1) coordinator-journey.spec.ts red: after answer_question from the page, the worker started by start_task never gets the "N message(s), call read_inbox" prompt (transcript shows only its brief turn ending "awaiting rq-journey-1"). Suspects: messages.rs store()/needs_pointer for the answer's reader, answer_reader(), deliver_pointers (coordinator_calls.rs ~890: daemon_of_session in the snapshot) for a session started by start_task; logs at info. coordinator-children's first test does not prove the worker pointer (its transcript holds the request id from its own prompt). Fix with a failing daemon test first (tests/orchestrator/messages.rs: user answer to a worker yields a Pointer with the worker session). (2) T067 kind gaps if cheap; T078 is CI. (3) Final cheap checks (cargo fmt --check, clippy -D warnings core/daemon/e2e, jest coordinators, lint, typecheck), push, write review prompts /tmp/scratch-2778/*-prompt.txt (A code-review high on origin/main...HEAD for M5+M6; B conformance against spec/plan/tasks T056-T078), return REVIEW-NEEDED.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
