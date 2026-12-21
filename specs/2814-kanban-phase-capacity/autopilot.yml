@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/project-thread-yfjizu
 started: 2026-12-21
 phase: spec
-next_step: "Dispatch the round 1 spec review (opus) with /tmp/scratch-2814/spec-review-r1-prompt.txt, act on it, record the verdict (round 1 snapshot 7c799f13aa862d81ff73aad81d819ad4b717997d:9c59c64247ad77a886ff1b8b8dd7d4f90edee192); then the clarify unit asks jaro Q1 to Q7 of spec.md"
+next_step: "Dispatch the round 2 spec re-review (sonnet) with /tmp/scratch-2814/spec-review-r2-prompt.txt, act on it, record the verdict (round 2 snapshot 079c708b7c65320346a3ba88f8d2e8ef9d545559:14b5a3ca49e5d17213f1d07681c75ee273cfc2a2); then the clarify unit asks jaro Q1 to Q7 of spec.md"
 prs: []
 milestones: []
 tasks:
@@ -34,7 +34,19 @@ decisions:
     answer: "Spec written with the recommendations applied; jaro has not decided any of them yet"
     by: agent-resolved
     evidence: "spec.md, Decisions on the issue's open questions"
-reviews: []
+  - id: D2
+    phase: spec
+    question: "How does a dependency get past a REVIEW/SHIP full of approved items that wait for it?"
+    answer: "No phase limit or global cap holds such a needed item (FR-019); a deliberate exception to flow rule 3 of the issue, open to jaro's objection"
+    by: agent-resolved
+    evidence: "Spec review round 1, F1; spec.md FR-019 and Assumptions"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "7c799f13aa862d81ff73aad81d819ad4b717997d:9c59c64247ad77a886ff1b8b8dd7d4f90edee192"
+    head: 14b5a3ca49e5d17213f1d07681c75ee273cfc2a2
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.
