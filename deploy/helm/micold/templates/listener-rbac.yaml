@@ -1,7 +1,8 @@
 {{- /*
 #2689 FR-011: the daemon listener's ServiceAccount and its Role in the sessions namespace only:
-the pods, PVCs and secrets of the instances it reconciles, the micold.dev objects, events and its
-Lease. No ClusterRole.
+the Deployments (#2794: an instance runs as one; Kubernetes makes its pods, so pods are read-only),
+PVCs and secrets of the instances it reconciles, the micold.dev objects, events and its Lease. No
+ClusterRole.
 */}}
 {{- if include "micold.crdBackend" . }}
 apiVersion: v1
@@ -21,8 +22,14 @@ metadata:
     {{- include "micold.labels" . | nindent 4 }}
     app.kubernetes.io/component: listener
 rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    verbs: ["get", "list", "watch", "create", "patch", "delete"]
   - apiGroups: [""]
-    resources: ["pods", "persistentvolumeclaims"]
+    resources: ["pods"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["persistentvolumeclaims"]
     verbs: ["get", "list", "watch", "create", "delete"]
   - apiGroups: [""]
     resources: ["secrets"]

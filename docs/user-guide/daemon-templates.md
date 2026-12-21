@@ -2,7 +2,8 @@
 
 From #2689 the chart runs provisioned daemons through Kubernetes objects by default (the `crd`
 backend): the orchestrator writes a `DaemonInstance` for each daemon you start, and the **daemon
-listener**, a small Deployment in your release, turns it into the pod, volume claim and Secrets.
+listener**, a small Deployment in your release, turns it into a one-replica Deployment (whose pod
+Kubernetes makes and restarts), volume claim and Secrets.
 What a pod may be is set by the cluster administrator in a `DaemonTemplate`, never by the owner's
 settings.
 
@@ -29,6 +30,12 @@ settings.
   with `provisioner.enabled: false`.
 - Installs that used #1957's pod provisioner must pin `provisioner.backend: pod` before upgrading;
   the default backend is now `crd`. The two backends are never mixed.
+- From #2794 each instance runs as a Deployment (`micold-<id>`, one replica, strategy `Recreate`),
+  and the listener may no longer create or delete pods. On upgrade the listener moves an instance
+  that still has a bare pod `micold-<id>` once: it deletes that pod first (so two pods never share
+  the daemon's identity or its `ReadWriteOnce` claim), then applies the Deployment on the same claim
+  and Secrets. The daemon is offline for that restart. Re-apply the CRDs (step 1) first: the status
+  gains `workloadName`.
 
 ## Values
 
@@ -66,7 +73,10 @@ a kept claim would only pile up. With `keep` no coordinator daemon is made and t
 kubectl get daemoninstances -n <sessions namespace>
 ```
 
-lists each instance with its role, phase and reason. `TemplateFull` means the template's
+lists each instance with its role, phase, reason and current pod; `status.workloadName` names its
+Deployment. Stopping a daemon scales the Deployment to 0 replicas; a pod that crashes or cannot
+pull its image is retried by Kubernetes, and the instance stays `Starting` with the reason
+(`CrashLoop`, `ImagePull`) until it runs. `TemplateFull` means the template's
 `maxInstances` is reached; `Unsupported` is a worker instance (workers run inside a coordinator's
 pod). A start while no listener runs fails with the cause `ListenerNotRunning` and uses up no
 attempt.
