@@ -533,8 +533,12 @@ pub fn gone_sessions(
 }
 
 /// What the capacity watch compares between ticks: the running coordinators, each coordinator's
-/// selection and the online daemons. **Blocking.**
-fn capacity_fingerprint(tokens: &super::tokens::TokenService, online: &[String]) -> Option<String> {
+/// selection, the online daemons and whether one has room for a worker (`slot_free`). **Blocking.**
+fn capacity_fingerprint(
+    tokens: &super::tokens::TokenService,
+    online: &[String],
+    slot_free: bool,
+) -> Option<String> {
     let running = super::queue::running_coordinators(tokens).ok()?;
     let selections: Vec<(String, Vec<String>)> = tokens
         .coordinators
@@ -543,7 +547,7 @@ fn capacity_fingerprint(tokens: &super::tokens::TokenService, online: &[String])
         .into_iter()
         .map(|c| (c.id.as_str().to_owned(), c.projects))
         .collect();
-    Some(format!("{running:?}|{selections:?}|{online:?}"))
+    Some(format!("{running:?}|{selections:?}|{online:?}|{slot_free}"))
 }
 
 /// A selection or a running coordinator may have changed: tasks blocked for an unselected project
@@ -624,24 +628,26 @@ pub(crate) fn watch_worker_exits(
             let handle = tokio::runtime::Handle::current();
             let store = std::sync::Arc::clone(&tokens);
             let dir = std::sync::Arc::clone(&directory);
-            let (print, any) = tokio::task::spawn_blocking(move || {
-                let print = capacity_fingerprint(&store, &online);
+            let gate = std::sync::Arc::clone(&strong);
+            let (print, any, free) = tokio::task::spawn_blocking(move || {
+                let free = super::coordinator_calls::slot_free(&gate, &store);
+                let print = capacity_fingerprint(&store, &online, free);
                 let any = store.units.units().is_ok_and(|units| {
                     units
                         .iter()
                         .any(|u| u.record.state == UnitState::Running && u.session_id.is_some())
                 });
-                (print, any)
+                (print, any, free)
             })
             .await
-            .unwrap_or((None, false));
+            .unwrap_or((None, false, false));
             if print.is_some() && print != last {
                 // The first look is a boot: a transition too, so a waiting coordinator hears.
                 last = print;
                 let store = std::sync::Arc::clone(&tokens);
                 let _ = tokio::task::spawn_blocking(move || {
                     reselect_all(&store);
-                    super::queue::capacity_changed(&store, &*dir, &handle, true);
+                    super::queue::capacity_changed(&store, &*dir, &handle, true, free);
                 })
                 .await;
             }
@@ -670,7 +676,7 @@ pub(crate) fn watch_worker_exits(
                 let done = settle_exited(&env, &stopped);
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
-                    super::queue::capacity_changed(&store, &*directory, &handle, false);
+                    super::queue::capacity_changed(&store, &*directory, &handle, false, true);
                 }
                 done
             })

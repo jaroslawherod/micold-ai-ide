@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-92jxgq
 started: 2026-12-20
 phase: milestones
-next_step: "M5+M6 review: dispatch /tmp/scratch-2778/m56-review-a-prompt.txt (code-review high) and m56-review-b-prompt.txt (conformance, sonnet) on PR 2793; then CI (run-e2e, kind) for T057/T058/T067/T068/T078"
+next_step: "M5+M6 re-review round 2 (sonnet) of the part 6 fix commit on PR 2793; then CI (run-e2e, kind) for T057/T058/T067/T068/T074/T078"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -590,6 +590,10 @@ reviews:
     round: 2
     scope: "round-1 findings only, fix commit 00c9aecd4"
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
+  - review: "Review A+B M5+M6 2778"
+    round: 1
+    scope: "origin/main...HEAD of PR 2793 (M5+M6)"
+    verdict: "CHANGES: A F1-F5 MAJOR, F6-F7 MINOR; B B1-B2 MAJOR, B3 MAJOR, B4-B5 MINOR (findings /tmp/scratch-2778/fix-findings.md); all fixed in part 6, test-first: F1 Up/Down count unfinished tasks in feed order (mock reorders as the orchestrator); F2 enqueue one past the largest position; F3 PrRecord.failed_head kept through unreadable (0025 column); F4 an edge to a failed or cancelled task blocks at once with task_blocked; F5 a new monitor seeds from the ended one's record and version; F6 capacity_free only while slot_free (placement room), slot_free in the watch fingerprint; F7 start_task links the unit id its start answered, unclaims on failure. B1 test-after exception in cycle-log and drift; B2 every plan-drift path recorded (plan-drift.sh M5 and M6 clean); B3 T067, T074, T078 stay open until CI; B4 T057 text; B5 CLAUDE.md is not in origin/main...HEAD (main merge), no action"
 declined: []
 handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg

@@ -190,6 +190,28 @@ fn block_dependents(
     Ok(pointers)
 }
 
+/// A task given an edge to `after` waits for a task that already ended `failed` or `cancelled`:
+/// it blocks now, with its `task_blocked` event, as it would have when `after` ended (FR-061).
+fn block_if_after_ended(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+    after: Option<&str>,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let Some(after) = after else {
+        return Ok(Vec::new());
+    };
+    let ended = env
+        .queue
+        .get(after)
+        .map_err(internal)?
+        .map(|t| t.task.state)
+        .filter(|s| matches!(s, TaskState::Failed | TaskState::Cancelled));
+    match ended {
+        Some(state) => block_dependents(env, coordinator, after, state),
+        None => Ok(Vec::new()),
+    }
+}
+
 /// Serve a queue tool other than `start_task` for `coordinator`, whose selection (identities) is
 /// `selection`; `identity_of` maps a project as a call names it to its identity.
 pub fn serve(
@@ -218,7 +240,11 @@ pub fn serve(
                 .map_err(internal)?
             {
                 // Not a capacity transition: the coordinator decides when to start it.
-                Ok(t) => Ok((task_value(&t), vec![])),
+                Ok(t) => {
+                    let pointers = block_if_after_ended(env, coordinator, new.after)?;
+                    let t = env.queue.get(&t.task.id).map_err(internal)?.unwrap_or(t);
+                    Ok((task_value(&t), pointers))
+                }
                 Err(refused) => {
                     let message = match &refused {
                         micold_core::orchestrator::queue::EnqueueRefusal::ProjectNotAssigned(p) => {
@@ -293,8 +319,9 @@ pub fn serve(
                     .transition(task, TaskState::Blocked, TaskState::Queued, None, env.now)
                     .map_err(internal)?;
             }
+            let pointers = block_if_after_ended(env, coordinator, after)?;
             let t = env.queue.get(task).map_err(internal)?;
-            Ok((t.as_ref().map_or(Value::Null, task_value), vec![]))
+            Ok((t.as_ref().map_or(Value::Null, task_value), pointers))
         }
         _ => Err(refusal("not_found", "no such tool")),
     }
@@ -330,6 +357,27 @@ pub fn claim(
         .get(task)
         .map_err(internal)?
         .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))
+}
+
+/// `start_task`'s second half (FR-062): link the unit the start answered with (`started`, its id).
+/// A refused start, or one whose unit cannot be linked, puts the task back to `queued`, so a task is
+/// never left `running` with no unit. The linked unit's id.
+pub fn link_start(
+    env: &QueueEnv<'_>,
+    task: &str,
+    started: Result<String, CoordinatorCallError>,
+) -> Result<String, CoordinatorCallError> {
+    let linked = started.and_then(|unit| match env.queue.link_unit(task, &unit) {
+        Ok(true) => Ok(unit),
+        Ok(false) => Err(internal("the started unit could not be linked to its task")),
+        Err(error) => Err(internal(error)),
+    });
+    if linked.is_err() {
+        if let Err(error) = env.queue.unclaim(task) {
+            tracing::warn!(%error, task, "queue: a failed start not unclaimed");
+        }
+    }
+    linked
 }
 
 /// The branch a task's worker starts on; with the project, the unit key a boot step finds.
@@ -394,12 +442,17 @@ pub fn settle(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> 
 }
 
 /// Send `capacity_free` to each of `running` (the coordinators whose runtime is `running`, FR-068)
-/// with a startable task (FR-062): keyed by the tenant's capacity version, and not while an earlier
-/// one of that coordinator is unacknowledged. Names no daemon.
+/// with a startable task (FR-062), only while `slot_free` (some daemon passes the start gate
+/// `start_task` meets): keyed by the tenant's capacity version, and not while an earlier one of that
+/// coordinator is unacknowledged. Names no daemon.
 pub fn emit_capacity_free(
     env: &QueueEnv<'_>,
     running: &[String],
+    slot_free: bool,
 ) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    if !slot_free {
+        return Ok(Vec::new());
+    }
     let tasks = tasks_of(&env.queue.list(None).map_err(internal)?);
     let version = env.queue.capacity_version().map_err(internal)?;
     let mut pointers = Vec::new();
@@ -511,12 +564,14 @@ pub(super) fn running_coordinators(
 /// A capacity transition may have happened (a unit ended, a coordinator runs again, a daemon
 /// came or went; research R18): settle the tasks whose unit ended, record a transition when
 /// `bump`, send `capacity_free` to the running coordinators with a startable task and type the
-/// pointers. Errors are logged: the next transition retries. **Blocking.**
+/// pointers. `slot_free`: whether some daemon has room for a worker (a unit that just ended frees
+/// one). Errors are logged: the next transition retries. **Blocking.**
 pub(super) fn capacity_changed(
     tokens: &super::tokens::TokenService,
     directory: &dyn super::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     bump: bool,
+    slot_free: bool,
 ) {
     let env = QueueEnv {
         queue: &tokens.queue,
@@ -529,7 +584,11 @@ pub(super) fn capacity_changed(
             env.queue.bump_capacity().map_err(internal)?;
         }
         let mut pointers = settle(&env)?;
-        pointers.extend(emit_capacity_free(&env, &running_coordinators(tokens)?)?);
+        pointers.extend(emit_capacity_free(
+            &env,
+            &running_coordinators(tokens)?,
+            slot_free,
+        )?);
         Ok(pointers)
     };
     match run() {

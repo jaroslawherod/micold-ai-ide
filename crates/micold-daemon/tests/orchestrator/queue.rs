@@ -89,6 +89,38 @@ fn enqueue_appends_in_order_and_refuses_by_the_rules() {
 }
 
 #[test]
+fn a_task_enqueued_after_finished_ones_goes_after_every_queued_one() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let s = store(&handle);
+        let mut ids = Vec::new();
+        for title in ["one", "two", "three"] {
+            let t = s
+                .enqueue("c1", new(title, None), &sel(), 10)
+                .unwrap()
+                .unwrap();
+            ids.push(t.task.id);
+        }
+        for id in &ids[..2] {
+            assert!(s.claim(id, 11).unwrap());
+            assert!(s
+                .transition(id, TaskState::Running, TaskState::Done, None, 12)
+                .unwrap());
+        }
+        let last = s
+            .enqueue("c1", new("four", None), &sel(), 13)
+            .unwrap()
+            .unwrap();
+        let third = s.get(&ids[2]).unwrap().unwrap();
+        assert!(
+            last.task.position > third.task.position,
+            "{dialect}: {} after {}",
+            last.task.position,
+            third.task.position
+        );
+    }
+}
+
+#[test]
 fn the_claim_wins_once_and_a_failed_start_puts_it_back() {
     for (dialect, handle, _keep) in dialect_handles() {
         let s = store(&handle);
@@ -179,14 +211,16 @@ fn positions_and_the_capacity_counter_persist_across_a_reopen() {
 
 mod service {
     use micold_core::orchestrator::message::{MessageKind, MessageStore, StatePatch};
-    use micold_core::orchestrator::queue::{TaskState, CAPACITY_FREE_EVENT, TASK_BLOCKED_EVENT};
+    use micold_core::orchestrator::queue::{
+        BlockedCause, TaskState, CAPACITY_FREE_EVENT, TASK_BLOCKED_EVENT,
+    };
     use micold_core::orchestrator::{
         CoordinatorId, MemoryUnitStore, NewUnit, TenantId, UnitState, UnitStore,
     };
     use micold_daemon::orchestrator::db::messages::SqlMessageStore;
     use micold_daemon::orchestrator::db::queue::SqlQueueStore;
     use micold_daemon::orchestrator::queue::{
-        boot, claim, emit_capacity_free, serve, settle, task_branch, QueueEnv,
+        boot, claim, emit_capacity_free, link_start, serve, settle, task_branch, QueueEnv,
     };
 
     struct World {
@@ -280,11 +314,11 @@ mod service {
             "an enqueue is not a capacity transition"
         );
         assert!(
-            emit_capacity_free(&env(&w), &[]).unwrap().is_empty(),
+            emit_capacity_free(&env(&w), &[], true).unwrap().is_empty(),
             "a coordinator not running gets none"
         );
-        emit_capacity_free(&env(&w), &running).unwrap();
-        emit_capacity_free(&env(&w), &running).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(
             events(&w, CAPACITY_FREE_EVENT),
             ["capacity_free:c1:v0"],
@@ -298,7 +332,7 @@ mod service {
             )
             .unwrap();
         settle(&env(&w)).unwrap();
-        emit_capacity_free(&env(&w), &running).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(
             events(&w, CAPACITY_FREE_EVENT).len(),
             1,
@@ -311,8 +345,8 @@ mod service {
             };
             w.messages.patch(&m.id, &patch).unwrap();
         }
-        emit_capacity_free(&env(&w), &running).unwrap();
-        emit_capacity_free(&env(&w), &running).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        emit_capacity_free(&env(&w), &running, true).unwrap();
         assert_eq!(
             events(&w, CAPACITY_FREE_EVENT),
             ["capacity_free:c1:v0", "capacity_free:c1:v1"],
@@ -380,6 +414,78 @@ mod service {
             .unwrap_err(),
             "dependency_cycle"
         );
+    }
+
+    #[test]
+    fn an_edge_to_a_task_that_did_not_succeed_blocks_at_once_with_one_event() {
+        let w = world();
+        let a = enqueue(&w, "a", None);
+        call(&w, "cancel_task", serde_json::json!({"task": a})).unwrap();
+        let b = enqueue(&w, "b", Some(&a));
+        let got = |id: &str| w.queue.get(id).unwrap().unwrap().task;
+        assert_eq!(
+            (got(&b).state, got(&b).cause),
+            (TaskState::Blocked, Some(BlockedCause::Dependency)),
+            "enqueued after a cancelled task"
+        );
+        assert_eq!(events(&w, TASK_BLOCKED_EVENT).len(), 1);
+        let c = enqueue(&w, "c", None);
+        call(
+            &w,
+            "set_task_after",
+            serde_json::json!({"task": c, "after": a}),
+        )
+        .unwrap();
+        assert_eq!(
+            (got(&c).state, got(&c).cause),
+            (TaskState::Blocked, Some(BlockedCause::Dependency)),
+            "an edge set to a cancelled task"
+        );
+        assert_eq!(events(&w, TASK_BLOCKED_EVENT).len(), 2);
+    }
+
+    #[test]
+    fn capacity_free_waits_for_a_free_slot() {
+        let w = world();
+        enqueue(&w, "one", None);
+        let running = vec!["c1".to_owned()];
+        assert!(
+            emit_capacity_free(&env(&w), &running, false)
+                .unwrap()
+                .is_empty(),
+            "no daemon has room"
+        );
+        assert!(events(&w, CAPACITY_FREE_EVENT).is_empty());
+        emit_capacity_free(&env(&w), &running, true).unwrap();
+        assert_eq!(events(&w, CAPACITY_FREE_EVENT).len(), 1);
+    }
+
+    #[test]
+    fn a_start_links_the_unit_it_answered_and_a_failed_one_is_queued_again() {
+        let w = world();
+        let sel = vec!["a".to_owned()];
+        let started = enqueue(&w, "one", None);
+        let refused = enqueue(&w, "two", None);
+        claim(&env(&w), "c1", &sel, &started).unwrap();
+        claim(&env(&w), "c1", &sel, &refused).unwrap();
+        // The unit is named by the start's answer: no lookup by project and branch.
+        assert_eq!(
+            link_start(&env(&w), &started, Ok("u-answered".to_owned())).unwrap(),
+            "u-answered"
+        );
+        let got = |id: &str| w.queue.get(id).unwrap().unwrap();
+        assert_eq!(got(&started).unit.as_deref(), Some("u-answered"));
+        let err = link_start(
+            &env(&w),
+            &refused,
+            Err(micold_core::protocol::messages::CoordinatorCallError {
+                code: "no_capacity".into(),
+                message: "no daemon has room".into(),
+            }),
+        )
+        .unwrap_err();
+        assert_eq!(err.code, "no_capacity");
+        assert_eq!(got(&refused).task.state, TaskState::Queued);
     }
 
     #[test]

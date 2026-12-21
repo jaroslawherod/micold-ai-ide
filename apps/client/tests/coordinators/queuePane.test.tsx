@@ -63,6 +63,20 @@ describe("the queue pane (#2778 M5)", () => {
     expect(screen.getByTestId("task-cancel-t2")).toBeTruthy();
   });
 
+  it("moves among the unfinished tasks, as the orchestrator counts positions", async () => {
+    const { mock, id, task, push } = await mounted();
+    // A finished task first, then two queued ones sharing a position: the feed's order breaks the tie.
+    await push(task("f", 0, { state: "done" }), task("z", 1), task("a", 1));
+    expect(rowText("z")).toBe("2. Task z (Queued)");
+    expect(rowText("a")).toBe("3. Task a (Queued)");
+    expect(screen.getByTestId("task-up-z")).toBeDisabled();
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("task-up-a"));
+    });
+    const queued = (await mock.api.orchestrator.listQueue(id)).filter((t) => t.state === "queued").sort((x, y) => x.position - y.position);
+    expect(queued.map((t) => t.id)).toEqual(["a", "z"]);
+  });
+
   it("moves a task down and cancels another; nothing starts", async () => {
     const { mock, id, task, push } = await mounted();
     await push(task("a", 0), task("b", 1), task("c", 2));

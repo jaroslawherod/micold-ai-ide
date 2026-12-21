@@ -1490,8 +1490,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (!row) throw new ApiError("refused", "not_found");
         if (row.state === "running") throw new ApiError("refused", "task_running");
         if (row.state !== "queued" && row.state !== "blocked") throw new ApiError("refused", "task_finished");
-        // As the orchestrator: the queue's order changes, each changed row is upserted in place.
-        const queue = (snap.tasks ?? []).filter((t) => t.coordinator === row.coordinator).sort((a, b) => a.position - b.position);
+        // As the orchestrator: `position` counts the queue's unfinished tasks only, in position order
+        // (ties in feed order); each changed row is upserted in place.
+        const unfinished = (t: TaskRow) => t.state === "queued" || t.state === "blocked" || t.state === "running";
+        const queue = (snap.tasks ?? []).filter((t) => t.coordinator === row.coordinator && unfinished(t)).sort((a, b) => a.position - b.position);
         const rest = queue.filter((t) => t.id !== task);
         rest.splice(Math.min(position, rest.length), 0, row);
         const changed: TaskRow[] = rest.map((t, at) => ({ ...t, position: at })).filter((t, at) => queue[at]?.id !== t.id || queue.find((q) => q.id === t.id)?.position !== at);

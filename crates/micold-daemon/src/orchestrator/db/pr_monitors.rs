@@ -13,7 +13,13 @@ use sqlx::Row;
 use super::StoreHandle;
 
 const COLUMNS: &str = "id, coordinator_id, project, repository, number, state, ci, ci_reason, \
-     failing_checks, review, head_sha, url, version, ended_at, read_at, created_at";
+     failing_checks, review, head_sha, url, failed_head, version, ended_at, read_at, created_at";
+
+/// The failing checks as stored: a JSON list, or NULL when there are none.
+fn failing_json(record: &PrRecord) -> Option<String> {
+    (!record.failing_checks.is_empty())
+        .then(|| serde_json::to_string(&record.failing_checks).unwrap_or_default())
+}
 
 /// One stored monitor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,6 +116,7 @@ impl SqlPrStore {
                 review,
                 head: row.try_get("head_sha")?,
                 url: row.try_get("url")?,
+                failed_head: row.try_get("failed_head")?,
             },
             version: u64::try_from(version).unwrap_or(0),
             ended_at: row.try_get("ended_at")?,
@@ -185,7 +192,9 @@ impl SqlPrStore {
 
     /// Register (or find) the open monitor of (`project`, `repository`, `number`) for
     /// `coordinator` and link `unit` to it, in one transaction. A second registration of the same
-    /// PR changes nothing; one from another coordinator is [`Registered::Elsewhere`].
+    /// PR changes nothing; one from another coordinator is [`Registered::Elsewhere`]. A new monitor
+    /// of a PR an ended monitor watched starts from that one's record and version, so a state it
+    /// already reported (merged, a failing head) is not reported again (FR-073, FR-075).
     pub fn register(
         &self,
         coordinator: &str,
@@ -200,6 +209,11 @@ impl SqlPrStore {
         let sql = format!(
             "SELECT {COLUMNS} FROM pr_monitors WHERE tenant_id = $1 AND project = $2 \
              AND repository = $3 AND number = $4 AND ended_at IS NULL"
+        );
+        let ended_sql = format!(
+            "SELECT {COLUMNS} FROM pr_monitors WHERE tenant_id = $1 AND project = $2 \
+             AND repository = $3 AND number = $4 AND ended_at IS NOT NULL \
+             ORDER BY ended_at DESC, version DESC LIMIT 1"
         );
         let found = self.db.run(async {
             let mut tx = self.db.begin_write().await?;
@@ -216,12 +230,24 @@ impl SqlPrStore {
                     row.try_get::<String, _>("coordinator_id")?,
                 ),
                 None => {
+                    let ended = sqlx::query(&ended_sql)
+                        .bind(self.tenant())
+                        .bind(project.to_owned())
+                        .bind(repository.to_owned())
+                        .bind(number)
+                        .fetch_optional(&mut *tx)
+                        .await?;
+                    let seed = match ended.as_ref().map(Self::decode).transpose()? {
+                        Some(Some(m)) => (m.record, i64::try_from(m.version).unwrap_or(1)),
+                        _ => (PrRecord::new(), 1),
+                    };
+                    let (record, version) = seed;
                     sqlx::query(
                         "INSERT INTO pr_monitors (tenant_id, id, coordinator_id, project, \
                          repository, number, state, ci, ci_reason, failing_checks, review, \
-                         head_sha, url, version, ended_at, read_at, created_at) VALUES ($1, $2, \
-                         $3, $4, $5, $6, 'open', 'none', NULL, NULL, 'none', NULL, NULL, 1, NULL, \
-                         0, $7)",
+                         head_sha, url, failed_head, version, ended_at, read_at, created_at) \
+                         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
+                         $15, NULL, 0, $16)",
                     )
                     .bind(self.tenant())
                     .bind(new_id.clone())
@@ -229,6 +255,15 @@ impl SqlPrStore {
                     .bind(project.to_owned())
                     .bind(repository.to_owned())
                     .bind(number)
+                    .bind(record.state.as_str().to_owned())
+                    .bind(record.ci.as_str().to_owned())
+                    .bind(record.ci_reason.map(|r| r.as_str().to_owned()))
+                    .bind(failing_json(&record))
+                    .bind(record.review.as_str().to_owned())
+                    .bind(record.head.clone())
+                    .bind(record.url.clone())
+                    .bind(record.failed_head.clone())
+                    .bind(version)
                     .bind(now)
                     .execute(&mut *tx)
                     .await?;
@@ -280,13 +315,12 @@ impl SqlPrStore {
         bump: bool,
         now: i64,
     ) -> Result<bool, StoreError> {
-        let failing = (!record.failing_checks.is_empty())
-            .then(|| serde_json::to_string(&record.failing_checks).unwrap_or_default());
+        let failing = failing_json(record);
         let changed = self.db.run(async {
             sqlx::query(
                 "UPDATE pr_monitors SET state = $3, ci = $4, ci_reason = $5, failing_checks = $6, \
-                 review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11 \
-                 WHERE tenant_id = $1 AND id = $2 AND version = $12",
+                 review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11, \
+                 failed_head = $13 WHERE tenant_id = $1 AND id = $2 AND version = $12",
             )
             .bind(self.tenant())
             .bind(id.to_owned())
@@ -300,6 +334,7 @@ impl SqlPrStore {
             .bind(i64::from(bump))
             .bind(now)
             .bind(i64::try_from(version).unwrap_or(i64::MAX))
+            .bind(record.failed_head.clone())
             .execute(self.db.pool())
             .await
             .map(|r| r.rows_affected())

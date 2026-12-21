@@ -70,6 +70,14 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
         );
         let got = s.get(&a.id).unwrap().unwrap();
         assert_eq!((got.version, got.record.ci), (2, Ci::Failing), "{dialect}");
+        let mut failed = got.record.clone();
+        failed.failed_head = Some("h1".into());
+        assert!(s.save(&a.id, 2, &failed, false, 22).unwrap());
+        assert_eq!(
+            s.get(&a.id).unwrap().unwrap().record.failed_head.as_deref(),
+            Some("h1"),
+            "{dialect}: the failed head is kept"
+        );
         // An ended monitor frees the key: a reopened PR is a new registration.
         assert!(s.end(&a.id, 30).unwrap());
         let c = monitor(s.register("c2", "p", "api", 12, None, 31).unwrap());
@@ -377,6 +385,49 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
     );
     w.units.set_state(&u.record.id, UnitState::Done).unwrap();
     assert_eq!(ready(&w), Some(false), "a done unit is not ready to close");
+}
+
+#[test]
+fn a_pr_registered_again_after_its_monitor_ended_is_not_reported_merged_twice() {
+    let w = world();
+    let u = worker(&w, "b1");
+    let merged = PrRead::Read {
+        state: PrState::Merged,
+        ci: Ci::Passing,
+        failing_checks: vec![],
+        review: Review::Approved,
+        head: Some("h1".into()),
+        url: None,
+    };
+    call(
+        &w,
+        &as_worker(&u),
+        "report_pr",
+        serde_json::json!({"number": 5}),
+    )
+    .unwrap();
+    let first = w.prs.open().unwrap().remove(0);
+    apply_read(&env(&w), &first, &merged).unwrap();
+    assert!(w.prs.open().unwrap().is_empty(), "merged ends it");
+    call(
+        &w,
+        &coordinator(),
+        "watch_pr",
+        serde_json::json!({"project": "p", "repository": "p", "number": 5}),
+    )
+    .unwrap();
+    let again = w.prs.open().unwrap().remove(0);
+    assert_eq!(
+        again.record.state,
+        PrState::Merged,
+        "seeded from the ended one"
+    );
+    apply_read(&env(&w), &again, &merged).unwrap();
+    let merges = events(&w)
+        .into_iter()
+        .filter(|(k, _, _)| k.starts_with("pr_merged:") && k.ends_with(":coordinator"))
+        .count();
+    assert_eq!(merges, 1, "pr_merged once");
 }
 
 #[test]

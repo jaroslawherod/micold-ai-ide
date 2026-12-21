@@ -124,6 +124,9 @@ pub struct PrRecord {
     pub head: Option<String>,
     /// The PR's page as GitHub reports it.
     pub url: Option<String>,
+    /// The last head whose CI was read failing; kept through an unreadable read, so the same
+    /// failing head read again after one sends no second `ci_failed` (R15).
+    pub failed_head: Option<String>,
 }
 
 impl PrRecord {
@@ -137,6 +140,7 @@ impl PrRecord {
             review: Review::None,
             head: None,
             url: None,
+            failed_head: None,
         }
     }
 }
@@ -202,19 +206,27 @@ pub fn apply(previous: &PrRecord, read: &PrRead) -> PrRecord {
             review,
             head,
             url,
-        } => PrRecord {
-            state: *state,
-            ci: *ci,
-            ci_reason: None,
-            failing_checks: if *ci == Ci::Failing {
-                failing_checks.clone()
-            } else {
-                vec![]
-            },
-            review: *review,
-            head: head.clone().or_else(|| previous.head.clone()),
-            url: url.clone().or_else(|| previous.url.clone()),
-        },
+        } => {
+            let head = head.clone().or_else(|| previous.head.clone());
+            PrRecord {
+                state: *state,
+                ci: *ci,
+                ci_reason: None,
+                failing_checks: if *ci == Ci::Failing {
+                    failing_checks.clone()
+                } else {
+                    vec![]
+                },
+                review: *review,
+                failed_head: match ci {
+                    Ci::Failing => head.clone(),
+                    Ci::Unknown => previous.failed_head.clone(),
+                    _ => None,
+                },
+                head,
+                url: url.clone().or_else(|| previous.url.clone()),
+            }
+        }
         // What was known stays; only the CI is unknown (FR-078).
         PrRead::Unreadable(reason) => PrRecord {
             ci: Ci::Unknown,
@@ -236,7 +248,7 @@ pub fn pr_transitions(previous: &PrRecord, read: &PrRead) -> Vec<PrEvent> {
         }
         return events;
     }
-    let failed_before = previous.ci == Ci::Failing && previous.head == next.head;
+    let failed_before = previous.failed_head.is_some() && previous.failed_head == next.head;
     if next.ci == Ci::Failing && !failed_before {
         events.push(PrEvent::CiFailed);
     }
@@ -507,6 +519,24 @@ mod tests {
                 apply(&PrRecord::new(), &PrRead::Unreadable(CiReason::NoToken)),
                 PrRead::Unreadable(CiReason::RateLimited),
                 vec![PrUnreadable],
+            ),
+            (
+                "failing, unreadable, the same head failing again",
+                apply(
+                    &open(Ci::Failing, "a", Review::None),
+                    &PrRead::Unreadable(CiReason::RateLimited),
+                ),
+                read(PrState::Open, Ci::Failing, "a", Review::None),
+                vec![],
+            ),
+            (
+                "failing, unreadable, a new head failing",
+                apply(
+                    &open(Ci::Failing, "a", Review::None),
+                    &PrRead::Unreadable(CiReason::RateLimited),
+                ),
+                read(PrState::Open, Ci::Failing, "b", Review::None),
+                vec![CiFailed],
             ),
             (
                 "unreadable sends no failure",

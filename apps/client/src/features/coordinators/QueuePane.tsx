@@ -14,13 +14,16 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 
-/** `coordinator`'s tasks in position order. */
+/** `coordinator`'s tasks in position order; ties keep the feed's order, which is the orchestrator's. */
 export function queueOf(snapshot: Snapshot | null | undefined, coordinator: string): TaskRow[] {
   return (snapshot?.tasks ?? [])
     .filter((t) => t.coordinator === coordinator)
     .slice()
-    .sort((a, b) => a.position - b.position || a.id.localeCompare(b.id));
+    .sort((a, b) => a.position - b.position);
 }
+
+/** Whether `task` still counts in the queue's order: the orchestrator's `position` counts these only. */
+const unfinished = (task: TaskRow): boolean => task.state === "queued" || task.state === "blocked" || task.state === "running";
 
 /** The message of a blocked task's cause (data-model.md, *Task*). */
 export const causeKey = (cause: string): MessageId =>
@@ -62,6 +65,9 @@ function TaskCard({ task, at, tasks }: { task: TaskRow; at: number; tasks: TaskR
   const { busy, failure, run } = useRequest();
   const state = t(`queue.state.${task.state}` as MessageId);
   const after = task.after ? tasks.find((x) => x.id === task.after) : undefined;
+  // A move names a place among the unfinished tasks, as the orchestrator counts it (FR-065).
+  const order = tasks.filter(unfinished);
+  const place = order.findIndex((x) => x.id === task.id);
   const move = (position: number) => run(() => orchestrator.reorderQueueTask(task.id, position), () => {});
   return (
     <View testID={`task-${task.id}`} accessibilityLabel={task.title} style={{ gap: spacing.xs, paddingVertical: spacing.xs }}>
@@ -83,20 +89,20 @@ function TaskCard({ task, at, tasks }: { task: TaskRow; at: number; tasks: TaskR
           <Button
             mode="outlined"
             compact
-            disabled={busy || at === 0}
+            disabled={busy || place <= 0}
             testID={`task-up-${task.id}`}
             accessibilityLabel={t("queue.moveUp", { title: task.title })}
-            onPress={() => move(at - 1)}
+            onPress={() => move(place - 1)}
           >
             {t("queue.up")}
           </Button>
           <Button
             mode="outlined"
             compact
-            disabled={busy || at === tasks.length - 1}
+            disabled={busy || place === order.length - 1}
             testID={`task-down-${task.id}`}
             accessibilityLabel={t("queue.moveDown", { title: task.title })}
-            onPress={() => move(at + 1)}
+            onPress={() => move(place + 1)}
           >
             {t("queue.down")}
           </Button>

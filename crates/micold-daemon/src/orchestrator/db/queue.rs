@@ -156,7 +156,12 @@ impl SqlQueueStore {
             if let Err(refused) = enqueue_check(new, &tasks, selection) {
                 return Ok(Err(Some(refused)));
             }
-            let position = tasks.iter().filter(|t| !t.state.is_finished()).count();
+            // Last: after every task, finished ones too, whose places a reorder leaves alone.
+            let position = tasks
+                .iter()
+                .map(|t| t.position as usize + 1)
+                .max()
+                .unwrap_or(0);
             sqlx::query(
                 "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
                  position, after_task, state, cause, version, unit_id, created_at, updated_at, \

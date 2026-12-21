@@ -5,6 +5,7 @@ CREATE TABLE IF NOT EXISTS pr_monitors (
   tenant_id TEXT NOT NULL, id TEXT NOT NULL, coordinator_id TEXT NOT NULL, project TEXT NOT NULL,
   repository TEXT NOT NULL, number BIGINT NOT NULL, state TEXT NOT NULL, ci TEXT NOT NULL,
   ci_reason TEXT, failing_checks TEXT, review TEXT NOT NULL, head_sha TEXT, url TEXT,
+  failed_head TEXT,
   version BIGINT NOT NULL DEFAULT 1, ended_at BIGINT, read_at BIGINT NOT NULL DEFAULT 0,
   created_at BIGINT NOT NULL,
   PRIMARY KEY (tenant_id, id));
