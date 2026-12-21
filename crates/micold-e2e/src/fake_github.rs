@@ -21,6 +21,14 @@
 //! `--seed owner/repo` adds a public repository, `--seed-private owner/repo` one that needs a
 //! `fake-good*` token whatever `--private-git` says ([`seed_private`], #2126 M7: a project of each
 //! owner on one fake, only the private ones proving which token cloned them).
+//!
+//! Scripted pull requests (#2778 M6, T072): `POST /__pr` with
+//! `{"repo":"octo/repo","number":12,"state":"OPEN|MERGED|CLOSED","checks":[{"name":"build",
+//! "conclusion":"FAILURE"}],"review":"CHANGES_REQUESTED","head":"abc"}` sets what the PR monitor's
+//! batched read (`pr<i>: repository(...) { pullRequest(number: N) ... }`) answers for that PR; a PR
+//! never scripted reads open, with no check, head `h0`. `GET /__pr_reads` answers
+//! `{"requests": <batched reads>, "prs": <PRs read>}`, so a test asserts that reads depend on the
+//! number of PRs only (SC-011).
 
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -179,7 +187,14 @@ fn serve(mut stream: TcpStream, repos: &Path, log: &Mutex<Vec<Seen>>, private_gi
         .header("authorization")
         .unwrap_or_default()
         .to_owned();
-    let reply = if request.path() == "/__requests" {
+    let reply = if request.path() == "/__pr" && request.method == "POST" {
+        script_pr(&request.body)
+    } else if request.path() == "/__pr_reads" {
+        let reads = PR_READS
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        Reply::json(200, &json!({"requests": reads.0, "prs": reads.1}))
+    } else if request.path() == "/__requests" {
         let seen = log
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
@@ -596,9 +611,107 @@ fn cgi_reply(out: &[u8]) -> Reply {
     }
 }
 
+/// The scripted pull requests by `(owner/name, number)` (T072).
+static SCRIPTED: Mutex<std::collections::BTreeMap<(String, u64), Value>> =
+    Mutex::new(std::collections::BTreeMap::new());
+/// The batched PR reads served and the PRs they read (T072, SC-011).
+static PR_READS: Mutex<(u64, u64)> = Mutex::new((0, 0));
+
+fn script_pr(body: &[u8]) -> Reply {
+    let script: Value = serde_json::from_slice(body).unwrap_or_default();
+    let (Some(repo), Some(number)) = (script["repo"].as_str(), script["number"].as_u64()) else {
+        return Reply::json(400, &json!({"message": "repo and number are required"}));
+    };
+    SCRIPTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .insert((repo.to_owned(), number), script.clone());
+    Reply::json(200, &json!({"ok": true}))
+}
+
+/// The `(owner/name, number)` of each `pr<i>` alias of a PR monitor read, in alias order.
+pub fn pr_targets(text: &str) -> Vec<(String, u64)> {
+    let mut out = Vec::new();
+    for i in 0.. {
+        let Some(at) = text.find(&format!(" pr{i}: repository(owner: ")) else {
+            break;
+        };
+        let rest = &text[at..];
+        let quoted = |key: &str| -> Option<String> {
+            let from = rest.find(key)? + key.len();
+            let v: String = serde_json::Deserializer::from_str(&rest[from..])
+                .into_iter::<String>()
+                .next()?
+                .ok()?;
+            Some(v)
+        };
+        let number = rest
+            .find("pullRequest(number: ")
+            .map(|n| &rest[n + "pullRequest(number: ".len()..])
+            .and_then(|n| n.split(')').next())
+            .and_then(|n| n.trim().parse().ok());
+        match (quoted("owner: "), quoted("name: "), number) {
+            (Some(owner), Some(name), Some(number)) => {
+                out.push((format!("{owner}/{name}"), number))
+            }
+            _ => break,
+        }
+    }
+    out
+}
+
+/// A scripted (or default) PR as the monitor's read asks for it.
+fn scripted_pr(repo: &str, number: u64) -> Value {
+    let script = SCRIPTED
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+        .get(&(repo.to_owned(), number))
+        .cloned()
+        .unwrap_or_default();
+    let state = script["state"].as_str().unwrap_or("OPEN");
+    let checks: Vec<Value> = script["checks"]
+        .as_array()
+        .cloned()
+        .unwrap_or_default()
+        .into_iter()
+        .map(|c| {
+            json!({"__typename": "CheckRun", "name": c["name"],
+                "status": c["status"].as_str().unwrap_or("COMPLETED"),
+                "conclusion": c["conclusion"]})
+        })
+        .collect();
+    json!({"pullRequest": {
+        "state": state, "merged": state == "MERGED",
+        "url": format!("https://github.com/{repo}/pull/{number}"),
+        "headRefOid": script["head"].as_str().unwrap_or("h0"),
+        "reviewDecision": script["review"],
+        "commits": {"nodes": [{"commit": {"statusCheckRollup":
+            if checks.is_empty() { Value::Null } else { json!({"contexts": {"nodes": checks}}) }}}]}
+    }})
+}
+
 fn graphql(body: &[u8]) -> Reply {
     let query: Value = serde_json::from_slice(body).unwrap_or_default();
     let text = query["query"].as_str().unwrap_or_default();
+    let targets = pr_targets(text);
+    if !targets.is_empty() {
+        {
+            let mut reads = PR_READS
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            reads.0 += 1;
+            reads.1 += targets.len() as u64;
+        }
+        let mut data = serde_json::Map::new();
+        for (i, (repo, number)) in targets.iter().enumerate() {
+            data.insert(format!("pr{i}"), scripted_pr(repo, *number));
+        }
+        data.insert(
+            "rateLimit".into(),
+            json!({"remaining":4000,"resetAt":"2026-12-04T10:00:00Z"}),
+        );
+        return Reply::json(200, &json!({ "data": data }));
+    }
     let data = if text.contains("issues(") {
         json!({"repository":{"issues":{"totalCount":2,
             "pageInfo":{"hasNextPage":false,"endCursor":null},
@@ -823,6 +936,52 @@ mod tests {
             assert!(!pushed.status.success(), "{url}: {pushed:?}");
         }
         assert!(forge.pushes().is_empty());
+    }
+
+    #[test]
+    fn a_monitor_read_answers_each_alias_from_its_script() {
+        use micold_core::orchestrator::pr_monitor::{
+            parse_read, read_query, Ci, PrRead, PrState, PrTarget,
+        };
+        let target = |name: &str, number| PrTarget {
+            owner: "octo".into(),
+            name: name.into(),
+            number,
+        };
+        let doc = read_query(&[target("scripted", 12), target("scripted", 13)]);
+        assert_eq!(
+            pr_targets(&doc),
+            vec![
+                ("octo/scripted".to_owned(), 12),
+                ("octo/scripted".to_owned(), 13)
+            ]
+        );
+        let _ = script_pr(
+            br#"{"repo":"octo/scripted","number":12,"state":"OPEN","head":"b",
+                "checks":[{"name":"build","conclusion":"FAILURE"}]}"#,
+        );
+        let body = json!({ "query": doc }).to_string();
+        let reply: Value = serde_json::from_slice(&graphql(body.as_bytes()).body).unwrap();
+        match parse_read(&reply["data"], 0) {
+            PrRead::Read {
+                state,
+                ci,
+                failing_checks,
+                head,
+                ..
+            } => {
+                assert_eq!((state, ci), (PrState::Open, Ci::Failing));
+                assert_eq!(failing_checks, vec!["build".to_owned()]);
+                assert_eq!(head.as_deref(), Some("b"));
+            }
+            other => panic!("{other:?}"),
+        }
+        match parse_read(&reply["data"], 1) {
+            PrRead::Read { ci, head, .. } => {
+                assert_eq!((ci, head.as_deref()), (Ci::None, Some("h0")))
+            }
+            other => panic!("{other:?}"),
+        }
     }
 
     #[test]
