@@ -31,7 +31,7 @@
 
 ## Notes
 
-- There are no markers. jaro accepted Q1 to Q7 and approved the design with four changes on 2026-12-21; the spec's *Changes at
+- There are no markers. jaro accepted Q1 to Q7 and approved the design with six changes (A to F) on 2026-12-21; the spec's *Changes at
   approval* lists them.
 - Agent tool names (`start_task`, `report_pr`, `no_capacity` and others) are the product's existing agent-facing contract,
   named by the issue and #2778, not implementation choices of this spec.

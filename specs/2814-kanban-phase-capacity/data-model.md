@@ -120,7 +120,7 @@ An ended item has no `want` and no blocks by construction. `WaitCause` is derive
 | forward: `count < limit`; return: `count < bound`; no other way in but the closed chain | `settle` |
 | ready: the dependency is DONE, or in REVIEW/SHIP with `holds_slot`; an item without one is always free to go on | `ready` |
 | an item enters REVIEW/SHIP only when its dependency is ready | `settle` |
-| `holds_slot` becomes 0 when the dependency is not ready and the item is green in CI or in REVIEW/SHIP; 1 on entering a phase, or in REVIEW/SHIP when ready and `count < limit` | `settle` |
+| `holds_slot` becomes 0 when the dependency is not ready and the item is green in CI or in REVIEW/SHIP; 1 on entering a phase, or, when the dependency is ready and `count < limit`, in REVIEW/SHIP or CI (a slotless CI item otherwise stays at 0 and is not counted) | `settle` |
 | a merge needs: approval or `require_approval` off; not BLOCKED; `holds_slot`; dependency DONE; green; GitHub reports no missing review and no blocked merge | `observe`, `merge_gate.rs` |
 | no move, ending or void while the item's decision has `merging_at` | `observe` |
 | a claim is taken by an update that requires it to be null or older than 60 s | `db/board.rs` |

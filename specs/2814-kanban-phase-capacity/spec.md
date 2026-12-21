@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-21
 
-**Status**: Approved by jaro on 2026-12-21 with four changes, all applied here; see [Changes at approval](#changes-at-approval)
+**Status**: Approved by jaro on 2026-12-21 with six changes (A to F), all applied here; see [Changes at approval](#changes-at-approval)
 
 **Input**: issue #2814, verbatim in [Input](#input-issue-2814-verbatim) at the end.
 
@@ -49,7 +49,7 @@ decisions, not assumptions.
 
 | # | Question | Answer | Why | Requirements |
 |---|---|---|---|---|
-| Q5 | May an item merge without an approval of its own? Today the coordinator skill lets a worker merge its own green PR. | **Not by default: one explicit approval per item, given in Micold by an owner. A project can switch that off;** then the item follows GitHub's rules: it merges once its checks are green when GitHub requires no approval. A second person's approval, where a project needs one, is a rule of GitHub (required reviews); Micold waits for it and shows it. **With the setting off, the item follows GitHub's rules** (FR-049). The owner's first approval also makes the item's draft PRs ready for review (FR-056). | The issue says nothing merges without explicit human approval, so that is the default. A GitHub approval cannot replace the owner's, because GitHub does not let a PR's author approve it and workers open PRs with the user's token. | FR-040 to FR-049, FR-056 |
+| Q5 | May an item merge without an approval of its own? Today the coordinator skill lets a worker merge its own green PR. | **Not by default: one explicit approval per item, given in Micold by an owner. A project can switch that off;** then the item follows GitHub's rules (FR-049): it waits for a review GitHub requires, and merges once its checks are green when GitHub requires none. A second person's approval, where a project needs one, is a rule of GitHub (required reviews); Micold waits for it and shows it. The owner's first approval also makes the item's draft PRs ready for review (FR-056). | The issue says nothing merges without explicit human approval, so that is the default. A GitHub approval cannot replace the owner's, because GitHub does not let a PR's author approve it and workers open PRs with the user's token. | FR-040 to FR-049, FR-056 |
 | Q6 | Does a BLOCKED item keep its slot? The coordinator skill says blocked units hold none. | **Yes, it counts** in its phase. | BLOCKED is a flag, so the item stays in its column; freeing the slot would let blocked work pile up unseen. The cost: two blocked items stop IMPLEMENT until answered. | FR-036 |
 | Q7 | Where is the configuration? The issue sketches `coordinator.toml`. | **Install-wide defaults in the operator's configuration (the issue's `[kanban]` table), overridden per project in the project settings.** Not in `coordinator.toml`. | `coordinator.toml` is written by the runtime in one coordinator's state area and never read back, and limits belong to a project that several coordinators share. | FR-011, FR-012 |
 
@@ -164,7 +164,7 @@ summary the worker reads, the bounce count, and that the third return blocks the
 
 ---
 
-### User Story 4 - Nothing merges without the user's approval (Priority: P1)
+### User Story 4 - Nothing merges without the owner's approval unless the project says so (Priority: P1)
 
 An item whose checks are green waits in REVIEW/SHIP. The owner approves it, or a user asks for changes or rejects it, on the
 board. Only an approval leads to a merge, and only of the commits the owner saw, unless the project is set to merge
@@ -395,7 +395,8 @@ keyboard and with a screen reader; no action depends on dragging.
   PLAN, is refused with a code that names the phase and what to do first.
 - **FR-008**: When several items wait for one slot, returning items MUST go first; then items already in the phase that gave
   up their slot (FR-019); then the item with the best
-  queue position of each coordinator, the longest waiting of these first. A BLOCKED item is passed over.
+  queue position of each coordinator, the longest waiting of these first. A BLOCKED item is passed over, and so is an item
+  that gave up its slot while its dependency is not ready.
 - **FR-009**: When waiting moves of items that hold slots form a closed chain, each entering the phase that the next one
   leaves and the last entering the phase that the first leaves, the runtime MUST apply them together, so that items never
   wait for each other for ever. Every phase then keeps its count, so the chain is applied also when a phase is over its
@@ -438,7 +439,9 @@ keyboard and with a screen reader; no action depends on dragging.
   is not ready MUST NOT enter REVIEW/SHIP. When such an item is green in CI, or is in REVIEW/SHIP because its dependency was
   ready and then went back, it is *paused for its dependency*: it stays in its column, is shown there apart from the count,
   and holds no slot, so that it never keeps out the item it waits for. It holds a slot again only by entering a phase that
-  has room, or, in REVIEW/SHIP, once its dependency is ready and a slot is free there. Until then it does not merge; an
+  has room; in REVIEW/SHIP once its dependency is ready and a slot is free there; in CI, once its dependency is ready, only
+  when CI count is below its limit, otherwise it stays without a slot, shown in the CI column and counted in no capacity
+  decision, so CI never holds more slots than its limit (SC-001, SC-008). Until then it does not merge; an
   approval it has is kept. No item ever passes a full phase because others wait for it.
 
 **Plan and fast path**
@@ -588,7 +591,7 @@ keyboard and with a screen reader; no action depends on dragging.
 - **Approval requirement**: per project, on or off; on by default.
 - **Move**: a record of one transition: item, from, to, cause, time.
 - **Plan**: the latest text a worker recorded, and the state of its comment on the issue.
-- **Decision**: a user's approve, request for changes or reject on one item: who, when, which commits, note, and whether
+- **Decision**: a user's approve, request for changes or reject on one item, or an `auto` decision when the project needs no approval: who, when, which commits, note, and whether
   it is still valid.
 
 ## Success Criteria *(mandatory)*
@@ -602,7 +605,7 @@ keyboard and with a screen reader; no action depends on dragging.
   worker is told the name of the failing check without having asked GitHub.
 - **SC-004**: In a project that requires approval, 0 merges without a valid approval by the owner for exactly the merged
   commits, over all approval tests including a late commit, a restart between approval and merge and two users deciding at
-  once. In any project, 0 merges of a commit that was not green, twice, or past a rule of GitHub.
+  once, except the one request already sent when the setting was switched on, which is recorded as `auto`. In any project, 0 merges of a commit that was not green, twice, or past a rule of GitHub.
 - **SC-005**: An item in CI or REVIEW/SHIP has 0 live sessions from 60 seconds after its worker's last turn, and uses 0
   tokens while it waits.
 - **SC-006**: A move shows in every open window within 5 seconds.

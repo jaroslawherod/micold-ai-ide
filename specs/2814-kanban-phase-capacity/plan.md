@@ -23,7 +23,7 @@ the task queue, the start flow, the PR poller, durable messages, the feed and th
 
 ### Decisions this plan builds on
 
-jaro accepted Q1 to Q7 of the spec and approved the design with four changes on 2026-12-21 (ledger, D10 to D14; spec,
+jaro accepted Q1 to Q7 of the spec and approved the design with six changes (A to F) on 2026-12-21 (ledger, D10 to D14; spec,
 *Changes at approval*). What each means for the code:
 
 | Decision | Where it is built |
@@ -170,9 +170,10 @@ coordinator feature with one new shared component.
   the BLOCKED causes, and an ending. It reads levels, not edges, so running it twice gives nothing new.
 - `settle(board) -> Vec<Change>`: applies wanted moves until none is admissible:
   0. take the slot from every item that FR-019 pauses: green in CI, or in REVIEW/SHIP, with a dependency that is not
-     `ready`. Give one back, below the limit, to an item in REVIEW/SHIP whose dependency is ready again;
+     `ready`. Give one back, below the limit, to an item in REVIEW/SHIP whose dependency is ready again, or to a slotless item in CI
+     whose dependency is ready, only when CI count < limit (else it stays slotless, shown in CI, counted nowhere);
   1. order the waiting items by FR-008: returns first, then each coordinator's best queue position, the longest waiting
-     of these first. A BLOCKED item is passed over unless its move is a return;
+     of these first. A BLOCKED item is passed over unless its move is a return; so is a slotless item whose dependency is not ready;
   2. apply the first one its target admits: below the limit for a forward move, below the bound for a return. Start
      again at 0;
   3. when none is admitted, look for a closed chain of slot holders over the phases of the project and apply all its moves
