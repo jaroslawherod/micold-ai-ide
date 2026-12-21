@@ -123,6 +123,9 @@ pub struct DaemonState {
     /// Respawns that wait out the unit ladder's backoff (#2286 M9): the crash was counted when it
     /// was seen, so the dead process is left alone until its turn instead of counted again.
     deferred_respawns: Mutex<HashMap<SessionId, DeferredRespawn>>,
+    /// Whether a crash waits the unit ladder's backoff before its respawn. Off by default so a
+    /// state built in a test respawns on the next tick; the daemon turns it on at startup.
+    respawn_backoff: std::sync::atomic::AtomicBool,
     /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
     /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
     peer_gateway: Mutex<Option<Arc<dyn crate::mcp::peer::PeerGateway>>>,
@@ -1443,6 +1446,12 @@ fn block_on<F: std::future::Future>(future: F) -> F::Output {
 }
 
 impl DaemonState {
+    /// Make a crashed session wait the unit ladder's backoff (10 s, then 30 s) before its respawn.
+    pub fn enable_respawn_backoff(&self) {
+        self.respawn_backoff
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+
     /// Build the shared state around an adopted [`Catalog`].
     pub fn new(catalog: Catalog) -> Self {
         // Feature 1289 (M4, FR-018, FR-019): the setup runs the last daemon left on disk.
@@ -1497,6 +1506,7 @@ impl DaemonState {
             }),
             next_id: AtomicU64::new(1),
             deferred_respawns: Mutex::new(HashMap::new()),
+            respawn_backoff: std::sync::atomic::AtomicBool::new(false),
             peer_gateway: Mutex::new(None),
             area_watches: Mutex::new(BTreeMap::new()),
             dirty_areas: Arc::default(),
@@ -10279,10 +10289,19 @@ impl DaemonState {
                                     SessionLifecycle::Restarting { attempts } => attempts,
                                     _ => 1,
                                 });
-                        let delay = std::time::Duration::from_secs(
-                            u64::try_from(micold_core::orchestrator::unit_ladder::backoff(failure))
+                        let delay = if self
+                            .respawn_backoff
+                            .load(std::sync::atomic::Ordering::Relaxed)
+                        {
+                            std::time::Duration::from_secs(
+                                u64::try_from(micold_core::orchestrator::unit_ladder::backoff(
+                                    failure,
+                                ))
                                 .unwrap_or(0),
-                        );
+                            )
+                        } else {
+                            std::time::Duration::ZERO
+                        };
                         changed.push(project);
                         self.deferred_respawns
                             .lock()
