@@ -41,9 +41,9 @@ if render crd "${ON[@]}" "${DIMG[@]}" --set provisioner.backend=crd; then
   check "lease read" "$c" 'verbs: \["get"\]'
   check "listener claim verbs" "$c" 'verbs: \["get", "list", "watch", "create", "delete"\]'
   # #2794: an instance is a Deployment; Kubernetes makes its pods, the listener only reads them.
-  grep -A2 'resources: \["deployments"\]' "$c" | grep -q 'verbs: \["get", "list", "watch", "create", "patch", "delete"\]' &&
+  grep -q 'verbs: \["get", "list", "watch", "create", "patch", "delete"\]' <<<"$(grep -A2 'resources: \["deployments"\]' "$c")" &&
     ok "listener deployments verbs" || fail "listener deployments verbs"
-  grep -A1 'resources: \["pods"\]' "$c" | grep -q 'verbs: \["get", "list", "watch"\]$' &&
+  grep -q 'verbs: \["get", "list", "watch"\]$' <<<"$(grep -A1 'resources: \["pods"\]' "$c")" &&
     ok "listener pods are read-only" || fail "listener pods are read-only"
   check "listener secrets verbs" "$c" 'verbs: \["get", "list", "create", "update", "delete"\]'
   check "listener status verbs" "$c" 'verbs: \["get", "patch", "update"\]'

@@ -2,7 +2,7 @@
 # backend's daemon listener on kind. Sourced by scripts/e2e-kind.sh with MICOLD_E2E_LISTENER=1, after
 # the other suites; uses its cluster, ns, CHART, install_chart, make_ca_and_link_secrets, note_rc
 # and the scripts/e2e-kind-common.sh helpers. Every miss is a `listener_fail`; the run goes on.
-# Steps A1..A10 (with A8b) and the leak check.
+# Steps A1..A10 (with A8b), #2794 M1's B1..B4 (an instance is a Deployment) and the leak check.
 
 lis_ns="${MICOLD_E2E_LISTENER_NAMESPACE:-$ns-sessions}"
 lisk() { e2e_ns_kubectl "$lis_ns" "$@"; }
@@ -40,7 +40,7 @@ listener_dump() {
   mkdir -p "$log_dir"
   lisk get daemontemplates,daemoninstances -o yaml >"$log_dir/listener-objects.yaml" 2>&1 || true
   lisk get lease micold-listener -o yaml >"$log_dir/listener-lease.yaml" 2>&1 || true
-  lisk get pods,pvc,secrets -o wide >"$log_dir/listener-sessions.txt" 2>&1 || true
+  lisk get deployments,pods,pvc,secrets -o wide >"$log_dir/listener-sessions.txt" 2>&1 || true
 }
 
 # listener_diagnose <id>: into the job log itself (the e2e-logs artifact may be unreachable): the
@@ -53,7 +53,7 @@ listener_diagnose() {
       jq -c --arg d "$1" '.rows[]? | select(.id == $d)' || true
     say "listener: diagnose $1: DaemonInstance"
     lisk get daemoninstance "micold-$1" -o yaml || true
-    lisk get daemoninstances,daemontemplates,pods,pvc -o wide || true
+    lisk get daemoninstances,daemontemplates,deployments,pods,pvc -o wide || true
     lisk get events --sort-by=.lastTimestamp | tail -n 30 || true
     say "listener: diagnose $1: listener logs"
     k -n "$ns" logs -l app.kubernetes.io/component=listener --all-containers --prefix --tail=80 || true
@@ -131,6 +131,34 @@ listener_stop() {
   case "$answer" in *'"error'* | *confirmation_required*) say "listener: stop answered: $answer" >&2; return 1 ;; esac
 }
 
+# listener_live_pods <selector>: the names of the selector's pods that are not being deleted (a
+# Deployment's replacement pod starts while the old one terminates).
+listener_live_pods() {
+  lisk get pods -l "$1" -o json 2>/dev/null |
+    jq -r '.items[] | select(.metadata.deletionTimestamp == null) | .metadata.name' || true
+}
+
+# listener_claim_uid <selector>: the uid of the selector's volume claim.
+listener_claim_uid() {
+  lisk get pvc -l "$1" -o jsonpath='{.items[*].metadata.uid}' 2>/dev/null || true
+}
+
+# listener_replicas <instance>: its Deployment's spec.replicas, empty without one.
+listener_replicas() {
+  lisk get deployment "$1" -o jsonpath='{.spec.replicas}' 2>/dev/null || true
+}
+
+# listener_scale <n>: the listener Deployment at n replicas; at 0 its pods are gone too (a
+# terminating replica still leads), otherwise it is rolled out.
+listener_scale() {
+  k -n "$ns" scale deployment/micold-listener --replicas="$1" >/dev/null || return 1
+  if [ "$1" = 0 ]; then
+    k -n "$ns" wait --for=delete pod -l app.kubernetes.io/component=listener --timeout=120s >/dev/null 2>&1
+  else
+    k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null
+  fi
+}
+
 listener_setup() {
   k create namespace "$lis_ns" >/dev/null 2>&1 || true
   if ! k -n "$ns" get secret micold-ca micold-link-tls >/dev/null 2>&1; then
@@ -160,9 +188,15 @@ else
   listener_ok A1
 
   # A2: RBAC. The orchestrator creates instances only; the listener stays in the sessions namespace.
-  for what in pods secrets persistentvolumeclaims; do
+  for what in pods secrets persistentvolumeclaims deployments.apps; do
     [ "$(k auth can-i create "$what" -n "$lis_ns" --as="$prov_sa_name")" = no ] ||
       listener_fail "A2 the orchestrator may create $what"
+  done
+  # #2794: the listener makes Deployments; Kubernetes makes their pods.
+  [ "$(k auth can-i create deployments.apps -n "$lis_ns" --as="$lis_sa")" = yes ] ||
+    listener_fail "A2 the listener may not create deployments"
+  for verb in create delete; do
+    [ "$(k auth can-i "$verb" pods -n "$lis_ns" --as="$lis_sa")" = no ] || listener_fail "A2 the listener may $verb pods"
   done
   [ "$(k auth can-i create daemoninstances.micold.dev -n "$lis_ns" --as="$prov_sa_name")" = yes ] ||
     listener_fail "A2 the orchestrator may not create daemoninstances"
@@ -222,6 +256,25 @@ else
     [ "$(lisk get daemoninstances -o name | wc -l)" = 1 ] || listener_fail "A4 daemoninstance count is not 1"
     listener_ok A4
 
+    # B1 (#2794): the instance is one Deployment (one replica, Recreate, owned by the instance);
+    # its pod belongs to the Deployment's ReplicaSet, no bare pod; the status names both.
+    dep="$(lisk get deployment "$inst" -o json 2>/dev/null || true)"
+    if [ -z "$dep" ]; then
+      listener_fail "B1 no Deployment $inst"
+    else
+      [ "$(jq -r '.spec.replicas' <<<"$dep")" = 1 ] || listener_fail "B1 replicas $(jq -c '.spec.replicas' <<<"$dep")"
+      [ "$(jq -r '.spec.strategy.type' <<<"$dep")" = Recreate ] || listener_fail "B1 strategy $(jq -c '.spec.strategy' <<<"$dep")"
+      [ "$(jq -r '.metadata.ownerReferences[0].kind' <<<"$dep")" = DaemonInstance ] || listener_fail "B1 the Deployment is not owned by the instance"
+    fi
+    bare="$(lisk get pods -l "$sel" -o json 2>/dev/null |
+      jq -r '[.items[] | select(([.metadata.ownerReferences[]?.kind] | index("ReplicaSet")) == null) | .metadata.name] | join(" ")' || true)"
+    [ -z "$bare" ] || listener_fail "B1 bare pod(s) of $did: $bare"
+    [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.workloadName}' 2>/dev/null)" = "$inst" ] ||
+      listener_fail "B1 status.workloadName is not $inst"
+    [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.podName}' 2>/dev/null)" = "$(listener_live_pods "$sel" | head -n1)" ] ||
+      listener_fail "B1 status.podName is not the running pod"
+    listener_ok B1
+
     # A5: a worker instance gets no pod and reason Unsupported; forbidden fields are refused.
     cat <<EOF | lisk apply -f - >/dev/null || listener_fail "A5 worker apply"
 apiVersion: micold.dev/v1alpha1
@@ -270,8 +323,10 @@ EOF
     k -n "$ns" rollout restart deployment/micold-orchestrator >/dev/null || listener_fail "A7 orchestrator restart"
     repaired=0
     for i in $(seq 1 60); do
-      [ "$(lisk get pods -l "$sel" -o name | wc -l)" -le 1 ] || listener_fail "A7 two pods of $did"
-      now="$(lisk get pods -l "$sel" -o jsonpath='{.items[*].metadata.uid}' 2>/dev/null || true)"
+      # A Deployment's new pod starts while the deleted one terminates: count the live ones.
+      [ "$(listener_live_pods "$sel" | wc -l)" -le 1 ] || listener_fail "A7 two pods of $did"
+      now="$(lisk get pods -l "$sel" -o json 2>/dev/null |
+        jq -r '[.items[] | select(.metadata.deletionTimestamp == null) | .metadata.uid] | join(" ")' || true)"
       if [ -n "$now" ] && [ "$now" != "$old" ] && [ "${now// /}" = "$now" ] && [ "$(listener_phase "$inst")" = "Ready/" ]; then repaired=1; break; fi
       sleep 2
     done
@@ -282,15 +337,58 @@ EOF
     listener_wait_state "$did" running || listener_fail "A7 $did not running after the repair"
     listener_ok A7
 
+    # B2: with the listener scaled to 0, a killed pod is replaced by Kubernetes alone; the
+    # instance is Ready again once the listener is back.
+    old="$(listener_live_pods "$sel")"
+    replaced=""
+    if ! listener_scale 0; then
+      listener_fail "B2 scale the listener to 0"
+    else
+      lisk delete pod "$old" --wait=false >/dev/null 2>&1 || listener_fail "B2 delete pod $old"
+      replaced=""
+      for i in $(seq 1 60); do
+        replaced="$(listener_live_pods "$sel" | grep -vx "$old" | head -n1 || true)"
+        [ -n "$replaced" ] && break
+        sleep 2
+      done
+      if [ -z "$replaced" ]; then
+        listener_fail "B2 Kubernetes did not replace $old"
+      else
+        lisk wait --for=condition=Ready "pod/$replaced" --timeout=180s >/dev/null 2>&1 || listener_fail "B2 $replaced not Ready"
+      fi
+    fi
+    listener_scale 2 || listener_fail "B2 scale the listener back to 2"
+    listener_wait_phase "$inst" "Ready/" 30 || { listener_fail "B2 instance is $(listener_phase "$inst")"; listener_show "$inst" "$did"; }
+    [ "$(lisk get daemoninstance "$inst" -o jsonpath='{.status.podName}' 2>/dev/null)" = "$replaced" ] ||
+      listener_fail "B2 status.podName is not $replaced"
+    listener_wait_state "$did" running || listener_fail "B2 $did not running after the pod was replaced"
+    listener_ok B2
+
+    # B3: stop scales the Deployment to 0 and keeps the claim; start scales it back on that claim.
+    claim="$(listener_claim_uid "$sel")"
+    [ -n "$claim" ] || listener_fail "B3 no claim of $did"
+    listener_stop "$did" || listener_fail "B3 stop request"
+    listener_wait_phase "$inst" "Suspended/" 30 || { listener_fail "B3 instance is $(listener_phase "$inst") after stop"; listener_show "$inst" "$did"; }
+    [ "$(listener_replicas "$inst")" = 0 ] || listener_fail "B3 replicas $(listener_replicas "$inst") after stop"
+    e2e_wait_gone "$lis_ns" pod "$sel" 60 || listener_fail "B3 a pod of $did is there after stop"
+    [ "$(listener_claim_uid "$sel")" = "$claim" ] || listener_fail "B3 the claim of $did changed on stop"
+    e2e_client_call "{\"id\": 17, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$did\"}" >/dev/null ||
+      listener_fail "B3 start request"
+    listener_wait_state "$did" running || listener_fail "B3 $did not running after the start"
+    [ "$(listener_replicas "$inst")" = 1 ] || listener_fail "B3 replicas $(listener_replicas "$inst") after start"
+    [ "$(listener_claim_uid "$sel")" = "$claim" ] || listener_fail "B3 the start did not reuse the claim of $did"
+    listener_wait_phase "$inst" "Ready/" 30 || listener_fail "B3 instance is $(listener_phase "$inst") after start"
+    listener_ok B3
+
     # A8: stop keeps the claim, the instance Suspended; remove leaves nothing (SC-002).
     listener_stop "$did" || listener_fail "A8 stop request"
-    e2e_wait_gone "$lis_ns" pod "$sel" 30 || { listener_fail "A8 the pod of $did is there after stop"; listener_show "$inst" "$did"; }
+    e2e_wait_gone "$lis_ns" pod "$sel" 60 || { listener_fail "A8 the pod of $did is there after stop"; listener_show "$inst" "$did"; }
     [ -n "$(lisk get pvc -l "$sel" -o name)" ] || listener_fail "A8 stop deleted the claim of $did"
     listener_wait_phase "$inst" "Suspended/" 30 ||
       { listener_fail "A8 instance is $(listener_phase "$inst") after stop"; listener_show "$inst" "$did"; }
     e2e_client_call "{\"id\": 11, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$did\", \"confirm\": true}" >/dev/null ||
       listener_fail "A8 remove request"
-    for kind in pod pvc secret daemoninstance; do
+    for kind in deployment pod pvc secret daemoninstance; do
       e2e_wait_gone "$lis_ns" "$kind" "$sel" 30 || listener_fail "A8 a $kind of $did is left after remove"
     done
     # A8, listener restarting: a daemon removed during a listener rollout leaves nothing (FR-016).
@@ -298,7 +396,7 @@ EOF
       k -n "$ns" rollout restart deployment/micold-listener >/dev/null || listener_fail "A8 listener restart"
       e2e_client_call "{\"id\": 14, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$rid\", \"confirm\": true}" >/dev/null ||
         listener_fail "A8 remove during the listener restart"
-      for kind in pod pvc secret daemoninstance; do
+      for kind in deployment pod pvc secret daemoninstance; do
         e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$rid" 60 || listener_fail "A8 a $kind of $rid is left after the listener restart"
       done
       k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || listener_fail "A8 listener rollout"
@@ -312,7 +410,7 @@ EOF
         listener_fail "A8 remove with the listener down"
       sleep 5
       k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null || listener_fail "A8 scale the listener back to 2"
-      for kind in pod pvc secret daemoninstance; do
+      for kind in deployment pod pvc secret daemoninstance; do
         e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$zid" 60 || listener_fail "A8 a $kind of $zid is left after the listener came back"
       done
     else
@@ -321,6 +419,49 @@ EOF
     k -n "$ns" scale deployment/micold-listener --replicas=2 >/dev/null 2>&1 || true
     k -n "$ns" rollout status deployment/micold-listener --timeout=180s >/dev/null || true
     listener_ok A8
+
+    # B4: an instance as #2689 (M7) left it, a bare pod named like the instance and no Deployment,
+    # moves to a Deployment once the listener is back: the bare pod goes, the claim stays.
+    if mid="$(listener_add_start e2e-m7)" && listener_wait_state "$mid" running; then
+      minst="micold-$mid"
+      msel="micold.dev/daemon=$mid"
+      mclaim="$(listener_claim_uid "$msel")"
+      dep="$(lisk get deployment "$minst" -o json 2>/dev/null || true)"
+      owner="$(lisk get daemoninstance "$minst" -o json 2>/dev/null |
+        jq -c '{apiVersion, kind, name: .metadata.name, uid: .metadata.uid}' || true)"
+      if [ -z "$dep" ] || [ -z "$owner" ] || ! listener_scale 0; then
+        listener_fail "B4 fixture: Deployment, instance or listener scale-down"
+      else
+        lisk delete deployment "$minst" --wait=true >/dev/null 2>&1 || listener_fail "B4 fixture: delete the Deployment"
+        e2e_wait_gone "$lis_ns" pod "$msel" 90 || listener_fail "B4 fixture: the Deployment's pod stayed"
+        jq --arg n "$minst" --argjson o "$owner" \
+          '{apiVersion: "v1", kind: "Pod", metadata: {name: $n, labels: .spec.template.metadata.labels, ownerReferences: [$o]}, spec: .spec.template.spec}' \
+          <<<"$dep" | lisk create -f - >/dev/null || listener_fail "B4 fixture: create the bare pod"
+        lisk wait --for=condition=Ready "pod/$minst" --timeout=180s >/dev/null 2>&1 || listener_fail "B4 fixture: the bare pod is not Ready"
+        listener_scale 2 || listener_fail "B4 scale the listener back to 2"
+        migrated=0
+        for i in $(seq 1 90); do
+          if ! lisk get pod "$minst" >/dev/null 2>&1 && [ "$(listener_replicas "$minst")" = 1 ] &&
+            [ "$(listener_live_pods "$msel" | wc -l)" = 1 ] && [ "$(listener_phase "$minst")" = "Ready/" ]; then
+            migrated=1
+            break
+          fi
+          sleep 2
+        done
+        [ "$migrated" = 1 ] || { listener_fail "B4 $minst did not migrate to a Deployment"; listener_show "$minst" "$mid"; }
+        [ "$(listener_claim_uid "$msel")" = "$mclaim" ] || listener_fail "B4 the claim of $mid changed"
+        listener_wait_state "$mid" running || listener_fail "B4 $mid not running after the migration"
+      fi
+      e2e_client_call "{\"id\": 18, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$mid\", \"confirm\": true}" >/dev/null ||
+        listener_fail "B4 remove request"
+      for kind in deployment pod pvc secret daemoninstance; do
+        e2e_wait_gone "$lis_ns" "$kind" "$msel" 60 || listener_fail "B4 a $kind of $mid is left after remove"
+      done
+    else
+      listener_fail "B4 add and start"
+    fi
+    listener_scale 2 >/dev/null 2>&1 || true
+    listener_ok B4
   fi
 
   # A8b: the keep template leaves the claim on remove (US3.5), then the default comes back.
@@ -328,7 +469,7 @@ EOF
     listener_wait_state "$kid" running || listener_fail "A8b $kid not running"
     e2e_client_call "{\"id\": 12, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$kid\", \"confirm\": true}" >/dev/null ||
       listener_fail "A8b remove request"
-    for kind in pod secret; do
+    for kind in deployment pod secret; do
       e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$kid" 30 || listener_fail "A8b a $kind of $kid is left"
     done
     [ -n "$(lisk get pvc -l "micold.dev/daemon=$kid" -o name)" ] ||
@@ -349,7 +490,7 @@ EOF
     listener_wait_state "$bid" failed 90 || listener_fail "A9 $bid is $(listener_row "$bid" state), not failed"
     cause="$(listener_row "$bid" failure)"
     case "$cause" in *LinkTimeout* | *link_timeout*) ;; *) listener_fail "A9 cause '$cause'" ;; esac
-    for kind in pod pvc secret daemoninstance; do
+    for kind in deployment pod pvc secret daemoninstance; do
       e2e_wait_gone "$lis_ns" "$kind" "micold.dev/daemon=$bid" 60 || listener_fail "A9 a $kind of $bid is left"
     done
     e2e_client_call "{\"id\": 16, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$bid\", \"confirm\": true}" >/dev/null || true
