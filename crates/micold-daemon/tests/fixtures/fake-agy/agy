@@ -5,6 +5,7 @@
 #
 # Environment (all optional):
 #   FAKE_AGY_LOG        file each received line is appended to
+#   FAKE_AGY_TAG        put in the session ids (fake-session-<tag>-<n>), to tell two processes apart
 #   FAKE_AGY_NO_LOAD    do not advertise agentCapabilities.loadSession
 #   FAKE_AGY_SIGNED_OUT session/new fails with -32000
 #   FAKE_AGY_REPLAY     session/load replays a history before its response
@@ -64,7 +65,7 @@ while IFS= read -r line; do
         say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"error\":{\"code\":-32000,\"message\":\"Authentication required\"}}"
       else
         sessions=$((sessions + 1))
-        say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"fake-session-$sessions\"}}"
+        say "{\"jsonrpc\":\"2.0\",\"id\":$id,\"result\":{\"sessionId\":\"fake-session${FAKE_AGY_TAG:+-$FAKE_AGY_TAG}-$sessions\"}}"
       fi
       ;;
     session/load)

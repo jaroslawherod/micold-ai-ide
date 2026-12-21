@@ -9,7 +9,9 @@ use serde::{Deserialize, Serialize};
 
 use super::effort::EffortChoice;
 use super::history::MAX_BYTES;
-use super::{parse_line, ReportedCommand, ReportedModel, SequencedEvent, StructuredEvent};
+use super::{
+    parse_line, NoticeKind, ReportedCommand, ReportedModel, SequencedEvent, StructuredEvent,
+};
 use crate::session::SessionKind;
 use crate::terminal_history::format::{frame, unframe};
 use crate::terminal_history::DamageReason;
@@ -74,6 +76,11 @@ enum SavedEvent {
     EffortRefused {
         effort: EffortChoice,
         message: String,
+    },
+    /// #2740's note, appended.
+    Notice {
+        kind: NoticeKind,
+        text: String,
     },
 }
 
@@ -140,6 +147,10 @@ impl SavedEvent {
                 message: message.clone(),
             },
             StructuredEvent::KindSwitched { to } => SavedEvent::KindSwitched { to: *to },
+            StructuredEvent::Notice { kind, text } => SavedEvent::Notice {
+                kind: *kind,
+                text: text.clone(),
+            },
         })
     }
 
@@ -170,6 +181,7 @@ impl SavedEvent {
                 StructuredEvent::ModelRefused { model, message }
             }
             SavedEvent::KindSwitched { to } => StructuredEvent::KindSwitched { to },
+            SavedEvent::Notice { kind, text } => StructuredEvent::Notice { kind, text },
         }
     }
 }

@@ -241,6 +241,9 @@ fn push_own(transcript: &mut Transcript, seq: u64, event: &StructuredEvent) {
         StructuredEvent::Unreadable { text } => {
             transcript.open(at(0), seq, raw_row(text, RawReason::Unreadable));
         }
+        StructuredEvent::Notice { text, .. } => {
+            transcript.open(at(0), seq, raw_row(text, RawReason::Notice));
+        }
     }
 }
 

@@ -49,7 +49,8 @@ fn raw_of(event: &StructuredEvent) -> Option<&str> {
         | StructuredEvent::ModelRefused { .. }
         | StructuredEvent::KindSwitched { .. }
         | StructuredEvent::EffortChanged { .. }
-        | StructuredEvent::EffortRefused { .. } => None,
+        | StructuredEvent::EffortRefused { .. }
+        | StructuredEvent::Notice { .. } => None,
     }
 }
 

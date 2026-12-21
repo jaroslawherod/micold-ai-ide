@@ -100,7 +100,8 @@ fn a_response_is_a_result_or_a_json_rpc_error_with_its_code() {
         }
         other => panic!("{other:?}"),
     }
-    let missing = r#"{"jsonrpc":"2.0","id":4,"error":{"code":-32002,"message":"Session not found: x"}}"#;
+    let missing =
+        r#"{"jsonrpc":"2.0","id":4,"error":{"code":-32002,"message":"Session not found: x"}}"#;
     let Incoming::Response { outcome, .. } = parse_incoming(missing) else {
         panic!("a response");
     };
@@ -108,7 +109,8 @@ fn a_response_is_a_result_or_a_json_rpc_error_with_its_code() {
     assert!(err.is_session_not_found());
     assert!(!err.is_auth_required());
     assert_eq!(err.message, "Session not found: x");
-    let signed_out = r#"{"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":"Authentication required"}}"#;
+    let signed_out =
+        r#"{"jsonrpc":"2.0","id":5,"error":{"code":-32000,"message":"Authentication required"}}"#;
     let Incoming::Response { outcome, .. } = parse_incoming(signed_out) else {
         panic!("a response");
     };
@@ -136,7 +138,10 @@ fn a_malformed_line_and_a_foreign_json_value_never_fail() {
         parse_incoming("not json"),
         Incoming::Unreadable(text) if text == "not json"
     ));
-    assert!(matches!(parse_incoming(r#"{"hello":1}"#), Incoming::Unrecognised));
+    assert!(matches!(
+        parse_incoming(r#"{"hello":1}"#),
+        Incoming::Unrecognised
+    ));
     assert!(matches!(parse_incoming("[1,2]"), Incoming::Unrecognised));
     assert!(parse_update(&json!({"sessionId":"s1"})).is_none());
 }
@@ -148,7 +153,10 @@ fn the_initialize_result_reports_load_session_and_mcp_capabilities() {
     assert!(caps.load_session && caps.mcp_http && !caps.mcp_sse);
     let bare = agent_capabilities(&json!({"protocolVersion":1}));
     assert!(!bare.load_session && !bare.mcp_http && !bare.mcp_sse);
-    assert_eq!(session_id_of(&json!({"sessionId":"abc"})).as_deref(), Some("abc"));
+    assert_eq!(
+        session_id_of(&json!({"sessionId":"abc"})).as_deref(),
+        Some("abc")
+    );
     assert_eq!(session_id_of(&json!({})), None);
 }
 
@@ -171,7 +179,10 @@ fn a_stop_reason_ends_the_turn_and_only_an_unusual_one_adds_a_notice() {
 }
 
 fn value(line: &str) -> Value {
-    assert!(line.ends_with('\n') && line.matches('\n').count() == 1, "{line:?}");
+    assert!(
+        line.ends_with('\n') && line.matches('\n').count() == 1,
+        "{line:?}"
+    );
     serde_json::from_str(line).unwrap()
 }
 
@@ -189,7 +200,10 @@ fn the_requests_are_one_json_rpc_line_each() {
     assert_eq!(load["method"], "session/load");
     assert_eq!(load["params"]["sessionId"], "s1");
     let prompt = value(&encode_prompt(4, "s1", "hi \"you\"", false));
-    assert_eq!(prompt["params"]["prompt"], json!([{"type":"text","text":"hi \"you\""}]));
+    assert_eq!(
+        prompt["params"]["prompt"],
+        json!([{"type":"text","text":"hi \"you\""}])
+    );
     let cancel = value(&encode_cancel("s1"));
     assert_eq!(cancel["method"], "session/cancel");
     assert!(cancel.get("id").is_none());
@@ -213,4 +227,52 @@ fn the_login_link_is_the_first_https_address_in_a_line() {
     );
     assert_eq!(login_link("no link here"), None);
     assert_eq!(login_link("see http://insecure.test"), None);
+}
+
+#[test]
+fn the_stream_json_lines_an_update_becomes_parse_into_the_matching_events() {
+    use micold_core::structured::acp::{
+        assistant_line, delta_line, result_line, tool_result_line, tool_use_line,
+    };
+    use micold_core::structured::{parse_line, ContentBlock, Delta, StructuredEvent};
+
+    let StructuredEvent::StreamDelta { delta, .. } = parse_line(&delta_line("Hi", false)) else {
+        panic!("a delta");
+    };
+    assert_eq!(delta, Some(Delta::Text { text: "Hi".into() }));
+    let StructuredEvent::Assistant { blocks, .. } = parse_line(&assistant_line("Hi", false)) else {
+        panic!("an assistant message");
+    };
+    assert_eq!(blocks, vec![ContentBlock::Text { text: "Hi".into() }]);
+    let StructuredEvent::Assistant { blocks, .. } =
+        parse_line(&tool_use_line("c1", "Read", r#"{"a":1}"#))
+    else {
+        panic!("a tool call");
+    };
+    assert!(
+        matches!(&blocks[0], ContentBlock::ToolUse { id, name, .. } if id == "c1" && name == "Read")
+    );
+    let StructuredEvent::User { blocks, .. } = parse_line(&tool_result_line("c1", "body", true))
+    else {
+        panic!("a tool result");
+    };
+    assert_eq!(
+        blocks,
+        vec![ContentBlock::ToolResult {
+            tool_use_id: "c1".into(),
+            content: "body".into(),
+            is_error: true
+        }]
+    );
+    let StructuredEvent::Result {
+        subtype,
+        is_error,
+        usage,
+        ..
+    } = parse_line(&result_line("success", false, Some(7), "s1"))
+    else {
+        panic!("a result");
+    };
+    assert_eq!((subtype.as_str(), is_error), ("success", false));
+    assert_eq!(usage.unwrap().input_tokens, Some(7));
 }

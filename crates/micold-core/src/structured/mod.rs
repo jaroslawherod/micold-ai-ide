@@ -4,6 +4,7 @@
 //! turns each line into exactly one [`StructuredEvent`] (FR-014), and [`pair_tool_calls`] matches
 //! tool calls with their results. The daemon owns the process and the history; the client draws.
 
+pub mod acp;
 pub mod attachment;
 pub mod commands;
 pub mod control;
@@ -25,8 +26,8 @@ mod turn;
 mod user_message;
 
 pub use event::{
-    ContentBlock, ControlOutcome, Delta, ReportedCommand, ReportedModel, SequencedEvent,
-    StructuredEvent, Usage,
+    ContentBlock, ControlOutcome, Delta, NoticeKind, ReportedCommand, ReportedModel,
+    SequencedEvent, StructuredEvent, Usage,
 };
 pub use history::{EventHistory, MAX_BYTES, MAX_EVENTS};
 pub use input::{

@@ -235,4 +235,6 @@ pub enum RawReason {
     UnknownBlock,
     /// A partial-message event or delta of a type the transcript does not model.
     UnknownStreamEvent,
+    /// A note from the agent or the daemon (`StructuredEvent::Notice`, #2740).
+    Notice,
 }
