@@ -14,7 +14,9 @@ started: 2026-12-21
 phase: milestones
 next_step: wait for design PR merge, then M1
 prs:
-  - 2813
+  - pr: 2813
+    purpose: Design
+    state: open
 milestones:
   - id: M1
     tasks: all tasks of tasks.md
