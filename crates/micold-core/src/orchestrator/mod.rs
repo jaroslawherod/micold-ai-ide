@@ -22,6 +22,7 @@ pub mod liveness;
 pub mod message;
 pub mod metrics;
 pub mod placement;
+pub mod pr_monitor;
 pub mod provisioning;
 pub mod queue;
 pub mod ratelimit;
