@@ -229,6 +229,10 @@ coordinator_steps() {
     sleep 2
   done
   if [ -z "$d7" ]; then
+    say "coordinator: C7 diagnostics: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c .runtime)" >&2
+    say "coordinator: C7 diagnostics: instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,d:.spec.displayName,s:.status}]')" >&2
+    say "coordinator: C7 diagnostics: pods/pvc/deploy $(cok get pods,pvc,deploy -o wide 2>&1 | tr '\n' '|')" >&2
+    say "coordinator: C7 diagnostics: orchestrator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=80 2>&1 | cut -c1-300 | tr '\n' '|')" >&2
     coord_fail "C7 $c2 is $(co_runtime "$c2" state) on '$(co_daemon_of "$c2")', not running on a new instance within ~450 s"
   else
     [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C7 c2 has instances: $(co_instances e2e-c2 | tr '\n' ' ')"
