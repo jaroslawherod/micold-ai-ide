@@ -356,6 +356,11 @@ const MESSAGE_TOOLS: &[&str] = &[
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    // The PR tools (#2778 M6): report_pr from a worker, the others from a coordinator.
+    "report_pr",
+    "watch_pr",
+    "list_prs",
+    "get_pr",
 ];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a

@@ -192,12 +192,38 @@ pub fn store_event(
     subject: &str,
     body: &str,
 ) -> Result<Option<Pointer>, CoordinatorCallError> {
+    Ok(store_event_for(
+        env,
+        coordinator,
+        None,
+        None,
+        request_id,
+        event_type,
+        subject,
+        body,
+    )?
+    .1)
+}
+
+/// [`store_event`] for reader `to_session` (a worker's; `None` the coordinator's) about `unit`
+/// (#2778 M6, FR-073): the stored event and its pointer.
+#[allow(clippy::too_many_arguments)]
+pub fn store_event_for(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    to_session: Option<&str>,
+    unit: Option<&str>,
+    request_id: &str,
+    event_type: &str,
+    subject: &str,
+    body: &str,
+) -> Result<(StoredMessage, Option<Pointer>), CoordinatorCallError> {
     let event = NewMessage {
         coordinator: coordinator.to_owned(),
         kind: MessageKind::Event,
         from_session: micold_core::orchestrator::message::RUNTIME_SENDER.to_owned(),
-        to_session: None,
-        unit: None,
+        to_session: to_session.map(str::to_owned),
+        unit: unit.map(str::to_owned),
         request_id: request_id.to_owned(),
         reply_to: None,
         subject: clipped(
@@ -211,7 +237,7 @@ pub fn store_event(
         prs: vec![],
         event_type: Some(event_type.to_owned()),
     };
-    Ok(store(env, event)?.1)
+    store(env, event)
 }
 
 fn row(message: &StoredMessage) -> Value {

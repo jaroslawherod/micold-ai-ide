@@ -1258,6 +1258,64 @@ const TOOLS: &[Tool] = &[
         destructive: false,
         shipped: true,
     },
+    Tool {
+        name: "report_pr",
+        description: "Report the pull request you opened (workers only): the runtime monitors \
+            it and tells you when its CI fails or changes are requested, so do not poll GitHub. \
+            repository is required when your project has several.",
+        properties: || {
+            json!({
+                "repository": {"type": "string"},
+                "number": {"type": "integer", "minimum": 1},
+            })
+        },
+        required: &["number"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "watch_pr",
+        description: "Monitor a pull request of a selected project (coordinators only), linked \
+            to no unit: you get its events. repository is required when the project has several.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "repository": {"type": "string"},
+                "number": {"type": "integer", "minimum": 1},
+            })
+        },
+        required: &["project", "number"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "list_prs",
+        description: "List your monitored pull requests (coordinators only): state, CI with the \
+            failing checks, review, head, linked units and whether each unit is ready to close. \
+            Reads the runtime's record, never GitHub.",
+        properties: || json!({}),
+        required: &[],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "get_pr",
+        description: "Read one monitored pull request's record (coordinators only).",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "repository": {"type": "string"},
+                "number": {"type": "integer", "minimum": 1},
+            })
+        },
+        required: &["project", "number"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
 ];
 
 /// The `tools/list` result: the shipped tools.
@@ -1495,7 +1553,8 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         },
         "ask_coordinator" | "report_done" | "read_inbox" | "answer_question"
         | "escalate_question" | "close_unit" | "enqueue_task" | "list_queue" | "start_task"
-        | "reorder_task" | "set_task_after" | "cancel_task" => Operation::Message {
+        | "reorder_task" | "set_task_after" | "cancel_task" | "report_pr" | "watch_pr"
+        | "list_prs" | "get_pr" => Operation::Message {
             tool: tool.name,
             arguments: Value::Object(args.clone()),
         },

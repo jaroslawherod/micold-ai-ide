@@ -372,6 +372,10 @@ pub async fn answer(
         }
         return served;
     }
+    if super::pr_watch::PR_TOOLS.contains(&tool.as_str()) {
+        let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
+        return serve_prs(tokens, caller, session, rows, tool, args, now).await;
+    }
     if super::queue::QUEUE_TOOLS.contains(&tool.as_str()) {
         return serve_queue(shared, tokens, directory, caller, rows, tool, args).await;
     }
@@ -736,31 +740,7 @@ async fn serve_messages(
     use super::messages::{serve, Caller, MessageEnv};
     let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
-        let who = match caller {
-            CallerRole::Coordinator(id) => Caller::Coordinator {
-                id: id.as_str().to_owned(),
-                session,
-            },
-            CallerRole::Worker => {
-                let unit = tokens
-                    .units
-                    .units()
-                    .map_err(internal)?
-                    .into_iter()
-                    .rev()
-                    .find(|u| u.session_id.as_deref() == Some(session.as_str()))
-                    .ok_or_else(|| {
-                        refusal(
-                            "not_found",
-                            "this session is not a coordinator's worker: it has no coordinator to message",
-                        )
-                    })?;
-                Caller::Worker {
-                    unit: Box::new(unit),
-                    session,
-                }
-            }
-        };
+        let who = caller_of(&tokens, caller, session)?;
         let env = MessageEnv {
             messages: &*tokens.messages,
             units: &*tokens.units,
@@ -768,8 +748,129 @@ async fn serve_messages(
         };
         let served = serve(&env, &who, &tool, &args);
         tokens.messages_changed();
-        let (value, pointers) = served?;
+        let (mut value, pointers) = served?;
         deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        if let (Caller::Worker { unit, .. }, "report_done") = (&who, tool.as_str()) {
+            // FR-070: a done's PRs register their monitors and link the unit; never a failure.
+            let stored = micold_core::orchestrator::message::MessageStore::list(
+                &*tokens.messages,
+                unit.record.coordinator.as_str(),
+            )
+            .ok();
+            let prs = stored
+                .and_then(|all| {
+                    all.into_iter()
+                        .find(|(m, _)| Some(m.id.as_str()) == value["id"].as_str())
+                        .map(|(m, _)| m.message.prs)
+                })
+                .unwrap_or_default();
+            if !prs.is_empty() {
+                let env = super::pr_watch::PrEnv {
+                    prs: &tokens.prs,
+                    messages: &*tokens.messages,
+                    units: &*tokens.units,
+                    now,
+                };
+                value["prs"] =
+                    serde_json::Value::Array(super::pr_watch::link_done(&env, unit, &prs));
+                tokens.prs_wake.notify_one();
+                tokens.messages_changed();
+            }
+        }
+        Ok(value.to_string())
+    })
+    .await
+    .map_err(internal)?
+}
+
+/// The messaging caller `caller`'s `session` is: a coordinator, or a worker by its unit.
+fn caller_of(
+    tokens: &super::tokens::TokenService,
+    caller: CallerRole,
+    session: String,
+) -> Result<super::messages::Caller, CoordinatorCallError> {
+    use super::messages::Caller;
+    Ok(match caller {
+        CallerRole::Coordinator(id) => Caller::Coordinator {
+            id: id.as_str().to_owned(),
+            session,
+        },
+        CallerRole::Worker => {
+            let unit = tokens
+                .units
+                .units()
+                .map_err(internal)?
+                .into_iter()
+                .rev()
+                .find(|u| u.session_id.as_deref() == Some(session.as_str()))
+                .ok_or_else(|| {
+                    refusal(
+                        "not_found",
+                        "this session is not a coordinator's worker: it has no coordinator to message",
+                    )
+                })?;
+            Caller::Worker {
+                unit: Box::new(unit),
+                session,
+            }
+        }
+    })
+}
+
+/// Serve a PR tool (#2778 M6, contracts/mcp-tools.md *PR tools*): `report_pr` from a worker, the
+/// rest from a coordinator. A registration wakes the poller.
+async fn serve_prs(
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    caller: CallerRole,
+    session: String,
+    rows: Vec<super::db::projects::ProjectRow>,
+    tool: String,
+    args: String,
+    now: i64,
+) -> Result<String, CoordinatorCallError> {
+    use super::pr_watch::{serve, PrEnv, ProjectRepos};
+    tokio::task::spawn_blocking(move || {
+        let who = caller_of(&tokens, caller, session)?;
+        let project_of = |named: &str| -> Option<ProjectRepos> {
+            rows.iter()
+                .find(|r| names_project(&r.identity, &r.name, named))
+                .map(|r| ProjectRepos {
+                    identity: r.identity.clone(),
+                    labels: if r.repositories.is_empty() {
+                        vec![micold_core::orchestrator::repository::identity_label(
+                            &r.identity,
+                        )]
+                    } else {
+                        r.repositories
+                            .iter()
+                            .map(|repo| repo.label.clone())
+                            .collect()
+                    },
+                })
+        };
+        let selection: Vec<String> = match &who {
+            super::messages::Caller::Coordinator { id, .. } => tokens
+                .coordinators
+                .get(&micold_core::orchestrator::CoordinatorId::new(id))
+                .map_err(store_error)?
+                .ok_or(CallRefusal::NotFound)?
+                .projects
+                .iter()
+                .map(|p| project_of(p).map_or_else(|| p.clone(), |r| r.identity))
+                .collect(),
+            super::messages::Caller::Worker { .. } => vec![],
+        };
+        let env = PrEnv {
+            prs: &tokens.prs,
+            messages: &*tokens.messages,
+            units: &*tokens.units,
+            now,
+        };
+        let (value, registered) = serve(&env, &who, &selection, &project_of, &tool, &args)?;
+        if registered {
+            tokens.prs_wake.notify_one();
+            tokens.messages_changed();
+        }
         Ok(value.to_string())
     })
     .await

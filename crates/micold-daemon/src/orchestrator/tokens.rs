@@ -221,6 +221,10 @@ pub struct TokenService {
     pub(super) messages: Arc<super::db::messages::SqlMessageStore>,
     /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
     pub(super) queue: Arc<super::db::queue::SqlQueueStore>,
+    /// The PR monitors (#2778 M6, migration 0025), on the same store.
+    pub(super) prs: Arc<super::db::pr_monitors::SqlPrStore>,
+    /// Wakes the PR poller: a monitor was registered (#2778 M6).
+    pub(super) prs_wake: Arc<tokio::sync::Notify>,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
@@ -271,6 +275,11 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            prs: Arc::new(super::db::pr_monitors::SqlPrStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            )),
+            prs_wake: Arc::new(tokio::sync::Notify::new()),
             coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

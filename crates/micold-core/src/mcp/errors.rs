@@ -240,6 +240,48 @@ pub const REFUSALS: &[Refusal] = &[
         "ask your coordinator with ask_coordinator",
     ),
     row(
+        "worker_pr",
+        ErrorCategory::RefusedByPolicy,
+        "only a coordinator watches or lists pull requests",
+        "report your pull request with report_pr",
+    ),
+    row(
+        "coordinator_report_pr",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator has no unit to report a pull request for",
+        "register it with watch_pr",
+    ),
+    row(
+        "invalid_pr",
+        ErrorCategory::InvalidInput,
+        "a pull request number is 1 or more",
+        "give the pull request's number",
+    ),
+    row(
+        "not_in_unit",
+        ErrorCategory::RefusedByPolicy,
+        "the pull request is for a project or repository outside this unit",
+        "report it from a worker whose task names that project, or tell the coordinator",
+    ),
+    row(
+        "pr_watched_elsewhere",
+        ErrorCategory::RefusedByPolicy,
+        "another coordinator already monitors this pull request",
+        "tell your coordinator; nothing was linked",
+    ),
+    row(
+        "unknown_repository",
+        ErrorCategory::NotFound,
+        "the project has no repository with that label",
+        "use a repository label of the project (list_projects)",
+    ),
+    row(
+        "unknown_pr",
+        ErrorCategory::NotFound,
+        "no monitored pull request has that project, repository and number",
+        "call list_prs for the monitored pull requests",
+    ),
+    row(
         "worker_create_session",
         ErrorCategory::RefusedByPolicy,
         "a worker may not create sessions",

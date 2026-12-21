@@ -1,0 +1,347 @@
+//! PR monitors over the SQL store (#2778 M6, FR-070..FR-077, migration 0025): one open monitor per
+//! (project, repository, number), its record and `version`, and the units linked to it in link
+//! order. A read is saved only from the version it was computed against, so two savers never both
+//! win (data-model.md, `pr_monitors`).
+
+use std::sync::Arc;
+
+use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrRecord, PrState, Review};
+use micold_core::orchestrator::{StoreError, TenantId};
+use sqlx::any::AnyRow;
+use sqlx::Row;
+
+use super::StoreHandle;
+
+const COLUMNS: &str = "id, coordinator_id, project, repository, number, state, ci, ci_reason, \
+     failing_checks, review, head_sha, url, version, ended_at, read_at, created_at";
+
+/// One stored monitor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Monitor {
+    /// Runtime-set id.
+    pub id: String,
+    /// The registrant, who gets the coordinator's copies.
+    pub coordinator: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// The repository's label.
+    pub repository: String,
+    /// The PR number.
+    pub number: u64,
+    /// What the runtime knows of it.
+    pub record: PrRecord,
+    /// +1 on every stored transition; keys the events.
+    pub version: u64,
+    /// Set when the monitor ended (FR-075).
+    pub ended_at: Option<i64>,
+    /// Unix seconds of the last read.
+    pub read_at: i64,
+}
+
+impl Monitor {
+    /// The feed key `<project>/<repository>#<number>`.
+    pub fn key(&self) -> String {
+        format!("{}/{}#{}", self.project, self.repository, self.number)
+    }
+}
+
+/// A unit linked to a monitor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Link {
+    /// The monitor.
+    pub monitor: String,
+    /// The unit.
+    pub unit: String,
+    /// Link order: larger is later.
+    pub seq: i64,
+}
+
+/// What a registration found.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Registered {
+    /// The monitor (new or found), linked to the unit when one was named.
+    Monitor(Monitor),
+    /// The PR is monitored for another coordinator: nothing linked (FR-070).
+    Elsewhere,
+}
+
+/// The PR monitors of one tenant.
+pub struct SqlPrStore {
+    db: Arc<StoreHandle>,
+    tenant: TenantId,
+}
+
+impl SqlPrStore {
+    /// The monitors of `tenant` in `db`.
+    pub fn new(db: Arc<StoreHandle>, tenant: TenantId) -> Self {
+        Self { db, tenant }
+    }
+
+    fn tenant(&self) -> String {
+        self.tenant.as_str().to_owned()
+    }
+
+    fn decode(row: &AnyRow) -> Result<Option<Monitor>, sqlx::Error> {
+        let text = |name: &str| row.try_get::<String, _>(name);
+        let (Some(state), Some(ci), Some(review)) = (
+            PrState::parse(&text("state")?),
+            Ci::parse(&text("ci")?),
+            Review::parse(&text("review")?),
+        ) else {
+            return Ok(None);
+        };
+        let reason: Option<String> = row.try_get("ci_reason")?;
+        let failing: Option<String> = row.try_get("failing_checks")?;
+        let number: i64 = row.try_get("number")?;
+        let version: i64 = row.try_get("version")?;
+        Ok(Some(Monitor {
+            id: text("id")?,
+            coordinator: text("coordinator_id")?,
+            project: text("project")?,
+            repository: text("repository")?,
+            number: u64::try_from(number).unwrap_or(0),
+            record: PrRecord {
+                state,
+                ci,
+                ci_reason: reason.as_deref().and_then(CiReason::parse),
+                failing_checks: failing
+                    .and_then(|f| serde_json::from_str(&f).ok())
+                    .unwrap_or_default(),
+                review,
+                head: row.try_get("head_sha")?,
+                url: row.try_get("url")?,
+            },
+            version: u64::try_from(version).unwrap_or(0),
+            ended_at: row.try_get("ended_at")?,
+            read_at: row.try_get("read_at")?,
+        }))
+    }
+
+    fn rows(&self, rows: &[AnyRow]) -> Result<Vec<Monitor>, StoreError> {
+        rows.iter()
+            .map(|r| {
+                Self::decode(r)
+                    .map_err(|e| self.db.corrupt(format!("a PR monitor row: {e}")))?
+                    .ok_or_else(|| self.db.corrupt("a PR monitor row has an unknown value"))
+            })
+            .collect()
+    }
+
+    fn select(&self, filter: &str, bind: Option<String>) -> Result<Vec<Monitor>, StoreError> {
+        let sql = format!(
+            "SELECT {COLUMNS} FROM pr_monitors WHERE tenant_id = $1{filter} \
+             ORDER BY created_at, number, id"
+        );
+        let rows = self.db.run(async {
+            let mut query = sqlx::query(&sql).bind(self.tenant());
+            if let Some(b) = bind {
+                query = query.bind(b);
+            }
+            query.fetch_all(self.db.pool()).await
+        })?;
+        self.rows(&rows)
+    }
+
+    /// Every monitor of `coordinator` (every coordinator with `None`), ended ones too.
+    pub fn list(&self, coordinator: Option<&str>) -> Result<Vec<Monitor>, StoreError> {
+        match coordinator {
+            Some(c) => self.select(" AND coordinator_id = $2", Some(c.to_owned())),
+            None => self.select("", None),
+        }
+    }
+
+    /// The monitors still open, which the poller reads.
+    pub fn open(&self) -> Result<Vec<Monitor>, StoreError> {
+        self.select(" AND ended_at IS NULL", None)
+    }
+
+    /// One monitor.
+    pub fn get(&self, id: &str) -> Result<Option<Monitor>, StoreError> {
+        Ok(self.select(" AND id = $2", Some(id.to_owned()))?.pop())
+    }
+
+    /// Every link, in link order.
+    pub fn links(&self) -> Result<Vec<Link>, StoreError> {
+        let rows = self.db.run(async {
+            sqlx::query(
+                "SELECT monitor_id, unit_id, linked_seq FROM pr_monitor_units \
+                 WHERE tenant_id = $1 ORDER BY linked_seq",
+            )
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await
+        })?;
+        rows.iter()
+            .map(|r| {
+                Ok(Link {
+                    monitor: r.try_get("monitor_id")?,
+                    unit: r.try_get("unit_id")?,
+                    seq: r.try_get("linked_seq")?,
+                })
+            })
+            .collect::<Result<_, sqlx::Error>>()
+            .map_err(|e| self.db.corrupt(format!("a PR monitor link: {e}")))
+    }
+
+    /// Register (or find) the open monitor of (`project`, `repository`, `number`) for
+    /// `coordinator` and link `unit` to it, in one transaction. A second registration of the same
+    /// PR changes nothing; one from another coordinator is [`Registered::Elsewhere`].
+    pub fn register(
+        &self,
+        coordinator: &str,
+        project: &str,
+        repository: &str,
+        number: u64,
+        unit: Option<&str>,
+        now: i64,
+    ) -> Result<Registered, StoreError> {
+        let number = i64::try_from(number).unwrap_or(i64::MAX);
+        let new_id = uuid::Uuid::new_v4().to_string();
+        let sql = format!(
+            "SELECT {COLUMNS} FROM pr_monitors WHERE tenant_id = $1 AND project = $2 \
+             AND repository = $3 AND number = $4 AND ended_at IS NULL"
+        );
+        let found = self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            let row = sqlx::query(&sql)
+                .bind(self.tenant())
+                .bind(project.to_owned())
+                .bind(repository.to_owned())
+                .bind(number)
+                .fetch_optional(&mut *tx)
+                .await?;
+            let (id, owner) = match row {
+                Some(row) => (
+                    row.try_get::<String, _>("id")?,
+                    row.try_get::<String, _>("coordinator_id")?,
+                ),
+                None => {
+                    sqlx::query(
+                        "INSERT INTO pr_monitors (tenant_id, id, coordinator_id, project, \
+                         repository, number, state, ci, ci_reason, failing_checks, review, \
+                         head_sha, url, version, ended_at, read_at, created_at) VALUES ($1, $2, \
+                         $3, $4, $5, $6, 'open', 'none', NULL, NULL, 'none', NULL, NULL, 1, NULL, \
+                         0, $7)",
+                    )
+                    .bind(self.tenant())
+                    .bind(new_id.clone())
+                    .bind(coordinator.to_owned())
+                    .bind(project.to_owned())
+                    .bind(repository.to_owned())
+                    .bind(number)
+                    .bind(now)
+                    .execute(&mut *tx)
+                    .await?;
+                    (new_id.clone(), coordinator.to_owned())
+                }
+            };
+            if owner != coordinator {
+                return Ok(None);
+            }
+            if let Some(unit) = unit {
+                let seq: i64 = sqlx::query(
+                    "SELECT COALESCE(MAX(linked_seq), 0) AS s FROM pr_monitor_units \
+                     WHERE tenant_id = $1",
+                )
+                .bind(self.tenant())
+                .fetch_one(&mut *tx)
+                .await?
+                .try_get("s")?;
+                sqlx::query(
+                    "INSERT INTO pr_monitor_units (tenant_id, monitor_id, unit_id, linked_seq) \
+                     VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING",
+                )
+                .bind(self.tenant())
+                .bind(id.clone())
+                .bind(unit.to_owned())
+                .bind(seq + 1)
+                .execute(&mut *tx)
+                .await?;
+            }
+            tx.commit().await?;
+            Ok(Some(id))
+        })?;
+        match found {
+            None => Ok(Registered::Elsewhere),
+            Some(id) => self
+                .get(&id)?
+                .map(Registered::Monitor)
+                .ok_or_else(|| self.db.corrupt("a registered PR monitor is gone")),
+        }
+    }
+
+    /// Save `record` read at `now` over the monitor still at `version`; `bump` adds 1 to the
+    /// version (a stored transition). Whether it was saved.
+    pub fn save(
+        &self,
+        id: &str,
+        version: u64,
+        record: &PrRecord,
+        bump: bool,
+        now: i64,
+    ) -> Result<bool, StoreError> {
+        let failing = (!record.failing_checks.is_empty())
+            .then(|| serde_json::to_string(&record.failing_checks).unwrap_or_default());
+        let changed = self.db.run(async {
+            sqlx::query(
+                "UPDATE pr_monitors SET state = $3, ci = $4, ci_reason = $5, failing_checks = $6, \
+                 review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11 \
+                 WHERE tenant_id = $1 AND id = $2 AND version = $12",
+            )
+            .bind(self.tenant())
+            .bind(id.to_owned())
+            .bind(record.state.as_str().to_owned())
+            .bind(record.ci.as_str().to_owned())
+            .bind(record.ci_reason.map(|r| r.as_str().to_owned()))
+            .bind(failing)
+            .bind(record.review.as_str().to_owned())
+            .bind(record.head.clone())
+            .bind(record.url.clone())
+            .bind(i64::from(bump))
+            .bind(now)
+            .bind(i64::try_from(version).unwrap_or(i64::MAX))
+            .execute(self.db.pool())
+            .await
+            .map(|r| r.rows_affected())
+        })?;
+        Ok(changed == 1)
+    }
+
+    /// End the monitor (FR-075); its record stays readable.
+    pub fn end(&self, id: &str, now: i64) -> Result<bool, StoreError> {
+        let changed = self.db.run(async {
+            sqlx::query(
+                "UPDATE pr_monitors SET ended_at = $3 \
+                 WHERE tenant_id = $1 AND id = $2 AND ended_at IS NULL",
+            )
+            .bind(self.tenant())
+            .bind(id.to_owned())
+            .bind(now)
+            .execute(self.db.pool())
+            .await
+            .map(|r| r.rows_affected())
+        })?;
+        Ok(changed == 1)
+    }
+
+    /// Remove `coordinator`'s monitors and their links (the coordinator was removed, FR-075).
+    pub fn remove_coordinator(&self, coordinator: &str) -> Result<(), StoreError> {
+        self.db.run(async {
+            let mut tx = self.db.begin_write().await?;
+            sqlx::query(
+                "DELETE FROM pr_monitor_units WHERE tenant_id = $1 AND monitor_id IN \
+                 (SELECT id FROM pr_monitors WHERE tenant_id = $1 AND coordinator_id = $2)",
+            )
+            .bind(self.tenant())
+            .bind(coordinator.to_owned())
+            .execute(&mut *tx)
+            .await?;
+            sqlx::query("DELETE FROM pr_monitors WHERE tenant_id = $1 AND coordinator_id = $2")
+                .bind(self.tenant())
+                .bind(coordinator.to_owned())
+                .execute(&mut *tx)
+                .await?;
+            tx.commit().await
+        })
+    }
+}

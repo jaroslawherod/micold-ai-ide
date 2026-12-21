@@ -485,6 +485,10 @@ pub async fn remove(
         {
             tracing::warn!(error = %error.message, "coordinator removal: queue not closed");
         }
+        // Its PR monitors end and their records go with it (FR-075).
+        if let Err(error) = tokens.prs.remove_coordinator(&coordinator) {
+            tracing::warn!(%error, "coordinator removal: PR monitors not removed");
+        }
         let removed = RuntimeRow {
             state: PodState::Removed,
             session: None,

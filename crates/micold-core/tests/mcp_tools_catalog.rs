@@ -29,10 +29,12 @@ const READ_TOOLS: [&str; 10] = [
     "neighbourhood",
     "start_capacity",
     "list_queue",
+    "list_prs",
+    "get_pr",
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 32] = [
+const SHIPPED: [&str; 36] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -65,6 +67,10 @@ const SHIPPED: [&str; 32] = [
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    "report_pr",
+    "watch_pr",
+    "list_prs",
+    "get_pr",
 ];
 
 /// The tools FR-014 classifies as destructive (U85).

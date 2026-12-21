@@ -62,6 +62,7 @@ pub mod messages;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod peer;
+pub mod pr_watch;
 pub mod projects;
 pub mod provisioning;
 pub mod query;
@@ -1506,6 +1507,8 @@ async fn serve_all(
             tracing::warn!(error = %error.message, "queue boot failed");
         }
         messages::watch_worker_exits(Arc::downgrade(&shared), Arc::clone(tokens));
+        // The shared PR poller (#2778 M6): its first cycle reconciles every open monitor once.
+        pr_watch::watch(Arc::downgrade(&shared), Arc::clone(tokens));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
         // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
         let store = Arc::clone(&tokens.task_book);

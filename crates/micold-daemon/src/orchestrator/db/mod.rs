@@ -32,6 +32,7 @@ pub mod handovers;
 pub mod import;
 pub mod messages;
 pub mod migrate;
+pub mod pr_monitors;
 pub mod projects;
 pub mod provisioned;
 pub mod queue;
