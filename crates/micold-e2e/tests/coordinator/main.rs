@@ -8,5 +8,6 @@
 mod support;
 
 mod messages;
+mod prs;
 mod queue;
 mod tools;

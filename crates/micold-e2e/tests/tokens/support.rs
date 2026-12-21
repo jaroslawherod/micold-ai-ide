@@ -152,6 +152,31 @@ impl Api {
         serde_json::from_str(&body).map_err(|e| e.to_string())
     }
 
+    /// `POST <path>` to the fake GitHub's control endpoints (`/__pr`, #2778 T072), or `GET` when
+    /// `body` is `None`; the reply's JSON.
+    #[allow(dead_code)] // the coordinator suite's; the tokens suite shares this file
+    pub fn fake_control(&self, path: &str, body: Option<&Value>) -> Value {
+        let forward = self
+            .cluster
+            .port_forward(FAKE_TARGET, FAKE_PORT)
+            .expect("port-forward to the fake GitHub");
+        let (status, text) = match body {
+            Some(body) => {
+                let reply = micold_e2e::cluster::http_post(
+                    forward.addr,
+                    path,
+                    &[("Content-Type", "application/json")],
+                    &body.to_string(),
+                )
+                .expect("the fake's control endpoint");
+                (reply.status, reply.body)
+            }
+            None => http_get(forward.addr, path).expect("the fake's control endpoint"),
+        };
+        assert_eq!(status, 200, "{path}: {text}");
+        serde_json::from_str(&text).unwrap_or(Value::Null)
+    }
+
     /// The `Authorization` header of each request the fake GitHub saw on `path`, oldest first.
     pub fn fake_authorizations(&self, path: &str) -> Vec<String> {
         let rows = self.fake_requests().expect("the fake's log");

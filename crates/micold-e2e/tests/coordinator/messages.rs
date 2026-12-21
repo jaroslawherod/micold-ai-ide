@@ -19,7 +19,7 @@ use crate::tools::{assert_no_daemon_names, clone_on_both, refusal, Running};
 
 /// A worker of `coordinator` whose session runs on the daemon this suite can read the binding
 /// files of, with its tool server; and the worker's ref.
-fn worker_on_first_daemon(
+pub(crate) fn worker_on_first_daemon(
     cluster: &micold_e2e::cluster::Cluster,
     api: &Api,
     coordinator: &Running<'_>,
