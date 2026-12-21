@@ -67,9 +67,12 @@ test.afterAll(async () => {
   if (root) rmSync(root, { recursive: true, force: true });
 });
 
+/** Opens Settings and scrolls to `section`: the page is one column of every section. */
 async function openSettings(page: Page, section: string): Promise<void> {
-  await page.getByTestId("settings-open").click();
-  await expect(page.getByTestId("settings-page")).toBeVisible();
+  if (!new URL(page.url()).pathname.startsWith("/settings")) {
+    await page.getByTestId("settings-open").click();
+    await expect(page.getByTestId("settings-page")).toBeVisible();
+  }
   await page.getByTestId(`settings-section-${section}`).click();
   await expect(page.getByTestId(`settings-body-${section}`)).toBeVisible();
 }
@@ -92,16 +95,14 @@ test("saves Jira settings in the web client, then creates a worktree from a Jira
   await page.getByRole("button", { name: "Save Jira token for app" }).click();
   await expect(page.getByRole("button", { name: "Remove Jira token for app" })).toBeEnabled({ timeout: 20_000 });
 
-  // The orchestrator's side: the project's site, key and email, saved in its registry.
-  await openSettings(page, "tokens");
-  await page.getByLabel("Project identity", { exact: true }).fill(IDENTITY);
-  await page.getByTestId("settings-orchestrator-projects").getByRole("button", { name: "Add project", exact: true }).click();
-  const editor = page.getByTestId(`project-settings-${IDENTITY}`);
-  await editor.scrollIntoViewIfNeeded();
-  await editor.getByLabel("Jira site of app", { exact: true }).fill(site);
-  await editor.getByLabel("Jira project key of app", { exact: true }).fill("ABC");
-  await editor.getByLabel("Jira account email for app", { exact: true }).fill(EMAIL);
-  const save = editor.getByRole("button", { name: "Save configuration of app" });
+  // The orchestrator's side: the project's card in Settings > Projects (the registry follows the sidebar), its Jira group.
+  await openSettings(page, "projects");
+  const card = page.getByTestId(`orchestrator-project-${IDENTITY}`);
+  await card.scrollIntoViewIfNeeded();
+  await card.getByLabel("Jira site of app", { exact: true }).fill(site);
+  await card.getByLabel("Jira project key of app", { exact: true }).fill("ABC");
+  await card.getByLabel("Jira account email for app", { exact: true }).fill(EMAIL);
+  const save = card.getByRole("button", { name: "Save Jira settings of app" });
   await save.click();
   await expect(save).toBeDisabled();
 
@@ -116,7 +117,7 @@ test("saves Jira settings in the web client, then creates a worktree from a Jira
   await dialog.getByRole("button", { name: "Create" }).click();
   const session = page.getByTestId("new-session-dialog");
   await expect(session).toBeVisible({ timeout: 120_000 });
-  await expect(session.getByRole("radio", { name: /abc-7/ })).toBeVisible({ timeout: 30_000 });
+  await expect(session.getByText("fix/abc-7_login-fails-on-an-empty-password")).toBeVisible();
 
   // The worktree exists on disk, and the fake site was asked in the project's key with the saved credentials.
   expect(execFileSync("git", ["worktree", "list", "--porcelain"], { cwd: repo, encoding: "utf8" })).toContain("fix/abc-7_login-fails-on-an-empty-password");
