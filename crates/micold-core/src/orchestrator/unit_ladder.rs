@@ -23,6 +23,26 @@ pub enum LadderCause {
     Stuck,
     /// The resume was refused because the branch base is stale; not the unit's fault.
     StaleBase,
+    /// The process was ended by a rollout or restart the unit did not cause (a template image
+    /// patch rolling every instance, #2819): it is not the unit's failure and spends nothing.
+    Rollout,
+}
+
+impl LadderCause {
+    /// The stable code kept with a failure and sent in `escalated`, so a failed unit says why.
+    pub fn code(self) -> &'static str {
+        match self {
+            Self::Exited => "unit.exited",
+            Self::Stuck => "unit.stuck",
+            Self::StaleBase => "unit.stale_base",
+            Self::Rollout => "unit.rollout",
+        }
+    }
+
+    /// Whether this cause is the unit's own failure and counts on the ladder.
+    pub fn counts(self) -> bool {
+        matches!(self, Self::Exited | Self::Stuck)
+    }
 }
 
 /// The ladder state kept on the unit row.
@@ -32,6 +52,9 @@ pub struct Ladder {
     pub failures: u8,
     /// Unix seconds before which the unit must not be resumed.
     pub next_retry_at: Option<i64>,
+    /// The cause of the last counted failure; kept when the breaker opens, so `failed` never
+    /// loses why (#2819: a failure must keep its cause).
+    pub last_cause: Option<LadderCause>,
 }
 
 /// What to do after a failure.
@@ -62,7 +85,7 @@ pub fn ladder_step(
     now: i64,
     breaker: u8,
 ) -> (Ladder, LadderStep) {
-    if cause == LadderCause::StaleBase {
+    if !cause.counts() {
         return (ladder, LadderStep::Ignore);
     }
     let failures = ladder.failures.saturating_add(1);
@@ -70,6 +93,7 @@ pub fn ladder_step(
         let next = Ladder {
             failures,
             next_retry_at: None,
+            last_cause: Some(cause),
         };
         return (next, LadderStep::Fail);
     }
@@ -77,6 +101,7 @@ pub fn ladder_step(
     let next = Ladder {
         failures,
         next_retry_at: Some(at),
+        last_cause: Some(cause),
     };
     (next, LadderStep::Resume { at })
 }
@@ -248,10 +273,27 @@ mod tests {
     }
 
     #[test]
+    fn a_rollout_spends_no_attempt_and_a_failure_keeps_its_cause() {
+        let mut l = Ladder::default();
+        for _ in 0..5 {
+            let (next, step) = ladder_step(l, LadderCause::Rollout, 0, BREAKER);
+            assert_eq!((next, step), (l, LadderStep::Ignore));
+            l = next;
+        }
+        let (l, _) = ladder_step(l, LadderCause::Exited, 0, BREAKER);
+        let (l, _) = ladder_step(l, LadderCause::Rollout, 5, BREAKER);
+        let (l, _) = ladder_step(l, LadderCause::Stuck, 9, BREAKER);
+        let (l, step) = ladder_step(l, LadderCause::Exited, 20, BREAKER);
+        assert_eq!(step, LadderStep::Fail);
+        assert_eq!(l.last_cause.map(LadderCause::code), Some("unit.exited"));
+    }
+
+    #[test]
     fn a_stale_base_counts_nothing() {
         let before = Ladder {
             failures: 2,
             next_retry_at: Some(5),
+            last_cause: Some(LadderCause::Exited),
         };
         let (after, step) = ladder_step(before, LadderCause::StaleBase, 9, BREAKER);
         assert_eq!((after, step), (before, LadderStep::Ignore));
@@ -262,6 +304,7 @@ mod tests {
         let l = Ladder {
             failures: 2,
             next_retry_at: Some(1),
+            last_cause: Some(LadderCause::Stuck),
         };
         assert_eq!(stable(l), Ladder::default());
     }

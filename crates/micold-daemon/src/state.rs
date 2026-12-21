@@ -120,6 +120,9 @@ const MAX_SSH_GITHUB_ALIASES: usize = 256;
 pub struct DaemonState {
     inner: Mutex<Inner>,
     next_id: AtomicU64,
+    /// Respawns that wait out the unit ladder's backoff (#2286 M9): the crash was counted when it
+    /// was seen, so the dead process is left alone until its turn instead of counted again.
+    deferred_respawns: Mutex<HashMap<SessionId, DeferredRespawn>>,
     /// How the MCP tools reach the other daemons of a project: set while the orchestrator link is
     /// up and its orchestrator listed `mcp-peer/1` (#1727, FR-009).
     peer_gateway: Mutex<Option<Arc<dyn crate::mcp::peer::PeerGateway>>>,
@@ -797,6 +800,15 @@ struct LiveSession {
     /// session with the latest reading.
     last_active: micold_core::clock::Uptime,
 }
+
+/// A respawn waiting for its backoff: when it is due, and the plan `respawn_primary` takes.
+type DeferredRespawn = (
+    micold_core::clock::Uptime,
+    PathBuf,
+    TerminalMode,
+    AiCli,
+    Proc,
+);
 
 /// How long a default prompt waits for an issue's title and body before rendering them empty
 /// (1161 FR-012).
@@ -1484,6 +1496,7 @@ impl DaemonState {
                 plan_usage_reported: HashMap::new(),
             }),
             next_id: AtomicU64::new(1),
+            deferred_respawns: Mutex::new(HashMap::new()),
             peer_gateway: Mutex::new(None),
             area_watches: Mutex::new(BTreeMap::new()),
             dirty_areas: Arc::default(),
@@ -4516,6 +4529,12 @@ impl DaemonState {
         for summary in summaries {
             summary.binding_notice = inner.binding_notices.get(&summary.id).cloned();
             if let Some(live) = inner.sessions.get(&summary.id) {
+                // Unix seconds of the last activity change or input (#2286 M9): what the stuck
+                // rule reads. Output frames alone do not move it.
+                let idle = micold_core::clock::now().saturating_sub(live.last_active);
+                summary.last_activity_at = Some(
+                    unix_secs().saturating_sub(i64::try_from(idle.as_secs()).unwrap_or(i64::MAX)),
+                );
                 summary.activity = live.activity.signal().clone();
                 summary.paused_on_user = live.turn.paused_on_user();
                 summary.input_serial = live.input.expected();
@@ -10175,9 +10194,14 @@ impl DaemonState {
         // Phase 0: the gate of every session whose primary has exited, tried off the state lock.
         let dead: Vec<(SessionId, Arc<tokio::sync::Mutex<()>>)> = {
             let mut inner = self.lock();
+            let waiting = self
+                .deferred_respawns
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
             let ids: Vec<SessionId> = inner
                 .sessions
                 .iter()
+                .filter(|(id, _)| !waiting.contains_key(id))
                 .filter(|(_, live)| {
                     live.procs
                         .get(&SessionProcess::Primary)
@@ -10243,8 +10267,27 @@ impl DaemonState {
                     Some((project, SupervisionAction::Restart, cwd, mode, provider)) => {
                         // Session exit + restart-attempt event, with the reason (FR-045).
                         tracing::warn!(session = %id.0, reason = "unexpected exit", "session crashed; restarting");
+                        // The unit ladder's backoff before the k-th resume (#2286 M9): 10 s, then
+                        // 30 s; the third crash is the core's give-up. Not waited for here, so the
+                        // tick keeps supervising other sessions.
+                        let failure =
+                            inner
+                                .catalog
+                                .workspace()
+                                .find_session(id)
+                                .map_or(1, |(_, s)| match s.lifecycle {
+                                    SessionLifecycle::Restarting { attempts } => attempts,
+                                    _ => 1,
+                                });
+                        let delay = std::time::Duration::from_secs(
+                            u64::try_from(micold_core::orchestrator::unit_ladder::backoff(failure))
+                                .unwrap_or(0),
+                        );
                         changed.push(project);
-                        to_respawn.push((id, cwd, mode, provider, dead));
+                        self.deferred_respawns
+                            .lock()
+                            .unwrap_or_else(|e| e.into_inner())
+                            .insert(id, (now.saturating_add(delay), cwd, mode, provider, dead));
                     }
                     Some((project, SupervisionAction::GiveUp, _, mode, _)) => {
                         tracing::error!(session = %id.0, reason = "crash loop", "session gave up after repeated crashes (Failed)");
@@ -10338,6 +10381,23 @@ impl DaemonState {
         for id in dead_sessions {
             if let Some(project) = self.remove_dead_session(id) {
                 changed.push(project);
+            }
+        }
+        // The respawns whose backoff has run out (#2286 M9).
+        {
+            let mut waiting = self
+                .deferred_respawns
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            let due: Vec<SessionId> = waiting
+                .iter()
+                .filter(|(_, (at, ..))| *at <= now)
+                .map(|(id, _)| *id)
+                .collect();
+            for id in due {
+                if let Some((_, cwd, mode, provider, dead)) = waiting.remove(&id) {
+                    to_respawn.push((id, cwd, mode, provider, dead));
+                }
             }
         }
         // Phase 3 — off the lock: respawn restart-eligible sessions.

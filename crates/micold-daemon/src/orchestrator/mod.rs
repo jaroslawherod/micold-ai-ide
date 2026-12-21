@@ -76,6 +76,7 @@ pub mod task_book;
 pub mod terminal;
 pub mod tokens;
 pub mod transcript;
+pub mod unit_supervision;
 pub mod upstreams;
 pub mod user_ops;
 pub mod view;

@@ -509,6 +509,8 @@ mod tests {
             env_received: Vec::new(),
             binding_notice: None,
             lost_to_oom: false,
+            context_tokens: None,
+            last_activity_at: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: seq,

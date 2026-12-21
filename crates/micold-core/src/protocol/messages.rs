@@ -2939,6 +2939,16 @@ pub struct SessionSummary {
     /// marker (#2383, FR-011): durable, from the record. Absent on an older frame means `false`.
     #[serde(default)]
     pub lost_to_oom: bool,
+    /// Tokens in the session's context now, read from the CLI's transcript usage (#2286 M9): the
+    /// input of the orchestrator's `context_full` rule. Live only; `None` when unknown. Absent on
+    /// an older frame means `None`.
+    #[serde(default)]
+    pub context_tokens: Option<u64>,
+    /// Unix seconds of the session's last output or tool event (#2286 M9): the input of the
+    /// orchestrator's stuck rule. Live only; `None` for a session this daemon is not hosting.
+    /// Absent on an older frame means `None`.
+    #[serde(default)]
+    pub last_activity_at: Option<i64>,
 }
 
 /// One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -4205,6 +4215,8 @@ mod attention_wire_tests {
             env_received: Vec::new(),
             binding_notice: None,
             lost_to_oom: false,
+            context_tokens: None,
+            last_activity_at: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: COUNTED,
@@ -4241,6 +4253,8 @@ mod attention_wire_tests {
             env_received: Vec::new(),
             binding_notice: None,
             lost_to_oom: false,
+            context_tokens: None,
+            last_activity_at: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 1,
