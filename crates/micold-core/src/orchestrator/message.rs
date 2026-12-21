@@ -368,8 +368,8 @@ impl Inbox {
 }
 
 /// The inbox of `reader` (`None` = the coordinator's session) over one coordinator's `messages`.
-/// A question stays listed while it is open (an `ack` clears only its pointer); every other kind
-/// is listed until acknowledged. A message whose `asker_gone_at` is set is not delivered.
+/// A question is listed while it is open and not acknowledged; every other kind is listed until
+/// acknowledged (contracts/mcp-tools.md, `read_inbox`). A message whose `asker_gone_at` is set is not delivered.
 pub fn inbox(messages: &[(StoredMessage, MessageState)], reader: Option<&str>) -> Inbox {
     let mut out = Inbox::default();
     let mut sorted: Vec<&(StoredMessage, MessageState)> = messages.iter().collect();
@@ -381,7 +381,10 @@ pub fn inbox(messages: &[(StoredMessage, MessageState)], reader: Option<&str>) -
         let item = m.clone();
         match m.message.kind {
             MessageKind::Question => {
-                if reader.is_none() && question_status(s) == QuestionStatus::Pending {
+                if reader.is_none()
+                    && s.acked_at.is_none()
+                    && question_status(s) == QuestionStatus::Pending
+                {
                     out.questions.push(item);
                 }
             }
@@ -698,9 +701,12 @@ mod tests {
     }
 
     #[test]
-    fn an_open_question_stays_listed_after_ack_and_leaves_once_answered() {
+    fn an_open_question_is_listed_until_acknowledged_or_answered() {
         let store = MemoryMessageStore::default();
         let q = new(store.insert(question("w1", "r1"), 1).unwrap());
+        let r = new(store.insert(question("w1", "r2"), 1).unwrap());
+        assert_eq!(inbox(&store.list("c1").unwrap(), None).questions.len(), 2);
+        // Acknowledged (contracts/mcp-tools.md: `read_inbox` lists what is not yet acknowledged).
         store
             .patch(
                 &q.id,
@@ -710,9 +716,13 @@ mod tests {
                 },
             )
             .unwrap();
-        assert_eq!(inbox(&store.list("c1").unwrap(), None).questions.len(), 1);
+        let listed = inbox(&store.list("c1").unwrap(), None).questions;
+        assert_eq!(
+            listed.iter().map(|m| &m.id).collect::<Vec<_>>(),
+            vec![&r.id]
+        );
         store
-            .claim_answer(&q.id, &AnsweredBy::Coordinator, "a")
+            .claim_answer(&r.id, &AnsweredBy::Coordinator, "a")
             .unwrap();
         assert!(inbox(&store.list("c1").unwrap(), None).questions.is_empty());
     }

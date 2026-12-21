@@ -268,6 +268,13 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "report_review_comment",
         "send_parent_input",
         "delete_session",
+        // The messaging tools (#2778 M3): offered to every session, served by the orchestrator.
+        "ask_coordinator",
+        "report_done",
+        "read_inbox",
+        "answer_question",
+        "escalate_question",
+        "close_unit",
     ];
     expected.sort_unstable();
     assert_eq!(names, expected, "tools/list names the full catalog");

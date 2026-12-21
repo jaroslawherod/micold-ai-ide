@@ -711,7 +711,7 @@ pub fn serve(
                     continue;
                 }
                 let patch = StatePatch {
-                    acked_at: (m.message.kind != MessageKind::Question).then_some(env.now),
+                    acked_at: Some(env.now),
                     pointer_pending: Some(false),
                     ..Default::default()
                 };

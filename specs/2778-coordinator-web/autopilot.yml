@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M3 round-2 re-review (sonnet, /tmp/scratch-2778/review-r2-prompt.txt), then PR (M3 only); T044 ticks when CI kind run is green; M4 in the next thread"
+next_step: "CI on PR #2788 after part 6 CI fixes; M3 round-2 re-review (sonnet, /tmp/scratch-2778/review-r2-prompt.txt), then PR (M3 only); T044 ticks when CI kind run is green; M4 in the next thread"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -196,6 +196,19 @@ tasks:
       - gate: "cargo test -p micold-daemon --test orchestrator messages::; cargo test -p micold-core --lib orchestrator::message; cargo test -p micold-core --test main mcp_tools_catalog; cargo fmt"
         status: run
         result: "red 14/3 before the fixes; green 17, 11, 69"
+  - id: "M3 CI red 1 fixes"
+    unit: "milestone unit M3 part 6"
+    model: opus
+    effort: high
+    state: done
+    note: "PR #2788 red at 3cc787861. read_inbox ack now acknowledges a question too (contract: listed until acknowledged; e2e messages.rs:111); core unit test rewritten to that rule. Coordinator removal closes messages/units after the pod release, so pod units stay stopped (coordinator_pods.rs:1100). Catalog test (mcp_binding_spawn) lists the six message tools; mcp_audit_log covers their schema-refusal failures, successes need an orchestrator."
+    gates:
+      - gate: "cargo test -p micold-daemon --test mcp_audit_log --test mcp_binding_spawn --test orchestrator; cargo test -p micold-core --lib message; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "green 12, 21, 727, 111; clippy clean"
+      - gate: "kind e2e coordinator::messages"
+        status: excluded
+        reason: "not runnable here; CI runs it"
   - id: S
     unit: spec unit
     model: opus
