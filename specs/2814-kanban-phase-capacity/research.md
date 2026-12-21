@@ -1,0 +1,145 @@
+# Research: Workers manage work as a kanban with phase capacity
+
+Facts checked in the tree at origin/main `9c59c642`; PR #2812 at `5452050d`. GitHub API behaviour is from knowledge of
+the API, not tested here; the points marked **to check** are the first tests of their milestone.
+
+### R1. One pure engine decides every move
+
+**Finding.** The queue rules are pure functions over a `Task` list (`crates/micold-core/src/orchestrator/queue.rs`), and
+the service calls them around single conditional updates (`src/orchestrator/queue.rs` of `micold-daemon`).
+
+**Decision.** `board.rs` in core: `start_check`, `observe`, `settle`. The service only loads, calls and stores.
+
+**Rejected.** Rules in SQL (two dialects, no table tests, no chain). A handler per event that moves its own item (the
+exchange of FR-009 and the needed items of FR-019 need the whole board). A workflow library (a dependency for one table).
+
+### R2. A row lock per tenant serializes the board
+
+**Finding.** `StoreHandle::begin_write` (`src/orchestrator/db/mod.rs`) starts with `DELETE FROM bootstrap WHERE 1 = 0`.
+On SQLite that takes the write lock. On PostgreSQL a `DELETE` that matches no row locks no row, so two transactions can
+both count `2` and both take the third slot.
+
+**Decision.** Each board transaction first runs `INSERT INTO board_versions (tenant_id, version) VALUES ($1, 1) ON
+CONFLICT (tenant_id) DO UPDATE SET version = board_versions.version + 1`. It locks that row on PostgreSQL until the
+commit and works on both dialects. A test with two PostgreSQL connections shows one start and one refusal.
+
+**Rejected.** `SELECT ... FOR UPDATE` and advisory locks (not in SQLite). `SERIALIZABLE` with retries (every caller needs
+a retry loop). A mutex in the process (wrong as soon as two orchestrators overlap during a rollout).
+
+### R3. Effects are reconciled, not fired
+
+**Decision.** A move is stored first. What must follow (park, resume, comment, merge, close) is derived again from the
+stored state on every run, with a marker of what is done (`parked_at`, `posted_version`, `merging_at`, `closed_at`).
+Messages carry a key, so storing one twice stores it once, as `event_key` does today.
+
+**Rejected.** An outbox table with a worker (a second queue with its own retries, and a stale entry can act after the
+item moved on). Effects inside the transaction (a GitHub call would hold the board lock). Effects once after the commit
+(a crash in between loses them, and SC-004 needs the restart case).
+
+### R4. Parking is `SessionStop`, not `end_session`
+
+**Finding.** `LinkDirectory::end_session` kills the session and deletes its record. `ClientMsg::SessionStop` is a
+"graceful stop, no restart": `stop_session_gated` in `state.rs` marks it stopped and keeps the record. `restart_session`
+already sends `SessionStop` then `SessionRestart`, which resumes the conversation. A stopped session is read as a dead
+worker in two places: `settle_exited` and `gone_sessions` in `messages.rs`. `apply_room` in `coordinator_calls.rs` counts
+every running unit against its daemon, live or not.
+
+**Decision.** Add `stop_session` to `LinkDirectory` over the existing message; no wire change. `units.parked_at` is
+written before the stop. The two readers, the stuck rule of #2812 and `apply_room` skip a parked unit.
+
+**Rejected.** A new unit state `parked` (every `match` on `running` would have to allow it, and the index
+`units_one_live_per_worktree` would free the worktree). Leaving the session idle (it holds a machine slot, FR-030).
+
+### R5. Resuming
+
+**Decision.** `restart_session`, then deliver the durable event by the built pointer path. A session counts as resumed
+when the snapshot shows it live. When it is still not live after 60 s the item shows the cause and the next run tries
+again. After three failures a new session starts in the same location through `create_session`, with brief, plan and
+cause as its first prompt. Crashes after a successful resume belong to the ladder of #2812.
+
+**Rejected.** Always a new session (loses the conversation, costs tokens). A second backoff ladder (the spec forbids it).
+
+### R6. One GraphQL read supplies the new PR facts
+
+**Finding.** `read_query` in `pr_monitor.rs` reads state, head, `reviewDecision` and the first 100 check contexts, up to
+50 PRs per request. It reads no links, no mergeability and no single reviews, and it cannot see checks past 100.
+
+**Decision.** Add to the same query: `isDraft`, `mergeable`, `mergeStateStatus`, `latestReviews(first: 20) { id state
+submittedAt url }`; `detailsUrl`, `startedAt` on `CheckRun`, `targetUrl`, `createdAt` on `StatusContext`;
+`statusCheckRollup { state contexts { totalCount } }`; the repository's `squashMergeAllowed`, `mergeCommitAllowed`,
+`rebaseMergeAllowed`. With more than 100 contexts the rollup `state` decides. `mergeable: UNKNOWN` changes nothing: GitHub
+computes it later and the next cycle reads it. Requested changes come from `latestReviews`, because `reviewDecision` can
+be empty in a repository without required reviews (**to check** against a real repository).
+
+"All checks" stays the rule (spec, Assumptions). Telling required checks apart would need `isRequired(pullRequestNumber:)`
+on each context, which one batched query over many PRs cannot vary cheaply; it is left out.
+
+**Rejected.** REST calls per PR (reads would grow with checks and reviews). Webhooks (the orchestrator is not reachable
+from GitHub in a local install).
+
+### R7. GitHub writes
+
+**Finding.** `HttpGh::run` sends `GET` for every path but `graphql`; there is no write path to GitHub in the orchestrator.
+
+**Decision.** `GhRequest` learns `-X <method>` and sends its fields as a JSON body; `github_writes.rs` wraps the calls:
+
+| Call | Request | Safe to repeat because |
+|---|---|---|
+| plan comment | `POST /repos/{r}/issues/{n}/comments`, then `PATCH /repos/{r}/issues/comments/{id}` | a hidden marker `<!-- micold:plan:<task id> -->` is searched before a second `POST` |
+| merge | `PUT /repos/{r}/pulls/{n}/merge` with `sha`, `merge_method` | GitHub refuses another head, and merges a PR once |
+| close | `PATCH /repos/{r}/pulls/{n}` with `state: closed` | closing a closed PR changes nothing |
+| labels | `GET /repos/{r}/issues/{n}` | a read |
+
+The method is squash when allowed, else merge commit, else rebase. **To check**: the status GitHub answers for a changed
+head and for a conflict; the code does not rely on it, because a refused merge is classified from a fresh read.
+
+**Rejected.** Auto-merge by GitHub (it would merge a later commit, FR-042). Merging in a worker session (tokens, and the
+approval would be a prompt). `gh` in the orchestrator image (a new binary; the runner is built).
+
+### R8. A second start of a rejected item
+
+**Finding.** The worker's branch is `task-<first part of the id>` (`task_branch`), and `boot` finds a unit by it. A
+second start would meet the first one's branch, worktree and unit.
+
+**Decision.** `queue_tasks.attempt`, raised on "back to TODO". The branch of attempt 2 is `task-<part>-2`. The old unit is
+closed; its workspace is left to the cleanup of #2812.
+
+**Rejected.** Reusing the branch (the closed PR's commits would be in the new work). A new task (the spec says the item
+keeps its position, brief, plan and note).
+
+### R9. The kind end-to-end test drives a browser
+
+**Finding.** No kind suite drives the web client: `crates/micold-e2e/tests/ui/main.rs` is an ignored placeholder, and
+`playwright.stack.config.ts` runs on the process-mode stack. The kind-mode local stack (`scripts/local-stack-kind.sh`
+with `MICOLD_LOCAL_FAKES=1`) already runs the web pod, daemon pods, coordinator pods, the fake GitHub, and a stand-in
+`claude` read first from `/tmp/fake-bin`. The daemon image is built on Node 24, which the stand-in CLI
+`apps/client/e2e/stack/fake-cli/claude` needs; that CLI runs MCP tools from an `@tool` prompt.
+
+**Decision.** `scripts/e2e-kind-board.sh` starts that stack, copies the stand-in CLI and its recorded fixtures into the
+pods, forwards web, API and fake GitHub, and runs `apps/client/e2e/kind/board.spec.ts` in Chromium with
+`playwright.kind.config.ts`. It is a new shard `board` of `kube-prod-e2e` with rows K1 to K3 in `scripts/e2e-inventory.txt`.
+`ci/local-fakes.yaml` sets `MICOLD_PR_POLL_SECS` to 5. The three engines run on the process-mode stack, whose helper
+gains `github: true` to start `micold-fake-github`, as `idp: true` starts the fake identity provider.
+**To check first**: that the coordinator's own pod sees `/tmp/fake-bin`; row L17 runs a session there today.
+
+**Rejected.** A Rust test over the client API (FR-060 asks for the web client). Three engines on kind (three times the
+cluster time; browser differences do not depend on the runtime).
+
+### R10. Generated boards without a new dependency
+
+**Finding.** No crate uses `proptest` or `quickcheck`.
+
+**Decision.** A small seeded generator in the test module of `board.rs`: boards with random limits, `after` edges, over-full
+phases and pending facts. Each run delivers the pending facts in random order and asserts that every item ends or waits
+for something pending. A failure prints its seed.
+
+**Rejected.** `proptest` (a dependency for one test; shrinking is useful, not needed). Exhaustive search (too many states
+past five items; small boards are enumerated in addition).
+
+### R11. Limits in configuration
+
+**Decision.** `[kanban]` beside `[limits]` in `daemon_config`, install-wide; overrides in `project_registry.kanban` (JSON),
+as `jira` is stored. The global cap has no override (FR-012).
+
+**Rejected.** `coordinator.toml` (written by the runtime, never read back; per coordinator). A table with a column per
+value (each new rule would need a migration).

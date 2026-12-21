@@ -1,0 +1,35 @@
+# Contract: agent tools
+
+In `crates/micold-core/src/mcp/tools.rs`; each new refusal code has a row in `mcp/errors.rs`. No result names a daemon and
+no tool takes a phase to move to (FR-007).
+
+| Tool | Callers | Change | Refusals | M |
+|---|---|---|---|---|
+| `enqueue_task` | coordinator | `issue?: { repository?, number }` | adds `unknown_repository`, `invalid_argument` | M1 |
+| `list_queue` | coordinator | each task: `phase`, `phase_since`, `blocks`, `waiting`, `issue`, `fast_path`, `bounces` in place of `state` and `cause`; and `boards`: per project `n`, `limit` of each phase, the rules, the global cap | | M1 |
+| `start_task` | coordinator | `no_capacity` carries `full: { phase, count, limit }` or `full: { global_cap: true, count, limit }`; the machine's own refusal has no `full` | as built | M1 |
+| `record_plan { plan }` | worker | stores the plan; answers the phase the item is in now | `empty_plan`, `too_large`, `wrong_phase` | M1 |
+| `report_pr`, `report_done` | worker | move the item toward CI, or end it (a succeeded `done` without PRs) | `wrong_phase` in PLAN with a PR; `checks_still_failed` naming the checks (M2) | M1, M2 |
+| `watch_pr` | coordinator | `task?`: the item the PR belongs to | adds `unknown_task`, `wrong_phase` | M1 |
+| `close_unit` | coordinator | the item ends DONE after a succeeded `done` with no unmerged PR, else failed | as built | M1 |
+| `report_plan_invalid { reason, task? }` | worker (its own item), coordinator (`task` required) | IMPLEMENT to PLAN | `wrong_phase`, `invalid_argument` | M2 |
+| `set_task_after` | coordinator | also on a started item | `task_finished`, as built | M2 |
+| `answer_question` | coordinator | refused for the bounce question | adds `user_only` | M2 |
+
+`wrong_phase` names the phase and what to do first: "the item is in PLAN: call record_plan first".
+
+## Events
+
+| Event | To | Body | M |
+|---|---|---|---|
+| `capacity_free` | coordinator | each startable task now has `target`, the phase it would enter | M1 |
+| `no_checks` | coordinator | task, PRs | M1 |
+| `phase_open` | worker | "your plan is recorded and IMPLEMENT has room: go on" | M1 |
+| `returned` | worker | cause; per failing PR its number, head and failing checks with links; or the note or review link; or the conflict; or the plan's reason | M2 |
+| `item_blocked` | coordinator | task and cause; replaces `task_blocked`, for every phase | M2 |
+| `review_waiting` | coordinator | task and time in REVIEW/SHIP, once per stay | M3 |
+| `item_decided` | coordinator | decision, note, outcome of the merge | M3 |
+| `merged_without_approval` | coordinator | task and PR | M3 |
+
+The `ci_failed` and `review_changes` copies to the worker of an item stop in M2: `returned` replaces them. The
+coordinator's copies stay. Units without a task keep every event of #2778.
