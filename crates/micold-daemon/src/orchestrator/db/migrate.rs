@@ -94,11 +94,14 @@ where
     }
 }
 
-/// Whether another starter created what this one tried to create, or holds the write lock.
+/// Whether another starter created what this one tried to create, or holds the write lock. A
+/// migration written `IF NOT EXISTS` runs again cleanly on the loser, which then fails recording
+/// the version the winner recorded (`UNIQUE constraint failed: _sqlx_migrations.version`).
 fn lost_the_race(error: &sqlx::Error) -> bool {
     let text = error.to_string();
     text.contains("already exists")
         || text.contains("duplicate column")
+        || text.contains("UNIQUE constraint failed: _sqlx_migrations.version")
         || text.contains("locked")
         || text.contains("busy")
 }

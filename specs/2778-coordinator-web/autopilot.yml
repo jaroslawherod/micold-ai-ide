@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-92jxgq
 started: 2026-12-20
 phase: milestones
-next_step: "M5+M6 re-review round 2 (sonnet) of fix commit 0909949e9 on PR 2793; then CI (run-e2e, kind) for T057/T058/T067/T068/T074/T078"
+next_step: "M5+M6 re-review round 2 (sonnet) of fix commit 0909949e9 on PR 2793; CI on the part 7 red-CI fix head (chromium stack US10, journey store race); shell suites red only on main SKILL.md line ceiling (PR 2799), merge main after it lands; then T057/T058/T067/T068/T074/T078"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -594,6 +594,10 @@ reviews:
     round: 1
     scope: "origin/main...HEAD of PR 2793 (M5+M6)"
     verdict: "CHANGES: A F1-F5 MAJOR, F6-F7 MINOR; B B1-B2 MAJOR, B3 MAJOR, B4-B5 MINOR (findings /tmp/scratch-2778/fix-findings.md); all fixed in part 6, test-first: F1 Up/Down count unfinished tasks in feed order (mock reorders as the orchestrator); F2 enqueue one past the largest position; F3 PrRecord.failed_head kept through unreadable (0025 column); F4 an edge to a failed or cancelled task blocks at once with task_blocked; F5 a new monitor seeds from the ended one's record and version; F6 capacity_free only while slot_free (placement room), slot_free in the watch fingerprint; F7 start_task links the unit id its start answered, unclaims on failure. B1 test-after exception in cycle-log and drift; B2 every plan-drift path recorded (plan-drift.sh M5 and M6 clean); B3 T067, T074, T078 stay open until CI; B4 T057 text; B5 CLAUDE.md is not in origin/main...HEAD (main merge), no action"
+  - review: "Red CI 2778 part 7 (head 70a5f7de4)"
+    round: 1
+    scope: "job 156689424784 chromium stack: coordinator-queue US10 and coordinator-journey start"
+    verdict: "Two root causes, fixed test-first: (1) CgroupSource::host() read /sys/fs/cgroup, which on a cgroup v2 host with no cgroup namespace (GitHub runner) is the root cgroup with no memory.current, so the daemon had no memory reading, no worker cap and beta's start_task started instead of no_capacity; it now reads the process's own cgroup from /proc/self/cgroup (memory::own_cgroup). (2) local-stack.sh's local-link opens the store while the orchestrator migrates; IF NOT EXISTS migrations rerun cleanly on the loser, which then fails recording the version (UNIQUE constraint failed: _sqlx_migrations.version); lost_the_race now retries that. Shell suites failure is main's SKILL.md 61 lines (#2791), fixed by PR 2799, not this PR"
 declined: []
 handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
