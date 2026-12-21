@@ -58,6 +58,11 @@ path = "tests/network/main.rs"
 name = "tokens"
 path = "tests/tokens/main.rs"
 
+# The coordinator suite of #2778 (M2 tools, later messages, queue, prs).
+[[test]]
+name = "coordinator"
+path = "tests/coordinator/main.rs"
+
 [[test]]
 name = "provisioning_api"
 path = "tests/provisioning_api.rs"

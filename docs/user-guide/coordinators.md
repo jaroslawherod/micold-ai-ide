@@ -133,6 +133,19 @@ The start is refused when:
 | a session already runs in the coordinator's state area there | `occupied` |
 | you are a viewer | `forbidden` |
 
+## Working in selected projects
+
+A coordinator works only in the projects selected for it. It starts workers with `create_worktree`
+and `create_session`, naming the project; the orchestrator places each worker on a host that has
+room and can reach every repository of the project. A call naming a project outside the selection
+is refused `project_not_assigned`: ask the user to add the project to the coordinator. A change of
+selection applies to the next call: workers already running in a removed project finish, and new
+ones are refused; a project added is usable at once.
+
+A coordinator reaches only its own workers. Results name the project and worktree as
+`project / worktree` and never a host. A worker cannot start workers: its `create_worktree` and
+`create_session` are refused.
+
 ## The state area
 
 The session runs in the coordinator's **state area**: a folder on that daemon that belongs to the

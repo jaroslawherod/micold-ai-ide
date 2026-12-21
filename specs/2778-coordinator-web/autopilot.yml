@@ -8,10 +8,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-q3if46
+worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M1: see handover (viewer cannot see Settings > Projects, US12 s6); then T018 links and tick; then merge; M2 next."
+next_step: "M2: continue from handover (wiring of T029-T031, T019/T020/T022/T023, T032, T033)"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -22,19 +22,19 @@ prs:
   - pr: 2786
     kind: milestone
     milestone: M1
-    state: open
-    draft: true
+    state: merged
+    merge_sha: 919122cc6e653d710a6f8e4f25ff105b89b02988
 milestones:
   - id: M1
     tasks: T001-T018
     tier: full
     deliverable: "Coordinators in the web client; a project's repositories"
-    state: running
+    state: merged
   - id: M2
-    tasks: TBD
+    tasks: T019-T033
     tier: full
-    deliverable: "The coordinator works in selected projects: project-less tools, placement, reservation; kind suite coordinator registered"
-    state: queued
+    deliverable: "The coordinator works in selected projects, in a workspace"
+    state: running
   - id: M3
     tasks: TBD
     tier: full
@@ -107,6 +107,30 @@ tasks:
       - gate: "Playwright e2e/stack coordinators.spec.ts, project-repositories.spec.ts; e2e pseudo/rtl/screenshots additions (T001, T002, T016, T018 three engines)"
         status: run
         result: "green in CI run-e2e on a06cdd322 (run 50668062200): real stack chromium https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968104, firefox https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968371, webkit https://github.com/jaroslawherod/micold-ai-ide/actions/runs/50668062200/job/156345968080; mock chromium/firefox/webkit green; kind e2e and PostgreSQL+SQLite tests green. T018 left unticked: quickstart section B visual pass is a person's step, not done"
+  - id: M2-followup,T021,T025
+    unit: milestone unit M2 part 1
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator -- project_re migration; cargo test -p micold-core --lib orchestrator::workspace; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; bash scripts/tests/e2e-kind.test.sh"
+        status: run
+        result: "pass on SQLite (PostgreSQL skipped locally, CI runs it); 9 workspace table tests green; clippy clean; e2e-kind 59 cases"
+      - gate: "kind e2e, Playwright stack"
+        status: excluded
+        reason: "not runnable in the cloud container; CI is the gate"
+  - id: T024,T026,T029-part,T030-part,T031-part
+    unit: milestone unit M2 part 3
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator start_flow; cargo test -p micold-daemon --lib workspace_root hooks::; cargo test -p micold-core --lib mcp::; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "pass on SQLite (PostgreSQL skipped locally, CI runs it); clippy clean"
+      - gate: "kind e2e, Playwright stack"
+        status: excluded
+        reason: "not runnable in the cloud container; CI is the gate"
   - id: S
     unit: spec unit
     model: opus
@@ -313,14 +337,27 @@ reviews:
     head: 75b1270f7
     verdict: "CHANGES: 0 BLOCKER, 1 MAJOR, 2 MINOR (F1 hook wrapping with CLAUDE_PROJECT_DIR set to the harness worktree, e2e and table cases; F2 NULL-URL migrated repository recorded as a deviation, choose_daemon case; F3 hook input cwd is the workspace root, asserted; all fixed in the next commit, sonnet scoped re-review r5)"
 
+  - review: "Review A M2 2778 (code-review high)"
+    round: 1
+    scope: "origin/main...HEAD at 7b0f00fb0"
+    verdict: "6 findings, all fixed: placement reads room (start-gate cap, memory, load from daemon facts, running units, held reservations; placement::room, apply_room); orphan session stopped when the unit record fails (StartOps::stop_session); release error after a start logged, start stays Ok; units stored and reserved under the project's identity, refs resolved through it; redact_daemons whole-token only; harness read once"
+  - review: "Review B M2 2778 (conformance)"
+    round: 1
+    scope: "origin/main...HEAD at 7b0f00fb0"
+    verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed: F1 as A1; F2 kind e2e adds project second (seeded octo/second, deploy/e2e/fake-github.yaml) at US7 s1 and asserts the workers land on both daemons through the client API; F3 one selects() rule for create and neighbourhood; F4 internal refusals carry a fixed message, detail logged. Residual: room is computed before the reservation, so two starts racing in the same instant can both see the last slot (the daemon's own gate refuses the second). Re-review prompt /tmp/scratch-2778/rereview-prompt.txt, sonnet"
 declined: []
-handover: None.
+handover: |
+  M2 part 12: all tasks T019-T033 ticked and pushed. Done: T022 kind e2e (tests/coordinator/tools.rs, shared
+  micold_e2e::mcp_tools, suite runs in the tokens shard), refusal rows invalid_argument/internal and docs, drift-M2.md,
+  PR text /tmp/scratch-2778/pr-{title,body}.txt. US12 stale-confirm (project-repositories.spec.ts) and repository-id
+  (project_repositories.rs) were already covered by M1 tests. NEXT: milestone diff review (A code-review high on
+  origin/main...HEAD, B conformance prompt /tmp/scratch-2778/review-b-prompt.txt), fix findings, update the PR body's
+  Agent review lines, mark PR #2787 ready.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
   - "M1 review A: LinkDirectory::list() now reads coordinator_views and project_repository_views on every call; cache them and refresh on their Notify (crates/micold-daemon/src/orchestrator/directory.rs)."
   - "M1 review A: update_project's repository_url writes the harness row without check_repository_url or duplicate/in-use checks; a UNIQUE clash answers internal (db/projects.rs update)."
-  - "M1 review A: repository ids r{max+1} are reused after removing the newest, remove_repository leaves placements on the removed id, and PLACEMENT_INSERT files a reported placement under the current harness; fix before M2 placement reads them."
   - "M1 review A: add_project_repository with default_branch is two writes; make it one transaction."
   - "M1 review A: change_repositories on PostgreSQL reads then writes without a row lock; lock the project (FOR UPDATE) and map constraint conflicts to typed refusals."
 

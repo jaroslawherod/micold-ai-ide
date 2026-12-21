@@ -247,12 +247,23 @@ async fn start_unit(ws: &mut Ws, id: u64, daemon: &str, in_a: bool) {
         unreachable!()
     })
     .await;
-    let started = ws
-        .ask(
-            json!({"id":id + 1000,"type":"create_session","daemon":daemon,"project":project,
-            "location":format!("{project}#"),"kind":{"provider":"claude_code"},"structured":true}),
-        )
-        .await;
+    // The project is listed while its clone may still run: the start is refused `not_ready` until
+    // the clone ends.
+    let started = within("the unit's clone to be ready", async {
+        loop {
+            let started = ws
+                .ask(
+                    json!({"id":id + 1000,"type":"create_session","daemon":daemon,"project":project,
+                    "location":format!("{project}#"),"kind":{"provider":"claude_code"},"structured":true}),
+                )
+                .await;
+            if started["reason"] != "not_ready" {
+                return started;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await;
     assert_eq!(started["type"], "session_created", "{started}");
 }
 

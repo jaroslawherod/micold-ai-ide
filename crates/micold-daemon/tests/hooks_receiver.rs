@@ -490,6 +490,25 @@ mod status_line_block {
         format!("\"{}\"", path.to_string_lossy().replace('\\', "/"))
     }
 
+    /// #2778 FR-093: a workspace session's settings file carries the plan's deny rules beside the
+    /// guard's, and another session's does not.
+    #[tokio::test]
+    async fn a_workspace_session_settings_carry_its_deny_rules_and_no_other_does() {
+        let f = fixture().await;
+        let rule = "Read(./web/secrets/**)".to_owned();
+        f.receiver.set_workspace_deny(f.session, vec![rule.clone()]);
+        let doc = f.prepare(false);
+        let deny = doc["permissions"]["deny"].as_array().unwrap();
+        assert!(deny.iter().any(|r| *r == rule), "{deny:?}");
+        assert!(deny.len() > 1, "the guard's own rules stay");
+        let other = fixture().await.prepare(false);
+        assert!(!other["permissions"]["deny"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|r| *r == rule));
+    }
+
     #[tokio::test]
     async fn on_the_block_runs_the_daemon_as_the_relay_with_quoted_forward_slash_paths() {
         let f = fixture().await;

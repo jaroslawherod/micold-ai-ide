@@ -221,3 +221,83 @@ fn repository_requests_refuse_with_their_code_and_keep_exactly_one_harness() {
         );
     }
 }
+
+/// The `repository` column of each placement of `identity`, ordered by path.
+fn placement_repositories(handle: &StoreHandle, identity: &str) -> Vec<(String, Option<String>)> {
+    let pool = handle.pool().clone();
+    let identity = identity.to_owned();
+    std::thread::spawn(move || {
+        tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(async {
+                sqlx::query_as::<_, (String, Option<String>)>(
+                    "SELECT path, repository FROM project_placements WHERE identity = $1 \
+                     ORDER BY path",
+                )
+                .bind(identity)
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+            })
+    })
+    .join()
+    .unwrap()
+}
+
+/// M1 review A followup, fixed before M2 placement reads them: a removed repository's id is never
+/// given out again, its placements go with it, and a placement a daemon reports is filed under the
+/// project's own repository (the registry URL's), not whichever repository is the harness now.
+#[test]
+fn repository_ids_are_never_reused_and_placements_follow_their_repository() {
+    for (dialect, handle, _keep) in handles() {
+        let s = store(&handle);
+        let a = "example.invalid/acme/a";
+        s.update(
+            a,
+            &RowChange {
+                repository_url: Some("https://example.invalid/acme/a".into()),
+                ..RowChange::default()
+            },
+        )
+        .unwrap();
+        let added = |url: &str| match s.add_repository(a, url).unwrap() {
+            RepositoryChange::Done(after) => after.last().unwrap().id.clone(),
+            other => panic!("{dialect}: add refused {other:?}"),
+        };
+        assert_eq!(added("https://example.invalid/acme/two"), "r2");
+        exec(
+            &handle,
+            &format!(
+                "INSERT INTO project_placements (tenant_id, identity, daemon_id, path, owner_user_id, repository) \
+                 VALUES ('{}', '{a}', 'd1', '/w/two', '', 'r2')",
+                TenantId::default().as_str()
+            ),
+        );
+        assert!(matches!(
+            s.remove_repository(a, "r2").unwrap(),
+            RepositoryChange::Done(_)
+        ));
+        assert_eq!(
+            placement_repositories(&handle, a),
+            [],
+            "{dialect}: the removed repository's placements went with it"
+        );
+        assert_eq!(
+            added("https://example.invalid/acme/three"),
+            "r3",
+            "{dialect}: a removed id is not given out again"
+        );
+        assert!(matches!(
+            s.set_harness(a, "r3").unwrap(),
+            RepositoryChange::Done(_)
+        ));
+        s.ensure(a, "d1", "/w/a").unwrap();
+        assert_eq!(
+            placement_repositories(&handle, a),
+            [("/w/a".to_owned(), Some("r1".to_owned()))],
+            "{dialect}: a reported checkout is the project's own repository, not the harness"
+        );
+    }
+}

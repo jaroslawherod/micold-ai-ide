@@ -441,7 +441,8 @@ pub fn control_body(inner: &[u8]) -> Option<&[u8]> {
 /// The requests only the orchestrator itself sends a daemon: a coordinator's state area (#2460
 /// M1). The orchestrator refuses one a client sends to be relayed; a daemon serves them only on
 /// its link. M5 adds the area restore.
-pub const ORCHESTRATOR_ONLY: [&str; 4] = [
+pub const ORCHESTRATOR_ONLY: [&str; 5] = [
+    "WorkspaceProvision",
     "CoordinatorSessionStart",
     "CoordinatorLedgerWrite",
     "CoordinatorAreaRemove",
@@ -609,6 +610,15 @@ mod tests {
                 provider: crate::session::AiCli::ClaudeCode,
                 first_prompt: String::new(),
                 require_existing_area: false,
+            },
+            ClientMsg::WorkspaceProvision {
+                req: 6,
+                unit: "u".into(),
+                name: "P".into(),
+                provider: crate::session::AiCli::ClaudeCode,
+                first_prompt: String::new(),
+                worktrees: Vec::new(),
+                harness: "a".into(),
             },
             // #2460 M5: the restore, too.
             ClientMsg::CoordinatorAreaRestore {

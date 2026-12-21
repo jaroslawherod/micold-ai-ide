@@ -117,6 +117,12 @@ pub(crate) fn sample_client_msgs() -> Vec<ClientMsg> {
             identity: peer_identity(),
             call: peer_list(),
         },
+        ClientMsg::CoordinatorCall {
+            req: 6,
+            session: "s1".into(),
+            tool: "create_worktree".into(),
+            args: r#"{"project":"p","branch":"b"}"#.into(),
+        },
         ClientMsg::PeerServe {
             req: 5,
             caller_daemon: micold_core::protocol::routing::WireDaemonId::new("laptop").unwrap(),
@@ -1563,6 +1569,13 @@ fn sample_daemon_msgs() -> Vec<DaemonMsg> {
                 micold_core::mcp::peer::JsonBlob::new(&serde_json::json!({"ok": true})),
             )),
         },
+        DaemonMsg::CoordinatorAnswer {
+            req: 6,
+            result: Err(micold_core::protocol::messages::CoordinatorCallError {
+                code: "project_not_assigned".into(),
+                message: "project p is not assigned".into(),
+            }),
+        },
         DaemonMsg::PeerServed {
             req: 5,
             result: Err(micold_core::mcp::peer::PeerError {
@@ -1609,16 +1622,21 @@ fn claude_state_messages_have_the_contract_wire_names() {
 
 #[test]
 fn peer_messages_round_trip_on_the_postcard_wire_and_find_their_req() {
-    for msg in sample_client_msgs()
-        .iter()
-        .filter(|m| matches!(m, ClientMsg::PeerCall { .. } | ClientMsg::PeerServe { .. }))
-    {
+    for msg in sample_client_msgs().iter().filter(|m| {
+        matches!(
+            m,
+            ClientMsg::PeerCall { .. }
+                | ClientMsg::PeerServe { .. }
+                | ClientMsg::CoordinatorCall { .. }
+        )
+    }) {
         postcard_roundtrip(msg);
     }
     for msg in sample_daemon_msgs().iter().filter(|m| {
         matches!(
             m,
             DaemonMsg::PeerAnswer { .. }
+                | DaemonMsg::CoordinatorAnswer { .. }
                 | DaemonMsg::PeerServed { .. }
                 | DaemonMsg::PeerHidden { .. }
         )
@@ -1674,7 +1692,7 @@ fn the_minimum_compatible_version_stays_97() {
 
 #[test]
 fn the_protocol_version_is_the_one_the_schema_hash_pins() {
-    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 120);
+    assert_eq!(micold_core::protocol::version::PROTOCOL_VERSION, 122);
 }
 
 /// #943 T006: the daemon's command, model and kind notes and the new CLI events ride a

@@ -225,6 +225,8 @@ pub struct TokenService {
     /// What a created coordinator starts (#2460 M2, research R1); none without provisioning.
     coordinator_hooks: std::sync::OnceLock<Arc<dyn super::coordinator_hooks::CoordinatorHooks>>,
     audit: SqlAuditStore,
+    /// The store the start flow's reservations live in (#2778, migration 0022).
+    pub(super) reservations_db: Arc<StoreHandle>,
     clock: Arc<dyn Clock>,
 }
 
@@ -269,7 +271,8 @@ impl TokenService {
             )?,
             jira_tokens: super::jira_tokens::JiraTokenStore::new(data_dir),
             coordinator_hooks: std::sync::OnceLock::new(),
-            audit: SqlAuditStore::new(db, tenant),
+            audit: SqlAuditStore::new(Arc::clone(&db), tenant),
+            reservations_db: db,
             clock,
         };
         service
@@ -284,6 +287,16 @@ impl TokenService {
             Err(error) => {
                 tracing::warn!(error = %error, "empty unplaced registry projects not swept")
             }
+        }
+        // #2778 (data-model.md): a restart releases every placement reservation.
+        let reservations = super::db::reservations::SqlReservationStore::new(
+            Arc::clone(&service.reservations_db),
+            TenantId::default(),
+        );
+        match reservations.clear_all() {
+            Ok(0) => {}
+            Ok(gone) => tracing::info!(gone, "placement reservations released at start"),
+            Err(error) => tracing::warn!(error = %error, "placement reservations not released"),
         }
         let known: Vec<String> = service.rows.list()?.into_iter().map(|r| r.id).collect();
         for id in service.files.ids().map_err(|e| io_failure(&e))? {
@@ -480,6 +493,21 @@ impl TokenService {
             Some(value) => Ok(ChosenToken::Token { name, value }),
             None => Ok(ChosenToken::Unsaved { name }),
         }
+    }
+
+    /// The token repository `repository_url` of project `identity` is reached with (#2778,
+    /// FR-082): the project's mapping, else the one token declared for the repository's owner.
+    /// A repository without a URL, or one that is not a GitHub repository, resolves none.
+    pub fn resolve_for_repository(
+        &self,
+        identity: &str,
+        repository_url: Option<&str>,
+    ) -> Result<ChosenToken, TokenFailure> {
+        let Some(repo) = repository_url.and_then(micold_core::github::GithubRepo::from_remote_url)
+        else {
+            return Ok(ChosenToken::None);
+        };
+        self.choose(identity, repo.owner())
     }
 
     /// The id and name of token `id`, when it exists.

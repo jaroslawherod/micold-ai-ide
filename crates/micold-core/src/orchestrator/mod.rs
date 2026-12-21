@@ -34,6 +34,7 @@ pub mod store;
 pub mod token;
 pub mod unit;
 pub mod users;
+pub mod workspace;
 
 pub use announce::{
     decode_first_frame, encode_announcement, refusal_message, FirstFrame, LinkAnnouncement,
@@ -72,7 +73,7 @@ pub use store::{
     MemoryUnitStore, RegistrySaver, RegistryStore, SchemaError, StoreError, UnitStore,
 };
 pub use unit::{
-    CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState,
+    CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState, UnitWorkspace,
     IMPLICIT_COORDINATOR,
 };
 

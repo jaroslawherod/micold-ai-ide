@@ -203,6 +203,8 @@ pub struct DaemonState {
     /// 1210, research R7). Its own mutex: the hook receiver reads it on every `PreToolUse`, and it
     /// is never held across anything else.
     guards: Mutex<HashMap<SessionId, crate::hooks::GuardState>>,
+    /// The sessions at a workspace root (#2778 M2): launched with the guard off.
+    workspace_sessions: Mutex<std::collections::HashMap<SessionId, Vec<PathBuf>>>,
     /// The tool server (feature 034), set once at startup by `server::run`. Absent for tests that do
     /// not bind one and when binding fails: AI-CLI sessions then start unbound, with the reason
     /// logged (FR-005).
@@ -815,6 +817,9 @@ const PLAN_USAGE_UNCHANGED_SECS: i64 = 60;
 
 /// Build a fresh [`Proc`] around a spawned PTY, with a session-lived framer.
 /// The variable Pi's activity component reads to find its log (feature 029, contracts/pi-cli.md).
+/// Makes the `claude` CLI load the `CLAUDE.md` of its `--add-dir` directories.
+const ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR: &str = "CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD";
+
 const PI_ACTIVITY_LOG_VAR: &str = "MICOLD_PI_ACTIVITY_LOG";
 
 /// The component itself, compiled into this binary so it travels with the session service
@@ -1507,6 +1512,7 @@ impl DaemonState {
             hooks: std::sync::OnceLock::new(),
             config: std::sync::OnceLock::new(),
             guards: Mutex::new(HashMap::new()),
+            workspace_sessions: Mutex::new(std::collections::HashMap::new()),
             tool_server: std::sync::OnceLock::new(),
             relay: std::sync::OnceLock::new(),
             first_prompt_bound: Mutex::new(FIRST_PROMPT_BOUND),
@@ -1900,6 +1906,81 @@ impl DaemonState {
             session,
             area_created,
         })
+    }
+
+    /// Lay out the workspace root of a several-repository task and create its session there
+    /// (`WorkspaceProvision`, #2778 M2, FR-090 to FR-097): the root is `<data>/workspaces/<unit>`,
+    /// registered as a tagged project (announced to no orchestrator, like a state area), the
+    /// session a worker at the root whose settings file carries the plan's deny rules. The guard
+    /// stays off for it: the root's links lead outside it, and the deny rules are the boundary.
+    /// The caller starts the session. **Blocking**: it reads the worktrees.
+    pub fn start_workspace_session(
+        &self,
+        unit: &str,
+        name: &str,
+        provider: AiCli,
+        worktrees: &[(String, PathBuf)],
+        harness: &str,
+    ) -> Result<
+        (
+            SessionId,
+            micold_core::orchestrator::workspace::WorkspacePlan,
+        ),
+        crate::workspace_root::WorkspaceRefusal,
+    > {
+        let valid = !unit.is_empty()
+            && unit.len() <= 64
+            && unit
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !valid {
+            return Err(crate::workspace_root::WorkspaceRefusal::InvalidUnit);
+        }
+        if !worktrees.iter().any(|(label, _)| label == harness) {
+            return Err(crate::workspace_root::WorkspaceRefusal::HarnessMissing);
+        }
+        let data = self
+            .data_dir()
+            .ok_or(crate::workspace_root::WorkspaceRefusal::NoDataDir)?;
+        let root = data.join("workspaces").join(unit);
+        let managed: Vec<String> = micold_core::worktree_guard::DENY_RULES
+            .iter()
+            .map(|r| (*r).to_owned())
+            .collect();
+        let plan = crate::workspace_root::provision_workspace(&root, worktrees, harness, &managed)
+            .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        let tag = micold_core::project::CoordinatorAreaTag {
+            coordinator: format!("workspace-{unit}"),
+            name: name.to_owned(),
+        };
+        self.lock()
+            .catalog
+            .register_area_project(&root, tag, &micold_core::fs_scan::StdFolderScanner::new())
+            .map_err(crate::workspace_root::WorkspaceRefusal::Io)?;
+        let root = micold_core::project::canonicalize_best_effort(&root);
+        let session = self
+            .create_session_in_mode(
+                &root,
+                "",
+                provider,
+                SessionKind::Structured,
+                PermissionMode::Default,
+                micold_core::occupancy::Additional::No,
+                micold_core::depth::Standing::worker(micold_core::depth::Depth(0)),
+            )
+            .map_err(crate::workspace_root::WorkspaceRefusal::Create)?;
+        if let Some(hooks) = self.hooks.get() {
+            hooks.set_workspace_deny(session, plan.deny.clone());
+        }
+        self.set_session_guard(session, crate::hooks::GuardState::Off);
+        self.workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(
+                session,
+                worktrees.iter().map(|(_, path)| path.clone()).collect(),
+            );
+        Ok((session, plan))
     }
 
     /// Whether `coordinator`'s area is on this daemon, its lost worktree aside (#2460 M5).
@@ -2747,6 +2828,7 @@ impl DaemonState {
         kind: SessionKind,
     ) -> Vec<OsString> {
         let mut extra = self.activity_launch_for(id, spec);
+        extra.extend(self.workspace_launch_for(id, spec));
         let binding = self.tool_server_launch_for(id, spec, respawn, kind);
         if kind == SessionKind::Structured {
             let (prompt_tool, mode) = {
@@ -2768,6 +2850,29 @@ impl DaemonState {
         }
         extra.extend(binding);
         extra
+    }
+
+    /// A workspace session's directory arguments (#2778 M2, FR-091): one `--add-dir <worktree>` per
+    /// repository and the variable that makes the CLI load those directories' `CLAUDE.md` (a
+    /// nested one is not found through the root's links). Nothing for any other session.
+    fn workspace_launch_for(&self, id: SessionId, spec: &mut LaunchSpec) -> Vec<OsString> {
+        let worktrees = self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&id)
+            .cloned();
+        let Some(worktrees) = worktrees else {
+            return Vec::new();
+        };
+        spec.env.push((
+            ADDITIONAL_DIRECTORIES_CLAUDE_MD_VAR.to_owned(),
+            "1".to_owned(),
+        ));
+        worktrees
+            .into_iter()
+            .flat_map(|path| ["--add-dir".into(), path.into_os_string()])
+            .collect()
     }
 
     /// The arguments that bind an AI-CLI session to the tool server (feature 034, FR-002), appended
@@ -2905,7 +3010,16 @@ impl DaemonState {
         let receiver = self.hooks.get()?;
         // Decided here, once per launch: the deny rules go into the file below and the hook guard
         // is frozen with the same answer (feature 1210, FR-008, R7).
-        let guard = self.guard_state_for(id);
+        let guard = if self
+            .workspace_sessions
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .contains_key(&id)
+        {
+            crate::hooks::GuardState::Off
+        } else {
+            self.guard_state_for(id)
+        };
         // Where the session's own status line is looked up (feature 490, research R4).
         let status = crate::hooks::StatusContext {
             cwd: spec.cwd.clone(),

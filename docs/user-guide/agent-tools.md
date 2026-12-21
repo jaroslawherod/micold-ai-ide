@@ -44,6 +44,15 @@ These tools make changes, exactly as the sidebar does:
 | `report_review_comment` | Reports the outcome of one comment of a review you sent the session: applied, or answered with a reply saying why not. See [Reporting on review comments](#reporting-on-review-comments) |
 | `send_parent_input` | Types text into the calling session's parent, without a session id, as `send_session_input` does. See [Messaging the parent](#messaging-the-parent) |
 
+#### Called by a coordinator
+
+A coordinator's `create_worktree` and `create_session` name the project (`project / worktree`
+refs) and go through the orchestrator, which places the worker; see
+[coordinators](coordinators.md#working-in-selected-projects). A project of several repositories
+gives one workspace folder with a worktree per repository
+([projects](projects.md#a-workspace-of-several-repositories)). A worker's own call to either tool
+is refused, and a project outside the selection is refused `project_not_assigned`.
+
 #### Starting the worktree's session with it
 
 A worktree's session is defined when the worktree starts. Give `create_worktree` an `ai_cli` (one
@@ -628,7 +637,9 @@ category and the only code for it). The more specific codes are the role rules a
 |---|---|---|
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
 | `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
-| `project_not_assigned` | `refused_by_policy` | reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names |
+| `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
+| `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
+| `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
 
 
 ## Which sessions are connected

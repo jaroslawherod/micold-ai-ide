@@ -1632,6 +1632,21 @@ pub enum ClientMsg {
         /// What to do.
         call: crate::mcp::peer::PeerOp,
     },
+    /// A coordinator's session on this daemon calls one of the seven coordinator tools; the daemon
+    /// forwards it to the orchestrator (#2778 M2, research R3). Sent only to an orchestrator that
+    /// listed `coordinator-call/1`. `session` is the caller's session id on the link's daemon,
+    /// which the orchestrator authorizes by role; `args` is the tool's JSON arguments. Answered
+    /// [`DaemonMsg::CoordinatorAnswer`].
+    CoordinatorCall {
+        /// Correlation id.
+        req: u64,
+        /// The calling session's id.
+        session: String,
+        /// The tool's name (`create_worktree`, `create_session`, ...).
+        tool: String,
+        /// The tool's arguments as JSON text.
+        args: String,
+    },
     /// The orchestrator asks a target daemon to serve `call` for another daemon (#1727). Answered
     /// [`DaemonMsg::PeerServed`] or [`DaemonMsg::PeerHidden`].
     PeerServe {
@@ -1661,6 +1676,28 @@ pub enum ClientMsg {
         first_prompt: String,
         /// Refuse with `area_missing` instead of creating an area that is not there.
         require_existing_area: bool,
+    },
+    /// The orchestrator asks this daemon to lay out the workspace root of a several-repository
+    /// task and start its session there (#2778 M2, FR-090 to FR-097, contracts/link-protocol.md).
+    /// Sent only to a daemon announcing `workspace-provision/1`. `worktrees` are the unit's
+    /// worktrees on this daemon (label, location); `harness` is the label whose `.claude/` is the
+    /// root's. Answered [`OperationResult::WorkspaceProvisioned`], or `OperationError` `Refused`
+    /// (`harness_missing`, `provision_failed`).
+    WorkspaceProvision {
+        /// Correlation id.
+        req: u64,
+        /// The unit's id: the root's directory name under the daemon's workspaces.
+        unit: String,
+        /// The root's display name, labelling its project.
+        name: String,
+        /// The AI CLI of the session.
+        provider: AiCli,
+        /// The session's first prompt.
+        first_prompt: String,
+        /// Each worktree's label and location on this daemon.
+        worktrees: Vec<(String, String)>,
+        /// The harness repository's label, one of `worktrees`.
+        harness: String,
     },
     /// The orchestrator replaces the state area's `ledger.md` and commits it (#2460 M1). Answered
     /// `OperationOk { Ack }`, or `NotFound` when the area is absent.
@@ -2401,6 +2438,14 @@ pub enum DaemonMsg {
         /// The reply or the error the agent sees.
         result: Result<crate::mcp::peer::PeerReply, crate::mcp::peer::PeerError>,
     },
+    /// The answer to [`ClientMsg::CoordinatorCall`] (#2778 M2): the tool's JSON result, or the
+    /// refusal the agent sees. It names no daemon (FR-013).
+    CoordinatorAnswer {
+        /// Correlation id.
+        req: u64,
+        /// The result as JSON text, or the refusal.
+        result: Result<String, CoordinatorCallError>,
+    },
     /// A target daemon's answer to [`ClientMsg::PeerServe`] (#1727).
     PeerServed {
         /// Correlation id.
@@ -2413,6 +2458,16 @@ pub enum DaemonMsg {
         /// Correlation id.
         req: u64,
     },
+}
+
+/// The refusal of a coordinator call as the agent sees it (#2778 M2): a code of the MCP errors
+/// table (`project_not_assigned`, `no_capacity`, `not_found`, ...) and its cause.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CoordinatorCallError {
+    /// The refusal code.
+    pub code: String,
+    /// The cause; it names a repository or project, never a daemon.
+    pub message: String,
 }
 
 // --- Structured session input (feature 941): the wire types. Defined here so the schema hash
@@ -3555,6 +3610,14 @@ pub enum OperationResult {
         /// The area was created by this start; `false` when it was there and reused (FR-017).
         area_created: bool,
     },
+    /// A workspace root laid out and its session started (#2778 M2): `plan` is what the harness
+    /// precedence gave (deny rules, skills, warnings).
+    WorkspaceProvisioned {
+        /// The session started at the root.
+        session: SessionId,
+        /// The workspace's plan.
+        plan: crate::orchestrator::workspace::WorkspacePlan,
+    },
     /// The answer to the last part of [`ClientMsg::CoordinatorAreaRestore`] (#2460 M5).
     CoordinatorAreaRestored {
         /// The area was made from the bundle; `false` when one was there and left as it is.
@@ -4595,6 +4658,31 @@ mod coordinator_area_tests {
         ] {
             both_wires(&msg);
         }
+    }
+
+    #[test]
+    fn the_workspace_provision_messages_survive_both_wires() {
+        both_wires(&ClientMsg::WorkspaceProvision {
+            req: 3,
+            unit: "u1".into(),
+            name: "Task".into(),
+            provider: crate::session::AiCli::ClaudeCode,
+            first_prompt: "go".into(),
+            worktrees: vec![("api".into(), "/w/api".into())],
+            harness: "api".into(),
+        });
+        both_wires(&OperationResult::WorkspaceProvisioned {
+            session: crate::session::SessionId::new(),
+            plan: crate::orchestrator::workspace::WorkspacePlan {
+                harness: Some("api".into()),
+                deny: vec!["Read(./web/secrets/**)".into()],
+                skills: vec![("s".into(), "api".into())],
+                warnings: vec![crate::orchestrator::workspace::Warning::Ignored {
+                    repository: "web".into(),
+                    item: "hooks".into(),
+                }],
+            },
+        });
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use micold_e2e::cluster::{http_get, Cluster, PortForward};
 use micold_e2e::fake_github::git_token;
+use micold_e2e::mcp_tools::{in_daemon, server_entry, Tools};
 use micold_e2e::ws::Ws;
 use serde_json::{json, Value};
 
@@ -461,4 +462,16 @@ impl Api {
         let addr = forward.addr;
         (forward, addr)
     }
+}
+
+/// The micold tool server as the AI CLI that was given the binding file `file` reaches it.
+pub fn tools_of(cluster: &Cluster, api: &Api, file: &str) -> (Tools, PortForward) {
+    let entry = server_entry(&in_daemon(cluster, &format!("cat {file}")), "micold");
+    let (forward, addr) = api.pod_port(entry.port);
+    let tools = Tools {
+        addr,
+        path: entry.path,
+        token: entry.token,
+    };
+    (tools, forward)
 }

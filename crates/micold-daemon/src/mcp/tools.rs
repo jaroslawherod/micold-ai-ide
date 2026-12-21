@@ -96,6 +96,11 @@ pub async fn call(
         {
             return (done, None);
         }
+        if let Some(done) =
+            coordinator_route(&state, caller, gateway.as_ref(), &name, &arguments).await
+        {
+            return (done, None);
+        }
     }
     let own_daemon = gateway.as_ref().map(|g| g.own_daemon().clone());
     let merge_sessions = gateway.filter(|_| name == "list_sessions");
@@ -317,6 +322,58 @@ async fn peer_read(
             Err(error) => Err(peer_failure(error)),
         },
     )
+}
+
+/// The tools a coordinator's session makes against the orchestrator (#2778 M2, research R3).
+const COORDINATOR_TOOLS: &[&str] = &[
+    "create_worktree",
+    "create_session",
+    "get_session",
+    "list_sessions",
+    "read_session_output",
+    "send_session_input",
+    "delete_worktree",
+    "neighbourhood",
+];
+
+/// A coordinator session's project-qualified tool call goes to the orchestrator as a
+/// `CoordinatorCall`; its refusal row becomes the MCP error. `None`: not a coordinator's call.
+async fn coordinator_route(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    gateway: &dyn PeerGateway,
+    name: &str,
+    arguments: &Value,
+) -> Option<Result<Value, OpError>> {
+    if !COORDINATOR_TOOLS.contains(&name) {
+        return None;
+    }
+    let st = Arc::clone(state);
+    let is_coordinator = blocking(move || {
+        let (who, _) = resolve_caller(&st, caller)?;
+        Ok(who.role == micold_core::depth::Role::Coordinator)
+    })
+    .await
+    .unwrap_or(false);
+    if !is_coordinator {
+        return None;
+    }
+    let done = gateway
+        .coordinator_call(caller.0.to_string(), name.to_owned(), arguments.to_string())
+        .await;
+    Some(match done {
+        Ok(text) => serde_json::from_str(&text)
+            .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
+        Err(error) => Err(coordinator_failure(&error.code, error.message)),
+    })
+}
+
+/// The MCP error of an orchestrator refusal `code`; a code with no row is a service error.
+fn coordinator_failure(code: &str, message: String) -> OpError {
+    match micold_core::mcp::errors::refusal(code) {
+        Some(row) => OpError::new(row.category, message).with_code(row.code),
+        None => OpError::new(ErrorCategory::ServiceError, message),
+    }
 }
 
 /// `list_sessions` with a gateway: this daemon's rows and those of the other daemons of the
@@ -4040,5 +4097,22 @@ mod requester_tests {
         let mut args = json!({ "session": "zz:s2" });
         let done = peer_read(&state, sid(1), &gateway, "get_session", &mut args).await;
         assert_eq!(done.unwrap().unwrap_err().category, ErrorCategory::NotFound);
+    }
+}
+
+#[cfg(test)]
+mod coordinator_route_tests {
+    use super::*;
+
+    /// A refusal code with a table row keeps its code and category; an unknown one is a service
+    /// error. The message names no daemon.
+    #[test]
+    fn an_orchestrator_refusal_keeps_its_row() {
+        let known = coordinator_failure("project_not_assigned", "p".into());
+        assert_eq!(known.code, Some("project_not_assigned"));
+        assert_eq!(known.category, ErrorCategory::RefusedByPolicy);
+        let unknown = coordinator_failure("mystery", "x".into());
+        assert_eq!(unknown.code, None);
+        assert_eq!(unknown.category, ErrorCategory::ServiceError);
     }
 }

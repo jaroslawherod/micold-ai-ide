@@ -134,8 +134,20 @@ pub const REFUSALS: &[Refusal] = &[
     row(
         "project_not_assigned",
         ErrorCategory::RefusedByPolicy,
-        "reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names",
-        "use your own project, or ask the user to assign this one",
+        "the project named is not in the coordinator's selection (FR-010); nothing was created",
+        "ask the user to add the project to the coordinator's selection",
+    ),
+    row(
+        "invalid_argument",
+        ErrorCategory::InvalidInput,
+        "a coordinator call's argument is missing or not one non-empty string",
+        "fix the argument the message names and call again",
+    ),
+    row(
+        "internal",
+        ErrorCategory::ServiceError,
+        "the orchestrator could not carry out an allowed call",
+        "retry later; report the message to the user if it repeats",
     ),
     row(
         "worker_create_session",
@@ -441,7 +453,13 @@ mod tests {
                 a.code
             );
         }
-        for code in ["depth_limit", "no_capacity", "project_not_assigned"] {
+        for code in [
+            "depth_limit",
+            "no_capacity",
+            "project_not_assigned",
+            "invalid_argument",
+            "internal",
+        ] {
             assert!(refusal(code).is_some(), "{code}");
         }
     }

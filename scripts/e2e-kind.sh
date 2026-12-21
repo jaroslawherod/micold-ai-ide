@@ -58,7 +58,7 @@ set -euo pipefail
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 CHART="$ROOT/deploy/helm/micold"
-KNOWN_SUITES="ops restart link auth tokens refusal network ui"
+KNOWN_SUITES="ops restart link auth tokens coordinator refusal network ui"
 # Placeholder suites: name:blocking issue. Listed as skipped, no cargo test run (FR-013).
 PLACEHOLDERS="network:#1732 ui:#1954"
 BREAKAGES="command user volume dataDir opsPort"
@@ -158,7 +158,8 @@ DAEMON_IMAGE="micold-daemon:$IMAGE_TAG"
 FAKE_IMAGE="micold-fake-github:$IMAGE_TAG"
 IDP_IMAGE="micold-fake-idp:$IMAGE_TAG"
 want_tokens=0
-case " ${suites[*]} " in *" tokens "*) want_tokens=1 ;; esac
+# #2778 M2: the coordinator suite drives real daemons through the client API, so it runs on the tokens release.
+case " ${suites[*]} " in *" tokens "* | *" coordinator "*) want_tokens=1 ;; esac
 want_pod=0
 [ "${MICOLD_E2E_POD_MODE:-0}" = 1 ] && want_pod=1
 if [ "$want_pod" = 1 ]; then
@@ -304,6 +305,7 @@ note_rc() { [ "$rc" -ne 0 ] || rc=$1; }
 for s in "${suites[@]}"; do
   [ "$s" = refusal ] && continue
   [ "$s" = tokens ] && continue
+  [ "$s" = coordinator ] && continue
   [ "$s" = auth ] && continue
   run_suite "$s" || note_rc $?
 done
@@ -329,7 +331,8 @@ if [ "$want_tokens" = 1 ]; then
     kubectl --context "kind-$cluster" -n "$ns" apply -f - || note_rc $?
   kubectl --context "kind-$cluster" -n "$ns" wait pod/fake-github --for=condition=Ready --timeout=120s || note_rc $?
   if install_chart wait 300s -f "$CHART/ci/tokens.yaml"; then
-    run_suite tokens || note_rc $?
+    case " ${suites[*]} " in *" tokens "*) run_suite tokens || note_rc $? ;; esac
+    case " ${suites[*]} " in *" coordinator "*) run_suite coordinator || note_rc $? ;; esac
     # #2309: the pod-recovery test of the restart suite needs the real daemons this release has;
     # on the plain e2e release it skips.
     case " ${suites[*]} " in

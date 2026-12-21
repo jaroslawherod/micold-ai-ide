@@ -164,6 +164,9 @@ pub struct HookReceiver {
     /// turning the switch can rewrite its settings file (research R9). One lock over both, held
     /// while files are written, so a switch, a prepare and a forget never interleave.
     prepared: Mutex<Prepared>,
+    /// A workspace session's deny rules (#2778 FR-093), appended to its settings file by
+    /// [`with_workspace_deny`]; set before the session launches and kept across its restarts.
+    workspace_deny: Mutex<HashMap<Uuid, Vec<String>>>,
 }
 
 /// See [`HookReceiver::prepared`].
@@ -189,6 +192,7 @@ impl HookReceiver {
                 plan_usage: micold_core::plan_usage::DEFAULT_PLAN_USAGE_ENABLED,
                 sessions: HashMap::new(),
             }),
+            workspace_deny: Mutex::new(HashMap::new()),
         };
         Ok((receiver, listener))
     }
@@ -196,6 +200,15 @@ impl HookReceiver {
     /// A clone of the token registry, for the [`serve`] loop.
     pub fn tokens(&self) -> Tokens {
         Arc::clone(&self.tokens)
+    }
+
+    /// Give `session` a workspace's deny rules: its settings file, written at launch, carries them
+    /// beside the guard's (FR-093, FR-096).
+    pub fn set_workspace_deny(&self, session: SessionId, deny: Vec<String>) {
+        self.workspace_deny
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(session.0, deny);
     }
 
     /// Register (idempotently) a per-session token and return it. The same session always gets the
@@ -320,16 +333,21 @@ impl HookReceiver {
             }
         };
         let path = self.settings_file(session);
-        std::fs::write(
-            &path,
-            settings_json(
-                &url,
-                &token,
-                block.as_ref(),
-                status.guarded,
-                status.api_key_helper.as_deref(),
-            ),
-        )?;
+        let json = settings_json(
+            &url,
+            &token,
+            block.as_ref(),
+            status.guarded,
+            status.api_key_helper.as_deref(),
+        );
+        let deny = self
+            .workspace_deny
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .get(&session.0)
+            .cloned()
+            .unwrap_or_default();
+        std::fs::write(&path, with_workspace_deny(&json, &deny))?;
         Ok(path)
     }
 }
@@ -725,6 +743,35 @@ pub fn settings_json(
     serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
 }
 
+/// The per-session settings `json` with a workspace's deny rules appended (#2778, FR-093,
+/// FR-096): the managed rules and every non-harness repository's path rules anchored under
+/// `./<label>/` (`WorkspacePlan::deny`). Only `deny` grows; nothing is allowed, so no harness rule
+/// loosens them. A one-repository workspace passes no rules and the file is unchanged.
+pub fn with_workspace_deny(json: &str, deny: &[String]) -> String {
+    if deny.is_empty() {
+        return json.to_owned();
+    }
+    let mut doc: serde_json::Value =
+        serde_json::from_str(json).expect("the settings file is built by settings_json");
+    let rules = doc
+        .as_object_mut()
+        .expect("settings are an object")
+        .entry("permissions")
+        .or_insert_with(|| serde_json::json!({}))
+        .as_object_mut()
+        .expect("permissions are an object")
+        .entry("deny")
+        .or_insert_with(|| serde_json::json!([]));
+    if let Some(list) = rules.as_array_mut() {
+        for rule in deny {
+            if !list.iter().any(|r| r == rule) {
+                list.push(serde_json::Value::String(rule.clone()));
+            }
+        }
+    }
+    serde_json::to_string_pretty(&doc).expect("settings json is always serialisable")
+}
+
 /// The default per-session settings directory under the daemon's data dir. Falls back to the system
 /// temp dir if no data dir resolves (e.g. a headless CI environment).
 pub fn default_settings_dir() -> PathBuf {
@@ -932,6 +979,23 @@ mod tests {
         );
         assert!(!json.contains("mcp__micold__create_worktree"));
         assert!(!json.contains("\"allow\""));
+    }
+
+    #[test]
+    fn a_workspace_appends_its_anchored_denies_and_allows_nothing() {
+        let deny = vec!["Read(./web/secrets/**)".to_owned()];
+        for guarded in [false, true] {
+            let base = settings_json("http://h", "t", None, guarded, None);
+            let parsed: serde_json::Value =
+                serde_json::from_str(&with_workspace_deny(&base, &deny)).unwrap();
+            let rules = parsed["permissions"]["deny"].as_array().unwrap();
+            assert!(
+                rules.iter().any(|r| r == "Read(./web/secrets/**)"),
+                "{parsed}"
+            );
+            assert!(parsed["permissions"].get("allow").is_none());
+            assert_eq!(with_workspace_deny(&base, &[]), base);
+        }
     }
 
     #[test]

@@ -20,6 +20,7 @@ mod ws_support;
 
 mod claude_state_relay;
 mod coordinator_area_backup;
+mod coordinator_calls;
 mod coordinator_pods;
 mod coordinator_runtime_store;
 mod dispatch;
@@ -39,6 +40,7 @@ mod project_repositories;
 mod read_structured_events;
 mod restart;
 mod shutdown;
+mod start_flow;
 mod store_config;
 mod store_import;
 mod store_migrations;

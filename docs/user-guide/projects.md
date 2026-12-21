@@ -37,6 +37,26 @@ One repository of each project is its harness: the first one added, or the one y
 apply to the whole workspace; the other repositories add their own `CLAUDE.md` and skills, and their
 deny rules stay in force under their own folder. The orchestrator's own managed settings come
 first. The **Warnings** list under the repositories names skill clashes and files that could not be
-read; it stays empty until workers use multi-repository workspaces.
+read; it fills when a worker starts in a workspace and shows the newest first.
+
+### A workspace of several repositories
+
+A project with more than one repository gives each worker one workspace: a folder holding one
+worktree per repository, named by the repository's label, with the worker's single session started
+in the folder. A session is still one per workspace, not one per repository: that is the one
+deviation from "one session per worktree". All the worktrees are made or none is: when one
+repository cannot be reached, nothing is left behind and the refusal (`no_capacity`) names that
+repository, never a host.
+
+Precedence, highest first: the orchestrator's managed settings; deny rules of a repository's own
+`.claude/settings.json`, which hold only inside `./<label>/`; then the harness's settings, hooks,
+`.mcp.json`, `CLAUDE.md` and skills. A harness allow never loosens a managed rule or a repository's
+deny. A skill of the same name in two places is listed once, the harness's, and the settings page
+warns of the clash, naming the skill and both repositories.
+
+A hook of the harness runs with its working directory and `$CLAUDE_PROJECT_DIR` both set to the
+harness worktree; the `cwd` in the hook's input is the workspace folder. The harness and the
+repository list are read once when the worker starts: changing the harness later applies to the
+next worker only, and a running worker keeps the one it began with.
 
 A viewer sees the list and no control that changes it.

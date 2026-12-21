@@ -11,11 +11,12 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::json;
 
-use crate::mcp_structured::{listed, tools_of};
+use crate::mcp_structured::listed;
 use crate::relay::{
     binding_files, default_location, in_daemon, session_environments, start_session, Ending,
 };
 use crate::resume::{git_token_of_session_in, seed_script, DATA, IDENTITY, OWN, TASK_SOCK, URL};
+use crate::support::tools_of;
 use crate::support::{
     claude_sessions_lock, cloned_project, forget_tokens_of, map_project, ok, ready, restart_daemon,
     token_id, Api, DAEMONS,

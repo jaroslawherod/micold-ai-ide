@@ -126,6 +126,22 @@ pub struct StoredUnit {
     pub record: UnitRecord,
     /// The daemon the unit runs on (placement only).
     pub daemon: String,
+    /// The session the unit runs as, once started (#2778 M2, FR-097).
+    pub session_id: Option<String>,
+    /// The workspace the unit was started in; `None` for a one-repository project (FR-090).
+    pub workspace: Option<UnitWorkspace>,
+}
+
+/// The workspace a unit was started in, read once at start and kept (FR-097): a harness switched
+/// later applies only to new workers.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UnitWorkspace {
+    /// The repositories' labels, in label order; each is a directory under the workspace root.
+    pub repositories: Vec<String>,
+    /// The harness repository's label at start.
+    pub harness: Option<String>,
+    /// Each label's worktree directory on the daemon (source map).
+    pub sources: Vec<(String, String)>,
 }
 
 /// What a new unit needs: a project, a worktree, the daemon it starts on and the coordinator it
@@ -136,6 +152,8 @@ pub struct NewUnit {
     worktree: String,
     daemon: String,
     coordinator: Option<CoordinatorId>,
+    session_id: Option<String>,
+    workspace: Option<UnitWorkspace>,
 }
 
 impl NewUnit {
@@ -157,7 +175,33 @@ impl NewUnit {
             worktree,
             daemon: daemon.into(),
             coordinator: None,
+            session_id: None,
+            workspace: None,
         })
+    }
+
+    /// This unit with the session it started as (FR-097).
+    #[must_use]
+    pub fn with_session(mut self, session_id: impl Into<String>) -> Self {
+        self.session_id = Some(session_id.into());
+        self
+    }
+
+    /// This unit with the workspace it was started in, read once and kept (FR-097).
+    #[must_use]
+    pub fn with_workspace(mut self, workspace: UnitWorkspace) -> Self {
+        self.workspace = Some(workspace);
+        self
+    }
+
+    /// The session it started as.
+    pub fn session_id(&self) -> Option<&str> {
+        self.session_id.as_deref()
+    }
+
+    /// The workspace it was started in.
+    pub fn workspace(&self) -> Option<&UnitWorkspace> {
+        self.workspace.as_ref()
     }
 
     /// This unit, attributed to `coordinator` (#2460 R8: started on its dedicated daemon).

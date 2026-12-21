@@ -805,6 +805,22 @@ where
                             }
                         });
                     }
+                    Inbound::Coordinator {
+                        req,
+                        session,
+                        tool,
+                        args,
+                    } => {
+                        let (shared, tx) = (Arc::clone(shared), ping_tx.clone());
+                        tokio::spawn(async move {
+                            let result =
+                                super::coordinator_calls::answer(&shared, session, tool, args).await;
+                            let reply = DaemonMsg::CoordinatorAnswer { req, result };
+                            if let Ok(frame) = control_payload(&reply) {
+                                let _ = tx.send(Bytes::from(frame)).await;
+                            }
+                        });
+                    }
                     Inbound::Renew(csr_pem) => {
                         let reply = renew(shared, &mut identity, csr_pem).await;
                         if let Ok(reply) = control_payload(&reply) {
@@ -985,6 +1001,13 @@ enum Inbound {
         identity: micold_core::project_identity::ProjectIdentity,
         call: micold_core::mcp::peer::PeerOp,
     },
+    /// A `CoordinatorCall` from a daemon that announced `coordinator-call/1` (#2778 M2).
+    Coordinator {
+        req: u64,
+        session: String,
+        tool: String,
+        args: String,
+    },
     /// A daemon's `DaemonFacts` from a link that announced `daemon-facts/1` (#2452).
     Facts(micold_core::orchestrator::facts::DaemonFacts),
     /// A daemon's area backup from a link that announced `coordinator-area-backup/1` (#2460 M4).
@@ -1028,6 +1051,17 @@ fn inbound(hub: &Hub, daemon: &WireDaemonId, caps: Caps, payload: &[u8]) -> Inbo
                 req,
                 identity,
                 call,
+            },
+            Ok(ClientMsg::CoordinatorCall {
+                req,
+                session,
+                tool,
+                args,
+            }) => Inbound::Coordinator {
+                req,
+                session,
+                tool,
+                args,
             },
             Ok(ClientMsg::DaemonFacts { facts }) if facts_cap => Inbound::Facts(facts),
             Ok(ClientMsg::CoordinatorAreaBundle {

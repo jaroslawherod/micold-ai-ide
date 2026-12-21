@@ -61,6 +61,19 @@ const ALLOWED: &[(&str, &str, &str)] = &[
         "A file name in Claude Code's own config directory that the daemon links into the isolated \
          one (`~/.claude/CLAUDE.md`); never this repository's CLAUDE.md (#1532).",
     ),
+    (
+        "crates/micold-daemon/src/workspace_root.rs",
+        "CLAUDE.md",
+        "The harness's instruction file, copied into a workspace root the daemon lays out (and \
+         written into a temporary directory by its tests); never this repository's CLAUDE.md \
+         (#2778 FR-090).",
+    ),
+    (
+        "crates/micold-daemon/tests/one_session_per_worktree.rs",
+        "CLAUDE.md",
+        "A file the test writes into a temporary harness worktree and reads back from the \
+         workspace root it provisions; never this repository's CLAUDE.md (#2778 FR-090).",
+    ),
 ];
 
 /// This file, which is exempt from its own scan.

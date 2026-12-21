@@ -13,6 +13,7 @@ use micold_core::mcp::errors::ErrorCategory;
 use micold_core::mcp::peer::{PeerError, PeerOp, PeerReply};
 use micold_core::project_identity::ProjectIdentity;
 use micold_core::protocol::messages::ClientMsg;
+use micold_core::protocol::messages::CoordinatorCallError;
 use micold_core::protocol::routing::{control_payload, WireDaemonId};
 use tokio::sync::{mpsc, oneshot};
 
@@ -30,7 +31,26 @@ pub trait PeerGateway: Send + Sync {
         identity: ProjectIdentity,
         call: PeerOp,
     ) -> BoxFuture<'_, Result<PeerReply, PeerError>>;
+
+    /// A coordinator session's call of `tool` with JSON `args`, served by the orchestrator
+    /// (#2778 M2); the result is JSON text.
+    fn coordinator_call(
+        &self,
+        _session: String,
+        _tool: String,
+        _args: String,
+    ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
+        Box::pin(async {
+            Err(CoordinatorCallError {
+                code: "internal".to_owned(),
+                message: "this orchestrator does not serve coordinator calls".to_owned(),
+            })
+        })
+    }
 }
+
+type CoordinatorPending =
+    Mutex<HashMap<u64, oneshot::Sender<Result<String, CoordinatorCallError>>>>;
 
 type Pending = Mutex<HashMap<u64, oneshot::Sender<Result<PeerReply, PeerError>>>>;
 
@@ -41,6 +61,7 @@ pub struct LinkGateway {
     out: mpsc::Sender<Bytes>,
     next: AtomicU64,
     pending: Pending,
+    coordinator_pending: CoordinatorPending,
 }
 
 impl LinkGateway {
@@ -51,6 +72,7 @@ impl LinkGateway {
             out,
             next: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
+            coordinator_pending: Mutex::new(HashMap::new()),
         })
     }
 
@@ -63,6 +85,29 @@ impl LinkGateway {
             .remove(&req);
         if let Some(waiting) = waiting {
             let _ = waiting.send(result);
+        }
+    }
+
+    /// The orchestrator's `CoordinatorAnswer` to request `req`.
+    pub fn coordinator_answered(&self, req: u64, result: Result<String, CoordinatorCallError>) {
+        let waiting = self
+            .coordinator_pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&req);
+        if let Some(waiting) = waiting {
+            let _ = waiting.send(result);
+        }
+    }
+
+    fn coordinator_lost(&self, req: u64, why: &str) -> CoordinatorCallError {
+        self.coordinator_pending
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&req);
+        CoordinatorCallError {
+            code: "internal".to_owned(),
+            message: why.to_owned(),
         }
     }
 
@@ -82,6 +127,37 @@ impl LinkGateway {
 impl PeerGateway for LinkGateway {
     fn own_daemon(&self) -> &WireDaemonId {
         &self.own
+    }
+
+    fn coordinator_call(
+        &self,
+        session: String,
+        tool: String,
+        args: String,
+    ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
+        Box::pin(async move {
+            let req = self.next.fetch_add(1, Ordering::Relaxed);
+            let (tx, rx) = oneshot::channel();
+            self.coordinator_pending
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .insert(req, tx);
+            let frame = control_payload(&ClientMsg::CoordinatorCall {
+                req,
+                session,
+                tool,
+                args,
+            })
+            .map_err(|_| self.coordinator_lost(req, "the call could not be encoded"))?;
+            if self.out.send(Bytes::from(frame)).await.is_err() {
+                return Err(self.coordinator_lost(req, "the orchestrator link is down"));
+            }
+            match tokio::time::timeout(ANSWER_DEADLINE, rx).await {
+                Ok(Ok(result)) => result,
+                Ok(Err(_)) => Err(self.coordinator_lost(req, "the orchestrator link is down")),
+                Err(_) => Err(self.coordinator_lost(req, "the orchestrator did not answer")),
+            }
+        })
     }
 
     fn call(
@@ -136,5 +212,33 @@ impl PeerGateway for FakeGateway {
         self.seen.lock().unwrap().push(call);
         let answer = self.answers.lock().unwrap().remove(0);
         Box::pin(async move { answer })
+    }
+}
+
+#[cfg(test)]
+mod coordinator_tests {
+    use super::*;
+    use micold_core::protocol::envelope::HEADER_LEN;
+
+    /// A coordinator call leaves as a `CoordinatorCall` frame and returns the matching answer.
+    #[tokio::test]
+    async fn a_coordinator_call_waits_for_its_answer() {
+        let (out, mut frames) = mpsc::channel(4);
+        let gateway = LinkGateway::new(WireDaemonId::new("d1").unwrap(), out);
+        let g = Arc::clone(&gateway);
+        let call = tokio::spawn(async move {
+            g.coordinator_call("s1".into(), "create_worktree".into(), "{}".into())
+                .await
+        });
+        let frame = frames.recv().await.unwrap();
+        let Ok(ClientMsg::CoordinatorCall {
+            req, session, tool, ..
+        }) = serde_json::from_slice(&frame[HEADER_LEN..])
+        else {
+            panic!("not a CoordinatorCall")
+        };
+        assert_eq!((session.as_str(), tool.as_str()), ("s1", "create_worktree"));
+        gateway.coordinator_answered(req, Ok("{\"ref\":\"a / b\"}".into()));
+        assert_eq!(call.await.unwrap().unwrap(), "{\"ref\":\"a / b\"}");
     }
 }

@@ -64,7 +64,7 @@ A claim on a daemon's start-gate headroom while a start is in flight (FR-012).
 |---|---|---|
 | `tenant_id`, `id` | TEXT, PK | `id` runtime-set (UUID) |
 | `daemon_id` | TEXT | the candidate holding the claim; never sent to a client |
-| `unit_key` | TEXT | the coordinator and `project / worktree` the start is for; one open reservation per key |
+| `unit_ref` | TEXT | the coordinator and `project / worktree` the start is for; one open reservation per key |
 | `created_at` | BIGINT | unix seconds |
 | `expires_at` | BIGINT | `created_at + 120`; a reservation past it counts for nothing |
 

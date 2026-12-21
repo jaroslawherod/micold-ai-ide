@@ -67,6 +67,12 @@ impl ProjectIdentity {
         &self.0
     }
 
+    /// The identity a project cloned from `url` carries (`remote:host/path`), or `None` for a
+    /// local path or a malformed URL (#2778: which project of a daemon holds a repository).
+    pub fn from_remote_url(url: &str) -> Option<Self> {
+        normalise_remote(url).map(|normal| Self(format!("remote:{normal}")))
+    }
+
     /// Derive the identity of the project at `project_path` on `daemon`.
     ///
     /// `remotes` are the repository's remotes in config order; `override_value` is the value of
