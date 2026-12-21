@@ -1,0 +1,31 @@
+flow: feature
+issue: 2814
+slug: kanban-phase-capacity
+input: "Issue #2814: Workers manage work as a kanban with phase capacity (WIP limits). Spec answers the open questions with recommendations and marks which need jaro's decision; web board with n/limit and i18n; every milestone ships a kind e2e; 2-3 larger milestones; builds on #2286 and #2778; no overlap with PR #2812; no Antigravity changes."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+  - in-progress
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-yfjizu
+started: 2026-12-21
+phase: spec
+next_step: "Dispatch the round 1 spec review (opus) with /tmp/scratch-2814/spec-review-r1-prompt.txt, act on it, record the verdict; then the clarify unit asks jaro Q1 to Q7 of spec.md"
+prs: []
+milestones: []
+tasks: []
+decisions:
+  - id: D1
+    phase: spec
+    question: "Open questions Q1 to Q7 of the spec"
+    answer: "Spec written with the recommendations applied; jaro has not decided any of them yet"
+    by: agent-resolved
+    evidence: "spec.md, Decisions on the issue's open questions"
+reviews: []
+declined: []
+handover: None.
+escalation: None.
+followups: []
