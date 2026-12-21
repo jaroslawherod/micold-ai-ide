@@ -430,9 +430,10 @@ fn every_field_this_feature_added_is_present_in_one_protocol_source() {
     }
     assert_eq!(
         canonicalize(&messages).matches("provider: AiCli,").count(),
-        3,
-        "exactly three `provider: AiCli` fields ride the wire: one inbound on `SessionCreate`, one \
-         outbound on `SessionSummary`, and #2460's inbound `CoordinatorSessionStart`"
+        4,
+        "exactly four `provider: AiCli` fields ride the wire: one inbound on `SessionCreate`, one \
+         outbound on `SessionSummary`, #2460's inbound `CoordinatorSessionStart` and #2778's \
+         inbound `WorkspaceProvision`"
     );
 }
 

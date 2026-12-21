@@ -68,7 +68,11 @@ interface Workspace {
 /** Two worktrees, `api` the harness and `web` another, laid out under a workspace root. */
 function workspace(opts: { webHookLogs?: boolean } = {}): Workspace {
   const base = mkdtempSync(join(tmpdir(), "micold-e2e-harness-"));
-  const [api, web, root] = ["api", "web", "root"].map((d) => join(base, d));
+  const [api, web, root] = [
+    join(base, "api"),
+    join(base, "web"),
+    join(base, "root"),
+  ] as [string, string, string];
   const hookLog = join(base, "hook.log");
   writeFileSync(hookLog, "");
   put(join(api, "CLAUDE.md"), "API HARNESS");
@@ -99,7 +103,10 @@ function workspace(opts: { webHookLogs?: boolean } = {}): Workspace {
       },
     }),
   );
-  put(join(api, ".mcp.json"), JSON.stringify({ mcpServers: { apimcp: { command: "true" } } }));
+  put(
+    join(api, ".mcp.json"),
+    JSON.stringify({ mcpServers: { apimcp: { command: "true" } } }),
+  );
   put(join(web, "CLAUDE.md"), "WEB NESTED CLAUDE");
   put(join(web, "secrets/key.txt"), "secretW");
   put(join(web, "src/a.txt"), "webA");
@@ -118,7 +125,12 @@ function workspace(opts: { webHookLogs?: boolean } = {}): Workspace {
       hooks: opts.webHookLogs
         ? {
             PostToolUse: [
-              { matcher: "Read", hooks: [{ type: "command", command: `echo WEBHOOK >> ${hookLog}` }] },
+              {
+                matcher: "Read",
+                hooks: [
+                  { type: "command", command: `echo WEBHOOK >> ${hookLog}` },
+                ],
+              },
             ],
           }
         : {},
@@ -130,14 +142,20 @@ function workspace(opts: { webHookLogs?: boolean } = {}): Workspace {
   symlinkSync(web, join(root, "web"));
   put(join(root, "CLAUDE.md"), readFileSync(join(api, "CLAUDE.md"), "utf8"));
   put(join(root, ".mcp.json"), readFileSync(join(api, ".mcp.json"), "utf8"));
-  put(join(root, ".claude/settings.json"), readFileSync(join(api, ".claude/settings.json"), "utf8"));
+  put(
+    join(root, ".claude/settings.json"),
+    readFileSync(join(api, ".claude/settings.json"), "utf8"),
+  );
   put(
     join(root, ".claude/skills/lint/SKILL.md"),
     readFileSync(join(api, ".claude/skills/lint/SKILL.md"), "utf8"),
   );
   // The per-session `--settings` file: the anchored deny of `web` (FR-093).
   const settings = join(base, "session-settings.json");
-  writeFileSync(settings, JSON.stringify({ permissions: { deny: ["Read(./web/secrets/**)"] } }));
+  writeFileSync(
+    settings,
+    JSON.stringify({ permissions: { deny: ["Read(./web/secrets/**)"] } }),
+  );
   // A private CLAUDE_CONFIG_DIR that trusts the root, so project hooks load.
   const config = join(base, "config");
   put(
@@ -147,7 +165,16 @@ function workspace(opts: { webHookLogs?: boolean } = {}): Workspace {
       projects: { [root]: { hasTrustDialogAccepted: true } },
     }),
   );
-  return { base, root, api, web, hookLog, config, settings, stop: () => rmSync(base, { recursive: true, force: true }) };
+  return {
+    base,
+    root,
+    api,
+    web,
+    hookLog,
+    config,
+    settings,
+    stop: () => rmSync(base, { recursive: true, force: true }),
+  };
 }
 
 /** Run the CLI once in `ws.root` over the scripted `steps`. */
@@ -168,33 +195,81 @@ async function run(
         return;
       }
       bodies.push(body);
-      const j = JSON.parse(body) as { model: string; messages: { content: unknown }[] };
+      const j = JSON.parse(body) as {
+        model: string;
+        messages: { content: unknown }[];
+      };
       for (const m of j.messages) {
         if (!Array.isArray(m.content)) continue;
-        for (const c of m.content as { type: string; tool_use_id?: string; content?: unknown }[]) {
+        for (const c of m.content as {
+          type: string;
+          tool_use_id?: string;
+          content?: unknown;
+        }[]) {
           if (c.type === "tool_result" && c.tool_use_id) {
-            byId.set(c.tool_use_id, typeof c.content === "string" ? c.content : JSON.stringify(c.content));
+            byId.set(
+              c.tool_use_id,
+              typeof c.content === "string"
+                ? c.content
+                : JSON.stringify(c.content),
+            );
           }
         }
       }
       res.writeHead(200, { "content-type": "text/event-stream" });
       const ev = (type: string, data: object) =>
-        res.write(`event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`);
+        res.write(
+          `event: ${type}\ndata: ${JSON.stringify({ type, ...data })}\n\n`,
+        );
       ev("message_start", {
-        message: { id: `m${n}`, type: "message", role: "assistant", model: j.model, content: [], stop_reason: null, usage: { input_tokens: 1, output_tokens: 1 } },
+        message: {
+          id: `m${n}`,
+          type: "message",
+          role: "assistant",
+          model: j.model,
+          content: [],
+          stop_reason: null,
+          usage: { input_tokens: 1, output_tokens: 1 },
+        },
       });
       const step = steps[n];
       n += 1;
       if (step) {
-        ev("content_block_start", { index: 0, content_block: { type: "tool_use", id: `toolu_${n}`, name: step.name, input: {} } });
-        ev("content_block_delta", { index: 0, delta: { type: "input_json_delta", partial_json: JSON.stringify(step.input) } });
+        ev("content_block_start", {
+          index: 0,
+          content_block: {
+            type: "tool_use",
+            id: `toolu_${n}`,
+            name: step.name,
+            input: {},
+          },
+        });
+        ev("content_block_delta", {
+          index: 0,
+          delta: {
+            type: "input_json_delta",
+            partial_json: JSON.stringify(step.input),
+          },
+        });
         ev("content_block_stop", { index: 0 });
-        ev("message_delta", { delta: { stop_reason: "tool_use" }, usage: { output_tokens: 1 } });
+        ev("message_delta", {
+          delta: { stop_reason: "tool_use" },
+          usage: { output_tokens: 1 },
+        });
       } else {
-        ev("content_block_start", { index: 0, content_block: { type: "text", text: "" } });
-        ev("content_block_delta", { index: 0, delta: { type: "text_delta", text: "done" } });
+        ev("content_block_start", {
+          index: 0,
+          content_block: { type: "text", text: "" },
+        });
+        ev("content_block_delta", {
+          index: 0,
+          delta: { type: "text_delta", text: "done" },
+        });
         ev("content_block_stop", { index: 0 });
-        ev("message_delta", { delta: { stop_reason: "end_turn" }, usage: { output_tokens: 1 } });
+        ev("message_delta", {
+          delta: { stop_reason: "end_turn" },
+          usage: { output_tokens: 1 },
+        });
       }
       ev("message_stop", {});
       res.end();
@@ -207,10 +282,15 @@ async function run(
       const child = spawn(
         "claude",
         [
-          "-p", "go",
-          "--settings", ws.settings,
-          "--allowedTools", "Read", "Skill",
-          "--permission-mode", "default",
+          "-p",
+          "go",
+          "--settings",
+          ws.settings,
+          "--allowedTools",
+          "Read",
+          "Skill",
+          "--permission-mode",
+          "default",
           ...(extra.args ?? []),
         ],
         {
@@ -225,7 +305,7 @@ async function run(
             ANTHROPIC_BASE_URL: `http://127.0.0.1:${port}`,
             ANTHROPIC_API_KEY: "sk-test",
             ...(extra.env ?? {}),
-          },
+          } as unknown as NodeJS.ProcessEnv,
         },
       );
       child.on("error", fail);
@@ -240,7 +320,10 @@ async function run(
   };
 }
 
-const read = (path: string): Step => ({ name: "Read", input: { file_path: path } });
+const read = (path: string): Step => ({
+  name: "Read",
+  input: { file_path: path },
+});
 const DENIED = /denied by your permission settings/;
 
 test.describe("harness of a several-repository workspace (SC-015)", () => {
@@ -274,7 +357,10 @@ test.describe("harness of a several-repository workspace (SC-015)", () => {
   test("(c) a root skill shadows a nested one and a nested-only skill is found on demand", async () => {
     const ws = workspace();
     try {
-      const out = await run(ws, [read(join(ws.root, "web/src/a.txt")), { name: "Skill", input: { skill: "lint" } }]);
+      const out = await run(ws, [
+        read(join(ws.root, "web/src/a.txt")),
+        { name: "Skill", input: { skill: "lint" } },
+      ]);
       expect(out.saw("API LINT SKILL")).toBe(true);
       expect(out.saw("WEB LINT SKILL")).toBe(false);
       expect(out.saw("webonly")).toBe(true);
@@ -295,10 +381,14 @@ test.describe("harness of a several-repository workspace (SC-015)", () => {
       });
       expect(fallback.saw("WEB NESTED CLAUDE")).toBe(true);
       // The deny still holds with the directory added.
-      const denied = await run(ws, [read(join(ws.root, "web/secrets/key.txt"))], {
-        args: ["--add-dir", ws.web],
-        env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
-      });
+      const denied = await run(
+        ws,
+        [read(join(ws.root, "web/secrets/key.txt"))],
+        {
+          args: ["--add-dir", ws.web],
+          env: { CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD: "1" },
+        },
+      );
       expect(denied.results[0]).toMatch(DENIED);
     } finally {
       ws.stop();

@@ -486,6 +486,9 @@ jobs:
           key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('pnpm-lock.yaml') }}
       - name: Playwright browsers
         run: pnpm --filter @micold/client exec playwright install --with-deps ${{ matrix.browser }}
+      # The several-repository harness cases (#2778) drive the real CLI at the orchestrator image's pin.
+      - name: Claude Code CLI at the image's pin
+        run: npm install -g --omit=dev "@anthropic-ai/claude-code@$(sed -n 's/^ARG CLAUDE_CODE_VERSION=//p' Dockerfile.orchestrator)"
       - name: Web export for ws://127.0.0.1:8730/api/ws
         env:
           EXPO_PUBLIC_ORCHESTRATOR_URL: ws://127.0.0.1:8730/api/ws
