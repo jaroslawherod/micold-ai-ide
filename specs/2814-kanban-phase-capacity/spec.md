@@ -32,6 +32,9 @@
 The spec is written as if each recommendation were accepted. Every row marked **jaro** needs his
 decision and is a question for the clarify step; a different answer changes the requirements named.
 
+Clarify, 2026-12-21: Q1 to Q7 stand as recommended. jaro was asked on a card; until he answers, the recommendations are
+working assumptions, not his decision, and an answer that differs amends this spec and the plan.
+
 | # | Question | Recommendation, applied in this spec | Why | Decision | Changes |
 |---|---|---|---|---|---|
 | Q1 | Limits per project or global? | **Per project, plus one global cap.** A project's limits count the items of all coordinators in it. The global cap bounds the items in PLAN and IMPLEMENT over all projects (default 8) and stops new pulls only. | Review and CI pressure belong to a project; tokens and memory are shared by the install. Counting per coordinator would let two coordinators double a project's limit. | **jaro** | FR-010 to FR-015 |
@@ -234,8 +237,8 @@ advances, while another project still shows `n/2`.
 2. **Given** the user raises a limit, **Then** the board shows it, waiting items advance and the coordinator is
    told of the free slot, without a restart.
 3. **Given** the user lowers a limit below the current count, **Then** no item is moved or stopped, the
-   column shows for example `3/2`, and nothing raises the count until it is below the limit; items may still change
-   places one for one (FR-009).
+   column shows for example `3/2`, and no pull or forward move is admitted until the count is below the limit. Only the
+   exchange of FR-009, a return within the bound (FR-014) and a needed item (FR-019) are.
 4. **Given** a value that is not a whole number in range, **Then** it is refused with a message naming the
    field and nothing changes.
 5. **Given** a coordinator or worker session, **Then** it can read the limits and cannot change them.
@@ -430,8 +433,9 @@ keyboard and with a screen reader; no action depends on dragging.
   is refused. A new head commit, and every move out of REVIEW/SHIP, makes a given one void.
 - **FR-043**: After an approval the runtime MUST merge exactly the approved commits, once, also across a restart, with a
   merge method the repository allows (squash when allowed). It MUST merge only while every unmerged PR of the item is green
-  (FR-018), read at the merge: with checks pending or unreadable the merge waits and the item shows why; with a failed
-  check the item returns (FR-006). On success the item is DONE and its unit is closed without a further call.
+  (FR-018), read at the merge: with checks pending or unreadable, or with no checks while the project's setting does not count
+  that as green, the merge waits and the item shows why (for no checks the coordinator gets one event after 10 minutes, as
+  in FR-018); with a failed check the item returns (FR-006). On success the item is DONE and its unit is closed without a further call.
 - **FR-044**: A conflict, or a branch the repository requires to be up to date and is not, MUST void the approval and
   return the item to IMPLEMENT with that cause. Any other refusal keeps the item in REVIEW/SHIP with its reason and
   offers to try again.
