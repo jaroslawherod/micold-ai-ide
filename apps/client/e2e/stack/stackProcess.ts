@@ -80,6 +80,11 @@ export interface StackOptions {
   pathFirst?: string;
   /** Keeps the orchestrator and web server up when the daemon alone is stopped (its pid is in `<dir>/daemon.pid`). */
   daemonOptional?: boolean;
+  /**
+   * The start gate's MiB per worker (`MICOLD_LOCAL_START_GATE_PER_UNIT_MIB`, #2778 T056): a value
+   * above the host's memory gives a cap of one worker.
+   */
+  perUnitMib?: number;
 }
 
 /** Starts the stack on `dir` (a fresh directory when unset) and waits for the web server and the API. */
@@ -102,6 +107,7 @@ export async function startStack(dir = mkdtempSync(join(tmpdir(), "micold-e2e-st
           }
         : {}),
       ...(options.daemonOptional ? { MICOLD_LOCAL_DAEMON_OPTIONAL: "1" } : {}),
+      ...(options.perUnitMib ? { MICOLD_LOCAL_START_GATE_PER_UNIT_MIB: String(options.perUnitMib) } : {}),
       MICOLD_LOCAL_DIR: dir,
       MICOLD_LOCAL_API_PORT: String(STACK_API_PORT),
       MICOLD_LOCAL_WEB_PORT: String(STACK_WEB_PORT),

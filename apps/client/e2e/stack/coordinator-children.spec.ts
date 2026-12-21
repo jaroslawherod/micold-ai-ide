@@ -7,16 +7,9 @@
 // (playwright.stack.config.ts).
 import { join } from "node:path";
 import { type Browser, type Page } from "@playwright/test";
-import { asIdentity, expect, invite, test } from "./fixtures";
-import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
-
-const WEB = `http://127.0.0.1:${STACK_WEB_PORT}`;
-const OWNER = {
-  id: 7811,
-  login: "rook",
-  sub: "g-rook",
-  email: "rook@example.test",
-};
+import { coordinator, say, signIn, worker } from "./coordinatorSteps";
+import { expect, test } from "./fixtures";
+import { startStack, type Stack } from "./stackProcess";
 
 let stack: Stack;
 test.describe.configure({ mode: "serial" });
@@ -29,77 +22,6 @@ test.beforeAll(async () => {
 test.afterAll(async () => {
   await stack?.stop({ removeDir: true });
 });
-
-async function signIn(page: Page, first: boolean): Promise<void> {
-  await asIdentity(OWNER);
-  await page.goto(`${WEB}/`);
-  await expect(page).toHaveURL(/\/sign-in/);
-  if (first)
-    await page.goto(
-      `${page.url()}${page.url().includes("?") ? "&" : "?"}invite=${encodeURIComponent(await invite("owner"))}`,
-    );
-  await page.getByRole("button", { name: "Sign in with GitHub" }).click();
-  await expect(page.getByTestId("sidebar-coordinators")).toBeVisible({
-    timeout: 60_000,
-  });
-}
-
-/** Say `text` to the running coordinator and wait for one more `outcome` in its transcript. */
-async function say(page: Page, text: string, outcome: string): Promise<string> {
-  const view = page
-    .getByTestId("coordinator-chat")
-    .getByTestId("transcript-view");
-  const count = async () =>
-    (await view.innerText().catch(() => "")).split(outcome).length - 1;
-  const before = await count();
-  await page.getByLabel("Prompt", { exact: true }).fill(text);
-  await page.getByRole("button", { name: "Send", exact: true }).click();
-  await expect.poll(count, { timeout: 60_000 }).toBeGreaterThan(before);
-  return view.innerText();
-}
-
-/** Create and start coordinator `name` on the first project; its project label. */
-async function coordinator(page: Page, name: string): Promise<string> {
-  await page.getByTestId("new-coordinator-action").click();
-  const dialog = page.getByTestId("new-coordinator-dialog");
-  const boxes = dialog
-    .getByTestId("new-coordinator-projects")
-    .getByRole("checkbox");
-  await expect(boxes.first()).toBeVisible({ timeout: 30_000 });
-  await dialog.getByLabel("Name", { exact: true }).fill(name);
-  await boxes.first().click();
-  await dialog.getByTestId("new-coordinator-submit").click();
-  await expect(page.getByTestId("coordinator-page")).toBeVisible();
-  const project = (
-    await page.getByTestId("coordinator-projects").innerText()
-  ).trim();
-  await page.getByRole("button", { name: "Start", exact: true }).click();
-  await expect(page.getByTestId("coordinator-state")).toHaveText(
-    "State: running",
-    { timeout: 90_000 },
-  );
-  await expect(page.getByTestId("children-empty")).toBeVisible();
-  return project;
-}
-
-/** Start a worker in `project` on branch `branch` whose first prompt is `prompt`. */
-async function worker(
-  page: Page,
-  project: string,
-  branch: string,
-  prompt: string,
-): Promise<void> {
-  await say(
-    page,
-    `@tool create_worktree ${JSON.stringify({ project, branch })}`,
-    "tool create_worktree =>",
-  );
-  await say(
-    page,
-    `@tool create_session ${JSON.stringify({ ref: `${project} / ${branch}`, prompt })}`,
-    "tool create_session =>",
-  );
-}
 
 test("US3, US4, US9: children with live states, an escalated question answered from the page, the shell tells the user", async ({
   page,
@@ -270,6 +192,46 @@ test("US3, US4: a PR chip, close_unit's done row, a permission prompt, the coord
   // FR-025: a child whose session shows a permission prompt waits on the user.
   await worker(page, project, "kid-perm", "permission please");
   await expect(list).toContainText("waiting on you", { timeout: 30_000 });
+});
+
+// M4 follow-up (FR-036): a worker whose session the user ends from its transcript is gone: its
+// question shows asker gone within 60 s (the orchestrator's exit watch) and the user dismisses it.
+test("US4: ending a worker's session from the page closes its question asker gone", async ({
+  page,
+}) => {
+  await signIn(page, false);
+  const project = await coordinator(page, "fourth");
+  const ask = { subject: "Still there?", body: "", request_id: "rq-gone" };
+  await worker(
+    page,
+    project,
+    "kid-gone",
+    `@tool ask_coordinator ${JSON.stringify(ask)}`,
+  );
+  await say(
+    page,
+    `@tool escalate_question ${JSON.stringify({ request_id: ask.request_id })}`,
+    "tool escalate_question",
+  );
+  const card = page.getByTestId(`question-${ask.request_id}`);
+  await expect(card).toBeVisible({ timeout: 30_000 });
+  await page
+    .getByTestId("children-list")
+    .getByRole("link", { name: /waiting on you/ })
+    .first()
+    .click();
+  const transcript = page.getByTestId("child-transcript");
+  await transcript.getByTestId("session-menu").click();
+  await page.getByTestId("end-session-action").click();
+  const dialog = page.getByTestId("end-session-dialog");
+  await dialog.getByRole("button", { name: "End session" }).click();
+  await expect(dialog).toHaveCount(0, { timeout: 30_000 });
+  await page.getByTestId("child-back").click();
+  await expect(
+    page.getByTestId(`question-asker-gone-${ask.request_id}`),
+  ).toBeVisible({ timeout: 60_000 });
+  await page.getByTestId(`question-dismiss-${ask.request_id}`).click();
+  await expect(card).toHaveCount(0, { timeout: 30_000 });
 });
 
 async function secondWindow(browser: Browser): Promise<Page> {

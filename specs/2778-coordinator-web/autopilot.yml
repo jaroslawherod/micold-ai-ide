@@ -263,6 +263,27 @@ tasks:
       - gate: "kind e2e coordinator::messages"
         status: excluded
         reason: "not runnable here; CI runs it"
+  - id: "T062-wiring,T063,T064,T065,T058,M4-followup"
+    unit: "milestone unit M5+M6 2778 part 2"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator -- queue:: messages::; cargo test -p micold-core --lib client_api mcp::; cargo test -p micold-core --test main mcp_tools_catalog; cargo test -p micold-daemon --test mcp_audit_log --test mcp_binding_spawn"
+        status: run
+        result: "31 then 15 (ws) orchestrator, 105 client_api, 35 mcp, 69 catalog, 12 + 21 pass"
+      - gate: "jest protocol project; jest apps/client tests/coordinators tests/i18n; client lint, typecheck"
+        status: run
+        result: "413 protocol, 215 client pass; lint and typecheck clean"
+      - gate: "playwright pseudo, rtl, screenshots coordinator cases, chromium"
+        status: run
+        result: "4 passed"
+      - gate: "playwright stack coordinator-queue.spec.ts, coordinator-children.spec.ts (incl. the new asker-gone case), chromium"
+        status: run
+        result: "5 passed"
+      - gate: "playwright stack on firefox and webkit"
+        status: excluded
+        reason: "Firefox and WebKit are not installable in the cloud container; CI runs them"
   - id: S
     unit: spec unit
     model: opus
@@ -274,6 +295,12 @@ tasks:
         status: run
         result: round 1 CHANGES, fixed in af6faf4; round 2 CLEAN (2 MINOR, folded in by the clarify unit)
 decisions:
+  - id: D25
+    phase: implement
+    question: "T063 asks for queue RoleRows in micold-core policy.rs; T065 for drag reorder"
+    answer: "As D21 for the message tools: the queue tools ship as Operation::Message, and the orchestrator refuses a worker with the refusal row worker_queue (errors.rs) rather than a configurable RoleRow (a queue call from a worker has nothing to warn about). Reorder is Up/Down buttons per row (keyboard and screen-reader reachable, one reorder_queue_task each) instead of drag; recorded in drift-M5.md."
+    by: agent
+    evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs serve_queue; crates/micold-core/src/mcp/errors.rs worker_queue; apps/client/src/features/coordinators/QueuePane.tsx"
   - id: D21
     phase: implement
     question: "message_state.answer_id: the answer row's id is only known after its insert, but first-answer-wins must claim before the answer is stored (else a losing answer row would be delivered)"
