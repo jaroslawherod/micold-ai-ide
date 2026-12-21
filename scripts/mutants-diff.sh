@@ -8,6 +8,9 @@
 # --copy-vcs true keeps .git in cargo-mutants' scratch copy: tests that run git (micold-core's
 # documentation_is_not_read, via git check-attr) fail the unmutated baseline (exit 4) without it.
 #
+# MUTANTS_SHARD=k/n runs only shard k of n of the mutants (cargo-mutants --shard), so CI can split
+# them across jobs; each shard still builds and tests the unmutated baseline once.
+#
 # Writes <out-dir>/missed.txt and timeout.txt (mutants the tests did not catch) and a markdown
 # report to <out-dir>/summary.md, which is also appended to $GITHUB_STEP_SUMMARY when that is set.
 # Exit 0 when every mutant was caught or none applies; otherwise cargo-mutants' own code (2 missed,
@@ -28,6 +31,7 @@ git diff --no-color "$(git merge-base "$base" HEAD)" HEAD >"$out/pr.diff" || exi
 
 args=(mutants --in-diff "$out/pr.diff" --test-tool nextest --copy-vcs true --output "$out/raw")
 for g in "${globs[@]}"; do args+=(--file "$g"); done
+[ -z "${MUTANTS_SHARD:-}" ] || args+=(--shard "$MUTANTS_SHARD")
 cargo "${args[@]}"
 rc=$?
 

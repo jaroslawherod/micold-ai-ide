@@ -1,0 +1,249 @@
+# Coordinators and their state area
+
+A coordinator is an agent session that plans and supervises work across the projects you select for
+it. You create one with a name and a project selection (`create_coordinator`) and change the
+selection later (`set_coordinator_projects`); both are owner or operator requests on the
+orchestrator's client API (`/api/ws`). No agent session can call them.
+
+This page covers where a coordinator's session runs and what it keeps. Where the orchestrator
+provisions daemons through the `crd` backend ([Daemon templates](daemon-templates.md)), a created
+coordinator gets a daemon pod of its own (below); otherwise you choose the daemon.
+
+## A daemon of its own
+
+On a release whose provisioner uses the `crd` backend, `create_coordinator` also starts a daemon for
+the coordinator, in the background: one `DaemonInstance` of role `coordinator`, made from the
+template `provisioner.crd.template` with that template's `coordinator` CPU and memory. The
+orchestrator adds the coordinator's selected projects on that daemon by their repository URL, with
+its own credentials, then starts the coordinator's session in its state area there. The daemon
+shows in the provisioned daemons list as the coordinator's ([Provisioned
+daemons](provisioned-daemons.md#a-coordinators-daemon)); sessions you start on it are that
+coordinator's units.
+
+`get_coordinator_runtime` gives the placement `dedicated` and the state:
+
+| state | meaning |
+|---|---|
+| `starting` | its daemon is being made, is enrolling, or its session is starting |
+| `running` | its daemon is linked and its session runs |
+| `recovering` | its daemon was lost; a new one is being made and its session started there |
+| `failed` | three attempts failed; `cause` says why, `cause_detail` gives the last error |
+| `removing`, `removed` | it is being removed, or was |
+
+The coordinator is `running` only once its daemon has linked and the session has started. A start
+that fails (the daemon does not enrol within the bound, its pod cannot be scheduled, the quota
+refuses it, the daemon refuses the session) deletes that daemon and counts one attempt; after the
+third the coordinator is `failed` and no further daemon is made. `attempts` counts them.
+
+| cause | why |
+|---|---|
+| `coordinator.pod.not_enrolled` | the daemon was not online within the enrol bound (`provisioner.crd.enrolSeconds`, 120 s) |
+| `coordinator.pod.quota_exceeded` | the namespace quota refused the pod |
+| `coordinator.pod.unschedulable` | no node can take the pod |
+| `coordinator.pod.no_template` | the template is missing or cannot make pods; no daemon is made, the attempt counts |
+| `coordinator.pod.retention_keep` | the template keeps volume claims (`storage.retention: keep`); no attempt is made |
+| `coordinator.pod.failed` | any other failure, named in `cause_detail` |
+| `coordinator.pod.lost` | its daemon was lost (see below) again within ten minutes of running |
+| `coordinator.pod.session_ended` | its session ended again within ten minutes of running |
+
+A start while the daemon listener is not running waits for it and uses up no attempt.
+
+`start_coordinator {coordinator}` (owner or operator) starts a new series of three attempts for a
+`failed` coordinator, for instance after the template is fixed. It is refused `no_dedicated_pod` for
+a coordinator without a daemon of its own, `not_failed` while it is starting or running,
+`pods_unavailable` when the orchestrator cannot make daemons now (no coordinator template, or no
+cluster connection when it started; the coordinator stays `failed`), and `removed` for a removed
+one. `start_coordinator_session` is refused `dedicated_pod` for a coordinator with a daemon of its
+own.
+
+## When its pod is lost
+
+The orchestrator watches a running coordinator's daemon. Its pod counts as lost when:
+
+- its `DaemonInstance` is gone or failed (the pod and its claim were deleted, the node went away);
+- its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s);
+- its daemon comes back without the state area: its volume is new.
+
+A lost pod is retired: its daemon is removed from the provisioned daemons and its id revoked, so it
+is refused if it ever links again, and the coordinator's units that were running on it read
+`stopped` (they keep the daemon they ran on). The coordinator reads `recovering` while a new daemon
+is made from the template; once it links, the orchestrator restores the state area there from its
+latest backup (see *The backup to the orchestrator*), then starts a new session in it, and the
+coordinator is `running` again.
+
+The new session's first prompt says that the previous session was lost, and names the coordinator,
+its projects and each unit that was interrupted (project, worktree, attempt, PR). It ends with what
+became of the state area: restored from its last backup (naming the backup's commit, and that
+changes made after it may be missing), or gone, starting empty. It is written from the
+orchestrator's records alone and names no daemon. It is kept with the coordinator, so an
+orchestrator restarted during the recovery sends the same one.
+
+What is lost with a pod: the session's conversation, and whatever the state area held after its
+last backup; with no backup, the whole of `memory.md`, `decisions.md` and `notes/`. What is not: the
+coordinator, its projects, its units and their pull requests, which the orchestrator keeps. The
+coordinator's volume holds nothing a recovery needs: deleting the pod and its claim together loses
+only what the backup does not hold.
+
+When only the session ends and the daemon stays linked, the session is started again in the same
+state area, whose notes are kept; its prompt lists the coordinator's live units. A daemon that
+relinks within the bound with its session still running changes nothing.
+
+A recovery counts like a start: a loss within ten minutes of running uses up one attempt, and after
+the third in a row the coordinator is `failed`, cause `coordinator.pod.lost` (or
+`coordinator.pod.session_ended`). A restart of the orchestrator takes over the coordinator where
+it was: a start or recovery under way goes on with the same daemon, and no second daemon is made.
+
+## In the web client
+
+The sidebar's **Coordinators** section lists every coordinator by name with its state in words.
+**New coordinator** asks for a name and the projects it may use; each project shows how many
+repositories it holds. An empty name, no project ticked, or a name already in use is refused in
+words, and nothing is created. A row opens the coordinator's page: its state and projects, the
+actions **Start** (never started), **Start again** (after a failure), **Edit projects** and
+**Remove**, and its chat. The chat is the coordinator's own session; while the coordinator is not
+running, the chat is closed and says the state and its cause, for example *failed: it could not
+start*. After a recovery the chat notes that the earlier conversation is not restored. The page
+never names the daemon the coordinator runs on. A viewer sees the same page with no action. The
+list, the states and the chat follow the orchestrator's live feed; nothing on these pages polls.
+
+### Children
+
+Beside the chat, **Children** lists the workers the coordinator started, one row each: the project
+(one chip with its repository count), the state, the last activity and its pull requests, each as
+`project/repository #number`. The states are *working*, *waiting on you* (a question escalated to
+you, or a permission prompt), *ready for review* (it reported done with a pull request), *done*
+(the coordinator closed it), *failed* and *stopped*. Rows that need you come first, then the most
+recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
+child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
+to give the coordinator a goal. On a phone the chat, the children and **Needs you** are tabs.
+
+### Needs you
+
+**Needs you** holds the questions waiting for you: the ones the coordinator escalated, and every
+question of a coordinator that failed or was removed. Each shows its subject, text, the asking
+worker and its request id. Answer with free text or by picking an option; the answer reaches the
+asking session with the same request id, once, even if that session was resumed or restarted. The
+first answer wins: if the coordinator answered first, your answer is refused and the question shows
+who answered and what. When the asking session has ended, the question shows *asker gone* and can
+only be dismissed. A viewer reads the inbox but cannot answer.
+
+The shell counts the same questions: a badge on the coordinator's sidebar row, **Questions** in the
+status bar and **Questions for you** on the Overview. A browser notification fires once per newly
+waiting question when the page is hidden or another page is open. An answer clears the badge in
+every open window of yours.
+
+## Starting a coordinator's session
+
+`start_coordinator_session {coordinator, daemon}` starts the coordinator's session on a daemon you
+can reach. Without `daemon`, the orchestrator chooses one: an online daemon at the current version,
+with room for a session, that holds or can clone every repository of the coordinator's projects
+([Projects and their repositories](projects.md)); when none qualifies the start is refused
+`no_capacity`. The answer, and `get_coordinator_runtime {coordinator}` afterwards, give the
+coordinator's runtime: its state (`not_started`, `running`, `removed`), its session and the
+briefing it started with. Neither names the daemon.
+
+The session is briefed from the orchestrator's records: the coordinator's name and its selected
+projects. A coordinator with no selected project is allowed; its briefing says it has no projects.
+Emptying the selection of a running coordinator does not stop it.
+
+The start is refused when:
+
+| case | answer |
+|---|---|
+| the coordinator is the built-in `implicit` one | `implicit_coordinator` |
+| the coordinator was removed, or is being removed | `removed` |
+| the coordinator runs on another daemon | `running_elsewhere` |
+| the daemon is offline | `daemon_offline` |
+| the daemon is too old to hold a state area | `daemon_too_old` |
+| the coordinator has a daemon of its own | `dedicated_pod` |
+| a session already runs in the coordinator's state area there | `occupied` |
+| you are a viewer | `forbidden` |
+
+## Working in selected projects
+
+A coordinator works only in the projects selected for it. It starts workers with `create_worktree`
+and `create_session`, naming the project; the orchestrator places each worker on a host that has
+room and can reach every repository of the project. A call naming a project outside the selection
+is refused `project_not_assigned`: ask the user to add the project to the coordinator. A change of
+selection applies to the next call: workers already running in a removed project finish, and new
+ones are refused; a project added is usable at once.
+
+A coordinator reaches only its own workers. Results name the project and worktree as
+`project / worktree` and never a host. A worker cannot start workers: its `create_worktree` and
+`create_session` are refused.
+
+## The state area
+
+The session runs in the coordinator's **state area**: a folder on that daemon that belongs to the
+coordinator, not to any project. The daemon creates it on the first start, as a worktree of a small
+git repository under its data directory (`coordinator-areas/<coordinator id>/`), with:
+
+| file | what it holds |
+|---|---|
+| `memory.md` | what the coordinator learned |
+| `decisions.md` | the decisions it made |
+| `notes/` | anything else |
+| `coordinator.toml` | the coordinator's id and name |
+| `ledger.md` | its units, written by the orchestrator; the session must not edit it |
+
+Every change the session makes there is committed for it, about two seconds after the last write.
+The area is not a project: it is not listed among your projects and you cannot add, rename or
+remove it as one, nor create, delete, rename, include or exclude its worktrees. Only the
+orchestrator asks a daemon to create, write or remove an area.
+
+### What survives
+
+| event | the state area |
+|---|---|
+| the daemon restarts (same data directory) | kept, with its history |
+| the session's context is reset (`/clear`) or resumed | kept; the session stays bound to it |
+| the daemon's data directory is lost (a pod's volume deleted) | restored from the orchestrator's backup on the new daemon; with no usable backup, gone and the coordinator starts over |
+
+The orchestrator's records (the coordinator, its selection, its units) are never kept on the daemon,
+so losing a daemon loses at most the area's notes made since its last backup.
+
+### The backup to the orchestrator
+
+A coordinator with a daemon of its own has its state area backed up to the orchestrator. After each
+commit in the area its daemon sends the whole repository (every branch, with its history) over the
+daemon's link: five seconds after the last commit, or at the latest thirty seconds after the first
+commit not yet sent. When the daemon links again, it sends every area it holds once. The
+orchestrator keeps the latest backup of each coordinator in its database, and only one sent by the
+coordinator's current daemon; a daemon you started a coordinator's session on yourself is not
+backed up.
+
+A backup is at most 4 MiB. When the area grows past that, its daemon sends only its size: the
+orchestrator keeps the previous backup and marks it out of date, cause
+`coordinator.backup.over_cap`, until a backup within the limit arrives again.
+
+`get_coordinator_runtime {coordinator}` shows the stored backup as `backup`: its `head` (the area's
+last backed-up commit), its `size` in bytes, `received_at` (unix seconds) and, when it is out of
+date, its `cause`. It never carries the backup itself. The backup survives a restart of the
+orchestrator and is deleted when the coordinator is removed.
+
+### Restoring the backup
+
+When a coordinator with a backup gets a new daemon (after a loss, or when you start a `failed`
+coordinator again), the orchestrator sends the backup to that daemon before the session starts. The
+daemon rebuilds the area from it: the same files, the same `state` branch and history. A backup
+marked `coordinator.backup.over_cap` is still restored; it holds the area as it was at its `head`.
+An area the daemon already holds is left as it is.
+
+When the backup cannot be restored (it does not verify, or the daemon is too old to restore one),
+the session starts in a new, empty area, its first prompt says the area is gone, and the backup is
+marked `coordinator.backup.restore_failed`. The coordinator's state and attempts are not changed by
+that. The new area's next backup replaces the stored one, and the cause stays on it.
+
+A restore that gets no answer in time does not hold the session back: the session starts, and its
+prompt says restored when the daemon's area turns out to be there, gone when it does not.
+
+## Removing a coordinator
+
+`remove_coordinator {coordinator}` stops its session and removes its state area from every daemon
+that holds one, and its backup from the orchestrator. An offline daemon removes it when it next
+links. The coordinator then reads as `removed`, and every later request on it is refused.
+
+A coordinator with a daemon of its own reads `removing` first, which stops any start or recovery:
+a daemon being made is cancelled, and no new one is made. Its daemon is then removed with its pod,
+Secret and claim, and with them the state area. An orchestrator restarted during a removal finishes
+it.

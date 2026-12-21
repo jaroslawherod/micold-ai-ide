@@ -126,6 +126,10 @@ pub struct DaemonRecord {
     /// write it when the record is inserted; an upsert or save keeps a stored owner.
     #[serde(default)]
     pub owner: OwnerId,
+    /// The identities of the daemon's projects, as last announced or read from its catalogue
+    /// (#1727); kept while the daemon is offline and across a restart, so it can still be named.
+    #[serde(default)]
+    pub project_identities: Vec<crate::project_identity::ProjectIdentity>,
 }
 
 impl DaemonRecord {
@@ -155,6 +159,7 @@ impl DaemonRecord {
             last_seen: 0,
             tenant: TenantId::new(tenant),
             owner: OwnerId::Unowned,
+            project_identities: Vec::new(),
         }
     }
 }
@@ -223,6 +228,17 @@ mod tests {
         assert_eq!(owner.as_str(), "u1");
         assert_eq!(OwnerId::Unowned.as_str(), UNOWNED);
         assert_eq!(serde_json::to_string(&owner).unwrap(), r#""u1""#);
+    }
+
+    #[test]
+    fn a_record_without_project_identities_reads_empty_and_stored_ones_round_trip() {
+        let json = r#"{"id":"box","kind":"host","name":"b","protocol_version":80}"#;
+        let mut old: DaemonRecord = serde_json::from_str(json).unwrap();
+        assert!(old.project_identities.is_empty());
+        old.project_identities =
+            vec![crate::project_identity::ProjectIdentity::new("local:/x").unwrap()];
+        let text = serde_json::to_string(&old).unwrap();
+        assert_eq!(serde_json::from_str::<DaemonRecord>(&text).unwrap(), old);
     }
 
     #[test]

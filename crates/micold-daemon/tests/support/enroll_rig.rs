@@ -13,7 +13,7 @@ use micold_core::orchestrator::enroll::{CreateToken, EnrollmentService};
 use micold_core::orchestrator::{MemoryAuthStore, TenantId, UserId};
 use micold_daemon::orchestrator::ca_files::load_or_create;
 use micold_daemon::orchestrator::enroll_http::{
-    acceptor, ring_provider, serve, EnrollContext, ServerCert,
+    acceptor, ring_provider, serve, EnrollContext, ListenerSlot, ServerCert,
 };
 use rcgen::{CertificateParams, DistinguishedName, DnType, KeyPair, PKCS_ECDSA_P256_SHA256};
 use rustls::pki_types::{CertificateDer, ServerName};
@@ -28,6 +28,10 @@ pub struct Rig {
     pub audit: MemoryAuditStore,
     pub owner: UserId,
     pub data: tempfile::TempDir,
+    /// Triggered, the listener stops accepting (#1742: the drain); a deadline too long to fire.
+    pub stop: micold_daemon::orchestrator::shutdown::Shutdown,
+    /// Where `/listener/v1` is attached; unset, those paths fall through to `404`.
+    pub listener: ListenerSlot,
 }
 
 pub fn now() -> u64 {
@@ -58,8 +62,15 @@ pub async fn rig() -> Rig {
     ));
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let addr = listener.local_addr().unwrap();
-    let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(now)));
-    tokio::spawn(serve(listener, acceptor, ctx));
+    let mut ctx = EnrollContext::new(Arc::clone(&service), Arc::new(now));
+    let listener_slot = ListenerSlot::default();
+    ctx.listener = Arc::clone(&listener_slot);
+    let ctx = Arc::new(ctx);
+    let stop = micold_daemon::orchestrator::shutdown::Shutdown::with_deadline(
+        std::time::Duration::from_secs(3600),
+        || {},
+    );
+    tokio::spawn(serve(listener, acceptor, ctx, stop.clone()));
     Rig {
         addr,
         service,
@@ -68,6 +79,8 @@ pub async fn rig() -> Rig {
         audit,
         owner: UserId::new("owner").unwrap(),
         data,
+        stop,
+        listener: listener_slot,
     }
 }
 
@@ -86,6 +99,18 @@ impl Rig {
         body: &[u8],
         claimed_length: Option<usize>,
     ) -> (u16, String) {
+        self.request("POST", path, None, body, claimed_length).await
+    }
+
+    /// One raw `method` request, with an optional `Authorization` header: (status, body).
+    pub async fn request(
+        &self,
+        method: &str,
+        path: &str,
+        authorization: Option<&str>,
+        body: &[u8],
+        claimed_length: Option<usize>,
+    ) -> (u16, String) {
         let mut roots = rustls::RootCertStore::empty();
         let (_, pem) = x509_parser::pem::parse_x509_pem(self.ca_pem.as_bytes()).unwrap();
         roots.add(CertificateDer::from(pem.contents)).unwrap();
@@ -100,9 +125,10 @@ impl Rig {
             .connect(name, tcp)
             .await
             .unwrap();
+        let auth = authorization.map_or(String::new(), |a| format!("Authorization: {a}\r\n"));
         let head = format!(
-            "POST {path} HTTP/1.1\r\nHost: orch\r\nContent-Type: application/json\r\n\
-             Content-Length: {}\r\nConnection: close\r\n\r\n",
+            "{method} {path} HTTP/1.1\r\nHost: orch\r\nContent-Type: application/json\r\n\
+             {auth}Content-Length: {}\r\nConnection: close\r\n\r\n",
             claimed_length.unwrap_or(body.len())
         );
         tls.write_all(head.as_bytes()).await.unwrap();

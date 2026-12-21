@@ -3,7 +3,7 @@
 #
 #   classify-change.sh <base-ref> <head-ref>
 #
-# Writes `docs_only=`, `packaging=`, `daemon_runtime=`, `kube_paths=` and `reason=` to stdout in GITHUB_OUTPUT
+# Writes `docs_only=`, `packaging=`, `daemon_runtime=`, `kube_paths=`, `rust=` and `reason=` to stdout in GITHUB_OUTPUT
 # form, and any non-documentation paths to stderr so a surprising full run explains itself in the job log.
 #
 # Contract: specs/023-docs-only-ci-skip/contracts/classify-change.md
@@ -15,7 +15,9 @@
 # the attribute. `packaging` (attribute `micold-packaging`) gates no job since #1897;
 # `daemon_runtime` (attribute `micold-daemon-runtime`, #954) gates the sandbox real-runtime and
 # remote-sshd jobs; `client` (attribute `micold-client`, #1735) gates the TypeScript web client job;
-# `kube_paths` (attribute `micold-kube`, #1981) gates the chart and kind jobs. Unlike `docs_only`, which is true only when EVERY path matches, these err
+# `kube_paths` (attribute `micold-kube`, #1981) gates the chart and kind jobs; `rust` (attribute
+# `micold-rust`, #2382) is true when a touched path can change the Rust build, lint or tests (no job
+# is gated on it yet). Unlike `docs_only`, which is true only when EVERY path matches, these err
 # towards running: every failure path lands on `true`.
 #
 # Two rules govern everything below:
@@ -34,7 +36,7 @@
 
 set -uo pipefail
 
-# verdict <docs_only> <reason> [packaging] [daemon_runtime] [client] [kube_paths]; the path gates
+# verdict <docs_only> <reason> [packaging] [daemon_runtime] [client] [kube_paths] [rust]; the path gates
 # default to true, the safe side.
 verdict() {
   printf 'docs_only=%s\n' "$1"
@@ -42,6 +44,7 @@ verdict() {
   printf 'daemon_runtime=%s\n' "${4:-true}"
   printf 'client=%s\n' "${5:-true}"
   printf 'kube_paths=%s\n' "${6:-true}"
+  printf 'rust=%s\n' "${7:-true}"
   printf 'reason=%s\n' "$2"
   exit 0
 }
@@ -96,7 +99,7 @@ then
 fi
 
 if [ ! -s "$work/changed" ]; then
-  verdict true "no files changed" false false false false
+  verdict true "no files changed" false false false false false
 fi
 
 # `check-attr --stdin -z` answers for every path in one call. Its output is NUL-separated triples:
@@ -123,6 +126,7 @@ packaging="$(touches micold-packaging)"
 daemon_runtime="$(touches micold-daemon-runtime)"
 kube_paths="$(touches micold-kube)"
 client="$(touches micold-client)"
+rust="$(touches micold-rust)"
 
 total=0
 docs=0
@@ -142,7 +146,7 @@ if [ "$total" -eq 0 ]; then
 fi
 
 if [ "$docs" -eq "$total" ]; then
-  verdict true "$total documentation path(s)" "$packaging" "$daemon_runtime" "$client" "$kube_paths"
+  verdict true "$total documentation path(s)" "$packaging" "$daemon_runtime" "$client" "$kube_paths" "$rust"
 fi
 
 {
@@ -151,4 +155,4 @@ fi
 } >&2
 
 verdict false "$((total - docs)) non-documentation path(s) of $total" "$packaging" "$daemon_runtime" \
-  "$client" "$kube_paths"
+  "$client" "$kube_paths" "$rust"

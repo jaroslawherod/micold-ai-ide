@@ -92,3 +92,27 @@ async fn an_offline_daemon_is_refused_with_that_reason() {
         other => panic!("{other:?}"),
     }
 }
+
+/// #2460 M1 (review A F1): a client's request for a coordinator's state area is not relayed, for
+/// the daemon serves it on its link as the orchestrator's own: the client's conn ends instead.
+#[tokio::test]
+async fn a_clients_state_area_request_is_not_relayed() {
+    let orchestrator = Orchestrator::start().await;
+    let _alpha = Daemon::start(&orchestrator, "alpha").await;
+    let mut client = Client::connect(&orchestrator).await;
+    client.open("alpha", 1, "one").await;
+    client
+        .send(
+            "alpha",
+            1,
+            &ClientMsg::CoordinatorAreaRemove {
+                req: 5,
+                coordinator: "c-1".into(),
+            },
+        )
+        .await;
+    assert_eq!(
+        client.expect_ended("alpha", 1).await,
+        StreamEndReason::Closed
+    );
+}

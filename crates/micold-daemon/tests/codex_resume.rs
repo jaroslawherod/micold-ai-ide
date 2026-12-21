@@ -39,6 +39,8 @@ fn install_codex(bin: &Path, home: &Path) {
         r#"#!/bin/sh
 echo "$@" >> '{bin}/args.log'
 if [ "$1" != resume ]; then
+  # A test that needs every session running before any conversation exists holds this (#2761).
+  while [ -e '{bin}/hold' ]; do sleep 0.05; done
   id=$(printf '%08d-0000-4000-8000-%012d' $$ $$)
   dir='{home}/sessions/2026/10/09'
   mkdir -p "$dir"
@@ -80,9 +82,10 @@ if [ "$1" = export ]; then
 fi
 echo "$@" >> '{bin}/args.log'
 if [ "$1" != --session ]; then
-  # The conversation appears a moment after the start, as with the real CLI: both sessions of a
-  # test are running before either has one.
+  # The conversation appears a moment after the start, as with the real CLI. A test that needs
+  # every session running before any conversation exists holds this (#2761).
   sleep 1
+  while [ -e '{bin}/hold' ]; do sleep 0.05; done
   id="ses_$$"
   printf '{{"id":"%s","title":"t","created":4102444800000,"updated":4102444800000,"directory":"%s"}}' "$id" "$(pwd -P)" > "$store/$id.json"
 fi
@@ -211,6 +214,25 @@ impl Fixture {
             .collect()
     }
 
+    /// How many conversations the stand-in CLI has recorded in its store.
+    fn recorded_conversations(&self) -> usize {
+        let count = |dir: &Path, ext: &str| {
+            std::fs::read_dir(dir)
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter(|e| e.path().extension().is_some_and(|x| x == ext))
+                .count()
+        };
+        match self.cli {
+            AiCli::OpenCode => count(&self.bin.join("recorded"), "json"),
+            _ => ["2026/10/09"]
+                .iter()
+                .map(|day| count(&self.config_dir.join("sessions").join(day), "jsonl"))
+                .sum(),
+        }
+    }
+
     async fn until(&self, what: &str, mut done: impl FnMut(&Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(20);
         while !done(self) {
@@ -318,12 +340,28 @@ async fn two_opencode_sessions_in_one_directory_never_resume_each_others_convers
 async fn never_cross_resume(cli: AiCli) {
     let _guard = ENV.lock().await;
     let f = Fixture::new(cli, &[1, 2]).await;
+    // Both sessions run before either records a conversation. Without the hold, session 1's binder
+    // could poll before session 2 started, bind the only conversation it saw and stop, and the
+    // poll wait below then timed out on a loaded runner (#2761).
+    let hold = f.bin.join("hold");
+    std::fs::write(&hold, "").unwrap();
     f.start(&f.state, 1, LaunchMode::Fresh).await;
     f.start(&f.state, 2, LaunchMode::Fresh).await;
-    f.until("both conversations", |f| f.argument_lines().len() == 2)
+    f.until("both sessions running", |f| f.argument_lines().len() == 2)
         .await;
+    std::fs::remove_file(&hold).unwrap();
+    f.until("both conversations", |f| {
+        f.argument_lines().len() == 2 && f.recorded_conversations() == 2
+    })
+    .await;
     // Two conversations, two running sessions: nothing says which is whose, so nothing is bound.
-    tokio::time::sleep(Duration::from_secs(6)).await;
+    // Wait for the binder to have looked at both (a poll that began after they exist), not for a
+    // fixed time: a binder that has not polled yet has not refused anything.
+    let seen = micold_daemon::state::bind_polls_started();
+    f.until("a bind poll after both conversations", |_| {
+        micold_daemon::state::bind_polls_started() >= seen + 2
+    })
+    .await;
     assert!(!f.binding(1).exists() && !f.binding(2).exists());
 
     // Restarting an unbound session starts fresh, and is not refused as "no longer has it".

@@ -5,6 +5,7 @@
 //! Uses a Regular (shell) session so the test spawns the platform shell — no `claude` binary needed.
 //! The AI-CLI spawn path is compile-covered by the same `start_session` code.
 
+use micold_core::depth::{Depth, Standing};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -294,6 +295,7 @@ fn create_session_adds_a_daemon_owned_session_to_the_catalog() {
             AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
 
@@ -588,6 +590,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             AiCli::ClaudeCode,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
     let copilot = state
@@ -597,6 +600,7 @@ fn a_created_session_records_the_cli_the_client_chose() {
             AiCli::Copilot,
             Some(false),
             micold_core::occupancy::Additional::No,
+            Standing::worker(Depth(0)),
         )
         .expect("create must succeed");
 
@@ -1868,7 +1872,7 @@ fn starting_a_session_whose_directory_is_gone_reports_failed_with_the_directory(
 ///
 /// The service offers a CLI when a session in that directory would find it (FR-003b). The launch
 /// gate re-checks at start (FR-010), and if it walked the service's own `PATH` it would refuse the
-/// very CLI the service had just offered: a desktop-started service lacks the version manager's
+/// very CLI the service had just offered: a login-started service lacks the version manager's
 /// directory that the session's environment has. The stub records its argv, so the test also
 /// shows the spawn itself found the CLI on the session's `PATH`, which is what the gate promises.
 #[test]

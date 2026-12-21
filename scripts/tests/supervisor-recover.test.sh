@@ -13,7 +13,7 @@ L="$tmp/supervisor.md"
 NOW=100000
 
 # rs <file> <state> [since]: a run-status JSON in the shape of `run-status.sh --json`.
-rs() { jq -nc --arg s "$2" --argjson t "${3:-$((NOW - 100))}" '{state: $s, since: $t, ledger: "specs/x/autopilot.md"}' > "$1"; }
+rs() { jq -nc --arg s "$2" --argjson t "${3:-$((NOW - 100))}" '{state: $s, since: $t, ledger: "specs/x/autopilot.yml"}' > "$1"; }
 # sess <ref> [lifecycle activity parent last_activity context_tokens]: one `list_sessions` row;
 # an empty argument leaves the field out.
 sess() {
@@ -166,7 +166,7 @@ check "unknown run-status state exits 2" 2 'state' cls "$(rs odd.json sideways; 
 # --- M2: Interventions rows, ladder, deaths, escalation (#1814) --------------------------------
 # cb <branch> <run.json> <sessions.json> [more args]: classify session s-1 of <branch>.
 cb() { local b="$1"; shift; cls "$@" --branch "$b"; }
-rss() { jq -nc --arg s "$2" --argjson t "$3" '{state: $s, since: $t, ledger: "specs/x/autopilot.md"}' > "$1"; }
+rss() { jq -nc --arg s "$2" --argjson t "$3" '{state: $s, since: $t, ledger: "specs/x/autopilot.yml"}' > "$1"; }
 
 # T009: record (FR-010)
 L2="$tmp/sup2.md"
@@ -255,7 +255,7 @@ check "escalation: rows oldest first, only that branch" 0 '^5 restart\|'"$((NOW 
 check "escalation: missing arguments exit 2" 2 'usage' "$SUP" recover escalation --ledger "$L" 12 e1
 
 # --- M3 T017: skill text (FR-001a, FR-003, FR-012, FR-013, FR-016, Edge Cases) -----------------
-K="$ROOT/.claude/skills/autopilot-supervisor/SKILL.md"
+K="$ROOT/.claude/skills/coordinator/supervisor.md"
 # sec <from> <to>: the skill's text from heading `## <from>` up to heading `## <to>`.
 sec() { awk -v a="## $1" -v b="## $2" '$0 == a {on = 1} on && $0 == b && $0 != a {exit} on' "$K"; }
 # in_order <from> <to> <token>...: each token's first occurrence in the section lies after the

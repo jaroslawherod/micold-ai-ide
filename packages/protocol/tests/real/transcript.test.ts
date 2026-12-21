@@ -45,6 +45,27 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     ]);
   });
 
+  it("ignores the session's command list on open and its unsolicited updates (#2351, new orchestrator, old client)", async () => {
+    const { transport, lastId, events } = await opened();
+    const commands = [{ name: "new-skill", kind: "skill" }];
+    expect(() => {
+      transport.deliver({
+        id: lastId(),
+        type: "transcript_opened",
+        session: "s9",
+        entries: [entry(1, "hi")],
+        commands,
+        commands_seq: 3,
+      });
+      transport.deliver({ type: "transcript_commands", session: "s9", seq: 4, commands });
+      transport.deliver({ type: "transcript_entries", session: "s9", entries: [entry(2, "hello")] });
+    }).not.toThrow();
+    expect(events).toEqual([
+      { type: "opened", entries: [entry(1, "hi")] },
+      { type: "entries", entries: [entry(2, "hello")] },
+    ]);
+  });
+
   it("passes a refusal on with its reason", async () => {
     const { transport, lastId, events } = await opened();
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "not_authorized", message: "no" });
@@ -164,6 +185,19 @@ describe("RealOrchestratorApi transcript (#2061 M3b)", () => {
     expect(transport.sent.at(-1)).not.toHaveProperty("effort");
     transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_effort", message: "x" });
     await expect(cleared).rejects.toEqual(new ApiError("refused", "invalid_effort"));
+  });
+
+  it("sets the model, or the default with no model key (#2344 FR-009)", async () => {
+    const { api, transport, lastId } = await connected();
+    const set = api.setModel({ daemon: d1, session: s9 }, "opus");
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_model", daemon: "d1", session: "s9", model: "opus" });
+    transport.deliver({ id: lastId(), type: "ok" });
+    await expect(set).resolves.toBeUndefined();
+    const cleared = api.setModel({ daemon: d1, session: s9 }, null);
+    expect(transport.sent.at(-1)).toMatchObject({ type: "set_model", daemon: "d1", session: "s9" });
+    expect(transport.sent.at(-1)).not.toHaveProperty("model");
+    transport.deliver({ id: lastId(), type: "error", code: "refused", reason: "invalid_model", message: "x" });
+    await expect(cleared).rejects.toEqual(new ApiError("refused", "invalid_model"));
   });
 });
 

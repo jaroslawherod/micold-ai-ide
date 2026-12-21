@@ -28,6 +28,8 @@ fn project(id: &str, daemon_id: &str) -> Project {
         daemon_id: daemon_id.into(),
         name: format!("{id} repo"),
         clone: None,
+        identity: String::new(),
+        coordinator: None,
     }
 }
 
@@ -57,12 +59,16 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         display_name: None,
         exit_status: None,
         effort: None,
+        model: None,
         permission_mode: None,
         auto_unavailable: false,
+        lost_to_oom: false,
+        waiting_for_memory: false,
         reachable: true,
         attention: false,
         agents: Vec::new(),
         env_received: Vec::new(),
+        binding_notice: None,
         start_failure: None,
     }
 }
@@ -97,6 +103,7 @@ fn base() -> Snapshot {
             session("s5", "d2:p1#", Working),
             session("s6", "d2:p1#wt-b", Error),
         ],
+        ..Snapshot::default()
     }
 }
 
@@ -279,7 +286,7 @@ fn an_upsert_after_a_gone_row_lands_last() {
     let after = apply(
         &start,
         &[ChangeKind::Upsert {
-            entity: Entity::Session(new.clone()),
+            entity: Box::new(Entity::Session(new.clone())),
             after_key: Some("gone".into()),
         }],
     );

@@ -50,6 +50,11 @@ export function remove(entry: OverlayEntry): void {
   if (at >= 0) stack.splice(at, 1);
 }
 
+/** How many overlays are open. */
+export function depth(): number {
+  return stack.length;
+}
+
 /** Whether no overlay is open (the gate for global shortcuts). */
 export function isEmpty(): boolean {
   return stack.length === 0;

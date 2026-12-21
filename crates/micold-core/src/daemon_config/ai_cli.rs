@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use super::{AiCli, CliId};
+use super::{AiCli, ClaudeProvider, CliId};
 
 /// The endpoint variable `api_base_url` sets, for the CLIs that have one (contract row
 /// `api_base_url`). `None` for a CLI `validate.rs`'s V7 already refuses the key for.
@@ -19,6 +19,52 @@ pub fn api_base_url_variable(cli: CliId) -> Option<&'static str> {
         CliId::ClaudeCode => Some("ANTHROPIC_BASE_URL"),
         CliId::Codex => Some("OPENAI_BASE_URL"),
         CliId::Copilot | CliId::Pi | CliId::Opencode => None,
+    }
+}
+
+/// What `provider` reserves in `ai.cli.env` and `session.env` (#1952, contracts/claude-provider.md):
+/// the route variables the daemon sets, and those that would override the route.
+pub const PROVIDER_RESERVED_VARIABLES: [&str; 14] = [
+    "CLAUDE_CODE_USE_BEDROCK",
+    "CLAUDE_CODE_USE_VERTEX",
+    "CLAUDE_CODE_USE_FOUNDRY",
+    "AWS_SHARED_CREDENTIALS_FILE",
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "ANTHROPIC_FOUNDRY_API_KEY",
+    "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+    "AWS_BEARER_TOKEN_BEDROCK",
+    "AWS_ACCESS_KEY_ID",
+    "AWS_SECRET_ACCESS_KEY",
+    "AWS_SESSION_TOKEN",
+    "CLAUDE_CODE_USE_MANTLE",
+    "ANTHROPIC_API_KEY",
+    "CLAUDE_CODE_OAUTH_TOKEN",
+];
+
+/// The variables the daemon sets on the Claude Code launch for `provider` (#1952). Bedrock and
+/// Vertex point at the credential file's path; Foundry carries its API key itself, so `file_content`
+/// (the file's content, read at launch) is trimmed into `ANTHROPIC_FOUNDRY_API_KEY` and ignored for
+/// the other two. The content is never stored: the caller holds it only for this call.
+pub fn provider_env(
+    provider: ClaudeProvider,
+    file: &Path,
+    file_content: &str,
+) -> Vec<(String, String)> {
+    let pair = |k: &str, v: String| (k.to_string(), v);
+    let path = file.display().to_string();
+    match provider {
+        ClaudeProvider::Bedrock => vec![
+            pair("CLAUDE_CODE_USE_BEDROCK", "1".into()),
+            pair("AWS_SHARED_CREDENTIALS_FILE", path),
+        ],
+        ClaudeProvider::Vertex => vec![
+            pair("CLAUDE_CODE_USE_VERTEX", "1".into()),
+            pair("GOOGLE_APPLICATION_CREDENTIALS", path),
+        ],
+        ClaudeProvider::Foundry => vec![
+            pair("CLAUDE_CODE_USE_FOUNDRY", "1".into()),
+            pair("ANTHROPIC_FOUNDRY_API_KEY", file_content.trim().to_string()),
+        ],
     }
 }
 
@@ -306,6 +352,8 @@ mod tests {
             env: BTreeMap::new(),
             sign_in_file: None,
             token_file: None,
+            provider: None,
+            provider_file: None,
             api_key_file: None,
             settings_file: None,
             place: Vec::new(),
@@ -504,6 +552,62 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    #[test]
+    fn provider_env_maps_each_provider_to_its_variables() {
+        let path = Path::new("/run/secrets/p");
+        let env = |p| provider_env(p, path, "  the-key\n");
+        assert_eq!(
+            env(ClaudeProvider::Bedrock),
+            [
+                ("CLAUDE_CODE_USE_BEDROCK".to_string(), "1".to_string()),
+                (
+                    "AWS_SHARED_CREDENTIALS_FILE".to_string(),
+                    "/run/secrets/p".to_string()
+                ),
+            ]
+        );
+        assert_eq!(
+            env(ClaudeProvider::Vertex),
+            [
+                ("CLAUDE_CODE_USE_VERTEX".to_string(), "1".to_string()),
+                (
+                    "GOOGLE_APPLICATION_CREDENTIALS".to_string(),
+                    "/run/secrets/p".to_string()
+                ),
+            ]
+        );
+        assert_eq!(
+            env(ClaudeProvider::Foundry),
+            [
+                ("CLAUDE_CODE_USE_FOUNDRY".to_string(), "1".to_string()),
+                (
+                    "ANTHROPIC_FOUNDRY_API_KEY".to_string(),
+                    "the-key".to_string()
+                ),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_content_reaches_only_foundrys_key_and_every_variable_it_sets_is_reserved() {
+        for p in [ClaudeProvider::Bedrock, ClaudeProvider::Vertex] {
+            let env = provider_env(p, Path::new("/p"), "secret-content");
+            assert!(env.iter().all(|(_, v)| !v.contains("secret-content")));
+        }
+        for p in [
+            ClaudeProvider::Bedrock,
+            ClaudeProvider::Vertex,
+            ClaudeProvider::Foundry,
+        ] {
+            for (name, _) in provider_env(p, Path::new("/p"), "k") {
+                assert!(
+                    PROVIDER_RESERVED_VARIABLES.contains(&name.as_str()),
+                    "{name}"
+                );
+            }
+        }
     }
 
     #[test]

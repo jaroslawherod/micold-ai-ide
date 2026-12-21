@@ -162,8 +162,8 @@ test("two transcripts never mix when switching between sessions", async ({ page 
   await signIn(page);
   const rows = page.getByTestId("session-row");
   const content = page.getByTestId("session-content");
-  // Each mock transcript greets with its own session id.
-  const shown = async () => ((await content.textContent()) ?? "").match(/Hello from (\S+?)(?=Assistant)/)?.[1];
+  // Each mock transcript greets with its own session id (no role caption follows it since 2296).
+  const shown = async () => ((await content.textContent()) ?? "").match(/Hello from ((?:[a-z]\d+-?)+)/)?.[1];
   await rows.nth(0).click();
   await expect.poll(shown).toBeTruthy();
   const a = (await shown())!;

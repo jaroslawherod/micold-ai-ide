@@ -26,6 +26,7 @@ use tokio_rustls::TlsAcceptor;
 use super::ca_files::{load_or_create, CaMaterial};
 use super::db::{SqlAuditStore, SqlAuthStore, StoreHandle};
 use super::http_min;
+use super::listener_api::ListenerApi;
 
 /// The longest request body accepted.
 pub const MAX_BODY: usize = 16 * 1024;
@@ -100,8 +101,13 @@ pub struct EnrollContext {
     pub service: Arc<EnrollmentService>,
     /// Unix seconds now.
     pub clock: Arc<dyn Fn() -> u64 + Send + Sync>,
+    /// The listener's `/listener/v1` endpoint (#2689), set only when the listener is enabled.
+    pub listener: ListenerSlot,
     limiter: FailureLimiter,
 }
+
+/// Where the `/listener/v1` endpoint is attached once its minter exists (#2689).
+pub type ListenerSlot = Arc<std::sync::OnceLock<Arc<ListenerApi>>>;
 
 impl EnrollContext {
     /// A context over `service`, reading time from `clock`.
@@ -109,6 +115,7 @@ impl EnrollContext {
         Self {
             service,
             clock,
+            listener: ListenerSlot::default(),
             limiter: FailureLimiter::default(),
         }
     }
@@ -163,6 +170,16 @@ pub fn ring_provider() -> Arc<rustls::crypto::CryptoProvider> {
     Arc::new(rustls::crypto::ring::default_provider())
 }
 
+/// Installs ring as rustls' process-wide default provider, once; a later call is a no-op. The
+/// binary links both ring and aws-lc-rs (ureq's platform verifier), so rustls cannot choose one and
+/// `kube::Client` (which takes the process default) panics without this (#2689). The orchestrator
+/// and the listener call it before anything builds a TLS config.
+pub fn install_process_provider() {
+    if rustls::crypto::CryptoProvider::get_default().is_none() {
+        let _ = Arc::unwrap_or_clone(ring_provider()).install_default();
+    }
+}
+
 /// A TLS acceptor presenting `cert`, TLS 1.2 and 1.3 on the ring provider, no client certificate.
 pub fn acceptor(cert: Arc<ServerCert>) -> io::Result<TlsAcceptor> {
     let config = rustls::ServerConfig::builder_with_provider(ring_provider())
@@ -178,20 +195,29 @@ pub async fn serve(
     listener: TcpListener,
     acceptor: TlsAcceptor,
     ctx: Arc<EnrollContext>,
+    shutdown: super::shutdown::Shutdown,
 ) -> io::Result<()> {
     loop {
-        let (stream, peer) = match listener.accept().await {
-            Ok(conn) => conn,
-            Err(e) => {
-                tracing::warn!(error = %e, "enrollment accept failed");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
+        // After the stop signal nothing new is accepted (#1742, FR-007); an exchange begun is a
+        // short request and ends by itself.
+        let (stream, peer) = tokio::select! {
+            () = shutdown.token().cancelled() => return Ok(()),
+            accepted = listener.accept() => match accepted {
+                Ok(conn) => conn,
+                Err(e) => {
+                    tracing::warn!(error = %e, "enrollment accept failed");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
         };
         let (acceptor, ctx) = (acceptor.clone(), Arc::clone(&ctx));
-        tokio::spawn(async move {
+        // Tracked: the drain waits for an exchange begun, so a one-time token redeemed is not
+        // left without its certificate delivered or the pool closed under the write. Bounded by
+        // `IO_TIMEOUT`.
+        tokio::spawn(shutdown.tracker().track_future(async move {
             let _ = connection(stream, peer.ip(), acceptor, &ctx).await;
-        });
+        }));
     }
 }
 
@@ -228,6 +254,23 @@ where
         Ok(head) => head,
         Err(_) => return Ok(error_reply(400, "malformed_request")),
     };
+    if ListenerApi::owns(head.path()) {
+        if let Some(api) = ctx.listener.get() {
+            let body = if head.method == "POST" {
+                match http_min::read_body(stream, &head, MAX_BODY).await? {
+                    Ok(body) => body,
+                    Err(http_min::Refused::TooLarge) => return Ok(error_reply(413, "too_large")),
+                    Err(http_min::Refused::Malformed) => {
+                        return Ok(error_reply(400, "malformed_request"))
+                    }
+                }
+            } else {
+                Vec::new()
+            };
+            let auth = head.header("authorization");
+            return Ok(api.handle(&head.method, head.path(), auth, &body).await);
+        }
+    }
     if (head.method.as_str(), head.path()) != ("POST", "/v1/enroll") {
         return Ok(error_reply(404, "not_found"));
     }
@@ -345,6 +388,7 @@ pub fn endpoints_of(settings: &EnrollSettings, bound: Option<SocketAddr>) -> End
 pub struct EnrollListener {
     listener: TcpListener,
     settings: EnrollSettings,
+    listener_api: ListenerSlot,
 }
 
 impl EnrollListener {
@@ -356,7 +400,16 @@ impl EnrollListener {
                 format!("cannot bind the enrollment listener on {addr}: {e}"),
             )
         })?;
-        Ok(Self { listener, settings })
+        Ok(Self {
+            listener,
+            settings,
+            listener_api: ListenerSlot::default(),
+        })
+    }
+
+    /// Where the `/listener/v1` endpoint is attached; unset, those paths are `404`.
+    pub fn listener_slot(&self) -> ListenerSlot {
+        Arc::clone(&self.listener_api)
     }
 
     /// The address bound.
@@ -370,6 +423,7 @@ impl EnrollListener {
         self,
         handle: Arc<StoreHandle>,
         tenant: TenantId,
+        shutdown: super::shutdown::Shutdown,
     ) -> io::Result<Arc<EnrollmentService>> {
         let settings = self.settings.clone();
         let now = unix_now();
@@ -394,10 +448,12 @@ impl EnrollListener {
             )
             .with_endpoints(endpoints_of(&settings, self.listener.local_addr().ok())),
         );
-        let ctx = Arc::new(EnrollContext::new(Arc::clone(&service), Arc::new(unix_now)));
+        let mut ctx = EnrollContext::new(Arc::clone(&service), Arc::new(unix_now));
+        ctx.listener = Arc::clone(&self.listener_api);
+        let ctx = Arc::new(ctx);
         tracing::info!(addr = ?self.listener.local_addr().ok(), "enrollment listener serving");
         tokio::spawn(async move {
-            let _ = serve(self.listener, acceptor, ctx).await;
+            let _ = serve(self.listener, acceptor, ctx, shutdown).await;
         });
         tokio::spawn(async move {
             loop {

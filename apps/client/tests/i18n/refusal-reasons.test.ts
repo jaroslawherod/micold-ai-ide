@@ -37,6 +37,8 @@ const REASONS = [
   "needs_terminal",
   "not_a_terminal",
   "invalid_effort",
+  // Model chip (#2344, FR-004).
+  "invalid_model",
   "daemon_needs_upgrade",
   "attachment_refused",
   // Projects and worktrees (#2061 M4b, contracts/projects-ws.md).
@@ -67,6 +69,8 @@ const REASONS = [
   // A default prompt template that does not parse (1161 FR-005).
   "unknown_placeholder",
   "unbalanced_brace",
+  // A project's default prompt over its limit (#2277 FR-018).
+  "too_long",
   // The start script (#2061 M6a3b).
   "not_editable",
   "invalid_startup",
@@ -89,6 +93,36 @@ const REASONS = [
   "invalid_daemon_id",
   "daemon_enrolled",
   "enroll_not_configured",
+  "last_owner",
+  "unknown_user",
+  // A project's Issue tracker setting refuses the read (#2341 FR-011).
+  "tracker_none",
+  "tracker_other",
+  "no_github_repository",
+  "github_repository_forbidden",
+  // Provisioned daemons (#1957).
+  "already_starting",
+  "kind_unavailable",
+  "not_mismatched",
+  "has_sessions",
+  // Coordinators (#2451, #2778) and a project's repositories (#2778 FR-083).
+  "duplicate_name",
+  "reserved_name",
+  "invalid_name",
+  "invalid_project",
+  "too_many_projects",
+  "already_answered",
+  "question_closed",
+  "invalid_answer",
+  "too_large",
+  "no_capacity",
+  "unknown_project",
+  "invalid_repository_url",
+  "duplicate_repository",
+  "repository_in_use",
+  "unknown_repository",
+  "last_repository",
+  "harness_repository",
 ];
 
 describe("refusal reasons", () => {

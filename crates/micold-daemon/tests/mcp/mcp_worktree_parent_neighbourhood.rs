@@ -105,7 +105,8 @@ async fn a_recorded_parent_its_siblings_and_children_come_in_one_call() {
         out.get("note").is_none(),
         "no note for a recorded parent: {out}"
     );
-    // The rows are `list_sessions` rows.
+    // The rows are `list_sessions` rows, plus the stored `depth` and `role` of the session
+    // (spec 2414, FR-005).
     let listed = f.call(A, "list_sessions", json!({})).await;
     let row = listed["sessions"]
         .as_array()
@@ -114,7 +115,12 @@ async fn a_recorded_parent_its_siblings_and_children_come_in_one_call() {
         .find(|r| r["ref"] == id(P))
         .unwrap()
         .clone();
-    assert_eq!(out["parent"]["sessions"][0], row);
+    let mut shown = out["parent"]["sessions"][0].clone();
+    assert_eq!(shown["role"], "worker", "{shown}");
+    assert_eq!(shown["depth"], 1, "{shown}");
+    shown.as_object_mut().unwrap().remove("role");
+    shown.as_object_mut().unwrap().remove("depth");
+    assert_eq!(shown, row);
 }
 
 /// US2 s2, FR-004: an unparented worktree has the implicit parent `default`, and the note says so.
@@ -139,7 +145,10 @@ async fn a_removed_parent_has_no_sessions_and_no_siblings() {
     let out = near(&f, 17).await;
     assert_eq!(
         out["parent"],
-        json!({"ref": "Q", "state": "removed", "recorded": true, "sessions": []}),
+        json!({
+            "ref": "Q", "depth": 1, "role": "worker", "state": "removed", "recorded": true,
+            "sessions": [],
+        }),
         "{out}"
     );
     assert_eq!(out["siblings"], json!([]));
@@ -196,6 +205,8 @@ async fn an_unknown_worktree_gets_empty_lists_and_a_note() {
     assert_eq!(
         near(&f, 16).await,
         json!({
+            "max_depth": 3,
+            "session": {"depth": 1, "role": "worker"},
             "worktree": null,
             "parent": null,
             "siblings": [],
@@ -307,11 +318,7 @@ async fn a_worktree_named_default_is_its_own_worktree_and_a_send_from_it_is_refu
 #[tokio::test]
 async fn a_parent_directory_named_default_lists_its_own_sessions() {
     let f = Fixture::with(&[("default", 16, true), ("K", 17, true)], &[]).await;
-    f.state.record_worktree_parent(
-        f._project.path(),
-        "K",
-        Some(&ParentChoice::Worktree("default".into())),
-    );
+    link_k_to_directory_default(&f);
     let out = near(&f, 17).await;
     assert_eq!(out["parent"]["ref"], "default", "{out}");
     assert_eq!(out["parent"]["recorded"], true, "{out}");
@@ -331,11 +338,7 @@ async fn a_parent_directory_named_default_lists_its_own_sessions() {
 #[tokio::test]
 async fn a_directory_named_default_never_grants_the_project_roots_sessions() {
     let f = Fixture::with(&[("default", 16, true), ("K", 17, true)], &[]).await;
-    f.state.record_worktree_parent(
-        f._project.path(),
-        "K",
-        Some(&ParentChoice::Worktree("default".into())),
-    );
+    link_k_to_directory_default(&f);
     for caller in [16, 17] {
         let listed = f.call(caller, "list_sessions", json!({})).await;
         let ids: Vec<&str> = listed["sessions"]
@@ -368,4 +371,15 @@ async fn a_directory_named_default_never_grants_the_project_roots_sessions() {
             "{caller}: {worktrees}"
         );
     }
+}
+
+/// Record the worktree directory named `default` as `K`'s parent.
+fn link_k_to_directory_default(f: &Fixture) {
+    let project = f._project.path();
+    let placed = f
+        .state
+        .place_worktree(project, Some(ParentChoice::Worktree("default".into())))
+        .unwrap();
+    f.state
+        .record_worktree_parent(project, "K", placed.as_ref());
 }

@@ -2,10 +2,11 @@
 // FAB, the Overview destination with the tree's filter, and the sidebar. The home page and Settings build
 // it here, so the drawer behaves the same on both.
 import React, { useState } from "react";
-import type { SessionId } from "@micold/protocol";
+import type { LocationId, SessionId } from "@micold/protocol";
 import { View } from "react-native";
 import { Drawer } from "react-native-paper";
 import { NewSessionFab } from "../../components/NewSessionFab";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { useT } from "../../i18n/IntlProvider";
 import type { LocationRowModel } from "../sidebar/store";
 import { Sidebar, SidebarFilter } from "../sidebar/Sidebar";
@@ -24,6 +25,8 @@ export interface ShellDrawerInput {
   onOverview(): void;
   onOpenSession(id: SessionId): void;
   onOpenChanges(row: LocationRowModel): void;
+  /** Opens a worktree's Runs screen from its row's count (#1956). */
+  onOpenRuns(id: LocationId): void;
   /** The phone's modal drawer: whether it is open, and its controls. */
   modalOpen: boolean;
   onModalOpen(): void;
@@ -34,13 +37,16 @@ export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
   const t = useT();
   // The sidebar tree's filter (2174 FR-020): its box is in the drawer's header, which stays while the tree scrolls.
   const [filter, setFilter] = useState("");
+  // A viewer has no New session entry point (#1736 FR-004): the FAB is not mounted.
   const fab = (variant: "extended" | "icon") => (
-    <NewSessionFab
-      variant={variant}
-      label={t("session.new.action")}
-      onPress={input.onNewSession}
-      {...(input.online ? {} : { disabledReason: t("session.new.noDaemon") })}
-    />
+    <WhenMayChange>
+      <NewSessionFab
+        variant={variant}
+        label={t("session.new.action")}
+        onPress={input.onNewSession}
+        {...(input.online ? {} : { disabledReason: t("session.new.noDaemon") })}
+      />
+    </WhenMayChange>
   );
   return {
     fab: fab("extended"),
@@ -62,7 +68,7 @@ export function useShellDrawer(input: ShellDrawerInput): ShellDrawer {
     ),
     body: (
       <View testID="sidebar-pane">
-        <Sidebar onOpenSession={input.onOpenSession} open={input.open} onOpenChanges={input.onOpenChanges} filter={filter} />
+        <Sidebar onOpenSession={input.onOpenSession} open={input.open} onOpenChanges={input.onOpenChanges} onOpenRuns={input.onOpenRuns} filter={filter} />
       </View>
     ),
     modalOpen: input.modalOpen,

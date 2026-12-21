@@ -174,3 +174,45 @@ async fn a_session_is_renamed_and_its_name_cleared() {
         .await;
     assert_eq!(unknown["code"], "not_found", "{unknown}");
 }
+
+/// #2383 FR-011: `dismiss_lost_to_oom` clears the daemon's "lost to OOM" marker of a session and
+/// answers `ok`; an unknown session is `not_found`.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_lost_to_oom_marker_is_dismissed_through_the_daemon() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut flagged = crate::history::ai_session();
+    flagged.lost_to_oom = true;
+    let id = flagged.id;
+    let api = Api::start().await;
+    let (_daemon, state) = api
+        .daemon_and_state("d1", catalog(dir.path(), vec![flagged]))
+        .await;
+    let lost = || {
+        state
+            .sessions_for_resume()
+            .into_iter()
+            .any(|s| s.id == id && s.lost_to_oom)
+    };
+    assert!(lost());
+    let mut ws = api.client().await;
+    ws.ask(json!({"id":1,"type":"subscribe"})).await;
+
+    let reply = ws
+        .ask(json!({"id":2,"type":"dismiss_lost_to_oom","daemon":"d1","session":id.to_string()}))
+        .await;
+    assert_eq!(reply["type"], "ok", "{reply}");
+    // The directory waits for the daemon to read the request, but a swallowed timeout under load
+    // must not flake the test: poll briefly.
+    for _ in 0..100 {
+        if !lost() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    assert!(!lost(), "the daemon cleared the marker");
+
+    let unknown = ws
+        .ask(json!({"id":3,"type":"dismiss_lost_to_oom","daemon":"d1","session":"00000000-0000-0000-0000-000000000000"}))
+        .await;
+    assert_eq!(unknown["code"], "not_found", "{unknown}");
+}

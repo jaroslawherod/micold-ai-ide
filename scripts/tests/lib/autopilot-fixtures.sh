@@ -37,7 +37,12 @@ case "$1 $2" in
   "pr list") [ -f "$F/pr-list.json" ] && jq -r "$(q "$@")" "$F/pr-list.json" || echo "" ;;
   "run list") jq -r "$(q "$@")" "$F/runs.json" ;;
   "run view") echo "error[E0308]: mismatched types" ;;
+  "auth status") [ -f "$F/auth.fail" ] && exit 1; exit 0 ;;
   "api user") echo me ;;
+  "api graphql") echo "$*" >> "$F/gh.log"; [ -f "$F/graphql.fail" ] && { cat "$F/graphql.fail" >&2; exit 1; }
+    case "$*" in *"query=query"*) cat "$F/board.json" ;; *addProjectV2ItemById*) echo PVTI_1 ;; esac ;;
+  "api -X") echo "$*" >> "$F/gh.log" ;;
+  "api repos/"*) echo "$*" >> "$F/gh.log"; [ -f "$F/comments.json" ] && jq -r "$(q "$@")" "$F/comments.json" ;;
   "issue view") jq -r "$(q "$@")" "$F/issue-$3.json" ;;
   "issue create") echo "$*" >> "$F/gh.log"; echo "https://github.com/o/r/issues/42" ;;
   "issue "*|"label create") echo "$*" >> "$F/gh.log" ;;
@@ -64,18 +69,23 @@ new_repo() {
   echo "$d"
 }
 
-ledger() {  # ledger <file> <branch> <phase> <pr...>
+ledger() {  # ledger <file> <branch> <phase> <pr...>: a YAML ledger with no escalation and two decisions
   local f="$1" b="$2" ph="$3"; shift 3
+  yaml_ledger "$f" "$b" "$ph" None. "$@"
+}
+
+yaml_ledger() {  # yaml_ledger <file> <branch> <phase> <escalation-text> [<pr>...]: two decisions
+  local f="$1" b="$2" ph="$3" esc="$4"; shift 4
   mkdir -p "$(dirname "$f")"
   {
-    echo "# Autopilot ledger"
-    echo "- **Worktree branch**: $b"
-    echo "- **Phase**: $ph"
-    echo "- **Next step**: open PR 2"
-    echo; echo "## Pull requests"; echo "| PR | Purpose |"
-    for p in "$@"; do echo "| #$p | x |"; done
-    echo; echo "## Decisions"; echo "| D1 | see #999 |"
-    echo; echo "## Open escalation"; echo; echo "None."
+    echo "flow: feature"; echo "issue: 42"; echo "worktree_branch: $b"; echo "supervised: ${SUPERVISED:-false}"
+    echo "phase: $ph"; echo "next_step: open PR 2"
+    if [ $# -eq 0 ]; then echo "prs: []"; else echo "prs:"; for p in "$@"; do printf '  - pr: %s\n    purpose: x\n    state: merged\n' "$p"; done; fi
+    echo "decisions:"; printf '  - id: D1\n    phase: spec\n    question: a\n    answer: b\n    by: agent-resolved\n    evidence: c\n'
+    printf '  - id: D2\n    phase: plan\n    question: a\n    answer: b\n    by: user\n    evidence: c\n'
+    echo "handover: ${HANDOVER:-None.}"
+    echo "escalation: |"; sed 's/^/  /' <<<"$esc"
+    echo "followups: []"
   } > "$f"
 }
 

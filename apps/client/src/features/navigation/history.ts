@@ -1,5 +1,5 @@
 // Back/Forward over the home screen's views (#2061 T087, FR-040; 2174 FR-005, FR-030): opening a
-// session pushes a browser history entry `?session=<id>`, a worktree's Changes `?changes=<location>`,
+// session pushes a browser history entry `?session=<id>`, a worktree's Changes `?changes=<location>`, its Runs `?runs=<location>` (#1956),
 // a file picked in a narrow Changes `&file=<path>`, and the phone's modal drawer `&drawer=1` over the
 // view it opened on. Entries go through expo-router, so its own history stays in step, and the
 // browser's Back/Forward reopen them. A view reached that way is marked `fromHistory`, so the content
@@ -12,6 +12,8 @@ import { locationId as toLocationId, sessionId as toSessionId, type LocationId, 
 export interface HomeView {
   session?: SessionId;
   changes?: LocationId;
+  /** A worktree's Runs screen (#1956): its sessions in two groups. */
+  runs?: LocationId;
   file?: string;
   drawer?: boolean;
 }
@@ -19,6 +21,7 @@ export interface HomeView {
 export interface SessionHistory {
   open: SessionId | undefined;
   changes: LocationId | undefined;
+  runs: LocationId | undefined;
   /** The file a narrow Changes view shows as its own level. */
   file: string | undefined;
   /** The phone's modal drawer is open over the view. */
@@ -29,6 +32,7 @@ export interface SessionHistory {
   /** Like `go`, but replaces the current entry: for a session that ended, so Back skips it. */
   replace(id: SessionId | undefined): void;
   openChanges(id: LocationId): void;
+  openRuns(id: LocationId): void;
   /** A narrow Changes view's file level (pushed), or back to its list (`undefined`). */
   openFile(path: string | undefined): void;
   /** The in-app back arrow: one level up (file → Changes → list, session → list), as Back would. */
@@ -37,8 +41,8 @@ export interface SessionHistory {
   closeDrawer(): void;
 }
 
-const KEYS = ["session", "changes", "file", "drawer"] as const;
-const keyOf = (v: HomeView) => JSON.stringify([v.session ?? null, v.changes ?? null, v.file ?? null, !!v.drawer]);
+const KEYS = ["session", "changes", "runs", "file", "drawer"] as const;
+const keyOf = (v: HomeView) => JSON.stringify([v.session ?? null, v.changes ?? null, v.runs ?? null, v.file ?? null, !!v.drawer]);
 
 /** The view one level above `v`. */
 function parentOf(v: HomeView): HomeView {
@@ -93,9 +97,16 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   };
   const rawSession = one("session");
   const rawChanges = one("changes");
+  const rawRuns = one("runs");
   const rawFile = one("file");
   const view: HomeView = {
-    ...(rawSession ? { session: toSessionId(rawSession) } : rawChanges ? { changes: toLocationId(rawChanges) } : {}),
+    ...(rawSession
+      ? { session: toSessionId(rawSession) }
+      : rawChanges
+        ? { changes: toLocationId(rawChanges) }
+        : rawRuns
+          ? { runs: toLocationId(rawRuns) }
+          : {}),
     ...(rawChanges && !rawSession && rawFile ? { file: rawFile } : {}),
     ...(one("drawer") === "1" ? { drawer: true } : {}),
   };
@@ -148,6 +159,7 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
       }
       if (target.session) next.session = target.session;
       if (target.changes) next.changes = target.changes;
+      if (target.runs) next.runs = target.runs;
       if (target.file !== undefined && target.changes) next.file = target.file;
       if (target.drawer) next.drawer = "1";
       router[how]({ pathname, params: next } as never);
@@ -159,6 +171,7 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   const go = useCallback((id: SessionId | undefined) => open(id ? { session: id } : {}), [open]);
   const replace = useCallback((id: SessionId | undefined) => navigate(id ? { session: id } : {}, "replace"), [navigate]);
   const openChanges = useCallback((id: LocationId) => open({ changes: id }), [open]);
+  const openRuns = useCallback((id: LocationId) => open({ runs: id }), [open]);
   const up = useCallback(() => {
     const current = seen.current?.view ?? {};
     if (trail.pending) return;
@@ -194,12 +207,14 @@ export function useSessionHistory(pathname = "/"): SessionHistory {
   return {
     open: view.session,
     changes: view.changes,
+    runs: view.runs,
     file: view.file,
     drawer: !!view.drawer,
     fromHistory: seen.current.fromHistory,
     go,
     replace,
     openChanges,
+    openRuns,
     openFile,
     up,
     openDrawer,

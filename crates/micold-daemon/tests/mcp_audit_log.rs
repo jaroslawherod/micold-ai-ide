@@ -104,6 +104,17 @@ const ROOT: u128 = 300;
 /// A repository with worktrees `b` and `c` and a free branch `taken`; `caller` is a session in
 /// `b` beside its [`sibling`]s and the AI sibling [`sibling_of`] names. A window answers every prompt with Allow.
 async fn fixture(caller: SessionId) -> Fixture {
+    fixture_answering(caller, true).await
+}
+
+/// [`fixture`], with a window that answers every prompt with `allow`.
+async fn fixture_answering(caller: SessionId, allow: bool) -> Fixture {
+    fixture_with(caller, Some(allow)).await
+}
+
+/// [`fixture`], with a window that answers every prompt with the given answer, or no answering
+/// window at all (`None`: the test connects its own).
+async fn fixture_with(caller: SessionId, answer: Option<bool>) -> Fixture {
     log();
     sandbox_env();
     let project = tempfile::tempdir().unwrap();
@@ -149,7 +160,9 @@ async fn fixture(caller: SessionId) -> Fixture {
         store.path(),
     );
     let addr = serve_tool_server(&state, store.path().join("mcp")).await;
-    allow_every_prompt(&state);
+    if let Some(allow) = answer {
+        answer_every_prompt(&state, allow);
+    }
     Fixture {
         state,
         addr,
@@ -158,8 +171,9 @@ async fn fixture(caller: SessionId) -> Fixture {
     }
 }
 
-/// A window that allows every prompt it is shown (FR-014), so a destructive call can succeed.
-fn allow_every_prompt(state: &Arc<DaemonState>) {
+/// A window that answers every prompt it is shown with `allow` (FR-014), so a destructive call
+/// can succeed or be declined.
+fn answer_every_prompt(state: &Arc<DaemonState>, allow: bool) {
     use micold_core::protocol::codec::Frame;
     use micold_core::protocol::messages::DaemonMsg;
     let mut rx = fake_window(state);
@@ -167,7 +181,7 @@ fn allow_every_prompt(state: &Arc<DaemonState>) {
     tokio::spawn(async move {
         while let Some(frame) = rx.recv().await {
             if let Frame::Control(DaemonMsg::ConfirmationRequested { id, .. }) = frame {
-                state.answer_confirmation(id, true);
+                state.answer_confirmation(id, allow);
             }
         }
     });
@@ -197,14 +211,9 @@ impl Fixture {
             "report_review_comment" => return Some(self.sent_comment(caller).await),
             _ => return None,
         };
-        let started = self
-            .call(
-                caller,
-                "start_session",
-                json!({"session": target.0.to_string(), "allow_additional_session": true}),
-            )
-            .await;
-        assert_eq!(started["isError"], json!(false), "{started}");
+        // The fixture holds the caller and its sibling in one worktree, as a catalog written
+        // before 776 does: no agent tool starts the second (spec 2415), the daemon's own start does.
+        start_beside(&self.state, target).await;
         None
     }
 
@@ -280,6 +289,16 @@ impl Fixture {
             .collect()
     }
 }
+
+/// The messaging tools (#2778 M3), served by the orchestrator.
+const MESSAGE_TOOLS: &[&str] = &[
+    "ask_coordinator",
+    "report_done",
+    "read_inbox",
+    "answer_question",
+    "escalate_question",
+    "close_unit",
+];
 
 /// Arguments with which `tool` succeeds for `caller`, a session in worktree `b`.
 fn good_call(tool: &str, caller: SessionId) -> Value {
@@ -367,6 +386,10 @@ fn failing_call(tool: &str, caller: SessionId) -> Vec<(Value, ErrorCategory)> {
                 ErrorCategory::NotFound,
             ),
         ],
+        // Checked against the schema before the call leaves the daemon.
+        message if MESSAGE_TOOLS.contains(&message) => {
+            vec![(json!({"daemon": "d1"}), ErrorCategory::InvalidInput)]
+        }
         other => panic!("no failing call for the mutating tool {other}: add one here"),
     }
 }
@@ -391,7 +414,12 @@ async fn every_successful_mutating_call_writes_one_info_line() {
     let f = fixture(caller).await;
     let tools = f.mutating_tools(caller).await;
     assert!(!tools.is_empty(), "M3 ships mutating tools");
-    for tool in &tools {
+    // The messaging tools succeed only against an orchestrator, which this daemon has none of;
+    // their failures are counted below.
+    for tool in tools
+        .iter()
+        .filter(|t| !MESSAGE_TOOLS.contains(&t.as_str()))
+    {
         let prepared = f.prepare(tool, caller).await;
         let before = audit_lines(caller).len();
         let args = prepared.unwrap_or_else(|| good_call(tool, caller));
@@ -617,7 +645,7 @@ async fn a_self_stop_and_a_self_delete_are_audited_once() {
 /// outcome `error`.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_accepted_self_delete_is_audited_and_a_failed_deferred_step_adds_an_error_line() {
-    let caller = sid(76);
+    let caller = sid(78);
     let f = fixture(caller).await;
     // A locked worktree makes the deferred step fail for every user, root included.
     git(
@@ -646,4 +674,130 @@ async fn an_accepted_self_delete_is_audited_and_a_failed_deferred_step_adds_an_e
     let lines = audit_lines(caller);
     assert_eq!(lines.len(), before + 2, "{lines:#?}");
     assert_eq!(field(&lines[before + 1], "outcome"), Some("error"));
+}
+
+/// The one audit line `who`'s `tool` call with `args` writes, after asserting it is the only one
+/// and names `who` and `target`.
+async fn the_one_audit_line(
+    f: &Fixture,
+    who: SessionId,
+    tool: &str,
+    args: Value,
+    target: &str,
+) -> String {
+    let before = audit_lines(who).len();
+    f.call(who, tool, args).await;
+    let lines = audit_lines(who);
+    assert_eq!(lines.len(), before + 1, "{tool}: {lines:#?}");
+    let line = lines.last().unwrap().clone();
+    assert_eq!(field(&line, "caller"), Some(who.0.to_string().as_str()));
+    assert_eq!(field(&line, "op"), Some(tool), "{line}");
+    assert_eq!(field(&line, "target"), Some(target), "{line}");
+    line
+}
+
+/// #2327 FR-008: a Default caller's allowed and declined `delete_worktree` each write one line
+/// naming the caller and the worktree, as a worktree caller's do.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_callers_delete_worktree_is_audited_once_allowed_or_declined() {
+    for (caller, allow, outcome) in [(sid(81), true, "ok"), (sid(82), false, "refused_by_policy")] {
+        let f = fixture_answering(caller, allow).await;
+        let root = sibling(caller, ROOT);
+        let line =
+            the_one_audit_line(&f, root, "delete_worktree", json!({"worktree": "c"}), "c").await;
+        assert_eq!(field(&line, "outcome"), Some(outcome), "{line}");
+    }
+}
+
+/// #2327 FR-008: a Default caller's rename writes one `ok` line naming the caller and the worktree.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_callers_rename_worktree_is_audited_once() {
+    let caller = sid(83);
+    let f = fixture(caller).await;
+    let args = json!({"worktree": "c", "display_name": "Audited"});
+    let line = the_one_audit_line(&f, sibling(caller, ROOT), "rename_worktree", args, "c").await;
+    assert_eq!(field(&line, "outcome"), Some("ok"), "{line}");
+}
+
+/// The request id in a failed call's structured error.
+fn confirmation_id(result: &Value) -> u64 {
+    result["structuredContent"]["error"]["confirmation"]["id"]
+        .as_u64()
+        .unwrap_or_else(|| panic!("a request id: {result}"))
+}
+
+/// Feature 2349 FR-016: a call that timed out carries the request id and `pending`; a follow-up
+/// carries the id and `allowed`; `outcome=` keeps `ok` or the category, and the text never appears.
+#[tokio::test(flavor = "current_thread")]
+async fn a_late_confirmation_is_audited_with_its_request_id_and_outcome() {
+    let caller = sid(84);
+    let f = fixture_with(caller, None).await;
+    let _window = fake_window(&f.state);
+    let root = sibling(caller, ROOT);
+    let args = json!({"worktree": "c"});
+
+    let call = {
+        let (addr, key, args) = (f.addr, full_view_credential(&f.state, root), args.clone());
+        tokio::spawn(async move { call_tool(addr, &key, "delete_worktree", args).await })
+    };
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    tokio::time::pause();
+    tokio::time::advance(micold_daemon::mcp::confirm::CONFIRM_TIMEOUT).await;
+    tokio::time::resume();
+    let result = call.await.unwrap();
+    let id = confirmation_id(&result);
+    let lines = audit_lines(root);
+    let [line] = lines.as_slice() else {
+        panic!("one line: {lines:#?}")
+    };
+    assert_eq!(field(line, "outcome"), Some("needs_confirmation"), "{line}");
+    assert_eq!(
+        field(line, "confirmation"),
+        Some(id.to_string().as_str()),
+        "{line}"
+    );
+    assert_eq!(
+        field(line, "confirmation_outcome"),
+        Some("pending"),
+        "{line}"
+    );
+
+    f.state.answer_confirmation(id, true);
+    let mut args = args;
+    args["confirmation_id"] = json!(id);
+    let result = f.call(root, "delete_worktree", args).await;
+    assert_eq!(result["isError"], json!(false), "{result}");
+    let lines = audit_lines(root);
+    assert_eq!(lines.len(), 2, "{lines:#?}");
+    let line = &lines[1];
+    assert_eq!(field(line, "outcome"), Some("ok"), "{line}");
+    assert_eq!(
+        field(line, "confirmation"),
+        Some(id.to_string().as_str()),
+        "{line}"
+    );
+    assert_eq!(
+        field(line, "confirmation_outcome"),
+        Some("allowed"),
+        "{line}"
+    );
+}
+
+/// Feature 2349 FR-016: a declined confirmation is audited with its id and `declined`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_declined_confirmation_is_audited_with_its_request_id() {
+    let caller = sid(85);
+    let f = fixture_answering(caller, false).await;
+    let root = sibling(caller, ROOT);
+    let line = the_one_audit_line(&f, root, "delete_worktree", json!({"worktree": "c"}), "c").await;
+    assert_eq!(field(&line, "outcome"), Some("refused_by_policy"), "{line}");
+    assert_eq!(
+        field(&line, "confirmation_outcome"),
+        Some("declined"),
+        "{line}"
+    );
+    assert!(
+        field(&line, "confirmation").is_some_and(|id| id.parse::<u64>().is_ok()),
+        "{line}"
+    );
 }

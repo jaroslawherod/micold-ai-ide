@@ -21,7 +21,7 @@ import {
 const status = (s: Wire.DaemonStatus): DaemonStatus => (s === "needs_update" ? "needs-update" : s);
 
 const daemon = (d: Wire.Daemon): Daemon => ({ id: daemonId(d.id), name: d.name, status: status(d.status) });
-const project = (p: Wire.Project): Project => ({ id: projectId(p.id), daemonId: daemonId(p.daemon_id), name: p.name, ...(p.clone ? { clone: p.clone } : {}) });
+const project = (p: Wire.Project): Project => ({ id: projectId(p.id), daemonId: daemonId(p.daemon_id), name: p.name, ...(p.clone ? { clone: p.clone } : {}), ...(p.identity ? { identity: p.identity } : {}), ...(p.coordinator ? { coordinator: p.coordinator } : {}) });
 const location = (l: Wire.Location): Location => ({
   id: locationId(l.id),
   projectId: projectId(l.project_id),
@@ -40,10 +40,14 @@ const session = (s: Wire.Session): Session => ({
   reachable: s.reachable,
   ...(s.display_name ? { displayName: s.display_name } : {}),
   ...(s.effort ? { effort: s.effort } : {}),
+  ...(s.model ? { model: s.model } : {}),
   ...(s.permission_mode ? { permissionMode: s.permission_mode } : {}),
   ...(s.auto_unavailable ? { autoUnavailable: true } : {}),
+  ...(s.lost_to_oom ? { lostToOom: true } : {}),
+  ...(s.waiting_for_memory ? { waitingForMemory: true } : {}),
   ...(s.attention ? { attention: true } : {}),
   ...(s.env_received?.length ? { envReceived: [...s.env_received] } : {}),
+  ...(s.binding_notice ? { bindingNotice: s.binding_notice } : {}),
   ...(s.start_failure ? { startFailure: s.start_failure } : {}),
   ...(s.agents?.length ? { agents: s.agents.map((a) => ({ id: a.id, running: a.running, ...(a.agent_type ? { agentType: a.agent_type } : {}) })) } : {}),
 });
@@ -58,6 +62,16 @@ function entity(e: Wire.Entity): Entity {
       return { type: "location", value: location(e.value) };
     case "session":
       return { type: "session", value: session(e.value) };
+    case "provisioned":
+      return { type: "provisioned", value: e.value };
+    case "coordinator":
+      return { type: "coordinator", value: e.value };
+    case "project_repositories":
+      return { type: "project-repositories", value: e.value };
+    case "question":
+      return { type: "question", value: e.value };
+    case "child":
+      return { type: "child", value: e.value };
   }
 }
 
@@ -71,6 +85,16 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "location", id: locationId(e.id) };
     case "session":
       return { type: "session", id: sessionId(e.id) };
+    case "provisioned":
+      return { type: "provisioned", id: e.id };
+    case "coordinator":
+      return { type: "coordinator", id: e.id };
+    case "project_repositories":
+      return { type: "project-repositories", id: e.id };
+    case "question":
+      return { type: "question", id: e.id };
+    case "child":
+      return { type: "child", id: e.id };
   }
 }
 
@@ -82,6 +106,11 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     projects: s.projects.map(project),
     locations: s.locations.map(location),
     sessions: s.sessions.map(session),
+    ...(s.provisioned?.length ? { provisioned: s.provisioned } : {}),
+    ...(s.coordinators?.length ? { coordinators: s.coordinators } : {}),
+    ...(s.project_repositories?.length ? { projectRepositories: s.project_repositories } : {}),
+    ...(s.questions?.length ? { questions: s.questions } : {}),
+    ...(s.children?.length ? { children: s.children } : {}),
   };
 }
 

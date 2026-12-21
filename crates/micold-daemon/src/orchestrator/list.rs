@@ -17,7 +17,7 @@ use micold_core::orchestrator::route::{ClientId, ClientKey};
 use micold_core::orchestrator::Health;
 use micold_core::plan_usage::UsageReading;
 use micold_core::protocol::messages::{
-    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows,
+    CatalogSnapshot, ClientInstance, ClientMsg, DaemonMsg, DaemonSettings, ListRows, WireLifecycle,
 };
 use micold_core::protocol::routing::{
     control_body, control_payload, decode_routed_payload, encode_opaque_payload, ConnectionId,
@@ -34,6 +34,8 @@ use super::Shared;
 
 /// How long one daemon has to answer a list (FR-002: the whole list answers within 2.5 s).
 pub const LIST_DEADLINE: Duration = Duration::from_secs(2);
+/// How long a Claude sign-in check may take, its own 10 s timeout and the round trip included.
+pub const CLAUDE_CHECK_DEADLINE: Duration = Duration::from_secs(15);
 
 /// The merged `kind` list of every daemon the registry knows.
 pub async fn gather(shared: &Arc<Shared>, kind: ListKind) -> Merged {
@@ -75,7 +77,8 @@ async fn answer(
             Rows::Held(rows) => return Ok(ListRows::Projects(rows)),
             // The watch is reopening: nothing to ask, the previous rows stay.
             Rows::Reopening => return Err(MissingReason::Error("watch reopening".to_owned())),
-            Rows::Ask => {}
+            // The snapshot keeps a coordinator's state area, as the watch does (#2778 D18).
+            Rows::Ask => return ask_rows(shared, daemon, kind, Areas::Keep).await,
         }
     }
     ask(shared, daemon, kind).await
@@ -102,11 +105,83 @@ pub(crate) async fn ask(
     daemon: &WireDaemonId,
     kind: ListKind,
 ) -> Result<ListRows, MissingReason> {
+    ask_rows(shared, daemon, kind, Areas::Drop).await
+}
+
+/// Whether a coordinator's state area stays in a daemon's rows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Areas {
+    /// The client snapshot: the area's own session reaches the client, tagged (#2778 D18).
+    Keep,
+    /// Every other list: the area is no project the user lists (#2460 FR-018).
+    Drop,
+}
+
+/// [`ask`], keeping or dropping the state areas as `areas` says.
+async fn ask_rows(
+    shared: &Arc<Shared>,
+    daemon: &WireDaemonId,
+    kind: ListKind,
+    areas: Areas,
+) -> Result<ListRows, MissingReason> {
     converse(shared, daemon, None, |msg| match msg {
-        DaemonMsg::Welcome { catalog, .. } => Some(rows_of(kind, catalog)),
+        DaemonMsg::Welcome { catalog, .. } => Some(rows_of(kind, catalog, areas)),
         _ => None,
     })
     .await
+}
+
+/// Which of a daemon's sessions a probe counts.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Probed {
+    /// Every session it holds, ended ones too: a replace or a stop must not tear down an
+    /// interrupted-resumable session unconfirmed (#1957, FR-007a; review A2 M3 F1).
+    Every,
+    /// Only the sessions that run or are about to: the watch that tells a coordinator's session
+    /// ended (#2460 FR-009; review A M3 F6).
+    Live,
+}
+
+/// The ids of the sessions `daemon` holds, a coordinator's in its state area too (#2460 FR-009:
+/// the probe that tells a coordinator's session ended must see it), from the `Welcome`.
+pub(crate) async fn session_ids(
+    shared: &Arc<Shared>,
+    daemon: &WireDaemonId,
+    probed: Probed,
+) -> Result<Vec<String>, MissingReason> {
+    converse(shared, daemon, None, |msg| match msg {
+        DaemonMsg::Welcome { catalog, .. } => Some(ids_of(
+            catalog
+                .projects
+                .into_iter()
+                .flat_map(|p| p.sessions)
+                .map(|s| (s.id.to_string(), s.lifecycle)),
+            probed,
+        )),
+        _ => None,
+    })
+    .await
+}
+
+/// The ids among `sessions` that `probed` counts, in order.
+fn ids_of(
+    sessions: impl IntoIterator<Item = (String, WireLifecycle)>,
+    probed: Probed,
+) -> Vec<String> {
+    sessions
+        .into_iter()
+        .filter(|(_, lifecycle)| probed == Probed::Every || hosts(lifecycle))
+        .map(|(id, _)| id)
+        .collect()
+}
+
+/// Whether a session in `lifecycle` runs, or is about to (review A M3 F6): an exited, failed or
+/// interrupted one is a session that ended (FR-009).
+fn hosts(lifecycle: &WireLifecycle) -> bool {
+    !matches!(
+        lifecycle,
+        WireLifecycle::Idle | WireLifecycle::Failed { .. } | WireLifecycle::InterruptedResumable
+    )
 }
 
 /// A one-shot conversation with `daemon` on its link: `Hello`, then `request` once the `Welcome`
@@ -149,6 +224,10 @@ pub(crate) struct Conversation {
     build: String,
     /// The hub ended its route because it read too slowly (`slow-consumer`).
     too_slow: bool,
+    /// Whether [`Self::recv`] returns a Claude state report instead of only keeping it.
+    surface_claude: bool,
+    /// Whether [`Self::recv`] returns a memory report, as the barrier of a Claude refresh.
+    surface_memory: bool,
 }
 
 impl Conversation {
@@ -180,6 +259,8 @@ impl Conversation {
             welcomed: None,
             build: build.to_owned(),
             too_slow: false,
+            surface_claude: false,
+            surface_memory: false,
         };
         conversation.link_conn = match shared.hub().open_route(&conversation.key, false) {
             Some(Opened::Route { link_conn }) => link_conn,
@@ -260,10 +341,69 @@ impl Conversation {
                     }
                     continue;
                 }
+                // The daemon's memory state (#2383, FR-012): kept for the daemon details.
+                DaemonMsg::Memory { snapshot } => {
+                    self.shared
+                        .note_memory(self.key.daemon.as_str(), snapshot.clone());
+                    if self.surface_memory {
+                        return Ok(DaemonMsg::Memory { snapshot });
+                    }
+                    continue;
+                }
+                // The daemon's Claude sign-in state (#1952): kept for the daemon details; returned
+                // only to a caller that asked for a check.
+                DaemonMsg::ClaudeState { report } => {
+                    self.shared
+                        .note_claude_state(self.key.daemon.as_str(), report.clone());
+                    if self.surface_claude {
+                        return Ok(DaemonMsg::ClaudeState { report });
+                    }
+                    continue;
+                }
                 other => Ok(other),
             };
         }
         Err(MissingReason::Offline)
+    }
+
+    /// Store the project identities of a catalogue just read, so the daemon can be named for its
+    /// projects while it is offline (#1727).
+    fn refresh_identities(&self, catalog: &CatalogSnapshot) {
+        // A coordinator's state area is no project of the registry (#2460 FR-018).
+        let identities = catalog
+            .projects
+            .iter()
+            .filter(|p| p.area.is_none())
+            .map(|p| p.identity.clone());
+        self.shared.update(|registry| {
+            (
+                (),
+                registry.set_project_identities(&self.key.daemon, identities),
+            )
+        });
+    }
+
+    /// Ask the daemon for a Claude sign-in check now and read the report that answers it (#1952).
+    ///
+    /// The daemon may send a report on connect, ahead of any answer. A memory request is a
+    /// barrier: the daemon answers it after everything it queued on connect, so a report that
+    /// arrives before its answer is the connect one and is dropped. No clock is compared, since
+    /// the daemon's and the orchestrator's can differ.
+    pub(crate) async fn refresh_claude_state(
+        &mut self,
+    ) -> Result<micold_core::claude_state::ClaudeStateReport, MissingReason> {
+        self.welcome().await?;
+        self.surface_memory = true;
+        self.send(&ClientMsg::MemoryRequest)?;
+        while !matches!(self.recv().await?, DaemonMsg::Memory { .. }) {}
+        self.surface_memory = false;
+        self.surface_claude = true;
+        self.send(&ClientMsg::ClaudeStateRefresh)?;
+        loop {
+            if let DaemonMsg::ClaudeState { report } = self.recv().await? {
+                return Ok(report);
+            }
+        }
     }
 
     /// The catalogue the daemon's `Welcome` carries; the first thing to read after opening.
@@ -312,6 +452,7 @@ impl Conversation {
                 DaemonMsg::Welcome {
                     catalog, settings, ..
                 } => {
+                    self.refresh_identities(&catalog);
                     self.welcomed = Some((catalog.clone(), settings));
                     return Ok(catalog);
                 }
@@ -328,8 +469,13 @@ impl Drop for Conversation {
 }
 
 /// The `kind` rows of a daemon's catalogue.
-fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
-    let projects = catalog.projects;
+fn rows_of(kind: ListKind, catalog: CatalogSnapshot, areas: Areas) -> ListRows {
+    // A coordinator's state area is no project the user lists (#2460 FR-018).
+    let projects: Vec<_> = catalog
+        .projects
+        .into_iter()
+        .filter(|p| areas == Areas::Keep || p.area.is_none())
+        .collect();
     match kind {
         ListKind::Projects => ListRows::Projects(projects),
         ListKind::Worktrees => {
@@ -337,6 +483,99 @@ fn rows_of(kind: ListKind, catalog: CatalogSnapshot) -> ListRows {
         }
         ListKind::Sessions => {
             ListRows::Sessions(projects.into_iter().flat_map(|p| p.sessions).collect())
+        }
+    }
+}
+
+#[cfg(test)]
+mod hosts_tests {
+    use super::*;
+
+    /// #2778 D18, #2460 FR-018: the client snapshot keeps a coordinator's state area and its
+    /// session; every other list drops it.
+    #[test]
+    fn only_the_snapshot_keeps_a_state_area() {
+        use micold_core::project::CoordinatorAreaTag;
+        use micold_core::protocol::messages::ProjectSnapshot;
+        let catalog = || {
+            let mut user = ProjectSnapshot {
+                daemon: WireDaemonId::local(),
+                identity: Default::default(),
+                path: "/repo".into(),
+                display_name: "repo".into(),
+                is_git_repo: true,
+                available: true,
+                worktrees: vec![],
+                sessions: vec![],
+                github_repo: None,
+                clone: None,
+                area: None,
+                pane_layout: None,
+            };
+            let mut area = user.clone();
+            area.path = "/areas/c1".into();
+            area.area = Some(CoordinatorAreaTag {
+                coordinator: "c1".into(),
+                name: "Ops".into(),
+            });
+            user.display_name = "user".into();
+            CatalogSnapshot {
+                projects: vec![user, area],
+                ..Default::default()
+            }
+        };
+        let names = |rows: ListRows| match rows {
+            ListRows::Projects(p) => p.into_iter().map(|p| p.path).collect::<Vec<_>>(),
+            _ => panic!("projects expected"),
+        };
+        assert_eq!(
+            names(rows_of(ListKind::Projects, catalog(), Areas::Keep)).len(),
+            2
+        );
+        assert_eq!(
+            names(rows_of(ListKind::Projects, catalog(), Areas::Drop)),
+            vec![std::path::PathBuf::from("/repo")]
+        );
+    }
+
+    /// Review A2 M3 F1: a replace or a stop (#1957, FR-007a) must see an interrupted-resumable,
+    /// failed or idle session too; only the coordinator watch (FR-009) keeps the live ones.
+    #[test]
+    fn a_replace_probe_sees_every_session_and_the_watch_only_live_ones() {
+        let sessions = || {
+            vec![
+                ("run".to_owned(), WireLifecycle::Running),
+                ("paused".to_owned(), WireLifecycle::InterruptedResumable),
+                ("idle".to_owned(), WireLifecycle::Idle),
+            ]
+        };
+        assert_eq!(
+            ids_of(sessions(), Probed::Every),
+            vec!["run", "paused", "idle"]
+        );
+        assert_eq!(ids_of(sessions(), Probed::Live), vec!["run"]);
+    }
+
+    #[test]
+    fn only_a_running_or_starting_session_is_hosted() {
+        let failed = WireLifecycle::Failed {
+            reason: "exited".into(),
+            attempts: 3,
+        };
+        for ended in [
+            WireLifecycle::Idle,
+            failed,
+            WireLifecycle::InterruptedResumable,
+        ] {
+            assert!(!hosts(&ended), "{ended:?}");
+        }
+        for live in [
+            WireLifecycle::Starting,
+            WireLifecycle::Running,
+            WireLifecycle::Restarting { attempts: 1 },
+            WireLifecycle::WaitingForMemory,
+        ] {
+            assert!(hosts(&live), "{live:?}");
         }
     }
 }

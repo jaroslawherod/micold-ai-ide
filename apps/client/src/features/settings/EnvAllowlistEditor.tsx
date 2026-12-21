@@ -17,17 +17,19 @@ type Props = {
   hint?: MessageId;
   names: readonly string[];
   busy: boolean;
+  /** False inside a card whose title already names the group. */
+  headed?: boolean;
   /** Saves the whole list; resolves when it is saved, so the field is cleared only then. */
   onSave: (names: string[], after: () => void) => void;
 };
 
-export function EnvAllowlistEditor({ project, title = "settings.orchestratorProjects.env.title", hint = "settings.orchestratorProjects.env.hint", names, busy, onSave }: Props) {
+export function EnvAllowlistEditor({ project, title = "settings.orchestratorProjects.env.title", hint = "settings.orchestratorProjects.env.hint", names, busy, onSave, headed = true }: Props) {
   const t = useT();
   const [name, setName] = useState("");
   const entry = name.trim();
   return (
     <View testID={`env-allowlist-${project}`} style={{ gap: spacing.xs }}>
-      <Text variant="labelMedium">{t(title)}</Text>
+      {headed ? <Text variant="labelMedium">{t(title)}</Text> : null}
       <Text variant="bodySmall">{t(hint)}</Text>
       {names.length === 0 ? <Text variant="bodySmall">{t("settings.orchestratorProjects.none")}</Text> : null}
       {names.map((n) => (

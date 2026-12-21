@@ -18,8 +18,12 @@ use crate::ws_github::ask;
 use crate::ws_session_control::project_and_root;
 use crate::ws_support::{fast, Api, Ws};
 
-/// The token the fake answers; any other value gets the status its name says (`tok-401`, ...).
+/// A token the fake answers: any `tok-good` value is; any other value gets the status its name
+/// says (`tok-401`, ...).
 const GOOD: &str = "tok-good-value";
+
+/// The good token declared for `acme`, the owner of the override repository `acme/issues`.
+const ACME: &str = "tok-good-acme";
 
 const DIFF: &str = "diff --git a/src/z.rs b/src/z.rs\n\
 index 1111111..2222222 100644\n\
@@ -31,24 +35,33 @@ index 1111111..2222222 100644\n\
 +more\n";
 
 /// A loopback GitHub: GraphQL for issues and pull requests, REST for a pull request's diff. It
-/// records the `Authorization` header of every request.
+/// records the `Authorization` header of every request, and of each GraphQL query the token, the
+/// repository (`owner/name`) and what it asked (`issues`, `issue`, `pulls`).
 struct FakeGithub {
     base: String,
     seen: Arc<Mutex<Vec<String>>>,
+    queries: Arc<Mutex<Vec<Query>>>,
 }
+
+/// One GraphQL query: its `Authorization` header, its repository and what it asked.
+type Query = (String, String, &'static str);
 
 impl FakeGithub {
     fn start() -> Self {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let base = format!("http://{}", listener.local_addr().unwrap());
         let seen = Arc::new(Mutex::new(Vec::new()));
-        let log = Arc::clone(&seen);
+        let queries = Arc::new(Mutex::new(Vec::new()));
+        let (log, asked) = (Arc::clone(&seen), Arc::clone(&queries));
         std::thread::spawn(move || {
             for stream in listener.incoming() {
                 let Ok(mut stream) = stream else { continue };
                 let (head, body) = request(&mut stream);
                 let auth = header(&head, "authorization").unwrap_or_default();
                 log.lock().unwrap().push(auth.clone());
+                if let Some((repo, what)) = query_of(&body) {
+                    asked.lock().unwrap().push((auth.clone(), repo, what));
+                }
                 let (status, answer) = answer(&head, &body, &auth);
                 let reason = if status == 200 { "OK" } else { "Refused" };
                 let reply = format!(
@@ -59,12 +72,46 @@ impl FakeGithub {
                 let _ = stream.write_all(reply.as_bytes());
             }
         });
-        Self { base, seen }
+        Self {
+            base,
+            seen,
+            queries,
+        }
     }
 
     fn seen(&self) -> Vec<String> {
         self.seen.lock().unwrap().clone()
     }
+
+    /// The `Authorization` header and repository of each query that asked `what`.
+    fn asked(&self, what: &str) -> Vec<(String, String)> {
+        let queries = self.queries.lock().unwrap();
+        queries
+            .iter()
+            .filter(|(_, _, asked)| *asked == what)
+            .map(|(token, repo, _)| (token.clone(), repo.clone()))
+            .collect()
+    }
+}
+
+/// The repository and kind of the GraphQL query in `body`, if it is one.
+fn query_of(body: &str) -> Option<(String, &'static str)> {
+    let query: Value = serde_json::from_str(body).ok()?;
+    let text = query["query"].as_str()?;
+    let what = if text.contains("issues(") {
+        "issues"
+    } else if text.contains("issue(number") {
+        "issue"
+    } else {
+        "pulls"
+    };
+    let vars = &query["variables"];
+    let repo = format!(
+        "{}/{}",
+        vars["owner"].as_str().unwrap_or_default(),
+        vars["name"].as_str().unwrap_or_default()
+    );
+    Some((repo, what))
 }
 
 fn request(stream: &mut std::net::TcpStream) -> (String, String) {
@@ -93,7 +140,7 @@ fn header(head: &str, name: &str) -> Option<String> {
 /// The status and body for one request.
 fn answer(head: &str, body: &str, auth: &str) -> (u16, String) {
     let token = auth.strip_prefix("Bearer ").unwrap_or_default();
-    if token != GOOD {
+    if !token.starts_with("tok-good") {
         let status = token
             .strip_prefix("tok-")
             .and_then(|s| s.parse().ok())
@@ -350,5 +397,211 @@ async fn the_repository_is_the_one_the_daemon_chose_not_the_identity() {
         let listed = ask(&mut ws, 2, "list_issues", &project, json!({})).await;
         assert_eq!(listed["type"], "issues", "{remotes:?}: {listed}");
         assert_eq!(listed["total_open"], 2, "{remotes:?}: {listed}");
+    }
+}
+
+/// A tracker setting as the client saves it (#2341): `repository` is `null` or `owner/name`.
+fn tracker(kind: &str, repository: Value) -> Value {
+    json!({"kind":kind,"github":{"repository":repository},"origin":"user","notice":null,
+        "noticeDismissed":false})
+}
+
+/// `fake` was asked `what`, every time of `repo` with `token`.
+fn only_from(fake: &FakeGithub, what: &str, token: &str, repo: &str) {
+    let asked = fake.asked(what);
+    let want = (format!("Bearer {token}"), repo.to_owned());
+    assert!(
+        !asked.is_empty() && asked.iter().all(|a| *a == want),
+        "{what}: {asked:?}"
+    );
+}
+
+/// The identity of the only project in the registry: the row appears once the orchestrator has
+/// reconciled the daemon's catalog, so wait for it, not read once.
+async fn identity(ws: &mut Ws) -> String {
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let listed = ws
+            .ask(json!({"id":80,"type":"list_project_registry"}))
+            .await;
+        if let Some(identity) = listed["projects"][0]["identity"].as_str() {
+            return identity.to_owned();
+        }
+        assert!(
+            std::time::Instant::now() < deadline,
+            "a registry row: {listed}"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+}
+
+/// Save `patch` on the only project in the registry.
+async fn save(ws: &mut Ws, id: u64, patch: Value) {
+    let identity = identity(ws).await;
+    let saved = ws
+        .ask(json!({"id":id,"type":"update_project","project":identity,"patch":patch}))
+        .await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+}
+
+/// #2341 T014 (US1 scenario 3, FR-003, FR-010): *GitHub issues* with a repository entered lists
+/// that repository's issues with the token declared for its owner, and `ReviewStatus` reads issue
+/// rows there while pull request rows keep the remote and its token.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_github_issues_tracker_reads_the_entered_repository_with_its_owners_token() {
+    let fake = FakeGithub::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (api, _daemon) = linked(dir.path(), &fake).await;
+    let mut ws = api.client().await;
+    add_token(&mut ws, 1, "work", GOOD, "octo").await;
+    add_token(&mut ws, 2, "acme", ACME, "acme").await;
+    let (project, _root) = project_and_root(&mut ws).await;
+    save(
+        &mut ws,
+        3,
+        json!({"tracker":tracker("githubIssues", json!("acme/issues"))}),
+    )
+    .await;
+
+    let listed = ask(&mut ws, 4, "list_issues", &project, json!({})).await;
+    assert_eq!(listed["type"], "issues", "{listed}");
+    assert_eq!(listed["total_open"], 2, "{listed}");
+    only_from(&fake, "issues", ACME, "acme/issues");
+
+    ask(
+        &mut ws,
+        5,
+        "create_worktree",
+        &project,
+        json!({"branch":"fix/12_login","from":"new"}),
+    )
+    .await;
+    let reviewed = ask(&mut ws, 6, "review_status", &project, json!({})).await;
+    assert_eq!(reviewed["type"], "review_status", "{reviewed}");
+    assert_eq!(
+        reviewed["rows"][0]["pull_request"]["number"], 30,
+        "{reviewed}"
+    );
+    assert_eq!(
+        reviewed["rows"][0]["issue"],
+        json!({"number":12,"open":false}),
+        "{reviewed}"
+    );
+    only_from(&fake, "issue", ACME, "acme/issues");
+    only_from(&fake, "pulls", GOOD, "octo/repo");
+}
+
+/// #2341 T014 (US1 scenario 2): *GitHub issues* with no repository entered reads the remote's,
+/// whatever the serving daemon's switch says; a project with no tracker set keeps that switch.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_github_issues_tracker_reads_the_remote_and_no_tracker_keeps_the_switch() {
+    let fake = FakeGithub::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (api, _daemon) = linked_with(
+        dir.path(),
+        &fake,
+        &[("origin", "https://github.com/octo/repo.git")],
+        |state| state.set_github_issues_enabled(false).unwrap(),
+    )
+    .await;
+    let mut ws = api.client().await;
+    add_token(&mut ws, 1, "work", GOOD, "octo").await;
+    let (project, _root) = project_and_root(&mut ws).await;
+
+    let unset = ask(&mut ws, 2, "list_issues", &project, json!({})).await;
+    assert_eq!(unset["reason"], "github_disabled", "{unset}");
+
+    save(
+        &mut ws,
+        3,
+        json!({"tracker":tracker("githubIssues", Value::Null)}),
+    )
+    .await;
+    let listed = ask(&mut ws, 4, "list_issues", &project, json!({})).await;
+    assert_eq!(listed["type"], "issues", "{listed}");
+    only_from(&fake, "issues", GOOD, "octo/repo");
+}
+
+/// #2341 T014 (US1 scenario 1, FR-010, FR-011): *Jira* and *None* refuse an issue list by the
+/// tracker and ask GitHub nothing for it; `ReviewStatus` then reads no issue row and keeps its pull
+/// request rows.
+#[tokio::test(flavor = "multi_thread")]
+async fn jira_and_none_refuse_issue_lists_and_read_no_issue_rows() {
+    let fake = FakeGithub::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (api, _daemon) = linked(dir.path(), &fake).await;
+    let mut ws = api.client().await;
+    add_token(&mut ws, 1, "work", GOOD, "octo").await;
+    let (project, _root) = project_and_root(&mut ws).await;
+    ask(
+        &mut ws,
+        2,
+        "create_worktree",
+        &project,
+        json!({"branch":"fix/12_login","from":"new"}),
+    )
+    .await;
+    let jira = json!({"connection":{"site":"https://acme.atlassian.net","project_key":"ABC",
+        "email":"ada@acme.io"}});
+    for (id, kind, reason) in [(10, "jira", "tracker_other"), (20, "none", "tracker_none")] {
+        save(
+            &mut ws,
+            id,
+            json!({"tracker":tracker(kind, Value::Null),"jira":jira}),
+        )
+        .await;
+        let refused = ask(&mut ws, id + 1, "list_issues", &project, json!({})).await;
+        assert_eq!(refused["reason"], reason, "{kind}: {refused}");
+        let reviewed = ask(&mut ws, id + 2, "review_status", &project, json!({})).await;
+        assert_eq!(
+            reviewed["rows"][0]["pull_request"]["number"], 30,
+            "{kind}: {reviewed}"
+        );
+        assert!(reviewed["rows"][0]["issue"].is_null(), "{kind}: {reviewed}");
+        assert_eq!(reviewed["issues"], false, "{kind}: {reviewed}");
+    }
+    assert!(
+        fake.asked("issues").is_empty(),
+        "{:?}",
+        fake.asked("issues")
+    );
+    assert!(fake.asked("issue").is_empty(), "{:?}", fake.asked("issue"));
+}
+
+/// #2341 T014 (FR-011): *GitHub issues* with no remote and no repository entered is refused
+/// `no_github_repository`; a 403 or 404 on the entered repository `github_repository_forbidden`.
+#[tokio::test(flavor = "multi_thread")]
+async fn no_repository_and_a_refused_entered_repository_are_named() {
+    let fake = FakeGithub::start();
+    let dir = tempfile::tempdir().unwrap();
+    let (api, _daemon) = linked_with(dir.path(), &fake, &[], |_| {}).await;
+    let mut ws = api.client().await;
+    let acme = add_token(&mut ws, 1, "acme", ACME, "acme").await;
+    let (project, _root) = project_and_root(&mut ws).await;
+
+    save(
+        &mut ws,
+        2,
+        json!({"tracker":tracker("githubIssues", Value::Null)}),
+    )
+    .await;
+    let none = ask(&mut ws, 3, "list_issues", &project, json!({})).await;
+    assert_eq!(none["reason"], "no_github_repository", "{none}");
+
+    save(
+        &mut ws,
+        4,
+        json!({"tracker":tracker("githubIssues", json!("acme/issues"))}),
+    )
+    .await;
+    for (id, status) in [(10, 403), (20, 404)] {
+        let value = format!("tok-{status}");
+        replace_token(&mut ws, id, &acme, &value, "acme").await;
+        let refused = ask(&mut ws, id + 1, "list_issues", &project, json!({})).await;
+        assert_eq!(
+            refused["reason"], "github_repository_forbidden",
+            "HTTP {status}: {refused}"
+        );
+        assert!(!refused.to_string().contains(&value), "{refused}");
     }
 }

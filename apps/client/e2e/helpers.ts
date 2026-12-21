@@ -45,3 +45,97 @@ export async function storePromptTemplate(page: Page, text: string): Promise<voi
 export async function setStartupEditable(page: Page, editable: boolean): Promise<void> {
   await page.evaluate((e) => (globalThis as unknown as { __micoldMock: Mock }).__micoldMock.setStartupEditable("d1", e), editable);
 }
+
+/** Opens the first (structured) session after the mock gave it a seeded history (2296 M1). */
+export async function openSeeded(page: Page, seed: "seedToolRun" | "seedToolEdgeCases"): Promise<void> {
+  await signIn(page);
+  await page.evaluate((name) => (globalThis as unknown as { __micoldMock: Record<string, (session: string) => void> }).__micoldMock[name]!("d1-p1-l1-s1"), seed);
+  await page.getByTestId("session-row").first().click();
+}
+
+/** Starts a session from the open New session dialog (opened from the drawer or the rail): Next on the Picker, then Start on Details (2310). */
+export async function startNewSession(page: Page): Promise<void> {
+  const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
+  await dialog.getByTestId("new-session-start").click();
+}
+
+/** Picks an item of the composer's "+" menu (#2296): `mode` and `effort` show their chip below the bar. */
+export async function pickFromComposerMenu(page: Page, item: "attach" | "commands" | "mode" | "effort" | "expand"): Promise<void> {
+  await page.getByTestId("composer-menu").click();
+  await page.getByTestId(`composer-menu-${item}`).click();
+}
+
+type ProvisionMock = {
+  setProvisionerKinds(kinds: { kind: string; offered: boolean; reason?: string }[]): void;
+  failProvisionStart(failure: { step: string; cause: string; reason?: string } | null): void;
+  setProvisionedSessions(daemon: string, sessions: string[]): void;
+  setProvisionedLeftovers(leftovers: string[]): void;
+  setProvisionStepMs(ms: number): void;
+  holdProvisionSteps(hold: boolean): void;
+  advanceProvisionStep(): void;
+  setRole(role: string): void;
+};
+
+/** Calls one of the mock's provisioning or role hooks (#1957; mock builds only). */
+export async function provisionMock<K extends keyof ProvisionMock>(page: Page, hook: K, ...args: Parameters<ProvisionMock[K]>): Promise<void> {
+  await page.evaluate(([h, a]) => ((globalThis as unknown as { __micoldMock: Record<string, (...x: unknown[]) => void> }).__micoldMock[h as string]!)(...(a as unknown[])), [hook, args] as const);
+}
+
+/** Creates coordinator `name` over the mock's seeded project from the sidebar and lands on its page (#2778). */
+export async function createCoordinator(page: Page, name: string): Promise<void> {
+  await page.getByTestId("new-coordinator-action").click();
+  const dialog = page.getByTestId("new-coordinator-dialog");
+  await dialog.getByTestId("new-coordinator-name").locator("input").or(dialog.getByRole("textbox").first()).first().fill(name);
+  await dialog.getByRole("checkbox").first().click();
+  await dialog.getByTestId("new-coordinator-submit").click();
+  await expect(page.getByTestId("coordinator-page")).toBeVisible();
+  // The dialog's fade-out over the page would read as low contrast to axe.
+  await expect(dialog).toHaveCount(0);
+}
+
+/**
+ * Gives the mock's first coordinator (`coord-1`, the first one a fresh page creates) two children
+ * and a question waiting for the user (#2778 T053), so the children and Needs-you panes show rows.
+ */
+export async function seedChildren(page: Page): Promise<void> {
+  const child = (unit: string, state: string, extra: Record<string, unknown> = {}) => ({
+    kind: "upsert",
+    entity: {
+      type: "child",
+      value: {
+        unit,
+        coordinator: "coord-1",
+        session: `${unit}-s`,
+        project: "p1",
+        workspace: ["app"],
+        state,
+        last_activity: 1_700_000_000,
+        prs: [],
+        ready_to_close: false,
+        ...extra,
+      },
+    },
+  });
+  await pushChange(page, child("u1", "waiting_on_user", { question: "rq-1" }));
+  await pushChange(page, child("u2", "ready_for_review", { prs: [{ repository: "app", number: 41 }] }));
+  await pushChange(page, {
+    kind: "upsert",
+    entity: {
+      type: "question",
+      value: {
+        request_id: "rq-1",
+        coordinator: "coord-1",
+        asker_session: "u1-s",
+        asker_unit: "u1",
+        subject: "Base?",
+        body: "main or next",
+        options: ["main", "next"],
+        escalated: true,
+        status: "pending",
+        created_at: 1_700_000_000,
+      },
+    },
+  });
+  await expect(page.getByTestId("question-rq-1")).toBeVisible();
+}

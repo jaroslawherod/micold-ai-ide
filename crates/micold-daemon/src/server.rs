@@ -70,6 +70,29 @@ pub fn listen_tcp_of(settings: &crate::settings::DaemonSettings) -> Option<Strin
     settings.listen_tcp.clone()
 }
 
+/// What `run` claimed before it read any state: the sandbox's TCP listener, or the endpoint.
+enum Claim {
+    Tcp(String, tokio::net::TcpListener),
+    Socket(endpoint::Endpoint, Box<singleton::BoundListener>),
+}
+
+/// Record our pid in the lock file so a version-mismatched client can stop us for its "restart
+/// service" action (FR-022): a mismatched client can't handshake, so a control message can't reach
+/// us, and a recorded pid is the version-agnostic stop handle. Written at claim time, while the
+/// socket is already bound. Writing through a separate fd does not disturb the held `flock`
+/// (advisory, per-OFD). On Windows the record is the only stop handle there is (feature 030, R4).
+fn record_pid(endpoint: &endpoint::Endpoint) {
+    if let Err(e) = std::fs::write(&endpoint.lock_path, format!("{}\n", std::process::id())) {
+        tracing::error!(error = %e, path = %endpoint.lock_path.display(), "could not record daemon pid");
+    }
+}
+
+async fn bind_tcp(addr: &str) -> io::Result<tokio::net::TcpListener> {
+    tokio::net::TcpListener::bind(addr).await.inspect_err(|e| {
+        tracing::error!(addr = %addr, error = %e, "failed to bind the sandbox listener");
+    })
+}
+
 /// Serve over loopback TCP (feature 027).
 ///
 /// Binds `0.0.0.0` **inside the container**, which sounds alarming and is not: the container's
@@ -79,10 +102,11 @@ pub fn listen_tcp_of(settings: &crate::settings::DaemonSettings) -> Option<Strin
 ///
 /// What actually guards this listener is the shared secret — see `protocol::auth`. That is not a
 /// second line of defence; on this transport it is the only one.
-async fn serve_tcp(state: Arc<DaemonState>, addr: &str) -> io::Result<()> {
-    let listener = tokio::net::TcpListener::bind(addr).await.inspect_err(|e| {
-        tracing::error!(addr = %addr, error = %e, "failed to bind the sandbox listener");
-    })?;
+async fn serve_tcp(
+    state: Arc<DaemonState>,
+    addr: &str,
+    listener: tokio::net::TcpListener,
+) -> io::Result<()> {
     tracing::info!(addr = %addr, "listening (sandboxed)");
     serve_configured_projects(&state);
     // Not awaited: serving clients never waits for the orchestrator (#1725, FR-001).
@@ -196,6 +220,12 @@ fn serve_configured_projects(state: &Arc<DaemonState>) {
     });
 }
 
+/// Whether `data_dir` is the state directory of an app-owned container (`sandbox::STATE_CONTAINER_DIR`),
+/// the only place a daemon has a setup turn and a container home. A pod's data directory is never it.
+pub fn in_app_owned_container(data_dir: &std::path::Path) -> bool {
+    data_dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR)
+}
+
 /// Run the daemon: resolve the endpoint, acquire it as the single instance, then accept.
 ///
 /// One bind path, deliberately. Feature 028 removed the socket-activation branch that used to come
@@ -220,18 +250,71 @@ pub async fn run() -> io::Result<()> {
 
     // #2126 M9: a daemon outside local mode whose migration step 2 is confirmed keeps no catalog
     // on disk; one upgraded from M8 deletes the files it kept, here, before it reads them.
-    let stateless = micold_core::paths::data_dir().is_some_and(|data| {
-        let orchestrated =
-            crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
-                .unwrap_or(false);
+    let orchestrated =
+        crate::config_watch::peek_startup_file(crate::orchestrator_link::orchestrated)
+            .unwrap_or(false);
+    // The single-instance claim comes before the data lock: a second daemon of the same endpoint
+    // must exit at once, not wait on the lock its twin holds for life (#2309 M2). Clients that dial
+    // meanwhile wait on a handshake that times out (`connect::HANDSHAKE_TIMEOUT`) and poll again.
+    // Feature 027: inside a container there is no socket to bind and no host to share one with, so
+    // the client reaches us over loopback TCP (research R1). Checked first, before the endpoint,
+    // because in this placement neither exists: `endpoint::resolve()` would try to create a
+    // directory under a home the container has no business having, and fail with a permission
+    // error that says nothing about the real cause.
+    let claim = match tcp_listen_addr() {
+        Some(addr) => {
+            let listener = bind_tcp(&addr).await?;
+            Claim::Tcp(addr, listener)
+        }
+        None => {
+            let endpoint = endpoint::resolve().inspect_err(|e| {
+                tracing::error!(error = %e, "could not resolve the endpoint to bind");
+            })?;
+            match singleton::acquire(&endpoint).await.inspect_err(|e| {
+                // Endpoint bind failure, logged with its reason before it propagates (FR-045).
+                tracing::error!(endpoint = %endpoint.socket_path.display(), error = %e, "failed to bind the endpoint");
+            })? {
+                Acquisition::AlreadyRunning => {
+                    tracing::info!(
+                        endpoint = %endpoint.socket_path.display(),
+                        "another daemon already owns the endpoint; exiting"
+                    );
+                    return Ok(());
+                }
+                Acquisition::Bound(bound) => {
+                    record_pid(&endpoint);
+                    Claim::Socket(endpoint, bound)
+                }
+            }
+        }
+    };
+    // #2309 (FR-015): a replaced daemon may still be writing for a moment, so an orchestrated
+    // daemon reads no state until the old one has let go of its data lock. Held for the process's
+    // life.
+    let _daemon_lock = match micold_core::paths::data_dir().filter(|_| orchestrated) {
+        Some(data) => {
+            let path = data.join("daemon.lock");
+            Some(
+                tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&path))
+                    .await
+                    .map_err(io::Error::other)??,
+            )
+        }
+        None => None,
+    };
+    let data_dir = micold_core::paths::data_dir();
+    let stateless = data_dir.as_deref().is_some_and(|data| {
         micold_core::github_tokens::dir()
-            .is_some_and(|tokens| crate::stateless::retire_if_due(&data, &tokens, orchestrated))
+            .is_some_and(|tokens| crate::stateless::retire_if_due(data, &tokens, orchestrated))
     });
-    let catalog = if stateless {
+    let mut catalog = if stateless {
         Catalog::ephemeral()
     } else {
         Catalog::load_default()
     };
+    if let (true, Some(data)) = (stateless, &data_dir) {
+        catalog.enable_session_records(data);
+    }
     // A recovered (corrupt) catalog is surfaced, not swallowed (data-model C4). At `warn`, because
     // that is the floor of the diagnostics ring a client's "recent issues" request reads: at `info`
     // the only record of a reset project list was a line nobody is shown (002 BUG-007). A launch
@@ -285,10 +368,12 @@ pub async fn run() -> io::Result<()> {
         state.set_ai_clis_dir(dir.join("ai-clis"));
         // #1439: the data directory is the container's state directory only in an app-owned
         // container; the host's is mounted there, so a host daemon reads the same `offered.json`.
-        state
-            .set_in_sandbox(dir == std::path::Path::new(micold_core::sandbox::STATE_CONTAINER_DIR));
+        state.set_in_sandbox(in_app_owned_container(&dir));
         state.init_env_notice(&dir);
         state.set_pasted_data_dir(dir);
+        // #2460 FR-019: each coordinator state area commits its changes again after a restart.
+        let watching = Arc::clone(&state);
+        let _ = tokio::task::spawn_blocking(move || watching.watch_existing_areas()).await;
         // #1439 FR-019: on an app-owned sandbox, tell the AI agent what persists and how to install
         // tools, refreshed at every start. A failure is logged inside, never fatal.
         let guiding = Arc::clone(&state);
@@ -305,8 +390,8 @@ pub async fn run() -> io::Result<()> {
     adopt_auth_token(&state)?;
 
     // FR-006a/b: sessions that were running when the service last stopped come back as
-    // `InterruptedResumable` — never auto-relaunched, resumable by one explicit user action. This is
-    // the ONLY lifecycle daemon startup may produce (data-model L4). Blocking (stats the provider
+    // `InterruptedResumable`. The resume sweep (`resume_after_restart`, #2383) relaunches the ones
+    // that were running unless `daemon.auto_resume_on_restart` is off; this presents them. Blocking (stats the provider
     // store), so it runs off the async runtime; it completes before the accept loop starts.
     {
         let startup = Arc::clone(&state);
@@ -342,7 +427,12 @@ pub async fn run() -> io::Result<()> {
     // that crashes with no window open is restarted anyway (US4, FR-005).
     spawn_supervisor(Arc::clone(&state));
     spawn_history_saver(Arc::clone(&state));
+    // #2383 (FR-010, FR-011): the sessions that were running resume on their own. Before the
+    // sampler, which rewrites `memory-last.json` the sweep compares the `oom_kill` counter against.
+    resume_after_restart(Arc::clone(&state)).await;
+    spawn_memory_sampler(Arc::clone(&state));
     spawn_plan_usage_feed(Arc::clone(&state));
+    tokio::spawn(crate::claude_state::run(Arc::clone(&state)));
     spawn_mode_reports(Arc::clone(&state));
     spawn_model_answers(Arc::clone(&state));
     spawn_effort_answers(Arc::clone(&state));
@@ -392,42 +482,11 @@ pub async fn run() -> io::Result<()> {
         }
     }
 
-    // Feature 027: inside a container there is no socket to bind and no host to share one with —
-    // the client reaches us over loopback TCP, published from the container (research R1). Checked
-    // before socket activation and before the endpoint, because in this placement neither exists:
-    // `endpoint::resolve()` would try to create a directory under a home the container has no
-    // business having, and fail with a permission error that says nothing about the real cause.
-    if let Some(addr) = tcp_listen_addr() {
-        return serve_tcp(state, &addr).await;
-    }
-
-    let endpoint = endpoint::resolve().inspect_err(|e| {
-        tracing::error!(error = %e, "could not resolve the endpoint to bind");
-    })?;
-    let acquisition = singleton::acquire(&endpoint).await.inspect_err(|e| {
-        // Endpoint bind failure, logged with its reason before it propagates (FR-045).
-        tracing::error!(endpoint = %endpoint.socket_path.display(), error = %e, "failed to bind the endpoint");
-    })?;
-    match acquisition {
-        Acquisition::AlreadyRunning => {
-            tracing::info!(
-                endpoint = %endpoint.socket_path.display(),
-                "another daemon already owns the endpoint; exiting"
-            );
-            Ok(())
-        }
-        Acquisition::Bound(bound) => {
+    // The claim (above) is served now that state is restored.
+    match claim {
+        Claim::Tcp(addr, listener) => serve_tcp(state, &addr, listener).await,
+        Claim::Socket(endpoint, bound) => {
             tracing::info!(endpoint = %bound.socket_path().display(), "listening");
-            // Record our pid in the lock file so a version-mismatched client can stop us for its
-            // "restart service" action (FR-022): a mismatched client can't handshake, so a control
-            // message can't reach us — a recorded pid is the version-agnostic stop handle. Writing
-            // through a separate fd does not disturb the daemon's held `flock` (advisory, per-OFD).
-            // On Windows the record is the only stop handle there is, so a failed write is an error:
-            // "Restart service" cannot work without it (feature 030, R4).
-            if let Err(e) = std::fs::write(&endpoint.lock_path, format!("{}\n", std::process::id()))
-            {
-                tracing::error!(error = %e, path = %endpoint.lock_path.display(), "could not record daemon pid");
-            }
             serve_configured_projects(&state);
             // Not awaited: serving clients never waits for the orchestrator (#1725, FR-001).
             let link = crate::orchestrator_link::spawn_for(&state);
@@ -469,6 +528,67 @@ fn spawn_history_saver(state: Arc<DaemonState>) {
             .await;
         }
     });
+}
+
+/// The memory source of this host: the daemon's cgroup on Linux, nothing elsewhere.
+fn memory_source() -> Box<dyn micold_core::memory::MemorySource> {
+    if cfg!(target_os = "linux") {
+        Box::new(micold_core::memory::CgroupSource::host())
+    } else {
+        Box::new(micold_core::memory::NoSource)
+    }
+}
+
+/// The startup resume sweep (#2383, FR-010): resume what was running, and keep planning for the
+/// sessions queued behind the memory gate until none waits.
+async fn resume_after_restart(state: Arc<DaemonState>) {
+    let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
+    let source = memory_source();
+    let launch = crate::resume::launch_resume(&state);
+    let data_dir = micold_core::paths::data_dir();
+    let (_, waiting) = crate::resume::startup(
+        &state,
+        config,
+        source.as_ref(),
+        data_dir.as_deref(),
+        &launch,
+    )
+    .await;
+    if waiting > 0 {
+        tracing::info!(waiting, "sessions wait for memory before they resume");
+        tokio::spawn(crate::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::memory::sample_interval(None),
+        ));
+    }
+}
+
+/// The resume sweep for sessions restored after the startup one (#2479), and the waiting loop
+/// for those it queues behind the memory gate.
+async fn resume_restored(state: Arc<DaemonState>) {
+    let config = crate::resume::ResumeConfig::from_settings(&crate::settings::current());
+    let source = memory_source();
+    let launch = crate::resume::launch_resume(&state);
+    let waiting = crate::resume::after_restore(&state, config, source.as_ref(), &launch).await;
+    if waiting > 0 {
+        crate::resume::run_waiting(
+            state,
+            config,
+            source,
+            micold_core::memory::sample_interval(None),
+        )
+        .await;
+    }
+}
+
+/// Spawn the memory sampler (#2383, FR-012): the daemon's cgroup on Linux, nothing elsewhere,
+/// which it reports once as unavailable (FR-014).
+fn spawn_memory_sampler(state: Arc<DaemonState>) {
+    let sampler =
+        crate::memory::Sampler::new(memory_source(), state, micold_core::paths::data_dir());
+    crate::memory::spawn(sampler, micold_core::memory::sample_interval(None));
 }
 
 /// Spawn the task that hands structured sessions' plan-limit readings to the service (feature
@@ -891,6 +1011,11 @@ pub async fn unwind(state: &Arc<DaemonState>, reason: StopReason) {
     .await
     .unwrap_or((0, 0));
 
+    // #2309 (FR-007): the session records queued for the writer thread reach the disk before the
+    // process ends, off the async threads.
+    let flusher = Arc::clone(state);
+    let _ = tokio::task::spawn_blocking(move || flusher.flush_session_records()).await;
+
     tracing::info!(
         sessions_marked = marked,
         sessions_stopped = dropped,
@@ -898,11 +1023,33 @@ pub async fn unwind(state: &Arc<DaemonState>, reason: StopReason) {
     );
 }
 
+/// Where a connection comes from: the orchestrator-only requests are served only on the link.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Origin {
+    /// A local socket, the loopback TCP listener or a test.
+    Local,
+    /// One conn of the orchestrator link. The orchestrator refuses a client's orchestrator-only
+    /// request before relaying it, so what arrives here is its own (#2460 M1).
+    Link,
+}
+
 /// Serve one connection: handshake, register, then route messages until the client hangs up.
 ///
 /// Generic over the stream so the interprocess path, the loopback TCP path and tests share one
 /// implementation.
 pub async fn serve_connection<S>(state: Arc<DaemonState>, stream: S) -> io::Result<()>
+where
+    S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
+{
+    serve_connection_from(state, stream, Origin::Local).await
+}
+
+/// [`serve_connection`] for a connection from `origin`.
+pub async fn serve_connection_from<S>(
+    state: Arc<DaemonState>,
+    stream: S,
+    origin: Origin,
+) -> io::Result<()>
 where
     S: AsyncRead + AsyncWrite + Unpin + Send + 'static,
 {
@@ -994,6 +1141,15 @@ where
     if let Some(notice) = state.env_notice_pending() {
         state.send(id, notice);
     }
+    // The memory state, once the sampler has taken one (#2383, FR-012).
+    if let Some(memory) = state.memory().message() {
+        state.send(id, memory);
+    }
+    // The Claude sign-in state, once a check has ended; before that nothing is sent, so a client
+    // that never asks sees no unsolicited message (#1952, FR-005).
+    if state.claude_state().current().is_some() {
+        state.send(id, state.claude_state().message());
+    }
     let (mut sink, mut incoming) = framed.split();
 
     // Writer task: drain this client's push channel to the wire. The channel already carries fully
@@ -1013,7 +1169,7 @@ where
         }
     });
 
-    let result = route(&state, id, &mut incoming).await;
+    let result = route(&state, id, origin, &mut incoming).await;
 
     // Cleanup: releasing the client drops its sender, which ends the writer task.
     //
@@ -1033,6 +1189,7 @@ where
 async fn route<St>(
     state: &Arc<DaemonState>,
     id: crate::state::ClientId,
+    origin: Origin,
     incoming: &mut St,
 ) -> io::Result<()>
 where
@@ -1059,6 +1216,8 @@ where
     // #2061: the output log and structured follow streams this connection opened, one per session.
     let mut log_streams: HashMap<micold_core::session::SessionId, tokio::task::JoinHandle<()>> =
         HashMap::new();
+    // #2460 M5: the area restore whose parts this conversation is sending, joined until whole.
+    let mut restore_joining = crate::orchestrator::area_backups::Joining::default();
 
     loop {
         let msg = tokio::select! {
@@ -1108,7 +1267,17 @@ where
                 req,
                 project,
                 order,
-            } => match crate::work_orders::accept(state, id, req, &project, *order).await {
+            } => match crate::work_orders::accept(
+                state,
+                id,
+                req,
+                &project,
+                *order,
+                // Read now: a token change read after it wins over its token (#2780).
+                state.task_tokens().stamp(),
+            )
+            .await
+            {
                 Some(accepted) => accepted,
                 None => continue,
             },
@@ -1145,6 +1314,22 @@ where
                 .revoke(&upstream_name, &task_ids),
             ClientMsg::EndTask { task_id } => state.end_task_asked(&task_id),
             ClientMsg::EnvNoticeAck => state.acknowledge_env_notice(),
+            // The answer carries `None` before the first sample, as "unavailable" (#2383).
+            ClientMsg::MemoryRequest => state.send(
+                id,
+                state
+                    .memory()
+                    .message()
+                    .unwrap_or(DaemonMsg::Memory { snapshot: None }),
+            ),
+            // Runs the check now, joining one in flight; its report goes to every client, the
+            // asker included (#1952, FR-011).
+            ClientMsg::ClaudeStateRefresh => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    state.check_claude_state().await;
+                });
+            }
             // The first answer to an agent's destructive request decides (feature 034, FR-014).
             ClientMsg::ConfirmationAnswer { id: prompt, allow } => {
                 state.answer_confirmation(prompt, allow)
@@ -1263,6 +1448,26 @@ where
                 };
                 state.send(id, answer)
             }
+            // #1727: the orchestrator asks this daemon to serve a call of another daemon's agent.
+            // Served off the connection loop; the answer goes back on this conversation.
+            ClientMsg::PeerServe {
+                req,
+                caller_daemon,
+                identity,
+                call,
+            } => {
+                let state = Arc::clone(state);
+                tokio::spawn(async move {
+                    let result = crate::mcp::peer_serve::serve(
+                        Arc::clone(&state),
+                        caller_daemon,
+                        identity,
+                        call,
+                    )
+                    .await;
+                    state.send(id, DaemonMsg::PeerServed { req, result });
+                });
+            }
             ClientMsg::Goodbye => break,
             // Every session reads it when a program asks for its colours (`006` FR-003a, BUG-007).
             ClientMsg::TerminalColorScheme { scheme } => state.terminal_colors().set(scheme),
@@ -1280,7 +1485,7 @@ where
                 activation,
             } => state.reveal_session(id, project, session, activation),
             // #1732 R9: a one-shot read of a structured session's history. It needs no
-            // attachment and takes none, so a desktop holding the project is never displaced; the
+            // attachment and takes none, so a window holding the project is never displaced; the
             // saved history is read off the connection loop.
             ClientMsg::ReadStructuredEvents {
                 project,
@@ -1417,7 +1622,7 @@ where
             // same reason.
             //
             // *Which* environment: the one a session in `cwd` would be spawned with (FR-003b), not
-            // this process's own. A service started from the desktop has the login `PATH`, which
+            // this process's own. A service started from a graphical login has the login `PATH`, which
             // lacks a version manager's directories; its sessions get them from the
             // environment-include script. `None` (Settings) is answered for the home directory.
             //
@@ -1543,6 +1748,10 @@ where
                 // Fire-and-forget (FR-021): the catalog update is the answer. A no-op for an
                 // unknown, archived or already-main id.
                 state.set_main(id);
+            }
+            ClientMsg::SessionDismissLostToOom { session } => {
+                // Fire-and-forget: the catalog update is the answer (#2383, FR-011).
+                state.dismiss_lost_to_oom(session);
             }
             ClientMsg::SessionRestart {
                 session,
@@ -1715,6 +1924,7 @@ where
                     kind,
                     permission_mode,
                     allow_additional_session.into(),
+                    state.location_standing(&project, &worktree_dir),
                 ) {
                     Ok(session) => {
                         // A brand-new session starts fresh (`claude --session-id`), never `--resume`
@@ -1732,7 +1942,7 @@ where
                             LaunchMode::Fresh,
                             // The creation's own check has passed or was waived (FR-002).
                             micold_core::occupancy::Additional::Yes,
-                            Some((id, req)),
+                            Some((id, req, OperationResult::SessionCreated { session })),
                             first_prompt.filter(|p| !p.trim().is_empty()),
                         );
                     }
@@ -2327,6 +2537,13 @@ where
                     }
                 });
             }
+            // #2460 FR-018: the state area's worktree is the runtime's, not the user's.
+            ClientMsg::WorktreeCreate { req, project, .. }
+            | ClientMsg::WorktreeDelete { req, project, .. }
+            | ClientMsg::WorktreeRename { req, project, .. }
+            | ClientMsg::WorktreeInclude { req, project, .. }
+            | ClientMsg::WorktreeExclude { req, project, .. }
+                if refuse_area_project(state, id, req, &project) => {}
             // --- US3: worktree management through the daemon (T053) ---
             ClientMsg::WorktreeCreate {
                 req,
@@ -2576,7 +2793,6 @@ where
                 req,
                 project,
                 search,
-                jira,
             } => {
                 if state.project_repo(&project).is_none() {
                     reject_non_repo(state, id, req, &project);
@@ -2584,19 +2800,6 @@ where
                 }
                 let state = Arc::clone(state);
                 tokio::spawn(async move {
-                    // The registry's settings first: the read needs no earlier order to carry them.
-                    if let Some(jira) = jira {
-                        let (applying, path) = (Arc::clone(&state), project.clone());
-                        let applied = tokio::task::spawn_blocking(move || {
-                            applying.apply_project_jira(&path, &jira)
-                        })
-                        .await
-                        .unwrap_or_else(|e| Err(e.to_string()));
-                        if let Err(message) = applied {
-                            send_refusable_answer(&state, id, req, Err(("jira_failed", message)));
-                            return;
-                        }
-                    }
                     let answer = crate::jira_reads::ticket_list(&state, project, search)
                         .await
                         .map_err(|r| (r.code, r.message));
@@ -3338,14 +3541,216 @@ where
                 refresh_worktrees_and_broadcast(state, project).await;
                 send_ack(state, id, req);
             }
-            // --- US3: project management + session delete through the daemon (T053) ---
-            ClientMsg::ProjectAdd { req, path } => match state.add_project(&path) {
-                Ok(()) => {
-                    refresh_worktrees_and_broadcast(state, path).await;
-                    send_ack(state, id, req);
+            // --- #2460 M1: a coordinator's state area (contracts/link-protocol.md) ---
+            // The orchestrator's requests: refused on any connection but its link.
+            ClientMsg::WorkspaceProvision { req, .. }
+            | ClientMsg::CoordinatorSessionStart { req, .. }
+            | ClientMsg::CoordinatorLedgerWrite { req, .. }
+            | ClientMsg::CoordinatorAreaRemove { req, .. }
+            | ClientMsg::CoordinatorAreaRestore { req, .. }
+                if origin != Origin::Link =>
+            {
+                state.send(
+                    id,
+                    DaemonMsg::OperationError {
+                        req,
+                        kind: ErrorKind::Refused,
+                        message: "only the orchestrator manages a coordinator's state area".into(),
+                        detail: None,
+                    },
+                );
+            }
+            // #2778 M2: the workspace root of a several-repository task and its session.
+            ClientMsg::WorkspaceProvision {
+                req,
+                unit,
+                name,
+                provider,
+                first_prompt,
+                worktrees,
+                harness,
+            } => {
+                let preparing = Arc::clone(state);
+                let worktrees: Vec<(String, std::path::PathBuf)> = worktrees
+                    .into_iter()
+                    .map(|(label, location)| (label, std::path::PathBuf::from(location)))
+                    .collect();
+                let started = tokio::task::spawn_blocking(move || {
+                    preparing.start_workspace_session(&unit, &name, provider, &worktrees, &harness)
+                })
+                .await;
+                match started {
+                    Ok(Ok((session, plan))) => {
+                        state.broadcast_catalog();
+                        state.begin_start(session);
+                        spawn_session_start(
+                            state,
+                            session,
+                            LaunchMode::Fresh,
+                            micold_core::occupancy::Additional::Yes,
+                            Some((
+                                id,
+                                req,
+                                OperationResult::WorkspaceProvisioned { session, plan },
+                            )),
+                            Some(first_prompt).filter(|p| !p.trim().is_empty()),
+                        );
+                    }
+                    Ok(Err(refusal)) => {
+                        state.send(id, workspace_start_refusal(req, refusal));
+                    }
+                    Err(e) => send_io_error(
+                        state,
+                        id,
+                        req,
+                        "failed to start the workspace session",
+                        &io::Error::other(e),
+                    ),
                 }
-                Err(e) => send_io_error(state, id, req, "failed to add the project", &e),
-            },
+            }
+            ClientMsg::CoordinatorSessionStart {
+                req,
+                coordinator,
+                name,
+                provider,
+                first_prompt,
+                require_existing_area,
+            } => {
+                let preparing = Arc::clone(state);
+                let started = tokio::task::spawn_blocking(move || {
+                    preparing.start_coordinator_session(
+                        &coordinator,
+                        &name,
+                        provider,
+                        require_existing_area,
+                    )
+                })
+                .await;
+                match started {
+                    Ok(Ok(crate::state_area::Started {
+                        session,
+                        area_created,
+                    })) => {
+                        state.broadcast_catalog();
+                        state.begin_start(session);
+                        spawn_session_start(
+                            state,
+                            session,
+                            LaunchMode::Fresh,
+                            micold_core::occupancy::Additional::Yes,
+                            Some((
+                                id,
+                                req,
+                                OperationResult::CoordinatorSessionStarted {
+                                    session,
+                                    area_created,
+                                },
+                            )),
+                            Some(first_prompt).filter(|p| !p.trim().is_empty()),
+                        );
+                    }
+                    Ok(Err(refusal)) => {
+                        state.send(id, coordinator_start_refusal(req, refusal));
+                    }
+                    Err(e) => send_io_error(
+                        state,
+                        id,
+                        req,
+                        "failed to start the coordinator session",
+                        &io::Error::other(e),
+                    ),
+                }
+            }
+            ClientMsg::CoordinatorLedgerWrite {
+                req,
+                coordinator,
+                content,
+            } => {
+                let writing = Arc::clone(state);
+                let written = tokio::task::spawn_blocking(move || {
+                    writing.write_coordinator_ledger(&coordinator, &content)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match written {
+                    Ok(()) => send_ack(state, id, req),
+                    Err(e) if e.kind() == io::ErrorKind::NotFound => state.send(
+                        id,
+                        DaemonMsg::OperationError {
+                            req,
+                            kind: ErrorKind::NotFound,
+                            message: AREA_MISSING.into(),
+                            detail: None,
+                        },
+                    ),
+                    Err(e) => send_io_error(state, id, req, "failed to write the ledger", &e),
+                }
+            }
+            // #2460 M5: the area restored from the orchestrator's backup, its parts joined on this
+            // conversation (contracts/link-protocol.md *Milestone 5*).
+            ClientMsg::CoordinatorAreaRestore {
+                req,
+                coordinator,
+                name,
+                head,
+                size,
+                offset,
+                bundle,
+            } => {
+                let part = crate::orchestrator::area_backups::Part {
+                    coordinator: coordinator.clone(),
+                    head,
+                    size,
+                    offset,
+                    bundle: Some(bundle),
+                };
+                let whole = if offset == 0 && state.has_coordinator_area(&coordinator) {
+                    // An area that is there answers at once, with its head; no bytes are needed.
+                    restore_joining = Default::default();
+                    Some(Vec::new())
+                } else {
+                    match restore_joining.part("", part, 0) {
+                        Some(joined) => Some(joined.bundle.unwrap_or_default()),
+                        None if restore_joining.is_joining() => {
+                            send_ack(state, id, req);
+                            continue;
+                        }
+                        None => None,
+                    }
+                };
+                restore_area(state, id, req, coordinator, name, whole).await;
+            }
+            ClientMsg::CoordinatorAreaRemove { req, coordinator } => {
+                let removing = Arc::clone(state);
+                let removed = tokio::task::spawn_blocking(move || {
+                    removing.remove_coordinator_area(&coordinator)
+                })
+                .await
+                .unwrap_or_else(|e| Err(io::Error::other(e)));
+                match removed {
+                    Ok(ptys) => {
+                        for pty in ptys {
+                            let _ = pty.kill();
+                        }
+                        state.broadcast_catalog();
+                        send_ack(state, id, req);
+                    }
+                    Err(e) => send_io_error(state, id, req, "failed to remove the state area", &e),
+                }
+            }
+            // --- US3: project management + session delete through the daemon (T053) ---
+            ClientMsg::ProjectAdd { req, path } => {
+                if refuse_area_project(state, id, req, &path) {
+                    continue;
+                }
+                match state.add_project(&path) {
+                    Ok(()) => {
+                        refresh_worktrees_and_broadcast(state, path).await;
+                        send_ack(state, id, req);
+                    }
+                    Err(e) => send_io_error(state, id, req, "failed to add the project", &e),
+                }
+            }
             ClientMsg::ProjectAddUrl { req, url } => {
                 add_project_url(state, id, req, url, None).await
             }
@@ -3366,6 +3771,9 @@ where
                 Err(e) => send_io_error(state, id, req, "failed to record the active project", &e),
             },
             ClientMsg::ProjectRemove { req, path } => {
+                if refuse_area_project(state, id, req, &path) {
+                    continue;
+                }
                 crate::project_clone::forget(state, &path);
                 match state.forget_project(&path) {
                     Ok(ptys) => {
@@ -3378,6 +3786,8 @@ where
                     Err(e) => send_io_error(state, id, req, "failed to remove the project", &e),
                 }
             }
+            ClientMsg::ProjectRename { req, path, .. }
+                if refuse_area_project(state, id, req, &path) => {}
             ClientMsg::ProjectRename {
                 req,
                 path,
@@ -3493,6 +3903,17 @@ where
             // The orchestrator's heartbeat answer (#1724): a daemon that hosts sessions has no use
             // for it.
             ClientMsg::LinkPong { .. } => {}
+            // An area backup goes from a daemon to its orchestrator, never to a daemon (#2460 M4,
+            // contracts/link-protocol.md): it carries no correlation id, so the refusal names 0.
+            ClientMsg::CoordinatorAreaBundle { .. } => state.send(
+                id,
+                DaemonMsg::OperationError {
+                    req: 0,
+                    kind: ErrorKind::Refused,
+                    message: "a daemon keeps no area backup".into(),
+                    detail: None,
+                },
+            ),
             ClientMsg::TerminalLogOpen {
                 session,
                 process,
@@ -3854,6 +4275,8 @@ async fn refresh_worktrees_off_runtime(state: &Arc<DaemonState>, project: &std::
                 count = adopted,
                 "adopted sessions started outside this application"
             );
+            // #2479: a stateless daemon restores its sessions here, after the startup sweep.
+            tokio::spawn(resume_restored(Arc::clone(state)));
         }
         if origins > 0 {
             tracing::info!(
@@ -4036,6 +4459,167 @@ fn send_setup_error(
 }
 
 /// Reply to a correlated RPC with a bare success (`OperationOk { Ack }`).
+/// The reason a `CoordinatorSessionStart` or `CoordinatorLedgerWrite` names when the coordinator's
+/// state area is not on this daemon (contracts/link-protocol.md, research R9).
+pub const AREA_MISSING: &str = "area_missing";
+
+/// The answer to a refused `WorkspaceProvision` (contracts/link-protocol.md).
+fn workspace_start_refusal(
+    req: u64,
+    refusal: crate::workspace_root::WorkspaceRefusal,
+) -> DaemonMsg {
+    use crate::catalog::CreateSessionError;
+    use crate::workspace_root::WorkspaceRefusal;
+    let (kind, message, detail) = match refusal {
+        WorkspaceRefusal::InvalidUnit => (
+            ErrorKind::InvalidInput,
+            "the unit id cannot name a directory".to_string(),
+            None,
+        ),
+        WorkspaceRefusal::HarnessMissing => {
+            (ErrorKind::Refused, "harness_missing".to_string(), None)
+        }
+        WorkspaceRefusal::NoDataDir => (
+            ErrorKind::IoFailed,
+            "this daemon has no data directory for a workspace root".to_string(),
+            None,
+        ),
+        WorkspaceRefusal::Io(e) => (
+            ErrorKind::Refused,
+            "provision_failed".to_string(),
+            Some(e.to_string()),
+        ),
+        WorkspaceRefusal::Create(CreateSessionError::Occupied(existing, location)) => (
+            ErrorKind::Busy,
+            micold_core::occupancy::refusal_text(&existing, &location),
+            Some(existing.id.0.to_string()),
+        ),
+        WorkspaceRefusal::Create(other) => (ErrorKind::Refused, other.to_string(), None),
+    };
+    DaemonMsg::OperationError {
+        req,
+        kind,
+        message,
+        detail,
+    }
+}
+
+/// The answer to a refused `CoordinatorSessionStart` (contracts/link-protocol.md).
+fn coordinator_start_refusal(req: u64, refusal: crate::state_area::StartRefusal) -> DaemonMsg {
+    use crate::catalog::CreateSessionError;
+    use crate::state_area::StartRefusal;
+    let (kind, message, detail) = match refusal {
+        StartRefusal::AreaMissing => (ErrorKind::NotFound, AREA_MISSING.to_string(), None),
+        StartRefusal::InvalidId(e) => (ErrorKind::InvalidInput, e.to_string(), None),
+        StartRefusal::NoDataDir => (
+            ErrorKind::IoFailed,
+            "this daemon has no data directory for a state area".to_string(),
+            None,
+        ),
+        StartRefusal::Io(e) => (
+            ErrorKind::IoFailed,
+            "failed to prepare the state area".to_string(),
+            Some(e.to_string()),
+        ),
+        // M2's binding (FR-018): the area holds one session; the answer names it.
+        StartRefusal::Create(CreateSessionError::Occupied(existing, location)) => (
+            ErrorKind::Busy,
+            micold_core::occupancy::refusal_text(&existing, &location),
+            Some(existing.id.0.to_string()),
+        ),
+        StartRefusal::Create(CreateSessionError::Io(e)) => (
+            ErrorKind::IoFailed,
+            "failed to create the session".to_string(),
+            Some(e.to_string()),
+        ),
+        StartRefusal::Create(other) => (ErrorKind::Refused, other.to_string(), None),
+    };
+    DaemonMsg::OperationError {
+        req,
+        kind,
+        message,
+        detail,
+    }
+}
+
+/// #2460 FR-018: a coordinator's state area belongs to no project, so the user's project add,
+/// remove and rename refuse it. Answers the refusal and returns `true` when `path` is one.
+fn refuse_area_project(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    path: &std::path::Path,
+) -> bool {
+    use micold_core::project::canonicalize_best_effort as normal;
+    let under_areas = state.data_dir().is_some_and(|data| {
+        normal(path).starts_with(normal(&data.join(crate::state_area::AREAS_DIR)))
+    });
+    if !under_areas && state.area_of(path).is_none() {
+        return false;
+    }
+    state.send(
+        id,
+        DaemonMsg::OperationError {
+            req,
+            kind: ErrorKind::Refused,
+            message: "that folder is a coordinator's state area, not a project".into(),
+            detail: Some(path.display().to_string()),
+        },
+    );
+    true
+}
+
+/// The reason a restore whose bundle cannot be joined or verified names (#2460 M5).
+const BUNDLE_INVALID: &str = "bundle_invalid";
+
+/// Restore `coordinator`'s area from `bundle`, the whole backup (`None`: its parts did not fit),
+/// and answer `req` (#2460 M5, contracts/link-protocol.md *Milestone 5*).
+async fn restore_area(
+    state: &Arc<DaemonState>,
+    id: crate::state::ClientId,
+    req: u64,
+    coordinator: String,
+    name: String,
+    bundle: Option<Vec<u8>>,
+) {
+    let invalid = |message: &str| DaemonMsg::OperationError {
+        req,
+        kind: ErrorKind::InvalidInput,
+        message: message.into(),
+        detail: None,
+    };
+    let Some(bundle) = bundle else {
+        state.send(id, invalid(BUNDLE_INVALID));
+        return;
+    };
+    let restoring = Arc::clone(state);
+    let restored = tokio::task::spawn_blocking(move || {
+        restoring.restore_coordinator_area(&coordinator, &name, &bundle)
+    })
+    .await
+    .unwrap_or_else(|e| Err(io::Error::other(e)));
+    let (restored, head) = match restored {
+        Ok(crate::state_area::Restore::Restored { head }) => (true, head),
+        Ok(crate::state_area::Restore::Existing { head }) => (false, head),
+        Err(e) if e.kind() == io::ErrorKind::InvalidData => {
+            tracing::warn!(error = %e, "a coordinator area's backup did not restore");
+            state.send(id, invalid(BUNDLE_INVALID));
+            return;
+        }
+        Err(e) => return send_io_error(state, id, req, "failed to restore the state area", &e),
+    };
+    if restored {
+        state.broadcast_catalog();
+    }
+    state.send(
+        id,
+        DaemonMsg::OperationOk {
+            req,
+            result: OperationResult::CoordinatorAreaRestored { restored, head },
+        },
+    );
+}
+
 fn send_ack(state: &Arc<DaemonState>, id: crate::state::ClientId, req: u64) {
     state.send(
         id,
@@ -4206,7 +4790,7 @@ fn spawn_session_start(
     session: micold_core::session::SessionId,
     launch: LaunchMode,
     additional: micold_core::occupancy::Additional,
-    reply: Option<(crate::state::ClientId, u64)>,
+    reply: Option<(crate::state::ClientId, u64, OperationResult)>,
     first_prompt: Option<String>,
 ) {
     let asked = tokio::time::Instant::now();
@@ -4221,14 +4805,8 @@ fn spawn_session_start(
             let state = Arc::clone(&task_state);
             tokio::spawn(async move { ops::type_after_start(&state, session, &text, asked).await });
         }
-        if let Some((client, req)) = reply {
-            task_state.send(
-                client,
-                DaemonMsg::OperationOk {
-                    req,
-                    result: OperationResult::SessionCreated { session },
-                },
-            );
+        if let Some((client, req, result)) = reply {
+            task_state.send(client, DaemonMsg::OperationOk { req, result });
             task_state.broadcast_catalog();
         }
     });

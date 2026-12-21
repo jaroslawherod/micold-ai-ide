@@ -226,7 +226,10 @@ impl<'a> Terminal<'a> {
                 }
                 Ok(Some(Ok(_))) => continue,
                 Ok(Some(Err(e))) => panic!("stream error while running {cmd:?}: {e}"),
-                Ok(None) => panic!("the daemon closed the connection while running {cmd:?}"),
+                Ok(None) => panic!(
+                    "the daemon closed the connection while running {cmd:?}\n{}",
+                    memory_kill_evidence(&self.container)
+                ),
                 Err(_) => panic!(
                     "{cmd:?} did not finish within {budget:?}.\n--- typed ---\n{typed:?}\n\
                      --- screen ---\n{}\n--- container processes ---\n{}\n--- daemon log ---\n{}",
@@ -286,6 +289,35 @@ pub fn original_xdg() -> &'static Vec<(&'static str, Option<std::ffi::OsString>)
 }
 
 /// A command for the runtime CLI, with the original XDG variables.
+/// What the kernel says about memory kills, for a connection that closed under a test (#2775):
+/// the container's cgroup `memory.events` (an `oom_kill` count above 0 means the kernel killed
+/// something in it) and the host kernel's OOM lines, which name the victim. Best effort: `sudo -n
+/// dmesg` works on CI runners and prints nothing where it is not allowed.
+pub fn memory_kill_evidence(container: &str) -> String {
+    let run = |cmd: &mut Command| {
+        cmd.output()
+            .map(|o| {
+                format!(
+                    "{}{}",
+                    String::from_utf8_lossy(&o.stdout),
+                    String::from_utf8_lossy(&o.stderr)
+                )
+            })
+            .unwrap_or_else(|e| format!("({e})"))
+    };
+    let events = run(runtime_cmd(dialect().program).args([
+        "exec",
+        container,
+        "cat",
+        "/sys/fs/cgroup/memory.events",
+    ]));
+    let kernel = run(Command::new("sh").args([
+        "-c",
+        "sudo -n dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -n 20",
+    ]));
+    format!("--- {container} memory.events ---\n{events}\n--- kernel OOM lines ---\n{kernel}")
+}
+
 pub fn runtime_cmd(program: &str) -> Command {
     let mut cmd = Command::new(program);
     for (key, value) in original_xdg() {

@@ -1,0 +1,63 @@
+# Trimmed red-run output (jest, pre-feature src at 0a91339): failing tests and totals
+  ● Console
+  ● NewSessionDialog defaults and search › falls back to the first online location when the selected worktree's daemon is offline (review A F1)
+  ● NewSessionDialog defaults and search › starts where the checked row shows, never at a location the search hid (review A F2)
+  ● NewSessionDialog steps › Change returns to the Picker with the pick kept, and Next to Details with it
+  ● NewSessionDialog steps › Enter and Next do nothing on the Picker while the checked worktree is gone
+  ● NewSessionDialog steps › brings the prefilled prompt back when the new worktree is picked again (review A F2)
+  ● NewSessionDialog steps › disables Cancel, Change and the form while a start runs, and does not dismiss
+  ● NewSessionDialog steps › does not put a template that renders late into another worktree's prompt (review A F1)
+  ● NewSessionDialog steps › holds Terminal only when the daemon offers no providers
+  ● NewSessionDialog steps › keeps a typed first prompt when another worktree is picked
+  ● NewSessionDialog steps › keeps the form after a refusal, on Details
+  ● NewSessionDialog steps › keeps the kind and the mode across Change and Next
+  ● NewSessionDialog steps › offers a first prompt to every agent, sends a typed one exactly and a blank one not
+  ● NewSessionDialog steps › opens on Details with a locationId, naming project, worktree, branch and daemon
+  ● NewSessionDialog steps › opens on the Picker without one, and moves to Details with Next and Enter
+  ● NewSessionDialog steps › prefills the first prompt of a new worktree, and drops it when another worktree is picked
+  ● NewSessionDialog steps › says the worktree is gone when its daemon is offline, and offers Change but not Start
+  ● NewSessionDialog › asks before Bypass and keeps Auto when the user cancels
+  ● NewSessionDialog › does not ask again when Bypass is picked while it is the mode (review A F4)
+  ● NewSessionDialog › is disabled with a reason when no daemon is online
+  ● NewSessionDialog › names the modes in Polish
+  ● NewSessionDialog › pre-selects Auto among the five modes and sends it without a touch
+  ● NewSessionDialog › sends Bypass only after the confirmation
+  ● NewSessionDialog › sends the mode the user chose
+  ● Sidebar tree › New session action › is not on a missing worktree's row
+  ● Sidebar tree › New session action › is not on a prunable worktree's row
+  ● Sidebar tree › New session action › is not on the rows of an offline daemon, and goes when a daemon goes offline
+  ● Sidebar tree › New session action › is on a locked worktree's row
+  ● Sidebar tree › New session action › is on every live worktree row, the project's Default row too, named for its worktree, before Changes
+  ● Sidebar tree › New session action › opens the dialog on Details for that worktree, and Cancel closes it
+  ● Test suite failed to run
+  ● worktree and session rows › names the New session button in Polish
+  ● worktree and session rows › shows a New session button named for the worktree, which opens it
+FAIL components tests/sidebar/components.test.tsx (14.2 s)
+FAIL components tests/components/SegmentedChoice.test.tsx
+FAIL web tests/session/worktreeChoices.test.ts
+FAIL components tests/components/SelectField.test.tsx
+FAIL components tests/sidebar/Sidebar.test.tsx (16.335 s)
+FAIL components tests/session/NewSessionDialog.test.tsx (17.446 s)
+Test Suites: 6 failed, 1 passed, 7 total
+Tests:       31 failed, 44 passed, 75 total
+
+# Playwright row spec
+  ✘  1 [chromium] › e2e/new-session-row.spec.ts:12:1 › start from a worktree row: two interactions, in exactly that worktree (30.6s)
+  ✘  2 [chromium] › e2e/new-session-row.spec.ts:27:1 › the keyboard reaches New session on a focused row: Shift+F10, then Enter (7.2s)
+  ✘  3 [chromium] › e2e/new-session-row.spec.ts:37:1 › the context-menu key reaches it too (7.2s)
+  ✘  4 [chromium] › e2e/new-session-row.spec.ts:44:1 › a worktree on a daemon that went offline has no New session action (6.9s)
+  ✘  5 [chromium] › e2e/new-session-row.spec.ts:51:1 › Details fits 1280x720 without scrolling, every control and Start in view (30.7s)
+  ✘  6 [chromium] › e2e/new-session-row.spec.ts:65:1 › the agent row selects one agent; Terminal hides the mode and the prompt; the mode shows its hint (30.7s)
+  ✘  7 [chromium] › e2e/new-session-row.spec.ts:85:3 › axe passes on the Details step, light (30.7s)
+  ✘  8 [chromium] › e2e/new-session-row.spec.ts:85:3 › axe passes on the Details step, dark (30.8s)
+  ✘  9 [chromium] › e2e/new-session-row.spec.ts:96:1 › at phone width the Details step stays inside the screen and Start works (30.6s)
+  1) [chromium] › e2e/new-session-row.spec.ts:12:1 › start from a worktree row: two interactions, in exactly that worktree 
+  2) [chromium] › e2e/new-session-row.spec.ts:27:1 › the keyboard reaches New session on a focused row: Shift+F10, then Enter 
+  3) [chromium] › e2e/new-session-row.spec.ts:37:1 › the context-menu key reaches it too ───────────
+  4) [chromium] › e2e/new-session-row.spec.ts:44:1 › a worktree on a daemon that went offline has no New session action 
+  5) [chromium] › e2e/new-session-row.spec.ts:51:1 › Details fits 1280x720 without scrolling, every control and Start in view 
+  6) [chromium] › e2e/new-session-row.spec.ts:65:1 › the agent row selects one agent; Terminal hides the mode and the prompt; the mode shows its hint 
+  7) [chromium] › e2e/new-session-row.spec.ts:85:3 › axe passes on the Details step, light ─────────
+  8) [chromium] › e2e/new-session-row.spec.ts:85:3 › axe passes on the Details step, dark ──────────
+  9) [chromium] › e2e/new-session-row.spec.ts:96:1 › at phone width the Details step stays inside the screen and Start works 
+  9 failed

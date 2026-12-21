@@ -159,7 +159,9 @@ describe("projects in the sidebar (#2061 M4b)", () => {
     await press(within(dialog).getByRole("button", { name: "Create" }));
     expect(screen.queryByTestId("new-worktree-dialog")).toBeNull();
     const session = screen.getByTestId("new-session-dialog");
-    expect(within(session).getByRole("radio", { name: "project-11 / fix-login" }).props.accessibilityState).toMatchObject({ checked: true });
+    // Opens on the Details step of the new worktree (2310 FR-003).
+    expect(within(session).getByText("project-11 / fix-login")).toBeTruthy();
+    expect(within(session).queryByRole("button", { name: "Next" })).toBeNull();
     await press(within(session).getByRole("button", { name: "Start" }));
     expect(opened).toHaveLength(1);
   });

@@ -8,23 +8,32 @@
 // view follows the newest entry until the user scrolls up, and again after a send (followBottom.ts).
 import React, { useEffect, useRef, useState } from "react";
 import { ScrollView, View } from "react-native";
-import { Button, Switch, Text, useTheme } from "react-native-paper";
+import { Button, Text, useTheme } from "react-native-paper";
 import { assertNever, type AgentRow, type ContentEntry, type DaemonId, type PermissionMode, type ProjectId, type SessionId } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
 import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { FoldToggle } from "../../components/FoldToggle";
+import { WhenMayChange } from "../../components/WhenMayChange";
 import { monoFamily } from "../../platform/fonts";
-import { spacing } from "../../theme/tokens.generated";
+import { shape, spacing } from "../../theme/tokens.generated";
+import { AvatarMark } from "../../components/AvatarMark";
+import { ToolCard } from "../../components/ToolCard";
 import { streamRefusalMessage } from "../session/errors";
 import { Composer } from "./Composer";
 import { useFollowBottom } from "./followBottom";
 import { PermissionCard } from "./PermissionCard";
-import { Markdown } from "./Markdown";
-import { TranscriptHeader } from "./TranscriptHeader";
-import { spawnTree } from "./spawnTree";
-import { usageOf } from "./usage";
+import { Markdown } from "../../components/markdown";
+import { SubagentList, TranscriptHeader } from "./TranscriptHeader";
+import { groupByRole, withoutEchoedResult } from "./groups";
+import { spawnTree, type SpawnRun } from "./spawnTree";
+import { AskCard } from "./AskCard";
+import { firstCallIds, inputSummary, oneLine, parseQuestions, toolCards, toolName, type ToolCardData, type TranscriptItem } from "./toolCards";
+import { runStatus } from "./runStatus";
+import { activityOf, usageOf } from "./usage";
 import { initialTranscript, onTranscriptEvent, reopenTranscript, type TranscriptState } from "./stream";
+import { DocsLink } from "../../components/DocsLink";
+import { CLAUDE_SETUP_DOCS_URL } from "../../platform/docs";
 
 const ROLE: Record<ContentEntry["role"], MessageId> = {
   user: "session.role.user",
@@ -32,32 +41,29 @@ const ROLE: Record<ContentEntry["role"], MessageId> = {
   system: "session.role.system",
 };
 
-function kindLabel(kind: ContentEntry["kind"]): MessageId | null {
+/** The small caption of a note: thinking and the CLI's raw lines (the other kinds carry none). */
+function noteLabel(kind: ContentEntry["kind"]): MessageId | null {
   switch (kind) {
-    case "text":
-      return null;
-    case "tool_call":
-      return "session.entry.toolCall";
-    case "tool_result":
-      return "session.entry.toolResult";
-    case "status":
-      return "session.entry.status";
     case "thinking":
       return "session.entry.thinking";
     case "raw":
       return "session.entry.raw";
+    case "text":
+    case "tool_call":
+    case "tool_result":
+    case "status":
+      return null;
     default:
       return assertNever(kind);
   }
 }
 
+/** A text entry, a status line, or a muted note (thinking, a raw line collapsed behind a toggle). */
 function Entry({ entry }: { entry: ContentEntry }) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
-  const kind = kindLabel(entry.kind);
-  // Tool calls and results, and the CLI's raw lines, start collapsed and show as written.
-  const tool = entry.kind === "tool_call" || entry.kind === "tool_result" || entry.kind === "raw";
+  const note = noteLabel(entry.kind);
   const muted = { color: theme.colors.onSurfaceVariant };
   const truncated = entry.truncated ? (
     <Text variant="bodySmall" style={muted}>
@@ -83,14 +89,15 @@ function Entry({ entry }: { entry: ContentEntry }) {
   }
   return (
     <View testID="transcript-entry" style={{ gap: spacing.xs }}>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-        <Text variant="labelSmall" style={muted}>
-          {t(ROLE[entry.role])}
-          {kind ? ` · ${t(kind)}` : ""}
-        </Text>
-        {tool ? <FoldToggle open={open} label={t(open ? "transcript.collapse" : "transcript.expand")} onToggle={() => setOpen((o) => !o)} /> : null}
-      </View>
-      {tool ? (
+      {note ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
+          <Text variant="labelSmall" style={muted}>
+            {t(note)}
+          </Text>
+          {entry.kind === "raw" ? <FoldToggle open={open} label={t(open ? "transcript.collapse" : "transcript.expand")} onToggle={() => setOpen((o) => !o)} /> : null}
+        </View>
+      ) : null}
+      {entry.kind === "raw" ? (
         open ? (
           <Text variant="bodySmall" selectable style={{ fontFamily: monoFamily }}>
             {entry.text}
@@ -101,14 +108,68 @@ function Entry({ entry }: { entry: ContentEntry }) {
           {entry.text}
         </Text>
       ) : (
-        <Markdown source={entry.text} />
+        <Markdown source={entry.text} final={entry.role !== "assistant"} />
       )}
       {entry.sign_in_needed ? (
-        <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
-          {t("transcript.signInNeeded")}
-        </Text>
+        <>
+          <Text testID="transcript-sign-in-needed" variant="bodyMedium" selectable style={{ color: theme.colors.error }}>
+            {t("transcript.signInNeeded")}
+          </Text>
+          <DocsLink url={CLAUDE_SETUP_DOCS_URL} label={t("claude.setupDocs")} testID="transcript-sign-in-docs" />
+        </>
       ) : null}
       {truncated}
+    </View>
+  );
+}
+
+/** One tool call and its results as a card; `closed`: the transcript has ended, so a call with no
+ * result will not get one. */
+function Card({ card, closed }: { card: ToolCardData; closed: boolean }) {
+  const t = useT();
+  const first = card.calls[0];
+  const name = first ? toolName(first.text) : t("session.entry.toolResult");
+  const summary = first ? inputSummary(first.text) : oneLine(card.results[0]?.text ?? "");
+  const status = card.status === "running" && closed ? "noResult" : card.status;
+  // An AskUserQuestion call is the question card, read-only here; answerable it is drawn from its prompt (2487).
+  const questions = first ? parseQuestions(first.text) : null;
+  if (questions) return <AskCard name={name} questions={questions} status={status} results={card.results.map((r) => r.text)} />;
+  return (
+    <ToolCard
+      name={name}
+      summary={summary}
+      status={status}
+      input={card.calls.map((c) => c.text).join("\n")}
+      results={card.results.map((r) => r.text)}
+      truncated={[...card.calls, ...card.results].some((e) => e.truncated)}
+    />
+  );
+}
+
+const itemRole = (item: TranscriptItem): ContentEntry["role"] => (item.type === "card" ? "assistant" : item.entry.role);
+
+/** A group of consecutive same-role items: the user's end-aligned in a bubble, the assistant's
+ * start-aligned beside one avatar, anything else (status lines) plain. The group carries the role's
+ * accessible name (2296 FR-001). */
+function Group({ role, children }: { role: ContentEntry["role"]; children: React.ReactNode }) {
+  const t = useT();
+  const theme = useTheme();
+  if (role === "user")
+    return (
+      <View role="group" accessibilityLabel={t(ROLE.user)} style={{ alignSelf: "flex-end", maxWidth: "85%", gap: spacing.sm, padding: spacing.sm, borderRadius: shape.large, backgroundColor: theme.colors.primaryContainer }}>
+        {children}
+      </View>
+    );
+  if (role === "assistant")
+    return (
+      <View role="group" accessibilityLabel={t(ROLE.assistant)} style={{ flexDirection: "row", alignItems: "flex-start", gap: spacing.sm }}>
+        <AvatarMark />
+        <View style={{ flex: 1, minWidth: 0, gap: spacing.sm }}>{children}</View>
+      </View>
+    );
+  return (
+    <View role="group" accessibilityLabel={t(ROLE[role])} style={{ gap: spacing.sm }}>
+      {children}
     </View>
   );
 }
@@ -116,19 +177,41 @@ function Entry({ entry }: { entry: ContentEntry }) {
 /** A run's entries under its call, folded until the user opens it. The permission prompts of the
  * calls inside it show under its header, open or folded, so a question is never hidden and a card
  * keeps its state when the run is opened or folded. */
-function RunFold({ count, cards, children }: { count: number; cards: React.ReactNode[]; children: () => React.ReactNode }) {
+function RunFold({ run, count, cards, children }: { run: SpawnRun | null; count: number; cards: React.ReactNode[]; children: () => React.ReactNode }) {
   const t = useT();
   const theme = useTheme();
   const [open, setOpen] = useState(false);
   if (count === 0) return null;
   const label = open ? t("spawn.hide") : t("spawn.show", { count });
+  const state: MessageId = !run ? "spawn.state.finished" : run.running ? "spawn.state.running" : run.end === "error" ? "spawn.state.failed" : run.end === "exited" ? "spawn.state.exited" : "spawn.state.finished";
+  const line = t("spawn.group", { type: run?.agentType ?? t("agents.untyped"), count, state: t(state) });
   return (
     <View style={{ gap: spacing.sm }}>
-      <FoldToggle open={open} label={label} onToggle={() => setOpen((o) => !o)} />
+      <View
+        testID="spawn-group"
+        role="group"
+        accessibilityLabel={line}
+        style={{ gap: spacing.xs, padding: spacing.sm, borderRadius: shape.small, backgroundColor: theme.colors.surfaceVariant }}
+      >
+        <Text testID="spawn-group-line" variant="labelMedium" numberOfLines={1} style={{ color: theme.colors.onSurfaceVariant }}>
+          {line}
+        </Text>
+        <FoldToggle open={open} label={label} onToggle={() => setOpen((o) => !o)} />
+      </View>
       {cards}
       {open ? <View style={{ gap: spacing.md, marginStart: spacing.md, paddingStart: spacing.sm, borderStartWidth: 1, borderStartColor: theme.colors.outlineVariant }}>{children()}</View> : null}
     </View>
   );
+}
+
+/** The run started by call `id`, anywhere in the tree. */
+function findRun(runs: readonly SpawnRun[], id: string): SpawnRun | null {
+  for (const r of runs) {
+    if (r.id === id) return r;
+    const inner = findRun(r.children, id);
+    if (inner) return inner;
+  }
+  return null;
 }
 
 const NOTICE: Partial<Record<TranscriptState["connection"], MessageId>> = {
@@ -142,6 +225,8 @@ export interface TranscriptViewProps {
   daemon: DaemonId;
   project: ProjectId;
   sessionId: SessionId;
+  /** The session row's model; absent is the CLI's default (#2344 FR-003). */
+  model?: string;
   /** The session row's effort level; absent is the agent's default (#2061 T057). */
   effort?: string;
   /** The session row's permission mode and whether Auto fell back to Default (#2206 FR-009, FR-013). */
@@ -149,6 +234,8 @@ export interface TranscriptViewProps {
   autoUnavailable?: boolean;
   /** The session row's subagent runs (#2061 T059). */
   agents?: readonly AgentRow[];
+  /** The session title, shown in the run header. */
+  title?: string;
 }
 
 const NO_AGENTS: readonly AgentRow[] = [];
@@ -160,7 +247,7 @@ export const ENTRY_PAGE = 200;
 /** The transcript's least height above a tall composer, in px. */
 const TRANSCRIPT_MIN_HEIGHT = 96;
 
-export function TranscriptView({ daemon, project, sessionId, effort, permissionMode, autoUnavailable, agents = NO_AGENTS }: TranscriptViewProps) {
+export function TranscriptView({ daemon, project, sessionId, model, effort, permissionMode, autoUnavailable, agents = NO_AGENTS, title }: TranscriptViewProps) {
   const t = useT();
   const { orchestrator } = useApi();
   const [state, setState] = useState<TranscriptState>(initialTranscript);
@@ -219,9 +306,7 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
   const promptsOf = (toolUseId: string) => state.prompts.filter((h) => h.prompt.tool_use_id === toolUseId);
   const tree = spawnTree(state.entries, state.connection === "closed");
   // A call's prompts go under its first entry only: the agent may repeat a call's block.
-  const firstCall = new Map<string, number>();
-  for (const e of state.entries) if (e.kind === "tool_call" && e.tool_use_id && !firstCall.has(e.tool_use_id)) firstCall.set(e.tool_use_id, e.seq);
-  const callId = (e: ContentEntry) => (e.kind === "tool_call" && e.tool_use_id && firstCall.get(e.tool_use_id) === e.seq ? e.tool_use_id : null);
+  const callId = firstCallIds(state.entries);
   /** The prompts of the calls inside `run`, its nested runs included. */
   const promptsIn = (run: string): typeof state.prompts =>
     tree.entriesOf(run).flatMap((e) => {
@@ -238,21 +323,30 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
     anchor.current = main[Math.max(0, hidden - ENTRY_PAGE)]?.seq ?? null;
     setPages((p) => p + 1);
   };
+  const closed = state.connection === "closed";
   const flow = (list: readonly ContentEntry[], nested: boolean): React.ReactNode =>
-    list.map((e) => {
-      const id = callId(e);
-      return (
-        <React.Fragment key={`${showRaw}:${e.seq}`}>
-          <Entry entry={e} />
-          {id && !nested ? promptsOf(id).map(card) : null}
-          {id && tree.isRun(e) ? (
-            <RunFold count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
-              {() => flow(tree.entriesOf(id), true)}
-            </RunFold>
-          ) : null}
-        </React.Fragment>
-      );
-    });
+    groupByRole(toolCards(withoutEchoedResult(list)), itemRole).map((g) => (
+      <Group key={`${showRaw}:${g.items[0] && (g.items[0].type === "card" ? g.items[0].card.seq : g.items[0].entry.seq)}`} role={g.role}>
+        {g.items.map((item) => {
+          const head = item.type === "card" ? item.card.calls[0] : item.entry;
+          const id = head ? callId(head) : null;
+          const seq = item.type === "card" ? item.card.seq : item.entry.seq;
+          // A pending question prompt is the one card of its call: no second, read-only one; once resolved the call shows read-only (2487).
+          const asked = !nested && id !== null && head !== undefined && parseQuestions(head.text) !== null && promptsOf(id).some((h) => h.prompt.ask.kind === "question" && h.resolution === null);
+          return (
+            <React.Fragment key={`${showRaw}:${seq}`}>
+              {item.type === "entry" ? <Entry entry={item.entry} /> : asked ? null : <Card card={item.card} closed={closed} />}
+              {id && !nested ? promptsOf(id).map(card) : null}
+              {id && head && tree.isRun(head) ? (
+                <RunFold run={findRun(tree.roots, id)} count={tree.entriesOf(id).length} cards={nested ? [] : promptsIn(id).map(card)}>
+                  {() => flow(tree.entriesOf(id), true)}
+                </RunFold>
+              ) : null}
+            </React.Fragment>
+          );
+        })}
+      </Group>
+    ));
   // A prompt whose call is not drawn (older than the window, or not seen yet) shows after the entries.
   const drawn = new Set<string>();
   const markDrawn = (list: readonly ContentEntry[]) => {
@@ -267,18 +361,23 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
   const loose = state.prompts.filter((h) => !h.prompt.tool_use_id || !drawn.has(h.prompt.tool_use_id));
   return (
     <View testID="transcript-view" style={{ flex: 1, minHeight: 0, gap: spacing.md }}>
+      <TranscriptHeader
+        {...(title ? { title } : {})}
+        status={runStatus({ connected, connection: state.connection, pendingPrompts: state.prompts.filter((h) => h.resolution === null).length })}
+        usage={usageOf(state.entries)}
+        activity={activityOf(state.entries)}
+        showRaw={showRaw}
+        onShowRaw={setShowRaw}
+      />
+      <View style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }}>
       <ScrollView
         ref={bottom.ref}
         onScroll={bottom.onScroll}
         scrollEventThrottle={16}
         onContentSizeChange={bottom.onContentSizeChange}
         testID="transcript-scroll"
-        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1, minHeight: TRANSCRIPT_MIN_HEIGHT }} contentContainerStyle={{ gap: spacing.md }}>
-        <View style={{ flexDirection: "row", alignItems: "center", gap: spacing.sm }}>
-          <Switch value={showRaw} onValueChange={setShowRaw} accessibilityLabel={t("transcript.showRaw")} />
-          <Text variant="labelSmall">{t("transcript.showRaw")}</Text>
-        </View>
-        <TranscriptHeader usage={usageOf(state.entries)} agents={agents} runs={tree.roots} />
+        focusable role="log" accessibilityLabel={t("transcript.label")} style={{ flex: 1 }} contentContainerStyle={{ gap: spacing.md }}>
+        <SubagentList agents={agents} runs={tree.roots} />
         {hidden > 0 ? (
           <Button mode="text" compact testID="transcript-earlier" onPress={showEarlier} style={{ alignSelf: "flex-start" }}>
             {t("transcript.earlier", { count: hidden })}
@@ -294,11 +393,20 @@ export function TranscriptView({ daemon, project, sessionId, effort, permissionM
           </View>
         ) : null}
       </ScrollView>
+      {bottom.away ? (
+        <Button mode="contained-tonal" compact testID="transcript-jump" onPress={bottom.follow} style={{ position: "absolute", bottom: spacing.md, alignSelf: "center" }}>
+          {bottom.unread ? <Text testID="transcript-jump-unread">{"● "}</Text> : null}
+          {t("transcript.jump")}
+        </Button>
+      ) : null}
+      </View>
       {/* Pictures, the command list and alerts can make the composer taller than the pane: it then
           shrinks and scrolls, the transcript keeping its minimum (Review A M1b F3). */}
-      <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
-        <Composer daemon={daemon} sessionId={sessionId} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
-      </ScrollView>
+      <WhenMayChange>
+        <ScrollView testID="composer-scroll" style={{ flexGrow: 0, flexShrink: 1 }}>
+          <Composer daemon={daemon} sessionId={sessionId} model={model} effort={effort} permissionMode={permissionMode} autoUnavailable={autoUnavailable} enabled={connected && state.connection !== "closed"} connected={connected} onSend={bottom.follow} />
+        </ScrollView>
+      </WhenMayChange>
     </View>
   );
 }

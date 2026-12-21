@@ -1,0 +1,22 @@
+{{- if .Values.orchestrator.enroll.enabled }}
+{{- /* FR-012: the enrollment listener's Service; in-cluster daemons enroll through its name. */}}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator-enroll
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+  {{- with .Values.orchestrator.enroll.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ .Values.orchestrator.enroll.service.type }}
+  selector:
+    {{- include "micold.selectorLabels" (list . "orchestrator") | nindent 4 }}
+  ports:
+    - name: enroll
+      port: 8444
+      targetPort: enroll
+{{- end }}

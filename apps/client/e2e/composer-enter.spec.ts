@@ -63,5 +63,6 @@ test("Enter on an empty or blank draft sends nothing", async ({ page }) => {
 
 test("the hint names Enter and Alt+Enter", async ({ page }) => {
   await openComposer(page);
+  await page.getByLabel("Prompt", { exact: true }).focus();
   await expect(page.getByTestId("composer-hint")).toHaveText(/^Enter to send, (Alt|Option)\+Enter for a new line$/);
 });

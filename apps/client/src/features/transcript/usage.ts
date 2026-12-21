@@ -1,6 +1,7 @@
 // What a structured session used so far (#2061 T059): the tokens of its finished turns summed, and the
 // cost the agent last reported (the agent reports the session's running total).
 import type { ContentEntry } from "@micold/protocol";
+import { spawnTree, type SpawnRun } from "./spawnTree";
 
 export interface SessionUsage {
   inputTokens: number;
@@ -24,4 +25,17 @@ export function usageOf(entries: readonly ContentEntry[]): SessionUsage | null {
   }
   if (!found) return null;
   return costUsd === undefined ? { inputTokens, outputTokens } : { inputTokens, outputTokens, costUsd };
+}
+
+/** What the agent did so far: the distinct tool calls (subagent starts included) and the subagent runs. */
+export interface SessionActivity {
+  toolCalls: number;
+  subagents: number;
+}
+
+export function activityOf(entries: readonly ContentEntry[]): SessionActivity {
+  const calls = new Set<string>();
+  for (const e of entries) if (e.kind === "tool_call" && e.tool_use_id) calls.add(e.tool_use_id);
+  const count = (runs: readonly SpawnRun[]): number => runs.reduce((n, r) => n + 1 + count(r.children), 0);
+  return { toolCalls: calls.size, subagents: count(spawnTree(entries).roots) };
 }

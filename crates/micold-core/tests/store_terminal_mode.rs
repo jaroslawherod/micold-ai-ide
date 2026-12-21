@@ -31,6 +31,7 @@ fn workspace_with(mode: TerminalMode) -> (Workspace, PathBuf, SessionId) {
                 display_name: "proj".to_string(),
                 is_git_repo: true,
                 availability: Availability::Available,
+                area: None,
             }],
             active: Some(path.clone()),
             sessions,

@@ -1,9 +1,10 @@
 {
   "permissions": {
     "allow": [
-      "Bash(echo * >> .git/autopilot-gate-ok)",
       "Bash(scripts/autopilot/handoff-check.sh *)",
-      "Bash(scripts/autopilot/issue.sh done *)"
+      "Bash(scripts/autopilot/issue.sh done *)",
+      "Bash(git push -u origin HEAD)",
+      "Bash(gh pr create *)"
     ]
   },
   "extraKnownMarketplaces": {

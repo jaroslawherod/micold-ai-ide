@@ -13,11 +13,13 @@ type Props = {
   project: string;
   author: GitAuthor | null;
   busy: boolean;
+  /** False inside a card whose title already names the group. */
+  headed?: boolean;
   /** Saves the author (`null` clears it); `after` runs once it is saved. */
   onSave: (author: GitAuthor | null, after: () => void) => void;
 };
 
-export function GitAuthorEditor({ project, author, busy, onSave }: Props) {
+export function GitAuthorEditor({ project, author, busy, onSave, headed = true }: Props) {
   const t = useT();
   const [name, setName] = useState(author?.name ?? "");
   const [email, setEmail] = useState(author?.email ?? "");
@@ -59,7 +61,7 @@ export function GitAuthorEditor({ project, author, busy, onSave }: Props) {
   );
   return (
     <View testID={`git-author-${project}`} style={{ gap: spacing.xs }}>
-      <Text variant="labelMedium">{t("settings.orchestratorProjects.git.title")}</Text>
+      {headed ? <Text variant="labelMedium">{t("settings.orchestratorProjects.git.title")}</Text> : null}
       <Text variant="bodySmall">{t("settings.orchestratorProjects.git.hint")}</Text>
       {field("name", name, setName)}
       {field("email", email, setEmail)}

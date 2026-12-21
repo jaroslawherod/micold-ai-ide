@@ -630,6 +630,8 @@ mod tests {
             env: Default::default(),
             sign_in_file: None,
             token_file: None,
+            provider: None,
+            provider_file: None,
             api_key_file: None,
             settings_file: None,
             place: Vec::new(),

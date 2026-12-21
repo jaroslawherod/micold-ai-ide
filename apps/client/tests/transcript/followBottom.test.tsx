@@ -44,4 +44,28 @@ describe("follow the bottom", () => {
     await act(async () => hook.onContentSizeChange());
     expect(scrollToEnd).toHaveBeenCalledTimes(2);
   });
+
+  it("marks the view away, with new output unread, while scrolled up, and clears both on the jump (#2251)", async () => {
+    const { result } = await renderHook(() => useFollowBottom<Scrollable>());
+    const scrollToEnd = jest.fn();
+    (result.current.ref as { current: Scrollable | null }).current = { scrollToEnd };
+    expect(result.current.away).toBe(false);
+    await act(async () => result.current.onScroll(scrolled(200)));
+    expect(result.current.away).toBe(true);
+    expect(result.current.unread).toBe(false);
+    await act(async () => result.current.onContentSizeChange());
+    expect(result.current.unread).toBe(true);
+    expect(scrollToEnd).not.toHaveBeenCalled();
+    await act(async () => result.current.follow());
+    expect(result.current).toMatchObject({ away: false, unread: false });
+    expect(scrollToEnd).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears away when the user scrolls back to the bottom (#2251)", async () => {
+    const { result } = await renderHook(() => useFollowBottom<Scrollable>());
+    await act(async () => result.current.onScroll(scrolled(200)));
+    await act(async () => result.current.onContentSizeChange());
+    await act(async () => result.current.onScroll(scrolled(1500)));
+    expect(result.current).toMatchObject({ away: false, unread: false });
+  });
 });

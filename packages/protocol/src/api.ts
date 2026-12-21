@@ -1,9 +1,34 @@
 // The orchestrator API boundary (#1735, contracts/orchestrator-api.md and transport.md). The app gets
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
-import type { ChecksState, ContentEntry, ErrorCode, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
+import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
+import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
+
+/** The destructive tool an agent asked the user to confirm (#2284). */
+export type ConfirmationOperation = "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+
+/** An agent's request that waits for the user (#2284). */
+export interface PendingConfirmation {
+  daemon: DaemonId;
+  id: number;
+  operation: ConfirmationOperation;
+  /** The worktree's display name, or the session's label. */
+  target: string;
+  /** The asking session's label. */
+  requester: string;
+  /** Milliseconds left when the list was sent. */
+  expiresInMs: number;
+  /** The requester is among the sessions the operation ends. */
+  selfTargeted: boolean;
+  /** A worktree delete: files and commits it would lose. */
+  unsavedFiles?: number;
+  unpushedCommits?: number;
+  /** The agent's call no longer waits; it applies the answer when it asks again, and `expiresInMs` is the retained period's time left (#2349). */
+  retained: boolean;
+}
 
 export interface OrchestratorApi {
   /** Current snapshot, in the orchestrator's stable order. */
@@ -16,6 +41,8 @@ export interface OrchestratorApi {
   readSession(ref: SessionRef, options?: TranscriptOptions): Promise<ContentEntry[]>;
   /** Connection state for the banner. */
   connection: { get(): ConnectionState; subscribe(cb: (s: ConnectionState) => void): Unsubscribe };
+  /** The signed-in caller's role (#1736 FR-001): from `auth_ok`, then each `role_changed`. */
+  caller: { get(): CallerRole; subscribe(cb: (role: CallerRole) => void): Unsubscribe };
   /** Leave `offline` and connect again now. */
   retry(): void;
   /** The agent provider ids a daemon offers, in its order (#2061 FR-001). */
@@ -27,6 +54,10 @@ export interface OrchestratorApi {
   createSession(where: LocationRef, kind: NewSessionKind, options?: { structured?: boolean; prompt?: string; permissionMode?: PermissionMode }): Promise<SessionId>;
   /** Stops a session on its daemon; an ended or unknown one resolves too. */
   endSession(ref: TerminalRef): Promise<void>;
+  /** Restarts a session so it re-reads its configuration, mapped MCP upstreams included (#2630); resolves once the daemon did. */
+  restartSession(ref: TerminalRef): Promise<void>;
+  /** Clears a session's "lost to OOM" marker (#2383 FR-011); the feed upserts the session without it. */
+  dismissLostToOom(ref: TerminalRef): Promise<void>;
   /** Sets a session's display name, or clears it with `null` (#2061 FR-013); the feed upserts it. */
   renameSession(ref: TerminalRef, name: string | null): Promise<void>;
   /** Opens a session's terminal stream from `from` (absent: from the oldest retained byte). */
@@ -37,10 +68,16 @@ export interface OrchestratorApi {
   sendPrompt(ref: TerminalRef, text: string, images?: PromptImage[]): Promise<void>;
   /** Answers a pending permission prompt; resolves once the agent got it (#2061 M3c). */
   answerPermission(ref: TerminalRef, prompt: number, choice: PermissionChoice): Promise<void>;
+  /** The agent requests waiting for the user's answer (#2284): the whole list now and whenever it changes; empty when the connection drops. */
+  onConfirmations(cb: (items: PendingConfirmation[]) => void): Unsubscribe;
+  /** Answers an agent's pending confirmation: `allow` performs the operation, else it is refused (#2284). */
+  answerConfirmation(daemon: DaemonId, id: number, allow: boolean): Promise<void>;
   /** Switches a structured session's permission mode; resolves once the agent took it, rejects `refused` with the agent's reason (#2206 FR-003); the feed upserts the row. */
   setPermissionMode(ref: TerminalRef, mode: PermissionMode): Promise<void>;
   /** Sets a session's reasoning effort, or the agent's default with `null`; the feed upserts it. */
   setEffort(ref: TerminalRef, effort: string | null): Promise<void>;
+  /** Sets a session's model (`sonnet`, `opus`, ...), or the CLI's default with `null`; rejects `refused` with the reason, `invalid_model` for a name the app does not accept (#2344 FR-004, FR-005); the feed upserts the row. */
+  setModel(ref: TerminalRef, model: string | null): Promise<void>;
   /** Reports the session this window has in view with keyboard focus, or `null` when none: the daemon then reads the session, so its `attention` clears, and counts no attention event for it. Replaces the last report; best effort, so a failure is only a stale report (#2061 M5g1). */
   reportView(ref: TerminalRef | null): Promise<void>;
   /** Adds a git repository root on a daemon as a project; the feed upserts it (#2061 M4b). */
@@ -61,6 +98,26 @@ export interface OrchestratorApi {
   revokeEnrollmentToken(tokenId: string): Promise<void>;
   /** Revokes an enrolled daemon for good and closes its links; `reason` is kept in the audit trail. Owner only (#1729 FR-019). */
   revokeDaemon(daemon: DaemonId, reason: string): Promise<void>;
+  /** Every active user with their linked identities, by id. Owner only: `forbidden` otherwise; an orchestrator without it answers `unknown_type` (#1953 FR-001). */
+  listUsers(): Promise<UserSummary[]>;
+  /** Which provisioner kinds this orchestrator offers (#1957 FR-024); any signed-in role may read it. */
+  listProvisioners(): Promise<ProvisionerKind[]>;
+  /** Every provisioned daemon: the rows of `Snapshot.provisioned`, for a first load (#1957). */
+  listProvisionedDaemons(): Promise<ProvisionedSummary[]>;
+  /** Stores a new provisioned daemon, stopped. A bad field or a taken name is a result, not a throw (#1957). Owner only. */
+  addProvisionedDaemon(name: string, settings: KindSettings): Promise<ProvisionSaveResult>;
+  /** Replaces the settings; refused `not_stopped` unless the daemon is stopped or failed (#1957). */
+  editProvisionedDaemon(daemon: string, settings: KindSettings): Promise<ProvisionSaveResult>;
+  /** Starts it; progress arrives as `provisioned` upserts. Refused `already_starting`, `kind_unavailable` (#1957). */
+  startProvisionedDaemon(daemon: string): Promise<void>;
+  /** Stops it. With active sessions the first call answers `confirmation_required`; repeat with `confirmSessions` (#1957 FR-006). */
+  stopProvisionedDaemon(daemon: string, confirmSessions?: string[]): Promise<ProvisionStopResult>;
+  /** Removes it. Unconfirmed it answers `confirmation_required` with what would be deleted; `confirm: true` deletes (#1957 FR-006). */
+  removeProvisionedDaemon(daemon: string, confirm?: boolean): Promise<ProvisionRemoveResult>;
+  /** The steps of the last start attempt and its failure, for the detail view (#1957). */
+  getStartAttempt(daemon: string): Promise<StartAttempt>;
+  /** Replaces a daemon whose version mismatches; refused `has_sessions` while it has any (#1957 FR-007a). */
+  replaceProvisionedDaemon(daemon: string): Promise<void>;
   /** Creates an invite; the reply is the only place its token appears. Owner only: `forbidden` otherwise; refusals `invalid_ttl`, `invalid_email` (#1733 FR-012). */
   createInvite(request: InviteRequest): Promise<InviteCreated>;
   /** Changes a user's role; takes effect on that user's next message. Refused `last_owner` when it would leave no owner, `unknown_user` for no such user. Owner only (#1733 FR-012). */
@@ -73,7 +130,7 @@ export interface OrchestratorApi {
   dismissEnvNotice(daemon: DaemonId): Promise<void>;
   /** The daemon-wide environment allowlist (`session.env_allowlist` of its configuration) and whether it may be changed (#2175, FR-045). */
   getDaemonEnvAllowlist(daemon: DaemonId): Promise<DaemonEnvAllowlist>;
-  /** Replaces the daemon-wide allowlist in the daemon's configuration file; resolves with it read back. A reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, a daemon without a file or a container or pod daemon `not_editable`, one too old `unsupported`; nothing is saved then. */
+  /** Replaces the daemon-wide allowlist in the daemon's configuration file; resolves with it read back. A reserved name is refused `env_reserved`, a malformed one `env_name_invalid`, a daemon without a file or one whose image or chart fixes it (a pod daemon) `not_editable`, one too old `unsupported`; nothing is saved then. */
   setDaemonEnvAllowlist(daemon: DaemonId, names: string[]): Promise<DaemonEnvAllowlist>;
   /** Forgets a project: its running sessions stop, no file is removed; the feed removes it. */
   forgetProject(daemon: DaemonId, project: ProjectId): Promise<void>;
@@ -107,6 +164,8 @@ export interface OrchestratorApi {
   getSettings(daemon: DaemonId): Promise<DaemonSettings>;
   /** The Claude plan usage the daemon holds now: the windows still current; `null` while plan usage is off on the daemon or no reading is held (#2061 M6c2). */
   getPlanUsage(daemon: DaemonId): Promise<PlanUsage | null>;
+  /** Runs the daemon's Claude sign-in check now (joining one in flight) and resolves with the new report (#1952 FR-011). */
+  refreshClaudeState(daemon: DaemonId): Promise<ClaudeStateReport>;
   /** The daemon's default prompt template rendered for a worktree, with the title of the issue or ticket it was made from; `null` when the daemon has no template or it renders blank (#2061 M6c3). */
   renderPromptTemplate(daemon: DaemonId, project: ProjectId, location: LocationId, issueTitle?: string, issueBody?: string): Promise<string | null>;
   /** Changes the named switches and resolves with the settings read back from the daemon; a failed save is a refusal `io_failed`, and a `defaultPromptTemplate` that does not parse is refused `unknown_placeholder` or `unbalanced_brace` with nothing stored (1161 FR-005). */
@@ -165,6 +224,38 @@ export interface OrchestratorApi {
   listProjectRegistry(): Promise<RegistryProjectEntry[]>;
   /** Changes one registry project, adding it when its identity is new; an absent field is kept, `token: null` clears the mapping. Refused `not_found` for an unknown token or identity, `forbidden` for a non-owner. */
   updateProject(project: string, patch: RegistryPatch): Promise<RegistryProjectEntry[]>;
+  /** Saves a project's Jira API token, or removes it with `null` or blank text; resolves with whether one is saved, never the value (#2341, FR-006). Refused `refused` `unknown_project` for an unknown project, `forbidden` for a non-owner. */
+  setProjectJiraToken(project: string, token: string | null): Promise<boolean>;
+  /** Dismisses a project's one-time tracker notice so the migration never sets it again (#2341). */
+  dismissTrackerNotice(project: string): Promise<void>;
+  /** Deletes a registry project placed nowhere with its mappings and `removeCredentials`, which must be exactly the upstream credentials only it uses (#2277, FR-003). Refused `still_placed`, `unknown_project`, `credentials_changed`; `forbidden` for a non-owner. */
+  deleteProject(project: string, removeCredentials: string[]): Promise<RegistryProjectEntry[]>;
+  /** Adds a repository to a registry project (#2778, FR-083); clones nothing. Refused `invalid_repository_url`, `duplicate_repository`, `repository_in_use`, `unknown_project`; `forbidden` for a viewer. */
+  addProjectRepository(project: string, url: string, defaultBranch?: string): Promise<RegistryProjectEntry[]>;
+  /** Removes one of a project's repositories (#2778). Refused `unknown_repository`, `last_repository`, `harness_repository`, `unknown_project`. */
+  removeProjectRepository(project: string, repository: string): Promise<RegistryProjectEntry[]>;
+  /** Makes one of a project's repositories its harness (#2778, FR-090). Refused `unknown_repository`, `unknown_project`. */
+  setProjectHarness(project: string, repository: string): Promise<RegistryProjectEntry[]>;
+  /** A project's harness warnings, newest first (#2778, FR-095); empty until workspaces record them. */
+  listProjectWarnings(project: string): Promise<ProjectWarning[]>;
+  /** Every coordinator but `implicit`, by name, with its runtime and no daemon (#2778, FR-001). The feed keeps the snapshot's list current. */
+  listCoordinators(): Promise<CoordinatorView[]>;
+  /** Creates a coordinator (#2451). Refused `duplicate_name`, `reserved_name`, `invalid_name`, `unknown_project`, `too_many_projects`; `forbidden` for a viewer. */
+  createCoordinator(name: string, projects: string[]): Promise<CoordinatorRow>;
+  /** Replaces a coordinator's project selection (#2451). */
+  setCoordinatorProjects(coordinator: string, projects: string[]): Promise<CoordinatorRow>;
+  /** Starts a coordinator's session (its state arrives by the feed); with no daemon the orchestrator chooses one, refused `no_capacity` when none is eligible (#2778, R5). */
+  startCoordinatorSession(coordinator: string, daemon?: string): Promise<void>;
+  /** Starts a `failed` coordinator again (#2460). */
+  startCoordinator(coordinator: string): Promise<void>;
+  /** Removes a coordinator (#2460). */
+  removeCoordinator(coordinator: string): Promise<void>;
+  /** A coordinator's children, every page (#2778 M4, FR-020). Refused `not_found`. The feed keeps the snapshot's `children` current. */
+  listChildren(coordinator: string): Promise<ChildRow[]>;
+  /** Answers a question as the user; the first answer wins (#2778 FR-033). Refused `already_answered` (the message names who answered first), `question_closed`, `not_found`, `too_large`, `invalid_answer`. */
+  answerQuestion(requestId: string, answer: QuestionAnswer): Promise<QuestionRow>;
+  /** Dismisses an `asker gone` question (#2778 FR-036). Refused `not_found`, `question_closed`. */
+  dismissQuestion(requestId: string): Promise<QuestionRow>;
   /** The daemon's issue label to commit type mapping, in order. */
   getLabelMapping(daemon: DaemonId): Promise<LabelType[]>;
   /** Replaces the mapping; resolves with the mapping read back from the daemon. */
@@ -264,8 +355,37 @@ export interface RegistryProjectEntry {
   envAllowlist: string[];
   /** Its Jira settings (#2126 M8, FR-026); null until migration or an edit stored them. */
   jira: ProjectJiraSettings | null;
+  /** Its default prompt (#2277, FR-016): a new session there starts from it in place of the daemon-wide one; null when none is set. */
+  defaultPrompt: string | null;
+  /** The longest default prompt it may hold, in characters (FR-018). */
+  defaultPromptMax: number;
+  /** Its issue tracker (#2341); null until set, when the serving daemon's switches apply. */
+  tracker: ProjectTracker | null;
+  /** A Jira API token is saved for it (#2341, FR-006); never the value. */
+  jiraTokenSaved: boolean;
   placements: RegistryPlacement[];
+  /** Its repositories in the order they were added; exactly one is the harness (#2778, FR-080). */
+  repositories: RepositoryEntry[];
 }
+
+/** One repository of a registry project (#2778, FR-080). */
+export interface RepositoryEntry {
+  id: string;
+  /** Unique in the project: the URL's last segment, `-2`, `-3` on a clash. */
+  label: string;
+  /** Null for a migrated project that had no URL. */
+  url: string | null;
+  defaultBranch: string | null;
+  harness: boolean;
+}
+
+export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus };
+
+/** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
+export type QuestionAnswer = { text: string } | { option: string };
+
+/** How `deleteProject` names a project's saved Jira API token among the credentials it removes (#2341, FR-015); the orchestrator's `jira_tokens::CREDENTIAL_NAME`. */
+export const JIRA_TOKEN_CREDENTIAL = "Jira API token";
 
 /** A project's Jira settings in the registry (#2126 M8): its connection (never a token) and its issue-link base URL. */
 export interface ProjectJiraSettings {
@@ -284,6 +404,10 @@ export interface RegistryPatch {
   envAllowlist?: string[];
   /** Replaces the Jira settings (#2126 M8); a part the daemon would not store is refused and nothing is saved. */
   jira?: ProjectJiraSettings;
+  /** Replaces the default prompt (#2277); null or empty clears it. A text that does not parse is refused `unknown_placeholder` or `unbalanced_brace`, one over `defaultPromptMax` `too_long`, and nothing is saved. */
+  defaultPrompt?: string | null;
+  /** Replaces the issue tracker whole (#2341); a set tracker is changed, never cleared. */
+  tracker?: ProjectTracker;
 }
 
 export type GithubTokenRemoval = { kind: "removed"; tokens: GithubTokenEntry[] } | { kind: "confirm"; projects: string[] };
@@ -369,13 +493,13 @@ export interface StartupScript {
   exportEnv: boolean;
 }
 
-/** The answer to `getDaemonEnvAllowlist` and `setDaemonEnvAllowlist`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+/** The answer to `getDaemonEnvAllowlist` and `setDaemonEnvAllowlist`: `editable` is false for a daemon with no configuration file and for a daemon whose image or chart fixes its configuration (a pod daemon). */
 export interface DaemonEnvAllowlist {
   editable: boolean;
   names: string[];
 }
 
-/** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a container or pod daemon. */
+/** The answer to `getStartupScript` and `setStartupScript`: `editable` is false for a daemon with no configuration file and for a daemon whose image or chart fixes its configuration (a pod daemon). */
 export interface DaemonStartupScript {
   editable: boolean;
   script?: StartupScript;
@@ -579,6 +703,9 @@ export interface Hunk {
 /** One file's diff (#2098). A text diff with no hunks is a file that is unchanged. */
 export type FileDiff = { kind: "text"; hunks: Hunk[] } | { kind: "binary" } | { kind: "not_utf8" } | { kind: "mode_only" } | { kind: "too_large"; added: number; removed: number };
 
+/** The capability a daemon announces when it can run the Claude sign-in check on request (#1952 FR-011); an older daemon cannot. */
+export const CLAUDE_STATE_CAPABILITY = "claude-state/1";
+
 /** A daemon as the registry holds it (#2061 M5g3a); `lastSeen` is Unix seconds, absent when it never answered. */
 export interface DaemonDetail {
   id: DaemonId;
@@ -592,6 +719,10 @@ export interface DaemonDetail {
   envNotice?: string[];
   /** Its certificate, for a daemon that enrolled with one (#1729 FR-022). */
   cert?: DaemonCert;
+  /** Its last reported memory state (#2383, FR-013); absent when it reported none or has no cgroup figures. */
+  memory?: MemorySnapshot;
+  /** Its Claude sign-in state as last reported (#1952 FR-007); absent when it never reported, which reads as unknown, never as signed in. */
+  claudeState?: ClaudeStateReport;
 }
 
 /** Where an enrolled daemon's certificate stands; "renewing" is a hint the UI derives from the expiry, never a state. */
@@ -604,6 +735,78 @@ export interface DaemonCert {
 
 /** A user's role (#1733). */
 export type UserRole = "owner" | "operator" | "viewer";
+
+/** The signed-in caller's role as the client knows it (#1736): `unknown` until the server says. */
+export type CallerRole = UserRole | "unknown";
+
+/** The one rule the UI asks (#1736 FR-002): only an owner or operator may change anything. */
+export function mayChange(role: CallerRole): boolean {
+  return role === "owner" || role === "operator";
+}
+
+/** A role string from the wire as the client holds it: anything it does not know is `unknown`. */
+export function callerRoleOf(role: unknown): CallerRole {
+  return role === "owner" || role === "operator" || role === "viewer" ? role : "unknown";
+}
+
+/** One sign-in identity linked to a user (#1953 FR-001). */
+export interface UserIdentity {
+  provider: string;
+  /** The email the provider reported, when it did. */
+  email?: string;
+  verified: boolean;
+  /** The provider's id for the person: present only on the signed-in user's own identities. */
+  subject?: string;
+}
+
+/** A step of a provisioned daemon's start (#1957). */
+export type ProvisionStep = Step;
+
+/** How a provisioned daemon's start attempt failed, as `ProvisionedSummary.failure` carries it, in camelCase (#1957). */
+export interface ProvisionFailure {
+  step: ProvisionStep;
+  cause: string;
+  reason: string;
+  elapsedMs: number;
+}
+
+/** One step of a start attempt (#1957). */
+export interface StartStep {
+  step: ProvisionStep;
+  done: boolean;
+  elapsedMs: number;
+}
+
+/** The last start attempt: the steps run in order and why it failed, when it did (#1957). */
+export interface StartAttempt {
+  steps: StartStep[];
+  failure?: ProvisionFailure;
+}
+
+/** What an add or an edit answers (#1957): the stored row, or why it was not stored. */
+export type ProvisionSaveResult =
+  | { outcome: "saved"; row: ProvisionedSummary }
+  | { outcome: "invalid_settings"; fields: FieldError[] }
+  | { outcome: "name_in_use"; existing: string };
+
+/** What a stop answers (#1957): stopped, or the sessions it would end. */
+export type ProvisionStopResult = { outcome: "stopped" } | { outcome: "confirmation_required"; sessions: string[] };
+
+/** What a removal answers (#1957): removed (with what could not be cleaned up), or what it would delete. */
+export type ProvisionRemoveResult = { outcome: "removed"; leftovers: string[] } | { outcome: "confirmation_required"; willDelete: string[] };
+
+export type { FieldError, KindSettings, ProvisionedSummary, ProvisionerKind };
+export type { FailureRecord };
+
+/** An active user as the owner's users screen lists them (#1953 FR-001). */
+export interface UserSummary {
+  id: string;
+  name: string;
+  role: UserRole;
+  /** Unix seconds. */
+  createdAt: number;
+  identities: UserIdentity[];
+}
 
 /** What an Owner asks of `createInvite` (#1733 FR-012). */
 export interface InviteRequest {
@@ -774,7 +977,7 @@ export interface TerminalHandle {
   onOutput(cb: (event: TerminalEvent) => void): Unsubscribe;
 }
 
-export type { ChecksState, ContentEntry, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
+export type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, MemorySnapshot, PermissionChoice, PermissionPrompt, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage };
 
 /** What a transcript shows (#2061 T266). `raw`: also thinking and the CLI lines no other entry
  * shows (kinds `thinking` and `raw`); entries are numbered within what is shown. */
@@ -872,6 +1075,15 @@ export class ApiError extends Error {
     if (reason !== undefined) this.reason = reason;
   }
 }
+
+/** The close code of a connection upgrade over the per-address limit (#1742, FR-003a): retried after the normal backoff. */
+export const RATE_LIMITED_CLOSE = 4429;
+
+/** The close code of an orchestrator shutting down (#1742, FR-007): "service restart"; the client redials within `GOING_AWAY_JITTER_MS`, with no error. */
+export const GOING_AWAY_CLOSE = 1012;
+
+/** The most a client waits before redialling after `GOING_AWAY_CLOSE`: a crowd does not return in step, yet a replica is reached at once. */
+export const GOING_AWAY_JITTER_MS = 1000;
 
 // Transport seam (contracts/transport.md). The wire frame format belongs to #1732.
 export interface Transport {

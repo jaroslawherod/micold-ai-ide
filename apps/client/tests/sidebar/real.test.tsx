@@ -72,7 +72,7 @@ describe("unreachable sessions", () => {
     await expandTree();
     expect(screen.getAllByTestId("session-unreachable")).toHaveLength(1);
     expect(screen.getAllByTestId("session-unreachable")[0]).toHaveTextContent("Unreachable");
-    expect(screen.getAllByTestId("session-row")).toHaveLength(60);
+    expect(screen.getAllByTestId("session-row")).toHaveLength(64);
     await act(async () => fireEvent.press(screen.getAllByTestId("session-row")[0]!));
     expect(opened).toEqual([s.id]);
     mock.control.pushChange({ kind: "upsert", entity: { type: "session", value: { ...s, reachable: true } } });

@@ -1,0 +1,167 @@
+flow: feature
+issue: 2451
+slug: coordinator-creation
+input: "Spec 2451: M12a coordinator creation and project selection (cloud thread, unsupervised)"
+labels:
+  - "flow:feature"
+  - "effort:high"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-794ikq
+started: 2026-12-18
+phase: done
+next_step: handoff
+prs:
+  - {pr: 2728, purpose: design, state: merged, sha: fddec1b3f3874b2b7f48f73addbf8cefd23a9eee}
+  - {pr: 2735, purpose: "milestone M1", state: merged, sha: e0129748b4be6ca2fbd2e16d05e37aad9690b091}
+milestones:
+  - id: M1
+    pr: 2735
+    tasks: T001-T018
+    tier: full
+    deliverable: "Owner or operator creates a coordinator and replaces its project selection over /api/ws; persisted on SQLite and PostgreSQL, registry-checked, audited, viewer refused, no agent route (e2e ws_coordinators.rs)"
+    state: done
+tasks:
+  - id: S
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "Rust scoped gate", status: excluded, reason: "spec only, no code change"}
+  - id: P
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "doc-set-complete", status: run, result: "complete"}
+      - {gate: "Rust scoped gate", status: excluded, reason: "plan only, no code change"}
+  - id: T
+    unit: tasks unit
+    model: sonnet
+    effort: medium
+    executes: self
+    state: done
+    gates:
+      - {gate: "doc-set-complete", status: run, result: "complete at tasks commit"}
+      - {gate: "Rust scoped gate", status: excluded, reason: "docs-only design PR"}
+  - id: M1
+    unit: milestone M1 (T001-T018)
+    model: opus
+    effort: high
+    executes: self
+    state: done
+    gates:
+      - {gate: "cargo fmt --all --check", status: run, result: "clean at 451b7b910"}
+      - {gate: "cargo clippy -p micold-core -p micold-daemon --all-targets -- -D warnings", status: run, result: "clean at 451b7b910"}
+      - {gate: "cargo test -p micold-core --lib; cargo test -p micold-daemon --lib orchestrator::; cargo test -p micold-daemon --test orchestrator (whole target, incl. ws_coordinators, store_migrations)", status: run, result: "green at 451b7b910: core lib 2366, daemon orchestrator lib 217, orchestrator target 609 passed"}
+      - {gate: "scripts/api-types.sh --check; cargo test -p micold-core --test main client_api", status: run, result: "schema current (wire unchanged since); client_api 11 passed at 451b7b910"}
+      - {gate: "scripts/autopilot/scoped-gate.sh (T018)", status: excluded, reason: "its steps (fmt, clippy and the tests of the two changed crates' touched targets) run above one by one, scoped as the orchestrator directed; the full daemon test set is CI's"}
+      - {gate: "PostgreSQL migration and concurrent-set tests", status: excluded, reason: "no MICOLD_TEST_POSTGRES_URL here; CI runs them"}
+      - {gate: "kind-cluster e2e, sandbox, visual pass", status: excluded, reason: "no pod, daemon or UI touched (plan, Kind e2e)"}
+  - id: C
+    unit: close unit
+    model: opus
+    effort: medium
+    executes: self
+    state: done
+    gates:
+      - {gate: "speckit-tdd-verify (inline, no subagent available)", status: run, result: "PASS_WITH_GAPS: 10 LIKELY, 1 N/A, 0 HIGH smells, 7 of 7 deliberate mutants caught (tdd/verification.md)"}
+      - {gate: "speckit-converge", status: excluded, reason: "M1 review B round 2 CLEAN"}
+      - {gate: "plan-drift.sh M1 fddec1b3f..abdf19958", status: run, result: "4 UNPLANNED paths, all recorded in drift-M1.md"}
+      - {gate: "cargo fmt --all --check; cargo test -p micold-core --lib -- coordinator; cargo test -p micold-daemon --test orchestrator -- ws_coordinators; clippy core+daemon -D warnings", status: run, result: "green after T019, T020: fmt clean; core coordinator 27 passed; ws_coordinators 7 passed; clippy clean"}
+      - {gate: "check-criteria-observables.sh spec.md", status: run, result: "spec has no observables table (not opted in)"}
+      - {gate: "check-doc-set-complete.sh origin/main HEAD", status: run, result: "complete"}
+decisions:
+  - {id: D1, phase: clarify, question: "Who is refused", answer: "Agent callers (M23 refusal code) and viewers (forbidden); the user path is the owner/operator /api/ws path", by: agent-resolved, evidence: "authz.rs, user_ops.rs"}
+  - {id: D2, phase: clarify, question: "Implicit coordinator backfill", answer: "Coordinator record named implicit, empty selection, idempotent", by: agent-resolved, evidence: "plan.md M12a"}
+  - {id: D3, phase: clarify, question: "How is an agent refused (review A F1)", answer: "Agents have no route: no daemon MCP tool or link message kind carries the requests; same names get the unknown answer; no M23 row", by: agent-resolved, evidence: "mcp/peer.rs, orchestrator/peer.rs, mcp/errors.rs"}
+  - {id: D4, phase: clarify, question: "What is an accessible project (review A F2)", answer: "A project in the tenant's registry; per-user access out of scope", by: agent-resolved, evidence: "db/projects.rs:113, ws.rs ListProjectRegistry"}
+  - {id: D5, phase: clarify, question: "Who may create or change (review A F3)", answer: "Owner and operator; viewer forbidden via may_change; user_ops.rs is not the path", by: agent-resolved, evidence: "authz.rs:27, ws.rs:2112"}
+  - {id: D6, phase: clarify, question: "Agent refusal assertion (review A r2 F1)", answer: "Drop the link-send scenario (link messages are typed enums); keep the enumeration and assert the MCP invalid_input unknown tool answer", by: agent-resolved, evidence: "mcp/tools.rs unknown_tool, protocol/codec.rs"}
+  - {id: D7, phase: clarify, question: "Classification and reserved name (review A r2 F2, F3)", answer: "Both requests classify Access::Write (FR-012); name implicit reserved at create", by: agent-resolved, evidence: "classify.rs:220, ws.rs:914"}
+  - {id: D9, phase: tasks, question: "Milestone cut", answer: "One milestone M1 (T001-T018, full): all four stories are P1 and the user path is unobservable until every layer is wired; ~800 lines est., one e2e (ws_coordinators.rs), no web code so no jest test", by: agent-resolved, evidence: "milestones.md rules 1, 3, 9"}
+  - {id: D10, phase: tasks, question: "Analyze findings I1 U1 U2 A1 I2 I3 I4 I5", answer: "Fixed in spec (orphan edge case, template discarded, touches line, audit truncation), plan/contract (shared validate_projects on set path, invalid_project reason), data-model (backfill note), tasks (T001 T003 T007 T013); C1 task splitting declined, one TDD pair each", by: agent-resolved, evidence: "speckit-analyze report"}
+  - {id: D8, phase: clarify, question: "Name comparison and order of projects[]", answer: "Exact comparison, selection is a set; no requirement changed", by: agent-resolved, evidence: "spec edge cases, FR-002, FR-007"}
+  - {id: D11, phase: milestones, question: "M1 red runs (the ledger task row has no notes field in the schema)", answer: "T001: core coordinator tests with stubbed bodies: 8 of 9 failed, e.g. a_blank_name_is_refused left Ok(NewCoordinator{name:''}) right Err(Invalid('invalid_name')); the_name_is_kept_trimmed left '  api ' right 'api'; a_selection_of_256...: 257 accepted (left Ok, right Err(Invalid('too_many_projects'))). | T003: MemoryCoordinatorStore stubbed: 6 of 7 failed, e.g. set_projects_of_an_unknown_coordinator_is_not_found left Err(DuplicateName) right Err(NotFound); create/get/list cases unwrapped the stub's Err(NotFound). | T005: the_coordinators_migration_names_the_implicit_row...: Database(SqliteError { code: 1, message: 'no such column: name' }) at store_migrations.rs:465. | T007: SqlCoordinatorStore stubbed with todo!(): 11 of 11 store tests failed with 'not yet implemented: create' (coordinators.rs:70). T009: with the store done and units.rs untouched, see next line. | T009: ensure_coordinator_names_the_row_implicit... left ('', None) right ('implicit', None) (coordinators.rs:420). | T011: core wire tests did not compile: error[E0599] no variant named CreateCoordinator found for enum RequestBody; error[E0422] cannot find CoordinatorRow (messages.rs:4241,4279). The MCP no-tool test passes before any code by design (nothing to build, FR-006). | T013: service methods stubbed to Err(UnknownCoordinator) and the detail cut tail removed: 5 of 5 coordinator service tests failed, e.g. a_creation_is_audited_once...: called Result::unwrap() on an Err value: UnknownCoordinator (tokens.rs:913); the_audit_detail...: assertion failed, detail lacked the '… +N' tail. | T010: e2e ws_coordinators with ws.rs arms answering refused 'unsupported' (stub): 6 of 7 failed, e.g. assertion left String('error') right 'coordinator' at ws_coordinators.rs:92 with reply {code:refused,message:'not yet',reason:unsupported}; store-failure test left 'refused' right 'internal'. | T016: temporarily appended '// CreateCoordinator' to protocol/envelope.rs: no_daemon_link_message_or_peer_relay_kind_carries_a_coordinator_request panicked 'envelope.rs names CreateCoordinator' (ws_coordinators.rs:309); reverted.", by: agent-resolved, evidence: "tdd/cycle-log.md"}
+reviews:
+  - review: Review A
+    round: 1
+    scope: spec
+    snapshot: "27fdf2a86a0e07991be679ef842039e5463ab352:4d6a5cb6d18b4b7c60e9ef25aedd27213d354134"
+    head: 4d6a5cb6d18b4b7c60e9ef25aedd27213d354134
+    verdict: "CHANGES: 4 MAJOR, 3 MINOR (fixed)"
+  - review: Review A
+    round: 2
+    scope: spec
+    snapshot: "bb301141ae925201a81ca20ef86c51be418868fb:98107703827779be82fabaabdf4ef6ce4b110fca"
+    head: 7105522e9c06e75632370b069180fb2d0e91b368
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (fixed)"
+  - review: Review A
+    round: 3
+    scope: spec
+    snapshot: "17fc4504712536d3c361c76b7fd0091a0431d067:bb923d737c912cd47dd29a6377be7d600ad311d0"
+    head: 4253e0a6a733d34a03c728fcb162974126b606a6
+    verdict: "CLEAN (2 MINOR fixed)"
+  - review: Review plan
+    round: 1
+    scope: plan
+    snapshot: "53c37975b042c7bfba84f9c6662212f2bc5f9731:afd258a13085303c1edfff25854a921db971960a"
+    head: d7cce89f366785c0da08332e73f6027acb315c0d
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR (fixed)"
+  - review: Review plan
+    round: 2
+    scope: plan
+    snapshot: "bb301141ae925201a81ca20ef86c51be418868fb:98107703827779be82fabaabdf4ef6ce4b110fca"
+    head: 4ac8e4e4207f23b74e7b5f8da851449a62f68d01
+    verdict: "CHANGES: 1 MAJOR, 1 MINOR (fixed)"
+  - review: Review plan
+    round: 3
+    scope: plan
+    snapshot: "3f4640ff85a85f11f463ff334be47a9a0234bea9:f25469fc9398cf71006941a9a5513e40f5ed9458"
+    head: f25469fc9398cf71006941a9a5513e40f5ed9458
+    verdict: "CLEAN (sonnet, scoped to 4ac8e4e42, no findings)"
+  - review: Review tasks
+    round: 1
+    scope: tasks
+    snapshot: "626050c1ffc8de06be937ae390c6d3ce3a512991:3d2312c57524c26963731749d60022d2485ae298"
+    head: 85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR (fixed)"
+  - review: Review tasks
+    round: 2
+    scope: tasks
+    snapshot: "6afc8699f8a59351e07acea39b767b4046247626:85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be"
+    head: 85cf249c5a4a1de327d5bc967c39eb9d1bb5c3be
+    verdict: "CLEAN (1 MINOR fixed)"
+  - review: Review A
+    round: 1
+    scope: M1
+    snapshot: "f370922f76c8b5a08fd837697416df0a262d46d6:84b3f6a31da61363c9545d7c7205ebb926a995c0"
+    head: 451b7b91079a6526e4956bf6a7e6f61cfc91e5e3
+    verdict: "CLEAN: 3 MINOR (fixed: A-F1 implicit set refused, A-F2 reply from write, A-F3 shared now/From)"
+  - review: Review B
+    round: 1
+    scope: M1
+    snapshot: "f370922f76c8b5a08fd837697416df0a262d46d6:84b3f6a31da61363c9545d7c7205ebb926a995c0"
+    head: 451b7b91079a6526e4956bf6a7e6f61cfc91e5e3
+    verdict: "CHANGES: 1 MAJOR, 2 MINOR (B-F1 test command fixed, B-F2 scoped-gate entry added, B-F3 none)"
+  - review: Review A
+    round: 2
+    scope: M1
+    snapshot: "5b3272af3a769cf0f8b35534754452c3ccfa1bff:abdf19958b47030efa5f263822f0ebf93d1708db"
+    head: abdf19958b47030efa5f263822f0ebf93d1708db
+    verdict: "CLEAN (sonnet, scoped to 451b7b910 fixes)"
+  - review: Review B
+    round: 2
+    scope: M1
+    snapshot: "5b3272af3a769cf0f8b35534754452c3ccfa1bff:abdf19958b47030efa5f263822f0ebf93d1708db"
+    head: abdf19958b47030efa5f263822f0ebf93d1708db
+    verdict: "CLEAN: 1 MINOR (fixed in close PR, prose only: plan.md:149, research.md:15 test command)"
+declined: []
+handover: None.
+escalation: None.
+followups: []

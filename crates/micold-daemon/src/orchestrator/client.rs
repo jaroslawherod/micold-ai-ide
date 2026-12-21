@@ -18,7 +18,7 @@ use micold_core::protocol::keepalive::LIVENESS_DEADLINE;
 use micold_core::protocol::messages::{CatalogSnapshot, ClientMsg, DaemonMsg};
 use micold_core::protocol::routing::{
     control_payload, decode_routed_payload, encode_opaque_payload, JsonRouted, RouteRefusal,
-    RoutedBody, RoutedHeader, RoutedPayload, Sequence, WireDaemonId,
+    RoutedBody, RoutedHeader, RoutedPayload, Sequence, StreamEndReason, WireDaemonId,
 };
 use micold_core::settings::Settings;
 use tokio::io::{AsyncRead, AsyncWrite};
@@ -250,6 +250,10 @@ async fn relay(shared: &Shared, client: ClientId, daemon: WireDaemonId, routed: 
         shared.hub().client_closed(&key);
         return;
     }
+    // A daemon's link is held to its cap toward it: the next frame is not taken sooner (FR-005).
+    if let Some(at) = shared.hub().outbound_ready_at(&daemon) {
+        tokio::time::sleep_until(at.into()).await;
+    }
     // A route kept across its daemon's lost link takes frames for the relink (#1730): a subscribe
     // or a request made while the daemon is offline applies on resume. Any other refusal ends a
     // held route through the hub, which numbers its end after what the route already sent.
@@ -272,6 +276,21 @@ async fn relay(shared: &Shared, client: ClientId, daemon: WireDaemonId, routed: 
             }
         }
     };
+    // A client never sends what only the orchestrator sends a daemon (#2460 M1): the daemon serves
+    // those on its link, where it cannot tell a relayed conn from the orchestrator's own. The conn
+    // ends as a refused route does, so its numbering stays whole.
+    if micold_core::protocol::routing::is_orchestrator_only(&inner) {
+        tracing::warn!(
+            daemon = daemon.as_str(),
+            "an orchestrator-only request from a client was refused"
+        );
+        if shared.hub().holds_route(&key) {
+            shared
+                .hub()
+                .end_route(&key, header.req, StreamEndReason::Closed);
+        }
+        return;
+    }
     let Some(opened) = shared.hub().open_route(&key, json) else {
         return;
     };

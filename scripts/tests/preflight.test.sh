@@ -50,7 +50,8 @@ healthy() { # rebuild the bin dir with every tool present
 mkdir -p "$work/sys"
 ln -s "$(command -v grep)" "$work/sys/grep"
 run() { env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL="${EMAIL-me@x.y}" LS_ERR="${LS_ERR:-}" \
-  NAME="${NAME-n}" MICOLD_GIT_IDENTITY_MISSING="${NOTICE:-}" REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
+  NAME="${NAME-n}" MICOLD_GIT_IDENTITY_MISSING="${NOTICE:-}" REMOTE="${REMOTE:-}" PREFLIGHT_NEED_LSP="${NEED_LSP:-}" \
+  GIT_AUTHOR_NAME="${ENV_NAME:-}" GIT_COMMITTER_NAME="${ENV_NAME:-}" GIT_AUTHOR_EMAIL="${ENV_EMAIL:-}" GIT_COMMITTER_EMAIL="${ENV_EMAIL:-}" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 run_here() { env -i PATH="$work/bin:$work/sys" HOME="$HOME" EMAIL=me@x.y PWD="$PWD" "$BASH_BIN" "$SCRIPT" 2>&1 || true; }
 has() { printf '%s\n' "$out" | grep -qF -- "$1"; }
 
@@ -70,6 +71,11 @@ if has PREFLIGHT-FAILED && [ "$(count 'missing tool')" = 3 ] && [ "$(count 'miss
 else fail "three missing tools give three lines, each once with an install hint" "$out"; fi
 if [ "$(printf '%s\n' "$out" | grep -c '^  - ')" = 3 ]; then pass "no follow-on problem beside the three lines"
 else fail "no follow-on problem beside the three lines" "$out"; fi
+# the uptime line names the session probe, not the deleted supervisor.sh load check (#2449)
+if printf '%s\n' "$out" | grep -F 'missing tool uptime:' | grep -qF 'local-stack-session-probe.sh' \
+  && ! printf '%s\n' "$out" | grep -F 'missing tool uptime:' | grep -qF 'supervisor.sh'; then
+  pass "the uptime line names the session probe, not supervisor.sh"
+else fail "the uptime line names the session probe, not supervisor.sh" "$out"; fi
 code=0; env -i PATH="$work/bin:$work/sys" HOME="$work" EMAIL=me@x.y "$BASH_BIN" "$SCRIPT" >/dev/null 2>&1 || code=$?
 if [ "$code" = 1 ]; then pass "missing tools exit 1"; else fail "missing tools exit 1" "exit $code"; fi
 
@@ -102,6 +108,21 @@ out="$(run)"
 if has "missing tool nosuchtool:" && has "install:"; then pass "a session row without a hint entry still gets a generic hint"
 else fail "a session row without a hint entry still gets a generic hint" "$out"; fi
 use_list
+
+# #2282: jq only in $HOME/.cargo/bin (HOME is $work), not on PATH: the preflight passes.
+healthy; mkdir -p "$work/.cargo/bin"; mv "$work/bin/jq" "$work/.cargo/bin/jq"
+out="$(run)"
+if has PREFLIGHT-OK; then pass "jq in \$HOME/.cargo/bin counts"; else fail "jq in \$HOME/.cargo/bin counts" "$out"; fi
+if has "PREFLIGHT-PATH" && has "$work/.cargo/bin"; then pass "off-PATH tool: prints the export line for the caller"; else fail "off-PATH tool: prints the export line for the caller" "$out"; fi
+# Same for a mise shim.
+rm -rf "$work/.cargo"
+healthy; mkdir -p "$work/.local/share/mise/shims"; mv "$work/bin/jq" "$work/.local/share/mise/shims/jq"
+out="$(run)"
+if has PREFLIGHT-OK; then pass "jq in the mise shims dir counts"; else fail "jq in the mise shims dir counts" "$out"; fi
+rm -rf "$work/.cargo" "$work/.local"
+# Missing everywhere: says where it looked.
+healthy; rm "$work/bin/jq"; out="$(run)"
+if has "missing tool jq" && has "$work/.cargo/bin"; then pass "missing tool names where it looked"; else fail "missing tool names where it looked" "$out"; fi
 
 healthy; out="$(NEED_LSP=1 run)"
 if has "rust-analyzer"; then pass "rust-analyzer required when LSP is"; else fail "rust-analyzer required when LSP is" "$out"; fi
@@ -142,5 +163,12 @@ if has "user.email is not set: set the project git identity"; then pass "daemon 
 
 healthy; out="$(NAME= NOTICE='set the project git identity' run)"
 if has "user.name is not set: set the project git identity"; then pass "daemon notice printed with the missing name"; else fail "daemon notice printed with the missing name" "$out"; fi
+
+# #2342: the daemon delivers the project author as GIT_AUTHOR_*/GIT_COMMITTER_* with no git config.
+healthy; out="$(NAME= EMAIL= ENV_NAME='A B' ENV_EMAIL=a@b.c run)"
+if has PREFLIGHT-OK; then pass "identity from GIT_AUTHOR/COMMITTER env counts as set"; else fail "identity from GIT_AUTHOR/COMMITTER env counts as set" "$out"; fi
+
+healthy; out="$(NAME= EMAIL= ENV_NAME='A B' run)"
+if has "user.email is not set" && ! has "user.name is not set"; then pass "env name alone leaves the email missing"; else fail "env name alone leaves the email missing" "$out"; fi
 
 [ "$failures" -eq 0 ]

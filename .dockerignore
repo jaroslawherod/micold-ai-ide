@@ -13,3 +13,4 @@ evals
 rust-toolchain.toml
 # Local secrets, gitignored too: never in a build context.
 **/.env*
+target-e2e-images

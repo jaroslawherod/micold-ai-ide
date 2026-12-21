@@ -5,7 +5,8 @@
 //! session's state or a daemon's status alone is sent as the small kind.
 
 use super::messages::{
-    ChangeKind, Daemon, Entity, EntityRef, Location, Project, Session, Snapshot,
+    ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, Project,
+    ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot,
 };
 
 /// A row of one of the snapshot's lists.
@@ -87,6 +88,66 @@ impl Row for Session {
     }
 }
 
+impl Row for ProvisionedSummary {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::Provisioned(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Provisioned(id)
+    }
+}
+
+impl Row for CoordinatorView {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::Coordinator(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Coordinator(id)
+    }
+}
+
+impl Row for ProjectRepositories {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::ProjectRepositories(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::ProjectRepositories(id)
+    }
+}
+
+impl Row for QuestionRow {
+    fn id(&self) -> &str {
+        &self.request_id
+    }
+    fn entity(self) -> Entity {
+        Entity::Question(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Question(id)
+    }
+}
+
+impl Row for ChildRow {
+    fn id(&self) -> &str {
+        &self.unit
+    }
+    fn entity(self) -> Entity {
+        Entity::Child(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Child(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -107,7 +168,7 @@ fn list<T: Row>(
         if held.get(at).is_some_and(|h| h.id() == row.id()) {
             if held[at] != *row {
                 upserts.push(row.small(&held[at]).unwrap_or_else(|| ChangeKind::Upsert {
-                    entity: row.clone().entity(),
+                    entity: Box::new(row.clone().entity()),
                     after_key: None,
                 }));
                 held[at] = row.clone();
@@ -123,7 +184,7 @@ fn list<T: Row>(
             if held.first().is_some_and(|h| h.id() == row.id()) {
                 if held[0] != *row {
                     upserts.push(ChangeKind::Upsert {
-                        entity: row.clone().entity(),
+                        entity: Box::new(row.clone().entity()),
                         after_key: None,
                     });
                     held[0] = row.clone();
@@ -135,7 +196,7 @@ fn list<T: Row>(
             held.remove(found);
         }
         upserts.push(ChangeKind::Upsert {
-            entity: row.clone().entity(),
+            entity: Box::new(row.clone().entity()),
             after_key: (at > 0).then(|| new[at - 1].id().to_owned()),
         });
         held.insert(at, row.clone());
@@ -150,6 +211,26 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
     list(&old.projects, &new.projects, &mut removes, &mut upserts);
     list(&old.locations, &new.locations, &mut removes, &mut upserts);
     list(&old.sessions, &new.sessions, &mut removes, &mut upserts);
+    list(
+        &old.provisioned,
+        &new.provisioned,
+        &mut removes,
+        &mut upserts,
+    );
+    list(
+        &old.coordinators,
+        &new.coordinators,
+        &mut removes,
+        &mut upserts,
+    );
+    list(
+        &old.project_repositories,
+        &new.project_repositories,
+        &mut removes,
+        &mut upserts,
+    );
+    list(&old.questions, &new.questions, &mut removes, &mut upserts);
+    list(&old.children, &new.children, &mut removes, &mut upserts);
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -183,11 +264,18 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
             }
             ChangeKind::Upsert { entity, after_key } => {
                 let after = after_key.as_deref();
-                match entity {
+                match *entity {
                     Entity::Daemon(r) => upsert(&mut out.daemons, r, after),
                     Entity::Project(r) => upsert(&mut out.projects, r, after),
                     Entity::Location(r) => upsert(&mut out.locations, r, after),
                     Entity::Session(r) => upsert(&mut out.sessions, r, after),
+                    Entity::Provisioned(r) => upsert(&mut out.provisioned, r, after),
+                    Entity::Coordinator(r) => upsert(&mut out.coordinators, r, after),
+                    Entity::ProjectRepositories(r) => {
+                        upsert(&mut out.project_repositories, r, after);
+                    }
+                    Entity::Question(r) => upsert(&mut out.questions, r, after),
+                    Entity::Child(r) => upsert(&mut out.children, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -195,6 +283,13 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 EntityRef::Project(id) => out.projects.retain(|r| r.id != id),
                 EntityRef::Location(id) => out.locations.retain(|r| r.id != id),
                 EntityRef::Session(id) => out.sessions.retain(|r| r.id != id),
+                EntityRef::Provisioned(id) => out.provisioned.retain(|r| r.id != id),
+                EntityRef::Coordinator(id) => out.coordinators.retain(|r| r.id != id),
+                EntityRef::ProjectRepositories(id) => {
+                    out.project_repositories.retain(|r| r.id != id);
+                }
+                EntityRef::Question(id) => out.questions.retain(|r| r.request_id != id),
+                EntityRef::Child(id) => out.children.retain(|r| r.unit != id),
             },
         }
     }
@@ -204,7 +299,10 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::client_api::messages::{DaemonStatus, SessionKind, SessionState};
+    use crate::client_api::messages::{
+        DaemonStatus, ProvisionedSummary, SessionKind, SessionState,
+    };
+    use crate::orchestrator::provisioning::ProvisionKind;
 
     fn daemon(id: &str, status: DaemonStatus) -> Daemon {
         Daemon {
@@ -224,13 +322,32 @@ mod tests {
             display_name: None,
             exit_status: None,
             effort: None,
+            model: None,
             permission_mode: None,
             reachable: true,
             attention: false,
             agents: Vec::new(),
             auto_unavailable: false,
+            lost_to_oom: false,
+            waiting_for_memory: false,
             env_received: Vec::new(),
+            binding_notice: None,
             start_failure: None,
+        }
+    }
+
+    fn provisioned(id: &str, desired: &str) -> ProvisionedSummary {
+        ProvisionedSummary {
+            id: id.into(),
+            name: format!("Provisioned {id}"),
+            kind: ProvisionKind::Kubernetes,
+            desired: desired.into(),
+            state: "stopped".into(),
+            step: None,
+            failure: None,
+            daemon_version: None,
+            supported_versions: Vec::new(),
+            coordinator: None,
         }
     }
 
@@ -300,11 +417,29 @@ mod tests {
         assert_eq!(
             changes[1],
             ChangeKind::Upsert {
-                entity: Entity::Daemon(daemon("c", DaemonStatus::Online)),
+                entity: Box::new(Entity::Daemon(daemon("c", DaemonStatus::Online))),
                 after_key: Some("a".into())
             }
         );
         assert_eq!(apply(&old, &changes), new);
+    }
+
+    /// #2344 T003 (FR-006, research R4): a model change alone upserts the whole row, so every
+    /// client sees it.
+    #[test]
+    fn a_model_change_alone_upserts_the_row() {
+        let old = snap(vec![], vec![session("s", SessionState::Idle)]);
+        let mut picked = session("s", SessionState::Idle);
+        picked.model = Some("opus".into());
+        let new = snap(vec![], vec![picked.clone()]);
+        assert_eq!(
+            diff(&old, &new),
+            [ChangeKind::Upsert {
+                entity: Box::new(Entity::Session(picked)),
+                after_key: None
+            }],
+            "a model change is not a state-only change"
+        );
     }
 
     /// A small deterministic generator, so the property runs the same cases every time.
@@ -383,5 +518,34 @@ mod tests {
             vec![],
         );
         assert_eq!(apply(&kept, &diff(&kept, &later)), later);
+    }
+
+    #[test]
+    fn a_provisioned_row_is_upserted_changed_and_removed() {
+        let empty = Snapshot::default();
+        let one = Snapshot {
+            provisioned: vec![provisioned("p1", "stopped")],
+            ..Snapshot::default()
+        };
+        let changed = Snapshot {
+            provisioned: vec![provisioned("p1", "running")],
+            ..Snapshot::default()
+        };
+        assert_eq!(
+            diff(&empty, &one),
+            [ChangeKind::Upsert {
+                entity: Box::new(Entity::Provisioned(provisioned("p1", "stopped"))),
+                after_key: None
+            }]
+        );
+        assert_eq!(apply(&empty, &diff(&empty, &one)), one);
+        assert_eq!(apply(&one, &diff(&one, &changed)), changed);
+        assert_eq!(
+            diff(&changed, &empty),
+            [ChangeKind::Remove {
+                entity: EntityRef::Provisioned("p1".into())
+            }]
+        );
+        assert_eq!(apply(&changed, &diff(&changed, &empty)), empty);
     }
 }

@@ -2,8 +2,9 @@
 // the drawer and rail sit on the right, the drawer's resize handle on its left (start-side-away) edge
 // and its arrow keys swap, the breadcrumb runs right to left, the rail's expand icon flips, and the
 // phone's modal drawer opens on the right.
+import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { signIn } from "./helpers";
+import { createCoordinator, openSeeded, seedChildren, signIn } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -119,4 +120,65 @@ test("on a phone the modal drawer opens on the right", async ({ page }) => {
   await expect(page.getByTestId("modal-drawer")).toBeVisible();
   // The slide-in has finished once the panel rests against the right edge.
   await expect.poll(async () => (await box(page, "modal-drawer")).x + (await box(page, "modal-drawer")).width).toBeGreaterThan(388);
+});
+
+// 2296 M1 (FR-001, FR-008): the user's bubble sits at the end and the assistant's avatar at the start;
+// right to left swaps the sides.
+test("the user's bubble and the assistant's avatar swap sides under right-to-left", async ({ page }) => {
+  const sides = async () => {
+    await openSeeded(page, "seedToolRun");
+    const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
+    const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
+    return { user: centre(user), avatar: centre(avatar) };
+  };
+  await rtl(page);
+  const mirrored = await sides();
+  expect(mirrored.user).toBeLessThan(mirrored.avatar);
+});
+
+test("the user's bubble is at the end and the avatar at the start in left-to-right", async ({ page }) => {
+  await openSeeded(page, "seedToolRun");
+  const user = (await page.getByRole("group", { name: "You" }).last().boundingBox())!;
+  const avatar = (await page.getByTestId("avatar-mark").last().boundingBox())!;
+  expect(centre(user)).toBeGreaterThan(centre(avatar));
+});
+
+// 2296 M4 (T033, SC-004): the subagent group line and the attention card mirror under right to left,
+// and pass axe.
+test("the subagent group line and permission card mirror and pass axe", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  await page.getByTestId("session-row").first().click();
+  await page.getByLabel("Prompt", { exact: true }).fill("subagent permission");
+  await page.getByRole("button", { name: "Send", exact: true }).click();
+  const card = page.getByTestId("permission-card");
+  await expect(card).toBeVisible();
+  // The attention edge sits on the start side, which is the right under right to left.
+  const edges = await card.evaluate((n) => ({ left: parseFloat(getComputedStyle(n).borderLeftWidth), right: parseFloat(getComputedStyle(n).borderRightWidth) }));
+  expect(edges.right).toBeGreaterThan(edges.left);
+  const result = await new AxeBuilder({ page })
+    .include('[data-testid="spawn-group"]')
+    .include('[data-testid="permission-card"]')
+    .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
+    .analyze();
+  expect(result.violations).toEqual([]);
+});
+
+// #2778 T016: a coordinator's page under right to left keeps its regions and passes axe.
+test("the coordinator page mirrors and passes axe", async ({ page }) => {
+  await rtl(page);
+  await signIn(page);
+  await createCoordinator(page, "rtl-c");
+  await expect(page.getByTestId("coordinator-children")).toBeVisible();
+  // #2778 T053: with child rows and a question, so the panes' rows mirror too.
+  await seedChildren(page);
+  const state = await page.getByTestId("child-state-u1").boundingBox();
+  const chip = await page.getByTestId("child-project-u1").boundingBox();
+  // Right to left: the project chip starts the row on the right, the state follows to its left.
+  expect(state!.x).toBeLessThan(chip!.x);
+  const result = await new AxeBuilder({ page })
+    .include('[data-testid="coordinator-page"]')
+    .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])
+    .analyze();
+  expect(result.violations.map((v) => v.id)).toEqual([]);
 });

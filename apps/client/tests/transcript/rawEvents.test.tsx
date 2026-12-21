@@ -1,4 +1,4 @@
-// #2061 T266 (FR-040, D16 item 3): the "Show raw events" toggle opens the transcript again with
+// #2061 T266 (FR-040, D16 item 3): the "Raw events" toggle opens the transcript again with
 // `raw`, shows thinking and the CLI's raw lines (collapsed), and hides them again when turned off.
 import React from "react";
 import { act, fireEvent, screen } from "@testing-library/react-native";
@@ -36,7 +36,7 @@ async function show(mock: ReturnType<typeof createMockApi>, id = ref.session) {
   await act(async () => {});
 }
 
-const flip = (value: boolean, name = "Show raw events") => act(async () => fireEvent(screen.getByRole("switch", { name }), "valueChange", value));
+const flip = (value: boolean, name = "Raw events") => act(async () => fireEvent(screen.getByRole("switch", { name }), "valueChange", value));
 const e = (seq: number, kind: ContentEntry["kind"], text: string, role: ContentEntry["role"] = "assistant"): ContentEntry => ({ seq, role, kind, text });
 
 describe("raw events in the transcript", () => {
@@ -45,7 +45,7 @@ describe("raw events in the transcript", () => {
   it("opens without raw, then again with it when the toggle is turned on, and back off", async () => {
     const { mock, opens, send } = scripted();
     await show(mock);
-    expect(screen.getByRole("switch", { name: "Show raw events" }).props.value).toBe(false);
+    expect(screen.getByRole("switch", { name: "Raw events" }).props.value).toBe(false);
     expect(opens).toEqual([{ raw: false }]);
     await send({ type: "opened", entries: [e(1, "text", "hi")] });
     await flip(true);
@@ -53,7 +53,7 @@ describe("raw events in the transcript", () => {
     await send({ type: "opened", entries: [e(1, "raw", '{"type":"system","subtype":"init"}', "system"), e(2, "thinking", "pondering"), e(3, "text", "hi")] });
     expect(screen.getByText("pondering")).toBeTruthy();
     expect(screen.getByText(/Thinking/)).toBeTruthy();
-    expect(screen.getByText(/Raw event/)).toBeTruthy();
+    expect(screen.getByText("Raw event")).toBeTruthy();
     // A raw line starts collapsed, as a tool call does.
     expect(screen.queryByText('{"type":"system","subtype":"init"}')).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show details" })));
@@ -73,14 +73,14 @@ describe("raw events in the transcript", () => {
     await flip(true);
     await act(async () => {});
     expect(screen.getByText("The user says hello; ask what to do.")).toBeTruthy();
-    expect(screen.getByText(/Raw event/)).toBeTruthy();
+    expect(screen.getByText("Raw event")).toBeTruthy();
   });
 
   it("speaks Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { mock, send } = scripted();
     await show(mock);
-    await flip(true, "Pokaż surowe zdarzenia");
+    await flip(true, "Surowe zdarzenia");
     await send({ type: "opened", entries: [e(1, "raw", "{}", "system"), e(2, "thinking", "hm")] });
     expect(screen.getByText(/Myślenie/)).toBeTruthy();
     expect(screen.getByText(/Surowe zdarzenie/)).toBeTruthy();

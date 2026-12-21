@@ -141,6 +141,8 @@
       },
       "name": "grouping and nesting with new rows",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -191,6 +193,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -208,6 +211,8 @@
             "name": "d2:p1 repo"
           }
         ],
+        "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -375,6 +380,8 @@
       },
       "name": "a daemon goes offline",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -425,6 +432,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -442,6 +450,8 @@
             "name": "d2:p1 repo"
           }
         ],
+        "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -675,6 +685,8 @@
       },
       "name": "a daemon goes offline and comes back",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -725,6 +737,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -742,6 +755,8 @@
             "name": "d2:p1 repo"
           }
         ],
+        "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {
@@ -867,6 +882,8 @@
       },
       "name": "remove then upsert one key",
       "snapshot": {
+        "children": [],
+        "coordinators": [],
         "daemons": [
           {
             "id": "d1",
@@ -917,6 +934,7 @@
             "project_id": "d2:p1"
           }
         ],
+        "project_repositories": [],
         "projects": [
           {
             "daemon_id": "d1",
@@ -934,6 +952,8 @@
             "name": "d2:p1 repo"
           }
         ],
+        "provisioned": [],
+        "questions": [],
         "seq": 0,
         "sessions": [
           {

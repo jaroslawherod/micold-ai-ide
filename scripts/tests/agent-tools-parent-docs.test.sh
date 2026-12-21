@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Spec 1945 (FR-010, SC-004; US5): the agent tools guide and the autopilot-supervisor skill tell
+# Spec 1945 (FR-010, SC-004; US5): the agent tools guide and the coordinator skill (supervisor mode) tell
 # agents about the three things the feature added: the `neighbourhood` tool, the parent message
 # route (`send_parent_input`) and the implicit `default` parent, and the guide says `default` is a
 # reserved worktree name.
@@ -13,7 +13,7 @@ fail() { printf 'FAIL  %s\n' "$1"; failures=$((failures + 1)); }
 pass() { printf 'ok    %s\n' "$1"; }
 
 guide=docs/user-guide/agent-tools.md
-skill=.claude/skills/autopilot-supervisor/SKILL.md
+skill=.claude/skills/coordinator/supervisor.md
 
 want() { # file, fixed text, what
   if grep -qF -- "$2" "$1"; then pass "$1: $3"; else fail "$1: missing $3 ('$2')"; fi

@@ -22,6 +22,9 @@ run, a tenth of it, at about 100k of context each. When the caller's last AUTOPI
 requests (default 3) each made exactly one read-only tool call, and its context is at least
 AUTOPILOT_BATCH_CTX (default 30000), the hook says so once, and not again for the next 8 requests.
 What counts as read-only is autopilot-tokens.py's `unbatched` rule.
+
+Beat (#2720): on every tool call it also writes .autopilot/beat, the unit's liveness for the
+coordinator's tick, but only in a worktree that holds .autopilot/unit-state.json.
 """
 
 import glob
@@ -32,6 +35,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 
 TAIL = 2_000_000  # bytes; the last request's usage sits at the end of the transcript
@@ -112,15 +116,34 @@ def names_branch(cwd):
     top, branch = git("rev-parse", "--show-toplevel"), git("branch", "--show-current")
     if not top or not branch:
         return False
-    line = f"- **Worktree branch**: {branch}"
-    for pattern in ("specs/*/autopilot.md", "specs/*/autopilot-*.md", "specs/*/bugs/*.autopilot.md", "specs/quick/*.autopilot.md"):
+    lines = {f"worktree_branch: {branch}"}
+    for pattern in ("specs/*/autopilot.yml", "specs/*/autopilot-*.yml", "specs/*/bugs/*.autopilot.yml", "specs/quick/*.autopilot.yml"):
         for ledger in glob.glob(os.path.join(top, pattern)):
             try:
-                if line in Path(ledger).read_text(errors="replace").splitlines():
+                if lines & set(Path(ledger).read_text(errors="replace").splitlines()):
                     return True
             except OSError:
                 continue
     return False
+
+
+def write_beat(cwd):
+    """Move .autopilot/beat forward (epoch seconds) when the worktree holds a unit-state record (#2720).
+    One small file write: no network call, no build, and nothing written without a record. The hook
+    must never fail a tool call."""
+    try:
+        here = Path(cwd or ".").resolve()
+        for d in (here, *here.parents):
+            record = d / ".autopilot" / "unit-state.json"
+            if record.is_file():
+                tmp = d / ".autopilot" / ".beat.tmp"
+                tmp.write_text(str(int(time.time())) + "\n")
+                os.replace(tmp, d / ".autopilot" / "beat")
+                return
+            if (d / ".git").exists():  # the worktree's top: do not climb into another checkout
+                return
+    except Exception:
+        pass
 
 
 def main():
@@ -128,6 +151,7 @@ def main():
         hook = json.load(sys.stdin)
     except json.JSONDecodeError:
         return 0
+    write_beat(hook.get("cwd"))
     session = hook.get("transcript_path") or ""
     agent = hook.get("agent_id")
     transcript = Path(session[: -len(".jsonl")]) / "subagents" / f"agent-{agent}.jsonl" if agent else Path(session)

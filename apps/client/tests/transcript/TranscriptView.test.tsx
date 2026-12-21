@@ -1,15 +1,19 @@
 // The transcript view and composer (#2061 T052): history and live entries with rich text, tool calls
 // and results collapsed, status lines; the composer sends on Enter (Alt/Shift+Enter add a line) and not while disconnected.
 import React from "react";
-import { act, fireEvent, screen } from "@testing-library/react-native";
+import { act, fireEvent, screen, within } from "@testing-library/react-native";
 import { ApiError, daemonId, projectId, sessionId, type ContentEntry, type PermissionChoice, type PermissionPrompt, type TranscriptEvent } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { TranscriptView } from "../../src/features/transcript/TranscriptView";
+import { CLAUDE_SETUP_DOCS_URL } from "../../src/platform/docs";
+import { openExternalLink } from "../../src/platform/openLink";
 import { localeStore } from "../../src/i18n/localeStore";
 import { enterSends } from "../../src/platform/composerKeys";
+import { revealChips } from "../support/composerMenu";
 import { renderWithApi } from "../support/renderWithApi";
 
 // Components run as native, where Enter is a new line; the web rule is the default under test.
+jest.mock("../../src/platform/openLink", () => ({ openExternalLink: jest.fn() }));
 jest.mock("../../src/platform/composerKeys", () => ({ enterSends: jest.fn(() => true) }));
 
 const ref = { daemon: daemonId("d1"), project: projectId("p1"), session: sessionId("s9") };
@@ -73,7 +77,9 @@ describe("TranscriptView", () => {
     expect(screen.getByText("Opening the transcript…")).toBeTruthy();
     await send({ type: "opened", entries: [e(1, "text", "hi", "user")] });
     expect(screen.getByText("hi")).toBeTruthy();
-    expect(screen.getByText("You")).toBeTruthy();
+    // The role has an accessible name, not a caption line (2296 FR-001).
+    expect(screen.queryByText("You")).toBeNull();
+    expect(screen.getByLabelText("You")).toBeTruthy();
     await send({ type: "entries", entries: [e(2, "text", "hello there")] });
     expect(screen.getByText("hello there")).toBeTruthy();
     expect(screen.getAllByTestId("transcript-entry")).toHaveLength(2);
@@ -88,6 +94,16 @@ describe("TranscriptView", () => {
     expect(screen.queryByTestId("transcript-sign-in-needed")).toBeNull();
     await send({ type: "entries", entries: [{ ...e(2, "text", "Not logged in · Please run /login"), sign_in_needed: true }] });
     expect(screen.getByTestId("transcript-sign-in-needed")).toHaveTextContent(/not signed in.*claude auth login.*-c daemon-0 -- claude auth login/);
+  });
+
+  // #1952 FR-008: the sign-in notice carries the link to the docs on setting Claude Code up.
+  it("links the sign-in notice to the Claude Code setup docs", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "text", "Not logged in · Please run /login"), sign_in_needed: true }] });
+    const link = screen.getByRole("link", { name: "How to set up Claude Code on a daemon" });
+    await act(async () => fireEvent.press(link));
+    expect(openExternalLink).toHaveBeenCalledWith(CLAUDE_SETUP_DOCS_URL);
   });
 
   // 2198 M4 (FR-010): a CLI that exited mid-turn leaves a note in the user's language, not an empty line.
@@ -127,6 +143,16 @@ describe("TranscriptView", () => {
     ["1. Build", "1. fetch", "2. compile", "• note", "2. Test"].forEach((text, i) => expect(items[i]).toHaveTextContent(text));
   });
 
+  // 2377 T012 (FR-014): the user's own message renders as markdown, inside the user bubble.
+  it("renders the user's own message as markdown", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "| a | b |\n|---|---|\n| 1 | 2 |\n\n```sh\nls\n```", "user")] });
+    const bubble = screen.getByLabelText("You");
+    expect(within(bubble).getByTestId("md-table")).toBeTruthy();
+    expect(within(bubble).getByTestId("md-code-block")).toHaveTextContent("ls");
+  });
+
   it("opens again after a refusal once the connection is back", async () => {
     const { mock, state, send } = scripted();
     await show(mock);
@@ -137,18 +163,46 @@ describe("TranscriptView", () => {
     expect(state.opens).toBe(2);
   });
 
-  it("shows a tool call and its result collapsed, and a status line", async () => {
+  it("shows a tool call and its result as one collapsed card, and a status line", async () => {
     const { mock, send } = scripted();
     await show(mock);
-    await send({ type: "opened", entries: [e(1, "tool_call", "Bash: ls -la"), e(2, "tool_result", "total 0"), e(3, "status", "Compacted", "system")] });
-    expect(screen.queryByText("Bash: ls -la")).toBeNull();
+    const call = { ...e(1, "tool_call", "Bash: ls -la"), tool_use_id: "t1" };
+    await send({ type: "opened", entries: [call, { ...e(2, "tool_result", "total 0"), tool_use_id: "t1" }, e(3, "status", "Compacted", "system")] });
     expect(screen.queryByText("total 0")).toBeNull();
     expect(screen.getByText("Compacted")).toBeTruthy();
-    const toggles = screen.getAllByRole("button", { name: "Show details" });
-    expect(toggles).toHaveLength(2);
-    await act(async () => fireEvent.press(toggles[0]!));
+    expect(screen.queryByRole("button", { name: "Show details" })).toBeNull();
+    const cards = screen.getAllByRole("button", { name: "Bash, Done" });
+    expect(cards).toHaveLength(1);
+    expect(cards[0]!.props.accessibilityState).toMatchObject({ expanded: false });
+    await act(async () => fireEvent.press(cards[0]!));
     expect(screen.getByText("Bash: ls -la")).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Hide details" })).toBeTruthy();
+    expect(screen.getByText("total 0")).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Bash, Done" }).props.accessibilityState).toMatchObject({ expanded: true });
+  });
+
+  it("shows a call without a result as running, then done, in the same card", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "tool_call", 'Bash {"command":"npm test"}'), tool_use_id: "t1" }] });
+    expect(screen.getByRole("button", { name: "Bash, Running" }).props.accessibilityState).toMatchObject({ busy: true });
+    expect(screen.getByText("npm test")).toBeTruthy();
+    await send({ type: "entries", entries: [{ ...e(2, "tool_result", "ok", "system"), tool_use_id: "t1" }] });
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Bash, Done" })).toBeTruthy();
+  });
+
+  it("shows a result whose call is not drawn as a card of its own, failed when an error", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "tool_result", "boom", "system"), tool_use_id: "gone", is_error: true }] });
+    expect(screen.getByRole("button", { name: "Tool result, Failed" })).toBeTruthy();
+  });
+
+  it("draws one avatar per run of assistant entries", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [e(1, "text", "q", "user"), e(2, "text", "a"), { ...e(3, "tool_call", "Bash {}"), tool_use_id: "t1" }, e(4, "text", "more"), e(5, "text", "q2", "user"), e(6, "text", "b")] });
+    expect(screen.getAllByTestId("avatar-mark", { includeHiddenElements: true })).toHaveLength(2);
   });
 
   it("opens again on a reset", async () => {
@@ -285,7 +339,7 @@ describe("TranscriptView", () => {
     const { mock, send } = scripted();
     await show(mock);
     await send({ type: "opened", entries: [e(1, "tool_call", "x")] });
-    expect(screen.getByRole("button", { name: "Pokaż szczegóły" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "x, W toku" })).toBeTruthy();
     expect(screen.getByRole("button", { name: "Wyślij" })).toBeTruthy();
     expect(screen.getByLabelText("Polecenie")).toBeTruthy();
   });
@@ -339,6 +393,172 @@ describe("TranscriptView", () => {
     ]);
   });
 
+  // 2487: an AskUserQuestion call is one question card, answerable while its prompt is pending.
+  const ASK = 'AskUserQuestion {"questions":[{"question":"Which db?","header":"Db","multiSelect":false,"options":[{"label":"pg","description":"Postgres"},{"label":"sqlite"}]}]}';
+  const askPrompt: PermissionPrompt = {
+    id: 9,
+    tool_use_id: "q1",
+    tool_name: "AskUserQuestion",
+    input_preview: ASK,
+    ask: { kind: "question", questions: [{ header: "Db", text: "Which db?", multi_select: false, options: [{ label: "pg", description: "Postgres" }, { label: "sqlite", description: "" }] }] },
+  };
+  const askCall = { ...e(1, "tool_call", ASK), tool_use_id: "q1" };
+
+  it("draws a pending AskUserQuestion call as one answerable question card, not a row and a card (2487)", async () => {
+    const { mock, send, answers } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [askCall], prompts: [askPrompt] });
+    expect(screen.getAllByText("Which db?")).toHaveLength(1);
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    expect(screen.queryByTestId("transcript-entry")).toBeNull();
+    expect(screen.queryByText(/"questions"/)).toBeNull();
+    await act(async () => fireEvent.press(screen.getByLabelText("sqlite")));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Answer" })));
+    await settle();
+    expect(answers).toEqual([{ prompt: 9, choice: { kind: "answer", answers: [{ labels: ["sqlite"] }] } }]);
+  });
+
+  it("draws an orphaned AskUserQuestion call as the same card, read-only, saying no answer (2487)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const outcome: ContentEntry = { ...e(2, "status", "", "system"), turn_end: true, cli_exited: true };
+    await send({ type: "opened", entries: [askCall, outcome] });
+    expect(screen.getByText("Which db?")).toBeTruthy();
+    expect(screen.getByLabelText("pg: Postgres").props.accessibilityState?.disabled).toBe(true);
+    expect(screen.getByTestId("ask-status").props.children).toBe("No answer");
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+    expect(screen.queryByText(/"questions"/)).toBeNull();
+  });
+
+  it("draws a running call with no prompt as awaiting an answer, and a result as read-only text (2487)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [askCall] });
+    expect(screen.getByTestId("ask-status").props.children).toBe("Awaiting your answer");
+    await send({ type: "entries", entries: [{ ...e(2, "tool_result", 'User answered: "Which db?"="pg"', "system"), tool_use_id: "q1" }] });
+    expect(screen.getByTestId("ask-status").props.children).toBe("Done");
+    expect(screen.getByText(/="pg"/)).toBeTruthy();
+  });
+
+  // 2487 matrix: where an AskUserQuestion is not drawn as a question card.
+  const oneCard = () => {
+    expect(screen.getAllByText("Which db?")).toHaveLength(1);
+    expect(screen.queryByText(/"questions"/)).toBeNull();
+  };
+
+  it("draws one card when the prompt arrives before the call row, and when it arrives after (2487)", async () => {
+    const early = scripted();
+    await show(early.mock);
+    await early.send({ type: "opened", entries: [] });
+    await early.send({ type: "permission_requested", prompt: askPrompt });
+    await early.send({ type: "entries", entries: [askCall] });
+    oneCard();
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    expect(screen.queryByTestId("transcript-entry")).toBeNull();
+    expect(screen.getByLabelText("sqlite").props.accessibilityState?.disabled).toBeFalsy();
+  });
+
+  it("draws one card when the call row is there first and the prompt follows (2487)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [askCall] });
+    expect(screen.getByTestId("ask-status").props.children).toBe("Awaiting your answer");
+    await send({ type: "permission_requested", prompt: askPrompt });
+    oneCard();
+    expect(screen.queryByTestId("ask-status")).toBeNull();
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+  });
+
+  it("disables the question while disconnected and answers again once reconnected (2487)", async () => {
+    const { mock, send, answers } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [askCall], prompts: [askPrompt] });
+    await act(async () => mock.control.dropConnection());
+    expect(screen.getByLabelText("sqlite").props.accessibilityState?.disabled).toBe(true);
+    await act(async () => mock.control.restoreConnection());
+    await send({ type: "opened", entries: [askCall], prompts: [askPrompt] });
+    oneCard();
+    await act(async () => fireEvent.press(screen.getByLabelText("sqlite")));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Answer" })));
+    await settle();
+    expect(answers).toHaveLength(1);
+  });
+
+  it.each([
+    ["withdrawn", "withdrawn"],
+    ["answered in another window", "answered"],
+    ["declined", "declined"],
+  ] as const)("shows a %s question as ended with nothing to answer (2487)", async (_name, resolution) => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [askCall], prompts: [askPrompt] });
+    await send({ type: "permission_resolved", prompt: 9, resolution });
+    oneCard();
+    expect(screen.getByTestId("permission-resolution")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+    expect(screen.getByLabelText("sqlite").props.accessibilityState?.disabled).toBe(true);
+  });
+
+  it("ends a pending question when its turn ends: no Running, no answer (2487)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const outcome: ContentEntry = { ...e(2, "status", "", "system"), turn_end: true, cli_exited: true };
+    await send({ type: "opened", entries: [askCall], prompts: [askPrompt] });
+    await send({ type: "permission_resolved", prompt: 9, resolution: "withdrawn" });
+    await send({ type: "entries", entries: [outcome] });
+    oneCard();
+    expect(screen.getByTestId("ask-status").props.children).toBe("No answer");
+    expect(screen.getByTestId("permission-resolution")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Answer" })).toBeNull();
+  });
+
+  it.each([
+    ["a single option", 'AskUserQuestion {"questions":[{"question":"Which db?","options":[{"label":"pg"}]}]}'],
+    ["no header, options or multiSelect", 'AskUserQuestion {"questions":[{"question":"Which db?"}]}'],
+    ["a question that is not an object next to a valid one", 'AskUserQuestion {"questions":[7,{"question":"Which db?"}]}'],
+  ])("draws a card, not raw JSON, for %s (2487)", async (_name, text) => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "tool_call", text), tool_use_id: "q1" }] });
+    oneCard();
+    expect(screen.getByTestId("ask-status")).toBeTruthy();
+  });
+
+  it.each([
+    ["malformed questions", 'AskUserQuestion {"questions":"nope"}'],
+    ["a cut input", 'AskUserQuestion {"questions":[{"question":"Which d'],
+    ["no input", "AskUserQuestion"],
+  ])("never shows the raw input of an AskUserQuestion with %s as a bare row (2487)", async (_name, text) => {
+    const { mock, send } = scripted();
+    await show(mock);
+    await send({ type: "opened", entries: [{ ...e(1, "tool_call", text), tool_use_id: "q1" }], prompts: [{ ...askPrompt, input_preview: text, ask: { kind: "tool" } }] });
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
+  });
+
+  it("shows the question of a folded subagent run, once, with its fold header (2487)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const run = { ...e(1, "tool_call", 'Task {"description":"ask","subagent_type":"Explore"}'), tool_use_id: "t1" };
+    const inner = { ...askCall, seq: 2, parent_tool_use_id: "t1" };
+    await send({ type: "opened", entries: [run, inner], prompts: [askPrompt] });
+    expect(screen.getByTestId("spawn-group-line")).toBeTruthy();
+    oneCard();
+    expect(screen.getAllByTestId("permission-card")).toHaveLength(1);
+    expect(screen.getByLabelText("sqlite").props.accessibilityState?.disabled).toBeFalsy();
+  });
+
+  // 2377 T013 (FR-010, US1 scenario 5): the plan on the permission card renders tables and code.
+  it("renders a plan's table and code block", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const plan: PermissionPrompt = { id: 1, tool_name: "ExitPlanMode", input_preview: "{}", ask: { kind: "plan_approval", plan: "| step | file |\n|---|---|\n| 1 | a.ts |\n\n```ts\nfix();\n```" } };
+    await send({ type: "opened", entries: [], prompts: [plan] });
+    expect(screen.getByTestId("md-table")).toBeTruthy();
+    expect(screen.getByTestId("md-code-block")).toHaveTextContent("fix();");
+  });
+
   it("says so when an answer is refused", async () => {
     const { mock, send } = scripted();
     mock.api.orchestrator.answerPermission = () => Promise.reject(new ApiError("refused", "not_found"));
@@ -355,6 +575,7 @@ describe("TranscriptView", () => {
     await view;
     await act(async () => {});
     await send({ type: "opened", entries: [] });
+    await revealChips();
     // The effort chip opens the levels (2174 FR-028).
     const pick = async (level: string) => {
       await act(async () => fireEvent.press(screen.getByTestId("effort-chip")));
@@ -365,6 +586,38 @@ describe("TranscriptView", () => {
     await pick("Default");
     expect(efforts).toEqual(["max", null]);
     expect(screen.getByRole("button", { name: "Effort: High" })).toBeTruthy();
+  });
+
+  // #2296 FR-007 (T029-T031): a subagent run is a group line (type, entries, state); a prompt inside
+  // it shows while folded, attention-styled, with the same actions.
+  it("shows a subagent as a group line and its prompt while folded, attention-styled", async () => {
+    const mock = createMockApi();
+    const s = (await mock.api.orchestrator.getSnapshot()).sessions.find((x) => x.kind === "structured")!;
+    const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={s.id} />, mock);
+    await view;
+    await act(async () => {});
+    await act(async () => fireEvent.changeText(screen.getByLabelText("Prompt"), "subagent permission"));
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Send" })));
+    await settle();
+    expect(screen.getByTestId("spawn-group-line").props.children).toBe("Explore subagent · 2 entries · running");
+    expect(screen.queryByText("Running the tests.")).toBeNull();
+    expect(screen.getByTestId("permission-attention").props.children).toBe("Needs your answer");
+    expect(screen.getByRole("button", { name: "Allow" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Always allow" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Deny" })).toBeTruthy();
+    await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (2 entries)" })));
+    expect(screen.getByText("Running the tests.")).toBeTruthy();
+  });
+
+  it("names a failed and an untyped run on the group line", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const call = (seq: number, id: string, text: string, parent?: string) => ({ ...e(seq, "tool_call", text), tool_use_id: id, ...(parent ? { parent_tool_use_id: parent } : {}) });
+    await send({
+      type: "opened",
+      entries: [call(1, "a", "Task {}"), { ...e(2, "text", "inside"), parent_tool_use_id: "a" }, { ...e(3, "tool_result", "boom"), tool_use_id: "a", is_error: true }],
+    });
+    expect(screen.getByTestId("spawn-group-line").props.children).toBe("Agent subagent · 1 entry · failed");
   });
 
   it("asks for permission and continues once allowed (the mock API end to end)", async () => {
@@ -382,6 +635,21 @@ describe("TranscriptView", () => {
     expect(screen.getByText("Tests passed.")).toBeTruthy();
   });
 
+  it("shows a finished assistant message once: the turn's result line does not repeat it as plain text (#2350)", async () => {
+    const { mock, send } = scripted();
+    await show(mock);
+    const text = "Done: **two** items";
+    await send({
+      type: "opened",
+      entries: [
+        { seq: 1, role: "assistant", kind: "text", text },
+        { seq: 2, role: "system", kind: "status", text, turn_end: true },
+      ],
+    });
+    expect(screen.getAllByText(/two/)).toHaveLength(1);
+    expect(screen.queryByText(text)).toBeNull();
+  });
+
   it("shows the prompt card and effort picker in Polish", async () => {
     localeStore.getState().setLocale("pl");
     const { mock, send } = scripted();
@@ -389,6 +657,7 @@ describe("TranscriptView", () => {
     await send({ type: "opened", entries: [], prompts: [toolPrompt(7, "toolu_x")] });
     expect(screen.getByRole("button", { name: "Zezwól" })).toBeTruthy();
     expect(screen.getByText("Bash prosi o pozwolenie")).toBeTruthy();
+    await revealChips();
     expect(screen.getByRole("button", { name: "Wysiłek: Domyślny" })).toBeTruthy();
   });
 });

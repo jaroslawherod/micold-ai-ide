@@ -69,14 +69,30 @@ impl TokenService {
             Some(held.is_some() && held == value)
         };
         let plan = migration::plan(daemon, upload, &known, token_named);
-        for project in plan.projects.iter().filter(|p| p.changed) {
+        for project in &plan.projects {
+            // #2277: a row the registry made when the daemon linked holds no repository or branch
+            // yet; the migration fills them as it does for a new one, and never overwrites.
+            let kept = rows.iter().find(|row| row.identity == project.identity);
+            let unset = |field: fn(&super::db::projects::ProjectRow) -> &Option<String>| {
+                project.new || kept.is_none_or(|row| field(row).as_deref().unwrap_or("").is_empty())
+            };
             let patch = ProjectPatch {
-                repository_url: project.repository_url.clone().filter(|_| project.new),
-                default_branch: project.default_branch.clone().filter(|_| project.new),
+                repository_url: project
+                    .repository_url
+                    .clone()
+                    .filter(|_| unset(|r| &r.repository_url)),
+                default_branch: project
+                    .default_branch
+                    .clone()
+                    .filter(|_| unset(|r| &r.default_branch)),
                 placements: Some(project.placements.clone()),
                 jira: project.jira.clone(),
                 ..ProjectPatch::default()
             };
+            if !project.changed && patch.repository_url.is_none() && patch.default_branch.is_none()
+            {
+                continue;
+            }
             self.update_project(&actor, &project.identity, &patch)?;
         }
         if let (Some(import), Some(value)) = (&plan.token, &value) {

@@ -20,12 +20,14 @@ ledger when you fell back. A unit keeps its model when continued with `SendMessa
   1. the unit's description (the unit passes it to `checkpoint.sh`);
   2. **the task files to read**: exactly the paths the flow's file lists for this unit, and no
      others;
-  3. the flow and level, the issue number, and the labels read at entry;
+  3. the flow and level, the issue number, the labels read at entry, and the model and effort the
+     table in [../flows/cost.md](../flows/cost.md) gives (never `haiku` for a unit);
   4. the ledger path (`none yet` for the first unit), the worktree path and branch;
   5. the previous PR and its merge SHA (`none` for the first unit and after a unit without a PR);
   6. the scope: for the first unit, the user's prompt or the issue's title and body verbatim; after
      a `NEXT:`, what the old unit found; for a milestone, its ID and task IDs (and `BUG-<issue>` in the
      bugfix flow).
+- **Override** a task's model or effort from the ledger and record it ([phases](../rules/phases.md)); its `tasks` row starts `queued`. Under a bot add the `orchestrator` block: `schema.sh new orchestrator bot=<name> depth=<d> limit=<n> unit=<u> issue=<n>` ([messages](../schemas/messages.md)), never retyped.
 - **Then hold:** [../rules/waiting.md](../rules/waiting.md), *The orchestrator*.
 
 ## When it returns
@@ -34,8 +36,8 @@ Read the ledger (`scripts/autopilot/brief.py ledger <ledger>`), never the transc
 
 | Return | Do |
 |---|---|
-| `DONE` with a PR | [merge.md](merge.md) |
-| `DONE` with `PR: none` | The commits stay on the branch: dispatch the next unit at once |
+| `DONE` with a PR | [merge.md](merge.md). A unit under a bot later sends the `done` message ([messages](../schemas/messages.md)) |
+| `DONE` with `PR: none` | The commits stay on the branch: dispatch the next unit at once (a plan unit: Review, then Tasks, [../flows/plan.md](../flows/plan.md)) |
 | `DONE` with `NEXT: <flow>` | [../flows/switch.md](../flows/switch.md) |
 | `DONE` with `NEW MILESTONES: …` | Run those milestone units, then a new close unit |
 | `ESCALATE` | Ask the returned questions yourself ([ask.md](ask.md)), then continue the unit with the answers (*Continuing a unit*) |

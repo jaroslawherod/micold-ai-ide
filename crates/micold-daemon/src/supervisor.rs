@@ -1036,7 +1036,8 @@ mod container_git_tests {
     use super::*;
     use std::path::Path;
 
-    const DATA: &str = micold_core::ssh::argv::CONTAINER_DATA_DIR;
+    /// The state directory of a container daemon (`ssh::argv::CONTAINER_DATA_DIR`, K2b: container-only).
+    const DATA: &str = "/var/lib/micold-ai-ide";
     const EXE: &str = "/home/node/.micold/remote/0.18.0-x/micold-daemon";
     use micold_core::daemon_config::Kind;
 
@@ -1266,6 +1267,23 @@ mod tests {
         let _ = s.kill();
     }
 
+    /// #2775 (FR-016): a session's PTY child is the OOM killer's first choice over the daemon, so a
+    /// session that outgrows its memory limit loses its own process, not the daemon.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_session_is_preferred_over_the_daemon_by_the_oom_killer() {
+        use crate::platform::read_oom_score_adj;
+        let s = PtySession::spawn(SessionId::new(), sh("sleep 5"), 100, None).unwrap();
+        let pid = s.pid().expect("a spawned session has a pid").to_string();
+        let session = read_oom_score_adj(&pid).expect("the session's oom_score_adj");
+        let daemon = read_oom_score_adj("self").expect("the daemon's oom_score_adj");
+        let _ = s.kill();
+        assert!(
+            session > daemon || session == 1000,
+            "the session ({session}) must outrank the daemon ({daemon}) for the OOM killer"
+        );
+    }
+
     /// A liveness check that sees the child exited must not reap it: reaping is what frees the pid,
     /// and the pid is the only way teardown can still reach the child's group — the descendants it
     /// left running. Unreaped, the child is a zombie holding that pid, so no other process can be
@@ -1325,10 +1343,9 @@ mod tests {
         (session, grandchild, dir)
     }
 
-    /// Whether a process with `pid` exists.
+    /// Whether a process with `pid` is running (a zombie has ended).
     fn exists(pid: i32) -> bool {
-        // SAFETY: `kill(pid, 0)` sends no signal; it only probes whether the process exists.
-        unsafe { libc::kill(pid, 0) == 0 }
+        micold_core::process::pid_is_running(pid)
     }
 
     /// Wait (bounded — reparenting + reaping is not instantaneous) for `pid` to be gone.
@@ -1450,7 +1467,8 @@ mod config_git_tests {
             ..Default::default()
         };
         patch(&mut settings);
-        let edits = config_git_edits(&settings, Some(Path::new(EXE)), None);
+        // The probe asks git from the temp dir, not the checkout whose own config may name an author.
+        let edits = config_git_edits(&settings, Some(Path::new(EXE)), Some(dir.path()));
         (dir, edits)
     }
 

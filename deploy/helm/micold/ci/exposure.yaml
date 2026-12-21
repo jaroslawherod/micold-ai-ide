@@ -1,0 +1,54 @@
+# Every route and certificate (#1740 M3): an HTTPRoute with its Envoy Gateway timeout policy, an
+# Ingress, a TLSRoute passing the link through, and the cert-manager Certificates. No cluster is
+# needed to render it, so the CRD checks are off (the render tests turn them on with --api-versions).
+capabilityChecks: false
+web:
+  enabled: true
+orchestrator:
+  api:
+    enabled: true
+    bindAll: true
+  auth:
+    config: |
+      callback_url = "https://micold.example/auth/callback"
+      redirect_uris = ["https://micold.example/signin/complete"]
+
+      [auth.providers.github]
+      client_id = "example-client-id"
+      client_secret_file = "/etc/micold/auth/github-secret"
+    secret: micold-auth
+  ca:
+    secret: micold-ca
+gateway:
+  enabled: true
+  host: micold.example
+  parentRefs:
+    - name: eg
+      namespace: envoy-gateway-system
+      sectionName: https
+  backendTrafficPolicy:
+    enabled: true
+ingress:
+  enabled: true
+  host: micold.example
+  className: nginx
+certManager:
+  gateway:
+    enabled: true
+    issuerRef:
+      name: letsencrypt
+  link:
+    enabled: true
+    caSecret: micold-ca-tls
+    host: link.micold.example
+link:
+  enabled: true
+  service:
+    type: ClusterIP
+  tlsRoute:
+    enabled: true
+    host: link.micold.example
+    parentRefs:
+      - name: eg
+        namespace: envoy-gateway-system
+        sectionName: tls

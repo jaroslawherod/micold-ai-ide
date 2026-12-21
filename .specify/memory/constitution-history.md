@@ -351,3 +351,82 @@ Follow-up TODOs:
   - Non-artifact: choose and add the OSI-approved LICENSE file required by the
      Distribution constraint and Governance section.
 ```
+
+## 3.0.0 (2026-12-09)
+
+Version change: 2.0.0 -> 3.0.0 (MAJOR: Principle I exception removed).
+
+- Removed: Principle I "GUI/process-spawn wiring" exception. It named the iced
+  `micold-client` (`src/main.rs`, `src/ui/`, `src/showcase/`), deleted in PR #2048;
+  the React Native client is testable with jest and Playwright, so no exception is needed.
+- Added: Principle I e2e requirement for every fix and milestone (owner, 2026-12-06).
+- Changed: Principle II restart persistence now names the stateless daemon and
+  orchestrator-owned state (#2130).
+- Added: Principle V i18n requirement (owner, 2026-11-16; eslint-plugin-i18next).
+- Added: Dependencies "latest stable" rule (owner, 2026-11-17).
+- Added: Diff-coverage gate (80% blocking, mutants advisory; #1931).
+- Added: Spec-driven workflow gate (spec-kit, /speckit-autopilot, PR title format).
+
+## 3.1.0 (2026-12-10)
+
+Version change: 3.0.0 -> 3.1.0 (MINOR: existing guidance materially expanded; #2327).
+
+- Changed: Principle III's project-root (Default) exception now lets a Default session create,
+  rename and delete a worktree through the application's tool server (`create_worktree`,
+  `rename_worktree`, `delete_worktree`); a deletion still waits for the user's confirmation. A
+  Default session still MUST NOT create, rename or remove a worktree by any other means, nor modify
+  one in any other way. The base rule defers to the exception, and the rationale says why.
+- Changed: the Isolation & lifecycle gate names creating, renaming and deleting worktrees through
+  the tool server as part of the Default exception the integration tests must cover.
+
+Dependent files checked:
+  - ✅ .specify/templates/plan-template.md — Principle III check (line 48) does not restate the
+       Default exception's verbs; no edit required.
+  - ✅ .specify/templates/spec-template.md, tasks-template.md, checklist-template.md — no
+       restatement of the Default exception; no edit required.
+  - ✅ docs/user-guide/agent-tools.md — says a session in the project folder can rename and
+       delete worktrees, with the delete dialog.
+  - ✅ crates/micold-core/src/mcp/policy.rs — the Default refusal and its Principle III message
+       removed.
+  - ✅ crates/micold-core/src/mcp/tools.rs — the `rename_worktree`, `delete_worktree` and
+       `create_worktree` descriptions no longer say a Default session is refused.
+
+## 3.1.1 (2026-12-13)
+
+Version change: 3.1.0 -> 3.1.1 (PATCH: wording only; #2491).
+
+- Changed: Principle V and the Client technology constraint no longer name the retired iced
+  framework; each says only that no other user interface framework may be introduced. What is
+  required and what is permitted are unchanged: the TypeScript + React Native client stays the
+  one user interface.
+
+Dependent files checked:
+  - ✅ .specify/templates/plan-template.md — its Principle V check names the React Native client,
+       not iced; no edit required.
+  - ✅ CLAUDE.md — the `mise run test-core` bullet no longer names iced.
+
+## 4.0.0 (2026-12-13)
+
+Version change: 3.1.1 -> 4.0.0 (MAJOR: Principle IV redefined; #2502, split from #2492).
+
+- Changed: Principle IV "Local-First Storage" (local mode MUST work fully offline on one machine)
+  becomes "Kubernetes Runtime, User-Owned Data". Owner decision 2026-12-13: Kubernetes is the
+  only runtime; the orchestrator and every daemon run as pods; the local setup is the kind stack.
+  Each daemon in its own pod; no host, container sandbox, SSH, sidecar or loopback runtime. State
+  lives in the user's cluster (files on a persistent volume, or PostgreSQL); the kind stack needs
+  no service outside it. Data ownership and opt-in transmission are kept, with "off-device"
+  becoming "outside the user's cluster". Removing a mode the principle guaranteed is
+  backward-incompatible, hence MAJOR.
+- Changed: the Persistence constraint drops the SQLite, no-server local mode; V's rationale and
+  VI's first line now name the kind stack and pods.
+
+Dependent files checked:
+  - ✅ .specify/templates/plan-template.md — Principle IV check rewritten.
+  - ✅ .claude/skills/speckit-autopilot/rubrics/plan.md, rubrics/conformance.md — Principle IV
+       lines rewritten.
+  - ✅ .specify/templates/spec-template.md, tasks-template.md — no Principle IV restatement.
+  - ⚠ docs/, README.md — still describe local and sidecar modes; updated by #2492's removal
+       milestones (FR-015), not here.
+  - ⚠ deploy/helm/micold/values.yaml (`daemons.mode: sidecar` default) and the host, container,
+       SSH and loopback code paths — not yet conforming; removed by #2492's milestones, which
+       start only after this amendment merges (FR-016, A6).

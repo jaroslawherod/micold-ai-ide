@@ -16,7 +16,9 @@ use micold_core::orchestrator::JsonRegistryStore;
 use micold_core::orchestrator::Role;
 use micold_daemon::catalog::Catalog;
 use micold_daemon::orchestrator::authn::{StaticAuthenticator, STATIC_TOKEN};
+use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::directory::{ApiError, LinkDirectory};
+use micold_daemon::orchestrator::provisioning::ProvisioningService;
 use micold_daemon::orchestrator::ws::{self, ApiOptions};
 use micold_daemon::orchestrator::{ApiListener, Clock};
 use micold_daemon::state::DaemonState;
@@ -66,6 +68,18 @@ async fn loopback() -> TcpListener {
         .expect("a loopback port")
 }
 
+/// A client API listener on loopback for [`ALLOWED`], and its address.
+async fn api_listener(options: ApiOptions) -> (ApiListener, SocketAddr) {
+    let listener = loopback().await;
+    let addr = listener.local_addr().unwrap();
+    let api = ApiListener {
+        listener,
+        allow: OriginAllowList::new([ALLOWED]).unwrap(),
+        options,
+    };
+    (api, addr)
+}
+
 /// An orchestrator serving `/api/ws` too.
 pub struct Api {
     pub orchestrator: Orchestrator,
@@ -75,21 +89,25 @@ pub struct Api {
 impl Api {
     /// An orchestrator allowing [`ALLOWED`], with `options`.
     pub async fn start_with(options: ApiOptions) -> Self {
-        let options = signed_in_by_default(options);
         let dir = Arc::new(tempfile::tempdir().expect("temp dir"));
+        let store = Arc::new(JsonRegistryStore::in_data_dir(dir.path()));
+        Self::start_on(options, dir, store).await
+    }
+
+    /// [`Self::start_with`], saving to `store` (in `dir`).
+    pub async fn start_on(
+        options: ApiOptions,
+        dir: Arc<tempfile::TempDir>,
+        store: Arc<dyn micold_core::orchestrator::RegistryStore>,
+    ) -> Self {
+        let options = signed_in_by_default(options);
         let socket = dir.path().join("orchestrator.sock");
         let clock = TestClock::new(1_700_000_000);
-        let listener = loopback().await;
-        let addr = listener.local_addr().unwrap();
-        let api = ApiListener {
-            listener,
-            allow: OriginAllowList::new([ALLOWED]).unwrap(),
-            options,
-        };
+        let (api, addr) = api_listener(options).await;
         let task = tokio::spawn(micold_daemon::orchestrator::run_with_api(
             socket.clone(),
             Arc::clone(&clock) as Arc<dyn Clock>,
-            Arc::new(JsonRegistryStore::in_data_dir(dir.path())),
+            store,
             api,
         ));
         let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
@@ -98,6 +116,33 @@ impl Api {
 
     pub async fn start() -> Self {
         Self::start_with(fast()).await
+    }
+
+    /// [`Self::start`], with a probe on the daemons' facts (#2452).
+    pub async fn start_with_facts() -> (Self, micold_daemon::orchestrator::facts::FactsProbe) {
+        let probe = micold_daemon::orchestrator::facts::FactsProbe::default();
+        let api = Self::start_with(ApiOptions {
+            facts: Some(probe.clone()),
+            ..fast()
+        })
+        .await;
+        (api, probe)
+    }
+
+    /// A real daemon `id` linked with `catalog`, reporting its facts on `timing` (#2452), with its
+    /// state handed back, once it is listed online.
+    pub async fn daemon_timed(
+        &self,
+        id: &str,
+        mut catalog: Catalog,
+        timing: micold_daemon::orchestrator_link::facts::FactsTiming,
+    ) -> (LinkedDaemon, Arc<DaemonState>) {
+        catalog.set_daemon_id(id.parse().unwrap());
+        let state = Arc::new(DaemonState::new(catalog));
+        let daemon =
+            LinkedDaemon::link_timed(&self.orchestrator, id, state.clone(), timing, |_| {});
+        daemon.listed_online(&self.orchestrator).await;
+        (daemon, state)
     }
 
     /// An orchestrator on a SQLite store in a fresh data directory, with the GitHub token store
@@ -127,13 +172,7 @@ impl Api {
         // The store blocks: seed it off the runtime's thread.
         let wall = Arc::clone(&clock) as Arc<dyn Clock>;
         std::thread::scope(|s| s.spawn(|| seed(dir.path(), wall)).join().expect("seeded"));
-        let listener = loopback().await;
-        let addr = listener.local_addr().unwrap();
-        let api = ApiListener {
-            listener,
-            allow: OriginAllowList::new([ALLOWED]).unwrap(),
-            options,
-        };
+        let (api, addr) = api_listener(options).await;
         let task = tokio::spawn(micold_daemon::orchestrator::run_configured_with_api(
             socket.clone(),
             Arc::clone(&clock) as Arc<dyn Clock>,
@@ -141,6 +180,30 @@ impl Api {
             dir.path().to_path_buf(),
             api,
         ));
+        let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
+        Self { orchestrator, addr }
+    }
+
+    /// [`Api::start_tokens_in`] provisioning daemons with the service `make` builds over the open
+    /// store, so tokens, provisioning and coordinators' dedicated pods run together (#2460 M2).
+    pub async fn start_provisioning_in(
+        dir: Arc<tempfile::TempDir>,
+        options: ApiOptions,
+        make: impl FnOnce(&Arc<StoreHandle>) -> Arc<ProvisioningService> + Send + 'static,
+    ) -> Self {
+        let options = signed_in_by_default(options);
+        let socket = dir.path().join("orchestrator.sock");
+        let clock = TestClock::new(1_700_000_000);
+        let (api, addr) = api_listener(options).await;
+        let task = tokio::spawn(
+            micold_daemon::orchestrator::run_configured_with_provisioning(
+                socket.clone(),
+                Arc::clone(&clock) as Arc<dyn Clock>,
+                dir.path().to_path_buf(),
+                api,
+                make,
+            ),
+        );
         let orchestrator = Orchestrator::spawned(dir, socket, clock, task).await;
         Self { orchestrator, addr }
     }
@@ -192,11 +255,16 @@ impl Api {
             a.capabilities
                 .remove(micold_core::work_order::CAP_PERMISSION_AUTO);
             a.capabilities
+                .remove(micold_core::work_order::CAP_CLAUDE_STATE);
+            a.capabilities
                 .remove(micold_daemon::startup_edit::CAPABILITY);
             a.capabilities
                 .remove(micold_core::migration::CAP_MIGRATION_1);
             a.capabilities
                 .remove(micold_core::migration::CAP_MIGRATION_2);
+            // A daemon of before #2452 does not send its facts.
+            a.capabilities
+                .remove(micold_core::work_order::CAP_DAEMON_FACTS);
             a.boot_id = None;
         });
         daemon.listed_online(&self.orchestrator).await;
@@ -208,11 +276,24 @@ impl Api {
     pub async fn daemon_lacking(
         &self,
         id: &str,
+        catalog: Catalog,
+        capability: &'static str,
+    ) -> LinkedDaemon {
+        self.daemon_with_lacking(id, catalog, capability, |_| {})
+            .await
+    }
+
+    /// [`Self::daemon_lacking`], with its state set up by `setup` before it links.
+    pub async fn daemon_with_lacking(
+        &self,
+        id: &str,
         mut catalog: Catalog,
         capability: &'static str,
+        setup: impl FnOnce(&DaemonState),
     ) -> LinkedDaemon {
         catalog.set_daemon_id(id.parse().unwrap());
         let state = Arc::new(DaemonState::new(catalog));
+        setup(&state);
         let daemon = LinkedDaemon::link_announcing(&self.orchestrator, id, state, |a| {
             a.capabilities.remove(capability);
         });
@@ -233,6 +314,19 @@ impl Api {
         let daemon = LinkedDaemon::link_state(&self.orchestrator, id, state);
         daemon.listed_online(&self.orchestrator).await;
         daemon
+    }
+
+    /// [`Self::daemon`] with the daemon's state handed back, so a test can read what a request did.
+    pub async fn daemon_and_state(
+        &self,
+        id: &str,
+        mut catalog: Catalog,
+    ) -> (LinkedDaemon, Arc<DaemonState>) {
+        catalog.set_daemon_id(id.parse().unwrap());
+        let state = Arc::new(DaemonState::new(catalog));
+        let daemon = LinkedDaemon::link_state(&self.orchestrator, id, state.clone());
+        daemon.listed_online(&self.orchestrator).await;
+        (daemon, state)
     }
 }
 

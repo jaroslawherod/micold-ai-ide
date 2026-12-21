@@ -137,11 +137,20 @@ fn place(location: &SessionLocation) -> &'static str {
     }
 }
 
-/// The refusal of a second session, naming the existing one (FR-003).
+/// The refusal of a second session, naming the existing one (FR-003), for a person: it names the
+/// way to ask for another on purpose.
 pub fn refusal_text(existing: &ExistingSession, location: &SessionLocation) -> String {
     format!(
-        "{} already has a main session: \"{}\" ({}); start_session on {} brings it back; \
-         pass allow_additional_session: true to start another on purpose",
+        "{}; pass allow_additional_session: true to start another on purpose",
+        agent_refusal_text(existing, location)
+    )
+}
+
+/// [`refusal_text`] for an agent (spec 2415, FR-001): an agent cannot ask for another, so the
+/// text names the session and the way back to it, and no flag.
+pub fn agent_refusal_text(existing: &ExistingSession, location: &SessionLocation) -> String {
+    format!(
+        "{} already has a main session: \"{}\" ({}); start_session on {} brings it back",
         place(location),
         existing.name,
         existing.id.0,
@@ -152,8 +161,15 @@ pub fn refusal_text(existing: &ExistingSession, location: &SessionLocation) -> S
 /// The refusal of a start beside a live session of the same location (FR-013).
 pub fn start_block_text(live: &ExistingSession, location: &SessionLocation) -> String {
     format!(
-        "session \"{}\" ({}) is running in {}; stop it first, or pass \
-         allow_additional_session: true to run both on purpose",
+        "{}, or pass allow_additional_session: true to run both on purpose",
+        agent_start_block_text(live, location)
+    )
+}
+
+/// [`start_block_text`] for an agent (spec 2415, FR-001), without the flag.
+pub fn agent_start_block_text(live: &ExistingSession, location: &SessionLocation) -> String {
+    format!(
+        "session \"{}\" ({}) is running in {}; stop it first",
         live.name,
         live.id.0,
         place(location)
@@ -287,6 +303,24 @@ mod tests {
         );
         let root = refusal_text(&e, &SessionLocation::Default);
         assert!(root.starts_with("the project root already has a main session"));
+    }
+
+    /// Spec 2415, FR-001: an agent's refusals name the session and the way back, never the flag.
+    #[test]
+    fn the_agent_refusals_name_no_flag() {
+        let e = ExistingSession {
+            id: SessionId::new(),
+            name: "Fix login".into(),
+        };
+        let taken = agent_refusal_text(&e, &wt("a"));
+        let blocked = agent_start_block_text(&e, &wt("a"));
+        for text in [&taken, &blocked] {
+            assert!(text.contains("\"Fix login\""), "{text}");
+            assert!(!text.contains("allow_additional_session"), "{text}");
+        }
+        assert!(taken.contains(&format!("start_session on {}", e.id.0)));
+        assert!(blocked.ends_with("stop it first"));
+        assert!(refusal_text(&e, &wt("a")).starts_with(&taken));
     }
 
     #[test]

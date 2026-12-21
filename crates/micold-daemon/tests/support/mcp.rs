@@ -23,6 +23,58 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
 use uuid::Uuid;
 
+/// A session started in `dir` of `project` beside the one it already has (`""` is the project
+/// root), the way a catalog written before feature 776 holds two: the daemon's own creation path
+/// with the explicit request, which no agent tool can make any more (spec 2415, FR-001, FR-008).
+pub async fn add_session_beside(
+    state: &Arc<DaemonState>,
+    project: &Path,
+    dir: &str,
+    cli: AiCli,
+) -> SessionId {
+    let cwd = if dir.is_empty() {
+        project.to_path_buf()
+    } else {
+        project.join(".claude/worktrees").join(dir)
+    };
+    let (session, _) = micold_daemon::ops::create_session_with_prompt(
+        state,
+        micold_daemon::ops::NewSession {
+            project,
+            worktree_dir: dir,
+            cwd: &cwd,
+            cli,
+            // A terminal session: the tests read its screen.
+            structured: Some(false),
+            additional: micold_core::occupancy::Additional::Yes,
+            parameters: None,
+            standing: micold_core::depth::Standing::worker(micold_core::depth::Depth(1)),
+        },
+        None,
+    )
+    .await
+    .expect("the daemon's own creation accepts the explicit request");
+    session
+}
+
+/// Start `session` the way the sidebar does, beside another live session of its worktree (a
+/// catalog written before feature 776 holds such pairs): the daemon's own start with the explicit
+/// request, which no agent tool can make (spec 2415, FR-001, FR-008).
+pub async fn start_beside(state: &Arc<DaemonState>, session: SessionId) {
+    // As the sidebar's start and the tool announce it: every window sees `Starting` first.
+    state.begin_start(session);
+    state.broadcast_catalog();
+    let started = micold_daemon::ops::start_session(
+        state,
+        session,
+        micold_core::terminal::LaunchMode::Resume,
+        micold_core::occupancy::Additional::Yes,
+    )
+    .await
+    .expect("the daemon's own start accepts the explicit request");
+    assert!(started, "the session started");
+}
+
 /// Run `git -C repo args…`, asserting success.
 pub fn git(repo: &Path, args: &[&str]) {
     let out = Command::new("git")
@@ -110,12 +162,51 @@ pub fn state_over_store(
 
 /// Bind a tool server writing its binding files under `binding_dir`, record it on `state`, and
 /// serve it; returns its address.
+///
+/// A state with no configuration gets the start gate pinned open ([`open_gate_config`]): the
+/// gate defaults to `warn` until M5 of #2286 makes it `block` (spec 2449, owner decision D7), and
+/// no test but `mcp_start_gate` may meet a cap, memory or load refusal on a busy runner; the pin
+/// keeps them open when the default flips.
 pub async fn serve_tool_server(state: &Arc<DaemonState>, binding_dir: PathBuf) -> SocketAddr {
+    if state.config_current().is_none() {
+        state.set_config(open_gate_config(""));
+    }
+    serve_tool_server_as_is(state, binding_dir).await
+}
+
+/// [`serve_tool_server`] that leaves the configuration alone, for a test that sets its own later
+/// (a configuration is set once).
+pub async fn serve_tool_server_as_is(state: &Arc<DaemonState>, binding_dir: PathBuf) -> SocketAddr {
     let (tool_server, listener) = ToolServer::bind(binding_dir).await.expect("bind");
     let addr = tool_server.addr();
     state.set_tool_server(tool_server);
     tokio::spawn(server::serve(listener, Arc::clone(state)));
     addr
+}
+
+/// A host configuration whose start gate only warns (never refuses), followed by `session_tables`
+/// (which may add `[session]` keys, or set its own `[session.start_gate]`).
+pub fn open_gate_config(session_tables: &str) -> Arc<micold_daemon::config_watch::ConfigRuntime> {
+    let gate = if session_tables.contains("[session.start_gate]") {
+        ""
+    } else {
+        "[session.start_gate]\nmode = \"warn\"\n"
+    };
+    host_config(&format!("{session_tables}\n{gate}"))
+}
+
+/// A host configuration whose only tables are `session_tables`, with every default untouched.
+pub fn host_config(session_tables: &str) -> Arc<micold_daemon::config_watch::ConfigRuntime> {
+    let text = format!("schema = 1\n[daemon]\nname = \"d\"\nkind = \"host\"\n\n{session_tables}");
+    let config = micold_core::daemon_config::parse(&text, "test.toml").expect("a valid config");
+    Arc::new(micold_daemon::config_watch::ConfigRuntime::new(
+        micold_daemon::config_load::LoadedFile {
+            path: PathBuf::from("test.toml"),
+            config,
+            hash: "x".to_string(),
+            warnings: Vec::new(),
+        },
+    ))
 }
 
 /// The credential the tool server holds for `session` (issuing one if needed).
@@ -161,7 +252,8 @@ pub fn full_view_credential(state: &DaemonState, session: SessionId) -> String {
             } else {
                 ParentChoice::Worktree(own.clone())
             };
-            state.record_worktree_parent(&project.path, &dir, Some(&parent));
+            let placed = state.place_worktree(&project.path, Some(parent)).unwrap();
+            state.record_worktree_parent(&project.path, &dir, placed.as_ref());
         }
     }
     credential(state, session)

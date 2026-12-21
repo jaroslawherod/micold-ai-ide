@@ -32,6 +32,13 @@ fn main() {
             }
             return;
         }
+        micold_daemon::orchestrator::Mode::Listener => {
+            if let Err(e) = micold_daemon::listener::main() {
+                eprintln!("micold-daemon: listener: {e}");
+                std::process::exit(1);
+            }
+            return;
+        }
         micold_daemon::orchestrator::Mode::Daemon => {}
     }
     // `e2e-link idle | register | list`: the kind e2e suites' test daemon (#1981). Same reasons as
@@ -70,6 +77,12 @@ fn main() {
     if args.next().as_deref() == Some(std::ffi::OsStr::new("enroll")) {
         let rest: Vec<std::ffi::OsString> = args.collect();
         std::process::exit(micold_daemon::enroll::main(&rest));
+    }
+    // `edge --token-file F`: the customer-side tunnel client (#2051). Same reasons as `enroll`.
+    let mut args = std::env::args_os().skip(1);
+    if args.next().as_deref() == Some(std::ffi::OsStr::new("edge")) {
+        let rest: Vec<std::ffi::OsString> = args.collect();
+        std::process::exit(micold_daemon::edge::main(&rest));
     }
     // `config check <file>`: validates a daemon configuration file (#1523). Same reasons as
     // `status-line`: no runtime, log or singleton, and stdout carries only the resolved view.

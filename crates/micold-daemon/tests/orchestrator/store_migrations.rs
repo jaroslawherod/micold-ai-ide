@@ -888,3 +888,104 @@ fn the_m1_mapping_moves_into_the_registry_without_loss() {
         1
     );
 }
+
+/// #2341 (T001, research R6): upgrading a version 14 database adds `project_registry.issue_tracker`,
+/// NULL ("not set yet") on every existing project, and an empty `tracker_reports` table keyed by
+/// tenant, daemon and project, in both dialects.
+#[test]
+fn the_issue_tracker_migration_adds_a_null_column_and_the_tracker_reports_table() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("orchestrator");
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        target
+            .run_migrations(migration_dir(dialect, 14, &[]).path())
+            .unwrap();
+        target.execute(&std::fs::read_to_string(fixtures.join(dialect).join("v0014.sql")).unwrap());
+        drop(target.open().unwrap());
+        assert_eq!(
+            target.int("SELECT count(*) FROM project_registry WHERE issue_tracker IS NULL"),
+            1,
+            "{dialect}: the existing project's tracker is not set yet"
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM tracker_reports"),
+            0,
+            "{dialect}"
+        );
+        let (on, off) = match dialect {
+            "sqlite" => ("1", "0"),
+            _ => ("true", "false"),
+        };
+        target.execute(&format!(
+            "INSERT INTO tracker_reports (tenant_id, daemon_id, project_id, github_issues_on, \
+             jira_on) VALUES ('default','d1','remote:github.com/acme-org/tool',{on},{off})"
+        ));
+        assert_eq!(
+            target.int("SELECT count(*) FROM tracker_reports WHERE daemon_id = 'd1'"),
+            1,
+            "{dialect}"
+        );
+    }
+}
+
+/// #2451 (T005, FR-008, FR-009): upgrading a version 17 database that holds M5's `implicit`
+/// coordinator and a unit leaves one record named `implicit`, no creator, an empty selection and
+/// the unit's row; the name is unique per tenant. Both dialects.
+#[test]
+fn the_coordinators_migration_names_the_implicit_row_and_adds_an_empty_selection_table() {
+    let fixtures = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests")
+        .join("fixtures")
+        .join("orchestrator");
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        target
+            .run_migrations(migration_dir(dialect, 17, &[]).path())
+            .unwrap();
+        target.execute(&std::fs::read_to_string(fixtures.join(dialect).join("v0017.sql")).unwrap());
+        drop(target.open().unwrap());
+        assert_eq!(
+            target.int(
+                "SELECT count(*) FROM coordinators WHERE id = 'implicit' AND name = 'implicit' \
+                 AND creator IS NULL AND created_at = 0"
+            ),
+            1,
+            "{dialect}: the implicit record is named implicit with no creator"
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM coordinators"),
+            1,
+            "{dialect}"
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM coordinator_projects"),
+            0,
+            "{dialect}: an empty selection"
+        );
+        assert_eq!(
+            target.int("SELECT count(*) FROM units"),
+            1,
+            "{dialect}: the unit stays"
+        );
+        assert_eq!(
+            target.int("SELECT max(version) FROM _sqlx_migrations"),
+            newest_shipped(dialect),
+            "{dialect}"
+        );
+    }
+}

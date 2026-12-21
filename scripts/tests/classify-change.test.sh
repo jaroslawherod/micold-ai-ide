@@ -87,6 +87,7 @@ run_pkg() { run_gate packaging "$@"; }
 run_dr() { run_gate daemon_runtime "$@"; }
 run_kube() { run_gate kube_paths "$@"; }
 run_client() { run_gate client "$@"; }
+run_rust() { run_gate rust "$@"; }
 
 # --- documentation-only ------------------------------------------------------------------------
 
@@ -106,6 +107,31 @@ run "README.md alone" true "-" "$d" HEAD~1 HEAD
 rm -rf "$d"
 
 d="$(new_repo)"
+# Nothing compiles the changelog in since the desktop app's "what's new" view went (#2491).
+printf 'a\n' > "$d/CHANGELOG.md"; commit_in "$d" changelog
+run "CHANGELOG.md alone" true "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+mkdir -p "$d/.specify/memory" "$d/.specify/templates" "$d/.claude/skills/x"
+printf 'a\n' > "$d/.specify/memory/constitution.md"; printf 'a\n' > "$d/.specify/templates/plan-template.md"
+printf 'a\n' > "$d/.claude/skills/x/SKILL.md"; commit_in "$d" specify-prose
+run ".specify memory + templates + skills only" true "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+mkdir -p "$d/.specify/memory" "$d/.specify/scripts/bash"
+printf 'a\n' > "$d/.specify/memory/constitution.md"; printf 'a\n' > "$d/.specify/scripts/bash/common.sh"
+commit_in "$d" specify-script
+run ".specify prose plus a .specify script" false "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+mkdir -p "$d/.specify"; printf '{}\n' > "$d/.specify/feature.json"; commit_in "$d" specify-config
+run ".specify config alone" false "-" "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
 printf 'a\n' > "$d/docs/gone.md"; commit_in "$d" add
 git -C "$d" rm -q "docs/gone.md"; commit_in "$d" delete
 run "deleted documentation file" true "-" "$d" HEAD~1 HEAD
@@ -122,11 +148,6 @@ rm -rf "$d"
 
 # --- code-affecting ----------------------------------------------------------------------------
 
-d="$(new_repo)"
-# The changelog is include_str!'d into the binary, so it is a build input, not documentation.
-printf 'a\n' > "$d/CHANGELOG.md"; commit_in "$d" changelog
-run "CHANGELOG.md alone" false "-" "$d" HEAD~1 HEAD
-rm -rf "$d"
 
 d="$(new_repo)"
 printf 'fn a() {}\n' > "$d/crates/micold-core/src/a.rs"
@@ -298,15 +319,17 @@ kube_case "daemon source (image input)"  true  crates/micold-daemon/src/a.rs
 kube_case "core source (image input)"    true  crates/micold-core/src/a.rs
 kube_case "Cargo.lock (image input)"     true  Cargo.lock
 kube_case ".dockerignore"                true  .dockerignore
-kube_case "CHANGELOG.md (compiled in)"   true  CHANGELOG.md
+kube_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
 kube_case "member manifest"              true  crates/micold-e2e/Cargo.toml
 kube_case "ci.yml itself"                true  .github/workflows/ci.yml
-# The local kind stack (#2071): every PR touching its chart, scripts or their tests runs local-stack-kind.
-kube_case "local chart values"           true  deploy/helm/micold/ci/local.yaml
+# The local kind stack (#2071): every PR touching its chart, scripts or their tests runs the local shard of kube-prod-e2e.
+kube_case "local chart values"           true  deploy/helm/micold/ci/overlays/local.yaml
 kube_case "kind node config"             true  deploy/kind/local.yaml
 kube_case "local-stack entry"            true  scripts/local-stack.sh
 kube_case "local-stack kind mode"        true  scripts/local-stack-kind.sh
-kube_case "local-stack live check"       true  scripts/local-stack-kind-live.sh
+kube_case "local-stack local shard"      true  scripts/e2e-kind-local.sh
+kube_case "e2e inventory registry"       true  scripts/e2e-inventory.txt
+kube_case "e2e daemons-online helper"    true  scripts/e2e-daemons-online.mjs
 kube_case "local-stack probe"            true  scripts/local-stack-probe.sh
 kube_case "local-stack session probe"    true  scripts/local-stack-session-probe.sh
 kube_case "chart-local test"             true  scripts/tests/chart-local.test.sh
@@ -368,6 +391,93 @@ rm -rf "$d"
 
 d="$(new_repo)"
 run_client "empty diff" false "$d" HEAD HEAD
+rm -rf "$d"
+
+# --- rust paths (#2382) --------------------------------------------------------------------------
+# `micold-rust` marks every path that can change the Rust build, lint or tests; a change touching
+# none of them (a client-only or docs-only change) leaves `rust=false`. Every failure path lands on
+# `true`, so a lost verdict runs the Rust jobs.
+
+rust_case() { # <name> <want> <path>
+  local d
+  d="$(new_repo)"
+  mkdir -p "$d/$(dirname "$3")"; printf '# a\n' >> "$d/$3"; commit_in "$d" rust
+  run_rust "$1" "$2" "$d" HEAD~1 HEAD
+  rm -rf "$d"
+}
+rust_case "client-only source"           false apps/client/src/a.ts
+rust_case "client-only test"             false apps/client/tests/a.test.ts
+rust_case "pnpm lockfile only"           false pnpm-lock.yaml
+rust_case "documentation only"           false docs/page.md
+rust_case "spec only"                    false specs/001-x/spec.md
+rust_case "README.md only"               false README.md
+rust_case "unknown top-level file"       false unknown.txt
+rust_case "Cargo.lock only"              true  Cargo.lock
+rust_case "workspace Cargo.toml"         true  Cargo.toml
+rust_case "crate source"                 true  crates/micold-core/src/a.rs
+rust_case "crate test fixture"           true  crates/micold-core/tests/fixtures/a.json
+rust_case "crate Cargo.toml"             true  crates/micold-e2e/Cargo.toml
+rust_case "clippy.toml"                  true  clippy.toml
+rust_case "rust-toolchain.toml"          true  rust-toolchain.toml
+rust_case "mise.toml"                    true  mise.toml
+rust_case ".cargo/config.toml"           true  .cargo/config.toml
+rust_case "ci.yml (workflow file only)"  true  .github/workflows/ci.yml
+rust_case "release.yml"                  true  .github/workflows/release.yml
+rust_case "workflow-local action"        true  .github/actions/x/action.yml
+rust_case "script"                       true  scripts/anything.sh
+rust_case "ci/flakes.yaml (triage data, #2716)" true ci/flakes.yaml
+rust_case "shell suite"                  true  scripts/tests/anything.test.sh
+rust_case "chart"                        true  deploy/helm/micold/values.yaml
+rust_case "Dockerfile"                   true  Dockerfile.web
+rust_case "packaging image"              true  packaging/basic/Containerfile
+rust_case "protocol package"             true  packages/protocol/src/index.ts
+rust_case "CHANGELOG.md (nothing embeds it)" false CHANGELOG.md
+rust_case "doc read by a test"           true  docs/user-guide/reviewing-changes.md
+rust_case "user guide page a suite reads" true  docs/user-guide/web-client.md
+rust_case "skill a suite reads"          true  .claude/skills/x/SKILL.md
+rust_case "site stage"                   true  site/stage.sh
+rust_case "autopilot eval"               true  evals/autopilot/x.json
+rust_case "spec a quickstart test reads"  true  specs/027-sandboxed-daemon-runtime/quickstart.md
+rust_case "spec contract a test reads"    true  specs/orchestrator/contracts/routed-envelope.md
+rust_case "spec the 552 suite reads"      true  specs/014-hide-agent-worktrees/spec.md
+rust_case "spec checker fixture (010)"    true  specs/010-daemon-session-persistence/spec.md
+rust_case ".config/nextest.toml"          true  .config/nextest.toml
+rust_case "rustfmt.toml"                  true  rustfmt.toml
+rust_case "root package.json"             true  package.json
+rust_case "release-please config"         true  release-please-config.json
+rust_case "release-please manifest"       true  .release-please-manifest.json
+rust_case ".dockerignore"                 true  .dockerignore
+rust_case "assets"                        true  assets/icon.svg
+rust_case ".claude/settings.json"         true  .claude/settings.json
+rust_case ".claude/agents"                true  .claude/agents/x.md
+rust_case "the attributes file itself"   true  .gitattributes
+rust_case "generated client tokens"      true  apps/client/src/theme/tokens.generated.ts
+
+d="$(new_repo)"
+mkdir -p "$d/apps/client/src"
+printf 'a\n' > "$d/apps/client/src/a.ts"; printf 'fn a() {}\n' > "$d/crates/micold-core/src/a.rs"
+commit_in "$d" mixed
+run_rust "Rust among client" true "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+mkdir -p "$d/apps/client/src"; printf 'a\n' > "$d/apps/client/src/a.ts"; commit_in "$d" client
+run_rust "unresolvable base ref" true "$d" origin/nope HEAD
+run_rust "all-zero base" true "$d" 0000000000000000000000000000000000000000 HEAD
+run_rust "FORCE_FULL_CI over client-only" true "$d" HEAD~1 HEAD FORCE_FULL_CI=1
+run_rust "FORCE_FULL_CI=false over client-only" false "$d" HEAD~1 HEAD FORCE_FULL_CI=false
+rm -rf "$d"
+
+# An unreadable diff: a corrupt object makes `git diff` fail after the refs resolve.
+d="$(new_repo)"
+printf 'a\n' > "$d/docs/page.md"; commit_in "$d" docs
+tree="$(git -C "$d" rev-parse HEAD^{tree})"
+rm -f "$d/.git/objects/${tree:0:2}/${tree:2}"
+run_rust "unreadable diff" true "$d" HEAD~1 HEAD
+rm -rf "$d"
+
+d="$(new_repo)"
+run_rust "empty diff" false "$d" HEAD HEAD
 rm -rf "$d"
 
 echo

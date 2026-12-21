@@ -11,6 +11,15 @@ Usage:
   add --rebuilds to list each cache rebuild instead: its unit, the context it re-wrote, the idle
   minutes before it, and the tool calls it waited on
 
+Ledger mode (append-only; the numbers survive a killed run and a ledger that is never committed):
+  scripts/autopilot-tokens.py --ledger <ledger> --phase <name> [--effort <e>] [--worktree [<dir>]]
+      append to the ledger's `tokens` list one `unit` row per agent and model (the change
+      since the rows already there), then the cumulative `total` and per-model `model` rows
+  scripts/autopilot-tokens.py --done-line <ledger>
+      print the `Tokens:` line for DONE and the issue comment, summed from the ledger's rows
+  scripts/autopilot-tokens.py --report [--done <file|->]... [<ledger|dir>...]
+      the cross-run table (scripts/autopilot/token-report.sh)
+
 A session id is looked up under ~/.claude/projects/*/. --worktree defaults to the current
 directory and maps it to its ~/.claude/projects/ folder the same way Claude Code does.
 
@@ -37,9 +46,10 @@ Columns:
 
 import json
 import re
+import statistics
 import sys
 from collections import defaultdict
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 PROJECTS = Path.home() / ".claude" / "projects"
@@ -136,6 +146,20 @@ def usage_of(path):
             per_model[model]["unbatched"] += 1
         prev_solo_read = solo_read
     return per_model
+
+
+def extra_of(path):
+    """(tool calls, wall seconds first to last record) of one transcript."""
+    calls, stamps = 0, []
+    for rec in read_jsonl(path):
+        try:
+            stamps.append(datetime.fromisoformat(rec.get("timestamp", "").replace("Z", "+00:00")).timestamp())
+        except ValueError:
+            pass
+        if rec.get("type") == "assistant":
+            calls += sum(1 for b in (rec.get("message") or {}).get("content") or []
+                         if isinstance(b, dict) and b.get("type") == "tool_use")
+    return calls, round(max(stamps) - min(stamps)) if stamps else 0
 
 
 def tool_label(block):
@@ -298,6 +322,272 @@ def print_markdown(path, units):
     print()
 
 
+# ---- the ledger's `tokens` list and the cross-run report ----------------------------------------
+
+TOKEN_COLS = ("Phase", "Kind", "Unit", "Model", "Effort", "Executes", "Input", "Cache read",
+              "Cache write", "Output", "Cost eq", "Wall s", "Tool calls", "Rebuilds",
+              "Review rounds")
+NUM = ("Input", "Cache read", "Cache write", "Output", "Cost eq", "Wall s", "Tool calls", "Rebuilds")
+
+# the YAML ledger's `tokens` fields (schemas/ledger.yml) for the columns above
+YAML_TOKEN_FIELDS = {"Model": "model_name", "Effort": "effort_level", "Cache read": "cache_read",
+                     "Cache write": "cache_write", "Wall s": "wall_s", "Tool calls": "tool_calls"}
+
+
+def yaml_row(r):
+    """A report row as the YAML ledger's `tokens` mapping."""
+    return {YAML_TOKEN_FIELDS.get(c, c.lower().replace(" ", "_")): r[c] if c in NUM else str(r[c])
+            for c in TOKEN_COLS}
+
+
+def read_ledger(text):
+    """A YAML ledger (schemas/ledger.yml) as the view the report reads."""
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "autopilot"))
+    import schema
+    doc = schema.parse(text)
+    rows = []
+    for t in doc.get("tokens", []):
+        r = {c: t.get(YAML_TOKEN_FIELDS.get(c, c.lower().replace(" ", "_")), "-") for c in TOKEN_COLS}
+        for k in NUM:
+            r[k] = int(r[k]) if isinstance(r[k], int) else 0
+        rows.append(r)
+    return dict(rows=rows, flow=doc.get("flow", ""), issue="#%s" % doc["issue"] if "issue" in doc else "",
+                started=str(doc.get("started", "")), reviews=doc.get("reviews", []))
+
+
+def option(argv, name, default=None):
+    if name in argv:
+        i = argv.index(name)
+        if i + 1 < len(argv) and not argv[i + 1].startswith("--"):
+            return argv[i + 1]
+    return default
+
+
+def current_rows(paths):
+    """One row per (unit, model) over all transcripts: usage plus tool calls and wall time."""
+    rows = []
+    for path in paths:
+        path = Path(path)
+        units = [("main", "orchestrator", "self", path)]
+        sub = path.with_suffix("") / "subagents"
+        for t in sorted(sub.glob("agent-*.jsonl")) if sub.is_dir() else []:
+            aid = t.stem.removeprefix("agent-")
+            u = [x for x in session_report(path) if x[0] == aid]
+            label = (u[0][2] if u else aid).replace("|", "/")
+            units.append((aid, f"{label} [{aid[:6]}]", "unit", t))
+        for aid, label, executes, t in units:
+            calls, wall = extra_of(t)
+            for i, (model, v) in enumerate(sorted(usage_of(t).items())):
+                rows.append({"Unit": label if aid == "main" else label, "Model": short_model(model),
+                             "Executes": executes, "Input": v["input"], "Cache read": v["cache_r"],
+                             "Cache write": v["cache_w"], "Output": v["output"],
+                             "Cost eq": round(v["cost_eq"]), "Rebuilds": v["rebuilds"],
+                             "Tool calls": calls if i == 0 else 0, "Wall s": wall if i == 0 else 0,
+                             "key": f"{path.stem}:{aid}"})
+    # several sessions of one worktree share the `orchestrator` label: one row per (unit, model)
+    merged = {}
+    for r in rows:
+        m = merged.setdefault((r["Unit"], r["Model"]), dict(r, **dict.fromkeys(NUM, 0)))
+        for k in NUM:
+            m[k] += r[k]
+    return list(merged.values())
+
+
+def append_ledger(ledger, phase, effort, paths):
+    text = Path(ledger).read_text()
+    y = read_ledger(text)
+    before = y["rows"]
+    seen = defaultdict(lambda: dict.fromkeys(NUM, 0))
+    for r in before:
+        if r["Kind"] == "unit":
+            for k in NUM:
+                seen[(r["Unit"], r["Model"])][k] += r[k]
+    new = []
+    for r in current_rows(paths):
+        s = seen[(r["Unit"], r["Model"])]
+        d = {k: max(r[k] - s[k], 0) for k in NUM}
+        if not any(d[k] for k in ("Input", "Cache read", "Cache write", "Output")):
+            continue
+        new.append(dict(r, **d, Phase=phase, Kind="unit", Effort=effort, **{"Review rounds": "-"}))
+    allunits = [r for r in before + new if r["Kind"] == "unit"]
+    rounds = len(y["reviews"])
+    tot = dict.fromkeys(NUM, 0)
+    per_model = defaultdict(lambda: dict.fromkeys(NUM, 0))
+    for r in allunits:
+        for k in NUM:
+            tot[k] += r[k]
+            per_model[r["Model"]][k] += r[k]
+    base = dict(Phase=phase, Effort="-", Executes="-", **{"Review rounds": "-"})
+    new.append(dict(base, Kind="total", Unit="run", Model="-", **tot) | {"Review rounds": rounds})
+    for m, v in sorted(per_model.items()):
+        new.append(dict(base, Kind="model", Unit=f"model:{m}", Model=m, **v))
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "autopilot"))
+    import schema
+    schema.list_add(ledger, "tokens", [yaml_row(r) for r in new])
+    print(f"{ledger}: appended {len(new)} tokens row(s) for phase {phase}")
+
+
+def sums(rows):
+    t = dict.fromkeys(NUM, 0)
+    for r in rows:
+        for k in NUM:
+            t[k] += r[k]
+    return t
+
+
+def done_line(ledger):
+    text = Path(ledger).read_text()
+    y = read_ledger(text)
+    t = sums(r for r in y["rows"] if r["Kind"] == "unit")
+    issue = y["issue"] or "#?"
+    flow = y["flow"] or "?"
+    print(f"Tokens: {issue} flow={flow} input={t['Input']} "
+          f"cache_read={t['Cache read']} cache_write={t['Cache write']} output={t['Output']} "
+          f"cost_eq={t['Cost eq']}")
+
+
+DONE_RE = re.compile(r"^Tokens: (#\d+) flow=(\S+) input=(\d+) cache_read=(\d+) cache_write=(\d+) "
+                     r"output=(\d+) cost_eq=(\d+)", re.M)
+# flow -> models its table row allows (flows/cost.md, Model and effort); other flows: any
+EXPECTED = {"chore": {"sonnet", "haiku"}, "bug": {"sonnet", "haiku"}, "bugfix": {"opus", "sonnet", "haiku"}}
+
+
+def family(model):
+    for f in ("opus", "sonnet", "haiku"):
+        if f in model:
+            return f
+    return model
+
+
+def load_runs(paths, done_texts):
+    runs = []
+    files = []
+    for p in map(Path, paths):
+        files += sorted(set(p.rglob("*autopilot.yml"))) if p.is_dir() else [p]
+    for f in files:
+        text = f.read_text()
+        y = read_ledger(text)
+        rows = y["rows"]
+        if not rows:
+            continue
+        try:
+            week = date.fromisoformat(y["started"]).strftime("%G-W%V")
+        except ValueError:
+            week = "-"
+        reviews = [{k.capitalize(): str(v) for k, v in r.items()} for r in y["reviews"]]
+        runs.append(dict(flow=y["flow"] or "?", issue=y["issue"] or "#?",
+                         week=week, rows=[r for r in rows if r["Kind"] == "unit"], reviews=reviews))
+    have = {r["issue"] for r in runs}
+    for text in done_texts:
+        for m in DONE_RE.finditer(text):
+            if m.group(1) in have:
+                continue
+            have.add(m.group(1))
+            row = dict.fromkeys(TOKEN_COLS, "-") | {
+                "Phase": "run", "Unit": "DONE line", "Model": "-", "Input": int(m.group(3)),
+                "Cache read": int(m.group(4)), "Cache write": int(m.group(5)),
+                "Output": int(m.group(6)), "Cost eq": int(m.group(7)), "Wall s": 0,
+                "Tool calls": 0, "Rebuilds": 0}
+            runs.append(dict(flow=m.group(2), issue=m.group(1), week="-", rows=[row], reviews=[]))
+    return runs
+
+
+def table(title, head, rows):
+    print(f"## {title}\n")
+    print("| " + " | ".join(head) + " |")
+    print("|" + "---|" * len(head))
+    for r in rows:
+        print("| " + " | ".join(str(c) for c in r) + " |")
+    print()
+
+
+def ratio(t):
+    d = t["Input"] + t["Cache read"] + t["Cache write"]
+    return f"{t['Cache read'] / d:.2f}" if d else "-"
+
+
+def report(paths, done_texts):
+    runs = load_runs(paths, done_texts)
+    allrows = [dict(r, flow=run["flow"], issue=run["issue"], week=run["week"])
+               for run in runs for r in run["rows"]]
+    print("# Token report\n")
+    print(f"runs: {len(runs)}  rows: {len(allrows)}\n")
+    t = sums(allrows)
+    table("Totals", ["Input", "Cache read", "Cache write", "Output", "Cost eq", "Cache-read ratio"],
+          [[t["Input"], t["Cache read"], t["Cache write"], t["Output"], t["Cost eq"], ratio(t)]])
+    for title, key in (("By flow", "flow"), ("By phase", "Phase"), ("By model", "Model"),
+                       ("By issue", "issue"), ("By week", "week")):
+        groups = defaultdict(list)
+        for r in allrows:
+            groups[r[key]].append(r)
+        table(title, [title[3:].capitalize(), "Input", "Cache read", "Cache write", "Output",
+                      "Cost eq", "Cache-read ratio"],
+              [[k, *(sums(v)[c] for c in ("Input", "Cache read", "Cache write", "Output", "Cost eq")),
+                ratio(sums(v))] for k, v in sorted(groups.items())])
+    tasks = defaultdict(list)
+    for r in allrows:
+        tasks[(r["issue"], r["flow"], re.sub(r" \[\w+\]$", "", r["Unit"]), r["Phase"])].append(r)
+    cost = {k: sums(v)["Cost eq"] for k, v in tasks.items()}
+    ranked = sorted(cost.items(), key=lambda kv: (-kv[1], kv[0]))
+    table("Top costs", ["Issue", "Flow", "Phase", "Unit", "Cost eq"],
+          [[k[0], k[1], k[3], k[2], v] for k, v in ranked[:5]])
+    out = []
+    for flow in sorted({k[1] for k in cost}):
+        vals = [v for k, v in cost.items() if k[1] == flow]
+        med = statistics.median(vals)
+        out += [f"- task above 2x the {flow} median ({med:g}): {k[0]} {k[3]} {k[2]} = {v}"
+                for k, v in ranked if k[1] == flow and v > 2 * med and len(vals) > 1]
+    nothing = re.compile(r"^(APPROVED|CLEAN|OK|PASS|CHANGES: 0)\b", re.I)
+    again = unchanged = 0
+    for run in runs:
+        for rv in run["reviews"]:
+            if rv["Round"].isdigit() and int(rv["Round"]) >= 2:
+                again += 1
+                if nothing.match(rv["Verdict"]):
+                    unchanged += 1
+            elif rv["Round"].isdigit() and nothing.match(rv["Verdict"]):
+                out.append(f"- review round that found nothing: {run['issue']} {rv['Review']} "
+                           f"round {rv['Round']}")
+        labels = defaultdict(int)
+        for r in run["rows"]:
+            labels[(r["Phase"], re.sub(r" \[\w+\]$", "", r["Unit"]))] += 1
+        out += [f"- retry loop: {run['issue']} {p} {u} ran {n} times"
+                for (p, u), n in sorted(labels.items()) if n >= 3 and u != "orchestrator"]
+    print("## Outliers\n")
+    print("\n".join(out) if out else "none")
+    print()
+    hints = []
+    for flow, ok in sorted(EXPECTED.items()):
+        for fam in ("opus", "sonnet"):
+            if fam in ok:
+                continue
+            v = [r for r in allrows if r["flow"] == flow and family(r["Model"]) == fam]
+            if v:
+                hints.append(f"- flow {flow}: {len(v)} row(s), cost {sums(v)['Cost eq']}, ran on "
+                             f"{fam}; the model table allows {'/'.join(sorted(ok - {'haiku'}))}")
+    if again:
+        hints.append(f"- re-review: {unchanged} of {again} later review round(s) changed nothing")
+    rebuilt = sorted(((sums(run["rows"])["Rebuilds"], run["issue"]) for run in runs), reverse=True)
+    hints += [f"- {i}: {n} cache rebuild(s) (context re-written after an idle wait, /clear or restart)"
+              for n, i in rebuilt if n]
+    print("## Hints\n")
+    print("\n".join(hints) if hints else "none")
+
+
+def run_report(argv):
+    done, paths, i = [], [], 0
+    while i < len(argv):
+        if argv[i] == "--done":
+            f = argv[i + 1]
+            done.append(sys.stdin.read() if f == "-" else Path(f).read_text())
+            i += 2
+        else:
+            paths.append(argv[i])
+            i += 1
+    report(paths or ["specs"], done)
+    return 0
+
+
 def resolve(arg):
     p = Path(arg)
     if p.is_file():
@@ -317,6 +607,19 @@ def worktree_sessions(d):
 
 
 def main(argv):
+    if argv and argv[0] == "--report":
+        return run_report(argv[1:])
+    if argv and argv[0] == "--done-line":
+        done_line(argv[1])
+        return 0
+    if argv and argv[0] == "--ledger":
+        wt = option(argv, "--worktree", ".")
+        sessions = worktree_sessions(wt) if "--worktree" in argv else [
+            p for a in argv[1:] if not a.startswith("--") and a not in (argv[1], option(argv, "--phase"),
+                                                                       option(argv, "--effort"))
+            for p in resolve(a)]
+        append_ledger(argv[1], option(argv, "--phase", "run"), option(argv, "--effort", "-"), sessions)
+        return 0
     as_json = "--json" in argv
     rebuilds = "--rebuilds" in argv
     argv = [a for a in argv if a not in ("--json", "--rebuilds")]

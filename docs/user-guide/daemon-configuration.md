@@ -268,9 +268,95 @@ the daemon holds no tokens until you start a session again.
 | `api_key_file` | none | Secret. An API key, read when used. |
 | `settings_file` | none | The CLI's user settings (container and pod only). |
 | `place` | `[]` | `{ file, as }` entries placed under the CLI's config dir (container and pod only). `as` stays inside the dir. A placed MCP config that defines a server named `micold` is refused. |
+| `provider` | none | Claude Code only: `bedrock`, `vertex` or `foundry`. Needs `provider_file`. See [Claude Code routes](#claude-code-routes). |
+| `provider_file` | none | Secret. The provider's credential file. Needs `provider`. |
 | `use_machine_sign_in` | `false` | Host and ssh only. Use the machine's own sign-in, which the CLI manages. Excludes `sign_in_file`, `token_file` and `api_key_file`. |
 
-At most one of `sign_in_file`, `token_file` and `api_key_file` per CLI.
+At most one of `sign_in_file`, `token_file` and `api_key_file` per CLI; `provider` excludes all of them and `use_machine_sign_in`.
+
+### Claude Code routes
+
+A daemon reaches Claude in one of these ways, set on the `claude_code` entry. Pick one.
+
+| Route | Keys | The daemon gives the Claude Code process |
+|---|---|---|
+| Delivered sign-in | `sign_in_file` | the sign-in (a Claude account) |
+| Long-lived token | `token_file` | `CLAUDE_CODE_OAUTH_TOKEN` |
+| API key | `api_key_file` | the key, through `apiKeyHelper` |
+| Machine's own sign-in | `use_machine_sign_in = true` | nothing; host and ssh only |
+| Amazon Bedrock | `provider = "bedrock"`, `provider_file` | `CLAUDE_CODE_USE_BEDROCK=1`, `AWS_SHARED_CREDENTIALS_FILE=<provider_file>` |
+| Google Vertex AI | `provider = "vertex"`, `provider_file` | `CLAUDE_CODE_USE_VERTEX=1`, `GOOGLE_APPLICATION_CREDENTIALS=<provider_file>` |
+| Microsoft Foundry | `provider = "foundry"`, `provider_file` | `CLAUDE_CODE_USE_FOUNDRY=1`, `ANTHROPIC_FOUNDRY_API_KEY=<the key in provider_file>` |
+
+`provider_file` is a secret file like every `*_file` key: an absolute path, readable only by the
+daemon's user. It holds the AWS shared-credentials file (Bedrock), the service-account JSON or
+application-default-credentials file (Vertex), or the API key (Foundry). The daemon reads the
+Foundry key when a session starts and puts it in that one Claude Code process; it is never logged,
+reported by `config check`, or sent to the orchestrator. For Bedrock and Vertex only the path is
+passed. A missing, unreadable or empty file refuses the session start, and the message names the key
+and the path only. The variables the daemon sets, and those that would override the route
+(`AWS_ACCESS_KEY_ID`, `ANTHROPIC_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN` and others), cannot be set in
+`env` or `session.env` when `provider` is set.
+
+Put the non-secret settings in `env`:
+
+```toml
+[[ai.cli]]
+id = "claude_code"
+provider = "bedrock"
+provider_file = "/run/secrets/aws-credentials"
+env = { AWS_REGION = "us-east-1" }
+
+[[ai.cli]]
+id = "claude_code"
+provider = "vertex"
+provider_file = "/run/secrets/gcp-sa.json"
+env = { CLOUD_ML_REGION = "global", ANTHROPIC_VERTEX_PROJECT_ID = "my-project" }
+
+[[ai.cli]]
+id = "claude_code"
+provider = "foundry"
+provider_file = "/run/secrets/foundry-key"
+env = { ANTHROPIC_FOUNDRY_RESOURCE = "my-resource" }
+```
+
+(One `claude_code` entry per daemon: these are three alternatives, not one file.)
+
+On Kubernetes, put the credential in a Secret and mount it as a file (the pod's default Secret mode
+`0440` is accepted), then point `provider_file` at the mounted path, for example
+`/run/secrets/gcp-sa.json`.
+
+#### Seeing whether Claude Code is signed in
+
+**Settings → Daemons → Connections** shows, in each daemon's row, whether Claude Code is signed in
+on that daemon and by which route: *signed in* with the method (own sign-in, API key, Amazon
+Bedrock, Google Vertex AI or Microsoft Foundry), *not signed in*, or *unknown* with the reason (not
+installed, the check timed out, an unrecognised answer, not checked yet, or a provider route that
+cannot be verified). A daemon that never reported its state, such as one running an older build,
+shows *unknown*, never *signed in*. For a provider route, *signed in* means the route is selected:
+Claude Code does not prove the cloud credential works until a session uses it.
+
+The daemon checks with `claude auth status` when it starts, when a session start fails because
+Claude Code is not signed in, and when you ask. When the last check is more than five minutes old,
+the row shows when it ran and a **Check again** button, which runs the check on the daemon now
+(the daemon must be online). Each row links to this section, as does the *not signed in* notice in a
+session's transcript.
+
+#### Anthropic's terms
+
+Using Claude through a daemon is subject to Anthropic's terms, and you carry that duty. These
+passages were fetched on 2026-12-09; read the pages for the current text.
+
+- Claude Code legal and compliance, <https://code.claude.com/docs/en/legal-and-compliance>:
+  "Whether you're using the Claude API directly (1P) or accessing it through Amazon Bedrock or Google Cloud's Agent Platform (3P), your existing commercial agreement will apply to Claude Code usage, unless we've mutually agreed otherwise."
+  Also: "Each end user must authenticate with their own Anthropic API key, Claude subscription plan credentials, or 3P inference provider credential (Amazon Bedrock, Google Cloud's Agent Platform, Microsoft Foundry)."
+  And: "Anthropic does not permit third-party developers to offer Claude.ai login into their own applications, or to route requests through Free, Pro, Max, or Ultra plan credentials on behalf of their users."
+- Consumer Terms, <https://www.anthropic.com/legal/consumer-terms>: "You may not share your Account login information, Anthropic API key, or Account credentials with anyone else" or "make your Account available to anyone else."
+- Commercial Terms, <https://www.anthropic.com/legal/commercial-terms>: "Customer is responsible for all activity under its account."
+- Usage Policy, <https://www.anthropic.com/legal/aup>: do not "Resell, proxy, or otherwise provide access to Claude through unauthorized means".
+
+Micold does not give legal advice. For a case these passages do not settle (several users on one
+daemon, a shared account, a hosted service), ask Anthropic: <https://www.anthropic.com/contact-sales>.
 
 #### What a delivered sign-in brings with it (host and SSH)
 
@@ -514,6 +600,11 @@ daemon.toml:7:10: `orchestrator_link.socket` is empty: give a path, or remove th
 | `session.secret_env` | `{}` | Variable name to secret file; set to the file's content (trailing newline stripped) at session start. |
 | `session.env_allowlist` | `[]` | Names of the daemon's own variables that every session and worktree setup script also gets, besides the basics (see below). Names only; a reserved name is refused (V16). A project's allowlist, set in the orchestrator, is added to this one. |
 | `session.files` | `[]` | `{ file, as, mode }`: copied into the session home, `mode` default `"0600"`. `as` is relative, stays inside the home and outside every CLI config dir. |
+| `session.max_depth` | `3` | How deep agents may nest worktrees below the project root: a whole number from 1 to 4, anything else is refused (V20). It is live: an edit is in force within 5 seconds without a restart, and an invalid edit keeps the last good value and shows in `last_error`. Lowering it removes nothing: worktrees and sessions deeper than the new value stay, only new creation is limited. `create_worktree` and `create_session` refuse deeper with `depth_limit`; see [agent tools](agent-tools.md#how-deep-a-tree-of-worktrees-can-grow). |
+| `session.role_rules.<code>` | `warn` | Each role rule's mode, `warn` or `block`; the codes are in [agent tools](agent-tools.md#role-rules). `warn` lets the call through and logs it; `block` refuses it with `refused_by_policy`. |
+| `session.start_gate.mode` | `warn` | `create_session`, and `create_worktree` with a session, check the daemon's own memory, load and live sessions first. `warn` (the current default; a later release switches it to `block`) only logs a start that would be refused and lets it through; `block` refuses it with `no_capacity` and the reason. A coordinator weighs one third of a worker. The scripts no longer have a cap or a gate of their own: a coordinator reads the verdict with the `start_capacity` tool ([agent tools](agent-tools.md)). |
+| `session.start_gate.reserve_mib`, `per_unit_mib` | `1536`, `1536` | The workers the daemon holds are `max(1, (memory limit - reserve) / per_unit)`; a 6 GiB daemon holds 3 workers and the coordinator. |
+| `session.start_gate.min_available_mib`, `max_load` | `max(1536, 15% of the limit)`, the core count | A start is refused below that available memory or above that one-minute load. Memory or load that cannot be read skips its check. |
 | `network.ca_file` | none | An extra CA bundle exported to sessions. |
 
 These names are reserved and refused in `session.env`, `session.secret_env` and `ai.cli.env`: `PATH`,
@@ -646,6 +737,25 @@ lines of the script's output, for a host, an SSH, a container and a Kubernetes d
 the daemon serves, and **Daemon details → Configuration** shows the failure as a warning with
 **Show output** and the same lines. The output is also in the daemon log under the `startup` target.
 The output can echo what the script read: do not print secrets.
+
+## Removing the settings keys of the retired runtimes
+
+Kubernetes is becoming the only runtime a daemon runs in. The container sandbox's settings keys
+(`sandbox`, `container_name` and the image it ran) in the application's `settings.json` are retired.
+`micold-daemon config --migrate` removes them, at the top of the file and inside its `daemon` block;
+it never runs by itself:
+
+```sh
+micold-daemon config --migrate --dry-run   # list what would go, change nothing
+micold-daemon config --migrate             # remove them
+micold-daemon config --migrate ~/.local/share/micold/settings.json   # a file you name
+```
+
+Without a file it takes `settings.json` in the application's data directory. Before it writes, it
+copies the original to `settings.json.bak` (only if that copy does not exist yet), and it prints each
+key it removed. Daemon entries you saved for a runtime that is going away stay in the file. Exit 0:
+migrated, or nothing to migrate (a second run changes nothing); exit 1: the file cannot be read or
+written; exit 2: wrong arguments.
 
 ## Loading and live reload
 

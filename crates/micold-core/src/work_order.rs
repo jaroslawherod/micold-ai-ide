@@ -16,8 +16,11 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
+use crate::github::GithubRepo;
 use crate::github_token_store::TokenId;
-use crate::project_registry::{GitIdentity, ProjectEntry, ProjectTokenChoice};
+use crate::project_registry::{
+    GitIdentity, ProjectEntry, ProjectTokenChoice, ProjectTracker, TrackerKind,
+};
 use crate::protocol::messages::{ClientMsg, SessionDefinition};
 use crate::scoped_credential::SecretToken;
 use crate::worktree::CreateMode;
@@ -38,6 +41,8 @@ pub const CAP_HELD_TOKENS: &str = "held-tokens/1";
 /// and applies the allowlist of an order (#2175). Without it the client says the allowlist is not
 /// applied.
 pub const CAP_SESSION_ENV: &str = "session-env/1";
+/// The daemon reports its Claude sign-in state and answers `ClientMsg::ClaudeStateRefresh` (#1952).
+pub const CAP_CLAUDE_STATE: &str = "claude-state/1";
 
 /// The daemon's capability: it holds upstream credentials per task, runs the credential relay and
 /// takes `UpstreamUpdate` and `UpstreamRevoke` (#2175, FR-043). Without it the orchestrator hands
@@ -48,6 +53,11 @@ pub const CAP_MCP_RELAY: &str = "mcp-relay/1";
 /// session with `--permission-mode auto` (#2206, FR-011). The orchestrator sends no `Auto` to a
 /// daemon without it; an explicit Auto create or switch is refused with `daemon_needs_upgrade`.
 pub const CAP_PERMISSION_AUTO: &str = "permission-auto/1";
+
+/// The daemon's capability: it reads [`WorkOrder::tracker`], holds it with the task and follows it
+/// in its MCP issue tools and prompt facts (#2341, FR-010). The orchestrator hands a tracker to
+/// no daemon without it, and lists such a daemon as lagging.
+pub const CAP_ISSUE_TRACKER: &str = "issue-tracker/1";
 
 /// How long a daemon serves a handed token without hearing from its orchestrator (research D6).
 pub const LEASE_SECS: u64 = 60;
@@ -60,8 +70,61 @@ pub const CAP_MIGRATION: &str = "migration/1";
 /// Jira settings in format 2; the orchestrator announces it beside step 1.
 pub const CAP_MIGRATION_2: &str = "migration/2";
 
+/// MCP tools across the daemons of one project (#1727): a daemon announcing it answers
+/// `PeerServe`; an orchestrator listing it in its verdict takes `PeerCall`.
+pub const CAP_MCP_PEER: &str = "mcp-peer/1";
+
+/// A daemon announcing it pushes its `DaemonFacts` (#2452); an orchestrator listing it in its
+/// verdict keeps them. A daemon sends the frame only to an orchestrator that listed it, since an
+/// older one cannot decode it.
+pub const CAP_DAEMON_FACTS: &str = "daemon-facts/1";
+
+/// A coordinator's state area on the daemon (#2460 M1, contracts/link-protocol.md): a daemon
+/// announcing it takes `CoordinatorSessionStart`, `CoordinatorLedgerWrite` and
+/// `CoordinatorAreaRemove`; the orchestrator sends none of them to any other.
+pub const CAP_COORDINATOR_AREA: &str = "coordinator-area/1";
+
+/// A coordinator's state area backed up to the orchestrator (#2460 M4, FR-022): a daemon
+/// announcing it sends `CoordinatorAreaBundle`, an orchestrator listing it in its verdict keeps
+/// them. A daemon sends the frame only to an orchestrator that listed it.
+pub const CAP_COORDINATOR_AREA_BACKUP: &str = "coordinator-area-backup/1";
+
+/// A coordinator's state area restored from the orchestrator's backup (#2460 M5, FR-024): a
+/// daemon announcing it takes `CoordinatorAreaRestore`; the orchestrator sends it to no other, so
+/// an M4 daemon is never asked. Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_COORDINATOR_AREA_RESTORE: &str = "coordinator-area-restore/1";
+
+/// A coordinator's tool calls forwarded to the orchestrator (#2778 M2): an orchestrator listing it
+/// in its verdict takes `CoordinatorCall`; a daemon sends the frame only to one that listed it.
+pub const CAP_COORDINATOR_CALL: &str = "coordinator-call/1";
+
+/// A daemon that lays out a several-repository workspace root and starts a session there (#2778
+/// M2): the orchestrator sends `WorkspaceProvision` only to one that announced it.
+/// Daemon-announced only: not in [`ORCHESTRATOR_CAPABILITIES`].
+pub const CAP_WORKSPACE_PROVISION: &str = "workspace-provision/1";
+
 /// The capabilities an orchestrator of this build announces in its verdict.
-pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[CAP_MIGRATION, CAP_MIGRATION_2];
+pub const ORCHESTRATOR_CAPABILITIES: &[&str] = &[
+    CAP_COORDINATOR_CALL,
+    CAP_MIGRATION,
+    CAP_MIGRATION_2,
+    CAP_MCP_PEER,
+    CAP_DAEMON_FACTS,
+    CAP_COORDINATOR_AREA_BACKUP,
+];
+
+/// Whether `capabilities` list [`CAP_COORDINATOR_AREA_BACKUP`] (#2460 M4).
+pub fn takes_area_backup<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities
+        .into_iter()
+        .any(|c| c == CAP_COORDINATOR_AREA_BACKUP)
+}
+
+/// Whether `capabilities` list [`CAP_DAEMON_FACTS`]: a verdict that does has an orchestrator that
+/// keeps facts, an announcement that does has a daemon that sends them (#2452).
+pub fn takes_daemon_facts<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities.into_iter().any(|c| c == CAP_DAEMON_FACTS)
+}
 
 /// Whether a daemon that announced `capabilities` takes work orders; a daemon that did not gets
 /// none and is driven the old way (FR-025).
@@ -77,6 +140,11 @@ pub fn takes_mcp_relay<'a>(capabilities: impl IntoIterator<Item = &'a String>) -
 /// Whether a daemon that announced `capabilities` holds per-task tokens and takes clone orders.
 pub fn takes_task_tokens<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
     capabilities.into_iter().any(|c| c == CAP_TASK_TOKEN)
+}
+
+/// Whether a daemon that announced `capabilities` follows the project's issue tracker (#2341).
+pub fn takes_issue_tracker<'a>(capabilities: impl IntoIterator<Item = &'a String>) -> bool {
+    capabilities.into_iter().any(|c| c == CAP_ISSUE_TRACKER)
 }
 
 /// A task's id: the session's id, or a generated one for a task with no session.
@@ -217,9 +285,42 @@ pub struct WorkOrder {
     /// applies them to the project before the work. Absent, it keeps its own.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<crate::project_registry::ProjectJira>,
+    /// The project's issue tracker (#2341, FR-010), only for a daemon that announced
+    /// [`CAP_ISSUE_TRACKER`] and a project whose registry tracker is set: the daemon holds it with
+    /// the task, in memory. Absent, the daemon follows its own switches. An older reader ignores it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<OrderTracker>,
+}
+
+/// The part of a project's tracker setting a daemon follows (#2341): which tracker, and for GitHub
+/// issues the repository to read when it is not the project's remote.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OrderTracker {
+    /// The chosen tracker.
+    pub kind: TrackerKind,
+    /// The repository to read issues from; `None` = the project remote's.
+    #[serde(default)]
+    pub github_repository: Option<GithubRepo>,
+}
+
+impl From<&ProjectTracker> for OrderTracker {
+    fn from(tracker: &ProjectTracker) -> Self {
+        Self {
+            kind: tracker.kind,
+            github_repository: tracker.github.repository.clone(),
+        }
+    }
 }
 
 impl WorkOrder {
+    /// This order without its tracker, for a daemon that did not announce [`CAP_ISSUE_TRACKER`].
+    #[must_use]
+    pub fn without_tracker(mut self) -> Self {
+        self.tracker = None;
+        self
+    }
+
     /// This order carrying `token`.
     #[must_use]
     pub fn with_token(mut self, token: HandedToken) -> Self {
@@ -399,6 +500,7 @@ pub fn build_work_order(
             env_allowlist: entry.env_allowlist.clone(),
             upstreams: Vec::new(),
             jira: entry.jira.clone(),
+            tracker: entry.tracker.as_ref().map(OrderTracker::from),
         },
         token,
     })
@@ -460,6 +562,7 @@ fn bare_order(entry: &ProjectEntry, task_id: TaskId, kind: WorkOrderKind) -> Wor
         env_allowlist: Vec::new(),
         upstreams: Vec::new(),
         jira: entry.jira.clone(),
+        tracker: entry.tracker.as_ref().map(OrderTracker::from),
     }
 }
 
@@ -743,6 +846,34 @@ mod tests {
         assert_eq!(back, order);
         // A worktree is not what a clone order asks for.
         assert!(order.worktree_create(1, PathBuf::from("/p")).is_err());
+    }
+
+    /// #2452: the orchestrator lists the facts capability and reads it from a set.
+    #[test]
+    fn the_facts_capability_is_listed_and_read() {
+        assert_eq!(CAP_DAEMON_FACTS, "daemon-facts/1");
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_DAEMON_FACTS));
+        let with = vec![CAP_WORK_ORDER.to_owned(), CAP_DAEMON_FACTS.to_owned()];
+        let without = vec![CAP_WORK_ORDER.to_owned()];
+        assert!(takes_daemon_facts(&with));
+        assert!(!takes_daemon_facts(&without));
+        assert!(!takes_daemon_facts(&Vec::<String>::new()));
+    }
+
+    #[test]
+    fn the_orchestrator_announces_the_peer_capability() {
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&"mcp-peer/1"));
+        assert_eq!(CAP_MCP_PEER, "mcp-peer/1");
+        assert_eq!(CAP_COORDINATOR_AREA, "coordinator-area/1");
+        assert_eq!(CAP_COORDINATOR_CALL, "coordinator-call/1");
+        assert_eq!(CAP_WORKSPACE_PROVISION, "workspace-provision/1");
+        assert!(!ORCHESTRATOR_CAPABILITIES.contains(&CAP_WORKSPACE_PROVISION));
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_CALL));
+        assert_eq!(CAP_COORDINATOR_AREA_BACKUP, "coordinator-area-backup/1");
+        assert!(ORCHESTRATOR_CAPABILITIES.contains(&CAP_COORDINATOR_AREA_BACKUP));
+        let with = vec![CAP_COORDINATOR_AREA_BACKUP.to_owned()];
+        assert!(takes_area_backup(&with));
+        assert!(!takes_area_backup(&vec![CAP_DAEMON_FACTS.to_owned()]));
     }
 
     #[test]

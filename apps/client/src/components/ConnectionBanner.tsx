@@ -24,7 +24,11 @@ export function ConnectionBanner() {
       text = t("connection.connecting");
       break;
     case "reconnecting":
-      text = t("connection.reconnecting", { attempt: state.attempt });
+      // A rollout (#1742, FR-007): the orchestrator said `going_away`, the redial is under a second,
+      // and nothing is shown unless it fails (the next attempt is a plain reconnect).
+      if (state.rollout) return null;
+      // A 4429 close (#1742): the orchestrator limits upgrades per address; the client words it itself.
+      text = state.rateLimited ? t("error.rateLimited") : t("connection.reconnecting", { attempt: state.attempt });
       break;
     case "offline":
       text = t("connection.unreachable.title");

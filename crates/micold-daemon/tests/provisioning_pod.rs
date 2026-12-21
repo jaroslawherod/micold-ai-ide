@@ -1,0 +1,321 @@
+//! The pod provisioner's start against a `FakeCluster` (#1957, T030): the steps in order, what a
+//! failed start leaves behind, name clashes and when the kind is not offered.
+
+#[path = "orchestrator/store_support.rs"]
+mod store_support;
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use micold_core::orchestrator::provisioning::pod::{names, DAEMON_LABEL, MANAGED_BY_LABEL};
+use micold_core::orchestrator::provisioning::{
+    FailureRecord, KindSettings, KubernetesSettings, ProvisionKind, ProvisionState, Step,
+};
+use micold_core::orchestrator::TenantId;
+use micold_daemon::orchestrator::db::provisioned::{Desired, ProvisionedRow, SqlProvisionedStore};
+use micold_daemon::orchestrator::provisioning::cluster::{ClusterError, ObjectKind};
+use micold_daemon::orchestrator::provisioning::fake_cluster::FakeCluster;
+use micold_daemon::orchestrator::provisioning::pod::{
+    availability, PodConfig, PodProvisioner, StepBounds,
+};
+use micold_daemon::orchestrator::provisioning::{
+    Availability, FakeMinter, LinkOutcome, LinkOutcomeSink, Refusal, Supervisor,
+};
+use serde_json::json;
+use store_support::SqliteBackend;
+
+struct Rig {
+    rt: tokio::runtime::Runtime,
+    _db: SqliteBackend,
+    store: Arc<SqlProvisionedStore>,
+    cluster: Arc<FakeCluster>,
+    minter: Arc<FakeMinter>,
+    links: Arc<LinkOutcomeSink>,
+    supervisor: Supervisor,
+}
+
+fn bounds() -> StepBounds {
+    StepBounds {
+        call: Duration::from_secs(5),
+        pod: Duration::from_secs(5),
+        link: Duration::from_millis(300),
+        grace: Duration::ZERO,
+        poll: Duration::from_millis(5),
+    }
+}
+
+fn rig_with(availability: Availability) -> Rig {
+    let db = SqliteBackend::new();
+    let store = Arc::new(SqlProvisionedStore::new(db.handle(), TenantId::default()));
+    let cluster = Arc::new(FakeCluster::new());
+    let minter = FakeMinter::new();
+    let links = Arc::new(LinkOutcomeSink::new());
+    let mut config = PodConfig::new("sessions", "https://link.micold.svc:7443", availability);
+    config.bounds = bounds();
+    let provisioner = PodProvisioner::new(cluster.clone(), config);
+    let supervisor = Supervisor::new(
+        Arc::clone(&store),
+        vec![provisioner.clone()],
+        minter.clone(),
+        Arc::clone(&links),
+        Arc::new(|| 1_000),
+    );
+    Rig {
+        rt: tokio::runtime::Builder::new_multi_thread()
+            .worker_threads(2)
+            .enable_all()
+            .build()
+            .unwrap(),
+        _db: db,
+        store,
+        cluster,
+        minter,
+        links,
+        supervisor,
+    }
+}
+
+fn rig() -> Rig {
+    rig_with(Availability::Offered)
+}
+
+fn row(id: &str) -> ProvisionedRow {
+    ProvisionedRow {
+        id: id.to_owned(),
+        name: format!("daemon {id}"),
+        kind: ProvisionKind::Kubernetes,
+        settings: KindSettings::Kubernetes(KubernetesSettings {
+            image: "registry.example/daemon:1".to_owned(),
+            storage_size: "10Gi".to_owned(),
+            storage_class: None,
+            cpu_milli: 1000,
+            memory_bytes: 1 << 30,
+            allowed_secrets: Vec::new(),
+            project_repo: None,
+        }),
+        desired: Desired::Stopped,
+        state: ProvisionState::Stopped,
+        attempt: 0,
+        failure: None,
+        target_ref: None,
+        created_by: "owner".to_owned(),
+        created_at: 10,
+        updated_at: 10,
+    }
+}
+
+impl Rig {
+    fn run(&self, id: &str) -> ProvisionState {
+        self.store.insert(&row(id)).unwrap();
+        self.rt.block_on(async {
+            self.supervisor.start(id).await.unwrap();
+            self.supervisor.idle(id).await;
+        });
+        self.store.get(id).unwrap().unwrap().state
+    }
+
+    /// The daemon links as soon as its pod exists.
+    fn link_when_the_pod_exists(&self, id: &str, outcome: LinkOutcome) {
+        let (cluster, links, id) = (
+            Arc::clone(&self.cluster),
+            Arc::clone(&self.links),
+            id.to_owned(),
+        );
+        self.rt.spawn(async move {
+            let pod = names(&id).pod;
+            loop {
+                if cluster.names(ObjectKind::Pod).contains(&pod)
+                    && links.report(&id, outcome.clone())
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        });
+    }
+
+    fn failure(&self, id: &str) -> FailureRecord {
+        match self.store.get(id).unwrap().unwrap().state {
+            ProvisionState::Failed { failure } => failure,
+            other => panic!("{id} is {other:?}"),
+        }
+    }
+
+    fn nothing_left(&self) {
+        for kind in [ObjectKind::Pod, ObjectKind::Pvc, ObjectKind::Secret] {
+            assert_eq!(self.cluster.names(kind), Vec::<String>::new(), "{kind:?}");
+        }
+    }
+}
+
+#[test]
+fn a_start_creates_secrets_volume_and_pod_in_order_and_ends_running() {
+    let rig = rig();
+    rig.link_when_the_pod_exists("d1", LinkOutcome::Accepted);
+    assert_eq!(rig.run("d1"), ProvisionState::Running);
+    let n = names("d1");
+    let creates: Vec<String> = rig
+        .cluster
+        .calls()
+        .into_iter()
+        .filter(|c| c.starts_with("create"))
+        .collect();
+    assert_eq!(
+        creates,
+        [
+            format!("create secrets {}", n.config),
+            format!("create secrets {}", n.enroll),
+            format!("create persistentvolumeclaims {}", n.pvc),
+            format!("create pods {}", n.pod),
+        ]
+    );
+    let stored = rig.store.get("d1").unwrap().unwrap();
+    assert_eq!(stored.target_ref.as_deref(), Some(n.pod.as_str()));
+    let steps = &rig.store.attempts("d1").unwrap()[0].steps;
+    for step in [
+        "create_secrets",
+        "create_volume",
+        "create_pod",
+        "await_pod",
+        "await_link",
+        "version_check",
+    ] {
+        assert!(steps.contains(step), "{step} in {steps}");
+    }
+    // The spent token is gone; config, volume and pod stay.
+    assert_eq!(
+        rig.cluster.names(ObjectKind::Secret),
+        std::slice::from_ref(&n.config)
+    );
+    assert_eq!(rig.cluster.names(ObjectKind::Pod), [n.pod]);
+}
+
+#[test]
+fn the_objects_are_labelled_for_their_daemon_and_the_token_is_only_in_its_secret() {
+    let rig = rig();
+    rig.link_when_the_pod_exists("d1", LinkOutcome::Accepted);
+    rig.run("d1");
+    let n = names("d1");
+    let pod = rig.cluster.body(ObjectKind::Pod, &n.pod).unwrap();
+    assert_eq!(pod["metadata"]["labels"][MANAGED_BY_LABEL], "micold");
+    assert_eq!(pod["metadata"]["labels"][DAEMON_LABEL], "d1");
+    assert!(!pod.to_string().contains("mce_fake"));
+    let config = rig.cluster.body(ObjectKind::Secret, &n.config).unwrap();
+    assert!(config["stringData"]["daemon.toml"]
+        .as_str()
+        .unwrap()
+        .contains("https://link.micold.svc:7443"));
+}
+
+#[test]
+fn a_denied_pod_create_names_the_cause_and_leaves_nothing_behind() {
+    let rig = rig();
+    rig.cluster.refuse_create(
+        ObjectKind::Pod,
+        ClusterError::Forbidden {
+            verb: "create".into(),
+            resource: "pods".into(),
+        },
+    );
+    rig.run("d1");
+    let failure = rig.failure("d1");
+    assert_eq!(failure.step, Step::CreatePod);
+    assert!(
+        failure.reason.contains("refused to create pods"),
+        "{}",
+        failure.reason
+    );
+    rig.nothing_left();
+    assert_eq!(rig.minter.revoked(), ["d1"]);
+}
+
+#[test]
+fn a_quota_refusal_and_a_missing_storage_class_are_named() {
+    let rig = rig();
+    rig.cluster.refuse_create(
+        ObjectKind::Pvc,
+        ClusterError::Quota("exceeded quota: q".into()),
+    );
+    rig.run("quota");
+    let failure = rig.failure("quota");
+    assert_eq!(failure.step, Step::CreateVolume);
+    assert!(failure.reason.contains("quota"), "{}", failure.reason);
+    rig.nothing_left();
+
+    rig.cluster.set_pod_status(json!({"phase": "Pending", "conditions": [{"type": "PodScheduled", "status": "False",
+        "reason": "Unschedulable", "message": "0/3 nodes: pod has unbound immediate PersistentVolumeClaims"}]}));
+    rig.run("class");
+    let failure = rig.failure("class");
+    assert_eq!(failure.step, Step::AwaitPod);
+    assert!(
+        failure.reason.contains("storage class"),
+        "{}",
+        failure.reason
+    );
+    rig.nothing_left();
+}
+
+#[test]
+fn an_existing_object_of_the_name_is_never_adopted() {
+    let rig = rig();
+    let pod = names("d1").pod;
+    rig.cluster.seed(ObjectKind::Pod, &pod, &[]);
+    rig.run("d1");
+    let failure = rig.failure("d1");
+    assert_eq!(
+        (
+            failure.step,
+            failure
+                .reason
+                .contains("was not created by this orchestrator")
+        ),
+        (Step::CreatePod, true)
+    );
+    // The stranger stays; what this attempt made is gone.
+    assert_eq!(rig.cluster.names(ObjectKind::Pod), [pod]);
+    assert_eq!(rig.cluster.names(ObjectKind::Secret), Vec::<String>::new());
+    assert_eq!(rig.cluster.names(ObjectKind::Pvc), Vec::<String>::new());
+}
+
+#[test]
+fn a_daemon_that_never_links_fails_at_the_link_and_is_cleaned_up() {
+    let rig = rig();
+    rig.run("d1");
+    let failure = rig.failure("d1");
+    assert_eq!(failure.step, Step::AwaitLink);
+    assert!(
+        failure.reason.contains("did not link"),
+        "{}",
+        failure.reason
+    );
+    rig.nothing_left();
+}
+
+#[test]
+fn a_failing_clone_init_container_is_named() {
+    let rig = rig();
+    rig.cluster.set_pod_status(json!({"phase": "Pending", "initContainerStatuses": [
+        {"name": "clone", "state": {"terminated": {"exitCode": 128, "message": "fatal: repository not found"}}}]}));
+    rig.run("d1");
+    assert!(rig.failure("d1").reason.contains("could not be cloned"));
+    rig.nothing_left();
+}
+
+#[test]
+fn the_kind_is_not_offered_without_the_chart_switch_or_a_service_account_token() {
+    assert_eq!(availability(Some("sessions"), true), Availability::Offered);
+    for off in [
+        availability(None, true),
+        availability(Some("sessions"), false),
+    ] {
+        assert!(matches!(off, Availability::Unavailable(_)), "{off:?}");
+    }
+    let rig = rig_with(availability(Some("sessions"), false));
+    rig.store.insert(&row("d1")).unwrap();
+    let refused = rig.rt.block_on(rig.supervisor.start("d1"));
+    assert!(
+        matches!(refused, Err(Refusal::Unavailable(_))),
+        "{refused:?}"
+    );
+    assert_eq!(rig.cluster.calls(), Vec::<String>::new());
+}

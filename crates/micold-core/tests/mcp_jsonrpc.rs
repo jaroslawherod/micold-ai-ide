@@ -176,7 +176,12 @@ fn a_failure_result_names_its_category_and_message() {
     assert_eq!(result["content"][0]["text"], "not_found: no such session");
     assert_eq!(
         result["structuredContent"]["error"],
-        json!({"category": "not_found", "message": "no such session"})
+        json!({
+            "category": "not_found",
+            "code": "not_found",
+            "message": "no such session",
+            "next": micold_core::mcp::errors::ErrorCategory::NotFound.refusal().next,
+        })
     );
 }
 
@@ -189,8 +194,19 @@ fn every_category_serialises_as_its_snake_case_name() {
         (ErrorCategory::RefusedByPolicy, "refused_by_policy"),
         (ErrorCategory::NeedsConfirmation, "needs_confirmation"),
         (ErrorCategory::ServiceError, "service_error"),
+        (ErrorCategory::DepthLimit, "depth_limit"),
     ];
-    assert_eq!(ErrorCategory::ALL.len(), expected.len());
+    assert_eq!(
+        ErrorCategory::ALL.len(),
+        expected.len(),
+        "ALL lists every category once"
+    );
+    let distinct: std::collections::HashSet<_> = ErrorCategory::ALL.iter().collect();
+    assert_eq!(
+        distinct.len(),
+        ErrorCategory::ALL.len(),
+        "ALL has no duplicate"
+    );
     for (category, name) in expected {
         assert_eq!(category.as_str(), name);
         assert_eq!(serde_json::to_value(category).unwrap(), json!(name));

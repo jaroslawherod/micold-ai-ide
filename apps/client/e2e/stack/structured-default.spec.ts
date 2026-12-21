@@ -46,6 +46,7 @@ async function signIn(page: Page): Promise<void> {
 /** Picks Claude Code in the open dialog, checks it has no checkbox, and starts it. */
 async function startClaude(page: Page, start: string): Promise<void> {
   const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
   await expect(dialog.getByRole("radio", { name: "claude_code" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "claude_code" }).click();
   await expect(dialog.getByRole("checkbox")).toHaveCount(0);

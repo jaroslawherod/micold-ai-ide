@@ -1,0 +1,25 @@
+kind: bot-row
+about: One unit in the bot's ledger, written before each effect. Queue order and state say where the unit is.
+fields:
+  unit: {type: string, example: u2484}
+  project: {type: string, example: default}
+  issue: {type: int, example: 2484}
+  goal: {type: string, example: "the task in one line"}
+  depth: {type: int, example: 1}
+  worktree: {type: string, required: false, example: "chore-2484_schemas"}
+  session: {type: string, required: false, about: "the session id"}
+  flow: {type: "enum:flow", example: chore}
+  model: {type: "enum:model", example: sonnet, about: "the session model from flows/cost.md, never haiku"}
+  effort: {type: "enum:effort", required: false, example: medium, about: "the model effort from flows/cost.md, passed to create_session"}
+  state: {type: "enum:state", example: running}
+  queue: {type: int, example: 0, about: "start order of a queued unit, 0 when not queued"}
+  started_at: {type: string, required: false, example: "2026-12-16T10:00:00Z", about: "when the unit started; bot-status.sh shows the elapsed time in its activity cell"}
+  pr: {type: int, required: false}
+  blocked_by: {type: list, of: int, min: 0, required: false, about: "issues that must be closed before a queued unit starts"}
+  question: {type: text, required: false, about: "the open question of an asking unit"}
+  recommended: {type: string, required: false, about: "the recommended option of that question"}
+  news: {type: string, required: false, about: "one line for the status"}
+  done_received: {type: bool, example: false, about: "the unit's done message arrived"}
+  worktree_deleted: {type: bool, example: false}
+  left_reason: {type: "enum:left_reason", required: false, about: "why a done unit's worktree was left"}
+  resets: {type: list, of: date, min: 0, example: [], about: "dates of context resets"}

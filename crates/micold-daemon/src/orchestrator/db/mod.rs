@@ -24,14 +24,22 @@ use tokio::runtime::{Builder, Handle, Runtime};
 
 mod audit;
 mod auth;
+pub mod coordinator_runtime;
+pub mod coordinators;
 pub mod daemon_migrations;
 pub mod env_notices;
+pub mod handovers;
 pub mod import;
+pub mod messages;
 pub mod migrate;
 pub mod projects;
+pub mod provisioned;
 mod registry;
+pub mod reservations;
 pub mod setup;
+pub mod task_book;
 pub mod tokens;
+pub mod units;
 pub mod upstreams;
 
 /// The reasons `AuthStore` refusals carry (`StoreError::Refused`), so a test pins one by name and a
@@ -92,6 +100,8 @@ pub struct StoreHandle {
     pool: AnyPool,
     /// Where the store connected: a file path, never a URL.
     target: String,
+    /// PostgreSQL rather than the SQLite file.
+    postgres: bool,
 }
 
 impl StoreHandle {
@@ -210,6 +220,7 @@ impl StoreHandle {
             rt: Some(rt),
             pool,
             target,
+            postgres: postgres_check,
         });
         handle.block_on(async {
             if postgres_check {
@@ -277,6 +288,20 @@ impl StoreHandle {
         }
     }
 
+    /// Close the pool once the connections in use are returned: the last step of a drain (#1742,
+    /// research R7), after the writes in flight. The store's own runtime does the closing, so this
+    /// awaits from any runtime and never blocks it.
+    pub async fn close(&self) {
+        let Some(rt) = &self.rt else { return };
+        let pool = self.pool.clone();
+        let (done, closed) = tokio::sync::oneshot::channel();
+        rt.spawn(async move {
+            pool.close().await;
+            let _ = done.send(());
+        });
+        let _ = closed.await;
+    }
+
     /// The connection pool.
     pub fn pool(&self) -> &AnyPool {
         &self.pool
@@ -300,6 +325,11 @@ impl StoreHandle {
             target: self.target.clone(),
             reason: reason.into(),
         }
+    }
+
+    /// Whether the store is a PostgreSQL database (shared by pods), not the SQLite file.
+    pub fn is_postgres(&self) -> bool {
+        self.postgres
     }
 
     /// Where the store connected.

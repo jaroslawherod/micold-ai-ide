@@ -1,0 +1,726 @@
+//! The `Supervisor`: one task per daemon, the only writer of provisioning state (contracts/
+//! provisioner.md, *Concurrency and isolation*, FR-010, FR-011).
+
+use std::collections::HashMap;
+use std::future::Future;
+use std::panic::AssertUnwindSafe;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use futures_util::FutureExt as _;
+use micold_core::cancel::CancelToken;
+use micold_core::orchestrator::provisioning::{
+    FailureCause, FailureRecord, ProvisionEvent, ProvisionFailure, ProvisionKind, ProvisionState,
+    StateKind, Step, TransitionError,
+};
+use micold_core::orchestrator::redact::scrub;
+use micold_core::orchestrator::StoreError;
+use tokio::sync::mpsc::{unbounded_channel, UnboundedReceiver};
+
+use super::{
+    Availability, CreatedResource, EnrollmentMinter, Ledger, LinkOutcomeSink, Provisioner,
+    StartRun, Started,
+};
+use crate::orchestrator::db::provisioned::{
+    AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore,
+};
+
+/// Unix seconds now.
+pub type Clock = Arc<dyn Fn() -> u64 + Send + Sync>;
+
+/// What a request is refused for.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Refusal {
+    /// No such daemon.
+    Unknown,
+    /// Nothing serves its kind here, or the kind is not offered.
+    Unavailable(String),
+    /// Another operation on the daemon is under way.
+    Busy,
+    /// The state table does not allow it.
+    NotAllowed(TransitionError),
+    /// A replace was asked of a daemon whose version is supported.
+    NotMismatched,
+    /// A replace was asked of a daemon that still runs sessions.
+    HasSessions(Vec<String>),
+    /// The store failed.
+    Store(StoreError),
+}
+
+impl From<StoreError> for Refusal {
+    fn from(error: StoreError) -> Self {
+        Self::Store(error)
+    }
+}
+
+/// What the start's sinks send to the task that writes it down.
+pub(super) enum Update {
+    Event(ProvisionEvent),
+    Ledger(Vec<CreatedResource>),
+    Done,
+}
+
+struct Inner {
+    store: Arc<SqlProvisionedStore>,
+    provisioners: HashMap<ProvisionKind, Arc<dyn Provisioner>>,
+    minter: Arc<dyn EnrollmentMinter>,
+    links: Arc<LinkOutcomeSink>,
+    clock: Clock,
+    /// The operations under way. Held only to insert or remove an entry.
+    slots: Mutex<HashMap<String, CancelToken>>,
+}
+
+/// Starts, stops and removes provisioned daemons, one task each.
+#[derive(Clone)]
+pub struct Supervisor(Arc<Inner>);
+
+/// Removes the daemon's slot when its task ends, however it ends.
+struct SlotGuard(Arc<Inner>, String);
+
+impl Drop for SlotGuard {
+    fn drop(&mut self) {
+        self.0
+            .slots
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(&self.1);
+    }
+}
+
+impl Inner {
+    fn reserve(&self, id: &str) -> Option<CancelToken> {
+        let mut slots = self.slots.lock().unwrap_or_else(|p| p.into_inner());
+        if slots.contains_key(id) {
+            return None;
+        }
+        let cancel = CancelToken::new();
+        slots.insert(id.to_owned(), cancel.clone());
+        Some(cancel)
+    }
+
+    fn release(&self, id: &str) {
+        self.slots
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .remove(id);
+    }
+
+    /// `work` on the store, off the async threads (the store blocks on its own runtime).
+    async fn db<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&SqlProvisionedStore) -> Result<T, StoreError> + Send + 'static,
+    ) -> Result<T, StoreError> {
+        let store = Arc::clone(&self.store);
+        tokio::task::spawn_blocking(move || work(&store))
+            .await
+            .unwrap_or_else(|e| {
+                Err(StoreError::Unavailable {
+                    target: "provisioned daemons".into(),
+                    reason: e.to_string(),
+                })
+            })
+    }
+
+    /// As [`Inner::db`], for a write whose failure only deserves a log line.
+    async fn db_best_effort<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&SqlProvisionedStore) -> Result<T, StoreError> + Send + 'static,
+    ) {
+        if let Err(error) = self.db(work).await {
+            tracing::warn!(%error, "provisioning: the store refused a write");
+        }
+    }
+
+    fn provisioner(&self, kind: ProvisionKind) -> Result<Arc<dyn Provisioner>, Refusal> {
+        let p = self
+            .provisioners
+            .get(&kind)
+            .ok_or_else(|| Refusal::Unavailable(format!("no provisioner for {}", kind.as_str())))?;
+        match p.availability() {
+            Availability::Offered => Ok(Arc::clone(p)),
+            Availability::Unavailable(reason) => Err(Refusal::Unavailable(reason)),
+        }
+    }
+
+    fn now(&self) -> u64 {
+        (self.clock)()
+    }
+}
+
+/// What the start has done so far, written down as it goes.
+struct Progress {
+    step: Step,
+    steps: Vec<Step>,
+    tail: Vec<String>,
+    created: Vec<CreatedResource>,
+}
+
+impl Progress {
+    fn new(first: Step) -> Self {
+        Self {
+            step: first,
+            steps: Vec::new(),
+            tail: Vec::new(),
+            created: Vec::new(),
+        }
+    }
+
+    fn row(&self, attempt: u64, started_at: u64, finished: Option<(u64, &str)>) -> AttemptRow {
+        AttemptRow {
+            attempt,
+            started_at,
+            finished_at: finished.map(|(at, _)| at),
+            steps: serde_json::to_string(&self.steps).unwrap_or_else(|_| "[]".into()),
+            output_tail: scrub(&self.tail.join("\n")),
+            created_resources: serde_json::to_string(&self.created).unwrap_or_else(|_| "[]".into()),
+            outcome: finished
+                .map_or("running", |(_, outcome)| outcome)
+                .to_owned(),
+        }
+    }
+}
+
+const TAIL_LINES: usize = 40;
+
+fn first_step(kind: ProvisionKind) -> Step {
+    match kind {
+        ProvisionKind::Kubernetes => Step::CreateSecrets,
+    }
+}
+
+/// The cause's short name, as the row stores it.
+fn cause_name(cause: &FailureCause) -> &'static str {
+    match cause {
+        FailureCause::LinkRefused(_) => "link_refused",
+        FailureCause::LinkTimeout => "link_timeout",
+        FailureCause::RbacDenied { .. } => "rbac_denied",
+        FailureCause::QuotaExceeded => "quota_exceeded",
+        FailureCause::StorageClassMissing => "storage_class_missing",
+        FailureCause::SecretMissing { .. } => "secret_missing",
+        FailureCause::CloneFailed => "clone_failed",
+        FailureCause::NameClash => "name_clash",
+        FailureCause::PodUnschedulable => "pod_unschedulable",
+        FailureCause::VersionMismatch { .. } => "version_mismatch",
+        FailureCause::TimedOut { .. } => "timed_out",
+        FailureCause::Interrupted => "interrupted",
+        FailureCause::Cancelled => "cancelled",
+        FailureCause::Unsupported => "unsupported",
+        FailureCause::Internal => "internal",
+        FailureCause::ListenerNotRunning => "listener_not_running",
+    }
+}
+
+fn failure_record(
+    failure: &ProvisionFailure,
+    leftovers: &[String],
+    began: Instant,
+) -> FailureRecord {
+    let mut reason = scrub(&failure.reason());
+    if !leftovers.is_empty() {
+        reason.push_str(&format!(
+            "\nleft behind and not removed: {}",
+            leftovers.join(", ")
+        ));
+    }
+    FailureRecord {
+        step: failure.step,
+        cause: cause_name(&failure.cause).to_owned(),
+        reason,
+        elapsed_ms: u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX),
+    }
+}
+
+/// Run `fut` so that a panic in it is a value, not an unwinding task.
+async fn caught<T>(fut: impl Future<Output = T>) -> Option<T> {
+    AssertUnwindSafe(fut).catch_unwind().await.ok()
+}
+
+impl Supervisor {
+    /// A supervisor over `store` with one provisioner per kind.
+    pub fn new(
+        store: Arc<SqlProvisionedStore>,
+        provisioners: Vec<Arc<dyn Provisioner>>,
+        minter: Arc<dyn EnrollmentMinter>,
+        links: Arc<LinkOutcomeSink>,
+        clock: Clock,
+    ) -> Self {
+        Self(Arc::new(Inner {
+            store,
+            provisioners: provisioners.into_iter().map(|p| (p.kind(), p)).collect(),
+            minter,
+            links,
+            clock,
+            slots: Mutex::default(),
+        }))
+    }
+
+    /// Start daemon `id`: claim the attempt, mark it `Starting` and run the start in its own task.
+    /// The attempt number. Concurrent calls give one run (FR-010).
+    pub async fn start(&self, id: &str) -> Result<u64, Refusal> {
+        let inner = &self.0;
+        let cancel = inner.reserve(id).ok_or(Refusal::Busy)?;
+        match self.begin_start(id).await {
+            Ok((provisioner, row, started_at)) => {
+                let attempt = row.attempt;
+                let inner = Arc::clone(inner);
+                tokio::spawn(run_start(inner, provisioner, row, started_at, cancel));
+                Ok(attempt)
+            }
+            Err(refusal) => {
+                inner.release(id);
+                Err(refusal)
+            }
+        }
+    }
+
+    async fn begin_start(
+        &self,
+        id: &str,
+    ) -> Result<(Arc<dyn Provisioner>, ProvisionedRow, u64), Refusal> {
+        let inner = &self.0;
+        let owned = id.to_owned();
+        let mut row = inner
+            .db(move |s| s.get(&owned))
+            .await?
+            .ok_or(Refusal::Unknown)?;
+        let provisioner = inner.provisioner(row.kind)?;
+        row.state
+            .check_transition(StateKind::Starting)
+            .map_err(|e| match e {
+                TransitionError::AlreadyStarting => Refusal::Busy,
+                other => Refusal::NotAllowed(other),
+            })?;
+        let now = inner.now();
+        let (owned, expected) = (id.to_owned(), row.attempt);
+        let attempt = inner
+            .db(move |s| s.claim_attempt(&owned, expected, now))
+            .await?
+            .ok_or(Refusal::Busy)?;
+        row.attempt = attempt;
+        row.state = ProvisionState::Starting {
+            step: first_step(row.kind),
+            since: now,
+        };
+        row.failure = None;
+        let (owned, state) = (id.to_owned(), row.state.clone());
+        let fresh = Progress::new(first_step(row.kind)).row(attempt, now, None);
+        inner
+            .db(move |s| {
+                s.set_state(&owned, &state, None, now)?;
+                s.set_desired(&owned, Desired::Running, now)?;
+                s.save_attempt(&owned, &fresh)?;
+                Ok(())
+            })
+            .await?;
+        Ok((provisioner, row, now))
+    }
+
+    /// Cancel the start (or other operation) under way on `id`; `false` when none is.
+    pub fn cancel(&self, id: &str) -> bool {
+        let slots = self.0.slots.lock().unwrap_or_else(|p| p.into_inner());
+        slots.get(id).map(CancelToken::cancel).is_some()
+    }
+
+    /// Whether an operation is under way on `id`.
+    pub fn is_busy(&self, id: &str) -> bool {
+        self.0
+            .slots
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .contains_key(id)
+    }
+
+    /// Resolves once no operation is under way on `id`.
+    pub async fn idle(&self, id: &str) {
+        while self.is_busy(id) {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Stop daemon `id`. A start under way is cancelled instead.
+    pub async fn stop(&self, id: &str) -> Result<(), Refusal> {
+        let row = self.row(id).await?;
+        if row.state.kind() == StateKind::Starting && self.cancel(id) {
+            return Ok(());
+        }
+        row.state
+            .check_transition(StateKind::Stopping)
+            .map_err(Refusal::NotAllowed)?;
+        self.begin_op(row, Op::Stop).await.map(|_| ())
+    }
+
+    /// Remove daemon `id` from its target and then from the store, and wait for it. The names
+    /// left on the target are the answer (FR-021).
+    pub async fn remove(&self, id: &str) -> Result<Vec<String>, Refusal> {
+        let row = self.row(id).await?;
+        row.state
+            .check_transition(StateKind::Removing)
+            .map_err(Refusal::NotAllowed)?;
+        let done = self.begin_op(row, Op::Remove).await?;
+        Ok(done.await.unwrap_or_default())
+    }
+
+    /// What a remove of `id` deletes, for the owner to confirm (FR-006).
+    pub async fn will_delete(&self, id: &str) -> Result<Vec<String>, Refusal> {
+        let row = self.row(id).await?;
+        Ok(self.0.provisioner(row.kind)?.will_delete(&row))
+    }
+
+    /// The daemon of `id` linked running a version this orchestrator does not support
+    /// (FR-007a): a `Running` row shows it, nothing else changes.
+    pub async fn version_mismatch(&self, id: &str, found: &str, supported: &[String]) {
+        let state = ProvisionState::VersionMismatch {
+            daemon_version: found.to_owned(),
+            supported: supported.to_vec(),
+        };
+        self.move_from(id, StateKind::Running, state).await;
+    }
+
+    /// The daemon of `id` linked and is accepted: a mismatch is over.
+    pub async fn linked(&self, id: &str) {
+        self.move_from(id, StateKind::VersionMismatch, ProvisionState::Running)
+            .await;
+    }
+
+    async fn move_from(&self, id: &str, from: StateKind, to: ProvisionState) {
+        // Hold the slot across the check and the write, so a stop or remove that begins in
+        // between cannot have its state overwritten.
+        if self.0.reserve(id).is_none() {
+            return;
+        }
+        let _slot = SlotGuard(Arc::clone(&self.0), id.to_owned());
+        let Ok(row) = self.row(id).await else { return };
+        if row.state.kind() != from {
+            return;
+        }
+        let (id, now) = (id.to_owned(), self.0.now());
+        self.0
+            .db_best_effort(move |s| s.set_state(&id, &to, None, now).map(|_| ()))
+            .await;
+    }
+
+    /// Replace a daemon whose version is not supported: stop it (its pod goes, its volume
+    /// stays) and start it again, so the pod runs the image that is now configured. The caller
+    /// has checked that it runs no sessions.
+    pub async fn replace(&self, id: &str) -> Result<u64, Refusal> {
+        let row = self.row(id).await?;
+        if row.state.kind() != StateKind::VersionMismatch {
+            return Err(Refusal::NotMismatched);
+        }
+        row.state
+            .check_transition(StateKind::Stopping)
+            .map_err(Refusal::NotAllowed)?;
+        let stopped = self.begin_op(row, Op::Stop).await?.await;
+        // Start only from a clean stop: a failed stop (the pod would still be there) ends here.
+        let now = self.row(id).await?;
+        if stopped.is_err() || now.state.kind() != StateKind::Stopped {
+            return Err(Refusal::NotAllowed(TransitionError::NotAllowed {
+                from: now.state.kind(),
+                to: StateKind::Starting,
+            }));
+        }
+        self.start(id).await
+    }
+
+    async fn row(&self, id: &str) -> Result<ProvisionedRow, Refusal> {
+        let owned = id.to_owned();
+        self.0
+            .db(move |s| s.get(&owned))
+            .await?
+            .ok_or(Refusal::Unknown)
+    }
+
+    async fn begin_op(
+        &self,
+        mut row: ProvisionedRow,
+        op: Op,
+    ) -> Result<tokio::task::JoinHandle<Vec<String>>, Refusal> {
+        let inner = &self.0;
+        let provisioner = inner.provisioner(row.kind)?;
+        inner.reserve(&row.id).ok_or(Refusal::Busy)?;
+        let now = inner.now();
+        row.state = op.state();
+        let (id, state) = (row.id.clone(), row.state.clone());
+        let marked = inner
+            .db(move |s| {
+                s.set_state(&id, &state, None, now)?;
+                s.set_desired(&id, Desired::Stopped, now)
+            })
+            .await;
+        if let Err(error) = marked {
+            inner.release(&row.id);
+            return Err(error.into());
+        }
+        Ok(tokio::spawn(run_op(
+            Arc::clone(inner),
+            provisioner,
+            row,
+            op,
+        )))
+    }
+
+    /// At orchestrator start (FR-022): a start that was under way is `Failed {interrupted}` with
+    /// its ledger intact; a stop or remove under way resumes; a `Running` daemon is left alone and
+    /// not touched on its target, it re-links by itself.
+    pub async fn restore(&self) -> Result<(), StoreError> {
+        let inner = &self.0;
+        let rows = inner.db(|s| s.list()).await?;
+        let now = inner.now();
+        for row in rows {
+            match &row.state {
+                ProvisionState::Starting { step, since, .. } => {
+                    let record = FailureRecord {
+                        step: *step,
+                        cause: "interrupted".into(),
+                        reason: "the orchestrator restarted while the start was under way".into(),
+                        elapsed_ms: now.saturating_sub(*since).saturating_mul(1000),
+                    };
+                    let (id, attempt) = (row.id.clone(), row.attempt);
+                    inner
+                        .db(move |s| {
+                            s.set_state(
+                                &id,
+                                &ProvisionState::Failed {
+                                    failure: record.clone(),
+                                },
+                                Some(&record),
+                                now,
+                            )?;
+                            s.set_desired(&id, Desired::Stopped, now)?;
+                            if let Some(mut last) =
+                                s.attempts(&id)?.into_iter().find(|a| a.attempt == attempt)
+                            {
+                                last.outcome = "interrupted".into();
+                                last.finished_at = Some(now);
+                                s.save_attempt(&id, &last)?;
+                            }
+                            Ok(())
+                        })
+                        .await?;
+                }
+                ProvisionState::Stopping => {
+                    let _ = self.resume(row, Op::Stop).await;
+                }
+                ProvisionState::Removing => {
+                    let _ = self.resume(row, Op::Remove).await;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    async fn resume(&self, row: ProvisionedRow, op: Op) -> Result<(), Refusal> {
+        let provisioner = self.0.provisioner(row.kind)?;
+        self.0.reserve(&row.id).ok_or(Refusal::Busy)?;
+        tokio::spawn(run_op(Arc::clone(&self.0), provisioner, row, op));
+        Ok(())
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Op {
+    Stop,
+    Remove,
+}
+
+impl Op {
+    fn state(self) -> ProvisionState {
+        match self {
+            Op::Stop => ProvisionState::Stopping,
+            Op::Remove => ProvisionState::Removing,
+        }
+    }
+}
+
+/// Run a stop or remove; the names a remove left on the target.
+async fn run_op(
+    inner: Arc<Inner>,
+    provisioner: Arc<dyn Provisioner>,
+    row: ProvisionedRow,
+    op: Op,
+) -> Vec<String> {
+    let _slot = SlotGuard(Arc::clone(&inner), row.id.clone());
+    let began = Instant::now();
+    let outcome = caught(async {
+        match op {
+            Op::Stop => provisioner.stop(&row).await.map(|()| Vec::new()),
+            Op::Remove => provisioner.remove(&row).await.map(|left| left.0),
+        }
+    })
+    .await
+    .unwrap_or_else(|| {
+        Err(ProvisionFailure::new(
+            Step::CreatePod,
+            FailureCause::Internal,
+        ))
+    });
+    let (id, now) = (row.id.clone(), inner.now());
+    match (outcome, op) {
+        (Ok(_), Op::Stop) => {
+            inner
+                .db_best_effort(move |s| {
+                    s.set_state(&id, &ProvisionState::Stopped, None, now)
+                        .map(|_| ())
+                })
+                .await;
+            Vec::new()
+        }
+        // A remove succeeds in the registry even when the target cannot be reached (FR-021): the
+        // names the target may still hold are the leftovers.
+        (outcome, Op::Remove) => {
+            let leftovers = outcome.unwrap_or_else(|failure| {
+                tracing::warn!(daemon = %id, reason = %failure.reason(), "provisioning: remove could not reach the target");
+                provisioner.will_delete(&row)
+            });
+            inner.minter.revoke_unused(&id).await;
+            inner
+                .db_best_effort(move |s| s.delete(&id).map(|_| ()))
+                .await;
+            leftovers
+        }
+        (Err(failure), Op::Stop) => {
+            let record = failure_record(&failure, &[], began);
+            let state = ProvisionState::Failed {
+                failure: record.clone(),
+            };
+            inner
+                .db_best_effort(move |s| s.set_state(&id, &state, Some(&record), now).map(|_| ()))
+                .await;
+            Vec::new()
+        }
+    }
+}
+
+/// Write down what the start reports, in order, until [`Update::Done`].
+async fn forward(
+    inner: Arc<Inner>,
+    id: String,
+    attempt: u64,
+    started_at: u64,
+    first: Step,
+    mut updates: UnboundedReceiver<Update>,
+) -> Progress {
+    let mut progress = Progress::new(first);
+    while let Some(update) = updates.recv().await {
+        let now = inner.now();
+        match update {
+            Update::Done => break,
+            Update::Event(ProvisionEvent::Entered(step)) => {
+                progress.step = step;
+                progress.steps.push(step);
+            }
+            Update::Ledger(created) => progress.created = created,
+        }
+        let state = ProvisionState::Starting {
+            step: progress.step,
+            since: started_at,
+        };
+        let saved = progress.row(attempt, started_at, None);
+        let id = id.clone();
+        inner
+            .db_best_effort(move |s| {
+                s.set_state(&id, &state, None, now)?;
+                s.save_attempt(&id, &saved)
+            })
+            .await;
+    }
+    progress
+}
+
+async fn run_start(
+    inner: Arc<Inner>,
+    provisioner: Arc<dyn Provisioner>,
+    row: ProvisionedRow,
+    started_at: u64,
+    cancel: CancelToken,
+) {
+    let _slot = SlotGuard(Arc::clone(&inner), row.id.clone());
+    let began = Instant::now();
+    let (tx, rx) = unbounded_channel();
+    let writer = tokio::spawn(forward(
+        Arc::clone(&inner),
+        row.id.clone(),
+        row.attempt,
+        started_at,
+        first_step(row.kind),
+        rx,
+    ));
+    let events_tx = tx.clone();
+    let run = StartRun {
+        daemon: row.clone(),
+        cancel: cancel.clone(),
+        events: Arc::new(move |event| {
+            let _ = events_tx.send(Update::Event(event));
+        }),
+        minter: Arc::clone(&inner.minter),
+        links: Arc::clone(&inner.links),
+        ledger: Ledger::new(tx.clone()),
+    };
+    let result = caught(async { provisioner.start(run).await }).await;
+    let _ = tx.send(Update::Done);
+    let mut progress = writer
+        .await
+        .unwrap_or_else(|_| Progress::new(first_step(row.kind)));
+    let result: Result<Started, ProvisionFailure> =
+        result.unwrap_or_else(|| Err(ProvisionFailure::new(progress.step, FailureCause::Internal)));
+    let (id, now) = (row.id.clone(), inner.now());
+    match result {
+        Ok(started) => {
+            tracing::info!(daemon = %id, attempt = row.attempt, "provisioning: start finished ok");
+            let saved = progress.row(row.attempt, started_at, Some((now, "ok")));
+            inner
+                .db_best_effort(move |s| {
+                    s.save_attempt(&id, &saved)?;
+                    if let Some(target) = &started.target_ref {
+                        s.set_target_ref(&id, Some(target), now)?;
+                    }
+                    s.set_state(&id, &ProvisionState::Running, None, now)
+                        .map(|_| ())
+                })
+                .await;
+        }
+        Err(failure) => {
+            let cancelled = cancel.is_cancelled() || failure.cause == FailureCause::Cancelled;
+            let mut leftovers = Vec::new();
+            if !progress.created.is_empty() {
+                let rolled = caught(provisioner.rollback(&row, &progress.created)).await;
+                leftovers = match rolled {
+                    Some(Ok(())) => Vec::new(),
+                    Some(Err(left)) => left,
+                    None => progress.created.iter().map(|c| c.name.clone()).collect(),
+                };
+                progress.created.retain(|c| leftovers.contains(&c.name));
+            }
+            inner.minter.revoke_unused(&id).await;
+            let record = failure_record(&failure, &leftovers, began);
+            tracing::info!(
+                daemon = %id, attempt = row.attempt, step = ?record.step, cause = %record.cause,
+                reason = %record.reason, "provisioning: start failed"
+            );
+            let outcome = if cancelled { "cancelled" } else { "failed" };
+            let lines: Vec<&str> = failure.output.lines().collect();
+            progress.tail = lines[lines.len().saturating_sub(TAIL_LINES)..]
+                .iter()
+                .map(|line| (*line).to_owned())
+                .collect();
+            let saved = progress.row(row.attempt, started_at, Some((now, outcome)));
+            let state = ProvisionState::Failed {
+                failure: record.clone(),
+            };
+            // #2689 FR-009: the listener being down uses up no attempt; the next start reuses it.
+            let release =
+                (failure.cause == FailureCause::ListenerNotRunning).then_some(row.attempt);
+            inner
+                .db_best_effort(move |s| {
+                    s.save_attempt(&id, &saved)?;
+                    if let Some(claimed) = release {
+                        s.release_attempt(&id, claimed, now)?;
+                    }
+                    s.set_desired(&id, Desired::Stopped, now)?;
+                    s.set_state(&id, &state, Some(&record), now).map(|_| ())
+                })
+                .await;
+        }
+    }
+}

@@ -1,0 +1,818 @@
+flow: feature
+issue: 2460
+slug: coordinator-pods
+input: "Spec 2460 (cut of Pods 5): coordinator pods created at runtime through the crd provisioner (#2689); orchestrator state never lost, daemon state may be lost (jaro 2026-12-18); depends on M12a #2451"
+labels:
+  - "in-progress"
+  - "flow:feature"
+  - "effort:low"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-8brp6o
+started: 2026-12-18
+phase: done
+next_step: handoff
+prs:
+  - pr: 2732
+    purpose: design
+    state: merged
+  - pr: 2737
+    purpose: M1
+    state: merged
+    sha: b81502e69
+  - pr: 2748
+    purpose: ledger handover after M1
+    state: merged
+    sha: 39bec2352
+  - pr: 2749
+    purpose: M2
+    state: merged
+    sha: 3d606be67
+  - pr: 2752
+    purpose: M3
+    state: merged
+    sha: e1386c5f7
+  - pr: 2755
+    purpose: "ledger/handover after M3"
+    state: merged
+    sha: 26665b315
+  - pr: 2756
+    purpose: "M4 (with the M4/M5 spec amendment)"
+    state: merged
+    sha: 521f5ddd6714a523f224761cc3d57eeccf0fcb64
+  - pr: 2771
+    purpose: M5
+    state: merged
+    sha: bab2f501f
+  - pr: 2772
+    purpose: close
+    state: open
+milestones:
+  - id: M1
+    pr: 2737
+    tasks: "T001–T014"
+    tier: full
+    deliverable: "state area on a daemon: coordinator session in a git-backed worktree, committed, survives restart, removed with the coordinator (Refs #2453)"
+    state: merged
+  - id: M2
+    tasks: "T015–T023"
+    tier: full
+    pr: 2749
+    deliverable: "dedicated coordinator pod from the template, running after enrol+link+session, 3 bounded attempts, owner refusal"
+    state: merged
+  - id: M3
+    tasks: "T024–T032"
+    tier: full
+    pr: 2752
+    deliverable: "loss recovery from orchestrator state, restart take-over, removal releases the pod"
+    state: merged
+  - id: M4
+    tasks: "T033–T040"
+    tier: full
+    deliverable: "state area backed up to the orchestrator after each commit (debounced, 4 MiB cap), latest per coordinator, shown by get_coordinator_runtime.backup, deleted on removal; kind C4 backup wait (D15, split D17)"
+    state: merged
+    pr: 2756
+  - id: M5
+    tasks: "T041–T048"
+    tier: full
+    pr: 2771
+    deliverable: "area restored from the orchestrator's backup on the new pod after a pod+volume loss, briefing area sentence; kind C7: coordinator pod and claim deleted, notes/old.md and its commit restored (D15, split D17)"
+    state: merged
+tasks:
+  - id: spec
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: spec quality checklist
+        status: run
+        result: pass except one NEEDS CLARIFICATION (FR-006)
+  - id: plan
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: M12a state check (origin/main 6d4da4ea1)
+        status: run
+        result: "not merged; design branch origin/claude/project-thread-794ikq read (plan/tasks CLEAN)"
+  - id: M1-T001-T004
+    unit: milestone unit M1 (local branch m1-2460, stacked on design head 9ebbd53e6)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo fmt --check
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: cargo test -p micold-core --lib (coordinator_area_tests, briefing) and --test main
+        status: run
+        result: "pass; 2 unrelated failures (settings_refuses_save_over_failed_read, settings_write_is_logged) because the cloud container runs as root, unreadable files stay readable"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind/kubectl unavailable in the cloud container; CI with run-e2e (T013 not written yet)"
+  - id: M1-T007-T010
+    unit: milestone unit M1 part 2 (local branch m1-2460)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo fmt --check
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-daemon --lib, --test main, --test one_session_per_worktree, --test cleared_session_restart"
+        status: run
+        result: "pass (746, 154, 36, 2); T007 red against a todo!() stub (8 failed), T009 red shown by mutation (refusal and identity filter removed: 2 failed)"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind/kubectl unavailable in the cloud container; T013 waits on M12a"
+  - id: M1-T005-T006-T011-T014
+    unit: milestone unit M1 part 3 (local branch m1-2460, merged origin/main e0129748b with M12a)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: M12a state check
+        status: run
+        result: "merged on origin/main as e0129748b (#2735); merged into m1-2460 at 543bf80c1, protocol 117 -> 118 after #2452"
+      - gate: cargo fmt --check; cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-core --lib; --test main schema_hash protocol_roundtrip client_api"
+        status: run
+        result: "pass (2389; 87; 11)"
+      - gate: "cargo test -p micold-daemon --test orchestrator: coordinator_runtime_store ws_coordinator ws_migration store_migrations ws_viewer"
+        status: run
+        result: "pass; T005 red against todo!() stubs (2 failed), T011 red by mutation (implicit refusal and pending send removed: 2 failed)"
+      - gate: "scripts/tests/e2e-inventory.test.sh, e2e-kind-common.test.sh; scripts/check-doc-set-complete.sh"
+        status: run
+        result: pass
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
+  - id: M1-review-r1-fixes
+    unit: milestone unit M1 part 4 (local branch m1-2460, PR #2737)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo fmt --check; cargo check --workspace --all-targets
+        status: run
+        result: pass
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: pass
+      - gate: "cargo test -p micold-core --lib; -p micold-daemon --lib, --test main, --test one_session_per_worktree, --test orchestrator_route, --test orchestrator"
+        status: run
+        result: "pass (2390; 779, 154, 37, 24, 625+1); the one orchestrator failure (a_removal_reaches_an_offline_daemon_when_it_links_again, record_when timeout under full-suite load) passed 3/3 on rerun of ws_coordinator_runtime alone. New tests red first: core 1, state_area 2, one_session_per_worktree 2, ws_coordinator_runtime 3, relay 1 (check disabled); see tdd/cycle-log.md cycle 6"
+      - gate: kind e2e C1-C3
+        status: excluded
+        reason: "kind unavailable in the cloud container; CI kube-e2e provisioner shard with label run-e2e"
+  - id: M2-T015-T023
+    unit: "milestone unit M2 part 5 (branch claude/project-thread-5o3ifl): T015-T023 done, review round 1 fixed"
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo fmt --check; cargo check -p micold-daemon --all-targets
+        status: run
+        result: "part 1: pass; part 2: T017 pass"
+      - gate: cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings
+        status: run
+        result: "part 1: micold-core --lib --tests pass; part 2: micold-daemon --lib --tests pass"
+      - gate: "cargo test -p micold-core --lib coordinator_pod; -p micold-daemon --test orchestrator coordinator_"
+        status: run
+        result: "part 1: core coordinator_pod 18 passed (red 14 failed against todo!()); part 2: daemon crd_provisioner 11, orchestrator::config 30, coordinator_pods 5 passed (reds in cycle-log 9, 10); orchestrator coordinator_ recorded in part 5"
+      - gate: "part 3: cargo check -p micold-daemon --lib; cargo fmt; cargo test -p micold-daemon --lib coordinator_pods (6), --test provisioning_client_api (7, T020 red by mutation); -p micold-core --lib classify (27)"
+        status: run
+        result: pass
+      - gate: "part 3: scripts/api-types.sh (schema + TS regenerated); client jest provisionedDaemons + i18n (157), tsc --noEmit, eslint"
+        status: run
+        result: pass
+      - gate: "part 3: cargo clippy -p micold-core -p micold-daemon --lib --tests -D warnings"
+        status: run
+        result: "pass at d8587e207 (no diagnostics)"
+      - gate: "part 4: cargo test -p micold-daemon --test orchestrator coordinator_pods:: (T018, 3; red by mutation 2 failed); cargo fmt --check; cargo clippy -p micold-daemon --lib --tests -D warnings"
+        status: run
+        result: pass
+      - gate: "scripts/tests/e2e-images.test.sh (34), e2e-inventory.test.sh, e2e-kind.test.sh (59), e2e-kind-common.test.sh (15); bash -n of the shard; check-doc-set-complete.sh"
+        status: run
+        result: "pass (shellcheck and helm not installed here: CI's lint and chart-check)"
+      - gate: "part 5 (review r1 fixes): cargo fmt --check; cargo clippy -p micold-core -p micold-daemon --lib --tests -D warnings; scripts/api-types.sh --check; check-doc-set-complete.sh"
+        status: run
+        result: pass
+      - gate: "part 5: cargo test -p micold-daemon --lib coordinator_ (15); --test orchestrator coordinator_ (Verify: 19 passed, 1 ignored Postgres); --test orchestrator coordinator_runtime_store; --test provisioning_client_api (7); -p micold-core --test main schema_hash (26); client jest provisionedDaemons + i18n (157)"
+        status: run
+        result: "pass; reds in tdd/cycle-log.md cycle 13 and cycle 11. ws_coordinator_runtime::a_removal_reaches_an_offline_daemon_when_it_links_again (M1) failed 2 of 5 runs here ('d1 never became ready', a wait on the relinked daemon's record), passed in the other 3: the flake M1's ledger row names, untouched by M2"
+      - gate: kind e2e C4-C6 (coordinator shard)
+        status: excluded
+        reason: kind/kubectl unavailable in the cloud container; CI kube-e2e coordinator shard with label run-e2e
+      - gate: full workspace test (scripts/gate.sh)
+        status: excluded
+        reason: cloud container without mise/nextest; CI is the full gate
+  - id: M3-T024-T032
+    unit: "milestone unit M3 parts 1-2 (branch claude/project-thread-y9068y, from origin/main 5602439ba; M2 squash 3d606be67)"
+    model: opus
+    effort: high
+    executes: unit
+    state: running
+    gates:
+      - gate: "cargo fmt --check; cargo clippy -p micold-core -p micold-daemon --lib --tests -D warnings"
+        status: run
+        result: "part 6 (CI red fix, 3f19e95c4): fmt pass; clippy -p micold-daemon --lib --tests -D warnings pass. part 5 (A3 F1 fix, d10f19078): fmt pass; clippy -p micold-daemon pass. part 2: fmt pass; clippy pass (0 warnings). part 3 (review fixes): fmt pass; clippy pass. part 4 (round-2 fixes, 4342d51fa): fmt pass; clippy -p micold-daemon pass"
+      - gate: "cargo test -p micold-core --lib coordinator_pod briefing; -p micold-daemon --lib config:: coordinator_ list::; --test orchestrator coordinator; --test provisioning_client_api, provisioning_version, provisioning_stop_remove"
+        status: run
+        result: "part 6 (CI red fix): --test one_session_per_worktree coordinator 1 (red on 007a4892e as in CI, test corrected to FR-009/FR-018); --test main state_area 9 (new characterization test). part 5 (A3 F1 fix): --test orchestrator coordinator 35 (+1 ignored, new clearing_unlinked_since_keeps_every_other_field red first: no such method); daemon lib coordinator_ 22. part 4 (round-2 fixes): daemon lib coordinator_ 22, hosts_tests 2; --test orchestrator coordinator 34 (+1 ignored); provisioning_stop_remove 8, provisioning_version 6, provisioning_client_api 7; 5 fix tests red first (cycle 15). part 3: core coordinator_pod 32 + briefing 8; daemon lib coordinator_pods/coordinator_hooks/hosts 15, config/list/coordinator_ 61; --test orchestrator coordinator 33 (+1 ignored); 10 fix tests red first (cycle 14). part 2: core coordinator_pod 30 + briefing 8 pass; daemon lib 56 pass; orchestrator coordinator 31 pass, 1 ignored (coordinator_pods 10: T026, T027 x2, T029 x2 new); provisioning suites 7+6+8 pass. T026 was red first on the real code: the session probe hid area sessions (fixed in list.rs), and the briefing named a local project's daemon (fixed in briefing.rs)"
+      - gate: "bash -n scripts/e2e-kind-coordinator.sh; scripts/tests/e2e-kind.test.sh, e2e-kind-common.test.sh"
+        status: run
+        result: "part 6: bash -n both kind scripts, e2e-kind.test.sh and e2e-kind-common.test.sh pass. pass (59 cases, 15 cases); helm absent here, chart suites left to CI"
+      - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
+        status: run
+        result: complete
+      - gate: kind e2e C7-C9 (coordinator shard)
+        status: excluded
+        reason: kind/kubectl unavailable in the cloud container; CI kube-e2e coordinator shard with label run-e2e
+      - gate: full workspace test (scripts/gate.sh)
+        status: excluded
+        reason: cloud container without mise/nextest; CI is the full gate
+  - id: M4-amendment
+    unit: "plan amendment M4 (branch claude/project-thread-8brp6o, from origin/main 26665b315; previous PR #2755 merged 26665b315)"
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-analyze (amendment)
+        status: run
+        result: "0 CRITICAL, 2 HIGH, 5 MEDIUM; all fixed (area sentence for any restored start, restore_failed replace rule, .git/info/exclude on restore, SC-007 second-half test claim, resumed restore head compare, over-cap tests, accepted send-all cost)"
+      - gate: "branch-start.sh"
+        status: excluded
+        reason: "cloud thread: gh unauthenticated; orchestrator said skip; branch at origin/main 26665b315"
+      - gate: "amendment review round 1"
+        status: run
+        result: "CHANGES: F1 MAJOR (restore code in coordinator_hooks.rs Ports::session, first briefing rendered there; coordinator_runtime.rs unchanged), F2 MAJOR (split M4/M5, D17), F3 MINOR (no-answer restore decided by session start's area_created, no cause), F4 MINOR (picture_bytes::option), F5 MINOR (one pending slot per coordinator + one writer task; ordering test). All fixed."
+      - gate: "amendment review round 2"
+        status: run
+        result: "CLEAN with 3 MINOR (restore capability wording, clarifications heading, wrap); fixed, prose only, a67d7f02b"
+  - id: M4
+    unit: "milestone M4 T033-T040 (branch claude/project-thread-8brp6o; previous PR #2755 merged 26665b315)"
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "cargo check --workspace --all-targets"
+        status: run
+        result: green
+      - gate: "cargo fmt --check"
+        status: run
+        result: green
+      - gate: "clippy -p micold-core -p micold-daemon --all-targets -D warnings"
+        status: run
+        result: green
+      - gate: "targeted tests: core lib + main schema_hash; daemon lib area_backup/link; --test state_area; --test one_session_per_worktree an_area_backup; --test orchestrator coordinator_area_backup, coordinator_runtime_store, store_migrations"
+        status: run
+        result: "green: core lib 111, core main 91, daemon lib 10, main state_area 12, one_session_per_worktree area 5, orchestrator 54 (+3 Postgres ignored); e2e-kind.test.sh 59, e2e-kind-common.test.sh 15"
+      - gate: "review fixes (part 2): daemon lib area_backup dial::tests link::tests; --test orchestrator coordinator_area_backup; --test one_session_per_worktree an_area_backup; --test main state_area; core lib coordinator_area_bundle, core --test main; fmt; clippy core+daemon -D warnings; check-doc-set-complete"
+        status: run
+        result: "green at 2016bb7a6: 26, 7, 1, 12, 3; core main 2139 passed, 2 failed (settings chmod tests fail as root only, unrelated); fmt, clippy, doc-set clean"
+      - gate: "kind e2e C4 (coordinator shard)"
+        status: excluded
+        reason: "no cluster in the cloud container; CI runs it on the run-e2e label"
+      - gate: "scripts/gate.sh / full workspace tests"
+        status: excluded
+        reason: "unit rule: CI is the gate; cloud override (no mise, no nextest)"
+  - id: M5
+    unit: "milestone M5 T041-T048 (worktree /home/user/wt-m5, branch m5-2460 pushed to claude/project-thread-8brp6o; previous PR #2756 merged 521f5ddd6, merged in with -s ours); two units (part 1 T041-T046, part 2 T045 rest, T047, T048, contract)"
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "part 1: fmt; clippy -p micold-core -p micold-daemon --all-targets -D warnings; core lib + main; daemon --test main state_area, one_session_per_worktree restore, lib coordinator_hooks, --test orchestrator coordinator_*"
+        status: run
+        result: "green (tdd/cycle-log.md M5)"
+      - gate: "part 2: --test orchestrator coordinator_pods"
+        status: run
+        result: "green, 16 passed (2 new tests red first with the restore skipped)"
+      - gate: "part 2: scripts/autopilot/scoped-gate.sh (scope workspace: fmt, clippy core + workspace -D warnings, cargo test --workspace)"
+        status: run
+        result: "fmt and both clippy runs green; tests stopped at core --test main: 2143 passed, 2 failed (settings_refuses_save_over_failed_read, settings_write_is_logged: chmod tests fail as root only, unrelated, as at M4)"
+      - gate: "bash scripts/tests/e2e-kind.test.sh, e2e-kind-common.test.sh"
+        status: run
+        result: green
+      - gate: "scripts/check-doc-set-complete.sh origin/main HEAD"
+        status: run
+        result: complete
+      - gate: "kind e2e C7 (coordinator shard)"
+        status: excluded
+        reason: "no cluster in the cloud container; CI runs it on the run-e2e label"
+  - id: close
+    unit: "close (worktree /home/user/wt-close, branch close-2460, stacked on M5 #2771 head a3b78fa42); converge skipped: every milestone has a CLEAN or MINOR-ONLY (fixed) review B"
+    model: opus
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: "plan-drift.sh M4 (521f5ddd6^..521f5ddd6, the squash parent: 26665b315..521f5ddd6 also spans main's merges) and M5 (521f5ddd6..a3b78fa42)"
+        status: run
+        result: "M4 six brace-form paths spelled out in drift-M4.md, then no drift; M5 no drift"
+      - gate: "speckit-tdd-verify (forked skill, M4/M5 diffs; M1-M3 acceptance coverage)"
+        status: run
+        result: "FAIL on strict TEST_AFTER (7, M4 squash; accepted), 1 surviving mutant killed by V1; tdd/verification.md"
+      - gate: "daemon --test main state_area:: (V1 test, green 17; red by mutation)"
+        status: run
+        result: green
+      - gate: "cargo fmt --check; scripts/check-doc-set-complete.sh origin/main HEAD; scripts/check-criteria-observables.sh spec.md"
+        status: run
+        result: "fmt clean; doc set complete; criteria check passes (spec has no observables table)"
+      - gate: "cargo-mutants"
+        status: excluded
+        reason: "not installed in the cloud container; 2 deliberate mutants instead"
+      - gate: "full workspace tests, kind e2e"
+        status: excluded
+        reason: "unit rule: CI is the gate"
+decisions:
+  - id: D17
+    phase: plan
+    question: "M4 (area backup and restore) is far over the ~800 changed-line guide (milestones.md rule 3; review round 1 F2): split?"
+    answer: "Split along US6's acceptance scenarios. M4 = backup (T033-T040: CoordinatorAreaBundle + coordinator-area-backup/1 + bump, picture_bytes::option, bundle(), dirty mark, debounce sender, Inbound::AreaBundle, area_backups.rs with per-coordinator ordering, migration 0020, runtime view, removal; US6.1, .3 kept bytes, .5, .6; kind C4 backup head). M5 = restore (T041-T048: CoordinatorAreaRestore + answer + coordinator-area-restore/1 (daemon-announced, so an M4 daemon is never asked) + a second bump, restore(), restore conversation, Ports::session restore and area sentence, restore_failed; US6.2, .3 restore, .4; kind C7 pod and claim deleted, area content restored). Each tier full, each its own e2e. Estimate: M4 ~1,000 changed lines (core ~120, daemon ~300, orchestrator ~300, tests ~250, e2e+docs ~50), M5 ~950 (core ~100, daemon ~250, orchestrator ~250, tests ~300, e2e+docs ~50); neither splits further without cutting by layer (rule 9) or shipping a half with nothing observable (a bundle sent but not stored, a restore with no backup to send)."
+    by: agent-resolved
+    evidence: "orchestrator prompt for part 2 (split M4 backup / M5 restore); review round 1 F2; milestones.md rules 3 and 9; flows/switch.md cap"
+  - id: D16
+    phase: plan
+    question: "M4 amendment: what does 'the coordinator volume may be pod-scoped' require, which areas are backed up, and what happens on a failed restore?"
+    answer: "No DaemonTemplate change: instances already use retention delete and recovery deletes the old instance, so the claim goes with it; FR-025 makes correctness volume-independent, a claim-less (emptyDir) storage kind is a follow-up near D14. Only the current dedicated instance's daemon's bundles are kept (hand-started areas are not backed up; daemon sends for all, orchestrator drops). A relink with a fresh volume stays a loss (FR-008 unchanged), restore happens on the new instance. A bundle the new daemon cannot verify: fresh area, backup cause restore_failed, the new area's bundle then replaces it."
+    by: agent-resolved
+    evidence: "crates/micold-core/src/daemon_instance/spec.rs Storage {size, class_name, retention delete|keep}; crates/micold-core/src/kube/ claim handling; D14, D15; speckit-analyze F2"
+  - id: D15
+    phase: milestones
+    question: "Back up the coordinator's state area to the orchestrator?"
+    answer: "jaro 2026-12-18 (card): 'Add as M4 after M1-M3'. After M1-M3 merge, add milestone M4 in this run: the daemon sends a git bundle of the area over the existing link after each commit (debounced, size-capped); the orchestrator stores the latest per coordinator; on recovery it sends it back and the daemon clones from it; the coordinator pod volume may then be pod-scoped. Needs a spec+plan amendment (FR-019 'no push'), a fresh review round, tasks, and a kind e2e step (pod killed, area content restored). Same merge-on-green approval."
+    by: user
+    evidence: "jaro's card answer cmsg_01RyHdfvmnDGyHasLedRFLeQRg1fQAxxwu4zz2sfSQPGGp; messages cmsg_01RyHdfvmnDGyHasLedRFLeQRnLGpK3PJDjpHWgGGwC3Qj, cmsg_01RyHdfvmnDGyHasLedRFLeQ65pzbcBrJ1UvaVqbhTp4g7"
+  - id: D14
+    phase: milestones
+    question: "What volume does a daemon pod use?"
+    answer: "jaro 2026-12-18: 'Deamon can use volume that will be removed when pod is dropped' then 'I mean e.g. for workers'. Worker pods (later, out of this cut) may use pod-lifetime volumes. Coordinator pods are unchanged: plan as reviewed (D5 retention delete, D10/R9 relink path); a lost daemon pod is still rebuilt from orchestrator state."
+    by: user
+    evidence: "jaro's messages cmsg_01RyHdfvmnDGyHasLedRFLeQPvkNDrg3NMnUNEsLdgHSRS and cmsg_01RyHdfvmnDGyHasLedRFLeQ85g3bz3RSyjWKLseJhiteB"
+  - id: D13
+    phase: milestones
+    question: "M12a #2451 is not on origin/main (plan Merge order: no milestone starts before it). Start M1?"
+    answer: "Build the M12a-independent part now (T001-T004 core wire and briefing, T007-T010 daemon state area); T005/T006 (migration number and FK to coordinators), T011/T012 (CoordinatorStore::get, implicit/removed, remove_coordinator), T013 (C1 needs create_coordinator) and T014 wait for M12a. Commit locally only; no PR until M12a lands."
+    by: agent-resolved
+    evidence: "orchestrator dispatch prompt (build against what M1 needs, record what waits on M12a); gh api pulls/2728 (draft, specs only)"
+  - id: D1
+    phase: spec
+    question: Is orchestrator or daemon state the recovery source for coordinator pods?
+    answer: Orchestrator state only; daemon state may be lost (relaxes #2309 for coordinator pods)
+    by: user
+    evidence: "issue #2460 thread, jaro 2026-12-18"
+  - id: D2
+    phase: spec
+    question: Does the implicit M5 coordinator get a pod?
+    answer: No; only coordinators created through create_coordinator
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/spec.md#Clarifications"
+  - id: D3
+    phase: spec
+    question: Attempt bound for never-enrolling coordinator pods
+    answer: "3 consecutive failed attempts per series, then failed; a series begins at create, user start, or a loss after >= 10 min running (round 1 F2)"
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/spec.md#Assumptions"
+  - id: D4
+    phase: spec
+    question: How does D1 fit Constitution Principle II (sessions restorable across daemon restarts)?
+    answer: "Durable state is orchestrator state, as II says; the pod-loss case starts a briefed new session instead of restoring the old one: a deviation the plan records in Complexity Tracking"
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/spec.md#Clarifications; jaro 2026-12-18"
+  - id: D5
+    phase: spec
+    question: Coordinator instance storage retention
+    answer: "delete required; template keep makes the coordinator failed with a shown cause (round 1 F1)"
+    by: agent-resolved
+    evidence: "spec.md FR-007; #2689 FR-010"
+  - id: D6
+    phase: clarify
+    question: "Where does the coordinator session run on its pod before M14 (#2453)?"
+    answer: "Build M14's local cut here as milestone 1 (Refs #2453): state area = worktree of a local git repo on the coordinator's daemon, session bound to it; lost with the daemon, recreated empty on recovery, briefing from orchestrator state"
+    by: user
+    evidence: "decision card, jaro 2026-12-18, option Build M14 here first; spec.md FR-017 to FR-021"
+  - id: D7
+    phase: clarify
+    question: "Coordinator with no selected project?"
+    answer: "Allowed at creation and when emptied while running; session runs in its state area, briefing says it has no projects"
+    by: user
+    evidence: "decision card, jaro 2026-12-18; spec.md FR-021"
+  - id: D8
+    phase: clarify
+    question: "Does a project-less state area conflict with Principle III?"
+    answer: "No; plan records it in Constitution Check as the III amendment the 2286 plan names for M2/M14"
+    by: agent-resolved
+    evidence: "specs/2286-coordinator/plan.md principle III row; constitution III"
+  - id: D9
+    phase: clarify
+    question: "Removal of a coordinator without a dedicated pod: what happens to its state area?"
+    answer: "Runtime deletes it on each daemon that has one (online now, offline on relink); FR-020"
+    by: agent-resolved
+    evidence: "constitution III (clean up worktrees); #2453 body (move is M15)"
+  - id: D10
+    phase: plan
+    question: "A listener-repaired pod with a fresh volume relinks under the same identity: loss (US3.1) or relink (FR-009)?"
+    answer: "Loss: a coordinator daemon that relinks without its recorded state area lost its volume; relink with the area present keeps the instance; FR-008 amended"
+    by: agent-resolved
+    evidence: "specs/2689-crd-daemon-listener/spec.md US4; research.md R9"
+  - id: D11
+    phase: plan
+    question: "Orchestrator restart during a coordinator pod start: failed attempt (old Edge Case) or take-over (FR-005 closed list, FR-014)?"
+    answer: "Take-over: the interrupted row is started again on the same row, crd ensure adopts the instance; not counted; spec Edge Case amended"
+    by: agent-resolved
+    evidence: "FR-005, FR-014; provisioning/crd.rs ensure (AlreadyExists, same daemon id); core provisioning/state.rs Failed->Starting allowed"
+  - id: D12
+    phase: tasks
+    question: "Milestones M1 to M3 exceed the ~800 changed-line guide: split? (tasks review r1 F4)"
+    answer: "Estimates: M1 ~2500 lines (area + link messages + store + runtime service + generated schema + tests), M2 ~2400, M3 ~1500. Kept whole (milestones.md rule 3, 9): M1 has no split by acceptance scenario because scenario 1 alone needs the link messages, store, area and service to be observable, so any cut is by layer; M2 cannot ship US1 without US2's bound, since a start with no bound creates pods forever on a broken image, and both share the one step() machine and its test file; M3 recovery and removal share the per-coordinator task and the removing precedence (plan.md Milestones). Each keeps its own kind e2e step (C1-C3, C4-C6, C7-C9)."
+    by: agent-resolved
+    evidence: "milestones.md rules 3, 9; plan.md#Milestones; tasks.md"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: spec.md
+    head: 92a53226a1b8767bbc1a560a83097695d556e119
+    snapshot: "0c05d0b6a4dcde8c1555c3109880312aafc649a0:92a53226a1b8767bbc1a560a83097695d556e119"
+    verdict: pending
+  - review: Spec review
+    round: 1
+    scope: spec.md
+    snapshot: "0c05d0b6a4dcde8c1555c3109880312aafc649a0:92a53226a1b8767bbc1a560a83097695d556e119"
+    head: 919cb642e49b89841bdb1c17afba21b4680c408a
+    verdict: "CHANGES: F1-F4 MAJOR fixed, F5-F7 MINOR fixed"
+  - review: Spec review
+    round: 2
+    scope: spec.md
+    snapshot: "f15b336ae932dcd8f9164e70c327f0d59036b84d:919cb642e49b89841bdb1c17afba21b4680c408a"
+    head: 919cb642e49b89841bdb1c17afba21b4680c408a
+    verdict: pending
+  - review: Spec review
+    round: 2
+    scope: spec.md
+    snapshot: "f15b336ae932dcd8f9164e70c327f0d59036b84d:919cb642e49b89841bdb1c17afba21b4680c408a"
+    head: 81b1edc22edde6a297150bab6e481a1bba6b1a19
+    verdict: "CLEAN: F1 MINOR fixed (US2 scenario 5)"
+  - review: Plan review
+    round: 1
+    scope: plan.md research.md data-model.md contracts/ quickstart.md
+    head: abaa23544d186246bd1bd59d68a5bc92d4f013ea
+    snapshot: "e587d8e3c4e398917c0558aaad53d3cf2a1d5a8b:abaa23544d186246bd1bd59d68a5bc92d4f013ea"
+    verdict: pending
+  - review: Plan review
+    round: 1
+    scope: plan.md research.md data-model.md contracts/ quickstart.md
+    snapshot: "e587d8e3c4e398917c0558aaad53d3cf2a1d5a8b:abaa23544d186246bd1bd59d68a5bc92d4f013ea"
+    head: 0e106751a054bcaf72b4862540cfbfda9a047c42
+    verdict: "CHANGES: F1-F4 MAJOR fixed (F3 take-over, D11 amends spec Edge Case), F5-F7 MINOR fixed"
+  - review: Plan review
+    round: 2
+    scope: "plan.md research.md data-model.md contracts/ quickstart.md spec.md (D11)"
+    snapshot: "d5ae30593be3048517207174aa016999b96d7742:0e106751a054bcaf72b4862540cfbfda9a047c42"
+    head: 0e106751a054bcaf72b4862540cfbfda9a047c42
+    verdict: pending
+  - review: Plan review
+    round: 2
+    scope: "plan.md research.md data-model.md contracts/ quickstart.md spec.md (D11)"
+    snapshot: "d5ae30593be3048517207174aa016999b96d7742:0e106751a054bcaf72b4862540cfbfda9a047c42"
+    head: fb76fc6b3c49b4de46b2bac1b976409f9cb159e7
+    verdict: "CLEAN: F1 F2 MINOR fixed (prose only)"
+  - review: Tasks review
+    round: 1
+    scope: tasks.md plan.md checklists/
+    snapshot: "8e795680e0456fb40165c36eb9a3c24e1ddd545d:fb76fc6b3c49b4de46b2bac1b976409f9cb159e7"
+    head: 3116c9734626f27f3fda4acbb1dbbdfe06bfa671
+    verdict: "CHANGES: F1-F4 MAJOR fixed (F4 kept whole, D12), F5-F7 MINOR fixed"
+  - review: Tasks review
+    round: 2
+    scope: "tasks.md plan.md checklists/ (fix diff)"
+    snapshot: "121be784be5dc01db7990cda01bbbc5fcd0d52ad:3116c9734626f27f3fda4acbb1dbbdfe06bfa671"
+    head: 3116c9734626f27f3fda4acbb1dbbdfe06bfa671
+    verdict: pending
+  - review: Tasks review
+    round: 2
+    scope: "tasks.md plan.md checklists/ (fix diff)"
+    snapshot: "121be784be5dc01db7990cda01bbbc5fcd0d52ad:3116c9734626f27f3fda4acbb1dbbdfe06bfa671"
+    head: 503e18f986ebdfc47e0123f8553967e18b370127
+    verdict: "CLEAN: 1 MINOR fixed (stale pending row dropped)"
+  - review: Review A M1 (code-review high)
+    round: 1
+    scope: "origin/main...HEAD"
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 225bf777a9f35488d55603c9b30de9cb51f94d47
+    verdict: pending
+  - review: Review B M1 (conformance)
+    round: 1
+    scope: "origin/main...HEAD"
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 225bf777a9f35488d55603c9b30de9cb51f94d47
+    verdict: pending
+  - review: "Review A M1 (code-review high)"
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 6eafcc44a28a5bdc000896e3bc26fb1dc547c523
+    verdict: "CHANGES: F1-F4 MAJOR fixed, F5-F6 MINOR fixed"
+  - review: "Review B M1 (conformance)"
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "07103cb22bacc6ac2e25989604d45e73121020e4:225bf777a9f35488d55603c9b30de9cb51f94d47"
+    head: 6eafcc44a28a5bdc000896e3bc26fb1dc547c523
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M1.md), F2 MINOR fixed (tdd/cycle-log.md)"
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: 880211ab753215aec4728fea37b4ce0cb1ae8c36
+    verdict: pending
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: 880211ab753215aec4728fea37b4ce0cb1ae8c36
+    verdict: pending
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: "CHANGES: F1 MAJOR fixed (running daemon recorded in runtime instance; test red then green)"
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 2
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M1.md full paths; plan-drift exit 0)"
+  - review: "Review A M1 (code-review, fix diff)"
+    round: 3
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: CLEAN
+  - review: "Review B M1 (conformance, fix diff)"
+    round: 3
+    scope: origin/main...HEAD
+    snapshot: "5c5f775a6e16eaaad1cb52ca55880cc43ee6a568:880211ab753215aec4728fea37b4ce0cb1ae8c36"
+    head: e3a8f6590d67b245bbdb0cb59642e4c61a2ed933
+    verdict: CLEAN
+  - review: Review A M2 (code-review high)
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "6a5f29d1d957989fbd25516af98e8e414432e780:854c7fc24a6ca404a99cad62acbd2e6852a31789"
+    head: 854c7fc24a6ca404a99cad62acbd2e6852a31789
+    verdict: pending
+  - review: Review B M2 (conformance)
+    round: 1
+    scope: origin/main...HEAD
+    snapshot: "6a5f29d1d957989fbd25516af98e8e414432e780:854c7fc24a6ca404a99cad62acbd2e6852a31789"
+    head: 854c7fc24a6ca404a99cad62acbd2e6852a31789
+    verdict: pending
+  - review: "Review A M2 (code-review high)"
+    round: 1
+    scope: M2
+    snapshot: "6a5f29d1d957989fbd25516af98e8e414432e780:854c7fc24a6ca404a99cad62acbd2e6852a31789"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: "CHANGES: F1-F6 MAJOR fixed (F1 conditional writes, F2 restart over failed only, F3 instance removed unrecorded and record stored before next tick, F4 transient insert uncounted, F5 removed coordinator owns no daemon, F6 pods_unavailable); F3 occupied-as-success left to M3 T028 (drift-M2.md)"
+  - review: "Review B M2 (conformance)"
+    round: 1
+    scope: M2
+    snapshot: "6a5f29d1d957989fbd25516af98e8e414432e780:854c7fc24a6ca404a99cad62acbd2e6852a31789"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: "CHANGES: F1 MAJOR fixed (as A F5), F2 F3 MAJOR fixed (US2.3 and US1.2 wire tests, red by mutation), F4 MAJOR fixed (cycle 11 red by mutation), F5 MINOR fixed (Verify recorded: 19 passed, 1 ignored)"
+  - review: "Review A M2 (code-review, fix diff)"
+    round: 2
+    scope: M2
+    snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: pending
+  - review: "Review B M2 (conformance, fix diff)"
+    round: 2
+    scope: M2
+    snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: pending
+  - review: "Review A M2 (code-review, fix diff)"
+    round: 2
+    scope: M2
+    snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: "CLEAN: F1 MINOR fixed (docs/user-guide/coordinators.md re-wrapped)"
+  - review: "Review B M2 (conformance, fix diff)"
+    round: 2
+    scope: M2
+    snapshot: "c8442a1160caf2ac34fa832de68b6c3b8eb4511c:e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1"
+    head: e9515cf9bfa4ee6b7e6bd2e706f9d801ecb5d8c1
+    verdict: "CHANGES: F1 MAJOR fixed (coordinator_runtime_store.rs recorded in drift-M2.md; plan-drift.sh M2 now prints 'No plan drift for M2', the check the finding named)"
+  - review: "Review A M3 (code-review high)"
+    round: 1
+    scope: M3
+    snapshot: "4a4e6182faf2ca4a2f959cfb0368c788cf3b4082:13ffebc342c5b566adfe31adb8020825db739882"
+    head: a1e788b9b8aa7402b58d8a722980707c4a91ce6b
+    verdict: "CHANGES: F1 BLOCKER, F2-F8 MAJOR, all fixed (effects of the answer queued; Driven one task; retire releases first, Err records no loss; release bool keeps removing; linked Option; probe live only + area restart archives an ended session; third end Retire + removal stops units; loss clears last_briefing); +2 more cut off, round 2 finds them"
+  - review: "Review B M3 (conformance, sonnet)"
+    round: 1
+    scope: M3
+    snapshot: "4a4e6182faf2ca4a2f959cfb0368c788cf3b4082:13ffebc342c5b566adfe31adb8020825db739882"
+    head: a1e788b9b8aa7402b58d8a722980707c4a91ce6b
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M3.md file drift: crd.rs/ws.rs unchanged with reasons, unplanned files listed); F2 MINOR fixed (PodPorts::revoke, asserted in two task tests)"
+  - review: "Review A M3 (code-review high)"
+    round: 2
+    scope: M3
+    snapshot: "24e0f1622f914d93b9fe87821d9a4312b5d92932:a1e788b9b8aa7402b58d8a722980707c4a91ce6b"
+    head: 4342d51facf9ab0ffda8e7d9d4ba0fce7f102d00
+    verdict: "CHANGES: F1-F5 MAJOR, F6 MINOR, all fixed with red-first tests (probe Every vs Live; Ticked::Retiring keeps the answer; load Err ticks again; boot clears unlinked_since; session-end briefing lists units on every daemon; repeated retire names units stopped before). Full round for the +2 cut off: does not count toward the limit"
+  - review: "Review B M3 (conformance, sonnet)"
+    round: 2
+    scope: M3
+    snapshot: "24e0f1622f914d93b9fe87821d9a4312b5d92932:a1e788b9b8aa7402b58d8a722980707c4a91ce6b"
+    head: 4342d51facf9ab0ffda8e7d9d4ba0fce7f102d00
+    verdict: "CHANGES: F1 MAJOR fixed (drift-M3.md records ws_coordinator_runtime.rs and the round-2 fixes; every plan-drift.sh UNPLANNED path has a drift entry)"
+  - review: "Review A M3 (code-review high)"
+    round: 3
+    scope: M3
+    snapshot: "547226e9c0d3b5a9de75efab743e23c39e75002b:4342d51facf9ab0ffda8e7d9d4ba0fce7f102d00"
+    head: d10f190781612238133710bd16879b3501b6bc1a
+    verdict: "CLEAN: every round-2 fix holds; F1 MINOR fixed in d10f19078 (boot clear uses a narrow clear_unlinked_since store call guarded by state, a failed clear is logged and the loop drives every row; red-first store test). Second counted round"
+  - review: "Review B M3 (conformance, sonnet)"
+    round: 3
+    scope: M3
+    snapshot: "547226e9c0d3b5a9de75efab743e23c39e75002b:4342d51facf9ab0ffda8e7d9d4ba0fce7f102d00"
+    head: d10f190781612238133710bd16879b3501b6bc1a
+    verdict: "CLEAN: B2 F1 fix holds; Verify re-run green"
+  - review: "Review A M3 (code-review high, CI red fix)"
+    round: 4
+    scope: "M3 CI red fix 007a4892e..3f19e95c4"
+    snapshot: "fe8c962747d82ceb0fc5de4233bd938dc8911409:3f19e95c45e2da3679f1523457a9b3c9471f4714"
+    head: 3f19e95c45e2da3679f1523457a9b3c9471f4714
+    verdict: "CLEAN (2 MINOR, not acted on: C2 confirmed-stop reply unchecked, co_fresh_area accepts any carried 'Update ledger.md' commit). Was: scoped re-review of the red-CI fix (run 50458405867): M1 area test expected Busy after a stop (FR-009 restart replaces); kind C2 stop must confirm the area session (T026 probe); kind C7 a new area has root+layout+ledger commits, not one. Does not count toward the limit unless it finds a BLOCKER or MAJOR"
+  - review: "Review M4 amendment (spec+plan+tasks)"
+    round: 1
+    scope: specs/2460-coordinator-pods amendment diff vs 26665b315
+    snapshot: "2ac6d2e18d936ba0c50e4f5a373d832c7dd41c5a:26665b3154695d57864ae1b1267522a5627a0950"
+    head: 424ccd1f8a95666182b00dbf3c34402a8bfa9895
+    verdict: "CHANGES: 2 MAJOR (F1 restore code location, F2 M4 size) + 3 MINOR (F3 no-answer restore, F4 Option bytes helper, F5 bundle ordering); all fixed in 424ccd1f8a95666182b00dbf3c34402a8bfa9895"
+  - review: "Review M4/M5 amendment (spec+plan+tasks)"
+    round: 2
+    scope: "fix diff of round 1 (F1-F5, M4/M5 split)"
+    snapshot: "93213241a278fa2c972d8fe2d90a29d784c9db7d:424ccd1f8a95666182b00dbf3c34402a8bfa9895"
+    head: 424ccd1f8a95666182b00dbf3c34402a8bfa9895
+    verdict: pending
+  - review: "Review M4/M5 amendment (spec+plan+tasks)"
+    round: 2
+    scope: design
+    snapshot: "93213241a278fa2c972d8fe2d90a29d784c9db7d:424ccd1f8a95666182b00dbf3c34402a8bfa9895"
+    head: a67d7f02b0a51d976dd21bdf15eebd11472a1c59
+    verdict: "CLEAN: 3 MINOR (F1 restore capability wording, F2 clarifications heading, F3 wrap) fixed, prose only, in a67d7f02b"
+  - review: "Review A M4 (code-review high)"
+    round: 1
+    scope: M4
+    snapshot: "e3f6d93519d32d3245a788158eea8e6030db0e26:d89dc5d25c12dae0ece8c48877cb92b424398cd2"
+    head: d89dc5d25c12dae0ece8c48877cb92b424398cd2
+    verdict: pending
+  - review: "Review B M4 (conformance)"
+    round: 1
+    scope: M4
+    snapshot: "e3f6d93519d32d3245a788158eea8e6030db0e26:d89dc5d25c12dae0ece8c48877cb92b424398cd2"
+    head: d89dc5d25c12dae0ece8c48877cb92b424398cd2
+    verdict: pending
+  - review: "Review A M4 (code-review high)"
+    round: 1
+    scope: M4
+    snapshot: "e3f6d93519d32d3245a788158eea8e6030db0e26:d89dc5d25c12dae0ece8c48877cb92b424398cd2"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: "CHANGES: F1 MAJOR (one 5.4 MiB frame vs 9 s write deadline), F2 MAJOR (unbounded pending), F3 MINOR (size/cap unchecked); all fixed in 000c488bf (parts of 256 KiB on a backup queue served last; per-link Joining with cap and size check; 64 MiB pending budget), red-first"
+  - review: "Review B M4 (conformance)"
+    round: 1
+    scope: M4
+    snapshot: "e3f6d93519d32d3245a788158eea8e6030db0e26:d89dc5d25c12dae0ece8c48877cb92b424398cd2"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: "CHANGES: F1 MAJOR (no red evidence; red re-taken for daemon behaviours, drift entry for the rest), F2/F3 MAJOR and F4 MINOR (drift-M4.md entries), F5 MINOR (guide re-wrap); all fixed in 2016bb7a6"
+  - review: "Review A M4 (code-review high)"
+    round: 2
+    scope: "M4 round-1 fix diff (d89dc5d25..2016bb7a6)"
+    snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: pending
+  - review: "Review B M4 (conformance)"
+    round: 2
+    scope: "M4 round-1 fix diff (d89dc5d25..2016bb7a6)"
+    snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: pending
+  - review: "Review A M4 (code-review high)"
+    round: 2
+    scope: "M4 round-1 fix diff (d89dc5d25..2016bb7a6)"
+    snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: CLEAN
+  - review: "Review B M4 (conformance)"
+    round: 2
+    scope: "M4 round-1 fix diff (d89dc5d25..2016bb7a6)"
+    snapshot: "1d2fb4b64fa49a8c9d7b4f0db4e16b17bb019951:2016bb7a6849e1da61df85c03a62886f6c10e02c"
+    head: 2016bb7a6849e1da61df85c03a62886f6c10e02c
+    verdict: "CLEAN: one MINOR (64 MiB PENDING_BUDGET only in drift-M4.md), accepted"
+  - review: "Review A M5 (code-review high)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe
+    verdict: pending
+  - review: "Review B M5 (conformance)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe
+    verdict: pending
+  - review: "Review A M5 (code-review high)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "CHANGES: 1 MAJOR (F1 unreadable backup treated as none); fixed in 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+  - review: "Review B M5 (conformance)"
+    round: 1
+    scope: M5
+    snapshot: "c94df9223aa53196d3ad068d50593faad30e3649:21eb8210ee97dc39d8fb7d7e18fd3eb1c00fc5fe"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "CHANGES: 1 MAJOR (F1 drift-M5.md unplanned files, T045 path) + 2 MINOR (F2 InvalidInput doc, F3 second impl Joining); all fixed in 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+  - review: "Review A M5 (code-review high)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: pending
+  - review: "Review B M5 (conformance)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: pending
+  - review: "Review A M5 (code-review high)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "MINOR-ONLY: F1 failed-start wording (attempt counted for a not-Running pod); fixed in 6549f5fe9"
+  - review: "Review B M5 (conformance)"
+    round: 2
+    scope: M5
+    snapshot: "a5244f10fa42854de0d9725c2d0838341c973148:8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf"
+    head: 8eaf1bf0d5bc59bf3f37bea7a41ae0d93f7abddf
+    verdict: "MINOR-ONLY: F1 notes/old.md drift line; fixed in 6549f5fe9"
+  - review: "Review close (fresh, sonnet)"
+    round: 1
+    scope: close
+    snapshot: "a0321325840c9b06a66678255ba41e4ac1d50f93:e0d8acf21fa5386caa44d9863551f8448d288be1"
+    head: e0d8acf21fa5386caa44d9863551f8448d288be1
+    verdict: pending # orchestrator dispatches /tmp/scratch-2460/close-review-prompt.txt
+  - review: Close review
+    round: 1
+    scope: "2772"
+    snapshot: "a0321325840c9b06a66678255ba41e4ac1d50f93:e0d8acf21fa5386caa44d9863551f8448d288be1"
+    head: ac078e6b3c840a391693bfcdfa874fe326f0e9dd
+    verdict: "CLEAN: 2 MINOR (verification counts fixed; M5 state filled after merge)"
+declined:
+  - review: "Review A M4 round 1"
+    milestone: M4
+    finding: "F1, the part of its fix that would skip areas the orchestrator will not keep"
+    why: "A daemon cannot know whether it is a coordinator's current dedicated instance; the orchestrator's SQL statement decides it (drift-M4.md), and the new pending budget and one joining bundle per link bound what a non-current sender costs."
+handover: None.
+escalation: None.
+followups:
+  - "2460 close V2: take reds by mutation for the 7 TEST_AFTER behaviours (core CoordinatorAreaBundle serde and picture_bytes::option, StateArea::bundle, dirty marks, backup SQL store and view, set_restore_failed, restore capability announcement); evidence only (tdd/verification.md)."
+  - "2460 close V4: split the state_area race test (a_start_racing_a_restore_...) into one deterministic test per outcome."
+  - "2460 close V5: test that an unreadable backup on a Running pod leaves state and attempts unchanged and is retried next tick."
+  - "2460 close V6: write tdd/test-list.md mapping T033-T048 and US6.1-6.6 to their tests."
+  - "2460: kind e2e C4 (backup) and C7 (restore) run only on the run-e2e label; confirm both green once on main."
+  - "M5: CoordinatorAreaRestore carries the whole bundle orchestrator to daemon in one frame; give it the same parts (or a size-scaled write budget) as M4's backup (review A M4 F1). DONE in M5 unit 1: 256 KiB parts, one request each."

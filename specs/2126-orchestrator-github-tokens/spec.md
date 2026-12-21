@@ -6,6 +6,8 @@
 
 **Status**: Draft
 
+**Amended**: 2026-12-09 — #2309 (jaro: "the data for orchestrator and daemon should be in 100% stored at volume"; spec `specs/2309-state-survives-pod-loss/spec.md`) amends FR-023 and the M9 choices "sessions don't resume", "Restart opens a terminal session" and "no catalog file on the daemon": a daemon outside local mode keeps a per-session record file on its own volume (no project registry, no `projects.json`, no per-project settings, still stateless about projects), recovered Claude Code sessions are structured sessions that resume, and the orchestrator keeps its task book and handover notes on its volume.
+
 **Input**: Issue #2126. "do you have on road map to support multiple github tokens; it should work in way
 that tokens are owned by orchestrator and it can pass it to daemon based on projects; the daemon is kind
 of worker and can get a task from different projects" (jaro, 2026-12-04).
@@ -562,6 +564,8 @@ script that print their environment do not show it; add it to the allowlist and 
   token). Outside local mode the daemon MUST be stateless: it keeps no project registry, no
   `projects.json` and no per-project settings, and acts only on work orders. Local mode without an
   orchestrator keeps the daemon's own files (Constitution IV).
+  _(#2309: a daemon outside local mode now keeps a per-session record file on its own volume; the
+  project registry, `projects.json` and per-project settings stay off it. See `specs/2309-state-survives-pod-loss/spec.md`.)_
 - **FR-024**: On the first connection of an upgraded pair the daemon MUST upload, in one migration
   message over the authenticated link, its projects (`projects.json`: path, name, repository from its
   git remote), their per-project Jira settings, and its M5d2 token (FR-012). The

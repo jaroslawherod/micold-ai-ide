@@ -320,6 +320,9 @@ pub enum SessionLifecycle {
     /// `Running` and a deliberately stopped (`Idle`) session, and **never auto-relaunched** — only a
     /// single explicit `start` resumes it (FR-006a/b, data-model L4).
     InterruptedResumable,
+    /// The startup sweep queued the session behind the memory gate and cap (#2383, FR-010):
+    /// `InterruptedResumable -> WaitingForMemory -> Starting`. Not persisted and not live.
+    WaitingForMemory,
 }
 
 impl SessionLifecycle {
@@ -569,6 +572,26 @@ pub struct Session {
     /// changed through the daemon's `Catalog::set_conversation` only, and read only through
     /// [`Session::resume_handle`].
     pub conversation: Option<uuid::Uuid>,
+    /// The daemon started this session's process and nothing has ended it on purpose since (#2383,
+    /// FR-010). Persisted. Set on a process start, cleared by a user stop and a clean exit, kept by
+    /// a kill and by a daemon-initiated shutdown, so the startup sweep resumes what a restart cut
+    /// short and nothing the user stopped.
+    pub was_running: bool,
+    /// How many times the startup sweep has launched this session without it recovering (#2383,
+    /// research D7). Persisted; reset when it stays up or ends cleanly, never by a daemon restart.
+    pub resume_attempts: u8,
+    /// The previous daemon run ended with a cgroup `oom_kill` while this session was running
+    /// (#2383, FR-011). Persisted; cleared when the session next ends normally or the user
+    /// dismisses it.
+    pub lost_to_oom: bool,
+    /// The location whose task this session's task was shared from, when an agent's session
+    /// started it there (BUG-2222, BUG-2626). Persisted, so a resume after a daemon restart shares
+    /// from the same place; never on the wire.
+    pub task_from: Option<std::path::PathBuf>,
+    /// The role and depth stored when the session was created (spec 2414 FR-001), never changed
+    /// afterwards. `None` for a session written before the feature, until the daemon fills it from
+    /// the session's location; set once by the creating path, never from a tool argument.
+    pub standing: Option<crate::depth::Standing>,
 }
 
 impl Session {
@@ -623,6 +646,11 @@ impl Session {
             model: crate::structured::model::ModelChoice::Default,
             effort: crate::structured::effort::EffortChoice::Default,
             conversation: None,
+            was_running: false,
+            resume_attempts: 0,
+            lost_to_oom: false,
+            task_from: None,
+            standing: None,
         }
     }
 
@@ -679,6 +707,11 @@ impl Session {
             model: crate::structured::model::ModelChoice::Default,
             effort: crate::structured::effort::EffortChoice::Default,
             conversation: None,
+            was_running: false,
+            resume_attempts: 0,
+            lost_to_oom: false,
+            task_from: None,
+            standing: None,
         }
     }
 
@@ -787,6 +820,7 @@ impl Session {
             SessionLifecycle::Idle
                 | SessionLifecycle::Failed { .. }
                 | SessionLifecycle::InterruptedResumable
+                | SessionLifecycle::WaitingForMemory
         ) {
             self.lifecycle = SessionLifecycle::Starting;
         }
@@ -818,6 +852,20 @@ impl Session {
         if self.is_active() {
             self.lifecycle = SessionLifecycle::InterruptedResumable;
         }
+    }
+
+    /// The run ended for a reason a restart must not undo (#2383, FR-010, FR-011): it is not
+    /// resumed again and no longer lost to an OOM kill. `reset_attempts` also clears the resume
+    /// counter (a clean exit or a user action, research D7). Returns whether a field changed.
+    pub fn end_run(&mut self, reset_attempts: bool) -> bool {
+        let before = (self.was_running, self.resume_attempts, self.lost_to_oom);
+        self.was_running = false;
+        if reset_attempts {
+            // A crash-loop give-up is not a normal end: it keeps the OOM marker.
+            self.lost_to_oom = false;
+            self.resume_attempts = 0;
+        }
+        before != (self.was_running, self.resume_attempts, self.lost_to_oom)
     }
 
     /// The process is up: `Starting`/`Restarting` → `Running` (resets the crash-loop counter).

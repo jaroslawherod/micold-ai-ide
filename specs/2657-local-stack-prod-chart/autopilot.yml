@@ -1,0 +1,355 @@
+flow: feature
+issue: 2657
+slug: local-stack-prod-chart
+input: "the local stack should use production deployment helm chart (#2657)"
+labels:
+  - enhancement
+  - "flow:feature"
+  - in-progress
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-gmg0fp
+started: 2026-12-17
+phase: done
+next_step: handoff
+prs:
+  - pr: 2662
+    purpose: "M1 + M2 (one squash); the close PR is opened by the orchestrator (close-2657 merged with #2689's close branch)"
+    state: merged
+    sha: 00e5c8b45bd32bd420d677f428db378040e9fbc8
+milestones:
+  - id: M1
+    tasks: T001-T019
+    tier: full
+    deliverable: "production topology, persistence and the one e2e (proof of CloudNativePG on a kept directory first)"
+    pr: 2662
+    state: merged
+  - id: M2
+    tasks: T020-T027
+    tier: full
+    deliverable: "an existing sidecar-layout local stack carried over in place, with the upgrade shard"
+    pr: 2662
+    state: merged
+tasks:
+  - id: SPEC
+    unit: spec unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: review
+        status: excluded
+        reason: "no code in the spec unit"
+  - id: PLAN
+    unit: plan unit
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: review
+        status: run
+        result: "pending: fresh reviewer is dispatched by the orchestrator (the plan unit has no Agent tool)"
+  - id: T020
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "red-first"
+        status: run
+        result: "61166a54e: S5 cases added before the code; fail red (see tdd/cycle-log.md)"
+  - id: T021
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T022
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "node-test"
+        status: run
+        result: "node --test scripts/tests/local-stack-verify.test.mjs: 1 pass 0 fail (review B)"
+  - id: T023
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "bash -n"
+        status: run
+        result: "ok"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T024
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T025
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "shell-suite"
+        status: excluded
+        reason: "not runnable in the cloud thread (rm is an rm-guard shim; the suite stubs PATH with it): CI runs it"
+  - id: T026
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "bash -n"
+        status: run
+        result: "ok"
+      - gate: "e2e-inventory.test.sh"
+        status: run
+        result: "ok (review B)"
+      - gate: "e2e"
+        status: run
+        result: "run-e2e on #2662: kube-prod-e2e shard upgrade (kind + docker absent in the cloud thread)"
+  - id: T027
+    unit: implement unit (M2)
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: "doc-set"
+        status: excluded
+        reason: "docs-only; no Rust; checked by CI doc-set job"
+  - id: CLOSE
+    unit: close unit
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: "local-stack-secrets.test.sh"
+        status: run
+        result: "8 ok; both secrets mutants (no link reissue, -days 3650) fail it"
+      - gate: "chart-local.test.sh, chart-local-sidecar.test.sh"
+        status: run
+        result: "CI=true without helm exits 1; without CI still SKIP (no helm in the cloud thread)"
+      - gate: "cargo test -p micold-daemon --lib every_chart_ci_auth_config_passes_the_check"
+        status: run
+        result: "1 passed; rustfmt --check ok"
+      - gate: "doc-set"
+        status: run
+        result: "check-doc-set-complete.sh: complete"
+      - gate: "speckit-tdd-verify"
+        status: run
+        result: "FAIL (tdd/verification.md): T028, T030, T031, T033, T035 fixed; T029, T032, T034 deferred to followups"
+      - gate: "speckit-converge"
+        status: run
+        result: "2 contradicts (T036 FR-021 carried session resumed without task env; T037 SC-008 shard timeouts), recorded as followups, no new milestone"
+      - gate: "plan-drift M1, M2"
+        status: run
+        result: "drift-M1.md written; drift-M2.md stands"
+      - gate: "e2e"
+        status: excluded
+        reason: "kind/docker absent in the cloud thread; CI's kube-prod-e2e (run-e2e) runs shards prod, local, upgrade"
+      - gate: "close diff review"
+        status: excluded
+        reason: "no Agent tool in this unit to dispatch a fresh reviewer; the orchestrator reviews the merged close PR"
+decisions:
+  - id: D1
+    phase: plan
+    question: "FR-016 says the production and local checks share one cluster; can they within 25 min per shard?"
+    answer: "No: kube-prod-e2e becomes a matrix (prod, local, upgrade), each on its own cluster; spec FR-016 and Clarification Q2 amended on this branch (agent-resolved)"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/plan.md#risks-and-spec-deviations; ci.yml timeouts local-stack-kind 35 min, kube-prod-e2e 40 min; SC-008 25 min"
+  - id: D2
+    phase: plan
+    question: "How do claims reach host directories and how are tokens minted?"
+    answer: "Chart template of static PersistentVolumes (hostData.bindClaims); tokens over the client API from a node script (no new Rust)"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/research.md R2, R3"
+  - id: D3
+    phase: plan
+    question: "Which milestones?"
+    answer: "M1 production topology, persistence, one e2e (proof first); M2 migration and its e2e"
+    by: agent-resolved
+    evidence: "specs/2657-local-stack-prod-chart/plan.md#milestones"
+  - id: D4
+    phase: plan
+    question: "Where do the migration's copy, dump and digests run, given Constitution IV forbids a container sandbox runtime and a database outside the cluster?"
+    answer: "As Jobs in the new kind cluster (hostPath /var/micold-local, old paths mounted readOnly, writes through subPath); quiesced creates the new cluster; any failure after that deletes it so the previous script works; restore runs as app"
+    by: agent-resolved
+    evidence: "plan review round 1 F1, F2, F4; specs/2657-local-stack-prod-chart/research.md R7, R8; contracts/data-layout-migration.md Helpers, Failure"
+  - id: D5
+    phase: plan
+    question: "Plan round 3 returned CHANGES at the round cap (F1 MAJOR: restore Job UID)"
+    answer: "plan round 3 MAJOR (restore Job UID) fixed per the finding's own fix without a 4th round; proven by the M2 S5 e2e task"
+    by: agent-resolved
+    evidence: "/tmp/scratch-2657/plan-review-r3-findings.md; commit cdd01470"
+  - id: D6
+    phase: tasks
+    question: "M1 refuses the old layout (FR-013) but M2 migrates it; can M1 merge alone?"
+    answer: "No: M2 is built stacked on M1; M1's PR merges only when M2's PR is green, then both merge back to back; recorded as plan D3; FR-013 is satisfied by M2"
+    by: agent-resolved
+    evidence: "/tmp/scratch-2657/tasks-review-r1-findings.md I1, I2"
+  - id: D7
+    phase: milestones
+    question: "CloudNativePG proof failed (P-recreate renames the kept pgdata; P-adopt never gets a primary): what keeps the database across cluster recreation?"
+    answer: "Fallback (b), owner decided 2026-12-17 (dump at down, restore at up), built on the recommended option: logical dump into <data>/dumps at down and by a 10 minute CronJob, restored at up on a fresh cluster as app; spec FR-006/Q1, plan D7, tasks amended"
+    by: agent-resolved
+    evidence: "/tmp/scratch-2657/proof2.log, proof3.log; research.md R1"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "137f6eb2b733ca75a6532c21cb3e9eb3e2dbb04d:c7ad3db2d2e711322b32b107a8cd985f52ea2958"
+    head: 96e4e5efacf55a8af25b9b0f779f22c4534b3016
+    verdict: "CHANGES: F1-F7 MAJOR, F8 MINOR, all fixed in 96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+    head: 96e4e5efacf55a8af25b9b0f779f22c4534b3016
+    verdict: "pending round 2 (sonnet, fix diff vs the round 1 findings) dispatched by the orchestrator"
+  - review: spec
+    round: 2
+    scope: design
+    snapshot: "7f9944f11d35403a85fb9051f64f519feea0c2c2:96e4e5efacf55a8af25b9b0f779f22c4534b3016"
+    head: 41e1bb104a0d3b3a8ccc8f779b16c3df18e97c73
+    verdict: "CLEAN (2 MINORs applied: FR-002 web ports, SC-011 order)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "7a4aaf034c3ccb9954668a6490672d5a9ee42fa3:8ff850a440a08a4a34035e3062567132a04baced"
+    head: 8ff850a440a08a4a34035e3062567132a04baced
+    verdict: "pending round 1 (opus, fresh reviewer dispatched by the orchestrator)"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "7a4aaf034c3ccb9954668a6490672d5a9ee42fa3:8ff850a440a08a4a34035e3062567132a04baced"
+    head: 14d397f7412f87bff14d45d0c7728d996b7a985f
+    verdict: "CHANGES: F1-F5 MAJOR, F6-F8 MINOR, all fixed in 14d397f7412f87bff14d45d0c7728d996b7a985f"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "d3cd6e4fbf52e057e711d922e8e403fe78f732c1:14d397f7412f87bff14d45d0c7728d996b7a985f"
+    head: 14d397f7412f87bff14d45d0c7728d996b7a985f
+    verdict: "pending round 2 (sonnet, fix diff vs round 1 findings) dispatched by the orchestrator"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "d3cd6e4fbf52e057e711d922e8e403fe78f732c1:14d397f7412f87bff14d45d0c7728d996b7a985f"
+    head: 248ca6f8e810cc8fabec01229cf28fdb451ae8ea
+    verdict: "CHANGES: F1,F2 MAJOR, F3,F4 MINOR, all fixed in 248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "ee848dd95940335c11fe0e88030b30e191018c5f:248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
+    head: 248ca6f8e810cc8fabec01229cf28fdb451ae8ea
+    verdict: "pending round 3 (sonnet, scoped to r2 fixes) dispatched by the orchestrator"
+  - review: Plan review
+    round: 3
+    scope: design
+    snapshot: "ee848dd95940335c11fe0e88030b30e191018c5f:248ca6f8e810cc8fabec01229cf28fdb451ae8ea"
+    head: cdd01470098a12d962a19d832a7b9070b648b0aa
+    verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, fixed per the finding's own fix in cdd01470098a12d962a19d832a7b9070b648b0aa; no 4th round"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "3eee454611ad17403576ffc12dae280c3d1c1c17:a6c16be7933edf03a893435a5d5062a584e9dcd6"
+    head: a6c16be7933edf03a893435a5d5062a584e9dcd6
+    verdict: "CHANGES: F1 MAJOR, F2,F3 MINOR, I1-I4 analyze; all fixed in a6c16be7933edf03a893435a5d5062a584e9dcd6"
+  - review: Review A M2
+    round: 1
+    scope: diff
+    snapshot: "5f335d4ca2f2af106352732f0ab8446e444a86a0:53be6fb62ad3f21b0390dd58307bdff7f531f50f"
+    head: 0155cbfb39762c7442abc87dc9e74d303fc5c09e
+    verdict: "CHANGES: F1,F2 MAJOR fixed in 0155cbfb39762c7442abc87dc9e74d303fc5c09e; F3,F4 MINOR declined"
+  - review: Review B M2
+    round: 1
+    scope: diff
+    snapshot: "5f335d4ca2f2af106352732f0ab8446e444a86a0:53be6fb62ad3f21b0390dd58307bdff7f531f50f"
+    head: 0155cbfb39762c7442abc87dc9e74d303fc5c09e
+    verdict: "CHANGES: F1,F2 MAJOR fixed in 0155cbfb39762c7442abc87dc9e74d303fc5c09e; F3,F4 MINOR declined"
+declined:
+  - review: "Review A M2"
+    finding: F3
+    milestone: M2
+    why: "MINOR, deferred: M5 hostPath grep is weak but M5's digest and postmaster.pid checks carry the claim"
+  - review: "Review A M2"
+    finding: F4
+    milestone: M2
+    why: "MINOR, deferred: Job wait without early ImagePullBackOff exit; preflight already pulls the helper image. APPLIED later as a CI fix (see ci_fixes, bc6b0ea66 M6)"
+  - review: "Review B M2"
+    finding: F3
+    milestone: M2
+    why: "MINOR, environment only (rm-guard shim in the cloud thread); CI runs the suite with a real rm"
+  - review: "Review B M2"
+    finding: F4
+    milestone: M2
+    why: "MINOR, deferred: removal is also gated by CMD = remove-old-layout at local-stack-kind.sh:162"
+handover: None.
+escalation: None.
+followups:
+  - "T036 (FR-021, converge): a session carried from the old sidecar stack and resumed by the new daemon pod gets no task env (no MICOLD_TASK_*), so its gh/git lack the project's GitHub token until restarted (upgrade e2e M4, pid 166). FR-021 says such a session is not resumed. Needs a rehold (or no resume) for old-catalog sessions + an M4 assertion on the carried session; not covered by e2e today."
+  - "Infra flake: 'node has no micold-daemon:local after kind load' (seen twice, kube-prod-e2e M1/M3 case b/c)."
+  - "T037 (SC-008, converge; = tdd-verify T032): kube-prod-e2e shard timeouts are local 35 and upgrade 60 min against SC-008's 25 and 'never a longer timeout'; split the shards or amend SC-008 (owner decision)."
+  - "tdd-verify T029: red evidence for B1, B3-B8, B10 cannot be recovered (one squash commit); local-stack-kind and local-stack-migrate suites unverified in the cloud thread (rm guard), green in CI."
+  - "tdd-verify T034: local-stack-migrate.test.sh pins Job templates by text; add one parsed-manifest case for the restore and copy-pg Jobs."
+ci_fixes:
+  - run: "bc6b0ea66 upgrade shard (M6, first real migration Job)"
+    cause: "pod mig-digest-1 CreateContainerError for 30 min, no event detail (describe was of the Job). Not the subPath: migrate_begin creates migration/ on the host first, and kubelet subPath errors surface as CreateContainerConfigError. Inferred cause: the helper postgres image (multi-platform, pinned by index digest) was kind-loaded via docker save; with the containerd image store the archive lacks other platforms' blobs and the node's containerd fails container creation"
+    fix: "no kind_load_image of the helper image (node pulls it by digest, as for the database); review A F4 applied: mig_job polls the Job's pod and fails at once on CreateContainerError/CreateContainerConfigError/ImagePullBackOff/InvalidImageName with reason and message, printing describe pod. Migrate suite cases: stuck pod fails fast with the reason; no docker save of the postgres image. If M6 still fails, the new message names the real cause"
+  - run: "6a5043e34 upgrade shard S5 (migrate suite, non-root)"
+    cause: "test bug: the pglocked PGDATA case ran migrate_pgdata/migrate_has_pgdata in a bash -c child, which does not see the sourced functions (command not found)"
+    fix: "case calls them in the test shell; look-ahead done: migrate_has_daemon_toml (daemon.toml or an unsearchable daemon-<i>) used by classify and migrate_late_daemons, with cases; trap restores perms before rm. Suite all ok as nobody"
+  - run: "0185f5b7f upgrade shard (M6)"
+    cause: "the script runs as the user; the postgres image keeps postgres/18/docker 0700 under its own UID, so [ -e .../PG_VERSION ] was false: preflight said 'no old database' and migrate_pgdata fell back to postgres"
+    fix: "migrate_pgdata and classify test the directory (-d); preflight uses migrate_has_pgdata (PG_VERSION or an unsearchable PGDATA); migrate suite case with chmod 000 postgres/18/docker (non-root only). M3-M5, M7-M9 had not run (M6 exits). Unchecked ahead: daemon-<i>/daemon.toml host reads (classify, line 265) if daemon dirs are not user-searchable"
+  - run: "8cee77da3 upgrade shard"
+    cause: "M2 ran the session probe (retargeted to pod micold-daemon-0 by T012) against the old sidecar stack"
+    fix: "probe takes MICOLD_PROBE_LAYOUT=sidecar (daemon-0 container of the orchestrator pod); M2 sets it; M3-M9 already address the new pods"
+  - run: "1796e9663 / 80bf09568 upgrade shard"
+    cause: "M2 wrote the uncommitted change under HOME; the old daemon clones under its catalog clone_root and its cwd is read-only"
+    fix: "e5a39ed23: take the first writable git worktree in daemon-0"
+  - run: "e5a39ed23 upgrade shard (50077408131)"
+    cause: "M2 asserted non-empty projects and >=2 sessions from the old DB; the pinned orchestrator writes only daemons (projects live in project_registry, sessions in each daemon's catalog), and the node check exited 1 silently"
+    fix: "M2 asserts 3 daemons and the probe's identity in project_registry (recorded; M4 compares it in the new DB, M8 in the old); worktree searched on daemon-0's data volume only and kept relative to it; every failing M2-M9 step names its cause. Open: the dump Job's projects/sessions lists are empty on an old stack, so verify checks only daemons there"
+  - run: "part 9 (orchestrator: FR-021 needs projects)"
+    cause: "expected.json carried no project_registry rows, so a lost project passed verified"
+    fix: "dump Job records registry [{identity,name}] (when the table exists); local-stack-verify.mjs reports a missing or renamed identity from list_project_registry; node test + migrate suite cases (lost project fails verified). Open: sessions in daemon catalogs (SQLite on daemon volumes) are not in expected.json; e2e M4 compares project_registry directly"
+
+# T001 retry: ec4fb54bf failed P-write (harness: hostPath dir root:root 0755, UID 26 cannot write; init logs were not captured). dcf4f0e98 pre-creates dir 26:26/0777 and dumps pod logs. T005/T011: real local stack must pre-create its CNPG dir the same way.
+# T001 proof run 2 (a76a0cebc): P-write ok; P-recreate (c). Cause from proof2.log: the kept pgdata was NOT emptied. The initdb bootstrap ran pg_controldata on it ("check on existing directory succeeded"), RENAMED it to pgdata_20261217T085726Z (still on disk, 19 entries) and ran initdb on a fresh pgdata at the same path. So (c) = operator renames the kept directory aside and re-initialises; data survives only under the renamed name. P-adopt was never run (script ran it only after (b)). Next: script restores the copy after (c) and runs P-adopt. Operator v1.31.0 source: instances are the PVCs listed by CONTROLLER ownerReference to the Cluster (IsOwnedByCluster), serial from annotation cnpg.io/nodeSerial, phase Bound/Pending; a ready PVC with no Pod/Job is "dangling" and ensureInstancesAreCreated (runs before createPrimaryInstance) re-attaches a Pod without an init container. So the PVC needs an ownerReference with the Cluster uid (labels alone do not adopt it): script creates the Cluster paused (cnpg.io/reconciliationLoop=disabled), creates the PVC owned by it, then unpauses.

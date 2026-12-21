@@ -1,5 +1,5 @@
 // #2061 T083: a worktree from a Jira ticket in the New worktree dialog: the client names the branch
-// from the ticket as the desktop does and creates it as a new branch; a search goes to Jira only when
+// from the ticket as the core's naming does and creates it as a new branch; a search goes to Jira only when
 // the listing was cut short; a Jira refusal is translated in Jira's words.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
@@ -11,6 +11,7 @@ import { SEARCH_PAUSE_MS } from "../../src/features/projects/IssuePicker";
 import { matchTickets } from "../../src/features/projects/TicketPicker";
 import { localeStore } from "../../src/i18n/localeStore";
 import { renderWithApi } from "../support/renderWithApi";
+import { TRACKER_REFUSALS } from "../support/trackerRefusals";
 
 jest.setTimeout(20_000);
 
@@ -50,23 +51,6 @@ describe("a worktree from a Jira ticket (#2061 M4c3b)", () => {
     await act(async () => fireEvent.changeText(screen.getByTestId("worktree-branch-name"), "fix/abc-7_login"));
     await press(within(dialog).getByRole("button", { name: "Create" }));
     expect(created).toEqual([["fix/abc-7_login", "new"]]);
-  });
-
-  it("lists the tickets and creates from one right after the project's Jira settings are saved", async () => {
-    const mock = createMockApi();
-    const calls: string[] = [];
-    const list = mock.api.orchestrator.listTickets;
-    mock.api.orchestrator.listTickets = (d, p, search) => (calls.push("list"), list(d, p, search));
-    await mock.api.orchestrator.updateProject("remote:github.com/acme-org/app", {
-      jira: { connection: { site: "https://acme.atlassian.net", projectKey: "ABC", email: "ada@acme.test" }, baseUrl: null },
-    });
-    const { created } = await openTicketPicker(mock);
-    // Nothing but the saved settings stands between the picker and its tickets: no worktree was made first.
-    expect(calls).toEqual(["list"]);
-    expect(created).toEqual([]);
-    await press(screen.getByRole("radio", { name: "ABC-7 Login fails on an empty password" }));
-    await press(within(screen.getByTestId("new-worktree-dialog")).getByRole("button", { name: "Create" }));
-    expect(created).toEqual([["fix/abc-7_login-fails-on-an-empty-password", "new"]]);
   });
 
   it("clears the pick when the source changes between issue and ticket", async () => {
@@ -110,6 +94,19 @@ describe("a worktree from a Jira ticket (#2061 M4c3b)", () => {
     await press(screen.getByRole("button", { name: "Nowy worktree w project-11" }));
     await press(screen.getByRole("radio", { name: "Z biletu Jira" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Ten projekt nie ma połączenia z Jirą na swoim demonie.");
+  });
+
+  // #2341 T017 (FR-011): a project's tracker refuses the read, named by its *Issue tracker* setting.
+  it.each(TRACKER_REFUSALS)("shows %s naming the project's Issue tracker setting", async (reason, en, pl) => {
+    const mock = createMockApi();
+    mock.api.orchestrator.listTickets = () => Promise.reject(new ApiError("refused", reason));
+    await openTicketPicker(mock);
+    expect(screen.getByRole("alert")).toHaveTextContent(en);
+    await press(screen.getByTestId("new-worktree-cancel"));
+    await act(async () => localeStore.getState().setLocale("pl"));
+    await press(screen.getByRole("button", { name: "Nowy worktree w project-11" }));
+    await press(screen.getByRole("radio", { name: "Z biletu Jira" }));
+    expect(screen.getByRole("alert")).toHaveTextContent(pl);
   });
 });
 

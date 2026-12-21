@@ -14,3 +14,15 @@ orchestrator:
   env:
     - name: MICOLD_AUTH_TEST_CONTROL
       value: 127.0.0.1:9199
+  # #1742: the kind suites reach the client API through `kubectl port-forward`, so every simulated
+  # client shares one source address (127.0.0.1) and opens far more than the default 60 upgrades a
+  # minute. The harness raises the per-address limit, it does not switch it off, so the limiter stays
+  # in the path. The default itself is proved by scripts/tests/chart-defaults.test.sh and
+  # crates/micold-daemon/tests/orchestrator/ws_upgrade_limit.rs.
+  limits:
+    upgradesPerMinute: 6000
+# #2449: the start gate refuses a start the daemon cannot hold (default `warn` until M5 of #2286 makes it `block`); the suites run
+# sessions side by side on one daemon, so they keep the `warn` pin for when the default switches. The gate itself is proved in
+# crates/micold-daemon/tests/mcp/mcp_start_gate.rs.
+daemons:
+  startGateMode: warn

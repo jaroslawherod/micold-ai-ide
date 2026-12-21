@@ -74,6 +74,80 @@ export type ClientRequest1 =
       type: "revoke_daemon";
     }
   | {
+      type: "list_users";
+    }
+  | {
+      type: "list_provisioners";
+    }
+  | {
+      type: "list_provisioned_daemons";
+    }
+  | {
+      /**
+       * Its display name.
+       */
+      name: string;
+      /**
+       * Its kind and settings.
+       */
+      settings: KindSettings;
+      type: "add_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      /**
+       * The new settings.
+       */
+      settings: KindSettings;
+      type: "edit_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "start_provisioned_daemon";
+    }
+  | {
+      /**
+       * The sessions the owner saw and accepts ending.
+       */
+      confirm_sessions?: string[];
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "stop_provisioned_daemon";
+    }
+  | {
+      /**
+       * Whether the owner confirmed the deletion.
+       */
+      confirm?: boolean;
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "remove_provisioned_daemon";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "get_start_attempt";
+    }
+  | {
+      /**
+       * The provisioned daemon's id.
+       */
+      daemon: string;
+      type: "replace_provisioned_daemon";
+    }
+  | {
       /**
        * The email the invite is addressed to; the provider must verify an equal one.
        */
@@ -210,6 +284,28 @@ export type ClientRequest1 =
        */
       daemon: string;
       /**
+       * The session's id.
+       */
+      session: string;
+      type: "restart_session";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "dismiss_lost_to_oom";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
        * The new name.
        */
       name?: string | null;
@@ -338,6 +434,21 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * Perform the operation (`true`) or refuse it.
+       */
+      allow: boolean;
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The prompt's id, from `confirmations`.
+       */
+      prompt: number;
+      type: "answer_confirmation";
+    }
+  | {
+      /**
        * The daemon's id.
        */
       daemon: string;
@@ -365,6 +476,21 @@ export type ClientRequest1 =
        */
       session: string;
       type: "set_effort";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      /**
+       * The model name; absent or `null` is the CLI's default.
+       */
+      model?: string | null;
+      /**
+       * The session's id.
+       */
+      session: string;
+      type: "set_model";
     }
   | {
       /**
@@ -632,6 +758,13 @@ export type ClientRequest1 =
        */
       daemon: string;
       type: "get_plan_usage";
+    }
+  | {
+      /**
+       * The daemon's id.
+       */
+      daemon: string;
+      type: "refresh_claude_state";
     }
   | {
       /**
@@ -947,6 +1080,97 @@ export type ClientRequest1 =
       type: "list_project_registry";
     }
   | {
+      type: "list_coordinators";
+    }
+  | {
+      /**
+       * Its default branch; absent: the repository's own.
+       */
+      default_branch?: string | null;
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "add_project_repository";
+      /**
+       * The repository URL.
+       */
+      url: string;
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The repository's id.
+       */
+      repository: string;
+      type: "remove_project_repository";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The repository's id.
+       */
+      repository: string;
+      type: "set_project_harness";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "list_project_warnings";
+    }
+  | {
+      /**
+       * Only this coordinator's; absent: every coordinator's.
+       */
+      coordinator?: string | null;
+      /**
+       * Only questions in this status; absent: all.
+       */
+      status?: QuestionStatus | null;
+      type: "list_questions";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * The `next` of the previous page.
+       */
+      cursor?: string | null;
+      type: "list_children";
+    }
+  | {
+      /**
+       * One of the question's options.
+       */
+      option?: string | null;
+      /**
+       * The question's request id.
+       */
+      request_id: string;
+      /**
+       * A free-text answer.
+       */
+      text?: string | null;
+      type: "answer_question";
+    }
+  | {
+      /**
+       * The question's request id.
+       */
+      request_id: string;
+      type: "dismiss_question";
+    }
+  | {
       /**
        * What changes; an absent field is kept.
        */
@@ -956,6 +1180,94 @@ export type ClientRequest1 =
        */
       project: string;
       type: "update_project";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The credentials the user confirmed removing with it, by name.
+       */
+      remove_credentials?: string[];
+      type: "delete_project";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      /**
+       * The token; `null` (or blank) removes the stored one.
+       */
+      token?: SecretText | null;
+      type: "set_project_jira_token";
+    }
+  | {
+      /**
+       * The coordinator's name, unique per tenant; `implicit` is reserved.
+       */
+      name: string;
+      /**
+       * The projects it may use: registry identities, each once.
+       */
+      projects: string[];
+      /**
+       * A template (M16): accepted and not interpreted.
+       */
+      template?: string | null;
+      type: "create_coordinator";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * The projects it may use: registry identities, each once.
+       */
+      projects: string[];
+      type: "set_coordinator_projects";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * The daemon to start it on; absent: the orchestrator chooses one (#2778, R5), refused
+       * `no_capacity` when none is eligible.
+       */
+      daemon?: string | null;
+      type: "start_coordinator_session";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "start_coordinator";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "remove_coordinator";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "get_coordinator_runtime";
+    }
+  | {
+      /**
+       * The project's identity.
+       */
+      project: string;
+      type: "dismiss_tracker_notice";
     }
   | {
       /**
@@ -1071,6 +1383,30 @@ export type ClientRequest1 =
        */
       project: string;
       type: "create_worktree";
+    };
+/**
+ * The settings of one provisioned daemon, tagged by kind. Never holds a secret value.
+ */
+export type KindSettings = KubernetesSettings & {
+  kind: "kubernetes";
+};
+/**
+ * A credential a Kubernetes daemon may receive.
+ */
+export type AllowedSecret =
+  | {
+      /**
+       * The CLI's name.
+       */
+      cli: string;
+      kind: "sign_in";
+    }
+  | {
+      kind: "registry_pull";
+      /**
+       * The secret's name.
+       */
+      name: string;
     };
 /**
  * A user's role as the owner operations name it (#1733).
@@ -1246,6 +1582,22 @@ export type StartupScriptSource =
  */
 export type SecretText = string;
 /**
+ * A question's status as the user sees it.
+ */
+export type QuestionStatus = "pending" | "answered" | "asker_gone" | "dismissed";
+/**
+ * Which issue tracker a project uses: exactly one (FR-001), so a two-tracker state cannot be built.
+ */
+export type TrackerKind = "githubIssues" | "jira" | "none";
+/**
+ * A one-time notice about the tracker.
+ */
+export type TrackerNotice = "githubIssuesTurnedOff";
+/**
+ * Who decided a project's tracker (data-model.md).
+ */
+export type TrackerOrigin = "default" | "migrated" | "user";
+/**
  * The Conventional-Commits type vocabulary offered by the add-worktree form (FR-005a).
  *
  * A closed enum: an invalid type is unrepresentable (Constitution Principle V). Fixed
@@ -1276,6 +1628,20 @@ export type ServerMessage = {
 } & ServerMessage1;
 export type ServerMessage1 =
   | {
+      type: "auth_ok";
+      /**
+       * The signed-in user.
+       */
+      user: SignedInUser;
+    }
+  | {
+      /**
+       * The role now.
+       */
+      role: UserRole;
+      type: "role_changed";
+    }
+  | {
       type: "pong";
     }
   | {
@@ -1302,9 +1668,80 @@ export type ServerMessage1 =
       tokens: EnrollmentTokenRow[];
       type: "enrollment_tokens";
     }
+  | {
+      /**
+       * The users.
+       */
+      rows: UserRow[];
+      type: "users";
+    }
   | (CreatedInvite & {
       type: "invite_created";
     })
+  | {
+      /**
+       * One row per kind.
+       */
+      kinds: ProvisionerKind[];
+      type: "provisioners";
+    }
+  | {
+      /**
+       * The same rows as `Snapshot.provisioned`.
+       */
+      rows: ProvisionedSummary[];
+      type: "provisioned_daemons";
+    }
+  | {
+      /**
+       * The stored row.
+       */
+      row: ProvisionedSummary;
+      type: "provisioned_daemon";
+    }
+  | {
+      /**
+       * One entry per bad field.
+       */
+      fields: FieldError[];
+      type: "invalid_settings";
+    }
+  | {
+      /**
+       * The id of the daemon that holds it.
+       */
+      existing: string;
+      type: "name_in_use";
+    }
+  | {
+      /**
+       * The active sessions a stop would end.
+       */
+      sessions?: string[];
+      type: "confirmation_required";
+      /**
+       * What a removal would delete.
+       */
+      will_delete?: string[];
+    }
+  | {
+      /**
+       * What could not be cleaned up on the target.
+       */
+      leftovers: string[];
+      type: "removed";
+    }
+  | {
+      /**
+       * Why it failed, when it did.
+       */
+      failure?: FailureRecord | null;
+      /**
+       * The steps run so far, in order.
+       */
+      steps: StartStepRow[];
+      type: "start_attempt";
+    }
   | {
       /**
        * In the orchestrator's order.
@@ -1363,6 +1800,9 @@ export type ServerMessage1 =
        */
       seq: number;
       type: "resync_needed";
+    }
+  | {
+      type: "going_away";
     }
   | {
       /**
@@ -1488,6 +1928,16 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The session's own command list, when it has one (#2351 FR-001); absent means the
+       * client shows its fixed list. Present with `commands_seq`.
+       */
+      commands?: SessionCommand[] | null;
+      /**
+       * The daemon event `seq` the list was built from, to order it against
+       * `transcript_commands` (#2351).
+       */
+      commands_seq?: number | null;
+      /**
        * Its entries, oldest first.
        */
       entries: ContentEntry[];
@@ -1522,6 +1972,25 @@ export type ServerMessage1 =
        */
       session: string;
       type: "transcript_entries";
+    }
+  | {
+      /**
+       * The list.
+       */
+      commands: SessionCommand[];
+      /**
+       * The `raw` of the open whose relay sent it, as on `transcript_entries`.
+       */
+      raw?: boolean;
+      /**
+       * The daemon event `seq` the list was built from, as `commands_seq`.
+       */
+      seq: number;
+      /**
+       * The session.
+       */
+      session: string;
+      type: "transcript_commands";
     }
   | {
       /**
@@ -1712,6 +2181,13 @@ export type ServerMessage1 =
       type: "rendered_prompt";
     }
   | {
+      /**
+       * The daemon's Claude state after the check.
+       */
+      report: ClaudeStateReport;
+      type: "claude_state";
+    }
+  | {
       type: "plan_usage";
       /**
        * The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
@@ -1727,8 +2203,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change its start script: it started with a configuration file and is not
-       * a container or pod daemon.
+       * The daemon may change its start script: it started with a configuration file that its
+       * image or chart does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -1739,8 +2215,8 @@ export type ServerMessage1 =
     }
   | {
       /**
-       * The daemon may change it: it started with a configuration file and is not a container
-       * or pod daemon.
+       * The daemon may change it: it started with a configuration file that its image or chart
+       * does not fix (a pod daemon's does).
        */
       editable: boolean;
       /**
@@ -1748,6 +2224,59 @@ export type ServerMessage1 =
        */
       names: string[];
       type: "daemon_env_allowlist";
+    }
+  | {
+      /**
+       * The coordinator as stored.
+       */
+      coordinator: CoordinatorRow;
+      type: "coordinator";
+    }
+  | {
+      /**
+       * The coordinators.
+       */
+      coordinators: CoordinatorView[];
+      type: "coordinators";
+    }
+  | {
+      type: "project_warnings";
+      /**
+       * The warnings.
+       */
+      warnings: ProjectWarning[];
+    }
+  | {
+      /**
+       * The questions.
+       */
+      questions: QuestionRow[];
+      type: "questions";
+    }
+  | {
+      /**
+       * The children of this page.
+       */
+      children: ChildRow[];
+      /**
+       * The cursor of the next page; absent on the last.
+       */
+      next?: string | null;
+      type: "children";
+    }
+  | {
+      /**
+       * The question as stored now.
+       */
+      question: QuestionRow;
+      type: "question";
+    }
+  | {
+      /**
+       * The coordinator's runtime.
+       */
+      runtime: CoordinatorRuntimeView;
+      type: "coordinator_runtime";
     }
   | {
       /**
@@ -1889,6 +2418,13 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The pending confirmations, oldest first per daemon.
+       */
+      items: PendingConfirmation[];
+      type: "confirmations";
+    }
+  | {
+      /**
        * The location.
        */
       location: string;
@@ -1914,6 +2450,57 @@ export type ServerMessage1 =
  */
 export type DaemonStatus = "online" | "offline" | "needs_update";
 /**
+ * How Claude Code is signed in.
+ */
+export type ClaudeMethod = "own_sign_in" | "api_key" | "bedrock" | "vertex" | "foundry";
+/**
+ * Why a state is unknown.
+ */
+export type ClaudeUnknownReason =
+  "not installed" | "timed out" | "unrecognised output" | "not checked" | "provider route not verifiable";
+/**
+ * Whether Claude Code is signed in on a daemon.
+ */
+export type ClaudeSignIn = "signed_in" | "signed_out" | "unknown";
+/**
+ * A kind of provisioned daemon; the string is the wire and stored one.
+ */
+export type ProvisionKind = "kubernetes";
+/**
+ * One start step.
+ */
+export type Step = "create_secrets" | "create_volume" | "create_pod" | "await_pod" | "await_link" | "version_check";
+/**
+ * Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
+ * wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
+ */
+export type ClientBindingNotice =
+  | {
+      kind: "disabled";
+    }
+  | {
+      kind: "unsupported";
+      reason: string;
+    }
+  | {
+      file: string;
+      kind: "name_taken";
+    }
+  | {
+      kind: "server_unavailable";
+    }
+  | {
+      error: string;
+      kind: "write_failed";
+    }
+  | {
+      kind: "unbound_at_start";
+    }
+  | {
+      kind: "relay_unavailable";
+      upstreams: string[];
+    };
+/**
  * How a session runs.
  */
 export type SessionKind = "structured" | "terminal";
@@ -1929,6 +2516,16 @@ export type EntryKind = "text" | "tool_call" | "tool_result" | "status" | "think
  * Who wrote a [`ContentEntry`].
  */
 export type Role = "user" | "assistant" | "system";
+/**
+ * The six states of a child (FR-025).
+ */
+export type ChildState = "working" | "waiting_on_user" | "ready_for_review" | "done" | "failed" | "stopped";
+/**
+ * Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause
+ * strings*); the raw `coordinator.pod.*` key never reaches a client.
+ */
+export type CoordinatorCause =
+  "start_failed" | "lost" | "waiting" | "owned" | "session_ended" | "unavailable" | "unknown";
 /**
  * A worktree's state on disk (#2061 M4a).
  */
@@ -2028,6 +2625,26 @@ export type Entity =
   | {
       type: "session";
       value: Session;
+    }
+  | {
+      type: "provisioned";
+      value: ProvisionedSummary;
+    }
+  | {
+      type: "coordinator";
+      value: CoordinatorView;
+    }
+  | {
+      type: "project_repositories";
+      value: ProjectRepositories;
+    }
+  | {
+      type: "question";
+      value: QuestionRow;
+    }
+  | {
+      type: "child";
+      value: ChildRow;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2048,11 +2665,39 @@ export type EntityRef =
   | {
       id: string;
       type: "session";
+    }
+  | {
+      id: string;
+      type: "provisioned";
+    }
+  | {
+      id: string;
+      type: "coordinator";
+    }
+  | {
+      id: string;
+      type: "project_repositories";
+    }
+  | {
+      id: string;
+      type: "question";
+    }
+  | {
+      id: string;
+      type: "child";
     };
 /**
  * Why a resume cannot be served.
  */
 export type ResyncReason = "epoch_changed" | "too_old" | "ahead";
+/**
+ * A command's kind on the wire.
+ */
+export type CommandKindName = "skill" | "custom" | "built_in" | "app";
+/**
+ * Why a command needs the terminal, by identity: the client words it (FR-003).
+ */
+export type TerminalReason = "config" | "mcp" | "agents" | "login" | "logout" | "cli";
 /**
  * What a [`PermissionPrompt`] asks.
  */
@@ -2172,6 +2817,11 @@ export type StartupRunReasonKind = "exit" | "signal" | "timeout" | "spawn" | "fi
  */
 export type SetupRunState = "running" | "succeeded" | "failed" | "stopped" | "interrupted";
 /**
+ * The destructive operation an agent asked the user to confirm (#2284).
+ */
+export type ConfirmationOperation =
+  "delete_worktree" | "delete_session" | "stop_session" | "interrupt_session" | "send_input";
+/**
  * A typed error (data-model.md *ErrorCode*).
  */
 export type ErrorCode =
@@ -2196,8 +2846,42 @@ export type ErrorCode =
   | "invalid_upstream_url"
   | "invalid_upstream_auth"
   | "invalid_upstream_value"
-  | "upstream_unsupported";
+  | "upstream_unsupported"
+  | "rate_limited";
 
+/**
+ * The settings of a pod daemon; the namespace is the chart's, never a field.
+ */
+export interface KubernetesSettings {
+  /**
+   * The credentials the pod may receive.
+   */
+  allowed_secrets?: AllowedSecret[];
+  /**
+   * Processor request, millicpus.
+   */
+  cpu_milli: number;
+  /**
+   * The image.
+   */
+  image: string;
+  /**
+   * Memory request, bytes.
+   */
+  memory_bytes: number;
+  /**
+   * The repository to clone into the pod.
+   */
+  project_repo?: string | null;
+  /**
+   * The storage class; the cluster default when absent.
+   */
+  storage_class?: string | null;
+  /**
+   * The volume size, a Kubernetes quantity.
+   */
+  storage_size: string;
+}
 /**
  * A position in the change feed: the orchestrator's epoch and a sequence number in it.
  */
@@ -2323,6 +3007,12 @@ export interface ProjectPatch {
    */
   default_branch?: string | null;
   /**
+   * The default prompt (#2277, FR-016); `null` or an empty text clears it. A text that does
+   * not parse as a prompt template, or is over `default_prompt_max`, is refused `refused` with
+   * the reason `unknown_placeholder`, `unbalanced_brace` or `too_long` and nothing is saved.
+   */
+  default_prompt?: string | null;
+  /**
    * The environment allowlist, replacing the old one; a reserved or malformed name is refused
    * `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
    */
@@ -2350,6 +3040,13 @@ export interface ProjectPatch {
    * The token id to map it to; `null` clears the mapping.
    */
   token?: string | null;
+  /**
+   * The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored
+   * with `origin` `user` and no notice whatever is sent; refused `refused` with the reason
+   * `invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or
+   * `other_host`, and nothing is saved.
+   */
+  tracker?: ProjectTracker | null;
 }
 /**
  * A project's git author (FR-023): trimmed, one line each; the email has an `@` and no space.
@@ -2411,12 +3108,74 @@ export interface Placement {
   path: string;
 }
 /**
+ * A project's issue tracker setting (#2341): one tracker, plus what each side keeps.
+ */
+export interface ProjectTracker {
+  /**
+   * The GitHub issues side.
+   */
+  github: GithubIssuesLink;
+  /**
+   * The chosen tracker.
+   */
+  kind: TrackerKind;
+  /**
+   * A pending one-time notice.
+   */
+  notice?: TrackerNotice | null;
+  /**
+   * Set once the notice was dismissed; the migration then never sets it again.
+   */
+  noticeDismissed?: boolean;
+  /**
+   * Who decided `kind`.
+   */
+  origin: TrackerOrigin;
+}
+/**
+ * The GitHub issues side of a tracker setting; kept when another tracker is chosen (FR-015).
+ */
+export interface GithubIssuesLink {
+  /**
+   * The repository to read issues from; `None` = the project remote's repository (FR-003).
+   */
+  repository?: GithubRepo | null;
+}
+/**
+ * A repository on github.com, as `owner/name` (data-model §1).
+ *
+ * Constructed only by [`GithubRepo::from_remote_url`], so an Enterprise or non-GitHub repository
+ * is unrepresentable and a token in a remote URL can never reach the display (FR-022). It also
+ * crosses the wire (#1002), where a receiver trusts nothing it did not derive itself.
+ */
+export interface GithubRepo {
+  name: string;
+  owner: string;
+}
+/**
  * One mapping entry: an issue label and the worktree type it selects. Stored as
  * `{"label": …, "type": …}` (contract §3).
  */
 export interface LabelTypeEntry {
   label: string;
   type: ConventionalType;
+}
+/**
+ * The user a socket signed in as, in its `auth_ok` (#1736).
+ */
+export interface SignedInUser {
+  /**
+   * The user's id.
+   */
+  id: string;
+  /**
+   * The user's display name.
+   */
+  name: string;
+  /**
+   * The user's role at sign-in.
+   */
+  role: UserRole;
 }
 /**
  * A daemon.
@@ -2448,6 +3207,11 @@ export interface DaemonDetail {
    */
   cert?: DaemonCert | null;
   /**
+   * Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client
+   * shows as unknown, never as signed in.
+   */
+  claude_state?: ClaudeStateReport | null;
+  /**
    * The names of the variables it no longer passes on to sessions, from its one-time upgrade
    * notice (#2175, FR-046): names only; absent when it sent none or none is pending.
    */
@@ -2457,13 +3221,19 @@ export interface DaemonDetail {
    */
   id: string;
   /**
-   * `host`, `ssh`, `container` or `kubernetes`.
+   * The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+   * a daemon still running a build from before #2492 reports the kind it started as.
    */
   kind: string;
   /**
    * Unix seconds of its last answer; 0 when it never answered.
    */
   last_seen: number;
+  /**
+   * Its last reported memory state (#2383, FR-012); absent when it reported none or has no
+   * memory figures.
+   */
+  memory?: MemorySnapshot | null;
   /**
    * Its name.
    */
@@ -2489,6 +3259,81 @@ export interface DaemonCert {
    * `valid`, `expired` or `revoked`.
    */
   state: string;
+}
+/**
+ * The Claude state of one daemon (contracts/claude-state.md).
+ */
+export interface ClaudeStateReport {
+  /**
+   * Unix seconds of the check; 0 when none ran.
+   */
+  checked_at: number;
+  /**
+   * The method, when known.
+   */
+  method?: ClaudeMethod | null;
+  /**
+   * Why the state is unknown; absent otherwise.
+   */
+  reason?: ClaudeUnknownReason | null;
+  /**
+   * Signed in, signed out or unknown.
+   */
+  state: ClaudeSignIn;
+}
+/**
+ * The memory state of the daemon's cgroup at one moment.
+ */
+export interface MemorySnapshot {
+  /**
+   * `limit - current + reclaimable`, floored at 0, in MiB.
+   */
+  available_mib: number;
+  /**
+   * `memory.current` in MiB.
+   */
+  current_mib: number;
+  /**
+   * The cumulative event counters.
+   */
+  events: MemoryEvents;
+  /**
+   * The effective limit in MiB.
+   */
+  limit_mib: number;
+  /**
+   * `current / limit` as a whole percent, rounded down, 0 to 100.
+   */
+  percent_used: number;
+  /**
+   * What the kernel can reclaim first (`inactive_file`) in MiB.
+   */
+  reclaimable_mib: number;
+  /**
+   * When it was taken, in Unix seconds.
+   */
+  taken_at: number;
+}
+/**
+ * The cumulative `memory.events` counters of a cgroup.
+ */
+export interface MemoryEvents {
+  /**
+   * Times usage went over `memory.high`.
+   */
+  high: number;
+  /**
+   * Times usage went over `memory.max` and was throttled.
+   */
+  max: number;
+  /**
+   * Times the cgroup reached its limit and an OOM kill was considered.
+   */
+  oom: number;
+  /**
+   * Processes killed by the OOM killer.
+   */
+  oom_kill: number;
 }
 /**
  * A created enrollment token and what a daemon needs to use it (#1729, contracts/client-api.md).
@@ -2562,6 +3407,53 @@ export interface EnrollmentTokenRow {
   used_by_daemon?: string | null;
 }
 /**
+ * An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.
+ */
+export interface UserRow {
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The user's id.
+   */
+  id: string;
+  /**
+   * The sign-in identities linked to the user.
+   */
+  identities: IdentityRow[];
+  /**
+   * The name shown in lists.
+   */
+  name: string;
+  /**
+   * What the user may do.
+   */
+  role: UserRole;
+}
+/**
+ * One linked sign-in identity (#1953, FR-001).
+ */
+export interface IdentityRow {
+  /**
+   * The email the provider reported, when it did.
+   */
+  email?: string | null;
+  /**
+   * `github` or `google`.
+   */
+  provider: string;
+  /**
+   * The provider's id for the person: set only on the asking user's own identities, where
+   * unlinking one needs it.
+   */
+  subject?: string | null;
+  /**
+   * Whether the provider verified that email.
+   */
+  verified: boolean;
+}
+/**
  * A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
  * the secret.
  */
@@ -2574,6 +3466,140 @@ export interface CreatedInvite {
    * The secret the invited person presents at sign-in.
    */
   token: string;
+}
+/**
+ * One provisioner kind and whether this orchestrator offers it (#1957).
+ */
+export interface ProvisionerKind {
+  /**
+   * The kind.
+   */
+  kind: ProvisionKind;
+  /**
+   * Whether it can be used here.
+   */
+  offered: boolean;
+  /**
+   * Why not, when it is not offered.
+   */
+  reason?: string | null;
+}
+/**
+ * A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).
+ */
+export interface ProvisionedSummary {
+  /**
+   * The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause.
+   */
+  coordinator?: ProvisionedCoordinator | null;
+  /**
+   * The version a mismatched daemon reports.
+   */
+  daemon_version?: string | null;
+  /**
+   * `running` or `stopped`: what the owner last asked.
+   */
+  desired: string;
+  /**
+   * The last failure.
+   */
+  failure?: FailureRecord | null;
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its kind.
+   */
+  kind: ProvisionKind;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The state's name, as `ProvisionState` serializes it.
+   */
+  state: string;
+  /**
+   * The step a start is on.
+   */
+  step?: Step | null;
+  /**
+   * The versions this orchestrator supports, when a mismatch is shown.
+   */
+  supported_versions?: string[];
+}
+/**
+ * The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).
+ */
+export interface ProvisionedCoordinator {
+  /**
+   * The last failure's cause, an i18n key (`coordinator.pod.*`).
+   */
+  cause?: string | null;
+  /**
+   * The coordinator's id.
+   */
+  id: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Its runtime state (`starting`, `running`, `failed`, ...).
+   */
+  state: string;
+}
+/**
+ * The last failed attempt, as stored and shown.
+ */
+export interface FailureRecord {
+  /**
+   * The cause's short name.
+   */
+  cause: string;
+  /**
+   * How long the attempt ran, milliseconds.
+   */
+  elapsed_ms: number;
+  /**
+   * The reason text; never holds a secret.
+   */
+  reason: string;
+  /**
+   * The step that failed.
+   */
+  step: Step;
+}
+/**
+ * One invalid field and why.
+ */
+export interface FieldError {
+  /**
+   * The field's name.
+   */
+  field: string;
+  /**
+   * Why it is refused.
+   */
+  reason: string;
+}
+/**
+ * One step of a start attempt as the detail view shows it (#1957).
+ */
+export interface StartStepRow {
+  /**
+   * Whether it finished.
+   */
+  done: boolean;
+  /**
+   * How long it took or has taken, milliseconds.
+   */
+  elapsed_ms: number;
+  /**
+   * The step.
+   */
+  step: Step;
 }
 /**
  * A session.
@@ -2593,6 +3619,11 @@ export interface Session {
    * when false.
    */
   auto_unavailable?: boolean;
+  /**
+   * Why its last start left out some or all of its MCP servers (#2630, FR-010): names and
+   * files only, never a credential value; absent after a fully bound start.
+   */
+  binding_notice?: ClientBindingNotice | null;
   /**
    * The name the user gave it, shown instead of `name` (#2061, FR-013).
    */
@@ -2622,6 +3653,16 @@ export interface Session {
    */
   location_id: string;
   /**
+   * The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,
+   * FR-011); absent when false.
+   */
+  lost_to_oom?: boolean;
+  /**
+   * The model chosen for it: absent for the CLI's default, else the model name. Older rows
+   * without it read as the default (#2344, FR-006).
+   */
+  model?: string | null;
+  /**
    * Its label.
    */
   name: string;
@@ -2643,6 +3684,11 @@ export interface Session {
    * What it is doing.
    */
   state: SessionState;
+  /**
+   * Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent
+   * when false.
+   */
+  waiting_for_memory?: boolean;
 }
 /**
  * One subagent run of a session (#2061 M3d).
@@ -2742,6 +3788,14 @@ export interface TurnUsage {
  */
 export interface Snapshot {
   /**
+   * The coordinators' children (#2778 M4, FR-020).
+   */
+  children?: ChildRow[];
+  /**
+   * Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+   */
+  coordinators?: CoordinatorView[];
+  /**
    * Daemons.
    */
   daemons: Daemon[];
@@ -2754,9 +3808,21 @@ export interface Snapshot {
    */
   locations: Location[];
   /**
+   * Each registry project's repositories, by identity (#2778, SC-014).
+   */
+  project_repositories?: ProjectRepositories[];
+  /**
    * Projects.
    */
   projects: Project[];
+  /**
+   * Provisioned daemons (#1957).
+   */
+  provisioned?: ProvisionedSummary[];
+  /**
+   * The coordinators' questions, oldest first (#2778 M3, FR-032).
+   */
+  questions?: QuestionRow[];
   /**
    * The last change this snapshot includes.
    */
@@ -2765,6 +3831,109 @@ export interface Snapshot {
    * Sessions.
    */
   sessions: Session[];
+}
+/**
+ * A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
+ */
+export interface ChildRow {
+  /**
+   * The coordinator that started it.
+   */
+  coordinator: string;
+  /**
+   * Unix seconds of its latest message, or 0.
+   */
+  last_activity: number;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Its pull requests, one per repository where known.
+   */
+  prs: ChildPr[];
+  /**
+   * The request id of its pending question, if any.
+   */
+  question?: string | null;
+  /**
+   * The unit may be closed (FR-076, M6); false before.
+   */
+  ready_to_close: boolean;
+  /**
+   * The session the unit runs as, once started.
+   */
+  session?: string | null;
+  /**
+   * Its state (FR-025).
+   */
+  state: ChildState;
+  /**
+   * The unit's id.
+   */
+  unit: string;
+  /**
+   * The repositories' labels, in label order.
+   */
+  workspace: string[];
+}
+/**
+ * A pull request of a child: its repository's label and number (#2778 M4, FR-020).
+ */
+export interface ChildPr {
+  /**
+   * The pull request number.
+   */
+  number: number;
+  /**
+   * The repository's label within the child's project.
+   */
+  repository: string;
+}
+/**
+ * A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
+ * daemon.
+ */
+export interface CoordinatorView {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * The projects it may use, sorted.
+   */
+  projects: string[];
+  /**
+   * Its runtime, daemon-free.
+   */
+  runtime: CoordinatorRuntime;
+}
+/**
+ * A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
+ * [`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a
+ * daemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.
+ */
+export interface CoordinatorRuntime {
+  /**
+   * Failed attempts in the current series.
+   */
+  attempts: number;
+  /**
+   * Why it is not running, when it says.
+   */
+  cause?: CoordinatorCause | null;
+  /**
+   * Its session's id, when one is up.
+   */
+  session?: string | null;
+  /**
+   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+   */
+  state: string;
 }
 /**
  * A place sessions run in: the project root or a worktree.
@@ -2801,6 +3970,45 @@ export interface Location {
   status?: LocationStatus;
 }
 /**
+ * A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by
+ * the project's identity, so a repository change in one window reaches every other.
+ */
+export interface ProjectRepositories {
+  /**
+   * The project's identity in the registry.
+   */
+  id: string;
+  /**
+   * Its repositories in the order they were added; exactly one is the harness.
+   */
+  repositories: RepositoryView[];
+}
+/**
+ * One repository of a registry project (#2778, FR-080).
+ */
+export interface RepositoryView {
+  /**
+   * Its default branch; absent: the repository's own.
+   */
+  default_branch?: string | null;
+  /**
+   * It is the project's harness (FR-090).
+   */
+  harness: boolean;
+  /**
+   * Its id within the project.
+   */
+  id: string;
+  /**
+   * Its label, unique in the project.
+   */
+  label: string;
+  /**
+   * Its URL; absent for a migrated project that had none.
+   */
+  url?: string | null;
+}
+/**
  * A project on a daemon.
  */
 export interface Project {
@@ -2808,6 +4016,12 @@ export interface Project {
    * Its clone by URL while not ready; absent once ready or for a project added by path (#2081).
    */
   clone?: CloneState | null;
+  /**
+   * The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own
+   * session reaches the client, which never shows the project in its project tree or Settings.
+   * Absent for a user project.
+   */
+  coordinator?: string | null;
   /**
    * The daemon holding it.
    */
@@ -2817,9 +4031,110 @@ export interface Project {
    */
   id: string;
   /**
+   * Its identity on the daemon (`ProjectIdentity`), the key of the orchestrator's registry
+   * (#2277, FR-007); empty from an orchestrator that predates it.
+   */
+  identity?: string;
+  /**
    * Its display name.
    */
   name: string;
+}
+/**
+ * A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by
+ * `request_id`; the asker is a session id the client joins to the snapshot (D5).
+ */
+export interface QuestionRow {
+  /**
+   * The answer.
+   */
+  answer?: string | null;
+  /**
+   * Who answered.
+   */
+  answered_by?: Answerer | null;
+  /**
+   * The asking worker's session.
+   */
+  asker_session: string;
+  /**
+   * The asking worker's unit.
+   */
+  asker_unit?: string | null;
+  /**
+   * The detail.
+   */
+  body: string;
+  /**
+   * The coordinator it was asked of.
+   */
+  coordinator: string;
+  /**
+   * Unix seconds.
+   */
+  created_at: number;
+  /**
+   * The coordinator escalated it to the user.
+   */
+  escalated: boolean;
+  /**
+   * The answers to pick from; empty: free text.
+   */
+  options: string[];
+  /**
+   * The question's request id.
+   */
+  request_id: string;
+  /**
+   * Its status.
+   */
+  status: QuestionStatus;
+  /**
+   * One line.
+   */
+  subject: string;
+}
+/**
+ * Who answered a question (#2778 M3).
+ */
+export interface Answerer {
+  /**
+   * `coordinator` or `user`.
+   */
+  kind: string;
+  /**
+   * The user's name; absent for the coordinator.
+   */
+  name?: string | null;
+}
+/**
+ * One command of a session's own list, as the web menu gets it (FR-003).
+ */
+export interface SessionCommand {
+  /**
+   * Other names it answers to.
+   */
+  aliases?: string[];
+  /**
+   * Its argument hint, when known.
+   */
+  argument_hint?: string | null;
+  /**
+   * What it does, when known.
+   */
+  description?: string | null;
+  /**
+   * Its kind.
+   */
+  kind: CommandKindName;
+  /**
+   * The name, without the `/`.
+   */
+  name: string;
+  /**
+   * Why it needs the terminal; absent for a command that can be sent.
+   */
+  terminal_only?: TerminalReason | null;
 }
 /**
  * A pending permission prompt, shown under its tool call.
@@ -3350,7 +4665,7 @@ export interface StartupRun {
   outcome: StartupRunOutcome;
   /**
    * The end of its output, only for `warned` and `failed`: a script that went well may have
-   * echoed what it read, so none of it is sent (as the desktop showed none).
+   * echoed what it read, so none of it is sent.
    */
   output?: string[];
   /**
@@ -3370,6 +4685,109 @@ export interface StartupRunReason {
    * What kind of failure.
    */
   kind: StartupRunReasonKind;
+}
+/**
+ * A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
+ */
+export interface CoordinatorRow {
+  /**
+   * Its id.
+   */
+  id: string;
+  /**
+   * Its name, unique per tenant.
+   */
+  name: string;
+  /**
+   * The projects it may use, sorted.
+   */
+  projects: string[];
+}
+/**
+ * A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an
+ * ignored item. Names repositories by label, never a daemon or a path outside the workspace.
+ */
+export interface ProjectWarning {
+  /**
+   * The repository labels, skill or file names it concerns.
+   */
+  args: string[];
+  /**
+   * `skill_clash`, `unparsed_file` or `ignored_item`.
+   */
+  kind: string;
+  /**
+   * When a workspace last produced it, in Unix seconds.
+   */
+  last_seen: number;
+}
+/**
+ * A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
+ * and no instance, so no answer names where the coordinator runs (SC-006).
+ */
+export interface CoordinatorRuntimeView {
+  /**
+   * Failed attempts in the current series.
+   */
+  attempts: number;
+  /**
+   * The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
+   * the bundle's bytes.
+   */
+  backup?: CoordinatorBackupView | null;
+  /**
+   * The first prompt of its last started session.
+   */
+  briefing?: string | null;
+  /**
+   * The last failure's cause, an i18n key.
+   */
+  cause?: string | null;
+  /**
+   * The cause in plain words.
+   */
+  cause_detail?: string | null;
+  /**
+   * The coordinator's id.
+   */
+  coordinator: string;
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * `dedicated` (a pod of its own) or `none`.
+   */
+  placement: string;
+  /**
+   * Its session, once started.
+   */
+  session?: string | null;
+  /**
+   * `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+   */
+  state: string;
+}
+/**
+ * A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
+ */
+export interface CoordinatorBackupView {
+  /**
+   * Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
+   */
+  cause?: string | null;
+  /**
+   * The `state` commit the backup holds.
+   */
+  head: string;
+  /**
+   * When the stored bundle arrived, unix seconds.
+   */
+  received_at: number;
+  /**
+   * The stored bundle's size in bytes.
+   */
+  size: number;
 }
 /**
  * One token a daemon holds for a task (#2126 M6, FR-017): what the held-tokens view shows. Never a
@@ -3470,6 +4888,15 @@ export interface RegistryProject {
    */
   default_branch?: string | null;
   /**
+   * Its default prompt (#2277, FR-016): the text a new session there starts from, in place of
+   * the daemon-wide one; absent when none is set.
+   */
+  default_prompt?: string | null;
+  /**
+   * The longest default prompt it may hold, in characters (FR-018), so the page shows the limit.
+   */
+  default_prompt_max?: number;
+  /**
    * The names of the daemon variables its sessions and setup scripts also get (#2175, FR-044).
    */
   env_allowlist?: string[];
@@ -3486,6 +4913,10 @@ export interface RegistryProject {
    */
   jira?: ProjectJira | null;
   /**
+   * A Jira API token is saved for it (#2341, FR-006); never the value.
+   */
+  jira_token_saved?: boolean;
+  /**
    * Its display name.
    */
   name: string;
@@ -3493,6 +4924,11 @@ export interface RegistryProject {
    * The daemons that may run it, in daemon order.
    */
   placements: Placement[];
+  /**
+   * Its repositories in the order they were added; exactly one is the harness (#2778,
+   * FR-080). Empty from an orchestrator that predates it.
+   */
+  repositories?: RepositoryView[];
   /**
    * The repository URL to clone.
    */
@@ -3505,6 +4941,15 @@ export interface RegistryProject {
    * Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
    */
   token_choice: string;
+  /**
+   * Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
+   */
+  tracker?: ProjectTracker | null;
+  /**
+   * The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+   * follow its `tracker` and keep their own switches. Empty while no tracker is set.
+   */
+  tracker_lagging?: string[];
 }
 /**
  * A location's latest setup run as the client sees it (#2061 M6a2).
@@ -3538,4 +4983,50 @@ export interface SetupRunView {
    * Where it is.
    */
   state: SetupRunState;
+}
+/**
+ * An agent's request waiting for the user's answer (#2284).
+ */
+export interface PendingConfirmation {
+  /**
+   * The daemon the agent runs on.
+   */
+  daemon: string;
+  /**
+   * Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
+   */
+  expires_in_ms: number;
+  /**
+   * The prompt's id, echoed by `answer_confirmation`.
+   */
+  id: number;
+  /**
+   * What the agent asks to do.
+   */
+  operation: ConfirmationOperation;
+  /**
+   * The asking session's label.
+   */
+  requester: string;
+  /**
+   * The agent's call no longer waits; it applies the answer when it asks again, and
+   * `expires_in_ms` is the time left of the retained period (#2349).
+   */
+  retained?: boolean;
+  /**
+   * The requester is among the sessions the operation ends.
+   */
+  self_targeted: boolean;
+  /**
+   * The worktree's display name, or the session's label.
+   */
+  target: string;
+  /**
+   * For a worktree delete: commits on no remote-tracking branch that would be lost.
+   */
+  unpushed_commits?: number | null;
+  /**
+   * For a worktree delete: changed and untracked files that would be lost.
+   */
+  unsaved_files?: number | null;
 }

@@ -202,6 +202,54 @@ pub fn render_text(text: &str, facts: &WorktreeFacts) -> Option<String> {
     PromptTemplate::parse(text).ok()?.render(facts)
 }
 
+/// The longest default prompt a project may store, in characters (#2277, FR-018).
+pub const MAX_PROJECT_PROMPT_CHARS: usize = 8000;
+
+/// Why a project's default prompt is refused (#2277, FR-016, FR-018).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum ProjectPromptRefusal {
+    /// The text does not parse as a template: the reason the daemon-wide default gives.
+    Template(TemplateError),
+    /// The text is longer than [`MAX_PROJECT_PROMPT_CHARS`].
+    TooLong,
+}
+
+impl ProjectPromptRefusal {
+    /// The wire reason code: the daemon-wide default's (`unknown_placeholder`,
+    /// `unbalanced_brace`) or `too_long`.
+    pub const fn reason(&self) -> &'static str {
+        match self {
+            Self::Template(TemplateError::Unknown(_)) => "unknown_placeholder",
+            Self::Template(TemplateError::Unbalanced) => "unbalanced_brace",
+            Self::TooLong => "too_long",
+        }
+    }
+}
+
+impl fmt::Display for ProjectPromptRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Template(error) => error.fmt(f),
+            Self::TooLong => write!(
+                f,
+                "The prompt is longer than {MAX_PROJECT_PROMPT_CHARS} characters"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ProjectPromptRefusal {}
+
+/// Check a project's default prompt: it parses as [`PromptTemplate::parse`] does and is at most
+/// [`MAX_PROJECT_PROMPT_CHARS`] characters (#2277, FR-016, FR-018).
+pub fn validate_project_prompt(text: &str) -> Result<(), ProjectPromptRefusal> {
+    PromptTemplate::parse(text).map_err(ProjectPromptRefusal::Template)?;
+    if text.chars().count() > MAX_PROJECT_PROMPT_CHARS {
+        return Err(ProjectPromptRefusal::TooLong);
+    }
+    Ok(())
+}
+
 /// One template, facts and expected output, so the dialog and daemon tests assert against the
 /// same rendering (FR-011).
 #[doc(hidden)]

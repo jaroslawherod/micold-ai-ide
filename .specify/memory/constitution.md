@@ -19,17 +19,10 @@ implementation that satisfies it.
   written; implementation proceeds only until the test passes (Green); refactoring
   follows under a green suite.
 - No feature is considered "done" until its tests exist, are meaningful, and pass.
-- **Exception — GUI/process-spawn wiring.** Thin glue code in `micold-client`'s binaries and
-  rendering layers (`src/main.rs`, `src/ui/`, and a development-only binary's own render glue such
-  as `src/showcase/`) that only invokes already-unit-tested pure/core
-  logic — with no decision logic, branching, or business rule of its own — MAY be validated by a
-  recorded `quickstart.md` manual procedure instead of an automated test, because this codebase's
-  crate split (the iced-free `micold-core` crate, plus `micold-client`'s own render-free reducer
-  modules such as `app.rs` or `showcase/state.rs`, versus its `src/main.rs`/`src/ui/`/`src/showcase/`
-  rendering glue) makes such glue structurally unreachable from `tests/`. This exception does NOT cover any code with decision
-  logic, branching, or a business rule of its own — that MUST still land in tested pure/core logic
-  first (`micold-core`, or a render-free module of the crate that needs it), and MUST still follow
-  Red-Green-Refactor there.
+- Every bug fix and every milestone MUST ship with an end-to-end test that would have caught
+  the defect or proves the delivered behavior through the real path (web client, orchestrator,
+  daemon). A fake standing in for a real component (for example a stub `claude` binary) MUST NOT
+  hide whether that component is actually present and working.
 
 Rationale: Tests written after the fact codify existing behavior rather than intended
 behavior. Writing and reviewing the failing test first forces the specification of
@@ -43,7 +36,8 @@ a single-session core. The application MUST support multiple concurrent sessions
 are fully isolated from one another.
 
 - Each session MUST be independently addressable.
-- Each session MUST be persisted and restorable across application restarts.
+- Each session MUST be persisted and restorable across application and daemon restarts;
+  the daemons are stateless, and durable session state is owned by the orchestrator.
 - No session may leak state — filesystem, in-memory, or configuration — into another
   session.
 
@@ -63,16 +57,16 @@ as "Default". No session may run in any other unmanaged or arbitrary directory.
 - All file and version-control operations MUST be worktree-aware, operating against the
   worktree — or, for a Default session, the project root — bound to the active session.
 - The project root MAY host session(s) under the "Default" label, alongside its
-  worktrees. A Default session MUST NOT create, modify, or remove any git worktree, and
-  MUST NOT be presented or styled as one.
-- **Exception — creating a worktree through the application's tool server.** A Default
-  session MAY create a worktree, and only create one, by calling the application's own
-  agent tool server (the MCP `create_worktree` tool), because that call is the application
-  creating the worktree on the session's behalf: it runs the same operation as the
-  create-worktree dialog, records the worktree as created by the application, and shows it
-  in every window. The exception covers nothing else. A Default session MUST NOT create a
-  worktree by any other means (a `git worktree` command, a script, a file operation), and
-  MUST NOT rename, modify, or remove a worktree by any means, the tool server included.
+  worktrees. A Default session MUST NOT create, modify, or remove any git worktree, except
+  as the next bullet allows, and MUST NOT be presented or styled as one.
+- **Exception — creating, renaming and deleting a worktree through the application's tool
+  server.** A Default session MAY create, rename and delete a worktree by calling the
+  application's own agent tool server (the MCP `create_worktree`, `rename_worktree` and
+  `delete_worktree` tools), because each call is the application performing the operation on
+  the session's behalf after its own checks — and, for deletion, after the user confirms it —
+  exactly as the corresponding dialog would. A Default session MUST NOT create, rename or
+  remove a worktree by any other means (a `git worktree` command, a script, a file
+  operation), and MUST NOT modify a worktree in any other way.
 - This exception is scoped narrowly to the project's own root: it exists solely to let
   a session run directly against the project's current checkout when branch isolation
   is unnecessary or undesired. It does not extend to any other non-worktree directory.
@@ -87,48 +81,58 @@ branch-isolated (quick commands, inspecting the current checkout) without openin
 door to unmanaged, ad hoc session locations. A Default session may ask the application to
 create a worktree because that keeps the lifecycle where this principle puts it — inside
 the application — while letting a session in the project root hand work off to an isolated
-worktree instead of doing it in the shared checkout. Renaming and removing stay forbidden:
-they change or destroy a location other sessions run in, and the project root is the one
-place that hosts sessions with no worktree of their own to answer for.
+worktree instead of doing it in the shared checkout. The same holds for renaming and
+deleting: the tool server keeps the lifecycle inside the application, where the deletion
+dialog lets the user approve each removal, so a Default session that hands work to
+worktrees can also rename and clean them up without manual steps.
 
-### IV. Local-First Storage (NON-NEGOTIABLE)
+### IV. Kubernetes Runtime, User-Owned Data (NON-NEGOTIABLE)
 
-Local mode MUST work fully offline on one machine with no external service. All
-application and session state in local mode MUST live on the local filesystem.
+Kubernetes is the only runtime. The orchestrator and every daemon MUST run as Kubernetes pods,
+installed by the project's Helm chart. The local setup is the kind stack on one machine; there
+is no other local mode.
 
-- Local mode MUST NOT depend on any cloud service, network availability, or separately
-  installed database server.
-- A network deployment is an explicit, opt-in mode: it MAY use PostgreSQL for persistence and
-  GitHub or Google sign-in for identity. It MUST NOT be the default, and local mode MUST
-  keep working without it.
-- The user owns and controls all data. Nothing is transmitted off-device without the
-  user's explicit, informed opt-in.
+- Each daemon MUST run in its own pod. No other runtime MAY be introduced or kept: no host
+  process, container sandbox (Docker or Podman), SSH daemon transport, daemon sidecar in the
+  orchestrator pod, or loopback mode.
+- All application and session state MUST live in storage the user's cluster controls: plain
+  files on a persistent volume, or PostgreSQL. The local kind stack MUST NOT require a cloud
+  service or a database server outside the cluster.
+- Sign-in (GitHub or Google) is configured by the user's install. An API reachable beyond the
+  pod's loopback MUST NOT start without it.
+- The user owns and controls all data. Nothing is transmitted outside the user's cluster
+  without the user's explicit, informed opt-in, beyond the services the user configures (the
+  AI CLI's provider, the git host).
 
-Rationale: A developer's code and working state are sensitive and must remain under the
-developer's control. Local-first storage guarantees privacy, availability without
-connectivity, and full ownership of data; a shared network deployment serves teams that
-choose it, so any off-device transmission stays an explicit, auditable choice rather than a
-default.
+Rationale: One runtime is one code path to build, secure and test; the kind stack gives a
+single machine the same pods, chart and storage a team cluster runs, so local and shared
+installs no longer diverge. A developer's code and working state are sensitive, so they stay in
+storage the user's own cluster controls, and any transmission beyond it stays an explicit,
+auditable choice rather than a default.
 
 ### V. TypeScript + React Native Client, Rust Core
 
 The user interface MUST be one TypeScript + React Native client that talks only to the
 orchestrator's API, through generated types. Core logic, daemons and the orchestrator MUST be
-implemented in Rust. The iced framework is retired; no other GUI framework may be introduced.
+implemented in Rust. No other user interface framework may be introduced.
 
 - The client MUST NOT read or write application state except through the orchestrator's API,
   and its API types MUST be generated from the Rust definitions, not hand-written.
+- Every user-visible string in the client MUST go through the i18n layer; hard-coded UI text
+  is a defect (enforced by lint).
 - The design MUST favor Rust's type system and ownership model to make invalid session
   and worktree states unrepresentable, rather than relying on runtime checks alone.
 
 Rationale: One client over one typed API keeps the UI coherent and lets the same client serve
-local and network deployments, while Rust keeps session and worktree invariants in the
-compiler. Generated types turn API drift between the two languages into build failures.
+every install, from the local kind stack to a shared cluster, while Rust keeps session and
+worktree invariants in the compiler. Generated types turn API drift between the two languages
+into build failures.
 
 ### VI. Linux Daemons, Web Client Reach
 
-The daemons and the orchestrator MUST run on Linux. The client MUST run on current Chromium,
-Firefox and Safari with feature parity. No supported browser is a second-class target.
+The daemons and the orchestrator MUST run on Linux, as Kubernetes pods (Principle IV). The
+client MUST run on current Chromium, Firefox and Safari with feature parity. No supported
+browser is a second-class target.
 
 - Every user-facing feature MUST behave equivalently on all three browsers; a feature is
   not "done" until it works on each.
@@ -196,16 +200,18 @@ every call site — which itself removes a common excuse to fork a bespoke widge
 
 - **Language**: Rust, stable toolchain, managed via `mise`.
 - **Client**: TypeScript + React Native, talking only to the orchestrator API through generated
-  types. iced is retired; no other GUI framework is permitted.
-- **Persistence**: Local mode uses plain files and/or an embedded store (SQLite); no external
-  database and no separate server process may be required. An opt-in network deployment uses
-  PostgreSQL, with owner/tenant recorded on records from the start.
+  types. No other user interface framework is permitted.
+- **Persistence**: State lives in the cluster: plain files on a persistent volume, or PostgreSQL
+  (the chart's own instance or one the user provides). No database outside the user's control may
+  be required. Owner/tenant is recorded on records from the start.
 - **Distribution**: The project is open source under an OSI-approved license. Every release
   MUST provide Linux builds of the daemons and orchestrator as `ghcr.io/jaroslawherod/micold-*`
   images built from this monorepo, and the web client.
 - **Dependencies**: Every dependency MUST be vetted for maintenance health and license
   compatibility before adoption. Prefer minimal, well-maintained crates; justify each
-  addition against the principles above.
+  addition against the principles above. A new or re-pinned dependency MUST use the latest
+  stable release from its registry (crates.io, npm) unless a shared transitive dependency
+  forces an older one, and that reason is recorded.
 
 ## Development Workflow & Quality Gates
 
@@ -236,6 +242,12 @@ every call site — which itself removes a common excuse to fork a bespoke widge
     ref, no merge base — blocks rather than passes. The escape hatch is the `docs-not-needed`
     label, which records the reviewer's judgement in the pull request instead of leaving it
     unstated.
+- **Diff-coverage gate**: CI MUST block a pull request whose changed executable lines in the
+  declared scope (`scripts/guardrails-scope.conf`) are under 80% covered. Mutation testing on
+  the diff is advisory. This gate strengthens Principle I.
+- **Spec-driven workflow**: Every change MUST go through spec-kit (`specs/<feature>/` with
+  spec, plan and `tasks.md`), run by `/speckit-autopilot`. A pull request for an issue MUST
+  be titled `#<issue>: <issue title>`.
 - **Review gate**: Every change MUST be reviewed before merge. Added complexity MUST be
   justified against these principles; unjustified complexity is grounds for rejection.
 - **Component-reuse gate**: A change that introduces a duplicate or one-off widget instead
@@ -254,8 +266,9 @@ every call site — which itself removes a common excuse to fork a bespoke widge
   Review rejects a task that spans more than a day of work unless the reason it cannot be
   split is recorded.
 - **Isolation & lifecycle gate**: Session isolation (Principle II), worktree lifecycle,
-  and the project-root ("Default") session exception (Principle III) MUST be covered by
-  integration tests, not unit tests alone.
+  and the project-root ("Default") session exception (Principle III), including creating,
+  renaming and deleting worktrees through the tool server, MUST be covered by integration
+  tests, not unit tests alone.
 
 ## Governance
 
@@ -276,4 +289,4 @@ convention, or habit conflicts with it, this constitution prevails.
   principles. Complexity that violates a principle MUST be either removed or explicitly
   justified and recorded.
 
-**Version**: 2.0.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-11-15
+**Version**: 4.0.0 | **Ratified**: 2026-07-13 | **Last Amended**: 2026-12-13

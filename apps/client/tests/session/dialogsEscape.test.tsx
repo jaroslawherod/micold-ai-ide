@@ -41,6 +41,7 @@ const cases: Case[] = [
     ui: (dismiss) => <NewSessionDialog visible onDismiss={dismiss} onCreated={() => undefined} />,
     busy: async (mock) => {
       mock.api.orchestrator.createSession = never;
+      await press("Next");
       await press("Start");
     },
   },

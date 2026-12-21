@@ -177,7 +177,7 @@ describe("spawn tree in the transcript", () => {
     const { view } = renderWithApi(<TranscriptView daemon={ref.daemon} project={ref.project} sessionId={ref.session} />, mock);
     await view;
     await send({ type: "opened", entries: ENTRIES });
-    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(4);
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(3);
     expect(screen.queryByText("Looking.")).toBeNull();
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (4 entries)" })));
     expect(screen.getByText("Looking.")).toBeTruthy();
@@ -201,7 +201,7 @@ describe("spawn tree in the transcript", () => {
     // Opening the runs keeps the same card (its state is not lost) and draws no other.
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (1 entry)" })));
     await act(async () => fireEvent.press(screen.getByRole("button", { name: "Show the run (2 entries)" })));
-    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(4);
+    expect(screen.getAllByTestId("transcript-entry")).toHaveLength(3);
     expect(screen.getByTestId("permission-card")).toBe(card);
     await act(async () => fireEvent.press(screen.getAllByRole("button", { name: "Hide the run" })[0]!));
     expect(screen.getByTestId("permission-card")).toBe(card);

@@ -1,0 +1,7 @@
+kind: gates-item
+about: One gate of a task's gate list (the item of gates.gates and ledger.tasks.gates).
+fields:
+  gate: {type: string, example: scoped-gate}
+  status: {type: "enum:gate_status", example: run}
+  result: {type: text, required: {field: status, equals: run}, example: "green at 483fefbad"}
+  reason: {type: text, required: {field: status, equals: excluded}, example: "e2e: on demand only (#2475)"}

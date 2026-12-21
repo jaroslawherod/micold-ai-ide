@@ -4,18 +4,21 @@
 // session FAB, the detail level a session or a worktree's Changes alone, and the navigation icon opens
 // the drawer's contents in a modal drawer. What the pane shows is in the address (history.ts).
 import React, { useCallback, useEffect, useRef, useState } from "react";
-import type { SessionId } from "@micold/protocol";
+import type { LocationId, SessionId } from "@micold/protocol";
 import { ScrollView, View, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
 import { Snackbar } from "react-native-paper";
 import { RAIL_WIDTH } from "../../src/components/NavigationRail";
 import { FAB_RESERVE, NewSessionFab } from "../../src/components/NewSessionFab";
+import { useChangingState } from "../../src/api/useMayChange";
+import { WhenMayChange } from "../../src/components/WhenMayChange";
 import { useSessionHistory } from "../../src/features/navigation/history";
 import { neighbourSession } from "../../src/features/navigation/matches";
 import { QuickSwitcher } from "../../src/features/navigation/QuickSwitcher";
 import { StatusBar } from "../../src/features/navigation/StatusBar";
 import { ChangesView } from "../../src/features/changes/ChangesView";
+import { RunsView } from "../../src/features/runs/RunsView";
 import { AddProjectDialog } from "../../src/features/projects/AddProjectDialog";
-import { NewSessionDialog } from "../../src/features/session/NewSessionDialog";
+import { NewSessionHost } from "../../src/features/session/NewSessionHost";
 import { Overview } from "../../src/features/overview/Overview";
 import { SessionContent } from "../../src/features/session/SessionContent";
 import { AppShell } from "../../src/features/shell/AppShell";
@@ -63,6 +66,10 @@ function Home() {
   const changesLocation = history.changes ? snapshot?.locations.find((l) => l.id === history.changes) : undefined;
   const changesProject = changesLocation ? snapshot?.projects.find((p) => p.id === changesLocation.projectId) : undefined;
   const changesOf = changesLocation && changesProject ? { project: changesProject, location: changesLocation } : undefined;
+  // The worktree whose Runs screen fills the pane (#1956), by its address; an unknown one shows the list.
+  const runsLocation = history.runs ? snapshot?.locations.find((l) => l.id === history.runs) : undefined;
+  const runsProject = runsLocation ? snapshot?.projects.find((p) => p.id === runsLocation.projectId) : undefined;
+  const runsOf = runsLocation && runsProject ? { project: runsProject, location: runsLocation } : undefined;
   const onListNow = useRef(true);
   const leaveList = useCallback(() => {
     if (onListNow.current) listMemory.saved = listMemory.offset;
@@ -73,6 +80,13 @@ function Home() {
       history.openChanges(row.location.id);
     },
     [history.openChanges, leaveList],
+  );
+  const openRuns = useCallback(
+    (id: LocationId) => {
+      leaveList();
+      history.openRuns(id);
+    },
+    [history.openRuns, leaveList],
   );
   // Only a session the snapshot listed and then dropped has ended: a new one may not be listed yet.
   // The set outlives the page's remount for each `?session=` entry (2198 FR-004).
@@ -100,7 +114,7 @@ function Home() {
   const [paneHeight, setPaneHeight] = useState(0);
   const [switcher, setSwitcher] = useState(false);
   // New session from the FAB or the Overview's empty state, Add project from that empty state (2174 T007).
-  const [overviewDialog, setOverviewDialog] = useState<"session" | "add-project" | null>(null);
+  const [overviewDialog, setOverviewDialog] = useChangingState<"session" | "add-project" | null>(null);
   const closeOverviewDialog = useCallback(() => setOverviewDialog(null), []);
   // The FAB's New session opens on the worktree picked in the tree (2174 FR-010), kept after the modal drawer closes (2198 FR-003).
   const selectedLocation = usePickedWorktree((s) => s.location);
@@ -128,7 +142,7 @@ function Home() {
   const showOverview = useCallback(() => setOpen(undefined), [setOpen]);
   // Content scrolled under the top app bar gives it the scrolled-under tone (FR-041).
   const [scrolled, setScrolled] = useState(false);
-  const level = open ? `session:${open}` : changesOf ? `changes:${changesOf.location.id}` : "list";
+  const level = open ? `session:${open}` : changesOf ? `changes:${changesOf.location.id}` : runsOf ? `runs:${runsOf.location.id}` : "list";
   const onList = level === "list";
   onListNow.current = onList;
   // The offset the list is being put back at, until a scroll event reports it there (its rows may still
@@ -196,13 +210,18 @@ function Home() {
     onOverview: showOverview,
     onOpenSession: openSession,
     onOpenChanges: openChanges,
+    onOpenRuns: openRuns,
     modalOpen: history.drawer && !wide,
     onModalOpen: history.openDrawer,
     onModalClose: history.closeDrawer,
   });
   const pad = spacing.lg;
   const estimatedWidth = width - 2 * pad;
-  const content = changesOf ? (
+  const content = runsOf ? (
+    <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
+      <RunsView project={runsOf.project} location={runsOf.location} onBack={history.up} onOpenSession={openSession} />
+    </View>
+  ) : changesOf ? (
     <View testID="overview-pane" style={{ minWidth: 0, padding: pad }}>
       <ChangesView
         project={changesOf.project}
@@ -235,6 +254,7 @@ function Home() {
         estimatedWidth={estimatedWidth}
         onOpenSession={openSession}
         onOpenChanges={openChanges}
+        onOpenRuns={openRuns}
         onAddProject={() => setOverviewDialog("add-project")}
         onNewSession={() => setOverviewDialog("session")}
       />
@@ -263,7 +283,7 @@ function Home() {
             <ScrollView
               key={level}
               ref={onList ? listScroll : undefined}
-              testID={onList ? "home-scroll" : "changes-scroll"}
+              testID={onList ? "home-scroll" : runsOf ? "runs-scroll" : "changes-scroll"}
               focusable
               accessibilityLabel={onList ? t("overview.title") : undefined}
               style={{ flex: 1 }}
@@ -275,11 +295,11 @@ function Home() {
             </ScrollView>
           )}
           {/* The phone's list level has the floating FAB (FR-038); a detail level has none. */}
-          {!wide && onList ? fab("floating") : null}
+          {!wide && onList ? <WhenMayChange>{fab("floating")}</WhenMayChange> : null}
         </View>
         <StatusBar open={open} onOpenSession={openSession} />
       </AppShell>
-      {overviewDialog === "session" ? <NewSessionDialog visible preferredLocationId={selectedLocation} openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
+      {overviewDialog === "session" ? <NewSessionHost preferredLocationId={selectedLocation} openSession={open} onDismiss={closeOverviewDialog} onCreated={openSession} /> : null}
       {overviewDialog === "add-project" ? <AddProjectDialog onDismiss={closeOverviewDialog} onAdded={closeOverviewDialog} /> : null}
       <QuickSwitcher visible={switcher} onDismiss={() => setSwitcher(false)} onOpen={setOpen} />
       <Snackbar testID="no-daemon-toast" visible={noDaemonToast} onDismiss={() => setNoDaemonToast(false)} duration={5000} accessibilityLiveRegion="polite">

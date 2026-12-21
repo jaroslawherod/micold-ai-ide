@@ -1630,6 +1630,27 @@ fn link_listener_l3_the_files_are_required_and_listen_is_an_address() {
     assert_eq!(ok(&host("")).link_listener, None);
 }
 
+#[test]
+fn provisioning_table_parses_with_defaults_and_rejects_unknown_keys() {
+    assert_eq!(ok(&host("")).provisioning, None);
+    let full = ok(&host(
+        "[provisioning]\nadvertise_url = \"https://o.example\"\npod_namespace = \"sessions\"\n\
+         pod_image = \"registry.example/daemon:1\"\nenabled = false\n",
+    ));
+    let table = full.provisioning.unwrap();
+    assert_eq!(table.advertise_url.as_deref(), Some("https://o.example"));
+    assert_eq!(table.pod_namespace.as_deref(), Some("sessions"));
+    assert_eq!(
+        table.pod_image.as_deref(),
+        Some("registry.example/daemon:1")
+    );
+    assert!(!table.enabled);
+    let bare = ok(&host("[provisioning]\n")).provisioning.unwrap();
+    assert!(bare.enabled);
+    assert_eq!(bare.pod_image, None);
+    assert!(parse(&host("[provisioning]\nbogus = 1\n"), ORIGIN).is_err());
+}
+
 // --- #1948: [database] ---
 
 fn database_files_in(dir: &std::path::Path, url: Option<&str>) -> String {
@@ -1833,5 +1854,277 @@ fn v14_covers_the_sign_in_secret_files_of_auth() {
         keys.contains(&"auth.providers.github.client_secret_file")
             && keys.contains(&"auth.bootstrap_code_file"),
         "{found:#?}"
+    );
+}
+
+// --- #1952: Claude provider routes (`provider`, `provider_file`) ---
+
+fn claude_entry(extra: &str) -> String {
+    host(&format!("[[ai.cli]]\nid = \"claude_code\"\n{extra}"))
+}
+
+fn finding<'a>(all: &'a [ConfigError], rule: &str, key: &str) -> &'a ConfigError {
+    all.iter()
+        .find(|e| e.rule == rule && e.key == key)
+        .unwrap_or_else(|| panic!("no {rule} error at {key} in {all:#?}"))
+}
+
+#[test]
+fn a_claude_provider_with_its_file_parses_for_each_provider() {
+    for (name, expected) in [
+        ("bedrock", ClaudeProvider::Bedrock),
+        ("vertex", ClaudeProvider::Vertex),
+        ("foundry", ClaudeProvider::Foundry),
+    ] {
+        let config = ok(&claude_entry(&format!(
+            "provider = \"{name}\"\nprovider_file = \"/s/p\"\n"
+        )));
+        let cli = &config.ai.cli[0];
+        assert_eq!(cli.provider, Some(expected));
+        assert_eq!(
+            cli.provider_file.as_ref().unwrap().path(),
+            std::path::Path::new("/s/p")
+        );
+    }
+}
+
+#[test]
+fn an_unknown_or_empty_provider_is_refused_naming_the_allowed_values() {
+    for value in ["azure", ""] {
+        let all = errors(&claude_entry(&format!(
+            "provider = \"{value}\"\nprovider_file = \"/s/p\"\n"
+        )));
+        let text = format!("{all:?}");
+        assert!(
+            text.contains("bedrock") && text.contains("vertex") && text.contains("foundry"),
+            "{value:?}: {text}"
+        );
+    }
+}
+
+#[test]
+fn a_provider_without_its_file_or_the_reverse_is_refused() {
+    for body in ["provider = \"vertex\"\n", "provider_file = \"/s/p\"\n"] {
+        let all = errors(&claude_entry(body));
+        let error = finding(&all, "V20", "ai.cli[0].provider");
+        assert!(error.message.contains("provider_file"), "{error}");
+    }
+}
+
+#[test]
+fn a_provider_excludes_every_other_claude_credential_route() {
+    for other in [
+        "api_key_file = \"/s/x\"",
+        "sign_in_file = \"/s/x\"",
+        "token_file = \"/s/x\"",
+        "use_machine_sign_in = true",
+    ] {
+        let body = format!("provider = \"bedrock\"\nprovider_file = \"/s/p\"\n{other}\n");
+        let all = errors(&claude_entry(&body));
+        let error = finding(&all, "V20", "ai.cli[0].provider");
+        assert!(error.message.contains("excludes"), "{other}: {error}");
+    }
+}
+
+#[test]
+fn a_provider_is_refused_on_an_entry_that_is_not_claude_code() {
+    let text =
+        host("[[ai.cli]]\nid = \"codex\"\nprovider = \"vertex\"\nprovider_file = \"/s/p\"\n");
+    let all = errors(&text);
+    let error = finding(&all, "V20", "ai.cli[0].provider");
+    assert!(error.message.contains("claude_code"), "{error}");
+}
+
+#[test]
+fn a_provider_reserves_the_route_variables_in_env_and_session_env() {
+    for name in [
+        "CLAUDE_CODE_USE_BEDROCK",
+        "CLAUDE_CODE_USE_VERTEX",
+        "CLAUDE_CODE_USE_FOUNDRY",
+        "AWS_SHARED_CREDENTIALS_FILE",
+        "GOOGLE_APPLICATION_CREDENTIALS",
+        "ANTHROPIC_FOUNDRY_API_KEY",
+        "ANTHROPIC_FOUNDRY_AUTH_TOKEN",
+        "AWS_BEARER_TOKEN_BEDROCK",
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "CLAUDE_CODE_USE_MANTLE",
+        "ANTHROPIC_API_KEY",
+        "CLAUDE_CODE_OAUTH_TOKEN",
+    ] {
+        let body = format!(
+            "provider = \"bedrock\"\nprovider_file = \"/s/p\"\nenv = {{ {name} = \"x\" }}\n"
+        );
+        let all = errors(&claude_entry(&body));
+        finding(&all, "V16", &format!("ai.cli[0].env.{name}"));
+        let session = format!(
+            "[[ai.cli]]\nid = \"claude_code\"\nprovider = \"bedrock\"\nprovider_file = \"/s/p\"\n[session.env]\n{name} = \"x\"\n"
+        );
+        let all = errors(&host(&session));
+        finding(&all, "V16", &format!("session.env.{name}"));
+    }
+}
+
+#[test]
+fn a_provider_route_variable_is_refused_in_the_session_allowlist() {
+    let body = "[[ai.cli]]\nid = \"claude_code\"\nprovider = \"bedrock\"\nprovider_file = \"/s/p\"\n[session]\nenv_allowlist = [\"AWS_BEARER_TOKEN_BEDROCK\"]\n";
+    let all = errors(&host(body));
+    finding(&all, "V16", "session.env_allowlist[0]");
+}
+
+#[test]
+fn non_secret_provider_settings_in_env_are_allowed() {
+    ok(&claude_entry(
+        "provider = \"vertex\"\nprovider_file = \"/s/p\"\nenv = { CLOUD_ML_REGION = \"global\", ANTHROPIC_VERTEX_PROJECT_ID = \"p\" }\n",
+    ));
+}
+
+#[test]
+fn a_missing_unreadable_or_empty_provider_file_is_refused_naming_key_and_path_only() {
+    let dir = tempfile::tempdir().unwrap();
+    let missing = dir.path().join("missing");
+    let empty = dir.path().join("empty");
+    std::fs::write(&empty, "  \n").unwrap();
+    let unreadable = dir.path().join("dir");
+    std::fs::create_dir(&unreadable).unwrap();
+    for (path, state) in [
+        (missing, "missing"),
+        (empty, "empty"),
+        (unreadable, "unreadable"),
+    ] {
+        let text = claude_entry(&format!(
+            "provider = \"foundry\"\nprovider_file = \"{}\"\n",
+            path.display()
+        ));
+        let found = check_files(&text, ORIGIN, &ok(&text));
+        let error = finding(&found, "P1", "ai.cli[0].provider_file");
+        assert_eq!(error.severity, Severity::Error);
+        assert!(
+            error.message.contains(&path.display().to_string()) && error.message.contains(state),
+            "{state}: {error}"
+        );
+    }
+}
+
+#[test]
+fn a_readable_provider_file_passes_and_its_content_is_never_in_a_message() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("key");
+    std::fs::write(&file, "foundry-secret-value\n").unwrap();
+    let text = claude_entry(&format!(
+        "provider = \"foundry\"\nprovider_file = \"{}\"\n",
+        file.display()
+    ));
+    let found = check_files(&text, ORIGIN, &ok(&text));
+    assert!(found.iter().all(|f| f.rule != "P1"), "{found:#?}");
+    assert!(!format!("{found:?}").contains("foundry-secret-value"));
+}
+
+#[test]
+fn the_resolved_view_shows_the_provider_and_file_path_but_never_the_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("key");
+    std::fs::write(&file, "foundry-secret-value\n").unwrap();
+    let config = ok(&claude_entry(&format!(
+        "provider = \"foundry\"\nprovider_file = \"{}\"\n",
+        file.display()
+    )));
+    let view = resolved_view(&config);
+    let shown = format!("{view}{view:?}");
+    assert!(shown.contains("provider foundry"), "{shown}");
+    assert!(shown.contains(&file.display().to_string()), "{shown}");
+    assert!(!shown.contains("foundry-secret-value"), "{shown}");
+}
+
+// --- spec 2286 M1: `session.max_depth`, rule V20 ---
+
+fn with_max_depth(value: &str) -> String {
+    host(&format!("[session]\nmax_depth = {value}\n"))
+}
+
+#[test]
+fn session_max_depth_defaults_to_three_and_takes_one_to_four() {
+    assert_eq!(
+        ok(&host("")).session.max_depth().get(),
+        3,
+        "absent is the default 3"
+    );
+    for n in [1u8, 4] {
+        let config = ok(&with_max_depth(&n.to_string()));
+        assert_eq!(config.session.max_depth().get(), n, "1 and 4 are in range");
+    }
+}
+
+#[test]
+fn v20_session_max_depth_is_a_whole_number_from_one_to_four() {
+    for bad in ["0", "5", "-1", "\"3\"", "2.5"] {
+        let error = expect(
+            &with_max_depth(bad),
+            "V20",
+            "max_depth",
+            "session.max_depth",
+            8,
+            13,
+        );
+        assert_eq!(
+            error.message, "`session.max_depth` must be a whole number from 1 to 4",
+            "V20 names the setting and the range for {bad}"
+        );
+    }
+}
+
+#[test]
+fn the_resolved_view_prints_the_maximum_depth_in_force() {
+    let absent = resolved_view(&ok(&host(""))).to_string();
+    assert!(
+        absent.contains("session.max_depth: 3\n"),
+        "default printed: {absent}"
+    );
+    let set = resolved_view(&ok(&with_max_depth("2"))).to_string();
+    assert!(
+        set.contains("session.max_depth: 2\n"),
+        "set value printed: {set}"
+    );
+}
+
+// --- spec 2416 M3: `[session.role_rules]` ---
+
+#[test]
+fn session_role_rules_default_to_warn_and_take_block_per_row() {
+    use crate::mcp::policy::{RoleRow, RoleRules, RuleMode};
+    assert_eq!(ok(&host("")).session.role_rules, RoleRules::default());
+    let config = ok(&host(
+        "[session.role_rules]\nworker_stop = \"block\"\nagent_parent = \"warn\"\n",
+    ));
+    let rules = config.session.role_rules;
+    assert_eq!(rules.mode(RoleRow::WorkerStop), RuleMode::Block);
+    assert_eq!(rules.mode(RoleRow::AgentParent), RuleMode::Warn);
+    assert_eq!(rules.mode(RoleRow::WorkerDelete), RuleMode::Warn);
+}
+
+// --- spec 2449 M4: `[session.start_gate]` ---
+
+#[test]
+fn session_start_gate_defaults_to_warn_until_m5_and_takes_its_limits() {
+    use crate::mcp::policy::RuleMode;
+    use crate::start_gate::StartGate;
+    assert_eq!(ok(&host("")).session.start_gate, StartGate::default());
+    // Owner decision D7 (spec 2449): the default is `warn` until M5 of #2286 switches it to `block`.
+    assert_eq!(StartGate::default().mode, RuleMode::Warn);
+    let warn = ok(&host("[session.start_gate]\nmode = \"warn\"\n"))
+        .session
+        .start_gate;
+    assert_eq!(warn.mode, RuleMode::Warn);
+    let gate = ok(&host(
+        "[session.start_gate]\nmode = \"block\"\nreserve_mib = 1000\nper_unit_mib = 2000\nmin_available_mib = 300\nmax_load = 7.5\n",
+    ))
+    .session
+    .start_gate;
+    assert_eq!(gate.mode, RuleMode::Block);
+    assert_eq!((gate.reserve_mib, gate.per_unit_mib), (1000, 2000));
+    assert_eq!(
+        (gate.min_available_mib, gate.max_load),
+        (Some(300), Some(7.5))
     );
 }

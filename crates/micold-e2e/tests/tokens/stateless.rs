@@ -1,6 +1,6 @@
 //! The stateless daemon on kind (#2126 M9, T073, US7, FR-023): a daemon killed while it holds a
-//! task keeps no record of it, the orchestrator lists the task as interrupted, and Restart hands
-//! the restarted daemon a fresh token. The daemon's data directory holds no `projects.json` once
+//! task keeps no record of it, the orchestrator lists the task as interrupted and holds its
+//! location's token for the restarted daemon again (#2614), and Restart hands it a fresh token. The daemon's data directory holds no `projects.json` once
 //! migration step 2 is confirmed. The other path (an order cut before the daemon answers is sent
 //! again) is `ws_stateless_restart` in the daemon's integration tests: a restart in the middle of
 //! an order cannot be timed on a cluster without a slow fake.
@@ -10,7 +10,13 @@ use std::time::Duration;
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
-use crate::support::{cloned_project, ready, Api, DAEMONS};
+use crate::support::{cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS};
+
+/// #2626 restarts daemon-0, so it runs here with the other restart cases (the tokens shard's
+/// `stateless::` filter): among the other tests its restart, on top of theirs, put the container
+/// in kubelet's crash backoff while their sockets were open.
+#[path = "mcp_resume.rs"]
+mod child_worktree;
 
 const OWN: &str = "fake-good-initech-0123456789";
 const URL: &str = "https://github.com/initech/core";
@@ -23,23 +29,6 @@ fn exists(api: &Api, name: &str) -> bool {
     )
     .trim()
         == "yes"
-}
-
-/// Removes the tokens declared for `owner` that an earlier test left: two of them would make the
-/// project's token ambiguous (`github_token_ambiguous`).
-fn forget_tokens_of(api: &Api, ws: &mut micold_e2e::ws::Ws, owner: &str) {
-    let list = ws
-        .ask(json!({"type":"list_github_tokens"}))
-        .expect("list_github_tokens");
-    for token in list["tokens"].as_array().expect("tokens") {
-        if token["owner"] == owner {
-            api.check(
-                ws.ask(json!({"type":"remove_github_token","token":token["id"],"confirm":true}))
-                    .expect("remove_github_token"),
-                "remove_github_token",
-            );
-        }
-    }
 }
 
 fn interrupted(api: &Api) -> Vec<Value> {
@@ -113,12 +102,16 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     assert_eq!(listed[0]["daemon"], daemon);
     assert_eq!(listed[0]["project"], json!(project));
     api.wait_online(daemon, Duration::from_secs(120));
-    assert!(
-        held(&api, daemon).is_empty(),
-        "the restarted daemon holds nothing"
-    );
+    // The orchestrator hands the restarted daemon the token of the location the task was at
+    // before it resumes anything there (#2614), so the task stays listed interrupted while its
+    // location is held again: a session the daemon resumes there has its token.
+    let reheld = held(&api, daemon);
+    assert_eq!(reheld.len(), 1, "the location is held again: {reheld:?}");
 
     let task = listed[0]["task"].as_str().expect("a task id");
+    // A fresh connection: the first sat idle through the restart, and the orchestrator closes a
+    // client idle for `ws::IDLE` (40 s), which a restart in kubelet's back-off outlasts.
+    let mut ws = api.connect();
     let restarted = api.check(
         ws.ask(json!({"type":"restart_task","daemon":daemon,"task":task}))
             .expect("restart_task"),
@@ -127,4 +120,52 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     assert_eq!(restarted["type"], "ok", "{restarted}");
     assert_eq!(held(&api, daemon).len(), 1, "the task holds a fresh token");
     assert!(interrupted(&api).is_empty());
+}
+
+/// #2299: a project cloned after the daemon went stateless is listed again once daemon-0 restarts
+/// and the orchestrator container restarts (what `local-stack-down` then `local-stack` does): the
+/// orchestrator's registry places it, and lists it to the restarted daemon, which keeps no catalog.
+#[test]
+fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
+    let Some(cluster) = cluster_or_skip("tokens::stateless") else {
+        return;
+    };
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    let mut ws = api.connect();
+    let daemon = DAEMONS[0];
+    api.wait_online(daemon, Duration::from_secs(120));
+    forget_tokens_of(&api, &mut ws, "initech");
+    api.check(
+        ws.ask(json!({"type":"add_github_token","name":"initech","value":OWN,"owner":"initech"}))
+            .expect("add_github_token"),
+        "add_github_token",
+    );
+    let project = cloned_project(&api, &mut ws, daemon, URL);
+    api.until(
+        "the daemon to drop its project file",
+        Duration::from_secs(180),
+        || (!exists(&api, "projects.json")).then_some(()),
+    );
+
+    // #2299 is the whole stack: the daemon restarts (until the new process answers), then the
+    // orchestrator container, which forgets the daemon's earlier boot.
+    restart_daemon(&api, daemon);
+    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
+    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    ready(&cluster);
+    let api = Api::open(&cluster);
+    api.wait_online(daemon, Duration::from_secs(180));
+    // The orchestrator's cached view may list the row before the daemon does: ask the daemon.
+    api.until(
+        "the restarted daemon to list the project again",
+        Duration::from_secs(180),
+        || {
+            let reply = api
+                .connect()
+                .ask(json!({"type":"list_branches","daemon":daemon,"project":project}))
+                .ok()?;
+            (reply["type"] != "error").then_some(())
+        },
+    );
 }

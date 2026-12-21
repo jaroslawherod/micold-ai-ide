@@ -9,6 +9,15 @@
 # (exit 1). The merge step uses `gh pr merge`, so `gh` is the merge route.
 set -uo pipefail
 
+# A session shell often lacks the user-level tool dirs (#2282). Append them, after PATH so a tool
+# already on PATH wins, and name them when a tool is still missing.
+extra_dirs=("$HOME/.cargo/bin" "${MISE_DATA_DIR:-$HOME/.local/share/mise}/shims" "$HOME/.local/bin")
+added=()
+for d in "${extra_dirs[@]}"; do
+  case ":$PATH:" in *":$d:"*) ;; *) [ -d "$d" ] && { PATH="$PATH:$d"; added+=("$d"); } ;; esac
+done
+off_path=""
+
 problems=()
 add() { problems+=("$1"); }
 
@@ -24,7 +33,7 @@ hint() { # <tool>: sets $reason to "needed by ...; install: ..."
     jq) reason="needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq" ;;
     python3) reason="needed by scripts/autopilot/run-status.sh and the autopilot's helper scripts; install: apt-get install python3" ;;
     mise) reason="runs the repository's mise run tasks and installs the Rust toolchain; install: curl https://mise.run | sh" ;;
-    uptime) reason="needed by supervisor.sh for the load check; install: apt-get install procps" ;;
+    uptime) reason="needed by scripts/local-stack-session-probe.sh to check the session image; install: apt-get install procps" ;;
     cargo) reason="the Rust toolchain; mise installs it on the first mise run (install: mise install)" ;;
     rust-analyzer) reason="needed for LSP navigation (PREFLIGHT_NEED_LSP=1); install: rustup component add rust-analyzer" ;;
     *) reason="needed by the autopilot scripts; install: with your package manager" ;;
@@ -48,9 +57,12 @@ fi
 for t in ${required[@]+"${required[@]}"}; do
   # mise installs cargo: its absence is no problem of its own, whether or not mise is present.
   [ "$t" = cargo ] && [ "$mise_row" = 1 ] && continue
-  command -v "$t" >/dev/null 2>&1 && continue
+  if loc="$(command -v "$t" 2>/dev/null)"; then
+    for d in ${added[@]+"${added[@]}"}; do [ "${loc%/*}" = "$d" ] && off_path="$off_path:$d"; done
+    continue
+  fi
   hint "$t"
-  add "missing tool $t: $reason"
+  add "missing tool $t: $reason (looked on PATH and in ${extra_dirs[*]})"
 done
 
 have() { command -v "$1" >/dev/null 2>&1; }
@@ -82,8 +94,9 @@ if have git; then
   # user.useConfigOnly needs both; the daemon names where the identity comes from (#2248).
   hint=""
   [ -z "${MICOLD_GIT_IDENTITY_MISSING:-}" ] || hint=": ${MICOLD_GIT_IDENTITY_MISSING}"
-  [ -n "$(git config user.name 2>/dev/null)" ] || add "git config user.name is not set${hint}"
-  [ -n "$(git config user.email 2>/dev/null)" ] || add "git config user.email is not set${hint}"
+  # The daemon may deliver the author as GIT_AUTHOR_*/GIT_COMMITTER_* env vars with no git config (#2342).
+  [ -n "$(git config user.name 2>/dev/null)" ] || { [ -n "${GIT_AUTHOR_NAME:-}" ] && [ -n "${GIT_COMMITTER_NAME:-}" ]; } || add "git config user.name is not set${hint}"
+  [ -n "$(git config user.email 2>/dev/null)" ] || { [ -n "${GIT_AUTHOR_EMAIL:-}" ] && [ -n "${GIT_COMMITTER_EMAIL:-}" ]; } || add "git config user.email is not set${hint}"
 fi
 
 if have gh; then
@@ -92,6 +105,8 @@ fi
 
 if [ ${#problems[@]} -eq 0 ]; then
   echo "PREFLIGHT-OK"
+  # This script is a subprocess: its PATH is gone on exit. Tell the caller what the later steps need.
+  [ -z "$off_path" ] || echo "PREFLIGHT-PATH tools found off PATH; prefix each later command with: export PATH=\"\$PATH$off_path\";"
   exit 0
 fi
 echo "PREFLIGHT-FAILED this environment cannot run the flow, because:"

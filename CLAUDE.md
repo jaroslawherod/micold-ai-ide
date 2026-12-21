@@ -16,10 +16,18 @@ a paragraph over a bulleted essay, when either communicates the same information
 Do not reply in a finished cloud thread to ask a follow-up: after more than an hour idle, one reply
 re-writes the whole cache. Ask in the project chat, or start a fresh thread.
 
+## Reporting an issue: load `autopilot-issue` first
+
+Mandatory for every issue you file, edit or report, whatever the reason (a bug found mid-task, a
+follow-up, a flaky test, a user request, a review finding, a plan task): load the `autopilot-issue`
+skill before `gh issue create` or `gh issue edit`. It sets the type, `flow:*`, `effort:*` and
+`area:*` labels and the outcome-only body (goal, scope, acceptance) a worker thread needs. Never
+file an issue from raw `gh issue create` without it.
+
 ## "Start work on issue": worktree and autopilot session
 
 When the user says to start work on an issue (`#<issue>`), do not work on it in the current
-session. Create a worktree for the issue with `create_worktree` (`github_issue: <issue>`), then
+session. Create a worktree for the issue with `create_worktree` (`github_issue: <issue>`, plus `type` — `feat`, `fix`, `docs` or `chore` — when the issue has no type label), then
 `create_session` in that worktree with the prompt `/speckit-autopilot #<issue>`. Report the
 worktree and session id.
 
@@ -70,15 +78,17 @@ right `cargo` invocation each time. `mise tasks` lists every task with its descr
 whose use is not obvious from that:
 
 - `mise run gate` — CI's merge gate locally, in CI's order: `cargo fmt --check`, clippy (core, then
-  workspace, `-D warnings`), `cargo test --workspace`, then `scripts/tests/*.test.sh`. Run this, not
-  `mise run test`, before pushing — CI stops at fmt before any test runs.
+  workspace, `-D warnings`), `cargo test --workspace`, then `scripts/tests/*.test.sh`. **Optional**:
+  GitHub Actions on the PR is the gate, and nothing blocks a push on a local run. Autopilot units
+  never run it; before pushing they run only cheap checks (`mise run check`, `cargo fmt --check`, a
+  targeted test, the touched crate's tests, the changed scripts' suites).
 - `mise run check` — `cargo check --workspace`: no linking, so it is the fast loop while editing.
   `mise run test`/`mise run gate` link the test executables of every crate; a
   whole-workspace test run is heavy on disk and I/O. Iterate with `mise run check` or a single targeted test (`scripts/build-lock.sh cargo test
-  -p <crate> <test_name>`, or `mise run test-core` for the core crate); reserve a `--workspace` test
-  run for `mise run gate` before you push. See `docs/development/shared-build.md`.
+  -p <crate> <test_name>`, or `mise run test-core` for the core crate); leave the `--workspace`
+  test run to CI. See `docs/development/shared-build.md`.
 - `mise run test-core` — test only the render-free core (`cargo test -p micold-core
-  --all-targets`); no GUI, no iced, so it is much faster for logic-only changes.
+  --all-targets`); no GUI, so it is much faster for logic-only changes.
 - `mise run image` — build the `:dev` sandbox image from the working tree; `mise run test-sandbox`
   then runs the real-runtime sandbox suite against it (both crates, release, one at a time). Those
   tests are off by default, so `mise run test` does not need a container runtime installed.
@@ -87,6 +97,12 @@ whose use is not obvious from that:
 
 The first `mise run <task>` in a fresh worktree/clone requires trusting the repo's `mise.toml`
 once via `mise trust` (mise refuses untrusted configs by default).
+
+If `cargo` is "not found" (the autopilot preflight says `missing tools: cargo`), it is installed through
+mise but not on the session's `PATH`. Do not install anything: run
+`export PATH="$HOME/.cargo/bin:$HOME/.local/share/mise/shims:$PATH"` in the shell, or prefix the
+command with `mise exec --` (e.g. `mise exec -- cargo --version`). `mise install` is only needed when
+`mise exec -- cargo --version` itself fails. Never unset or replace `PATH`.
 
 ## Navigate Rust with the `LSP` tool before `grep`
 
@@ -127,3 +143,11 @@ worktree instead. Expect to wait behind another worktree's build (`Blocking wait
 and leave it that way — never point `CARGO_TARGET_DIR` somewhere private. `MICOLD_NO_BUILD_LOCK=1`
 skips the git-dir lock for a one-off run. When disk is short, use the `reclaim-disk` skill. Why:
 `docs/development/shared-build.md`.
+
+## Merging and shared shells
+
+- Run `scripts/premerge-check.sh <ledger> <pr>` before arming `wait-merge.sh`; act on its `reason=`.
+- `gh` unauthenticated: `gh auth status`, retry once. Confirm a merge in `git log origin/main`.
+- Red CI: triage it as code, flaky or infra first; infra goes to the parent as `blocked`.
+- A new `docs/` page needs its `docs/SUMMARY.md` entry; i18n keys are dotted (`signin.title`).
+- Kill by pid, never a broad `pkill`.

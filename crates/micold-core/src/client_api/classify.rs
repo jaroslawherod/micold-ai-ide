@@ -11,6 +11,11 @@ pub enum Access {
     Read,
     /// Changes something: drives a session (#2061); `authz::may_drive` guards it.
     Write,
+    /// Follows a session without changing its content: opens or closes its transcript stream,
+    /// closes the caller's own terminal or setup stream, reports the caller's own view, which marks
+    /// the session read as any focused window does (#1736 FR-006). A viewer may;
+    /// `authz::may_drive` still guards the daemon.
+    Follow,
     /// Changes the orchestrator's own settings, such as its GitHub tokens (#2126, FR-004), or is
     /// Owner only for another reason, as every enrollment request is (#1729 FR-019, even the
     /// list); `authz::may_write_settings` guards it.
@@ -30,7 +35,9 @@ pub const KINDS: &[&str] = &[
     "list_providers",
     "create_session",
     "end_session",
+    "restart_session",
     "rename_session",
+    "dismiss_lost_to_oom",
     "open_terminal",
     "close_terminal",
     "terminal_input",
@@ -39,7 +46,9 @@ pub const KINDS: &[&str] = &[
     "close_transcript",
     "send_prompt",
     "answer_permission",
+    "answer_confirmation",
     "set_effort",
+    "set_model",
     "set_permission_mode",
     "report_view",
     "add_project",
@@ -72,6 +81,7 @@ pub const KINDS: &[&str] = &[
     "get_daemon_env_allowlist",
     "set_daemon_env_allowlist",
     "dismiss_env_notice",
+    "refresh_claude_state",
     "update_settings",
     "get_jira_token",
     "set_jira_token",
@@ -91,11 +101,30 @@ pub const KINDS: &[&str] = &[
     "remove_upstream_credential",
     "map_project_upstreams",
     "list_project_registry",
+    "list_coordinators",
+    "add_project_repository",
+    "remove_project_repository",
+    "set_project_harness",
+    "list_project_warnings",
+    "list_questions",
+    "list_children",
+    "answer_question",
+    "dismiss_question",
     "update_project",
+    "delete_project",
+    "set_project_jira_token",
+    "dismiss_tracker_notice",
+    "create_coordinator",
+    "set_coordinator_projects",
+    "start_coordinator_session",
+    "start_coordinator",
+    "remove_coordinator",
+    "get_coordinator_runtime",
     "create_enrollment_token",
     "list_enrollment_tokens",
     "revoke_enrollment_token",
     "revoke_daemon",
+    "list_users",
     "invite_create",
     "user_set_role",
     "user_remove",
@@ -103,6 +132,15 @@ pub const KINDS: &[&str] = &[
     "get_held_tokens",
     "list_interrupted_tasks",
     "restart_task",
+    "list_provisioners",
+    "list_provisioned_daemons",
+    "add_provisioned_daemon",
+    "edit_provisioned_daemon",
+    "start_provisioned_daemon",
+    "stop_provisioned_daemon",
+    "remove_provisioned_daemon",
+    "get_start_attempt",
+    "replace_provisioned_daemon",
 ];
 
 /// Whether `request` reads or changes.
@@ -110,6 +148,8 @@ pub fn classify(request: &ClientRequest) -> Access {
     match request.body {
         RequestBody::Ping
         | RequestBody::ListDaemons
+        | RequestBody::ListProvisioners
+        | RequestBody::ListProvisionedDaemons
         | RequestBody::ListDaemonDetails
         | RequestBody::ListSessions
         | RequestBody::ReadSession { .. }
@@ -136,29 +176,52 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListGithubTokens
         | RequestBody::ListUpstreamCredentials
         | RequestBody::ListProjectRegistry
+        // #2778: the coordinator list and a project's warnings are reads, a viewer's too.
+        | RequestBody::ListCoordinators
+        | RequestBody::ListProjectWarnings { .. }
+        | RequestBody::ListQuestions { .. }
+        | RequestBody::ListChildren { .. }
         | RequestBody::GetLabelMapping { .. }
-        | RequestBody::GetProjectSetup { .. } => Access::Read,
+        | RequestBody::GetProjectSetup { .. }
+        | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
+        // What a viewer may do beyond reading (#1736 FR-006): follow a transcript, close its own
+        // streams, report its own view. None of them changes a session's content; a reported view
+        // does mark the session read, as any focused window does (a follow-up of #1736).
+        RequestBody::OpenTranscript { .. }
+        | RequestBody::CloseTranscript { .. }
+        | RequestBody::CloseTerminal { .. }
+        | RequestBody::CloseSetup { .. }
+        | RequestBody::ReportView { .. } => Access::Follow,
         // `open_terminal` reads output, but it is the stream a user drives a session through, so
         // it takes the same check as input (contracts/terminal-ws.md *Authorization*).
         RequestBody::CreateSession { .. }
         | RequestBody::EndSession { .. }
+        | RequestBody::RestartSession { .. }
         | RequestBody::RenameSession { .. }
+        | RequestBody::DismissLostToOom { .. }
         | RequestBody::OpenTerminal { .. }
-        | RequestBody::CloseTerminal { .. }
+        // Provisioning (#1957): owner-only through `authz::may_provision`, never a viewer.
+        | RequestBody::AddProvisionedDaemon { .. }
+        | RequestBody::EditProvisionedDaemon { .. }
+        | RequestBody::StartProvisionedDaemon { .. }
+        | RequestBody::StopProvisionedDaemon { .. }
+        | RequestBody::RemoveProvisionedDaemon { .. }
+        | RequestBody::GetStartAttempt { .. }
+        | RequestBody::ReplaceProvisionedDaemon { .. }
         | RequestBody::TerminalInput { .. }
         | RequestBody::TerminalResize { .. }
-        | RequestBody::OpenTranscript { .. }
-        | RequestBody::CloseTranscript { .. }
         | RequestBody::SendPrompt { .. }
         | RequestBody::AnswerPermission { .. }
+        | RequestBody::AnswerConfirmation { .. }
         | RequestBody::SetEffort { .. }
+        | RequestBody::SetModel { .. }
         | RequestBody::SetPermissionMode { .. }
-        | RequestBody::ReportView { .. }
         | RequestBody::AddProject { .. }
         | RequestBody::ForgetProject { .. }
         | RequestBody::ForgetDaemon { .. }
         | RequestBody::ReconnectDaemon { .. }
         | RequestBody::DismissEnvNotice { .. }
+        | RequestBody::RefreshClaudeState { .. }
         | RequestBody::RestartTask { .. }
         | RequestBody::EditReview { .. }
         | RequestBody::SetReviewed { .. }
@@ -175,8 +238,17 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RunSetup { .. }
         | RequestBody::StopSetup { .. }
         | RequestBody::OpenSetup { .. }
-        | RequestBody::CloseSetup { .. }
-        | RequestBody::CreateWorktree { .. } => Access::Write,
+        | RequestBody::CreateWorktree { .. }
+        // User-only coordinator requests (#2451, FR-012): owner and operator, never a viewer.
+        | RequestBody::CreateCoordinator { .. }
+        | RequestBody::SetCoordinatorProjects { .. }
+        // The coordinator runtime (#2460): starting a session and removing are user-only writes.
+        | RequestBody::StartCoordinatorSession { .. }
+        | RequestBody::StartCoordinator { .. }
+        | RequestBody::RemoveCoordinator { .. }
+        // A user's answer to a worker's question (#2778 M3, FR-033): owner and operator.
+        | RequestBody::AnswerQuestion { .. }
+        | RequestBody::DismissQuestion { .. } => Access::Write,
         // The orchestrator's token store (#2126, FR-004): settings writes, Owner only.
         RequestBody::AddGithubToken { .. }
         | RequestBody::ReplaceGithubToken { .. }
@@ -187,12 +259,21 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::RemoveUpstreamCredential { .. }
         | RequestBody::MapProjectUpstreams { .. }
         | RequestBody::UpdateProject { .. }
+        | RequestBody::DeleteProject { .. }
+        // A project's repositories (#2778): the project-settings permission.
+        | RequestBody::AddProjectRepository { .. }
+        | RequestBody::RemoveProjectRepository { .. }
+        | RequestBody::SetProjectHarness { .. }
+        // A project's Jira token and tracker notice (#2341, FR-016).
+        | RequestBody::SetProjectJiraToken { .. }
+        | RequestBody::DismissTrackerNotice { .. }
         // The orchestrator's CA (#1729, FR-019): Owner only, the list included.
         | RequestBody::CreateEnrollmentToken { .. }
         | RequestBody::ListEnrollmentTokens
         | RequestBody::RevokeEnrollmentToken { .. }
         | RequestBody::RevokeDaemon { .. }
         // The orchestrator's users (#1733, FR-012, FR-018): Owner only.
+        | RequestBody::ListUsers
         | RequestBody::InviteCreate { .. }
         | RequestBody::UserSetRole { .. }
         | RequestBody::UserRemove { .. }
@@ -200,6 +281,121 @@ pub fn classify(request: &ClientRequest) -> Access {
         // The daemon-wide default decides what every session of the daemon inherits (#2175).
         | RequestBody::SetDaemonEnvAllowlist { .. } => Access::SettingsWrite,
     }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+/// One minimal valid request of `kind` (its `id` 1), read from its JSON as a client sends it.
+/// For tests that cover every kind, here and in the daemon's socket tests.
+pub fn sample(kind: &str) -> ClientRequest {
+    let fields = match kind {
+        "read_session" | "open_transcript" => r#","daemon":"d","project":"p","session":"s""#,
+        "send_prompt" => r#","daemon":"d","session":"s","text":"t""#,
+        "answer_permission" => {
+            r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
+        }
+        "answer_confirmation" => r#","daemon":"d","prompt":1,"allow":true"#,
+        "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
+        "set_model" => r#","daemon":"d","session":"s","model":"opus""#,
+        "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
+        "report_view" => r#","daemon":"d","session":"s""#,
+        "list_providers"
+        | "get_settings"
+        | "get_plan_usage"
+        | "get_startup"
+        | "get_startup_script"
+        | "update_settings"
+        | "get_label_mapping"
+        | "get_daemon_env_allowlist"
+        | "dismiss_env_notice"
+        | "refresh_claude_state"
+        | "get_github_tokens"
+        | "get_held_tokens" => r#","daemon":"d""#,
+        "restart_task" => r#","daemon":"d","task":"t""#,
+        "set_startup_script" => r#","daemon":"d","script":null"#,
+        "set_daemon_env_allowlist" => r#","daemon":"d","names":[]"#,
+        "set_label_mapping" => r#","daemon":"d","entries":[]"#,
+        "set_github_tokens" => r#","daemon":"d","enabled":true"#,
+        "set_github_token" => r#","daemon":"d","token":null"#,
+        "get_jira_token" => r#","daemon":"d","project":"p""#,
+        "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
+        "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
+        "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
+        "end_session" | "restart_session" | "open_terminal" | "dismiss_lost_to_oom" => {
+            r#","daemon":"d","session":"s""#
+        }
+        "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
+        "close_terminal" | "close_transcript" => r#","session":"s""#,
+        "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
+        "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
+        "add_project" => r#","daemon":"d","path":"/r""#,
+        "forget_daemon" | "reconnect_daemon" => r#","daemon":"d""#,
+        "forget_project" | "list_branches" | "list_issues" | "review_status" | "list_tickets"
+        | "get_project_setup" | "set_project_setup" => r#","daemon":"d","project":"p""#,
+        "run_setup" | "stop_setup" | "open_setup" => {
+            r#","daemon":"d","project":"p","location":"p#""#
+        }
+        "close_setup" => r#","location":"p#""#,
+        "list_changes" | "get_review" | "send_review" => {
+            r#","daemon":"d","project":"p","location":"p#""#
+        }
+        "set_reviewed" => {
+            r#","daemon":"d","project":"p","location":"p#","path":"a","reviewed":true"#
+        }
+        "edit_review" => {
+            r#","daemon":"d","project":"p","location":"p#","edit":{"kind":"clear_sent"}"#
+        }
+        "file_diff" => r#","daemon":"d","project":"p","location":"p#","path":"a""#,
+        "list_pr_changes" => r#","daemon":"d","project":"p","pr":1"#,
+        "pr_file_diff" => r#","daemon":"d","project":"p","location":"p#","pr":1,"path":"a""#,
+        "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
+        "add_github_token" => r#","name":"n","value":"v""#,
+        "replace_github_token" => r#","token":"i","value":"v""#,
+        "remove_github_token" => r#","token":"i""#,
+        "map_project_token" => r#","project":"remote:x/y","token":null"#,
+        "update_project" => r#","project":"remote:x/y","patch":{}"#,
+        "delete_project" => r#","project":"remote:x/y""#,
+        "set_project_jira_token" => r#","project":"remote:x/y","token":null"#,
+        "dismiss_tracker_notice" | "list_project_warnings" => r#","project":"remote:x/y""#,
+        "add_project_repository" => r#","project":"remote:x/y","url":"https://x.example/r""#,
+        "remove_project_repository" | "set_project_harness" => {
+            r#","project":"remote:x/y","repository":"r1""#
+        }
+        "list_questions" => "",
+        "list_children" => r#","coordinator":"c""#,
+        "answer_question" => r#","request_id":"q","text":"yes""#,
+        "dismiss_question" => r#","request_id":"q""#,
+        "create_coordinator" => r#","name":"api","projects":["a"]"#,
+        "set_coordinator_projects" => r#","coordinator":"c","projects":["a"]"#,
+        "start_coordinator_session" => r#","coordinator":"c","daemon":"d""#,
+        "remove_coordinator" | "get_coordinator_runtime" | "start_coordinator" => {
+            r#","coordinator":"c""#
+        }
+        "revoke_enrollment_token" => r#","token_id":"i""#,
+        "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
+        "invite_create" => r#","role":"viewer""#,
+        "user_set_role" => r#","user":"u","role":"viewer""#,
+        "user_remove" => r#","user":"u""#,
+        "identity_unlink" => r#","provider":"github","subject":"1""#,
+        "add_upstream_credential" => {
+            r#","name":"n","url":"https://x.example/mcp","auth":{"header":"h"},"value":"v""#
+        }
+        "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
+        "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
+        "add_provisioned_daemon" => {
+            r#","name":"n","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
+        }
+        "edit_provisioned_daemon" => {
+            r#","daemon":"d","settings":{"kind":"kubernetes","image":"i","storage_size":"1Gi","cpu_milli":1,"memory_bytes":1}"#
+        }
+        "start_provisioned_daemon" | "get_start_attempt" | "replace_provisioned_daemon" => {
+            r#","daemon":"d""#
+        }
+        "stop_provisioned_daemon" => r#","daemon":"d","confirm_sessions":[]"#,
+        "remove_provisioned_daemon" => r#","daemon":"d","confirm":false"#,
+        _ => "",
+    };
+    let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
+    serde_json::from_str(&text).unwrap_or_else(|e| panic!("{kind} does not parse: {e}"))
 }
 
 #[cfg(test)]
@@ -236,86 +432,56 @@ mod tests {
         out
     }
 
-    /// One request of `kind`, read from its JSON as a client sends it.
-    fn sample(kind: &str) -> ClientRequest {
-        let fields = match kind {
-            "read_session" | "open_transcript" => r#","daemon":"d","project":"p","session":"s""#,
-            "send_prompt" => r#","daemon":"d","session":"s","text":"t""#,
-            "answer_permission" => {
-                r#","daemon":"d","session":"s","prompt":1,"choice":{"kind":"allow"}"#
-            }
-            "set_effort" => r#","daemon":"d","session":"s","effort":"high""#,
-            "set_permission_mode" => r#","daemon":"d","session":"s","mode":"auto""#,
-            "report_view" => r#","daemon":"d","session":"s""#,
-            "list_providers"
-            | "get_settings"
-            | "get_plan_usage"
-            | "get_startup"
-            | "get_startup_script"
-            | "update_settings"
-            | "get_label_mapping"
-            | "get_daemon_env_allowlist"
-            | "dismiss_env_notice"
-            | "get_github_tokens"
-            | "get_held_tokens" => r#","daemon":"d""#,
-            "restart_task" => r#","daemon":"d","task":"t""#,
-            "set_startup_script" => r#","daemon":"d","script":null"#,
-            "set_daemon_env_allowlist" => r#","daemon":"d","names":[]"#,
-            "set_label_mapping" => r#","daemon":"d","entries":[]"#,
-            "set_github_tokens" => r#","daemon":"d","enabled":true"#,
-            "set_github_token" => r#","daemon":"d","token":null"#,
-            "get_jira_token" => r#","daemon":"d","project":"p""#,
-            "set_jira_token" => r#","daemon":"d","project":"p","token":null"#,
-            "create_session" => r#","daemon":"d","project":"p","location":"l","kind":"terminal""#,
-            "render_prompt_template" => r#","daemon":"d","project":"p","location":"l""#,
-            "end_session" | "open_terminal" => r#","daemon":"d","session":"s""#,
-            "rename_session" => r#","daemon":"d","session":"s","name":"n""#,
-            "close_terminal" | "close_transcript" => r#","session":"s""#,
-            "terminal_input" => r#","session":"s","serial":1,"data":"AA==""#,
-            "terminal_resize" => r#","session":"s","cols":80,"rows":24"#,
-            "add_project" => r#","daemon":"d","path":"/r""#,
-            "forget_daemon" | "reconnect_daemon" => r#","daemon":"d""#,
-            "forget_project" | "list_branches" | "list_issues" | "review_status"
-            | "list_tickets" | "get_project_setup" | "set_project_setup" => {
-                r#","daemon":"d","project":"p""#
-            }
-            "run_setup" | "stop_setup" | "open_setup" => {
-                r#","daemon":"d","project":"p","location":"p#""#
-            }
-            "close_setup" => r#","location":"p#""#,
-            "list_changes" | "get_review" | "send_review" => {
-                r#","daemon":"d","project":"p","location":"p#""#
-            }
-            "set_reviewed" => {
-                r#","daemon":"d","project":"p","location":"p#","path":"a","reviewed":true"#
-            }
-            "edit_review" => {
-                r#","daemon":"d","project":"p","location":"p#","edit":{"kind":"clear_sent"}"#
-            }
-            "file_diff" => r#","daemon":"d","project":"p","location":"p#","path":"a""#,
-            "list_pr_changes" => r#","daemon":"d","project":"p","pr":1"#,
-            "pr_file_diff" => r#","daemon":"d","project":"p","location":"p#","pr":1,"path":"a""#,
-            "create_worktree" => r#","daemon":"d","project":"p","branch":"b","from":"new""#,
-            "add_github_token" => r#","name":"n","value":"v""#,
-            "replace_github_token" => r#","token":"i","value":"v""#,
-            "remove_github_token" => r#","token":"i""#,
-            "map_project_token" => r#","project":"remote:x/y","token":null"#,
-            "update_project" => r#","project":"remote:x/y","patch":{}"#,
-            "revoke_enrollment_token" => r#","token_id":"i""#,
-            "revoke_daemon" => r#","daemon_id":"d","reason":"r""#,
-            "invite_create" => r#","role":"viewer""#,
-            "user_set_role" => r#","user":"u","role":"viewer""#,
-            "user_remove" => r#","user":"u""#,
-            "identity_unlink" => r#","provider":"github","subject":"1""#,
-            "add_upstream_credential" => {
-                r#","name":"n","url":"https://x.example/mcp","auth":{"header":"h"},"value":"v""#
-            }
-            "replace_upstream_credential" | "remove_upstream_credential" => r#","name":"n""#,
-            "map_project_upstreams" => r#","project":"remote:x/y","names":[]"#,
-            _ => "",
-        };
-        let text = format!(r#"{{"id":1,"type":"{kind}"{fields}}}"#);
-        serde_json::from_str(&text).unwrap_or_else(|e| panic!("{kind} does not parse: {e}"))
+    /// What a viewer may do beyond reading (#1736 FR-006): follow a transcript and report its own
+    /// view. The one list US2, FR-006, FR-007 and SC-002 use.
+    const FOLLOW: &[&str] = &[
+        "open_transcript",
+        "close_transcript",
+        "close_terminal",
+        "close_setup",
+        "report_view",
+    ];
+
+    #[test]
+    fn only_following_a_transcript_and_reporting_a_view_are_follow() {
+        let follow: BTreeSet<&str> = KINDS
+            .iter()
+            .copied()
+            .filter(|kind| classify(&sample(kind)) == Access::Follow)
+            .collect();
+        assert_eq!(follow, FOLLOW.iter().copied().collect());
+        for kind in [
+            "open_terminal",
+            "terminal_input",
+            "terminal_resize",
+            "open_setup",
+            "get_startup_script",
+            "dismiss_env_notice",
+        ] {
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+        }
+    }
+
+    /// #1952 T014a (FR-010): no request carries a Claude credential, and a refresh is a write
+    /// (operator and owner), never a read for a viewer.
+    #[test]
+    fn claude_state_requests_carry_no_credential_and_refresh_is_a_write() {
+        for kind in KINDS {
+            assert!(
+                !kind.contains("claude_login") && !kind.contains("claude_credential"),
+                "{kind} would carry a Claude credential"
+            );
+        }
+        let request = sample("refresh_claude_state");
+        assert_eq!(classify(&request), Access::Write);
+        let value = serde_json::to_value(&request).unwrap();
+        let keys: BTreeSet<&str> = value
+            .as_object()
+            .unwrap()
+            .keys()
+            .map(String::as_str)
+            .collect();
+        assert_eq!(keys, BTreeSet::from(["id", "type", "daemon"]));
     }
 
     #[test]
@@ -356,7 +522,14 @@ mod tests {
             "list_github_tokens",
             "list_upstream_credentials",
             "list_project_registry",
+            "list_coordinators",
+            "list_project_warnings",
+            "list_questions",
+            "list_children",
             "list_interrupted_tasks",
+            "list_provisioners",
+            "list_provisioned_daemons",
+            "get_coordinator_runtime",
         ];
         const SETTINGS: &[&str] = &[
             "add_github_token",
@@ -368,10 +541,17 @@ mod tests {
             "remove_upstream_credential",
             "map_project_upstreams",
             "update_project",
+            "delete_project",
+            "add_project_repository",
+            "remove_project_repository",
+            "set_project_harness",
+            "set_project_jira_token",
+            "dismiss_tracker_notice",
             "create_enrollment_token",
             "list_enrollment_tokens",
             "revoke_enrollment_token",
             "revoke_daemon",
+            "list_users",
             "invite_create",
             "user_set_role",
             "user_remove",
@@ -381,12 +561,84 @@ mod tests {
         for kind in KINDS {
             let expected = if READ.contains(kind) {
                 Access::Read
+            } else if FOLLOW.contains(kind) {
+                Access::Follow
             } else if SETTINGS.contains(kind) {
                 Access::SettingsWrite
             } else {
                 Access::Write
             };
             assert_eq!(classify(&sample(kind)), expected, "{kind}");
+        }
+    }
+
+    /// #2451 (FR-006, FR-012): both coordinator requests are writes, so a viewer is refused as
+    /// `forbidden` before any handler runs and owner and operator pass; neither is a daemon's.
+    #[test]
+    fn the_coordinator_requests_are_writes_for_no_daemon() {
+        for kind in ["create_coordinator", "set_coordinator_projects"] {
+            let request = sample(kind);
+            assert_eq!(classify(&request), Access::Write, "{kind}");
+            assert_eq!(request.body.daemon(), None, "{kind}");
+        }
+    }
+
+    /// #2778 M3 (T037): answering and dismissing a question are writes, so a viewer is refused
+    /// `forbidden`; listing them is a read. None names a daemon.
+    #[test]
+    fn the_question_requests_are_classified() {
+        for kind in ["answer_question", "dismiss_question"] {
+            assert_eq!(classify(&sample(kind)), Access::Write, "{kind}");
+            assert_eq!(sample(kind).body.daemon(), None, "{kind}");
+        }
+        assert_eq!(classify(&sample("list_questions")), Access::Read);
+    }
+
+    /// #2460 (contracts/coordinator-api.md): starting a coordinator session and removing a
+    /// coordinator are writes, reading its runtime a read; only the start names a daemon, so the
+    /// socket must be allowed to drive it.
+    #[test]
+    fn the_coordinator_runtime_requests_are_classified() {
+        let start = sample("start_coordinator_session");
+        assert_eq!(classify(&start), Access::Write);
+        assert_eq!(start.body.daemon(), Some("d"));
+        let restart = sample("start_coordinator");
+        assert_eq!(classify(&restart), Access::Write);
+        assert_eq!(restart.body.daemon(), None);
+        let remove = sample("remove_coordinator");
+        assert_eq!(classify(&remove), Access::Write);
+        assert_eq!(remove.body.daemon(), None);
+        let get = sample("get_coordinator_runtime");
+        assert_eq!(classify(&get), Access::Read);
+        assert_eq!(get.body.daemon(), None);
+    }
+
+    /// #2630 T005 (contracts/client-api.md): restarting a session takes what ending it takes.
+    #[test]
+    fn restart_session_takes_the_same_access_as_end_session() {
+        assert!(
+            KINDS.contains(&"restart_session"),
+            "restart_session is a known request kind"
+        );
+        assert_eq!(
+            classify(&sample("restart_session")),
+            classify(&sample("end_session"))
+        );
+    }
+
+    /// #2344 T002 (research R7): picking a model drives the session as effort and mode do.
+    #[test]
+    fn set_model_takes_the_same_write_access_as_effort_and_mode() {
+        assert!(
+            KINDS.contains(&"set_model"),
+            "set_model is a known request kind"
+        );
+        for kind in ["set_effort", "set_permission_mode"] {
+            assert_eq!(
+                classify(&sample("set_model")),
+                classify(&sample(kind)),
+                "set_model needs what {kind} needs"
+            );
         }
     }
 }

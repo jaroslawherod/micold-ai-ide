@@ -75,6 +75,13 @@ describe("app shell", () => {
     expect(routerCalls.push).not.toHaveBeenCalled();
   });
 
+  it("leaves the Runs screen from the home link (#1956)", async () => {
+    loadPage({ runs: "d1-p1-l2" });
+    await home();
+    await act(async () => fireEvent.press(screen.getByTestId("home-link")));
+    expect(routerCalls.push).toHaveBeenCalledWith({ pathname: "/", params: {} });
+  });
+
   it("opens the Overview from the home link on the Settings page (BUG-2231)", async () => {
     loadPage({}, "/settings");
     const rendered = renderWithApi(

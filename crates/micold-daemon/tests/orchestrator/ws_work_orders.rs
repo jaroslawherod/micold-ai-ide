@@ -127,3 +127,120 @@ async fn worktrees_come_from_work_orders_and_an_older_daemon_works_the_old_way()
         .is_some_and(|l| l.starts_with(&format!("{on_d1}#"))));
     assert!(worktree(app.path(), "fix-1"));
 }
+
+/// A terminal session in `project` on `daemon`: its order holds a task on the daemon.
+async fn session_on(ws: &mut Ws, id: u64, daemon: &str, project: &str) {
+    let created = ws
+        .ask(
+            json!({"id":id,"type":"create_session","daemon":daemon,"project":project,
+            "location":format!("{project}#"),"kind":"terminal"}),
+        )
+        .await;
+    assert_eq!(created["type"], "session_created", "{created}");
+}
+
+/// The tracker daemon `d` holds for the project at `dir`.
+fn held(
+    d: &crate::linked_daemon::Daemon,
+    dir: &Path,
+) -> Option<micold_core::work_order::OrderTracker> {
+    d.state.held_trackers().of(dir)
+}
+
+fn save_tracker(id: u64, kind: &str, repository: Value) -> Value {
+    json!({"id":id,"type":"update_project","project":APP,"patch":{"tracker":{"kind":kind,
+        "github":{"repository":repository},"origin":"user","notice":null,
+        "noticeDismissed":false}}})
+}
+
+/// #2341 T024 (US1 scenario 6, SC-005, FR-010): an order carries the project's tracker to a daemon
+/// that announced `issue-tracker/1`, the same one to every such daemon from one save, and not to an
+/// older daemon; a project with no tracker set sends none; an order already built keeps the tracker
+/// it was built with when the tracker is saved again.
+#[tokio::test(flavor = "multi_thread")]
+async fn orders_carry_the_tracker_only_to_a_daemon_that_follows_it() {
+    use micold_core::project_registry::TrackerKind;
+    use micold_core::work_order::{OrderTracker, CAP_ISSUE_TRACKER};
+
+    let (one, two, old, bare) = (
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+        tempfile::tempdir().unwrap(),
+    );
+    repo(one.path(), "acme-org/app");
+    repo(two.path(), "acme-org/app");
+    repo(old.path(), "acme-org/app");
+    repo(bare.path(), "acme-org/bare");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let d1 = api.daemon("d1", catalog(one.path(), vec![])).await;
+    let d2 = api.daemon("d2", catalog(two.path(), vec![])).await;
+    let d3 = api
+        .daemon_lacking("d3", catalog(old.path(), vec![]), CAP_ISSUE_TRACKER)
+        .await;
+    let d4 = api.daemon("d4", catalog(bare.path(), vec![])).await;
+    let mut ws = api.client().await;
+    let (on_d1, on_d2, on_d3, on_d4) = (
+        project_of(&mut ws, 1, "d1").await,
+        project_of(&mut ws, 2, "d2").await,
+        project_of(&mut ws, 3, "d3").await,
+        project_of(&mut ws, 4, "d4").await,
+    );
+
+    // No tracker set: no order carries one.
+    session_on(&mut ws, 5, "d4", &on_d4).await;
+    assert_eq!(held(&d4, bare.path()), None);
+
+    // One save, three daemons placing the project.
+    let other = json!({"owner":"acme-org","name":"issues"});
+    let saved = ws.ask(save_tracker(6, "githubIssues", other.clone())).await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+    session_on(&mut ws, 7, "d1", &on_d1).await;
+    session_on(&mut ws, 8, "d2", &on_d2).await;
+    session_on(&mut ws, 9, "d3", &on_d3).await;
+    let want = OrderTracker {
+        kind: TrackerKind::GithubIssues,
+        github_repository: serde_json::from_value(other).ok(),
+    };
+    assert!(want.github_repository.is_some());
+    assert_eq!(held(&d1, one.path()), Some(want.clone()));
+    assert_eq!(held(&d2, two.path()), Some(want.clone()));
+    assert_eq!(held(&d3, old.path()), None, "an older daemon is sent none");
+
+    // A later save does not change what a task already holds.
+    let saved = ws.ask(save_tracker(10, "none", Value::Null)).await;
+    assert_eq!(saved["type"], "project_registry", "{saved}");
+    assert_eq!(held(&d1, one.path()), Some(want), "built before the save");
+}
+
+/// #2341 T025 (US3 scenario 2): a project with a tracker lists the placing daemons that did not
+/// announce `issue-tracker/1` in `tracker_lagging`; with no tracker set it lists none.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_project_lists_the_daemons_that_cannot_follow_its_tracker() {
+    use micold_core::work_order::CAP_ISSUE_TRACKER;
+    let (one, old) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+    repo(one.path(), "acme-org/app");
+    repo(old.path(), "acme-org/app");
+    let api = Api::start_with_tokens(fast(), |_, _| {}).await;
+    let _d1 = api.daemon("d1", catalog(one.path(), vec![])).await;
+    let _d2 = api
+        .daemon_lacking("d2", catalog(old.path(), vec![]), CAP_ISSUE_TRACKER)
+        .await;
+    let mut ws = api.client().await;
+    project_of(&mut ws, 1, "d1").await;
+    project_of(&mut ws, 2, "d2").await;
+    let lagging = |reply: &Value| {
+        let row = reply["projects"]
+            .as_array()
+            .and_then(|rows| rows.iter().find(|p| p["identity"] == APP))
+            .unwrap_or_else(|| panic!("no {APP}: {reply}"))
+            .clone();
+        row["tracker_lagging"].clone()
+    };
+    let unset = ws.ask(json!({"id":3,"type":"list_project_registry"})).await;
+    assert!(lagging(&unset).is_null(), "{unset}");
+    let saved = ws.ask(save_tracker(4, "none", Value::Null)).await;
+    assert_eq!(lagging(&saved), json!(["d2"]), "{saved}");
+    let listed = ws.ask(json!({"id":5,"type":"list_project_registry"})).await;
+    assert_eq!(lagging(&listed), json!(["d2"]), "{listed}");
+}

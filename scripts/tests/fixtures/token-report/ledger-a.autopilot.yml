@@ -1,0 +1,10 @@
+flow: chore
+issue: 101
+started: 2026-12-07
+phase: done
+reviews:
+  - {review: Review A C, round: 1, scope: C, head: abc, snapshot: s, verdict: APPROVED}
+tokens:
+  - {phase: chore, kind: unit, unit: "orchestrator", model_name: "sonnet-4-6", effort_level: "medium", executes: "self", input: 100, cache_read: 8000, cache_write: 1000, output: 200, cost_eq: 3150, wall_s: 60, tool_calls: 10, rebuilds: 0, review_rounds: "-"}
+  - {phase: chore, kind: unit, unit: "code-review [a1b2c3]", model_name: "opus-4-6", effort_level: "medium", executes: "unit", input: 50, cache_read: 2000, cache_write: 500, output: 100, cost_eq: 1375, wall_s: 30, tool_calls: 5, rebuilds: 1, review_rounds: "-"}
+  - {phase: chore, kind: total, unit: "run", model_name: "-", effort_level: "-", executes: "-", input: 150, cache_read: 10000, cache_write: 1500, output: 300, cost_eq: 4525, wall_s: 90, tool_calls: 15, rebuilds: 1, review_rounds: "1"}

@@ -23,6 +23,40 @@ credential, and needs neither `kubectl`, a registry nor a local container runtim
 
 If no kubeconfig is found the form says so instead of listing contexts.
 
+## Letting the orchestrator create pods
+
+The sections below describe a daemon you add from your own computer with your own kubeconfig. On a
+deployment installed with the Helm chart, the orchestrator can instead create the pods itself:
+
+```sh
+helm upgrade --install micold deploy/helm/micold --set state.mode=postgres \
+  --set orchestrator.enroll.enabled=true --set link.enabled=true \
+  --set link.tls.secret=<link-tls> --set orchestrator.ca.secret=<ca> \
+  --set provisioner.enabled=true --set provisioner.namespace=sessions
+```
+
+- `provisioner.enabled` is `true` by default and the default backend is `crd`: the orchestrator
+  creates a `DaemonInstance` and the daemon listener makes the pod
+  ([daemon-templates.md](daemon-templates.md)). `provisioner.enabled=false` creates no
+  ServiceAccount, Role or RoleBinding for it, and the orchestrator pod mounts no Kubernetes token.
+- It needs `state.mode=postgres`, the enrollment listener (`orchestrator.enroll.enabled`) and the link
+  listener (`link.enabled`, with its TLS Secret and the CA Secret). The `crd` backend's listener also
+  needs a CA Secret with a `ca.crt` key that it trusts on the enroll Service: `orchestrator.ca.secret`,
+  or `listener.caSecret` to name another. Without these, a default install renders no provisioner
+  objects and warns in its notes; an explicit `provisioner.enabled=true` refuses to render.
+- `provisioner.namespace` is the one namespace pods are created in (empty: the release namespace).
+  `provisioner.advertiseUrl` is the in-cluster URL the daemons dial (empty: left to the orchestrator).
+- The `Role` lives in that namespace only: `pods` and `persistentvolumeclaims` (`create`, `get`,
+  `list`, `delete`) and `secrets` (those and `update`). No `ClusterRole`; the cluster refuses the
+  credentials anywhere else, so a `get pods` in `kube-system` is denied.
+- The chart's example StatefulSet of standing daemons needs no Kubernetes access and gets none.
+- The chart always passes the orchestrator the sessions namespace and the URL the daemons dial
+  (the link Service's in-cluster URL when `provisioner.advertiseUrl` is empty); a start then creates
+  the pod, its volume and its configuration there. Steps, objects and failure causes:
+  [provisioned-daemons.md](provisioned-daemons.md). Stop and Remove are not supported yet.
+- Limitation: the chart's network policy does not yet allow the orchestrator's egress to the API
+  server; on a cluster that enforces one, add it.
+
 ## The image
 
 **Image** empty uses the app's basic image: an SSH server, a POSIX shell and the tools for
@@ -54,7 +88,7 @@ missing tool, each saying what needs it and how to install it, and nothing else 
 ```
 PREFLIGHT-FAILED this environment cannot run the flow, because:
   - missing tool jq: needed by scripts/autopilot/supervisor.sh to read PR state; install: apt-get install jq
-  - missing tool uptime: needed by supervisor.sh for the load check; install: apt-get install procps
+  - missing tool uptime: needed by scripts/local-stack-session-probe.sh to check the session image; install: apt-get install procps
 ```
 
 Install the tools it names and run it again; it prints `PREFLIGHT-OK` when nothing is missing.
@@ -276,6 +310,25 @@ Sessions and terminals run in the pod, so closing Micold or losing the network d
 When you open Micold again, or the network returns, the daemon reconnects to the same pod and its
 sessions are shown running, with the output they produced while you were away. Reconnecting never
 creates a second pod or a duplicate session.
+
+### Conversations of a replaced daemon
+
+A daemon that starts again, or a project you add back, finds the Claude Code conversations recorded
+on the pod's volume and lists each as a Claude session in Auto mode, like a session you started
+yourself: your next prompt continues that conversation. Conversations of the other AI CLIs that
+cannot run this way stay terminal sessions. A session already listed is not changed. When Claude
+Code cannot start in Auto, the session says so and runs in its default mode.
+
+Each session also has a small record file under `sessions/` on the daemon's volume (owner-only,
+replaced atomically, holding no token). A restarted daemon restores them first, so a session comes
+back with its own id, model, effort, permission mode, main flag and unread mark, also one you never
+prompted, and in Plan mode it stays in Plan mode rather than becoming Auto. A conversation with no
+record is recovered as above. A record whose project folder is gone is kept and not listed. The
+daemon takes `daemon.lock` in its data directory before it reads them, so a daemon that is still
+shutting down cannot overwrite what its replacement wrote.
+
+**Restart** on a task that a daemon restart interrupted opens a Claude session the same way (not a
+terminal) and hands the task a fresh token.
 
 ## When the connection drops
 

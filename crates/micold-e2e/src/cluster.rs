@@ -70,6 +70,44 @@ impl Cluster {
             .ok_or_else(|| other(format!("no orchestrator pod: {}", stderr_of(&out))))
     }
 
+    /// Sends `signal` (`TERM`) to the orchestrator container's main process from the kind node,
+    /// as the kubelet does: the image is distroless (no `sh`, no `kill`), so `kubectl exec` cannot.
+    /// Finds the container's host PID with `crictl inspect` inside the node (a container of the
+    /// runtime that runs kind: docker, then podman) and `kill`s it there.
+    pub fn signal_orchestrator(&self, signal: &str) -> std::io::Result<()> {
+        let pod = self.orchestrator_pod()?;
+        let jsonpath = format!(
+            "jsonpath={{.spec.nodeName}} {{.status.containerStatuses[?(@.name==\"{ORCHESTRATOR_CONTAINER}\")].containerID}}"
+        );
+        let out = self
+            .kubectl(["get", "pod", &pod, "-o", &jsonpath])
+            .output()?;
+        if !out.status.success() {
+            return Err(other(format!("kubectl get pod {pod}: {}", stderr_of(&out))));
+        }
+        let (node, id) = node_and_container_id(&String::from_utf8_lossy(&out.stdout))
+            .ok_or_else(|| other(format!("no node or container id for pod {pod}")))?;
+        let script = format!(
+            "pid=$(crictl inspect -o go-template --template '{{{{.info.pid}}}}' {id}) && \
+             test -n \"$pid\" && test \"$pid\" != 0 && kill -{signal} \"$pid\""
+        );
+        let mut failures = Vec::new();
+        for runtime in ["docker", "podman"] {
+            match Command::new(runtime)
+                .args(["exec", &node, "sh", "-c", &script])
+                .output()
+            {
+                Ok(out) if out.status.success() => return Ok(()),
+                Ok(out) => failures.push(format!("{runtime} exec {node}: {}", stderr_of(&out))),
+                Err(e) => failures.push(format!("{runtime}: {e}")),
+            }
+        }
+        Err(other(format!(
+            "could not signal {pod}/{ORCHESTRATOR_CONTAINER} (container {id}): {}",
+            failures.join("; ")
+        )))
+    }
+
     /// Waits until an orchestrator pod that is not being deleted is Ready.
     pub fn wait_ready(&self, within: Duration) -> std::io::Result<String> {
         let started = Instant::now();
@@ -154,6 +192,24 @@ impl Cluster {
             String::from_utf8_lossy(&out.stdout),
             String::from_utf8_lossy(&out.stderr)
         ))
+    }
+
+    /// Starts following the log of `container` in the orchestrator pod (`kubectl logs -f`) and
+    /// returns once the stream has delivered its first bytes, so a signal sent afterwards cannot
+    /// race the attach. [`FollowedLog::finish`] returns everything up to the container's exit.
+    /// This is how a log is read across a restart: the kubelet does not reliably keep the
+    /// previous container's log for `logs --previous`.
+    pub fn follow_logs(&self, container: &str) -> std::io::Result<FollowedLog> {
+        let pod = self.orchestrator_pod()?;
+        let cmd = self.kubectl([
+            "logs",
+            "-f",
+            &pod,
+            "-c",
+            container,
+            "--pod-running-timeout=60s",
+        ]);
+        FollowedLog::start(cmd, Duration::from_secs(60))
     }
 
     /// `e2e-link <verb args>` in the test daemon, against the orchestrator's socket.
@@ -417,12 +473,85 @@ impl Cluster {
 /// Prints, for each pod: `<name> <deletionTimestamp> <Ready status>`, one line per pod.
 const POD_STATE_TEMPLATE: &str = r#"jsonpath={range .items[*]}{.metadata.name}{" "}{.metadata.deletionTimestamp}{"|"}{.status.conditions[?(@.type=="Ready")].status}{"\n"}{end}"#;
 
+/// A command's output being collected on a thread while it runs.
+pub struct FollowedLog {
+    reader: std::thread::JoinHandle<String>,
+}
+
+impl FollowedLog {
+    /// Spawns `cmd` with stdout and stderr merged into one capture, and waits up to `attach` for
+    /// its first output.
+    fn start(mut cmd: Command, attach: Duration) -> std::io::Result<Self> {
+        let mut child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+        let (first_tx, first_rx) = std::sync::mpsc::channel::<()>();
+        let mut pipes = Vec::new();
+        for pipe in [
+            child
+                .stdout
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+            child
+                .stderr
+                .take()
+                .map(|p| Box::new(p) as Box<dyn Read + Send>),
+        ]
+        .into_iter()
+        .flatten()
+        {
+            let first = first_tx.clone();
+            pipes.push(std::thread::spawn(move || {
+                let (mut pipe, mut text, mut buf) = (pipe, String::new(), [0u8; 4096]);
+                while let Ok(n @ 1..) = pipe.read(&mut buf) {
+                    let _ = first.send(());
+                    text.push_str(&String::from_utf8_lossy(&buf[..n]));
+                }
+                text
+            }));
+        }
+        drop(first_tx);
+        let attached = first_rx.recv_timeout(attach).is_ok();
+        if !attached {
+            let _ = child.kill();
+        }
+        let reader = std::thread::spawn(move || {
+            let text: String = pipes
+                .into_iter()
+                .map(|t| t.join().unwrap_or_default())
+                .collect();
+            let _ = child.wait();
+            text
+        });
+        if attached {
+            Ok(Self { reader })
+        } else {
+            Err(other(format!(
+                "no output within {attach:?}; the log stream did not attach: {}",
+                reader.join().unwrap_or_default()
+            )))
+        }
+    }
+
+    /// Waits for the stream to end (the container exited) and returns what it carried.
+    pub fn finish(self) -> String {
+        self.reader.join().unwrap_or_default()
+    }
+}
+
 fn other(message: impl Into<String>) -> std::io::Error {
     std::io::Error::other(message.into())
 }
 
 fn stderr_of(out: &Output) -> String {
     String::from_utf8_lossy(&out.stderr).trim().to_string()
+}
+
+/// `"<node> containerd://<id>"` (the `jsonpath` of `signal_orchestrator`) as the node and the bare
+/// container id; `None` when either is missing.
+pub fn node_and_container_id(output: &str) -> Option<(String, String)> {
+    let mut words = output.split_whitespace();
+    let node = words.next()?;
+    let id = words.next()?.rsplit("://").next()?;
+    (!id.is_empty() && words.next().is_none()).then(|| (node.to_owned(), id.to_owned()))
 }
 
 /// The first pod of [`POD_STATE_TEMPLATE`]'s output that is not being deleted, and with
@@ -667,6 +796,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_followed_log_returns_all_output_once_the_stream_ends() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "echo first; sleep 0.3; echo last; echo err >&2"]);
+        let log = FollowedLog::start(cmd, Duration::from_secs(10)).expect("attached");
+        let text = log.finish();
+        assert!(text.contains("first") && text.contains("last") && text.contains("err"));
+    }
+
+    #[test]
+    fn a_stream_that_never_speaks_is_not_attached() {
+        let mut cmd = Command::new("sh");
+        cmd.args(["-c", "exec sleep 30"]);
+        assert!(FollowedLog::start(cmd, Duration::from_millis(200)).is_err());
+    }
+
+    #[test]
     fn forwarded_addr_reads_the_ipv4_line_only() {
         assert_eq!(
             forwarded_addr("Forwarding from 127.0.0.1:41235 -> 9090"),
@@ -704,6 +849,17 @@ mod tests {
             Some("new".into())
         );
         assert_eq!(pod_named("", false), None);
+    }
+
+    #[test]
+    fn node_and_container_id_strips_the_runtime_scheme() {
+        assert_eq!(
+            node_and_container_id("kind-control-plane containerd://abc123"),
+            Some(("kind-control-plane".into(), "abc123".into()))
+        );
+        assert_eq!(node_and_container_id("kind-control-plane "), None);
+        assert_eq!(node_and_container_id("n containerd://"), None);
+        assert_eq!(node_and_container_id(""), None);
     }
 
     #[test]

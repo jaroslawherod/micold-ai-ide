@@ -19,7 +19,7 @@ describe("selectApi", () => {
   it("selects the mock in mock mode and exposes its control hook", async () => {
     process.env.EXPO_PUBLIC_API_MODE = "mock";
     const api = selectApi();
-    expect((await api.orchestrator.getSnapshot()).sessions).toHaveLength(60);
+    expect((await api.orchestrator.getSnapshot()).sessions).toHaveLength(64);
     expect((globalThis as { __micoldMock?: unknown }).__micoldMock).toBeDefined();
   });
 

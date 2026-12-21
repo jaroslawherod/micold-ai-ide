@@ -64,6 +64,9 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
     assert_eq!(duplicate["code"], "duplicate_name", "{duplicate}");
 
     // The token declared for the repository's owner reads it (FR-006); SC-008: the five reads.
+    // The fake's log is shared by the suite (b_flow's reads come before), so only this test's
+    // requests count.
+    let graphql_before = api.fake_authorizations("/graphql").len();
     let issues = ok(list_issues(&mut ws, &daemon, &project), "list_issues");
     assert_eq!(issues["type"], "issues", "{issues}");
     assert_eq!(issues["total_open"], 2, "{issues}");
@@ -79,7 +82,9 @@ fn tokens_mapping_and_reads_through_the_orchestrator() {
         "list_pr_changes",
     );
     assert_eq!(changes["files"][0]["path"], "src/z.rs", "{changes}");
-    let graphql = api.fake_authorizations("/graphql");
+    let graphql = api
+        .fake_authorizations("/graphql")
+        .split_off(graphql_before);
     assert!(!graphql.is_empty(), "the orchestrator asked GitHub");
     assert!(
         graphql.iter().all(|a| *a == format!("Bearer {WORK}")),

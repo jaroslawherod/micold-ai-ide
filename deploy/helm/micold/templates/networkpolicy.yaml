@@ -1,0 +1,167 @@
+{{- if .Values.networkPolicy.enabled }}
+{{- /*
+FR-006, R9: one policy for the orchestrator pod, one for the web pod. A selected pod with policyTypes
+set is deny-by-default, so only what is listed is allowed. Kubelet probes come from the node and are
+allowed by the CNIs the chart supports.
+*/}}
+{{- include "micold.networkPolicyChecks" . }}
+{{- $np := .Values.networkPolicy }}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "micold.fullname" . }}-orchestrator
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: orchestrator
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "micold.selectorLabels" (list . "orchestrator") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  egress:
+    - to:
+        {{- include "micold.npPeer" $np.dns | nindent 8 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    {{- if eq .Values.state.mode "postgres" }}
+    - to:
+        {{- if .Values.cloudnativepg.enabled }}
+        - podSelector:
+            matchLabels:
+              cnpg.io/cluster: {{ include "micold.cnpgName" . }}
+        {{- else if .Values.postgres.enabled }}
+        - podSelector:
+            matchLabels:
+              {{- include "micold.selectorLabels" (list . "postgres") | nindent 14 }}
+        {{- else if $np.database.cidr }}
+        - ipBlock:
+            cidr: {{ $np.database.cidr }}
+        {{- else }}
+        {{- include "micold.npPeer" $np.database | nindent 8 }}
+        {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ ternary 5432 (default 5432 $np.database.port) (or .Values.cloudnativepg.enabled .Values.postgres.enabled) }}
+    {{- end }}
+    {{- if or (include "micold.provisionerOn" .) .Values.orchestrator.edgeController.enabled }}
+    {{- /* The pod provisioner and the edge controller call the Kubernetes API server. */}}
+    - {{- with $np.apiServer.cidr }}
+      to:
+        - ipBlock:
+            cidr: {{ . }}
+      {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ default 6443 $np.apiServer.port }}
+    {{- end }}
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            {{- with $np.clusterCIDRs }}
+            except:
+              {{- toYaml . | nindent 14 }}
+            {{- end }}
+      ports:
+        - protocol: TCP
+          port: 443
+  {{- if or (include "micold.apiExposed" .) .Values.link.enabled .Values.orchestrator.enroll.enabled .Values.ops.enabled }}
+  ingress:
+    {{- if include "micold.apiExposed" . }}
+    - from:
+        {{- include "micold.npPeer" $np.gateway | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.orchestrator.api.port }}
+    {{- end }}
+    {{- if .Values.link.enabled }}
+    - ports:
+        - protocol: TCP
+          port: {{ .Values.link.port }}
+    {{- end }}
+    {{- if .Values.orchestrator.enroll.enabled }}
+    - ports:
+        - protocol: TCP
+          port: 8444
+    {{- end }}
+    {{- if .Values.ops.enabled }}
+    - from:
+        {{- include "micold.npPeer" $np.monitoring | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.ops.port }}
+    {{- end }}
+  {{- else }}
+  ingress: []
+  {{- end }}
+{{- if .Values.web.enabled }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "micold.fullname" . }}-web
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: web
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "micold.selectorLabels" (list . "web") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        {{- include "micold.npPeer" $np.gateway | nindent 8 }}
+      ports:
+        - protocol: TCP
+          port: {{ .Values.web.containerPort }}
+  egress: []
+{{- end }}
+{{- if include "micold.crdBackend" . }}
+---
+{{- /* #2689: the listener talks to the API server and the orchestrator's enroll Service only. */}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "micold.fullname" . }}-listener
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: listener
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "micold.selectorLabels" (list . "listener") | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress: []
+  egress:
+    - to:
+        {{- include "micold.npPeer" $np.dns | nindent 8 }}
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    - {{- with $np.apiServer.cidr }}
+      to:
+        - ipBlock:
+            cidr: {{ . }}
+      {{- end }}
+      ports:
+        - protocol: TCP
+          port: {{ default 6443 $np.apiServer.port }}
+    - to:
+        - podSelector:
+            matchLabels:
+              {{- include "micold.selectorLabels" (list . "orchestrator") | nindent 14 }}
+      ports:
+        - protocol: TCP
+          port: 8444
+{{- end }}
+{{- end }}

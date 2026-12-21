@@ -15,10 +15,10 @@ describe("mock orchestrator", () => {
     expect((globalThis as Record<string, unknown>)[MOCK_SENTINEL]).toBe(true);
   });
 
-  it("serves the fixture: 2 daemons, 6 projects, 30 worktrees, 60 sessions, linked", async () => {
+  it("serves the fixture: 2 daemons, 6 projects, 30 worktrees, 64 sessions, linked", async () => {
     const { api } = createMockApi();
     const snap = await api.orchestrator.getSnapshot();
-    expect([snap.daemons.length, snap.projects.length, snap.locations.length, snap.sessions.length]).toEqual([2, 6, 30, 60]);
+    expect([snap.daemons.length, snap.projects.length, snap.locations.length, snap.sessions.length]).toEqual([2, 6, 30, 64]);
     const daemons = new Set(snap.daemons.map((d) => d.id));
     const projects = new Set(snap.projects.map((p) => p.id));
     const locations = new Set(snap.locations.map((l) => l.id));
@@ -29,11 +29,26 @@ describe("mock orchestrator", () => {
     expect(new Set(snap.sessions.map((s) => s.state)).size).toBe(5);
   });
 
+  it("reports the caller as owner by default (R4)", () => {
+    const { api } = createMockApi();
+    expect(api.orchestrator.caller.get()).toBe("owner");
+  });
+
+  it("setRole changes the caller's role and notifies subscribers", () => {
+    const { api, control } = createMockApi();
+    const seen: string[] = [];
+    api.orchestrator.caller.subscribe((role) => seen.push(role));
+    control.setRole("viewer");
+    expect(api.orchestrator.caller.get()).toBe("viewer");
+    control.setRole("operator");
+    expect(seen).toEqual(["viewer", "operator"]);
+  });
+
   it("returns a copy, so a caller cannot change the mock's state", async () => {
     const { api } = createMockApi();
     const a = await api.orchestrator.getSnapshot();
     a.sessions.length = 0;
-    expect((await api.orchestrator.getSnapshot()).sessions).toHaveLength(60);
+    expect((await api.orchestrator.getSnapshot()).sessions).toHaveLength(64);
   });
 
   it("delivers pushed changes in batches, applies them and replays after sinceSeq", async () => {
@@ -192,6 +207,28 @@ describe("mock echo agent", () => {
     expect(entries.at(-2)?.text).toBe("Echo: long history");
     expect(entries.at(-1)).toMatchObject({ kind: "status", turn_end: true, usage: { input_tokens: 1200 } });
     expect(new Set(entries.map((e) => e.seq)).size).toBe(entries.length);
+  });
+
+  it("seeds a 30-entry run of ten tool calls, each answered (2296 SC-001)", async () => {
+    const { api, control } = createMockApi();
+    control.seedToolRun(ref.session);
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const entries = opened.type === "opened" ? opened.entries : [];
+    const seeded = entries.filter((e) => e.tool_use_id?.startsWith("toolu_mock_run_") || e.text === "Run the ten checks" || /^Check \d$/.test(e.text));
+    expect(seeded).toHaveLength(30);
+    expect(seeded.filter((e) => e.kind === "tool_call")).toHaveLength(10);
+    expect(seeded.filter((e) => e.kind === "tool_result")).toHaveLength(10);
+  });
+
+  it("seeds the tool-card edge cases (2296 FR-003)", async () => {
+    const { api, control } = createMockApi();
+    control.seedToolEdgeCases(ref.session);
+    const opened = await new Promise<TranscriptEvent>((resolve) => api.orchestrator.openTranscript(ref).onEvent(resolve));
+    const entries = opened.type === "opened" ? opened.entries : [];
+    expect(entries.some((e) => e.kind === "tool_result" && e.is_error)).toBe(true);
+    expect(entries.some((e) => e.kind === "tool_result" && e.truncated)).toBe(true);
+    expect(entries.some((e) => e.kind === "tool_result" && e.tool_use_id === "toolu_mock_edge_orphan")).toBe(true);
+    expect(entries.some((e) => e.tool_use_id === "toolu_mock_edge_running" && e.kind === "tool_result")).toBe(false);
   });
 
   it("ends a CLI crash prompt with a cli_exited turn and no result for the subagent (#2198 M4)", async () => {

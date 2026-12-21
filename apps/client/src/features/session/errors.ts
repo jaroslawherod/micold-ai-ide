@@ -29,6 +29,8 @@ const KEYS: Record<ApiErrorCode, MessageId> = {
   invalid_upstream_auth: "error.invalidUpstreamAuth",
   invalid_upstream_value: "error.invalidUpstreamValue",
   upstream_unsupported: "error.upstreamUnsupported",
+  // Over the session's request limit (#1742 FR-018); the reason is `session_rate`.
+  rate_limited: "error.rateLimited",
 };
 
 export function errorMessageId(code: ApiErrorCode): MessageId {
@@ -56,6 +58,11 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   not_renamable: "refusal.notRenamable",
   not_permitted: "refusal.notPermitted",
   not_structured: "refusal.notStructured",
+  // Provisioned daemons (#1957).
+  already_starting: "refusal.alreadyStarting",
+  kind_unavailable: "refusal.kindUnavailable",
+  not_mismatched: "refusal.notMismatched",
+  has_sessions: "refusal.hasSessions",
   // A refused prompt names why (BUG-2216, crates/micold-daemon/src/orchestrator/directory.rs).
   session_not_running: "refusal.sessionNotRunning",
   session_not_started: "refusal.sessionNotStarted",
@@ -66,6 +73,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   needs_terminal: "refusal.needsTerminal",
   not_a_terminal: "refusal.notATerminal",
   invalid_effort: "refusal.invalidEffort",
+  invalid_model: "refusal.invalidModel",
   // Auto on a daemon that predates it (#2206 FR-011).
   daemon_needs_upgrade: "refusal.daemonNeedsUpgrade",
   attachment_refused: "refusal.attachmentRefused",
@@ -97,6 +105,8 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // A default prompt template that does not parse (feature 1161 FR-005, contracts/settings-ws.md).
   unknown_placeholder: "refusal.unknownPlaceholder",
   unbalanced_brace: "refusal.unbalancedBrace",
+  // A project's default prompt over its limit (#2277 FR-018).
+  too_long: "refusal.promptTooLong",
   // The start script (#2061 M6a3b, contracts/settings-ws.md).
   not_editable: "refusal.notEditable",
   invalid_startup: "refusal.invalidStartup",
@@ -120,6 +130,33 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   invalid_daemon_id: "refusal.invalidDaemonId",
   daemon_enrolled: "refusal.daemonEnrolled",
   enroll_not_configured: "refusal.enrollNotConfigured",
+  // The owner's users screen (#1953 FR-005, FR-014).
+  last_owner: "refusal.lastOwner",
+  unknown_user: "refusal.unknownUser",
+  // A project's Issue tracker setting refuses the read (#2341 FR-011).
+  tracker_none: "refusal.tracker.trackerNone",
+  tracker_other: "refusal.tracker.trackerOther",
+  no_github_repository: "refusal.tracker.noGithubRepository",
+  github_repository_forbidden: "refusal.tracker.githubRepositoryForbidden",
+  // Coordinators (#2451, #2778 FR-002) and a project's repositories (#2778 FR-083).
+  duplicate_name: "refusal.coordinator.duplicateName",
+  reserved_name: "refusal.coordinator.reservedName",
+  invalid_name: "refusal.coordinator.invalidName",
+  invalid_project: "refusal.coordinator.invalidProject",
+  too_many_projects: "refusal.coordinator.tooManyProjects",
+  // A question's answer (#2778 M3, FR-033, FR-036).
+  already_answered: "refusal.question.alreadyAnswered",
+  question_closed: "refusal.question.closed",
+  invalid_answer: "refusal.question.invalidAnswer",
+  too_large: "refusal.question.tooLarge",
+  no_capacity: "refusal.coordinator.noCapacity",
+  unknown_project: "refusal.coordinator.unknownProject",
+  invalid_repository_url: "refusal.repository.invalidUrl",
+  duplicate_repository: "refusal.repository.duplicate",
+  repository_in_use: "refusal.repository.inUse",
+  unknown_repository: "refusal.repository.unknown",
+  last_repository: "refusal.repository.last",
+  harness_repository: "refusal.repository.harness",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

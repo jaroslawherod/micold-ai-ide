@@ -1,0 +1,34 @@
+{{- if .Values.gateway.enabled }}
+{{- /* FR-004: web and API on one host. The ops port and its Service are never a backend. */}}
+{{- include "micold.gatewayChecks" . }}
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: {{ include "micold.fullname" . }}
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+spec:
+  parentRefs:
+    {{- toYaml .Values.gateway.parentRefs | nindent 4 }}
+  hostnames:
+    - {{ .Values.gateway.host | quote }}
+  rules:
+    - matches:
+        {{- range (include "micold.apiPaths" . | fromYamlArray) }}
+        - path:
+            type: PathPrefix
+            value: {{ . }}
+        {{- end }}
+      backendRefs:
+        - name: {{ include "micold.fullname" . }}-orchestrator-api
+          port: 8080
+    {{- if .Values.web.enabled }}
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      backendRefs:
+        - name: {{ include "micold.fullname" . }}-web
+          port: {{ .Values.web.service.port }}
+    {{- end }}
+{{- end }}

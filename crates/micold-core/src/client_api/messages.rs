@@ -2,8 +2,15 @@
 //! client-chosen `id`, echoed in its reply; an unsolicited message (`changes`) has none. Plain
 //! string ids, snake_case JSON, internally tagged by `type` (messages) and `kind` (changes).
 
+use crate::mcp::binding::BindingNotice;
+pub use crate::orchestrator::child_state::ChildState;
+pub use crate::orchestrator::message::QuestionStatus;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
+
+use crate::orchestrator::provisioning::{
+    FailureRecord, FieldError, KindSettings, ProvisionKind, Step,
+};
 
 /// The most text one [`ContentEntry`] carries; longer text is cut and flagged `truncated`.
 pub const MAX_ENTRY_TEXT: usize = 64 * 1024;
@@ -71,6 +78,59 @@ pub enum RequestBody {
         daemon_id: String,
         /// Why, kept in the audit trail.
         reason: String,
+    },
+    /// Every active user with their linked identities; answered `users` (#1953, FR-001). Owner
+    /// only.
+    ListUsers,
+    /// The provisioner kinds and whether each is offered here; answered `provisioners` (#1957).
+    ListProvisioners,
+    /// Every provisioned daemon; answered `provisioned_daemons` (#1957).
+    ListProvisionedDaemons,
+    /// Store a new provisioned daemon; answered `provisioned_daemon`, `invalid_settings` or
+    /// `name_in_use` (#1957). Owner only.
+    AddProvisionedDaemon {
+        /// Its display name.
+        name: String,
+        /// Its kind and settings.
+        settings: KindSettings,
+    },
+    /// Change a stopped or failed daemon's settings; answered `provisioned_daemon` (#1957).
+    EditProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The new settings.
+        settings: KindSettings,
+    },
+    /// Start a provisioned daemon; answered `ok` (#1957).
+    StartProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Stop a provisioned daemon; answered `ok` or `confirmation_required` (#1957).
+    StopProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// The sessions the owner saw and accepts ending.
+        #[serde(default)]
+        confirm_sessions: Vec<String>,
+    },
+    /// Remove a provisioned daemon; answered `removed` or `confirmation_required` (#1957).
+    RemoveProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
+        /// Whether the owner confirmed the deletion.
+        #[serde(default)]
+        confirm: bool,
+    },
+    /// The last start attempt's steps and output; answered `start_attempt` (#1957).
+    GetStartAttempt {
+        /// The provisioned daemon's id.
+        daemon: String,
+    },
+    /// Replace a version-mismatched daemon with a fresh one; answered `ok` (#1957).
+    ReplaceProvisionedDaemon {
+        /// The provisioned daemon's id.
+        daemon: String,
     },
     /// Create an invite; answered `invite_created`, the only reply that carries its token
     /// (#1733, FR-012). Owner only.
@@ -167,6 +227,23 @@ pub enum RequestBody {
         /// The session's id.
         session: String,
     },
+    /// Restart a session with a configuration refresh: its location's task gets its order again
+    /// with the upstreams mapped now, a live session is stopped, and it starts again resuming its
+    /// conversation; answered `ok` once the daemon has read it, `not_permitted` for an unknown
+    /// daemon and `not_found` for an unknown session (#2630, FR-007, D8).
+    RestartSession {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
+    /// Clear a session's "lost to OOM" marker; answered `ok` (#2383, FR-011).
+    DismissLostToOom {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+    },
     /// Set or clear (`null` or `""`) a session's display name; answered `ok` (#2061, FR-013).
     RenameSession {
         /// The daemon's id.
@@ -253,6 +330,17 @@ pub enum RequestBody {
         /// The answer.
         choice: super::permission::PermissionChoice,
     },
+    /// Answer an agent's pending confirmation (`confirmations`, #2284): `allow` performs the
+    /// operation, else it is refused. Answered `ok`; a prompt no longer pending is ignored by the
+    /// daemon, as it is the first answer that decides.
+    AnswerConfirmation {
+        /// The daemon's id.
+        daemon: String,
+        /// The prompt's id, from `confirmations`.
+        prompt: u64,
+        /// Perform the operation (`true`) or refuse it.
+        allow: bool,
+    },
     /// Switch a structured session's permission mode; answered `ok`, or `refused` with the CLI's
     /// or the daemon's reason (#2206, FR-003). `auto` for a daemon without `permission-auto/1` is
     /// refused `daemon_needs_upgrade`.
@@ -274,6 +362,18 @@ pub enum RequestBody {
         /// The level (`low`, `medium`, `high`, ...); absent or `null` is the default.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         effort: Option<String>,
+    },
+    /// Set a structured session's model: a name such as `sonnet`, `opus` or `haiku`, or absent
+    /// for the CLI's default; answered `ok`, or `refused` with the daemon's reason, `invalid_model`
+    /// for a name the app does not accept (#2344, FR-004, FR-009).
+    SetModel {
+        /// The daemon's id.
+        daemon: String,
+        /// The session's id.
+        session: String,
+        /// The model name; absent or `null` is the CLI's default.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        model: Option<String>,
     },
     /// What this socket's window has in view (#2061 M5g1): `daemon` and `session` together name
     /// the session in a window that has keyboard focus, so the daemon reads it and counts no
@@ -460,6 +560,12 @@ pub enum RequestBody {
     },
     /// The Claude plan usage a daemon holds, as of now; answered `plan_usage` (#2061 M6c2).
     GetPlanUsage {
+        /// The daemon's id.
+        daemon: String,
+    },
+    /// Run the daemon's Claude sign-in check now; answered `claude_state` with the new report
+    /// (#1952, FR-011). Carries no credential (FR-010).
+    RefreshClaudeState {
         /// The daemon's id.
         daemon: String,
     },
@@ -680,6 +786,82 @@ pub enum RequestBody {
     /// The orchestrator's project registry, in identity order; answered `project_registry`
     /// (#2126 M4, FR-023).
     ListProjectRegistry,
+    /// Every coordinator of the tenant but `implicit`, with its runtime and no daemon; answered
+    /// `coordinators` (#2778, FR-001, FR-007).
+    ListCoordinators,
+    /// Add a repository to a registry project; answered `project_registry` (#2778, FR-083). As
+    /// `update_project`; refused `invalid_repository_url`, `duplicate_repository`,
+    /// `repository_in_use` or `unknown_project`. Clones nothing.
+    AddProjectRepository {
+        /// The project's identity.
+        project: String,
+        /// The repository URL.
+        url: String,
+        /// Its default branch; absent: the repository's own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        default_branch: Option<String>,
+    },
+    /// Remove a repository from a registry project; answered `project_registry` (#2778, FR-084).
+    /// Refused `unknown_repository`, `last_repository`, `harness_repository` or `unknown_project`.
+    RemoveProjectRepository {
+        /// The project's identity.
+        project: String,
+        /// The repository's id.
+        repository: String,
+    },
+    /// Make a repository the project's harness; answered `project_registry` (#2778, FR-097).
+    /// Refused `unknown_repository` or `unknown_project`.
+    SetProjectHarness {
+        /// The project's identity.
+        project: String,
+        /// The repository's id.
+        repository: String,
+    },
+    /// A project's settings warnings, newest first; answered `project_warnings` (#2778, FR-095).
+    /// Empty until workspaces record them. Refused `unknown_project`.
+    ListProjectWarnings {
+        /// The project's identity.
+        project: String,
+    },
+    /// The coordinators' questions, oldest first; answered `questions` (#2778 M3, FR-032).
+    /// Refused `not_found` for an unknown coordinator.
+    ListQuestions {
+        /// Only this coordinator's; absent: every coordinator's.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        coordinator: Option<String>,
+        /// Only questions in this status; absent: all.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        status: Option<QuestionStatus>,
+    },
+    /// A coordinator's children, one row per unit it started (#2778 M4, FR-020); answered
+    /// `children`, at most [`CHILDREN_PAGE`] rows, `next` the cursor of the following page.
+    /// Refused `not_found` for an unknown coordinator.
+    ListChildren {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The `next` of the previous page.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cursor: Option<String>,
+    },
+    /// Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of
+    /// `text` and `option`; answered `question`. Refused `not_found`, `already_answered`,
+    /// `question_closed`, `too_large` or `invalid_answer`.
+    AnswerQuestion {
+        /// The question's request id.
+        request_id: String,
+        /// A free-text answer.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+        /// One of the question's options.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        option: Option<String>,
+    },
+    /// Dismiss an `asker gone` question (#2778 M3, FR-036); answered `question`. Refused
+    /// `not_found` or `question_closed`.
+    DismissQuestion {
+        /// The question's request id.
+        request_id: String,
+    },
     /// Change one registry project, adding it when its identity is new; answered
     /// `project_registry` (#2126 M4, FR-005). Owner only (FR-004).
     UpdateProject {
@@ -687,6 +869,85 @@ pub enum RequestBody {
         project: String,
         /// What changes; an absent field is kept.
         patch: ProjectPatch,
+    },
+    /// Delete a registry project placed nowhere, with its mappings and the credentials only it
+    /// used; answered `project_registry` (#2277, FR-003). Owner only, as `update_project`.
+    /// Refused `still_placed`, `unknown_project`, or `credentials_changed` naming the credentials
+    /// when `remove_credentials` is not exactly them.
+    DeleteProject {
+        /// The project's identity.
+        project: String,
+        /// The credentials the user confirmed removing with it, by name.
+        #[serde(default)]
+        remove_credentials: Vec<String>,
+    },
+    /// Store a registry project's Jira API token on the orchestrator, or remove it for `null`;
+    /// answered `jira_token`, never with the value (#2341, FR-006). Owner only, as
+    /// `update_project`; refused `unknown_project` for an identity the registry does not hold.
+    SetProjectJiraToken {
+        /// The project's identity.
+        project: String,
+        /// The token; `null` (or blank) removes the stored one.
+        token: Option<crate::protocol::messages::SecretText>,
+    },
+    /// Create a coordinator with its project selection in one step; answered `coordinator` with
+    /// its id (#2451, FR-003). User-only (owner or operator): no tool or link message carries it.
+    /// Refused `unknown_project`, `duplicate_name`, `reserved_name`, `invalid_name`,
+    /// `invalid_project` or `too_many_projects`.
+    CreateCoordinator {
+        /// The coordinator's name, unique per tenant; `implicit` is reserved.
+        name: String,
+        /// The projects it may use: registry identities, each once.
+        projects: Vec<String>,
+        /// A template (M16): accepted and not interpreted.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        template: Option<String>,
+    },
+    /// Replace a coordinator's project selection in one step; answered `coordinator`. The same set
+    /// succeeds and is not audited (#2451, FR-004). User-only, as `create_coordinator`; an unknown
+    /// coordinator is `not_found`.
+    SetCoordinatorProjects {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The projects it may use: registry identities, each once.
+        projects: Vec<String>,
+    },
+    /// Start a coordinator's session in its state area on `daemon`, creating the area there when
+    /// it is not (#2460 M1, FR-017, FR-021); answered `coordinator_runtime`. For a coordinator
+    /// with no dedicated pod. User-only; refused `implicit_coordinator`, `removed`,
+    /// `dedicated_pod`, `daemon_offline`, `daemon_too_old` or `occupied`.
+    StartCoordinatorSession {
+        /// The coordinator's id.
+        coordinator: String,
+        /// The daemon to start it on; absent: the orchestrator chooses one (#2778, R5), refused
+        /// `no_capacity` when none is eligible.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        daemon: Option<String>,
+    },
+    /// Start a `failed` coordinator's dedicated pod again: a new series of attempts (#2460 M2,
+    /// FR-005, US2.3); answered `coordinator_runtime`. User-only; refused `not_failed`,
+    /// `no_dedicated_pod`, `pods_unavailable`, `implicit_coordinator` or `removed`.
+    StartCoordinator {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// Remove a coordinator: stop its session and remove its state areas, now on an online daemon
+    /// and when it next links on an offline one (#2460, FR-020); answered `coordinator_runtime`.
+    /// Every later request on it is refused `removed`. User-only.
+    RemoveCoordinator {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// A coordinator's runtime: where its session stands (#2460); answered `coordinator_runtime`.
+    GetCoordinatorRuntime {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// Dismiss a registry project's tracker notice for good; answered `ok`, again `ok` when there
+    /// is none (#2341). Owner only, as `update_project`.
+    DismissTrackerNotice {
+        /// The project's identity.
+        project: String,
     },
     /// The daemon's label-to-type mapping; answered `label_mapping` (#2061 M5c2).
     GetLabelMapping {
@@ -782,6 +1043,51 @@ pub enum SetupRunState {
     Stopped,
     /// The daemon stopped while it ran.
     Interrupted,
+}
+
+/// The destructive operation an agent asked the user to confirm (#2284).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum ConfirmationOperation {
+    /// `delete_worktree`.
+    DeleteWorktree,
+    /// `delete_session`.
+    DeleteSession,
+    /// `stop_session`.
+    StopSession,
+    /// `interrupt_session`.
+    InterruptSession,
+    /// `send_session_input`.
+    SendInput,
+}
+
+/// An agent's request waiting for the user's answer (#2284).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PendingConfirmation {
+    /// The daemon the agent runs on.
+    pub daemon: String,
+    /// The prompt's id, echoed by `answer_confirmation`.
+    pub id: u64,
+    /// What the agent asks to do.
+    pub operation: ConfirmationOperation,
+    /// The worktree's display name, or the session's label.
+    pub target: String,
+    /// The asking session's label.
+    pub requester: String,
+    /// Milliseconds left of the daemon's wait, or of the retained period, when this list was sent.
+    pub expires_in_ms: u32,
+    /// The requester is among the sessions the operation ends.
+    pub self_targeted: bool,
+    /// For a worktree delete: changed and untracked files that would be lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unsaved_files: Option<u32>,
+    /// For a worktree delete: commits on no remote-tracking branch that would be lost.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unpushed_commits: Option<u32>,
+    /// The agent's call no longer waits; it applies the answer when it asks again, and
+    /// `expires_in_ms` is the time left of the retained period (#2349).
+    #[serde(default)]
+    pub retained: bool,
 }
 
 /// A location's latest setup run as the client sees it (#2061 M6a2).
@@ -1041,7 +1347,7 @@ pub struct StartupRun {
     /// Unix seconds when it ended.
     pub finished_at: u64,
     /// The end of its output, only for `warned` and `failed`: a script that went well may have
-    /// echoed what it read, so none of it is sent (as the desktop showed none).
+    /// echoed what it read, so none of it is sent.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub output: Vec<String>,
 }
@@ -1439,12 +1745,16 @@ impl RequestBody {
             | Self::ListProviders { daemon }
             | Self::CreateSession { daemon, .. }
             | Self::EndSession { daemon, .. }
+            | Self::RestartSession { daemon, .. }
             | Self::RenameSession { daemon, .. }
+            | Self::DismissLostToOom { daemon, .. }
             | Self::OpenTerminal { daemon, .. }
             | Self::OpenTranscript { daemon, .. }
+            | Self::AnswerConfirmation { daemon, .. }
             | Self::SendPrompt { daemon, .. }
             | Self::AnswerPermission { daemon, .. }
             | Self::SetEffort { daemon, .. }
+            | Self::SetModel { daemon, .. }
             | Self::SetPermissionMode { daemon, .. }
             | Self::AddProject { daemon, .. }
             | Self::ForgetProject { daemon, .. }
@@ -1464,6 +1774,7 @@ impl RequestBody {
             | Self::ListTickets { daemon, .. }
             | Self::GetSettings { daemon }
             | Self::GetPlanUsage { daemon }
+            | Self::RefreshClaudeState { daemon }
             | Self::RenderPromptTemplate { daemon, .. }
             | Self::GetStartup { daemon }
             | Self::GetStartupScript { daemon }
@@ -1487,7 +1798,9 @@ impl RequestBody {
             | Self::StopSetup { daemon, .. }
             | Self::OpenSetup { daemon, .. }
             | Self::CreateWorktree { daemon, .. } => Some(daemon),
-            Self::ReportView { daemon, .. } => daemon.as_deref(),
+            Self::ReportView { daemon, .. } | Self::StartCoordinatorSession { daemon, .. } => {
+                daemon.as_deref()
+            }
             Self::ListUpstreamCredentials
             | Self::AddUpstreamCredential { .. }
             | Self::ReplaceUpstreamCredential { .. }
@@ -1499,12 +1812,39 @@ impl RequestBody {
             | Self::RemoveGithubToken { .. }
             | Self::MapProjectToken { .. }
             | Self::ListProjectRegistry
+            | Self::ListCoordinators
+            | Self::AddProjectRepository { .. }
+            | Self::RemoveProjectRepository { .. }
+            | Self::SetProjectHarness { .. }
+            | Self::ListProjectWarnings { .. }
+            | Self::ListQuestions { .. }
+            | Self::ListChildren { .. }
+            | Self::AnswerQuestion { .. }
+            | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
             | Self::UpdateProject { .. }
+            | Self::DeleteProject { .. }
+            | Self::SetProjectJiraToken { .. }
+            | Self::DismissTrackerNotice { .. }
+            | Self::CreateCoordinator { .. }
+            | Self::SetCoordinatorProjects { .. }
+            | Self::StartCoordinator { .. }
+            | Self::RemoveCoordinator { .. }
+            | Self::GetCoordinatorRuntime { .. }
             | Self::CreateEnrollmentToken { .. }
+            | Self::ListProvisioners
+            | Self::ListProvisionedDaemons
+            | Self::AddProvisionedDaemon { .. }
+            | Self::EditProvisionedDaemon { .. }
+            | Self::StartProvisionedDaemon { .. }
+            | Self::StopProvisionedDaemon { .. }
+            | Self::RemoveProvisionedDaemon { .. }
+            | Self::GetStartAttempt { .. }
+            | Self::ReplaceProvisionedDaemon { .. }
             | Self::ListEnrollmentTokens
             | Self::RevokeEnrollmentToken { .. }
             | Self::RevokeDaemon { .. }
+            | Self::ListUsers
             | Self::InviteCreate { .. }
             | Self::UserSetRole { .. }
             | Self::UserRemove { .. }
@@ -1570,12 +1910,21 @@ impl ServerMessage {
 
     /// A `refused` error answering request `id`, with the `reason` a client translates (#2061).
     pub fn refused(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::Refused, reason.into(), message.into())
+    }
+
+    /// A `rate_limited` error answering request `id`, `reason` naming the limit (#1742, FR-004).
+    pub fn rate_limited(id: u64, reason: impl Into<String>, message: impl Into<String>) -> Self {
+        Self::error_with_reason(id, ErrorCode::RateLimited, reason.into(), message.into())
+    }
+
+    fn error_with_reason(id: u64, code: ErrorCode, reason: String, message: String) -> Self {
         Self {
             id: Some(id),
             body: ServerBody::Error {
-                code: ErrorCode::Refused,
-                reason: Some(reason.into()),
-                message: message.into(),
+                code,
+                reason: Some(reason),
+                message,
             },
         }
     }
@@ -1597,6 +1946,19 @@ impl ServerMessage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum ServerBody {
+    /// The answer to a socket's first `auth` frame: who signed in, with their role as of now.
+    /// Unsolicited, so it has no `id` (#1736 FR-001).
+    AuthOk {
+        /// The signed-in user.
+        user: SignedInUser,
+    },
+    /// The signed-in user's role changed while the socket is open: sent within 5 s of the change,
+    /// once per change, from the revalidation tick, the user's auth event or before the reply to
+    /// the next request. Unsolicited, so it has no `id` (#1736 FR-001, SC-004).
+    RoleChanged {
+        /// The role now.
+        role: UserRole,
+    },
     /// The answer to `ping`.
     Pong,
     /// The answer to `list_daemons`.
@@ -1616,8 +1978,60 @@ pub enum ServerBody {
         /// The tokens.
         tokens: Vec<EnrollmentTokenRow>,
     },
+    /// The answer to `list_users`: active users by id (#1953, FR-001).
+    Users {
+        /// The users.
+        rows: Vec<UserRow>,
+    },
     /// The answer to `invite_create`: the token, once (#1733, FR-012).
     InviteCreated(CreatedInvite),
+    /// The answer to `list_provisioners` (#1957).
+    Provisioners {
+        /// One row per kind.
+        kinds: Vec<ProvisionerKind>,
+    },
+    /// The answer to `list_provisioned_daemons`.
+    ProvisionedDaemons {
+        /// The same rows as `Snapshot.provisioned`.
+        rows: Vec<ProvisionedSummary>,
+    },
+    /// The answer to `add_provisioned_daemon` and `edit_provisioned_daemon`.
+    ProvisionedDaemon {
+        /// The stored row.
+        row: ProvisionedSummary,
+    },
+    /// The settings failed validation; nothing was stored.
+    InvalidSettings {
+        /// One entry per bad field.
+        fields: Vec<FieldError>,
+    },
+    /// The name is taken.
+    NameInUse {
+        /// The id of the daemon that holds it.
+        existing: String,
+    },
+    /// A stop or remove needs the owner's confirmation first.
+    ConfirmationRequired {
+        /// The active sessions a stop would end.
+        #[serde(default)]
+        sessions: Vec<String>,
+        /// What a removal would delete.
+        #[serde(default)]
+        will_delete: Vec<String>,
+    },
+    /// The answer to a confirmed `remove_provisioned_daemon`.
+    Removed {
+        /// What could not be cleaned up on the target.
+        leftovers: Vec<String>,
+    },
+    /// The answer to `get_start_attempt`.
+    StartAttempt {
+        /// The steps run so far, in order.
+        steps: Vec<StartStepRow>,
+        /// Why it failed, when it did.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        failure: Option<FailureRecord>,
+    },
     /// The answer to `list_sessions`.
     Sessions {
         /// In the orchestrator's order.
@@ -1656,6 +2070,9 @@ pub enum ServerBody {
         /// Why.
         reason: ResyncReason,
     },
+    /// Unsolicited, no `id`: the orchestrator is shutting down (#1742, FR-007). The close 1012
+    /// follows at once; the client reconnects without showing an error.
+    GoingAway,
     /// The answer to `list_providers` (#2061).
     Providers {
         /// Provider ids, in the daemon's order.
@@ -1747,6 +2164,14 @@ pub enum ServerBody {
         /// know `raw`, whose pushes then carry none either.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
+        /// The session's own command list, when it has one (#2351 FR-001); absent means the
+        /// client shows its fixed list. Present with `commands_seq`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commands: Option<Vec<super::commands::SessionCommand>>,
+        /// The daemon event `seq` the list was built from, to order it against
+        /// `transcript_commands` (#2351).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commands_seq: Option<u64>,
     },
     /// New transcript entries, unsolicited, in `seq` order (#2061).
     TranscriptEntries {
@@ -1757,6 +2182,18 @@ pub enum ServerBody {
         /// The `raw` its `open_transcript` asked: a client that opened the transcript again with
         /// the other value drops what the earlier relay still had in flight, numbered otherwise
         /// (#2061 T266).
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        raw: bool,
+    },
+    /// The session's command list changed, unsolicited: the whole new list (#2351 FR-002).
+    TranscriptCommands {
+        /// The session.
+        session: String,
+        /// The daemon event `seq` the list was built from, as `commands_seq`.
+        seq: u64,
+        /// The list.
+        commands: Vec<super::commands::SessionCommand>,
+        /// The `raw` of the open whose relay sent it, as on `transcript_entries`.
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         raw: bool,
     },
@@ -1886,6 +2323,11 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         text: Option<String>,
     },
+    /// The answer to `refresh_claude_state` (#1952).
+    ClaudeState {
+        /// The daemon's Claude state after the check.
+        report: crate::claude_state::ClaudeStateReport,
+    },
     /// The answer to `get_plan_usage` (#2061 M6c2).
     PlanUsage {
         /// The usage the daemon holds, or absent while plan usage is off or nothing is read yet.
@@ -1899,19 +2341,59 @@ pub enum ServerBody {
     },
     /// The answer to `get_startup_script` and `set_startup_script` (#2061 M6a3b).
     StartupScript {
-        /// The daemon may change its start script: it started with a configuration file and is not
-        /// a container or pod daemon.
+        /// The daemon may change its start script: it started with a configuration file that its
+        /// image or chart does not fix (a pod daemon's does).
         editable: bool,
         /// The start script, `null` when the daemon has none.
         script: Option<crate::protocol::messages::StartupScriptForm>,
     },
     /// The answer to `get_daemon_env_allowlist` and `set_daemon_env_allowlist` (#2175, FR-045).
     DaemonEnvAllowlist {
-        /// The daemon may change it: it started with a configuration file and is not a container
-        /// or pod daemon.
+        /// The daemon may change it: it started with a configuration file that its image or chart
+        /// does not fix (a pod daemon's does).
         editable: bool,
         /// The names, sorted.
         names: Vec<String>,
+    },
+    /// The answer to `create_coordinator` and `set_coordinator_projects` (#2451).
+    Coordinator {
+        /// The coordinator as stored.
+        coordinator: CoordinatorRow,
+    },
+    /// The answer to `list_coordinators` (#2778, FR-001): every coordinator but `implicit`, by
+    /// name.
+    Coordinators {
+        /// The coordinators.
+        coordinators: Vec<CoordinatorView>,
+    },
+    /// The answer to `list_project_warnings` (#2778, FR-095), newest first.
+    ProjectWarnings {
+        /// The warnings.
+        warnings: Vec<ProjectWarning>,
+    },
+    /// The answer to `list_questions` (#2778 M3), oldest first.
+    Questions {
+        /// The questions.
+        questions: Vec<QuestionRow>,
+    },
+    /// The answer to `list_children` (#2778 M4).
+    Children {
+        /// The children of this page.
+        children: Vec<ChildRow>,
+        /// The cursor of the next page; absent on the last.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        next: Option<String>,
+    },
+    /// The answer to `answer_question` and `dismiss_question` (#2778 M3).
+    Question {
+        /// The question as stored now.
+        question: QuestionRow,
+    },
+    /// The answer to `start_coordinator_session`, `remove_coordinator` and
+    /// `get_coordinator_runtime` (#2460).
+    CoordinatorRuntime {
+        /// The coordinator's runtime.
+        runtime: CoordinatorRuntimeView,
     },
     /// The answer to `get_jira_token` and `set_jira_token` (#2061 M5c2).
     JiraToken {
@@ -2008,6 +2490,13 @@ pub enum ServerBody {
         /// The location's id.
         location: String,
     },
+    /// Every agent confirmation waiting for the user across all daemons, unsolicited and whole:
+    /// sent when the set changes and once when the socket is ready (#2284). Each is answered with
+    /// `answer_confirmation`; one that leaves the list was answered, expired or withdrawn.
+    Confirmations {
+        /// The pending confirmations, oldest first per daemon.
+        items: Vec<PendingConfirmation>,
+    },
     /// The answer to `create_worktree`: the new location's id (#2061 M4a).
     WorktreeCreated {
         /// The location.
@@ -2055,7 +2544,7 @@ pub enum ErrorCode {
     Timeout,
     /// The orchestrator failed.
     Internal,
-    /// The daemon answered that a desktop holds the project.
+    /// The daemon answered that another client holds the project.
     ProjectBusy,
     /// Any other daemon refusal; the message names it.
     Refused,
@@ -2086,6 +2575,9 @@ pub enum ErrorCode {
     /// The project's daemon has no `mcp-relay/1`: per-project upstream credentials need a newer
     /// daemon (#2175 M16, contracts/client-api.md).
     UpstreamUnsupported,
+    /// The connection is over its request limit (#1742, FR-004); `reason` names the limit, the
+    /// connection stays open.
+    RateLimited,
 }
 
 /// How an upstream credential's value is sent: in `header`, after `scheme` and a space when there
@@ -2112,6 +2604,267 @@ pub struct UpstreamCredentialRow {
     pub saved: bool,
     /// The identities of the projects mapped to it.
     pub mapped_projects: Vec<String>,
+}
+
+/// A coordinator as a client sees it (#2451, contracts/coordinator-api.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRow {
+    /// Its id.
+    pub id: String,
+    /// Its name, unique per tenant.
+    pub name: String,
+    /// The projects it may use, sorted.
+    pub projects: Vec<String>,
+}
+
+/// A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no
+/// daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorView {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// The projects it may use, sorted.
+    pub projects: Vec<String>,
+    /// Its runtime, daemon-free.
+    pub runtime: CoordinatorRuntime,
+}
+
+/// A coordinator's runtime in the client's list and feed (#2778, data-model.md): the built
+/// [`CoordinatorRuntimeView`] without `cause_detail`, `placement` or `backup`, which can name a
+/// daemon or a pod, and with its cause as a [`CoordinatorCause`] in place of the raw key.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRuntime {
+    /// `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+    pub state: String,
+    /// Why it is not running, when it says.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<CoordinatorCause>,
+    /// Failed attempts in the current series.
+    pub attempts: u32,
+    /// Its session's id, when one is up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+impl CoordinatorRuntime {
+    /// The daemon-free projection of `view` (#2778, FR-007).
+    pub fn of(view: &CoordinatorRuntimeView) -> Self {
+        Self {
+            state: view.state.clone(),
+            cause: view.cause.as_deref().map(CoordinatorCause::of),
+            attempts: view.attempts,
+            session: view.session.clone(),
+        }
+    }
+}
+
+/// Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause
+/// strings*); the raw `coordinator.pod.*` key never reaches a client.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum CoordinatorCause {
+    /// It could not start.
+    StartFailed,
+    /// It was lost and is recovering.
+    Lost,
+    /// Its start is waiting.
+    Waiting,
+    /// It runs under another owner.
+    Owned,
+    /// Its session ended.
+    SessionEnded,
+    /// It cannot start right now.
+    Unavailable,
+    /// A key this build does not know.
+    Unknown,
+}
+
+impl CoordinatorCause {
+    /// The cause of runtime key `key`.
+    pub fn of(key: &str) -> Self {
+        match key {
+            "coordinator.pod.not_enrolled"
+            | "coordinator.pod.unschedulable"
+            | "coordinator.pod.quota_exceeded"
+            | "coordinator.pod.failed"
+            | "coordinator.pod.no_template" => Self::StartFailed,
+            "coordinator.pod.lost" => Self::Lost,
+            "coordinator.pod.listener_not_running" => Self::Waiting,
+            "coordinator.pod.owned" => Self::Owned,
+            "coordinator.pod.session_ended" => Self::SessionEnded,
+            "coordinator.pod.retention_keep" => Self::Unavailable,
+            _ => Self::Unknown,
+        }
+    }
+}
+
+/// A project settings warning (#2778, FR-095): a skill clash, a file that did not parse or an
+/// ignored item. Names repositories by label, never a daemon or a path outside the workspace.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectWarning {
+    /// `skill_clash`, `unparsed_file` or `ignored_item`.
+    pub kind: String,
+    /// The repository labels, skill or file names it concerns.
+    pub args: Vec<String>,
+    /// When a workspace last produced it, in Unix seconds.
+    pub last_seen: u64,
+}
+
+/// One repository of a registry project (#2778, FR-080).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct RepositoryView {
+    /// Its id within the project.
+    pub id: String,
+    /// Its label, unique in the project.
+    pub label: String,
+    /// Its URL; absent for a migrated project that had none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// Its default branch; absent: the repository's own.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_branch: Option<String>,
+    /// It is the project's harness (FR-090).
+    pub harness: bool,
+}
+
+/// A registry project's repositories as the feed carries them (#2778, FR-041, SC-014): keyed by
+/// the project's identity, so a repository change in one window reaches every other.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectRepositories {
+    /// The project's identity in the registry.
+    pub id: String,
+    /// Its repositories in the order they were added; exactly one is the harness.
+    pub repositories: Vec<RepositoryView>,
+}
+
+/// Who answered a question (#2778 M3).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct Answerer {
+    /// `coordinator` or `user`.
+    pub kind: String,
+    /// The user's name; absent for the coordinator.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+}
+
+/// A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by
+/// `request_id`; the asker is a session id the client joins to the snapshot (D5).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct QuestionRow {
+    /// The question's request id.
+    pub request_id: String,
+    /// The coordinator it was asked of.
+    pub coordinator: String,
+    /// The asking worker's session.
+    pub asker_session: String,
+    /// The asking worker's unit.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asker_unit: Option<String>,
+    /// One line.
+    pub subject: String,
+    /// The detail.
+    pub body: String,
+    /// The answers to pick from; empty: free text.
+    pub options: Vec<String>,
+    /// Unix seconds.
+    pub created_at: i64,
+    /// The coordinator escalated it to the user.
+    pub escalated: bool,
+    /// Its status.
+    pub status: QuestionStatus,
+    /// Who answered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answered_by: Option<Answerer>,
+    /// The answer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub answer: Option<String>,
+}
+
+/// The most rows one `list_children` answer carries (contracts/client-api.md).
+pub const CHILDREN_PAGE: usize = 200;
+
+/// A pull request of a child: its repository's label and number (#2778 M4, FR-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChildPr {
+    /// The repository's label within the child's project.
+    pub repository: String,
+    /// The pull request number.
+    pub number: u64,
+}
+
+/// A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ChildRow {
+    /// The unit's id.
+    pub unit: String,
+    /// The coordinator that started it.
+    pub coordinator: String,
+    /// The session the unit runs as, once started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The project's registry identity.
+    pub project: String,
+    /// The repositories' labels, in label order.
+    pub workspace: Vec<String>,
+    /// Its state (FR-025).
+    pub state: ChildState,
+    /// Unix seconds of its latest message, or 0.
+    pub last_activity: i64,
+    /// Its pull requests, one per repository where known.
+    pub prs: Vec<ChildPr>,
+    /// The unit may be closed (FR-076, M6); false before.
+    pub ready_to_close: bool,
+    /// The request id of its pending question, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub question: Option<String>,
+}
+
+/// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
+/// and no instance, so no answer names where the coordinator runs (SC-006).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorRuntimeView {
+    /// The coordinator's id.
+    pub coordinator: String,
+    /// Its name.
+    pub name: String,
+    /// `dedicated` (a pod of its own) or `none`.
+    pub placement: String,
+    /// `not_started`, `starting`, `running`, `recovering`, `failed`, `removing` or `removed`.
+    pub state: String,
+    /// The last failure's cause, an i18n key.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// The cause in plain words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause_detail: Option<String>,
+    /// Failed attempts in the current series.
+    pub attempts: u32,
+    /// Its session, once started.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+    /// The first prompt of its last started session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub briefing: Option<String>,
+    /// The stored backup of its state area (#2460 M4, FR-023), absent when there is none. Never
+    /// the bundle's bytes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub backup: Option<CoordinatorBackupView>,
+}
+
+/// A coordinator's area backup as a client sees it (#2460 M4, contracts/coordinator-api.md).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct CoordinatorBackupView {
+    /// The `state` commit the backup holds.
+    pub head: String,
+    /// The stored bundle's size in bytes.
+    pub size: u64,
+    /// When the stored bundle arrived, unix seconds.
+    pub received_at: i64,
+    /// Why the backup is out of date, an i18n key: `coordinator.backup.over_cap`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 /// One of the orchestrator's GitHub tokens as a client sees it (#2126, contracts/client-api.md):
@@ -2169,10 +2922,31 @@ pub struct RegistryProject {
     /// Its Jira settings (#2126 M8, FR-026), once migration step 2 or an edit stored them.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<crate::project_registry::ProjectJira>,
+    /// Its default prompt (#2277, FR-016): the text a new session there starts from, in place of
+    /// the daemon-wide one; absent when none is set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_prompt: Option<String>,
+    /// The longest default prompt it may hold, in characters (FR-018), so the page shows the limit.
+    #[serde(default)]
+    pub default_prompt_max: u32,
+    /// Its issue tracker (#2341); absent: not set yet, the serving daemon's switches apply.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
+    /// A Jira API token is saved for it (#2341, FR-006); never the value.
+    #[serde(default)]
+    pub jira_token_saved: bool,
+    /// The daemons that may run it and did not announce `issue-tracker/1` (#2341): they cannot
+    /// follow its `tracker` and keep their own switches. Empty while no tracker is set.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tracker_lagging: Vec<String>,
     /// Which token it would use (FR-006): `mapped`, `by_owner`, `ambiguous` or `none`.
     pub token_choice: String,
     /// The daemons that may run it, in daemon order.
     pub placements: Vec<crate::project_registry::Placement>,
+    /// Its repositories in the order they were added; exactly one is the harness (#2778,
+    /// FR-080). Empty from an orchestrator that predates it.
+    #[serde(default)]
+    pub repositories: Vec<RepositoryView>,
 }
 
 /// A change to one registry project (#2126 M4): an absent field is kept; `null` clears `token`
@@ -2212,6 +2986,21 @@ pub struct ProjectPatch {
     /// A part the daemon would refuse is refused `refused` and nothing is saved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub jira: Option<crate::project_registry::ProjectJira>,
+    /// The default prompt (#2277, FR-016); `null` or an empty text clears it. A text that does
+    /// not parse as a prompt template, or is over `default_prompt_max`, is refused `refused` with
+    /// the reason `unknown_placeholder`, `unbalanced_brace` or `too_long` and nothing is saved.
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub default_prompt: Option<Option<String>>,
+    /// The issue tracker, replacing the old one whole, in the same write as `jira` (#2341). Stored
+    /// with `origin` `user` and no notice whatever is sent; refused `refused` with the reason
+    /// `invalid_input` and the message naming `missing_jira_field:<field>`, `bad_repository` or
+    /// `other_host`, and nothing is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tracker: Option<crate::project_registry::ProjectTracker>,
 }
 
 /// A field that is present, `null` included: `Some(value)`; serde's `default` gives `None` when
@@ -2239,6 +3028,88 @@ pub struct Snapshot {
     pub locations: Vec<Location>,
     /// Sessions.
     pub sessions: Vec<Session>,
+    /// Provisioned daemons (#1957).
+    #[serde(default)]
+    pub provisioned: Vec<ProvisionedSummary>,
+    /// Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
+    #[serde(default)]
+    pub coordinators: Vec<CoordinatorView>,
+    /// Each registry project's repositories, by identity (#2778, SC-014).
+    #[serde(default)]
+    pub project_repositories: Vec<ProjectRepositories>,
+    /// The coordinators' questions, oldest first (#2778 M3, FR-032).
+    #[serde(default)]
+    pub questions: Vec<QuestionRow>,
+    /// The coordinators' children (#2778 M4, FR-020).
+    #[serde(default)]
+    pub children: Vec<ChildRow>,
+}
+
+/// One provisioner kind and whether this orchestrator offers it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionerKind {
+    /// The kind.
+    pub kind: ProvisionKind,
+    /// Whether it can be used here.
+    pub offered: bool,
+    /// Why not, when it is not offered.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub reason: Option<String>,
+}
+
+/// One step of a start attempt as the detail view shows it (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct StartStepRow {
+    /// The step.
+    pub step: Step,
+    /// Whether it finished.
+    pub done: bool,
+    /// How long it took or has taken, milliseconds.
+    pub elapsed_ms: u64,
+}
+
+/// A provisioned daemon as the client lists it: no settings detail, no secret, no path (#1957).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionedSummary {
+    /// Its id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its kind.
+    pub kind: ProvisionKind,
+    /// `running` or `stopped`: what the owner last asked.
+    pub desired: String,
+    /// The state's name, as `ProvisionState` serializes it.
+    pub state: String,
+    /// The step a start is on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step: Option<Step>,
+    /// The last failure.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure: Option<FailureRecord>,
+    /// The version a mismatched daemon reports.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub daemon_version: Option<String>,
+    /// The versions this orchestrator supports, when a mismatch is shown.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub supported_versions: Vec<String>,
+    /// The coordinator whose dedicated daemon this is (#2460, FR-015): its state and cause.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<ProvisionedCoordinator>,
+}
+
+/// The coordinator a provisioned daemon belongs to, as its row shows it (#2460, FR-015).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProvisionedCoordinator {
+    /// The coordinator's id.
+    pub id: String,
+    /// Its name.
+    pub name: String,
+    /// Its runtime state (`starting`, `running`, `failed`, ...).
+    pub state: String,
+    /// The last failure's cause, an i18n key (`coordinator.pod.*`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
 }
 
 /// A daemon.
@@ -2261,7 +3132,8 @@ pub struct DaemonDetail {
     pub name: String,
     /// Its link's state.
     pub status: DaemonStatus,
-    /// `host`, `ssh`, `container` or `kubernetes`.
+    /// The runtime it registered with. Kubernetes is the only runtime (#2492): `kubernetes`, though
+    /// a daemon still running a build from before #2492 reports the kind it started as.
     pub kind: String,
     /// The protocol version it announced.
     pub protocol_version: u32,
@@ -2273,6 +3145,14 @@ pub struct DaemonDetail {
     /// notice (#2175, FR-046): names only; absent when it sent none or none is pending.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_notice: Vec<String>,
+    /// Its last reported memory state (#2383, FR-012); absent when it reported none or has no
+    /// memory figures.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub memory: Option<crate::memory::MemorySnapshot>,
+    /// Its Claude sign-in state (#1952, FR-005); absent when it never reported, which a client
+    /// shows as unknown, never as signed in.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub claude_state: Option<crate::claude_state::ClaudeStateReport>,
     /// Its certificate, when it enrolled with one (#1729 FR-022).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cert: Option<DaemonCert>,
@@ -2288,6 +3168,48 @@ pub enum UserRole {
     Operator,
     /// Reads.
     Viewer,
+}
+
+/// The user a socket signed in as, in its `auth_ok` (#1736).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct SignedInUser {
+    /// The user's id.
+    pub id: String,
+    /// The user's display name.
+    pub name: String,
+    /// The user's role at sign-in.
+    pub role: UserRole,
+}
+
+/// An active user as the owner's users screen lists them (#1953, FR-001). Never a secret.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct UserRow {
+    /// The user's id.
+    pub id: String,
+    /// The name shown in lists.
+    pub name: String,
+    /// What the user may do.
+    pub role: UserRole,
+    /// Unix seconds.
+    pub created_at: u64,
+    /// The sign-in identities linked to the user.
+    pub identities: Vec<IdentityRow>,
+}
+
+/// One linked sign-in identity (#1953, FR-001).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct IdentityRow {
+    /// `github` or `google`.
+    pub provider: String,
+    /// The email the provider reported, when it did.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub email: Option<String>,
+    /// Whether the provider verified that email.
+    pub verified: bool,
+    /// The provider's id for the person: set only on the asking user's own identities, where
+    /// unlinking one needs it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub subject: Option<String>,
 }
 
 /// A created invite: the token appears here and nowhere else (#1733, FR-012). Its `Debug` hides
@@ -2397,6 +3319,15 @@ pub struct Project {
     /// Its clone by URL while not ready; absent once ready or for a project added by path (#2081).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clone: Option<CloneState>,
+    /// Its identity on the daemon (`ProjectIdentity`), the key of the orchestrator's registry
+    /// (#2277, FR-007); empty from an orchestrator that predates it.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub identity: String,
+    /// The coordinator whose state area this project is (#2778 D18, #2460 FR-018): its own
+    /// session reaches the client, which never shows the project in its project tree or Settings.
+    /// Absent for a user project.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub coordinator: Option<String>,
 }
 
 /// A project's clone that is not ready yet (#2081, contracts/add-project-url-ws.md).
@@ -2528,6 +3459,10 @@ pub struct Session {
     /// The reasoning effort level chosen for it; absent for the agent's default (#2061 M3c).
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub effort: Option<String>,
+    /// The model chosen for it: absent for the CLI's default, else the model name. Older rows
+    /// without it read as the default (#2344, FR-006).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub model: Option<String>,
     /// The permission mode of a structured session (#2206); absent for a terminal session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub permission_mode: Option<ClientPermissionMode>,
@@ -2535,6 +3470,14 @@ pub struct Session {
     /// when false.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub auto_unavailable: bool,
+    /// The previous run ended in an OOM kill and the user has not dismissed the marker (#2383,
+    /// FR-011); absent when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub lost_to_oom: bool,
+    /// Queued after a daemon restart until memory allows it to start (#2383, FR-010); absent
+    /// when false.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub waiting_for_memory: bool,
     /// What it is doing.
     pub state: SessionState,
     /// False while its daemon is offline (FR-014a).
@@ -2549,6 +3492,10 @@ pub struct Session {
     /// The names of the allowlisted daemon variables it received (#2175, FR-047): names only.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub env_received: Vec<String>,
+    /// Why its last start left out some or all of its MCP servers (#2630, FR-010): names and
+    /// files only, never a credential value; absent after a fully bound start.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub binding_notice: Option<ClientBindingNotice>,
     /// Why its last start failed, in the daemon's words, while `state` is `error`: the AI CLI not
     /// installed, its folder gone, the spawn refused. Without it a failed start showed only
     /// "Error" (#2205).
@@ -2602,6 +3549,40 @@ pub struct TurnUsage {
 }
 
 impl Eq for TurnUsage {}
+
+/// Why a session's last start left out some or all of its MCP servers (#2630, FR-010): the
+/// wire's [`BindingNotice`] as the client API names it, tagged by `kind`. Names and files only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum ClientBindingNotice {
+    Disabled,
+    Unsupported { reason: String },
+    NameTaken { file: String },
+    ServerUnavailable,
+    WriteFailed { error: String },
+    UnboundAtStart,
+    RelayUnavailable { upstreams: Vec<String> },
+}
+
+impl From<&BindingNotice> for ClientBindingNotice {
+    fn from(notice: &BindingNotice) -> Self {
+        match notice {
+            BindingNotice::Disabled => Self::Disabled,
+            BindingNotice::Unsupported { reason } => Self::Unsupported {
+                reason: reason.clone(),
+            },
+            BindingNotice::NameTaken { file } => Self::NameTaken { file: file.clone() },
+            BindingNotice::ServerUnavailable => Self::ServerUnavailable,
+            BindingNotice::WriteFailed { error } => Self::WriteFailed {
+                error: error.clone(),
+            },
+            BindingNotice::UnboundAtStart => Self::UnboundAtStart,
+            BindingNotice::RelayUnavailable { upstreams } => Self::RelayUnavailable {
+                upstreams: upstreams.clone(),
+            },
+        }
+    }
+}
 
 /// How a structured session asks before Claude uses a tool (#2206): the wire's
 /// [`PermissionMode`](crate::session::PermissionMode) as the client API names it.
@@ -2684,6 +3665,9 @@ pub struct Change {
 /// What a [`Change`] does. A change never moves an existing row (the #1735 reducer, `order.ts`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(tag = "kind", rename_all = "snake_case")]
+// Most changes are upserts, so boxing the row would add an allocation per change and save nothing
+// (#2344: the row's `model` field took it past clippy's threshold).
+#[allow(clippy::large_enum_variant)]
 pub enum ChangeKind {
     /// A session's state changed, nothing else.
     SessionState {
@@ -2702,7 +3686,7 @@ pub enum ChangeKind {
     /// A row is new (placed after `after_key`, or last when absent) or replaced in place.
     Upsert {
         /// The row.
-        entity: Entity,
+        entity: Box<Entity>,
         /// The id of the row it follows in its list.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         after_key: Option<String>,
@@ -2726,6 +3710,16 @@ pub enum Entity {
     Location(Location),
     /// A session.
     Session(Session),
+    /// A provisioned daemon.
+    Provisioned(ProvisionedSummary),
+    /// A coordinator (#2778, FR-001).
+    Coordinator(CoordinatorView),
+    /// A registry project's repositories (#2778, SC-014).
+    ProjectRepositories(ProjectRepositories),
+    /// A coordinator's question (#2778 M3).
+    Question(QuestionRow),
+    /// A coordinator's child (#2778 M4).
+    Child(ChildRow),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -2740,6 +3734,16 @@ pub enum EntityRef {
     Location(String),
     /// A session.
     Session(String),
+    /// A provisioned daemon.
+    Provisioned(String),
+    /// A coordinator, by id (#2778).
+    Coordinator(String),
+    /// A registry project's repositories, by the project's identity (#2778).
+    ProjectRepositories(String),
+    /// A question, by request id (#2778 M3).
+    Question(String),
+    /// A child, by unit id (#2778 M4).
+    Child(String),
 }
 
 /// Who wrote a [`ContentEntry`].
@@ -2848,6 +3852,43 @@ mod tests {
     use super::*;
     use serde_json::{json, Value};
 
+    /// #2778 data-model.md *Cause strings*: every runtime cause key has its own row, none falls
+    /// back to `unknown`, and the projection drops what can name a daemon.
+    #[test]
+    fn every_pod_cause_maps_to_its_daemon_free_cause() {
+        use crate::orchestrator::coordinator_pod::{PodCause, OWNED_KEY};
+        let table = [
+            (PodCause::Failed.key(), CoordinatorCause::StartFailed),
+            (PodCause::NotEnrolled.key(), CoordinatorCause::StartFailed),
+            (PodCause::Unschedulable.key(), CoordinatorCause::StartFailed),
+            (PodCause::QuotaExceeded.key(), CoordinatorCause::StartFailed),
+            (PodCause::NoTemplate.key(), CoordinatorCause::StartFailed),
+            (PodCause::Lost.key(), CoordinatorCause::Lost),
+            (
+                PodCause::ListenerNotRunning.key(),
+                CoordinatorCause::Waiting,
+            ),
+            (PodCause::SessionEnded.key(), CoordinatorCause::SessionEnded),
+            (PodCause::RetentionKeep.key(), CoordinatorCause::Unavailable),
+            (OWNED_KEY, CoordinatorCause::Owned),
+        ];
+        for (key, cause) in table {
+            assert_eq!(CoordinatorCause::of(key), cause, "{key}");
+        }
+        assert_eq!(
+            CoordinatorCause::of("coordinator.pod.new"),
+            CoordinatorCause::Unknown
+        );
+        let view: CoordinatorRuntimeView = serde_json::from_value(json!({
+            "attempts": 2, "coordinator": "c", "name": "n", "placement": "pod-7 on daemon-x",
+            "state": "failed", "cause": "coordinator.pod.lost",
+            "cause_detail": "the session did not start: daemon-x refused"
+        }))
+        .unwrap();
+        let shown = serde_json::to_string(&CoordinatorRuntime::of(&view)).unwrap();
+        assert_eq!(shown, r#"{"state":"failed","cause":"lost","attempts":2}"#);
+    }
+
     fn request(text: &str) -> ClientRequest {
         serde_json::from_str(text).expect("a request")
     }
@@ -2855,6 +3896,86 @@ mod tests {
     fn round_trips_server(value: Value) {
         let msg: ServerMessage = serde_json::from_value(value.clone()).expect("a server message");
         assert_eq!(serde_json::to_value(&msg).unwrap(), value);
+    }
+
+    #[test]
+    fn a_going_away_notice_is_the_unsolicited_contract_frame() {
+        let notice = ServerMessage {
+            id: None,
+            body: ServerBody::GoingAway,
+        };
+        assert_eq!(
+            serde_json::to_value(&notice).unwrap(),
+            json!({"type": "going_away"}),
+            "contracts/client-api.md, shutdown notice"
+        );
+        let back: ServerMessage = serde_json::from_value(json!({"type": "going_away"})).unwrap();
+        assert_eq!(back, notice);
+    }
+
+    #[test]
+    fn a_rate_limited_refusal_is_the_contract_frame() {
+        let refusal = ServerMessage::rate_limited(
+            42,
+            "session_rate",
+            "session request limit: 20/s, burst 100",
+        );
+        assert_eq!(
+            serde_json::to_value(&refusal).unwrap(),
+            json!({"id": 42, "type": "error", "code": "rate_limited", "reason": "session_rate",
+                   "message": "session request limit: 20/s, burst 100"}),
+            "contracts/client-api.md, over the session request limit"
+        );
+    }
+
+    #[test]
+    fn a_pending_confirmation_carries_retained_and_defaults_it_to_false() {
+        let pending = |retained: bool| PendingConfirmation {
+            daemon: "d".into(),
+            id: 4,
+            operation: ConfirmationOperation::StopSession,
+            target: "t".into(),
+            requester: "r".into(),
+            expires_in_ms: 599_000,
+            self_targeted: false,
+            unsaved_files: None,
+            unpushed_commits: None,
+            retained,
+        };
+        let json = serde_json::to_value(pending(true)).unwrap();
+        assert_eq!(json["retained"], true);
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(json.clone()).unwrap(),
+            pending(true)
+        );
+        let mut older = json;
+        older.as_object_mut().unwrap().remove("retained");
+        assert_eq!(
+            serde_json::from_value::<PendingConfirmation>(older).unwrap(),
+            pending(false)
+        );
+    }
+
+    #[test]
+    fn list_users_and_its_rows_round_trip() {
+        assert_eq!(
+            request(r#"{"id":3,"type":"list_users"}"#).body,
+            RequestBody::ListUsers
+        );
+        round_trips_server(json!({
+            "id": 3,
+            "type": "users",
+            "rows": [{
+                "id": "u1",
+                "name": "Ann",
+                "role": "owner",
+                "created_at": 7,
+                "identities": [
+                    {"provider": "github", "email": "a@x.test", "verified": true, "subject": "42"},
+                    {"provider": "google", "verified": false}
+                ]
+            }]
+        }));
     }
 
     #[test]
@@ -2899,6 +4020,29 @@ mod tests {
         assert!(serde_json::from_str::<ClientRequest>(r#"{"id":1,"type":"foo"}"#).is_err());
     }
 
+    /// #2284: the user's answer to an agent's confirmation, and the list that asks for it.
+    #[test]
+    fn a_confirmation_is_listed_and_answered() {
+        let answer = request(
+            r#"{"id":2,"type":"answer_confirmation","daemon":"d1","prompt":7,"allow":false}"#,
+        );
+        assert!(matches!(
+            answer.body,
+            RequestBody::AnswerConfirmation {
+                prompt: 7,
+                allow: false,
+                ..
+            }
+        ));
+        round_trips_server(json!({"type":"confirmations","items":[{
+            "daemon":"d1","id":7,"operation":"stop_session","target":"fix login",
+            "requester":"main","expires_in_ms":59000,"self_targeted":false,"retained":false}]}));
+        round_trips_server(json!({"type":"confirmations","items":[{
+            "daemon":"d1","id":8,"operation":"delete_worktree","target":"fix/1",
+            "requester":"main","expires_in_ms":1000,"self_targeted":true,"retained":true,
+            "unsaved_files":2,"unpushed_commits":1}]}));
+    }
+
     #[test]
     fn the_contract_replies_round_trip() {
         round_trips_server(json!({"id":9,"type":"pong"}));
@@ -2917,6 +4061,19 @@ mod tests {
             "message":"no request type 'foo'"}));
     }
 
+    /// #1736 T001: the sign-in reply and the role push are unsolicited (no `id`) and typed.
+    #[test]
+    fn auth_ok_and_role_changed_round_trip_without_an_id() {
+        let auth_ok = json!({"type":"auth_ok","user":{"id":"u1","name":"Ada","role":"viewer"}});
+        let role_changed = json!({"type":"role_changed","role":"operator"});
+        round_trips_server(auth_ok.clone());
+        round_trips_server(role_changed.clone());
+        let parsed: ServerMessage = serde_json::from_value(auth_ok).unwrap();
+        assert_eq!(parsed.id, None);
+        let parsed: ServerMessage = serde_json::from_value(role_changed).unwrap();
+        assert_eq!(parsed.id, None);
+    }
+
     #[test]
     fn an_upsert_carries_its_entity_and_after_key() {
         round_trips_server(json!({"type":"changes","epoch":1,"changes":[
@@ -2925,6 +4082,15 @@ mod tests {
             {"seq":3,"kind":"remove","entity":{"type":"session","id":"s9"}},
             {"seq":4,"kind":"daemon_status","daemon_id":"d1","status":"needs_update"}
         ]}));
+    }
+
+    /// #2630 T005: the contract's `restart_session` example parses and serializes exactly.
+    #[test]
+    fn the_restart_session_request_round_trips() {
+        let value = json!({"id":7,"type":"restart_session","daemon":"d1","session":"s9"});
+        let parsed: ClientRequest =
+            serde_json::from_value(value.clone()).unwrap_or_else(|e| panic!("{value}: {e}"));
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), value);
     }
 
     /// #2061 T006: each JSON example of contracts/terminal-ws.md parses and serializes exactly.
@@ -2939,6 +4105,7 @@ mod tests {
             json!({"id":3,"type":"end_session","daemon":"d1","session":"s9"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":"fix login"}),
             json!({"id":4,"type":"rename_session","daemon":"d1","session":"s9","name":null}),
+            json!({"id":4,"type":"dismiss_lost_to_oom","daemon":"d1","session":"s9"}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9",
                 "from":{"epoch":3,"pos":1200}}),
             json!({"id":5,"type":"open_terminal","daemon":"d1","session":"s9"}),
@@ -3082,6 +4249,74 @@ mod tests {
         );
     }
 
+    /// #2344 T001: `set_model` names a model, or none for the CLI's default (FR-009).
+    #[test]
+    fn set_model_parses_a_name_or_the_default() {
+        assert_eq!(
+            request(r#"{"id":7,"type":"set_model","daemon":"d1","session":"s9","model":"opus"}"#)
+                .body,
+            RequestBody::SetModel {
+                daemon: "d1".into(),
+                session: "s9".into(),
+                model: Some("opus".into()),
+            },
+            "a named model is carried as is"
+        );
+        for text in [
+            r#"{"id":8,"type":"set_model","daemon":"d1","session":"s9"}"#,
+            r#"{"id":8,"type":"set_model","daemon":"d1","session":"s9","model":null}"#,
+        ] {
+            let body = request(text).body;
+            assert_eq!(
+                body,
+                RequestBody::SetModel {
+                    daemon: "d1".into(),
+                    session: "s9".into(),
+                    model: None,
+                },
+                "no model, or null, is the CLI's default: {text}"
+            );
+            assert_eq!(
+                body.daemon(),
+                Some("d1"),
+                "set_model is routed by its daemon"
+            );
+        }
+        let value = json!({"id":8,"type":"set_model","daemon":"d1","session":"s9"});
+        let request: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&request).unwrap(),
+            value,
+            "the default model is sent without a `model` key"
+        );
+    }
+
+    /// #2344 T001: the session row carries its model choice, absent for the default.
+    #[test]
+    fn a_sessions_model_is_absent_for_the_default() {
+        let row = json!({"id":"s9","location_id":"d1:p1#main","name":"s","kind":"structured",
+            "state":"idle","reachable":true});
+        let session: Session = serde_json::from_value(row.clone()).unwrap();
+        assert_eq!(
+            session.model, None,
+            "an older row without `model` reads as the default"
+        );
+        assert_eq!(
+            serde_json::to_value(&session).unwrap(),
+            row,
+            "the default model is serialised without the key"
+        );
+        let mut named = row;
+        named["model"] = json!("opus");
+        let session: Session = serde_json::from_value(named.clone()).unwrap();
+        assert_eq!(
+            session.model.as_deref(),
+            Some("opus"),
+            "a named model reads as is"
+        );
+        assert_eq!(serde_json::to_value(&session).unwrap(), named);
+    }
+
     /// #2081 T004: each JSON example of contracts/add-project-url-ws.md parses and serializes
     /// exactly.
     #[test]
@@ -3110,6 +4345,35 @@ mod tests {
         }
     }
 
+    /// #2277 T002 (FR-003, FR-007): a project row carries its identity, absent from an older
+    /// orchestrator; `delete_project` round-trips.
+    #[test]
+    fn the_registry_sync_contract_round_trips() {
+        let value = json!({"id":"d1:remote:github.com/o/r","daemon_id":"d1","name":"r",
+            "identity":"remote:github.com/o/r"});
+        let row: Project = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(row.identity, "remote:github.com/o/r");
+        assert_eq!(serde_json::to_value(&row).unwrap(), value);
+        let older: Project =
+            serde_json::from_value(json!({"id":"d1:p","daemon_id":"d1","name":"p"})).unwrap();
+        assert_eq!(older.identity, "");
+        let value = json!({"id":3,"type":"delete_project","project":"remote:github.com/o/r",
+            "remove_credentials":["jira"]});
+        let asked: ClientRequest = serde_json::from_value(value.clone()).unwrap();
+        assert_eq!(
+            asked.body,
+            RequestBody::DeleteProject {
+                project: "remote:github.com/o/r".to_owned(),
+                remove_credentials: vec!["jira".to_owned()],
+            }
+        );
+        assert_eq!(serde_json::to_value(&asked).unwrap(), value);
+        let bare = request(r#"{"id":4,"type":"delete_project","project":"p"}"#);
+        assert!(
+            matches!(bare.body, RequestBody::DeleteProject { remove_credentials, .. } if remove_credentials.is_empty())
+        );
+    }
+
     /// #2061 M5g3a: the daemon connection requests and the details answer round-trip exactly.
     #[test]
     fn the_daemon_connection_messages_round_trip() {
@@ -3122,7 +4386,7 @@ mod tests {
             assert_eq!(serde_json::to_value(&request).unwrap(), value);
         }
         let reply = json!({"id":20,"type":"daemon_details","rows":[{"id":"d1","name":"box",
-            "status":"online","kind":"host","protocol_version":97,"last_seen":1700000000,
+            "status":"online","kind":"kubernetes","protocol_version":97,"last_seen":1700000000,
             "capabilities":["work-order/1"]}]});
         let message: ServerMessage = serde_json::from_value(reply.clone()).unwrap();
         assert_eq!(serde_json::to_value(&message).unwrap(), reply);
@@ -3260,6 +4524,36 @@ mod tests {
         let location: Location = serde_json::from_value(clean.clone()).unwrap();
         assert_eq!(location.status, LocationStatus::Clean);
         assert_eq!(serde_json::to_value(&location).unwrap(), clean);
+    }
+
+    /// #1952 T013: the Claude state report, its refresh request and answer, and the detail field
+    /// round-trip, and the report names no account field.
+    #[test]
+    fn claude_state_report_round_trips_without_account_fields() {
+        let request = json!({"id":1,"type":"refresh_claude_state","daemon":"d1"});
+        let parsed: ClientRequest = serde_json::from_value(request.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), request);
+        assert_eq!(parsed.body.daemon(), Some("d1"));
+        let report = json!({"state":"signed_in","method":"bedrock","checked_at":1_796_700_000});
+        round_trips_server(json!({"id":1,"type":"claude_state","report":report}));
+        let unknown = json!({"state":"unknown","reason":"provider route not verifiable",
+            "checked_at":5});
+        round_trips_server(json!({"id":2,"type":"claude_state","report":unknown}));
+        let detail = json!({"id":"d","name":"n","status":"online","kind":"host",
+            "protocol_version":113,"last_seen":1,"capabilities":[],"claude_state":report});
+        let parsed: DaemonDetail = serde_json::from_value(detail.clone()).unwrap();
+        assert_eq!(serde_json::to_value(&parsed).unwrap(), detail);
+        // Identity fields in a daemon's output are dropped, never carried.
+        let extra = json!({"state":"signed_in","method":"own_sign_in","checked_at":1,
+            "email":"a@b.c"});
+        let parsed: crate::claude_state::ClaudeStateReport = serde_json::from_value(extra).unwrap();
+        assert!(!serde_json::to_string(&parsed).unwrap().contains("a@b.c"));
+        // An older daemon's detail has no field: absent, not signed in.
+        let old: DaemonDetail = serde_json::from_value(json!({"id":"d","name":"n",
+            "status":"online","kind":"host","protocol_version":112,"last_seen":1,
+            "capabilities":[]}))
+        .unwrap();
+        assert!(old.claude_state.is_none());
     }
 
     /// #2061 T255: each JSON example of contracts/plan-usage-ws.md parses and serializes exactly.
@@ -3430,5 +4724,193 @@ mod tests {
         assert!(long.truncated);
         assert!(long.text.len() <= MAX_ENTRY_TEXT);
         assert!(long.text.len() > MAX_ENTRY_TEXT - 2);
+    }
+
+    /// #2351 T005: a session's commands on the wire (contracts/commands-ws.md).
+    #[test]
+    fn the_session_commands_contract_round_trips() {
+        let opened = json!({"id":4,"type":"transcript_opened","session":"s9","entries":[],
+        "commands_seq":12,"commands":[
+            {"name":"greet","kind":"skill","description":"Say hello"},
+            {"name":"review","kind":"skill","description":"Review the diff"},
+            {"name":"review","kind":"custom","argument_hint":"<pr>"},
+            {"name":"compact","kind":"built_in","description":"Clear history but keep a summary"},
+            {"name":"config","kind":"built_in","aliases":["settings"],"terminal_only":"config"},
+            {"name":"doctor","kind":"built_in","terminal_only":"cli"},
+            {"name":"model","kind":"app","description":"Choose the model for this session"}
+        ]});
+        round_trips_server(opened);
+        let push = json!({"type":"transcript_commands","session":"s9","seq":40,
+            "commands":[{"name":"new-skill","kind":"skill"}]});
+        round_trips_server(push.clone());
+        let mut raw = push;
+        raw["raw"] = json!(true);
+        round_trips_server(raw);
+    }
+
+    #[test]
+    fn an_open_without_a_list_has_neither_commands_nor_their_seq() {
+        let msg: ServerMessage = serde_json::from_value(
+            json!({"id":4,"type":"transcript_opened","session":"s9","entries":[]}),
+        )
+        .unwrap();
+        let value = serde_json::to_value(&msg).unwrap();
+        assert!(value.get("commands").is_none(), "{value}");
+        assert!(value.get("commands_seq").is_none(), "{value}");
+    }
+}
+
+/// #2451 (contracts/coordinator-api.md): the two coordinator requests and their answer.
+#[cfg(test)]
+mod coordinator_wire_tests {
+    use serde_json::json;
+
+    use super::*;
+
+    fn request(value: serde_json::Value) -> ClientRequest {
+        serde_json::from_value(value).expect("a request")
+    }
+
+    #[test]
+    fn create_coordinator_is_the_contract_request() {
+        let create = request(json!({"id": 1, "type": "create_coordinator", "name": "api",
+            "projects": ["a", "b"]}));
+        assert_eq!(
+            create.body,
+            RequestBody::CreateCoordinator {
+                name: "api".into(),
+                projects: vec!["a".into(), "b".into()],
+                template: None
+            }
+        );
+        assert_eq!(create.body.daemon(), None);
+    }
+
+    #[test]
+    fn a_create_coordinator_with_a_template_is_accepted() {
+        let create = request(json!({"id": 1, "type": "create_coordinator", "name": "api",
+            "projects": [], "template": "default"}));
+        assert!(matches!(
+            create.body,
+            RequestBody::CreateCoordinator { template: Some(ref t), .. } if t == "default"
+        ));
+    }
+
+    #[test]
+    fn set_coordinator_projects_is_the_contract_request() {
+        let set = request(json!({"id": 2, "type": "set_coordinator_projects",
+            "coordinator": "c1", "projects": ["a"]}));
+        assert_eq!(
+            set.body,
+            RequestBody::SetCoordinatorProjects {
+                coordinator: "c1".into(),
+                projects: vec!["a".into()]
+            }
+        );
+        assert_eq!(set.body.daemon(), None);
+    }
+
+    #[test]
+    fn the_answer_is_a_coordinator_frame_with_id_name_and_projects() {
+        let answer = ServerMessage::reply(
+            1,
+            ServerBody::Coordinator {
+                coordinator: CoordinatorRow {
+                    id: "c1".into(),
+                    name: "api".into(),
+                    projects: vec!["a".into(), "b".into()],
+                },
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(&answer).unwrap(),
+            json!({"id": 1, "type": "coordinator",
+                "coordinator": {"id": "c1", "name": "api", "projects": ["a", "b"]}})
+        );
+    }
+
+    /// #2460 (contracts/coordinator-api.md): the three runtime requests and their answer, which
+    /// names no daemon (SC-006).
+    #[test]
+    fn the_runtime_requests_and_answer_are_the_contract_frames() {
+        assert_eq!(
+            request(
+                json!({"id": 3, "type": "start_coordinator_session", "coordinator": "c1",
+                "daemon": "d1"})
+            )
+            .body,
+            RequestBody::StartCoordinatorSession {
+                coordinator: "c1".into(),
+                daemon: Some("d1".into())
+            }
+        );
+        assert_eq!(
+            request(json!({"id": 4, "type": "remove_coordinator", "coordinator": "c1"})).body,
+            RequestBody::RemoveCoordinator {
+                coordinator: "c1".into()
+            }
+        );
+        assert_eq!(
+            request(json!({"id": 5, "type": "get_coordinator_runtime", "coordinator": "c1"})).body,
+            RequestBody::GetCoordinatorRuntime {
+                coordinator: "c1".into()
+            }
+        );
+        let answer = ServerMessage::reply(
+            3,
+            ServerBody::CoordinatorRuntime {
+                runtime: CoordinatorRuntimeView {
+                    coordinator: "c1".into(),
+                    name: "api".into(),
+                    placement: "none".into(),
+                    state: "running".into(),
+                    cause: None,
+                    cause_detail: None,
+                    attempts: 0,
+                    session: Some("s1".into()),
+                    briefing: Some("You are".into()),
+                    backup: None,
+                },
+            },
+        );
+        assert_eq!(
+            serde_json::to_value(&answer).unwrap(),
+            json!({"id": 3, "type": "coordinator_runtime", "runtime": {"coordinator": "c1",
+                "name": "api", "placement": "none", "state": "running", "attempts": 0,
+                "session": "s1", "briefing": "You are"}})
+        );
+    }
+
+    /// #2460 M4 (contracts/coordinator-api.md): the backup's head, size, time and cause, never
+    /// its bytes.
+    #[test]
+    fn a_runtime_view_carries_its_backup_without_bytes() {
+        let view = CoordinatorRuntimeView {
+            coordinator: "c1".into(),
+            name: "api".into(),
+            placement: "dedicated".into(),
+            state: "running".into(),
+            cause: None,
+            cause_detail: None,
+            attempts: 0,
+            session: None,
+            briefing: None,
+            backup: Some(CoordinatorBackupView {
+                head: "abc".into(),
+                size: 1234,
+                received_at: 1_700_000_000,
+                cause: Some("coordinator.backup.over_cap".into()),
+            }),
+        };
+        let json = serde_json::to_value(&view).unwrap();
+        assert_eq!(
+            json["backup"],
+            json!({"head": "abc", "size": 1234, "received_at": 1_700_000_000_i64,
+                "cause": "coordinator.backup.over_cap"})
+        );
+        assert_eq!(
+            serde_json::from_value::<CoordinatorRuntimeView>(json).unwrap(),
+            view
+        );
     }
 }

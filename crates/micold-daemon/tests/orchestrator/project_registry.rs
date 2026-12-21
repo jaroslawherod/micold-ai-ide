@@ -80,10 +80,15 @@ async fn mapping_survives_restart() {
     let api = Api::start_tokens_in(dir, fast(), |_, _| {}).await;
     let mut ws = api.client().await;
     let after = ws.ask(json!({"id":1,"type":"list_project_registry"})).await;
-    assert_eq!(projects(&after).len(), 2, "{after}");
+    // #2277 (data-model.md *prune_empty_unplaced*): TOOL holds nothing and is placed nowhere, so
+    // the start-up sweep removes it.
+    assert_eq!(projects(&after).len(), 1, "{after}");
     assert_eq!(project(&after, APP)["token"], b.as_str());
     assert_eq!(project(&after, APP)["token_choice"], "mapped");
-    assert!(project(&after, TOOL).get("token").is_none(), "{after}");
+    assert!(
+        projects(&after).iter().all(|p| p["identity"] != TOOL),
+        "{after}"
+    );
 }
 
 #[tokio::test]
@@ -245,4 +250,246 @@ async fn an_env_allowlist_is_saved_and_a_reserved_name_is_refused_saving_nothing
         project(&after, APP)["env_allowlist"],
         json!(["SECRET_PROBE", "OTHER"])
     );
+}
+
+/// #2277 T007 (data-model.md *Rules*): the store's `ensure`, `drop_placement`, `reconcile`,
+/// `prune_empty_unplaced` and `delete`, each idempotent.
+#[test]
+fn the_store_follows_placements() {
+    use micold_core::orchestrator::TenantId;
+    use micold_daemon::orchestrator::db::projects::{
+        Reconcile, RowChange, RowDelete, SqlProjectStore,
+    };
+    use micold_daemon::orchestrator::db::StoreHandle;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    );
+    let placed = |identity: &str| {
+        store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.identity == identity)
+            .map(|r| r.placements)
+    };
+    let pair = |d: &str, p: &str| (d.to_owned(), p.to_owned());
+
+    assert!(store.ensure(APP, "d1", "/a").unwrap(), "a new row");
+    assert!(!store.ensure(APP, "d1", "/a").unwrap(), "idempotent");
+    store.ensure(APP, "d2", "/a").unwrap();
+    assert_eq!(placed(APP).unwrap(), [pair("d1", "/a"), pair("d2", "/a")]);
+    assert!(
+        !store.drop_placement(APP, "d1", "/a").unwrap(),
+        "placed on d2"
+    );
+    assert!(
+        store.drop_placement(APP, "d2", "/a").unwrap(),
+        "empty and unplaced: gone"
+    );
+    assert!(placed(APP).is_none());
+    assert!(
+        !store.drop_placement(APP, "d2", "/a").unwrap(),
+        "unknown: a no-op"
+    );
+
+    // A row with a stored setting stays, placed nowhere.
+    store.ensure(TOOL, "d1", "/t").unwrap();
+    let change = RowChange {
+        default_branch: Some("main".to_owned()),
+        ..RowChange::default()
+    };
+    store.update(TOOL, &change).unwrap();
+    assert!(!store.drop_placement(TOOL, "d1", "/t").unwrap());
+    assert_eq!(placed(TOOL).unwrap(), []);
+
+    // Full drops what the daemon no longer lists; add-only keeps it.
+    store.ensure(APP, "d1", "/a").unwrap();
+    store
+        .reconcile(
+            "d1",
+            &[(TOOL.to_owned(), "/t".to_owned())],
+            Reconcile::AddOnly,
+        )
+        .unwrap();
+    assert_eq!(placed(APP).unwrap(), [pair("d1", "/a")]);
+    store
+        .reconcile("d1", &[(TOOL.to_owned(), "/t".to_owned())], Reconcile::Full)
+        .unwrap();
+    assert!(placed(APP).is_none(), "pruned");
+    assert_eq!(placed(TOOL).unwrap(), [pair("d1", "/t")]);
+
+    // The sweep goes for empty unplaced rows only.
+    let empty = "remote:github.com/acme/empty";
+    let unplaced = RowChange {
+        placements: Some(Vec::new()),
+        ..RowChange::default()
+    };
+    store.update(empty, &unplaced).unwrap();
+    assert_eq!(store.prune_empty_unplaced().unwrap(), 1);
+    assert_eq!(store.prune_empty_unplaced().unwrap(), 0, "idempotent");
+    assert!(placed(empty).is_none());
+
+    assert_eq!(store.delete(TOOL).unwrap(), RowDelete::StillPlaced);
+    store.drop_placement(TOOL, "d1", "/t").unwrap();
+    assert_eq!(store.delete(TOOL).unwrap(), RowDelete::Done);
+    assert_eq!(store.delete(TOOL).unwrap(), RowDelete::Unknown);
+}
+
+/// #2277 review B: a Full reconcile reads the placements it drops inside its own write
+/// transaction, so adds racing it on another daemon, or after it, survive.
+#[test]
+fn a_full_reconcile_keeps_placements_added_beside_it() {
+    use micold_core::orchestrator::TenantId;
+    use micold_daemon::orchestrator::db::projects::{Reconcile, SqlProjectStore};
+    use micold_daemon::orchestrator::db::StoreHandle;
+    use std::sync::Arc;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = Arc::new(SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    ));
+    let listed = [(APP.to_owned(), "/a".to_owned())];
+    let reconciling = {
+        let store = Arc::clone(&store);
+        let listed = listed.clone();
+        std::thread::spawn(move || {
+            for _ in 0..50 {
+                store.reconcile("d1", &listed, Reconcile::Full).unwrap();
+            }
+        })
+    };
+    let added: Vec<String> = (0..50)
+        .map(|i| {
+            let identity = format!("local:/srv/p{i}");
+            store.ensure(&identity, "d2", "/p").unwrap();
+            identity
+        })
+        .collect();
+    reconciling.join().unwrap();
+    store.ensure("local:/srv/late", "d1", "/late").unwrap();
+    let rows = store.list().unwrap();
+    for identity in added.iter().map(String::as_str).chain(["local:/srv/late"]) {
+        assert!(
+            rows.iter()
+                .any(|r| r.identity == identity && !r.placements.is_empty()),
+            "{identity} kept"
+        );
+    }
+    let app = rows.iter().find(|r| r.identity == APP).unwrap();
+    assert_eq!(app.placements, [("d1".to_owned(), "/a".to_owned())]);
+}
+
+/// #2341 T009 (FR-014, FR-015, research R6): the issue tracker setting is read and written with
+/// the Jira settings; a project registered by a placement or saved without a tracker (the step 1
+/// migration import's path) keeps it unset; a row holding only a tracker is not empty.
+#[test]
+fn the_tracker_is_stored_whole_with_the_jira_settings_and_unset_on_new_projects() {
+    use micold_core::orchestrator::TenantId;
+    use micold_core::project_registry::{ProjectJira, ProjectTracker};
+    use micold_daemon::orchestrator::db::projects::{RowChange, SqlProjectStore};
+    use micold_daemon::orchestrator::db::StoreHandle;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    );
+    let row = |identity: &str| {
+        store
+            .list()
+            .unwrap()
+            .into_iter()
+            .find(|r| r.identity == identity)
+            .unwrap()
+    };
+    let jira = |key: &str| -> ProjectJira {
+        serde_json::from_value(json!({"connection":{"site":"https://acme.atlassian.net",
+            "project_key":key,"email":"ada@example.org"}}))
+        .unwrap()
+    };
+    let tracker = |kind: &str| -> ProjectTracker {
+        serde_json::from_value(json!({"kind":kind,"github":{},"origin":"user"})).unwrap()
+    };
+
+    store.ensure(APP, "d1", "/a").unwrap();
+    assert_eq!(row(APP).tracker, None, "registered: not set yet");
+    let imported = RowChange {
+        placements: Some(vec![("d1".to_owned(), "/t".to_owned())]),
+        jira: Some(jira("TOOL")),
+        ..RowChange::default()
+    };
+    store.update(TOOL, &imported).unwrap();
+    assert_eq!(row(TOOL).tracker, None, "imported: not set yet");
+    assert_eq!(row(TOOL).jira, Some(jira("TOOL")));
+
+    let save = RowChange {
+        jira: Some(jira("APP")),
+        tracker: Some(tracker("jira")),
+        ..RowChange::default()
+    };
+    store.update(APP, &save).unwrap();
+    assert_eq!(row(APP).tracker, Some(tracker("jira")));
+    assert_eq!(row(APP).jira, Some(jira("APP")));
+    let switched = RowChange {
+        jira: Some(jira("APP")),
+        tracker: Some(tracker("none")),
+        ..RowChange::default()
+    };
+    store.update(APP, &switched).unwrap();
+    assert_eq!(row(APP).tracker, Some(tracker("none")));
+    assert_eq!(row(APP).jira, Some(jira("APP")), "the connection is kept");
+    assert_eq!(row(TOOL).tracker, None, "another project is unchanged");
+
+    let only = "remote:github.com/acme-org/only";
+    let tracked = RowChange {
+        placements: Some(Vec::new()),
+        tracker: Some(tracker("githubIssues")),
+        ..RowChange::default()
+    };
+    store.update(only, &tracked).unwrap();
+    assert_eq!(
+        store.prune_empty_unplaced().unwrap(),
+        0,
+        "a tracker is a setting"
+    );
+    assert_eq!(row(only).tracker, Some(tracker("githubIssues")));
+}
+
+#[test]
+fn a_row_that_holds_a_credential_outside_the_database_is_neither_pruned_nor_dropped() {
+    use micold_core::orchestrator::TenantId;
+    use micold_daemon::orchestrator::db::projects::{Reconcile, RowChange, SqlProjectStore};
+    use micold_daemon::orchestrator::db::StoreHandle;
+
+    // #2341 (FR-015): a saved Jira token lives in a file, so the store asks before removing a row.
+    let held = "remote:github.com/acme-org/held";
+    let dir = tempfile::tempdir().unwrap();
+    let store = SqlProjectStore::new(
+        StoreHandle::open_sqlite(dir.path()).unwrap(),
+        TenantId::default(),
+    )
+    .holding(move |identity| identity == held);
+    let listed = |identity: &str| store.list().unwrap().iter().any(|r| r.identity == identity);
+    let unplaced = RowChange {
+        placements: Some(Vec::new()),
+        ..RowChange::default()
+    };
+    store.update(held, &unplaced).unwrap();
+    store.update(TOOL, &unplaced).unwrap();
+    assert_eq!(
+        store.prune_empty_unplaced().unwrap(),
+        1,
+        "only the empty one"
+    );
+    assert!(listed(held) && !listed(TOOL));
+
+    store.ensure(held, "d1", "/h").unwrap();
+    assert!(!store.drop_placement(held, "d1", "/h").unwrap(), "kept");
+    store.ensure(held, "d1", "/h").unwrap();
+    store.reconcile("d1", &[], Reconcile::Full).unwrap();
+    assert!(listed(held), "a full reconcile keeps it too");
 }

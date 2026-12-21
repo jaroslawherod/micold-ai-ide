@@ -17,6 +17,8 @@ import { NavigationRail, type RailDestination } from "../../components/Navigatio
 import { OverflowMenu } from "../../components/OverflowMenu";
 import { ShortcutSheet } from "../../components/ShortcutSheet";
 import { TopAppBar } from "../../components/TopAppBar";
+import { ConfirmationHost } from "../session/ConfirmationHost";
+import { useMayChange } from "../../api/useMayChange";
 import { useShortcuts } from "../navigation/shortcuts";
 import { useT } from "../../i18n/IntlProvider";
 import { modKeyLabel } from "../../platform/keyboard";
@@ -71,6 +73,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
   const pathname = usePathname();
   const params = useGlobalSearchParams<Record<string, string | string[]>>();
   const signOut = useSignOut();
+  const mayChange = useMayChange();
   const { wide } = useLayout();
   const collapsed = usePreferences((s) => s.drawerCollapsed);
   const setCollapsed = usePreferences((s) => s.setDrawerCollapsed);
@@ -80,12 +83,13 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
   useShortcuts({
     switcher: onGoTo,
     sheet: () => setSheet(true),
-    newSession: onNewSession,
+    // A viewer has no New session: Alt+N does nothing (#1736 FR-004).
+    newSession: mayChange ? onNewSession : undefined,
     next: onStep && (() => onStep(1)),
     previous: onStep && (() => onStep(-1)),
   });
   // On the bare Overview (no session, changes or file) the home link leaves the screen as it is (BUG-2231).
-  const onBareOverview = pathname === "/" && !params.session && !params.changes && !params.file;
+  const onBareOverview = pathname === "/" && !params.session && !params.changes && !params.file && !params.runs;
   const home = { label: t("shell.home"), onPress: () => (onBareOverview ? undefined : onHome ? onHome() : router.push({ pathname: "/", params: {} } as never)) };
   const navIcon = useRef<React.ComponentRef<typeof View>>(null);
   const goTo = t("shell.goTo", { mod: modKeyLabel() });
@@ -153,6 +157,7 @@ export function AppShell({ onGoTo, onNewSession, onStep, scrolled = false, drawe
         </ModalDrawer>
       ) : null}
       <ShortcutSheet visible={sheet} onDismiss={() => setSheet(false)} />
+      <ConfirmationHost />
     </View>
   );
 }

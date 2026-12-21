@@ -187,6 +187,15 @@ impl Orchestrator {
         Arc::clone(&self.dir)
     }
 
+    /// Wait until the orchestrator's task ends by itself (a drained shutdown) and return what it
+    /// returned; panics after [`WITHIN`].
+    pub async fn exited(&self) -> std::io::Result<()> {
+        let task = self.task.lock().unwrap().take().expect("it was running");
+        within("the orchestrator exits", task)
+            .await
+            .expect("the orchestrator task does not panic")
+    }
+
     /// Stop it and start a new one on the same directory.
     pub async fn restart(self) -> Self {
         let dir = self.stop().await;
@@ -250,18 +259,19 @@ pub fn preamble_codec() -> LengthDelimitedCodec {
         .new_codec()
 }
 
-/// The announcement of a current-version host daemon named `id`.
+/// The announcement of a current-version pod (kubernetes) daemon named `id`.
 pub fn announcement(id: &str) -> LinkAnnouncement {
     LinkAnnouncement {
         format: 1,
         id: WireDaemonId::new(id).expect("a valid id"),
-        kind: Kind::Container,
+        kind: Kind::Kubernetes,
         name: format!("Daemon {id}"),
         protocol_version: PROTOCOL_VERSION,
         capabilities: BTreeSet::from(["sessions".to_owned(), "git".to_owned()]),
         tenant: None,
         streams: Vec::new(),
         boot_id: None,
+        project_identities: Vec::new(),
     }
 }
 
@@ -402,6 +412,28 @@ impl LinkedDaemon {
             }
             other => panic!("expected Welcome, got {other:?}"),
         }
+    }
+}
+
+/// Daemon `id`, whose link was just dropped, listed offline: the clock passes the liveness
+/// deadline until it is. One advance is not enough for a real link: a frame it sent before the drop
+/// can be read after the advance and count as heard from at the new time (#2783).
+pub async fn offline_after_drop(orchestrator: &Orchestrator, id: &str) {
+    let started = Instant::now();
+    loop {
+        orchestrator
+            .clock
+            .advance(micold_core::protocol::keepalive::LIVENESS_DEADLINE);
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        let daemons = orchestrator.daemons().await;
+        let record = daemons.iter().find(|d| d["id"] == id);
+        if record.is_some_and(|r| r["health"] == "offline") {
+            return;
+        }
+        assert!(
+            started.elapsed() < WITHIN,
+            "{id} was never listed offline: {record:?}"
+        );
     }
 }
 

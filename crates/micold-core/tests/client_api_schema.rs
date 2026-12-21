@@ -52,3 +52,67 @@ fn a_location_has_an_optional_parent_id() {
         "optional: {location}"
     );
 }
+
+/// #2351 T005: a session's commands are in the schema, and so their generated TypeScript types.
+#[test]
+fn the_schema_names_the_session_command_types_and_the_commands_push() {
+    let value = schema::value();
+    let definitions = value["definitions"].as_object().expect("definitions");
+    for name in ["SessionCommand", "TerminalReason"] {
+        assert!(definitions.contains_key(name), "missing definition {name}");
+    }
+    assert!(
+        schema::document().contains("\"transcript_commands\""),
+        "the transcript_commands tag"
+    );
+}
+
+/// The `oneOf` arm of `ClientRequest` whose `type` is `kind`.
+fn request_arm(value: &serde_json::Value, kind: &str) -> serde_json::Value {
+    value["definitions"]["ClientRequest"]["oneOf"]
+        .as_array()
+        .expect("oneOf")
+        .iter()
+        .find(|arm| arm["properties"]["type"]["const"] == kind)
+        .cloned()
+        .unwrap_or_else(|| panic!("no request type {kind}"))
+}
+
+/// #2341 T010 (contracts/client-api.md): a registry project carries its tracker and whether a
+/// Jira token is saved (never a value); a patch carries the tracker; the token is set, and the
+/// notice dismissed, by identity.
+#[test]
+fn a_project_carries_its_tracker_and_its_jira_token_is_set_by_identity() {
+    let value = schema::value();
+    let definitions = &value["definitions"];
+    let project = &definitions["RegistryProject"]["properties"];
+    assert!(project.get("tracker").is_some(), "{project}");
+    assert_eq!(project["jira_token_saved"]["type"], "boolean", "{project}");
+    assert!(
+        definitions["ProjectPatch"]["properties"]
+            .get("tracker")
+            .is_some(),
+        "{}",
+        definitions["ProjectPatch"]
+    );
+    let set = request_arm(&value, "set_project_jira_token");
+    assert!(set["properties"].get("project").is_some(), "{set}");
+    assert!(set["properties"].get("token").is_some(), "{set}");
+    let dismiss = request_arm(&value, "dismiss_tracker_notice");
+    assert!(dismiss["properties"].get("project").is_some(), "{dismiss}");
+}
+
+/// #2492 FR-007 (US2): Kubernetes is the only runtime, so the client API names no sandbox, no SSH
+/// or container daemon, no `host` daemon kind and no remote host. The startup script's
+/// `once_per_container` value stays: a pod daemon's script runs once per container.
+#[test]
+fn the_schema_names_no_removed_runtime() {
+    let text = schema::document().to_lowercase();
+    let text = text.replace("once_per_container", "");
+    for word in ["sandbox", "ssh", "container", "remote_host", "`host`"] {
+        assert!(
+            !text.contains(word),
+            "the client API schema still names `{word}`"
+        );
+    }
+}

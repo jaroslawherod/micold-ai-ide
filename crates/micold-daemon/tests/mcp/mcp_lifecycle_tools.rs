@@ -1,4 +1,5 @@
-//! Feature 034 (contracts/mcp-tools.md; US3; FR-009, FR-011, FR-012a, FR-014, FR-015, FR-015a):
+//! Feature 034 (contracts/mcp-tools.md; US3; FR-009, FR-011, FR-012a, FR-014, FR-015) and #2327
+//! (a Default session renames and deletes worktrees as any session does):
 //! an agent starts, stops, interrupts and deletes sessions and renames and deletes worktrees
 //! through `POST /mcp`, exactly as the sidebar would.
 //!
@@ -74,6 +75,9 @@ impl Fixture {
         add_worktree(project.path(), "b");
         add_worktree(project.path(), "c");
         add_worktree(project.path(), "d");
+        // The unresumable session's own worktree: a start in `b` beside the live caller is a
+        // conflict (spec 2415), and its start has to get as far as the missing conversation.
+        add_worktree(project.path(), "u");
         let shell = |n: u128, lifecycle: SessionLifecycle| {
             let mut s = session(sid(n), Some("b"), TerminalMode::Regular, AiCli::ClaudeCode);
             s.lifecycle = lifecycle;
@@ -101,7 +105,7 @@ impl Fixture {
             {
                 let mut s = session(
                     sid(UNRESUMABLE),
-                    Some("b"),
+                    Some("u"),
                     TerminalMode::AiCli,
                     AiCli::ClaudeCode,
                 );
@@ -134,8 +138,10 @@ impl Fixture {
             ("b", ParentChoice::Default),
             ("c", ParentChoice::Worktree("b".into())),
             ("d", ParentChoice::Worktree("b".into())),
+            ("u", ParentChoice::Worktree("b".into())),
         ] {
-            state.record_worktree_parent(project.path(), dir, Some(&parent));
+            let placed = state.place_worktree(project.path(), Some(parent)).unwrap();
+            state.record_worktree_parent(project.path(), dir, placed.as_ref());
         }
         let addr = serve_tool_server(&state, store.path().join("mcp")).await;
         Self {
@@ -159,9 +165,21 @@ impl Fixture {
         self.ok(
             CALLER,
             "start_session",
-            json!({"session": sid(target).0.to_string(), "allow_additional_session": true}),
+            json!({"session": sid(target).0.to_string()}),
         )
         .await
+    }
+
+    /// `start` for a session of worktree `b`, where the caller and other sessions are live: the
+    /// fixture is a catalog written before 776, so the session is started by the daemon's own
+    /// start with the explicit request that no agent tool can make (spec 2415, FR-001, FR-008), and
+    /// the tool then reports it.
+    async fn start_live(&self, target: u128) -> Value {
+        let id = sid(target);
+        if self.state.live_session(id).is_none() {
+            start_beside(&self.state, id).await;
+        }
+        self.start(target).await
     }
 
     async fn lifecycle_of(&self, target: u128) -> String {
@@ -251,7 +269,7 @@ async fn start_session_moves_an_idle_failed_or_resumable_session_through_startin
     let f = Fixture::new().await;
     for target in [IDLE, FAILED, RESUMABLE] {
         let mut window = fake_window(&f.state);
-        let out = f.start(target).await;
+        let out = f.start_live(target).await;
         assert_eq!(out["lifecycle"], "running", "session {target}: {out}");
         assert!(
             f.state.live_session(sid(target)).is_some(),
@@ -279,9 +297,9 @@ async fn start_session_moves_an_idle_failed_or_resumable_session_through_startin
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn start_session_on_a_running_session_reports_running_and_spawns_nothing() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let before = f.state.live_session(sid(IDLE)).expect("started");
-    let out = f.start(IDLE).await;
+    let out = f.start_live(IDLE).await;
     assert_eq!(out["lifecycle"], "running");
     let after = f.state.live_session(sid(IDLE)).expect("still live");
     assert!(Arc::ptr_eq(&before, &after), "no second process");
@@ -340,7 +358,7 @@ async fn a_start_whose_conversation_is_gone_removes_the_session() {
         .err(
             CALLER,
             "start_session",
-            json!({"session": sid(UNRESUMABLE).0.to_string(), "allow_additional_session": true}),
+            json!({"session": sid(UNRESUMABLE).0.to_string()}),
         )
         .await;
     assert_eq!(error["category"], "not_found", "{error}");
@@ -407,24 +425,47 @@ async fn rename_worktree_on_an_unknown_worktree_is_not_found() {
     assert_eq!(error["category"], "not_found", "{error}");
 }
 
-/// US3 s6 (FR-015a): a Default session's agent may not rename a worktree, and nothing changes.
+/// #2327 (US2 s1–s2; FR-002, FR-004): a Default session renames a worktree with no dialog, and is
+/// refused `default` and an empty name as any caller is; only the display name ever changes.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_default_session_is_refused_rename_worktree() {
+async fn a_default_session_renames_a_worktree_without_a_dialog() {
     let f = Fixture::new().await;
-    let before = f.display_name_of("b").await;
-    let error = f
-        .err(
+    let asked = answering_window(&f.state, true);
+    let mut window = fake_window(&f.state);
+
+    let row = f
+        .ok(
             ROOT,
             "rename_worktree",
-            json!({"worktree": "b", "display_name": "X"}),
+            json!({"worktree": "b", "display_name": "Login fix"}),
         )
         .await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
+
+    assert_eq!(row["display_name"], "Login fix", "{row}");
+    assert_eq!(f.display_name_of("b").await, "Login fix");
     assert!(
-        error["message"].as_str().unwrap().contains("Principle III"),
-        "{error}"
+        window_sees(&mut window, WINDOW_BOUND, |c| {
+            c.projects
+                .iter()
+                .flat_map(|p| p.worktrees.iter())
+                .any(|w| w.dir_name == "b" && w.display_name == "Login fix")
+        })
+        .await,
+        "every window sees the new name"
     );
-    assert_eq!(f.display_name_of("b").await, before, "nothing changed");
+    assert!(f.worktree_dir("b").is_dir(), "the folder is unchanged");
+    assert!(f.has_branch("b"), "the branch is unchanged");
+
+    for args in [
+        json!({"worktree": "default", "display_name": "X"}),
+        json!({"worktree": "b", "display_name": ""}),
+        json!({"worktree": "b", "display_name": "   "}),
+    ] {
+        let error = f.err(ROOT, "rename_worktree", args.clone()).await;
+        assert_eq!(error["category"], "invalid_input", "{args}: {error}");
+    }
+    assert_eq!(f.display_name_of("b").await, "Login fix", "nothing changed");
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "a rename asks nobody");
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -506,7 +547,7 @@ async fn screen_shows(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_allowed_stop_session_ends_it_shows_idle_everywhere_and_it_stays_resumable() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let key = credential(&f.state, sid(IDLE));
     let asked = answering_window(&f.state, true);
     let mut window = fake_window(&f.state);
@@ -529,7 +570,7 @@ async fn an_allowed_stop_session_ends_it_shows_idle_everywhere_and_it_stays_resu
         "a stopped session keeps its credential"
     );
     assert_eq!(
-        f.start(IDLE).await["lifecycle"],
+        f.start_live(IDLE).await["lifecycle"],
         "running",
         "it starts again"
     );
@@ -552,7 +593,7 @@ async fn stop_session_on_an_idle_session_succeeds_unchanged_without_a_prompt() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_allowed_interrupt_session_types_ctrl_c_and_leaves_it_running() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let pty = f.state.primary_pty(sid(IDLE)).expect("running");
     // The user's shell may take a while to read its startup files; wait until it runs commands.
     pty.write_input(b"echo ready-$((40+2))\r").unwrap();
@@ -587,7 +628,7 @@ async fn an_allowed_interrupt_session_types_ctrl_c_and_leaves_it_running() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_interrupt_allowed_after_the_process_was_replaced_is_a_conflict() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let asked_about = f.state.primary_pty(sid(IDLE)).expect("running");
     let mut window = fake_window(&f.state);
     let (addr, key) = (f.addr, credential(&f.state, sid(CALLER)));
@@ -596,7 +637,7 @@ async fn an_interrupt_allowed_after_the_process_was_replaced_is_a_conflict() {
     let (id, _) = next_prompt(&mut window).await;
 
     assert!(f.state.stop_session(sid(IDLE)));
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let replaced = f.state.primary_pty(sid(IDLE)).expect("running again");
     assert!(!Arc::ptr_eq(&asked_about, &replaced), "another process");
     f.state.answer_confirmation(id, true);
@@ -741,7 +782,7 @@ async fn an_allowed_delete_session_archives_it_and_revokes_its_credential() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn an_allowed_delete_session_on_a_running_session_ends_its_process() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let pty = f.state.primary_pty(sid(IDLE)).expect("running");
     assert!(pty.is_alive(), "the stand-in shell runs before the delete");
     let asked = answering_window(&f.state, true);
@@ -807,7 +848,7 @@ async fn of_two_agents_deleting_one_worktree_the_second_is_not_found() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn each_destructive_tool_waits_for_the_user_and_a_decline_changes_nothing() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let running = f.state.primary_pty(sid(IDLE)).expect("running");
     // The label each prompt must name: the session's own label, or the worktree's display name.
     let label_of = |n: u128| {
@@ -859,7 +900,11 @@ async fn each_destructive_tool_waits_for_the_user_and_a_decline_changes_nothing(
         assert_eq!(result["isError"], json!(true), "{tool}: {result}");
         let error = &result["structuredContent"]["error"];
         assert_eq!(error["category"], "refused_by_policy", "{tool}: {error}");
-        assert_eq!(error["message"], "declined by the user", "{tool}");
+        assert_eq!(
+            error["message"],
+            format!("declined by the user (request {id})"),
+            "{tool}"
+        );
     }
     let still = f.state.primary_pty(sid(IDLE)).expect("still running");
     assert!(Arc::ptr_eq(&running, &still), "the same process");
@@ -872,7 +917,7 @@ async fn each_destructive_tool_waits_for_the_user_and_a_decline_changes_nothing(
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn with_no_window_a_destructive_request_needs_confirmation() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let error = f.err(CALLER, "stop_session", target(IDLE)).await;
     assert_eq!(error["category"], "needs_confirmation", "{error}");
     assert!(f.state.live_session(sid(IDLE)).is_some(), "still running");
@@ -924,7 +969,7 @@ async fn stopped(f: &Fixture, n: u128) -> bool {
 async fn an_accepted_self_stop_replies_scheduled_then_stops_the_session() {
     for args in [json!({}), target(IDLE)] {
         let f = Fixture::new().await;
-        f.start(IDLE).await;
+        f.start_live(IDLE).await;
         let mut window = fake_window(&f.state);
         let st = Arc::clone(&f.state);
         let prompt = tokio::spawn(async move {
@@ -952,7 +997,7 @@ async fn an_accepted_self_stop_replies_scheduled_then_stops_the_session() {
 async fn an_accepted_self_delete_session_replies_scheduled_then_removes_the_session() {
     for args in [json!({}), target(IDLE)] {
         let f = Fixture::new().await;
-        f.start(IDLE).await;
+        f.start_live(IDLE).await;
         answering_window(&f.state, true);
 
         let out = f.ok(IDLE, "delete_session", args).await;
@@ -969,7 +1014,7 @@ async fn an_accepted_self_delete_session_replies_scheduled_then_removes_the_sess
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_declined_or_unasked_self_stop_or_delete_keeps_the_session_running() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     for tool in ["stop_session", "delete_session"] {
         let none = f.err(IDLE, tool, json!({})).await;
         assert_eq!(none["category"], "needs_confirmation", "{none}");
@@ -1009,25 +1054,201 @@ async fn a_default_session_stops_itself_and_touches_no_worktree() {
     }
 }
 
-/// A18 (US3 s6; FR-015a): a Default session may not delete a worktree; nobody is asked.
+/// #2327 (US1 s1/s5; FR-001, FR-016): `ROOT`, a Default session, deletes `worktree` and the window
+/// allows: the user was asked once, the folder, the branch and the catalog entry every window sees
+/// are gone, exactly as for a worktree caller.
+async fn assert_a_default_session_deletes(f: &Fixture, worktree: &str) {
+    let asked = answering_window(&f.state, true);
+    let mut window = fake_window(&f.state);
+
+    let out = f
+        .ok(ROOT, "delete_worktree", json!({"worktree": worktree}))
+        .await;
+
+    assert_eq!(out["removed"], worktree, "{out}");
+    assert_eq!(out["branch_deleted"], true, "{out}");
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "the user was asked once");
+    assert!(!f.worktree_dir(worktree).exists(), "the worktree is gone");
+    assert!(!f.has_branch(worktree), "its branch is gone");
+    assert!(
+        window_sees(&mut window, WINDOW_BOUND, |c| {
+            c.projects
+                .iter()
+                .all(|p| p.worktrees.iter().all(|w| w.dir_name != worktree))
+        })
+        .await,
+        "every window sees it gone"
+    );
+}
+
+/// #2327 (US1 s1; FR-001): a Default session deletes a worktree once the user allows it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_default_session_is_refused_delete_worktree() {
+async fn a_default_session_deletes_a_worktree_the_user_allows() {
+    let f = Fixture::new().await;
+    assert_a_default_session_deletes(&f, "d").await;
+}
+
+/// #2327 (US1 s5; FR-016): a worktree with no recorded parent, as one the user made by hand, gets
+/// the same dialog and the same removal.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_session_deletes_a_worktree_with_no_recorded_parent() {
+    let f = Fixture::new().await;
+    add_worktree(f.project(), "e");
+    f.state.refresh_worktrees(f.project());
+    assert!(f.worktree_dir("e").is_dir());
+    assert_a_default_session_deletes(&f, "e").await;
+}
+
+/// #2327 (US1 s2; FR-003): a declined or unanswered delete from a Default session changes nothing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_sessions_delete_declined_or_unanswered_leaves_the_worktree() {
+    let untouched = |f: &Fixture| {
+        assert!(f.worktree_dir("d").is_dir(), "the worktree is still there");
+        assert!(f.has_branch("d"), "its branch is still there");
+    };
+    let f = Fixture::new().await;
+
+    let error = f
+        .err(ROOT, "delete_worktree", json!({"worktree": "d"}))
+        .await;
+    assert_eq!(error["category"], "needs_confirmation", "{error}");
+    untouched(&f);
+
+    let asked = answering_window(&f.state, false);
+    let error = f
+        .err(ROOT, "delete_worktree", json!({"worktree": "d"}))
+        .await;
+    assert_eq!(error["category"], "refused_by_policy", "{error}");
+    assert_eq!(error["confirmation"]["outcome"], "declined", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .starts_with("declined by the user (request "),
+        "{error}"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 1);
+    untouched(&f);
+    assert!(f.worktree_refs().await.contains(&"d".to_string()));
+}
+
+/// #2327 (US1 s3; FR-004, FR-005): the live-session guard holds a Default caller as it holds a
+/// worktree caller: a conflict without `stop_sessions`, nobody asked; with it, stop then remove.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_session_is_held_by_the_live_session_guard() {
+    let f = Fixture::new().await;
+    f.start(IN_C).await;
+    let asked = answering_window(&f.state, true);
+
+    let error = f
+        .err(ROOT, "delete_worktree", json!({"worktree": "c"}))
+        .await;
+
+    assert_eq!(error["category"], "conflict", "{error}");
+    assert!(
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains(&sid(IN_C).0.to_string()),
+        "names the live session: {error}"
+    );
+    assert_eq!(asked.load(Ordering::SeqCst), 0, "no prompt for a conflict");
+    assert!(f.worktree_dir("c").is_dir(), "the worktree is still there");
+    assert!(
+        f.state.live_session(sid(IN_C)).is_some(),
+        "its session runs"
+    );
+
+    let out = f
+        .ok(
+            ROOT,
+            "delete_worktree",
+            json!({"worktree": "c", "stop_sessions": true}),
+        )
+        .await;
+
+    assert_eq!(out["removed"], "c", "{out}");
+    assert_eq!(asked.load(Ordering::SeqCst), 1, "the user was asked once");
+    assert!(
+        f.state.live_session(sid(IN_C)).is_none(),
+        "its session stopped"
+    );
+    assert!(!f.worktree_dir("c").exists(), "the worktree is gone");
+}
+
+/// #2327 (US1 s4; FR-004): `default` cannot be deleted by a Default caller either; nobody is asked.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_default_session_cannot_delete_default() {
     let f = Fixture::new().await;
     let asked = answering_window(&f.state, true);
     let error = f
-        .err(
-            ROOT,
-            "delete_worktree",
-            json!({"worktree": "d", "stop_sessions": true}),
-        )
+        .err(ROOT, "delete_worktree", json!({"worktree": "default"}))
         .await;
-    assert_eq!(error["category"], "refused_by_policy", "{error}");
+    assert_eq!(error["category"], "invalid_input", "{error}");
     assert!(
-        error["message"].as_str().unwrap().contains("Principle III"),
+        error["message"]
+            .as_str()
+            .unwrap()
+            .contains("cannot be deleted"),
         "{error}"
     );
     assert_eq!(asked.load(Ordering::SeqCst), 0);
-    assert!(f.worktree_dir("d").is_dir(), "nothing changed");
+    assert!(
+        f.project().join(".git").exists(),
+        "the project is untouched"
+    );
+    for w in ["b", "c", "d"] {
+        assert!(f.worktree_dir(w).is_dir(), "{w}");
+    }
+}
+
+/// #2327 (spec edge case; FR-014): two Default sessions delete one worktree; the first answer
+/// removes it once, the other request is not found and its dialog is withdrawn.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn two_default_sessions_deleting_one_worktree_remove_it_once() {
+    let f = Fixture::new().await;
+    let mut window = fake_window(&f.state);
+    let args = json!({"worktree": "d"});
+    let call_from = |n: u128| {
+        let (addr, key, args) = (f.addr, credential(&f.state, sid(n)), args.clone());
+        tokio::spawn(async move { call_tool(addr, &key, "delete_worktree", args).await })
+    };
+    let first = call_from(ROOT);
+    let (first_id, _) = next_prompt(&mut window).await;
+    let second = call_from(DEFAULT_SHELL);
+    let (second_id, _) = next_prompt(&mut window).await;
+
+    f.state.answer_confirmation(first_id, true);
+
+    let first = first.await.unwrap();
+    assert_eq!(first["isError"], json!(false), "{first}");
+    let second = second.await.unwrap();
+    assert_eq!(second["isError"], json!(true), "{second}");
+    assert_eq!(
+        second["structuredContent"]["error"]["category"], "not_found",
+        "{second}"
+    );
+    let withdrawn = async {
+        while let Some(frame) = window.recv().await {
+            if let Frame::Control(DaemonMsg::ConfirmationWithdrawn { id }) = frame {
+                if id == second_id {
+                    return;
+                }
+            }
+        }
+        panic!("window closed");
+    };
+    tokio::time::timeout(Duration::from_secs(5), withdrawn)
+        .await
+        .expect("the second dialog is withdrawn within 5 s");
+    assert!(!f.worktree_dir("d").exists(), "removed");
+    for w in ["b", "c"] {
+        assert!(
+            f.worktree_dir(w).is_dir(),
+            "no other worktree is removed: {w}"
+        );
+    }
 }
 
 /// Scope (FR-010): an unknown target is not found before anybody is asked.
@@ -1053,7 +1274,7 @@ async fn an_unknown_target_is_not_found_without_a_prompt() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn the_protocol_session_stop_ends_the_processes_and_broadcasts_idle() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let mut window = fake_window(&f.state);
     let mut client = connect(&f.state).await;
 
@@ -1102,6 +1323,12 @@ async fn gone_within(path: &std::path::Path) -> bool {
     wait_until(Duration::from_secs(15), || !path.exists()).await
 }
 
+/// Poll until branch `name` no longer exists, up to 15 s: the removal deletes the directory first
+/// and the branch a moment later, so a single check right after the directory goes is racy (#2576).
+async fn branch_gone_within(f: &Fixture, name: &str) -> bool {
+    wait_until(Duration::from_secs(15), || !f.has_branch(name)).await
+}
+
 /// #1602 US1 s1, s2 (SC-001, FR-003, FR-008): the caller deletes its own worktree; the prompt says
 /// the asking session ends, the result says "scheduled", and afterwards the directory and branch
 /// are gone.
@@ -1148,7 +1375,7 @@ async fn an_accepted_self_delete_replies_scheduled_then_removes_the_worktree_and
         }
     ));
     assert!(gone_within(&f.worktree_dir("b")).await, "the worktree goes");
-    assert!(!f.has_branch("b"), "its branch goes");
+    assert!(branch_gone_within(&f, "b").await, "its branch goes");
 }
 
 /// #1602 US1 s3: `delete_branch: false` keeps the branch.
@@ -1193,7 +1420,7 @@ async fn a_declined_or_unasked_self_delete_changes_nothing() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_self_delete_without_stop_sessions_is_the_live_sessions_conflict() {
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let asked = answering_window(&f.state, true);
     let error = f
         .err(CALLER, "delete_worktree", json!({"worktree": "b"}))
@@ -1251,7 +1478,7 @@ fn self_delete_request(f: &Fixture) -> String {
 #[cfg(unix)]
 async fn raw_self_delete(f: &Fixture) -> (tokio::net::TcpStream, String) {
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     answering_window(&f.state, true);
     let request = self_delete_request(f);
     let mut stream = tokio::net::TcpStream::connect(f.addr).await.unwrap();
@@ -1322,7 +1549,7 @@ async fn a_hangup_after_the_accept_still_runs_the_removal() {
 async fn a_hangup_while_the_prompt_is_pending_removes_nothing() {
     use tokio::io::AsyncWriteExt;
     let f = Fixture::new().await;
-    f.start(IDLE).await;
+    f.start_live(IDLE).await;
     let mut window = fake_window(&f.state);
     let mut stream = tokio::net::TcpStream::connect(f.addr).await.unwrap();
     stream

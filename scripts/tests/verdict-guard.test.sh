@@ -2,109 +2,28 @@
 # Drives record-verdict.sh, verdict-guard.sh and wait-merge.sh against throwaway repositories.
 #
 # Each case builds a bare `origin` and a clone on branch `wt` holding a ledger. `gh` is a stub on
-# PATH that answers from JSON fixtures, so no case touches GitHub:
-#   pr-<n>.json          what `gh pr view <n>` sees; a missing file makes `gh pr view` fail
-#   pr-<n>.merged.json   becomes pr-<n>.json when `gh pr merge <n>` succeeds
-#   merge.log            the arguments of every `gh pr merge`
-#   comments.log         the body of every `gh pr comment` (it also lands in pr-<n>.json)
-#   comment-fail         when present, `gh pr comment` fails
+# PATH that answers from JSON fixtures (scripts/tests/lib/verdict-fixtures.sh), so no case touches
+# GitHub.
 
 set -uo pipefail
 
-. "$(git rev-parse --show-toplevel)/scripts/tests/lib/autopilot-fixtures.sh"  # ROOT, S, tmp, check, PATH
-# This suite needs more of `gh` (comments, a merge log) and a ledger-bearing repo: its own `gh` stub,
-# `new_repo` and `pr_json` below replace the shared ones.
-cat > "$tmp/bin/gh" <<'STUB'
-#!/usr/bin/env bash
-F="$GH_FIXTURES"
-q() { while [ $# -gt 0 ]; do [ "$1" = -q ] && { shift; echo "$1"; return; }; shift; done; echo .; }
-case "$1 $2" in
-  "pr view")
-    f="$F/pr-$3.json"
-    [ -f "$f" ] || { echo "no pull requests found" >&2; exit 1; }
-    jq -r "$(q "$@")" "$f" ;;
-  "pr merge")
-    echo "$*" >> "$F/merge.log"
-    cp "$F/pr-$3.merged.json" "$F/pr-$3.json" ;;
-  "pr comment")
-    [ -f "$F/comment-fail" ] && exit 1
-    b="$(while [ $# -gt 0 ]; do [ "$1" = --body ] && { echo "$2"; break; }; shift; done)"
-    echo "$b" >> "$F/comments.log"
-    f="$F/pr-$3.json"; jq --arg b "$b" '.comments += [{body:$b}]' "$f" > "$f.new" && mv "$f.new" "$f" ;;
-  "run list") echo "" ;;
-  *) echo "gh stub: unhandled: $*" >&2; exit 2 ;;
-esac
-STUB
-chmod +x "$tmp/bin/gh"
+. "$(git rev-parse --show-toplevel)/scripts/tests/lib/verdict-fixtures.sh"  # ROOT, S, tmp, check, gh, new_repo, write_ledger, pr_json, head_of, record, commit_all
 unset AUTOPILOT_MAX_WAIT
 export AUTOPILOT_POLL=0 AUTOPILOT_LOG_DIR="$tmp"
 
-# Fresh origin + clone on branch `wt` holding a code commit and a ledger; echoes the clone path.
-# The ledger has the new Scope/Head columns, a Pull requests table and a Milestones table.
-new_repo() {
-  local d; d="$(mktemp -d "$tmp/case.XXXX")"
-  git init -q --bare -b main "$d/origin.git"
-  git clone -q "$d/origin.git" "$d/wt" 2>/dev/null
-  mkdir -p "$d/fx"
-  (
-    cd "$d/wt"
-    git config user.email t@example.com; git config user.name t; git config commit.gpgsign false
-    git switch -q -c main 2>/dev/null || true
-    echo seed > seed.txt; git add -A; git commit -qm seed; git push -q origin main
-    git switch -q -c wt
-    mkdir -p specs/042-x/bugs
-    write_ledger specs/042-x/autopilot.md wt
-    echo bug > specs/042-x/bugs/b.autopilot.md
-    echo code > code.txt; git add -A; git commit -qm code; git push -q origin wt
-  )
-  echo "$d"
-}
-
-write_ledger() { # write_ledger <file> <branch> [legacy]
-  {
-    echo "# Autopilot ledger"
-    echo "- **Worktree branch**: $2"
-    echo; echo "## Pull requests"; echo
-    echo "| PR | Purpose | Status |"; echo "|---|---|---|"; echo "| #7 | Design | open |"; echo "| #8 | Milestone M1 | open |"
-    echo; echo "## Milestones"; echo
-    echo "| ID | Tasks | PR |"; echo "|---|---|---|"; echo "| M1 | T001 | #8 |"
-    echo; echo "## Review rounds"; echo
-    if [ "${3:-}" = legacy ]; then
-      echo "| Review | Round | Snapshot | Verdict |"; echo "|---|---|---|---|"; echo "| Spec | 1 | t:h | CLEAN |"
-    else
-      echo "| Review | Round | Scope | Head | Snapshot | Verdict |"; echo "|---|---|---|---|---|---|"
-    fi
-    echo; echo "## Declined review findings"; echo; echo "None."
-  } > "$1"
-}
-
-pr_json() { # pr_json <fx> <n> <head-sha> [branch] [state]
-  printf '{"state":"%s","mergeable":"MERGEABLE","headRefName":"%s","baseRefName":"main","comments":[],"headRefOid":"%s","mergeCommit":{"oid":"abc123"},"statusCheckRollup":[{"name":"ci complete","status":"COMPLETED","conclusion":"SUCCESS","detailsUrl":"https://x/runs/7"}]}\n' \
-    "${5:-OPEN}" "${4:-wt}" "$3" > "$1/pr-$2.json"
-}
-head_of() { git rev-parse HEAD; }
-record() { "$S/record-verdict.sh" specs/042-x/autopilot.md "${1:-Review B M1}" "${2:-1}" "${3:-8}" snap "${4:-$(head_of)}" "${5:-CLEAN}"; }
-commit_all() { git add -A; git commit -qm "$1"; git push -q origin wt; }
-ledger_text() { cat specs/042-x/autopilot.md; }
+ledger_text() { cat specs/042-x/autopilot.yml; }
 
 # --- record-verdict.sh -------------------------------------------------------------------------
 d="$(new_repo)"; cd "$d/wt"; H="$(head_of)"
 check "record appends a row with scope and the full head" 0 '' record
-check "record wrote Scope and 40-char Head" 0 "^\| Review B M1 \| 1 \| 8 \| $H \| snap \| CLEAN \|" grep "Review B M1" specs/042-x/autopilot.md
-check "record refuses a short head" 2 'head must be 40 hex' "$S/record-verdict.sh" specs/042-x/autopilot.md R 1 8 snap abc123 CLEAN
-check "record refuses an uppercase head" 2 'head must be 40 hex' "$S/record-verdict.sh" specs/042-x/autopilot.md R 1 8 snap "$(tr a-f A-F <<<"$H")" CLEAN
-check "record refuses an unknown verdict word" 2 'verdict must start with' "$S/record-verdict.sh" specs/042-x/autopilot.md R 1 8 snap "$H" LGTM
-check "record refuses a missing ledger" 2 'no ledger' "$S/record-verdict.sh" nope.md R 1 8 snap "$H" CLEAN
-printf '# L\n\n## Other\n' > nosec.md
-check "record refuses a ledger without Review rounds" 2 "no '## Review rounds' section" "$S/record-verdict.sh" nosec.md R 1 8 snap "$H" CLEAN
+check "record wrote Scope and 40-char Head" 0 '' bash -c 'grep -q "review: Review B M1" "$0" && grep -q "scope: \"8\"" "$0" && grep -q "head: $1" "$0" && grep -q "verdict: CLEAN" "$0"' specs/042-x/autopilot.yml "$H"
+check "record refuses a short head" 2 'head must be 40 hex' "$S/record-verdict.sh" specs/042-x/autopilot.yml R 1 8 snap abc123 CLEAN
+check "record refuses an uppercase head" 2 'head must be 40 hex' "$S/record-verdict.sh" specs/042-x/autopilot.yml R 1 8 snap "$(tr a-f A-F <<<"$H")" CLEAN
+check "record refuses an unknown verdict word" 2 'verdict must start with' "$S/record-verdict.sh" specs/042-x/autopilot.yml R 1 8 snap "$H" LGTM
+check "record refuses a missing ledger" 2 'no ledger' "$S/record-verdict.sh" nope.yml R 1 8 snap "$H" CLEAN
 check "record keeps free text after the verdict word" 0 '' record "Review A M1" 1 8 "$H" "MINOR-ONLY: 2 MINOR"
-check "record put the free text in the row" 0 'MINOR-ONLY: 2 MINOR \|$' grep "Review A M1" specs/042-x/autopilot.md
-check "record keeps the rest of the ledger" 0 '^## Declined review findings' grep Declined specs/042-x/autopilot.md
-
-d="$(new_repo)"; cd "$d/wt"; H="$(head_of)"; write_ledger specs/042-x/autopilot.md wt legacy
-check "record upgrades a legacy header" 0 '' record
-check "record: new header has Scope and Head" 0 '^\| Review \| Round \| Scope \| Head \| Snapshot \| Verdict \|' grep '^| Review |' specs/042-x/autopilot.md
-check "record: old row keeps empty Scope and Head" 0 '^\| Spec \| 1 \|  \|  \| t:h \| CLEAN \|' grep '^| Spec' specs/042-x/autopilot.md
+check "record put the free text in the row" 0 'MINOR-ONLY: 2 MINOR' grep "MINOR-ONLY" specs/042-x/autopilot.yml
+check "record keeps the rest of the ledger" 0 '^declined:' grep declined specs/042-x/autopilot.yml
 
 # --- verdict-guard.sh --------------------------------------------------------------------------
 guard() { "$S/verdict-guard.sh" "$@"; }
@@ -120,10 +39,10 @@ check "guard allows the head the verdict was recorded for" 0 "^ALLOWED 8 $P0$" g
 echo more > code.txt; commit_all "change code"; P1="$(head_of)"; pr_json_at "$P1"
 check "guard refuses a stale head naming both SHAs" 7 "^VERDICT-REFUSED 8 reviewed $H current $P1 re-review: " guard 8
 
-setup_pr; echo "x" >> specs/042-x/autopilot.md; echo bug2 >> specs/042-x/bugs/b.autopilot.md; commit_all "ledger only"; pr_json_at "$(head_of)"
+setup_pr; echo "# x" >> specs/042-x/autopilot.yml; echo bug2 >> specs/042-x/bugs/b.autopilot.yml; commit_all "ledger only"; pr_json_at "$(head_of)"
 check "guard allows a ledger-only difference (autopilot and bugs ledgers)" 0 "^ALLOWED 8 $(head_of)$" guard 8
 
-setup_pr; echo "# note" >> specs/042-x/autopilot.md; echo "x" > specs/042-x/notes.md; commit_all "non-ledger file under specs"; pr_json_at "$(head_of)"
+setup_pr; echo "# note" >> specs/042-x/autopilot.yml; echo "x" > specs/042-x/notes.md; commit_all "non-ledger file under specs"; pr_json_at "$(head_of)"
 check "guard refuses a changed non-ledger file under specs/" 7 're-review: .*head changed' guard 8
 
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; pr_json_at "$(head_of)"
@@ -140,8 +59,13 @@ check "guard takes the latest round per review" 0 '^ALLOWED 8 ' guard 8
 record "Review A M1" 1 8 "$(head_of)" CHANGES >/dev/null
 check "guard refuses when any required review is not approved" 7 'Review A M1 round 1 is not approved' guard 8
 
-d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; write_ledger specs/042-x/autopilot.md wt legacy; commit_all legacy; pr_json_at "$(head_of)"
-check "guard refuses a legacy ledger without a Head column" 7 're-review: ledger has no Head column' guard 8
+# A long `reviews` list (more than a pipe buffer): an early-exit reader under pipefail died of SIGPIPE
+# and the guard called the rows missing (#2439).
+d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"
+awk -v h="$(head_of)" '/^reviews: \[\]$/ { print "reviews:"; for (i = 0; i < 3000; i++) printf "  - review: Filler %d\n    round: 1\n    scope: 8\n    head: %s\n    snapshot: \"%0100d\"\n    verdict: CLEAN\n", i, h, i; next } { print }' \
+  specs/042-x/autopilot.yml > "$d/long.yml" && mv "$d/long.yml" specs/042-x/autopilot.yml
+record "Review B M1" 1 8 "$(head_of)" CLEAN >/dev/null; commit_all long; pr_json_at "$(head_of)"
+check "guard reads the head of a long reviews list" 0 '^ALLOWED 8 ' guard 8
 
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; git push -q origin wt:other; pr_json_at "$(head_of)" other
 check "guard leaves a PR whose branch no ledger names unguarded" 0 '^UNGUARDED 8 no ledger$' guard 8
@@ -171,12 +95,6 @@ pr_json "$d/fx" 7 "$(head_of)"
 check "guard does not take a milestone verdict for another PR" 7 'no verdict recorded' guard 7
 
 # --- carry-forward -------------------------------------------------------------------------------
-# replay <fx-head-var> : advance main by a commit on `origin`, rebase wt onto it, force-push.
-move_base() {
-  git switch -q main; echo "base$RANDOM" > "base$RANDOM.txt"; git add -A; git commit -qm base; git push -q origin main
-  git switch -q wt; git rebase -q main >/dev/null 2>&1; git push -q -f origin wt
-}
-comments() { [ -f "$d/fx/comments.log" ] && wc -l < "$d/fx/comments.log" || echo 0; }
 
 setup_pr; move_base; P1="$(head_of)"; pr_json_at "$P1"
 check "carry: clean replay onto a moved base is carried" 0 "^CARRIED 8 $H $P1$" guard 8
@@ -229,7 +147,7 @@ setup_pr; git switch -q main; echo b > b.txt; git add -A; git commit -qm base; g
 git merge -q --no-ff main -m "merge main" >/dev/null 2>&1; git push -q origin wt; pr_json_at "$(head_of)"
 check "carry: a merge commit in the range is refused" 7 're-review: .*merge commit' guard 8
 
-setup_pr; cp specs/042-x/autopilot.md "$d/led.md"; git reset -q --hard main; mkdir -p specs/042-x; cp "$d/led.md" specs/042-x/autopilot.md; git add -A; git commit -qm "ledger only"; git push -q -f origin wt; pr_json_at "$(head_of)"
+setup_pr; cp specs/042-x/autopilot.yml "$d/led.yml"; git reset -q --hard main; mkdir -p specs/042-x; cp "$d/led.yml" specs/042-x/autopilot.yml; git add -A; git commit -qm "ledger only"; git push -q -f origin wt; pr_json_at "$(head_of)"
 check "carry: an empty (ledger-only) range is refused" 7 're-review: .*no change' guard 8
 
 d="$(new_repo)"; cd "$d/wt"; export GH_FIXTURES="$d/fx"; record "Review B M1" 1 8 "$(printf '%040d' 1)" CLEAN >/dev/null; commit_all ledger; pr_json_at "$(head_of)"
@@ -240,6 +158,20 @@ check "carry: refuses when the base cannot be fetched" 7 're-review: .*base unre
 
 setup_pr; move_base; pr_json_at "$(head_of)"; touch "$d/fx/comment-fail"
 check "carry: refuses when the comment cannot be posted" 7 're-review: .*comment not posted' guard 8
+
+# Characterization (#2673 T002): two required reviews on one carried head H read the comments once,
+# post one comment, and a carry failure keeps the `<review> round <n>: ` prefix.
+reads() { [ -f "$d/fx/comment-reads.log" ] && wc -l < "$d/fx/comment-reads.log" || echo 0; }
+setup_pr; record "Review A M1" 1 8 "$H" CLEAN >/dev/null; commit_all ledger2; move_base; P1="$(head_of)"; pr_json_at "$P1"
+check "carry: two rows on one head are carried" 0 "^CARRIED 8 $H $P1$" guard 8
+check "carry: two rows on one head read the comments once" 0 '^1$' reads
+check "carry: two rows on one head post one comment" 0 '^1$' comments
+setup_pr; record "Review A M1" 1 8 "$H" CLEAN >/dev/null; commit_all ledger2; move_base; pr_json_at "$(head_of)"; touch "$d/fx/comment-fail"
+check "carry: a carry failure names the review and round" 7 're-review: Review B M1 round 1: carry comment not posted \(gh failed\)$' guard 8
+
+# Static (#2673 US3-2): the guard decides through vl_evaluate and reads the PR only through vl_read_pr.
+check "guard keeps no copy of the verdict rules" 0 '^none$' bash -c '[ -f "$0" ] && ! grep -nwE "vl_(approved|is_sha|identity|ledger_diff)" "$0" && echo none' "$S/verdict-guard.sh"
+check "guard reads the PR head through vl_read_pr" 0 '^ok$' bash -c 'grep -qw vl_read_pr "$0" && ! grep -n "gh pr view" "$0" | grep -v -- "--json comments" | grep -q . && echo ok' "$S/verdict-guard.sh"
 
 # --- wait-merge.sh -----------------------------------------------------------------------------
 wm() { "$S/wait-merge.sh" "$@"; }
@@ -256,8 +188,8 @@ check "wait-merge --squash merges a verified head" 0 '^MERGED 8 abc123$' wm 8 --
 check "wait-merge --squash passes --squash and the head" 0 "pr merge 8 --squash --match-head-commit $P0\$" cat "$d/fx/merge.log"
 
 setup_pr; pr_json_at "$P0"; merged_json
-check "wait-merge rebases a verified head" 0 '^MERGED 8 abc123$' wm 8
-check "wait-merge rebase passes --match-head-commit" 0 "pr merge 8 --rebase --match-head-commit $P0\$" cat "$d/fx/merge.log"
+check "wait-merge squashes a verified head by default" 0 '^MERGED 8 abc123$' wm 8
+check "wait-merge squash by default passes --match-head-commit" 0 "pr merge 8 --squash --match-head-commit $P0\$" cat "$d/fx/merge.log"
 
 setup_pr; move_base; pr_json_at "$(head_of)"; merged_json
 check "wait-merge merges a carried verdict pinned to the new head" 0 '^MERGED 8 abc123$' wm 8
@@ -274,6 +206,38 @@ check "wait-merge refuses with 'guard failed' when the guard dies" 7 '^VERDICT-R
 printf '#!/usr/bin/env bash\necho WEIRD\n' > "$d/s2/verdict-guard.sh"
 check "wait-merge refuses when the guard names no head" 7 'guard gave no head \(WEIRD\)$' "$d/s2/wait-merge.sh" 8
 check "wait-merge issued no merge when the guard failed" 1 '' test -f "$d/fx/merge.log"
+
+# Logs under the worktree (#2673 FR-012): with AUTOPILOT_LOG_DIR unset, a red run's log lands in the
+# clone's .autopilot/logs/, not /tmp.
+setup_pr; pr_json_at "$P0"; sed -i 's/"conclusion":"SUCCESS"/"conclusion":"FAILURE"/' "$d/fx/pr-8.json"
+check "wait-merge logs under the clone's .autopilot/logs/ by default" 1 "^RED 8 7 $d/wt/\\.autopilot/logs/pr-8-failed\\.log\$" env -u AUTOPILOT_LOG_DIR "$S/wait-merge.sh" 8 --no-merge
+check "wait-merge wrote that log file" 0 '' test -f "$d/wt/.autopilot/logs/pr-8-failed.log"
+
+# --- a YAML ledger with comments (#2484): record keeps them, the guard reads the rows -----------------------------------------
+setup_pr >/dev/null
+cat > specs/042-x/autopilot.yml <<'Y'
+kind: ledger
+worktree_branch: wt
+# kept
+prs:
+  - pr: 8
+    purpose: Milestone M1
+    state: open
+milestones:
+  - id: M1
+    tasks: T001
+    pr: 8
+reviews: []
+handover: None.
+Y
+check "yaml: record appends a review row" 0 '' "$S/record-verdict.sh" specs/042-x/autopilot.yml "Review B M1" 1 M1 snap "$(head_of)" CLEAN
+check "yaml: the row is a list item and comments stay" 0 '' bash -c "grep -q 'verdict: CLEAN' specs/042-x/autopilot.yml && grep -q '^# kept' specs/042-x/autopilot.yml && grep -q '^handover' specs/042-x/autopilot.yml"
+check "yaml: record refuses a short head" 2 'head must be 40 hex' "$S/record-verdict.sh" specs/042-x/autopilot.yml R 1 M1 snap abc CLEAN
+commit_all yaml; pr_json_at "$(head_of)"
+check "yaml: guard allows an approved head, scope found through milestones" 0 "^ALLOWED 8 $(head_of)$" guard 8
+check "yaml: a second row for the scope wins (latest round)" 0 '' "$S/record-verdict.sh" specs/042-x/autopilot.yml "Review B M1" 2 M1 snap "$(head_of)" "CHANGES: 1 MAJOR"
+commit_all yaml2; pr_json_at "$(head_of)"
+check "yaml: guard refuses when the latest round is CHANGES" 7 'is not approved' guard 8
 
 echo "verdict-guard.test.sh: $cases cases, $failures failed"
 [ "$failures" -eq 0 ]

@@ -76,9 +76,9 @@ None.
 
 ## Follow-ups not done
 
-- T029: run #2174 M4a C6 / M4b C7 tests in worktrees at 40c0eec and 4e241b2 (needs two full exports; not run in cloud).
-- T033: fresh-reviewer M4a conformance record for #2174 (no Agent tool in the unit).
-- T034: Firefox/WebKit CI links for #2174 SC-004/SC-008 (not collected; gh porcelain unavailable in cloud).
+- T029: DONE 2026-12-09 (jest only; e2e specs not replayed). At 40c0eec1c with M4a's tree.test.ts, TreeView.test.tsx, Sidebar.test.tsx from 4e241b222: 3/3 suites fail, 7/7 Sidebar tests fail, tree and TreeView fail on missing modules. At 4e241b222 with M4b's shortcuts, ResizeHandle, NavigationRail, ShortcutSheet tests from a40d7223b: 4/4 suites fail on missing modules. Red confirmed; verification.md TEST_AFTER rows stay (order of writing is unchanged).
+- T033: fresh-reviewer M4a conformance record for #2174 (still open 2026-12-09: needs a subagent review of already-merged code; not run).
+- T034: DONE 2026-12-09. The `web client e2e` job installs and runs Chromium, Firefox and WebKit (ci.yml). Green at M4a 4e241b222: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/47625743349/job/146006786641 ; at M4b a40d7223b: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/47631832028/job/146026011840 ; at M3b 40c0eec1c: https://github.com/jaroslawherod/micold-ai-ide/actions/runs/47617569594/job/145981158279
 - Close checks not run in cloud: speckit-tdd-verify, speckit-converge, plan-drift.sh per milestone; clippy/nextest locally (CI ran them).
 - worktree-session.spec.ts:51 fails identically at base (pre-existing, seen in M3).
 

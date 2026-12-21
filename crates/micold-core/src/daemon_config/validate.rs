@@ -1,4 +1,4 @@
-//! Parsing and the pure validation rules (V1–V13, V16, V18, V19). The rules that need the
+//! Parsing and the pure validation rules (V1–V13, V16, V18, V19, V20). The rules that need the
 //! filesystem (V14, V15, V17) are in [`super::files`].
 //!
 //! Every finding carries `file:line:column`. Positions come from the TOML document's spans: a
@@ -28,7 +28,7 @@ pub struct ConfigError {
     pub origin: String,
     pub line: usize,
     pub column: usize,
-    /// The rule: `V1`..`V19` of the data model, or `syntax` / `type` for a file that is not
+    /// The rule: `V1`..`V20` of the data model, or `syntax` / `type` for a file that is not
     /// well-formed.
     pub rule: &'static str,
     /// The key path the finding is about, e.g. `github.tokens[1].token_file`.
@@ -469,6 +469,9 @@ fn key_variables(cli: &AiCli) -> Vec<&'static str> {
     if cli.token_file.is_some() {
         out.extend(super::ai_cli::token_file_env_variable(cli.id));
     }
+    if cli.provider.is_some() {
+        out.extend(super::ai_cli::PROVIDER_RESERVED_VARIABLES);
+    }
     out
 }
 
@@ -668,6 +671,7 @@ impl Checker<'_, '_> {
                 ("sign_in_file", &cli.sign_in_file),
                 ("token_file", &cli.token_file),
                 ("api_key_file", &cli.api_key_file),
+                ("provider_file", &cli.provider_file),
             ] {
                 if let Some(p) = secret {
                     add(format!("{base}.{key}"), p.path());
@@ -903,6 +907,7 @@ impl Checker<'_, '_> {
                 );
             }
         }
+        self.provider(&base, cli);
         let own = key_variables(cli);
         for name in cli.env.keys() {
             if is_reserved(name) || own.contains(&name.as_str()) {
@@ -912,6 +917,41 @@ impl Checker<'_, '_> {
                     format!("`{name}` is reserved and cannot be set in `ai.cli.env` of {id}"),
                 );
             }
+        }
+    }
+
+    /// V20 (#1952): `provider` and `provider_file` come as a pair, for `claude_code` only, and
+    /// exclude every other Claude credential route.
+    fn provider(&mut self, base: &str, cli: &AiCli) {
+        if cli.provider.is_none() && cli.provider_file.is_none() {
+            return;
+        }
+        let key = format!("{base}.provider");
+        let id = cli.id.as_str();
+        if cli.provider.is_some() != cli.provider_file.is_some() {
+            self.at(
+                "V20",
+                &key,
+                format!("{id}: `provider` and `provider_file` must be given together"),
+            );
+        }
+        if cli.id != CliId::ClaudeCode {
+            self.at(
+                "V20",
+                &key,
+                format!("`provider` and `provider_file` are only for claude_code, not {id}"),
+            );
+        }
+        let other = cli.sign_in_file.is_some()
+            || cli.token_file.is_some()
+            || cli.api_key_file.is_some()
+            || cli.use_machine_sign_in == Some(true);
+        if other {
+            self.at(
+                "V20",
+                &key,
+                format!("{id}: `provider` excludes `api_key_file`, `sign_in_file`, `token_file` and `use_machine_sign_in`"),
+            );
         }
     }
 
@@ -943,8 +983,11 @@ impl Checker<'_, '_> {
         }
     }
 
-    /// V16, V18 for `[session]`.
+    /// V16, V18, V20 for `[session]`.
     fn session(&mut self, session: &Session) {
+        if let Some(Err(message)) = session.max_depth_set() {
+            self.at("V20", "session.max_depth", message);
+        }
         let cli_vars: Vec<&str> = self.config.ai.cli.iter().flat_map(key_variables).collect();
         let names = session
             .env
@@ -966,6 +1009,14 @@ impl Checker<'_, '_> {
                     "V16",
                     &format!("session.env_allowlist[{index}]"),
                     refusal.to_string(),
+                );
+            } else if cli_vars.contains(&name.as_str()) {
+                self.at(
+                    "V16",
+                    &format!("session.env_allowlist[{index}]"),
+                    format!(
+                        "`{name}` is reserved by a Claude `provider` and cannot be allowlisted"
+                    ),
                 );
             }
         }

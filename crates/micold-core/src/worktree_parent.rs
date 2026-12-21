@@ -5,6 +5,7 @@
 //! go, and every link that pointed at it is marked removed (a tombstone). A later worktree with the
 //! same directory name gets a fresh id, so it adopts nothing (FR-007).
 
+use crate::depth::{Depth, DepthRefusal, MaxDepth, Role, Standing};
 use crate::worktree::{ParentLink, ParentRef, ParentState, WorktreeId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -12,6 +13,8 @@ use std::collections::{BTreeMap, BTreeSet};
 pub type Ids = BTreeMap<String, WorktreeId>;
 /// Child id to its link, one project.
 pub type Links = BTreeMap<WorktreeId, ParentLink>;
+/// Id to the stored role and depth of a worktree created with no link, one project (spec 2414 D3).
+pub type Roles = BTreeMap<WorktreeId, Standing>;
 
 /// The name `default` has as a parent, in ref form.
 const DEFAULT_NAME: &str = crate::mcp::tools::WorktreeRef::DEFAULT;
@@ -31,6 +34,9 @@ pub struct ParentView {
     pub name: String,
     pub state: ParentState,
     pub root: bool,
+    /// The parent's depth (spec 2286): 0 for the root, the live parent's depth, or the child's
+    /// stored depth − 1 for a removed parent (1 when nothing is stored).
+    pub parent_depth: u8,
 }
 
 impl ParentView {
@@ -63,9 +69,59 @@ impl ParentView {
     }
 }
 
-fn retire(ids: &mut Ids, links: &mut Links, dir: &str) {
+/// The depth of the worktree `child` (spec 2286 D1): its stored depth, else derived from its link:
+/// no link is 1, parent `default` 1, a live parent's depth + 1, a removed parent 2. Bounded by the
+/// number of links and saturating, so it never loops.
+fn depth_by_id(ids: &Ids, links: &Links, child: WorktreeId) -> u8 {
+    let mut above = 0u8;
+    let mut current = child;
+    for _ in 0..=links.len() {
+        let Some(link) = links.get(&current) else {
+            return above.saturating_add(1);
+        };
+        if let Some(depth) = link.depth {
+            return above.saturating_add(depth);
+        }
+        match link.parent {
+            ParentRef::Default => return above.saturating_add(1),
+            ParentRef::Worktree(parent)
+                if !link.removed && ids.values().any(|id| *id == parent) =>
+            {
+                above = above.saturating_add(1);
+                current = parent;
+            }
+            ParentRef::Worktree(_) => return above.saturating_add(2),
+        }
+    }
+    above.saturating_add(1)
+}
+
+/// Store the derived depth on every link lacking one, and the migration role (`worker`) on every
+/// link lacking that (spec 2414 FR-007). Returns whether any link changed.
+fn backfill(ids: &Ids, links: &mut Links) -> bool {
+    let missing: Vec<(WorktreeId, u8)> = links
+        .iter()
+        .filter(|(_, link)| link.depth.is_none() || link.role.is_none())
+        .map(|(child, _)| (*child, depth_by_id(ids, links, *child)))
+        .collect();
+    for (child, depth) in &missing {
+        if let Some(link) = links.get_mut(child) {
+            link.depth = Some(*depth);
+            link.role.get_or_insert(Role::Worker);
+        }
+    }
+    !missing.is_empty()
+}
+
+fn retire(ids: &mut Ids, links: &mut Links, roles: &mut Roles, dir: &str) {
+    if !ids.contains_key(dir) {
+        return;
+    }
+    // Before the chain loses `dir`, so its descendants keep the depth they have now.
+    backfill(ids, links);
     let Some(id) = ids.remove(dir) else { return };
     links.remove(&id);
+    roles.remove(&id);
     for link in links.values_mut() {
         if link.parent == ParentRef::Worktree(id) {
             link.removed = true;
@@ -76,7 +132,12 @@ fn retire(ids: &mut Ids, links: &mut Links, dir: &str) {
 /// Bring the maps in line with `live`, the directory names the caller holds to exist: mint an id
 /// for each live worktree without one, retire the ids of worktrees no longer live, keep each live
 /// parent's `last_name` current. Returns whether anything changed.
-pub fn reconcile(ids: &mut Ids, links: &mut Links, live: &BTreeSet<String>) -> bool {
+pub fn reconcile(
+    ids: &mut Ids,
+    links: &mut Links,
+    roles: &mut Roles,
+    live: &BTreeSet<String>,
+) -> bool {
     let mut changed = false;
     for dir in live {
         if !ids.contains_key(dir) {
@@ -87,12 +148,13 @@ pub fn reconcile(ids: &mut Ids, links: &mut Links, live: &BTreeSet<String>) -> b
     let dead: Vec<String> = ids.keys().filter(|d| !live.contains(*d)).cloned().collect();
     changed |= !dead.is_empty();
     for dir in dead {
-        retire(ids, links, &dir);
+        retire(ids, links, roles, &dir);
     }
     let names: BTreeMap<WorktreeId, &String> = ids.iter().map(|(d, id)| (*id, d)).collect();
-    let before = links.len();
+    let before = (links.len(), roles.len());
     links.retain(|child, _| names.contains_key(child));
-    changed |= links.len() != before;
+    roles.retain(|id, _| names.contains_key(id));
+    changed |= (links.len(), roles.len()) != before;
     for link in links.values_mut() {
         let ParentRef::Worktree(parent) = link.parent else {
             continue;
@@ -109,42 +171,123 @@ pub fn reconcile(ids: &mut Ids, links: &mut Links, live: &BTreeSet<String>) -> b
             _ => {}
         }
     }
+    changed |= backfill(ids, links);
     changed
+}
+
+/// Where a new worktree goes and the depth the limit admitted it at. Built only by [`place`], so
+/// what is recorded is what was checked.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Placement {
+    parent: ParentChoice,
+    standing: Standing,
+}
+
+impl Placement {
+    pub fn parent(&self) -> &ParentChoice {
+        &self.parent
+    }
+
+    pub fn depth(&self) -> Depth {
+        self.standing.depth()
+    }
+}
+
+/// The depth of `dir` (`None` is the project root) among the linked worktrees' `views`.
+pub fn depth_of(views: &BTreeMap<String, ParentView>, dir: Option<&str>) -> Depth {
+    match dir {
+        None => Depth(0),
+        Some(dir) => Depth(
+            views
+                .get(dir)
+                .map_or(1, |v| v.parent_depth.saturating_add(1)),
+        ),
+    }
+}
+
+/// Admit a new worktree under `choice` when its depth is at most `max` (spec 2286 FR-004).
+/// `None` (the caller's own worktree is unknown) is depth 1 and never refused. A refusal names no
+/// worktree yet: [`DepthRefusal::naming`] adds the directory when the caller knows it.
+pub fn place(
+    choice: Option<ParentChoice>,
+    views: &BTreeMap<String, ParentView>,
+    max: MaxDepth,
+) -> Result<Option<Placement>, DepthRefusal> {
+    let Some(parent) = choice else {
+        return Ok(None);
+    };
+    let parent_depth = match &parent {
+        ParentChoice::Default => Depth(0),
+        ParentChoice::Worktree(dir) => depth_of(views, Some(dir)),
+    };
+    let depth = Depth(parent_depth.0.saturating_add(1));
+    if depth.0 > max.get() {
+        return Err(DepthRefusal {
+            attempted: depth,
+            max,
+            target: crate::depth::RefusalTarget::NewWorktree(None),
+        });
+    }
+    Ok(Some(Placement {
+        parent,
+        standing: Standing::worker(depth),
+    }))
 }
 
 /// Record a newly created worktree `dir`: always a fresh id (retiring a stale one of the same
 /// name), and a link when `parent` is given. A parent without an id yet is minted one.
-pub fn record(ids: &mut Ids, links: &mut Links, dir: &str, parent: Option<&ParentChoice>) {
-    retire(ids, links, dir);
+pub fn record(
+    ids: &mut Ids,
+    links: &mut Links,
+    roles: &mut Roles,
+    dir: &str,
+    placement: Option<&Placement>,
+) {
+    let parent = placement.map(Placement::parent);
+    let depth = placement.map(|p| p.depth().0);
+    let role = placement.map(|p| p.standing.role());
+    retire(ids, links, roles, dir);
     let child = WorktreeId::mint();
     ids.insert(dir.to_string(), child);
     let link = match parent {
-        None => return,
+        None => return unlinked(roles, child),
         Some(ParentChoice::Default) => ParentLink {
             parent: ParentRef::Default,
             removed: false,
             last_name: DEFAULT_NAME.into(),
+            depth,
+            role,
         },
-        Some(ParentChoice::Worktree(name)) if name == dir => return,
+        Some(ParentChoice::Worktree(name)) if name == dir => return unlinked(roles, child),
         Some(ParentChoice::Worktree(name)) => {
             let id = *ids.entry(name.clone()).or_insert_with(WorktreeId::mint);
             ParentLink {
                 parent: ParentRef::Worktree(id),
                 removed: false,
                 last_name: name.clone(),
+                depth,
+                role,
             }
         }
     };
     links.insert(child, link);
 }
 
+/// A worktree with no link (the user's, or one an agent made with no known parent) keeps its role
+/// and depth in `roles`: a worker at depth 1. A link to `default` is not an option, it would make
+/// the worktree `recorded` rather than the implicit child it is (spec 2414 D3).
+fn unlinked(roles: &mut Roles, child: WorktreeId) {
+    roles.insert(child, Standing::worker(Depth(1)));
+}
+
 /// The worktree `dir` was deleted: its children become removed, its own entries go.
-pub fn forget(ids: &mut Ids, links: &mut Links, dir: &str) {
-    retire(ids, links, dir);
+pub fn forget(ids: &mut Ids, links: &mut Links, roles: &mut Roles, dir: &str) {
+    retire(ids, links, roles, dir);
 }
 
 /// Each linked worktree's parent, by the child's directory name.
 pub fn views(ids: &Ids, links: &Links) -> BTreeMap<String, ParentView> {
+    let parent_depth = |id: &WorktreeId| depth_by_id(ids, links, *id).saturating_sub(1);
     let names: BTreeMap<WorktreeId, &String> = ids.iter().map(|(d, id)| (*id, d)).collect();
     ids.iter()
         .filter_map(|(dir, id)| {
@@ -154,22 +297,50 @@ pub fn views(ids: &Ids, links: &Links) -> BTreeMap<String, ParentView> {
                     name: DEFAULT_NAME.into(),
                     state: ParentState::Known,
                     root: true,
+                    parent_depth: parent_depth(id),
                 },
                 ParentRef::Worktree(parent) => match names.get(&parent) {
                     Some(name) if !link.removed => ParentView {
                         name: (*name).clone(),
                         state: ParentState::Known,
                         root: false,
+                        parent_depth: parent_depth(id),
                     },
                     _ => ParentView {
                         name: link.last_name.clone(),
                         state: ParentState::Removed,
                         root: false,
+                        parent_depth: parent_depth(id),
                     },
                 },
             };
             Some((dir.clone(), view))
         })
+        .collect()
+}
+
+/// The stored role and depth of the worktree `dir` (spec 2414 FR-007): its link's, else its
+/// `roles` entry, else `worker` at the derived depth (a worktree from before the feature).
+pub fn standing_of(ids: &Ids, links: &Links, roles: &Roles, dir: &str) -> Standing {
+    let Some(id) = ids.get(dir) else {
+        return Standing::worker(Depth(1));
+    };
+    match links.get(id) {
+        Some(link) => Standing::stored(
+            link.role.unwrap_or(Role::Worker),
+            Depth(depth_by_id(ids, links, *id)),
+        ),
+        None => roles
+            .get(id)
+            .copied()
+            .unwrap_or_else(|| Standing::worker(Depth(depth_by_id(ids, links, *id)))),
+    }
+}
+
+/// [`standing_of`] for every worktree with an id, by directory name.
+pub fn standings(ids: &Ids, links: &Links, roles: &Roles) -> BTreeMap<String, Standing> {
+    ids.keys()
+        .map(|dir| (dir.clone(), standing_of(ids, links, roles, dir)))
         .collect()
 }
 
@@ -281,6 +452,20 @@ pub fn neighbourhood(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::depth::Role;
+
+    /// Record `dir` under `choice` as an agent tool does: placed under the hard maximum first.
+    fn record_under(
+        ids: &mut Ids,
+        links: &mut Links,
+        roles: &mut Roles,
+        dir: &str,
+        choice: ParentChoice,
+    ) {
+        let max = MaxDepth::try_from(i64::from(MaxDepth::HARD_MAX)).unwrap();
+        let placement = place(Some(choice), &views(ids, links), max).expect("within the limit");
+        record(ids, links, roles, dir, placement.as_ref());
+    }
 
     fn live(dirs: &[&str]) -> BTreeSet<String> {
         dirs.iter().map(|d| d.to_string()).collect()
@@ -293,32 +478,43 @@ mod tests {
 
     #[test]
     fn reconcile_mints_once_and_keeps_ids() {
-        let (mut ids, mut links) = (Ids::new(), Links::new());
-        assert!(reconcile(&mut ids, &mut links, &live(&["a", "b"])));
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        assert!(reconcile(
+            &mut ids,
+            &mut links,
+            &mut roles,
+            &live(&["a", "b"])
+        ));
         let first = ids.clone();
         assert_eq!(first.len(), 2);
-        assert!(!reconcile(&mut ids, &mut links, &live(&["a", "b"])));
+        assert!(!reconcile(
+            &mut ids,
+            &mut links,
+            &mut roles,
+            &live(&["a", "b"])
+        ));
         assert_eq!(ids, first);
     }
 
     #[test]
     fn a_vanished_parent_tombstones_its_children_and_a_same_name_worktree_adopts_none() {
-        let (mut ids, mut links) = (Ids::new(), Links::new());
-        reconcile(&mut ids, &mut links, &live(&["w"]));
-        record(
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["w"]));
+        record_under(
             &mut ids,
             &mut links,
+            &mut roles,
             "c",
-            Some(&ParentChoice::Worktree("w".into())),
+            ParentChoice::Worktree("w".into()),
         );
         assert_eq!(name_of(&views(&ids, &links), "c").1, ParentState::Known);
 
-        assert!(reconcile(&mut ids, &mut links, &live(&["c"])));
+        assert!(reconcile(&mut ids, &mut links, &mut roles, &live(&["c"])));
         assert_eq!(
             name_of(&views(&ids, &links), "c"),
             ("w".to_string(), ParentState::Removed)
         );
-        reconcile(&mut ids, &mut links, &live(&["c", "w"]));
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["c", "w"]));
         assert_eq!(
             name_of(&views(&ids, &links), "c"),
             ("w".to_string(), ParentState::Removed),
@@ -328,10 +524,10 @@ mod tests {
 
     #[test]
     fn default_links_are_never_removed() {
-        let (mut ids, mut links) = (Ids::new(), Links::new());
-        record(&mut ids, &mut links, "c", Some(&ParentChoice::Default));
-        reconcile(&mut ids, &mut links, &live(&["c", "x"]));
-        reconcile(&mut ids, &mut links, &live(&["c"]));
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        record_under(&mut ids, &mut links, &mut roles, "c", ParentChoice::Default);
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["c", "x"]));
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["c"]));
         assert_eq!(
             name_of(&views(&ids, &links), "c"),
             ("default".to_string(), ParentState::Known)
@@ -340,23 +536,25 @@ mod tests {
 
     #[test]
     fn forgetting_a_child_drops_its_entries_and_a_parent_tombstones() {
-        let (mut ids, mut links) = (Ids::new(), Links::new());
-        reconcile(&mut ids, &mut links, &live(&["w"]));
-        record(
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["w"]));
+        record_under(
             &mut ids,
             &mut links,
+            &mut roles,
             "c",
-            Some(&ParentChoice::Worktree("w".into())),
+            ParentChoice::Worktree("w".into()),
         );
-        forget(&mut ids, &mut links, "c");
+        forget(&mut ids, &mut links, &mut roles, "c");
         assert!(!ids.contains_key("c") && links.is_empty());
-        record(
+        record_under(
             &mut ids,
             &mut links,
+            &mut roles,
             "d",
-            Some(&ParentChoice::Worktree("w".into())),
+            ParentChoice::Worktree("w".into()),
         );
-        forget(&mut ids, &mut links, "w");
+        forget(&mut ids, &mut links, &mut roles, "w");
         assert_eq!(name_of(&views(&ids, &links), "d").1, ParentState::Removed);
         let child = ids["d"];
         assert!(
@@ -367,16 +565,17 @@ mod tests {
 
     #[test]
     fn recording_over_a_stale_id_replaces_it_and_tombstones_its_children() {
-        let (mut ids, mut links) = (Ids::new(), Links::new());
-        reconcile(&mut ids, &mut links, &live(&["w"]));
-        record(
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["w"]));
+        record_under(
             &mut ids,
             &mut links,
+            &mut roles,
             "c",
-            Some(&ParentChoice::Worktree("w".into())),
+            ParentChoice::Worktree("w".into()),
         );
         let stale = ids["w"];
-        record(&mut ids, &mut links, "w", None);
+        record(&mut ids, &mut links, &mut roles, "w", None);
         assert_ne!(ids["w"], stale);
         assert_eq!(name_of(&views(&ids, &links), "c").1, ParentState::Removed);
     }
@@ -386,6 +585,7 @@ mod tests {
             name: name.into(),
             state,
             root: false,
+            parent_depth: 0,
         }
     }
 
@@ -531,12 +731,13 @@ mod tests {
         assert_eq!(root().live_dir(), None);
         assert_eq!(view("gone", ParentState::Removed).live_dir(), None);
 
-        let (mut ids, mut links) = (Ids::new(), Links::new());
-        record(
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        record_under(
             &mut ids,
             &mut links,
+            &mut roles,
             "c",
-            Some(&ParentChoice::Worktree("p".into())),
+            ParentChoice::Worktree("p".into()),
         );
         ids.remove("p");
         let unknown = &views(&ids, &links)["c"];
@@ -562,6 +763,368 @@ mod tests {
         assert_eq!(
             (label.name.as_str(), dir.as_deref()),
             ("<feature-auth>", Some("feature-auth"))
+        );
+    }
+
+    // Spec 2286 M1: depth along the parent chain.
+
+    fn max(n: i64) -> MaxDepth {
+        MaxDepth::try_from(n).unwrap()
+    }
+
+    fn worktree(name: &str) -> ParentChoice {
+        ParentChoice::Worktree(name.into())
+    }
+
+    /// `default` → a → b → c, each recorded by an agent tool.
+    fn chain() -> (Ids, Links, Roles) {
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        record_under(&mut ids, &mut links, &mut roles, "a", ParentChoice::Default);
+        record_under(&mut ids, &mut links, &mut roles, "b", worktree("a"));
+        record_under(&mut ids, &mut links, &mut roles, "c", worktree("b"));
+        (ids, links, roles)
+    }
+
+    /// A link as an older build wrote it, or with a stored `depth`; returns the child's id.
+    fn linked(ids: &mut Ids, links: &mut Links, dir: &str, parent: ParentRef, depth: Option<u8>) {
+        let id = *ids.entry(dir.to_string()).or_insert_with(WorktreeId::mint);
+        links.insert(
+            id,
+            ParentLink {
+                parent,
+                removed: false,
+                last_name: String::new(),
+                depth,
+                role: None,
+            },
+        );
+    }
+
+    fn parent_ref(ids: &Ids, dir: &str) -> ParentRef {
+        ParentRef::Worktree(ids[dir])
+    }
+
+    fn depths(ids: &Ids, links: &Links, dirs: &[&str]) -> Vec<u8> {
+        let v = views(ids, links);
+        dirs.iter().map(|d| depth_of(&v, Some(d)).0).collect()
+    }
+
+    #[test]
+    fn depth_is_zero_at_the_root_one_unlinked_and_parent_plus_one_along_a_chain() {
+        let (mut ids, mut links, mut roles) = chain();
+        reconcile(
+            &mut ids,
+            &mut links,
+            &mut roles,
+            &live(&["a", "b", "c", "solo", "default"]),
+        );
+        assert_eq!(
+            depth_of(&views(&ids, &links), None),
+            Depth(0),
+            "default is depth 0"
+        );
+        assert_eq!(
+            depths(&ids, &links, &["solo", "default", "a", "b", "c"]),
+            [1, 1, 1, 2, 3],
+            "unlinked worktrees (a directory named default too) are 1, a chain counts up"
+        );
+    }
+
+    #[test]
+    fn a_stored_depth_wins_over_derivation() {
+        let (mut ids, mut links) = (Ids::new(), Links::new());
+        linked(&mut ids, &mut links, "x", ParentRef::Default, Some(3));
+        assert_eq!(
+            depths(&ids, &links, &["x"]),
+            [3],
+            "the stored depth is the depth"
+        );
+    }
+
+    #[test]
+    fn a_legacy_link_whose_parent_was_removed_derives_two() {
+        let (mut ids, mut links) = (Ids::new(), Links::new());
+        linked(
+            &mut ids,
+            &mut links,
+            "c",
+            ParentRef::Worktree(WorktreeId::mint()),
+            None,
+        );
+        assert_eq!(
+            depths(&ids, &links, &["c"]),
+            [2],
+            "a removed parent counts as depth 1"
+        );
+    }
+
+    #[test]
+    fn removing_an_ancestor_leaves_the_stored_depths_unchanged() {
+        let (mut ids, mut links, mut roles) = chain();
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["b", "c"]));
+        assert_eq!(
+            depths(&ids, &links, &["b", "c"]),
+            [2, 3],
+            "after a is removed"
+        );
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["c", "b2"]));
+        assert_eq!(depths(&ids, &links, &["c"]), [3], "after b is renamed away");
+    }
+
+    #[test]
+    fn a_views_parent_depth_is_the_parents_depth() {
+        let (mut ids, mut links, mut roles) = chain();
+        let v = views(&ids, &links);
+        assert_eq!(
+            (v["a"].parent_depth, v["c"].parent_depth),
+            (0, 2),
+            "root and live parent"
+        );
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["a", "c"]));
+        assert_eq!(
+            views(&ids, &links)["c"].parent_depth,
+            2,
+            "removed: stored − 1"
+        );
+        let (mut ids, mut links) = (Ids::new(), Links::new());
+        linked(
+            &mut ids,
+            &mut links,
+            "x",
+            ParentRef::Worktree(WorktreeId::mint()),
+            None,
+        );
+        links.values_mut().for_each(|l| l.removed = true);
+        assert_eq!(
+            views(&ids, &links)["x"].parent_depth,
+            1,
+            "removed, nothing stored"
+        );
+    }
+
+    #[test]
+    fn reconcile_backfills_every_link_without_a_depth() {
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        linked(&mut ids, &mut links, "a", ParentRef::Default, None);
+        let a = parent_ref(&ids, "a");
+        linked(&mut ids, &mut links, "b", a, None);
+        assert!(
+            reconcile(&mut ids, &mut links, &mut roles, &live(&["a", "b"])),
+            "a backfill is a change"
+        );
+        let stored: Vec<_> = ["a", "b"].iter().map(|d| links[&ids[*d]].depth).collect();
+        assert_eq!(stored, [Some(1), Some(2)], "derived depths are stored");
+    }
+
+    #[test]
+    fn forgetting_a_parent_before_the_first_refresh_keeps_the_descendants_depths() {
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        linked(&mut ids, &mut links, "a", ParentRef::Default, None);
+        for (child, parent) in [("b", "a"), ("c", "b"), ("d", "c")] {
+            let p = parent_ref(&ids, parent);
+            linked(&mut ids, &mut links, child, p, None);
+        }
+        forget(&mut ids, &mut links, &mut roles, "b");
+        assert_eq!(
+            depths(&ids, &links, &["c", "d"]),
+            [3, 4],
+            "backfilled before b went"
+        );
+    }
+
+    #[test]
+    fn no_known_parent_is_never_refused() {
+        assert_eq!(
+            place(None, &BTreeMap::new(), max(1)),
+            Ok(None),
+            "depth 1, any maximum"
+        );
+    }
+
+    #[test]
+    fn place_admits_up_to_the_maximum_and_refuses_one_beyond() {
+        let (ids, links, _) = chain();
+        let v = views(&ids, &links);
+        let admitted = place(Some(worktree("b")), &v, max(3)).unwrap().unwrap();
+        assert_eq!(
+            admitted.depth(),
+            Depth(3),
+            "parent depth 2 + 1 == max is admitted"
+        );
+        let refused = place(Some(worktree("c")), &v, max(3)).unwrap_err();
+        assert_eq!(
+            (refused.attempted, refused.max),
+            (Depth(4), max(3)),
+            "parent depth 3 + 1 > max is refused with the attempted depth"
+        );
+        let top = place(Some(ParentChoice::Default), &v, max(1))
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            top.depth(),
+            Depth(1),
+            "default's child is depth 1 under max 1"
+        );
+    }
+
+    #[test]
+    fn record_stores_the_placed_depth_and_still_refuses_self_parenting() {
+        let (mut ids, mut links, mut roles) = chain();
+        assert_eq!(
+            links[&ids["c"]].depth,
+            Some(3),
+            "the admitted depth is on the link"
+        );
+        let own = place(Some(worktree("x")), &views(&ids, &links), max(4)).unwrap();
+        record(&mut ids, &mut links, &mut roles, "x", own.as_ref());
+        assert!(
+            !links.contains_key(&ids["x"]),
+            "a worktree is never its own parent"
+        );
+    }
+
+    // Spec 2414: the stored role beside the depth.
+
+    fn coordinator_link(ids: &mut Ids, links: &mut Links, dir: &str, depth: u8) {
+        linked(ids, links, dir, ParentRef::Default, Some(depth));
+        links.get_mut(&ids[dir]).unwrap().role = Some(Role::Coordinator);
+    }
+
+    #[test]
+    fn record_stores_a_worker_and_the_placed_depth_on_the_link() {
+        let (ids, links, _) = chain();
+        let stored: Vec<_> = ["a", "b", "c"]
+            .iter()
+            .map(|d| (links[&ids[*d]].role, links[&ids[*d]].depth))
+            .collect();
+        assert_eq!(
+            stored,
+            [
+                (Some(Role::Worker), Some(1)),
+                (Some(Role::Worker), Some(2)),
+                (Some(Role::Worker), Some(3))
+            ],
+            "what place admitted is what the link stores"
+        );
+    }
+
+    #[test]
+    fn backfill_stores_the_migration_role_and_retiring_or_renaming_a_parent_keeps_role_and_depth() {
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        linked(&mut ids, &mut links, "a", ParentRef::Default, None);
+        let p = parent_ref(&ids, "a");
+        linked(&mut ids, &mut links, "b", p, None);
+        assert!(reconcile(
+            &mut ids,
+            &mut links,
+            &mut roles,
+            &live(&["a", "b"])
+        ));
+        let stored =
+            |links: &Links, ids: &Ids, d: &str| (links[&ids[d]].role, links[&ids[d]].depth);
+        assert_eq!(stored(&links, &ids, "b"), (Some(Role::Worker), Some(2)));
+        // A rename moves the id to a new directory name: the child's role and depth stay.
+        let a = ids.remove("a").unwrap();
+        ids.insert("a2".into(), a);
+        reconcile(&mut ids, &mut links, &mut roles, &live(&["a2", "b"]));
+        assert_eq!(stored(&links, &ids, "b"), (Some(Role::Worker), Some(2)));
+        // Deleting the parent tombstones the link and keeps both.
+        forget(&mut ids, &mut links, &mut roles, "a2");
+        assert_eq!(stored(&links, &ids, "b"), (Some(Role::Worker), Some(2)));
+    }
+
+    #[test]
+    fn a_worktree_recorded_with_no_placement_gets_a_role_entry_that_retire_forget_and_reconcile_prune(
+    ) {
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        record(&mut ids, &mut links, &mut roles, "w", None);
+        assert_eq!(
+            roles.get(&ids["w"]),
+            Some(&Standing::worker(Depth(1))),
+            "the app path records a worker at depth 1"
+        );
+        assert!(links.is_empty(), "and still no link");
+        // Recording the name again retires the stale id, and with it its entry.
+        let stale = ids["w"];
+        record(&mut ids, &mut links, &mut roles, "w", None);
+        assert!(!roles.contains_key(&stale) && roles.len() == 1, "{roles:?}");
+        forget(&mut ids, &mut links, &mut roles, "w");
+        assert!(roles.is_empty(), "forget drops the entry");
+        // An entry whose worktree is gone is pruned by a refresh.
+        roles.insert(WorktreeId::mint(), Standing::worker(Depth(1)));
+        assert!(reconcile(&mut ids, &mut links, &mut roles, &live(&[])));
+        assert!(roles.is_empty(), "reconcile prunes an orphan");
+        record(&mut ids, &mut links, &mut roles, "v", None);
+        reconcile(&mut ids, &mut links, &mut roles, &live(&[]));
+        assert!(roles.is_empty(), "a worktree that vanished loses its entry");
+    }
+
+    #[test]
+    fn standing_of_reads_the_link_then_the_role_entry_then_the_worker_default() {
+        let (mut ids, mut links, mut roles) = chain();
+        assert_eq!(
+            standing_of(&ids, &links, &roles, "c"),
+            Standing::worker(Depth(3)),
+            "a recorded link"
+        );
+        coordinator_link(&mut ids, &mut links, "k", 2);
+        assert_eq!(
+            standing_of(&ids, &links, &roles, "k"),
+            Standing::stored(Role::Coordinator, Depth(2)),
+            "a stored role is reported as stored"
+        );
+        record(&mut ids, &mut links, &mut roles, "w", None);
+        roles.insert(ids["w"], Standing::stored(Role::Coordinator, Depth(1)));
+        assert_eq!(
+            standing_of(&ids, &links, &roles, "w"),
+            Standing::stored(Role::Coordinator, Depth(1)),
+            "a role-only record"
+        );
+        // Old data: a link with neither role nor depth, and a worktree known only by its id.
+        let p = parent_ref(&ids, "a");
+        linked(&mut ids, &mut links, "old", p, None);
+        ids.insert("bare".into(), WorktreeId::mint());
+        assert_eq!(
+            (
+                standing_of(&ids, &links, &roles, "old"),
+                standing_of(&ids, &links, &roles, "bare"),
+                standing_of(&ids, &links, &roles, "unknown"),
+            ),
+            (
+                Standing::worker(Depth(2)),
+                Standing::worker(Depth(1)),
+                Standing::worker(Depth(1))
+            ),
+            "worker at the derived depth"
+        );
+        let all = standings(&ids, &links, &roles);
+        assert_eq!(all["c"], Standing::worker(Depth(3)));
+        assert_eq!(all.len(), ids.len(), "one for every worktree with an id");
+    }
+
+    #[test]
+    fn a_role_entry_does_not_make_a_link_less_worktree_recorded() {
+        let (mut ids, mut links, mut roles) = (Ids::new(), Links::new(), Roles::new());
+        record(&mut ids, &mut links, &mut roles, "w", None);
+        let views = views(&ids, &links);
+        assert!(views.is_empty(), "no link, no view");
+        let n = neighbourhood(&live(&["w"]), &views, Some("w"));
+        assert_eq!(
+            n.parent,
+            Some(ParentSide::Known {
+                name: "default".into(),
+                recorded: false,
+                root: true
+            }),
+            "still the implicit default parent"
+        );
+        let root = neighbourhood(&live(&["w"]), &views, None);
+        assert_eq!(
+            root.children,
+            [Child {
+                name: "w".into(),
+                implicit: true
+            }]
         );
     }
 }

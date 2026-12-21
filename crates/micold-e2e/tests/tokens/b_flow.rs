@@ -92,9 +92,39 @@ fn each_project_clones_fetches_and_works_with_its_own_token() {
     only_own(&api, "acme/lib", ACME, acme_clone);
     only_own(&api, "globex/app", GLOBEX, globex_clone);
 
-    // A worktree from an issue's branch, and a terminal in each of three locations.
+    // A worktree from an issue (FR-021, #2126 M10): the issue list is read through the orchestrator
+    // with acme's own token, and the worktree is made from one of the issues it lists.
+    api.check(
+        ws.ask(json!({"type":"update_settings","daemon":daemon,"pull_requests":true,"github_issues":true}))
+            .expect("update_settings"),
+        "update_settings",
+    );
+    let graphql_before = api.fake_authorizations("/graphql").len();
+    let issues = api.check(
+        ws.ask(json!({"type":"list_issues","daemon":daemon,"project":acme}))
+            .expect("list_issues"),
+        "list_issues",
+    );
+    assert_eq!(issues["type"], "issues", "{issues}");
+    let issue = issues["issues"]
+        .as_array()
+        .and_then(|rows| rows.iter().find(|i| i["number"] == 7))
+        .unwrap_or_else(|| panic!("issue #7 listed: {issues}"))
+        .clone();
+    let reads = api.fake_authorizations("/graphql");
+    assert!(
+        reads.len() > graphql_before
+            && reads[graphql_before..]
+                .iter()
+                .all(|a| a.contains(ACME) && !a.contains(GLOBEX)),
+        "acme's issue read must carry acme's token and no other: {:?}\n{}",
+        &reads[graphql_before.min(reads.len())..],
+        api.diagnostics()
+    );
+    let branch = format!("issue-{}-slow-start", issue["number"]);
+    // A terminal in each of three locations: the project, the issue's worktree, the other project.
     let worktree = api.check(
-        ws.ask(json!({"type":"create_worktree","daemon":daemon,"project":acme,"branch":"issue-7-fix-the-thing","from":"new"}))
+        ws.ask(json!({"type":"create_worktree","daemon":daemon,"project":acme,"branch":branch,"from":"new"}))
             .expect("create_worktree"),
         "create_worktree",
     );

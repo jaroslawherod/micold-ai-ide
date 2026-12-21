@@ -6,6 +6,7 @@ import { join } from "node:path";
 import { type Page } from "@playwright/test";
 import { expect, test, chooseLocalSignIn } from "./fixtures";
 import { STACK_WEB_PORT, startStack, type Stack } from "./stackProcess";
+import { pickFromComposerMenu } from "../helpers";
 
 let stack: Stack;
 
@@ -27,6 +28,7 @@ async function startStructured(page: Page): Promise<string> {
   await expect(page.getByTestId("new-session-fab")).toBeVisible({ timeout: 60_000 });
   await page.getByTestId("new-session-fab").click();
   const dialog = page.getByTestId("new-session-dialog");
+  await dialog.getByTestId("new-session-next").click();
   await expect(dialog.getByRole("radio", { name: "claude_code" })).toBeVisible({ timeout: 60_000 });
   await dialog.getByRole("radio", { name: "claude_code" }).click();
   // No checkbox: a Claude session is structured by default (#2225 FR-006).
@@ -97,11 +99,28 @@ test("FR-030: the effort is switched and the session keeps it", async ({ page })
   await signIn(page);
   await startStructured(page);
   // The effort chip beside Send opens the levels (2174 FR-028).
+  await pickFromComposerMenu(page, "effort");
   const chip = page.getByTestId("effort-chip");
   await chip.click();
   await page.getByRole("menuitem", { name: "High", exact: true }).click();
   // The label follows the session row the feed upserts, so the daemon kept the choice.
   await expect(chip).toHaveText("Effort: High", { timeout: 30_000 });
+});
+
+test("FR-003: the model is switched and the session keeps it", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  // The model chip shows under the bar without the "+" menu (#2344 FR-001).
+  const chip = page.getByTestId("model-chip");
+  await expect(chip).toHaveText("Model: Default");
+  await chip.click();
+  await page.getByRole("menuitem", { name: "Opus", exact: true }).click();
+  // The label follows the session row the feed upserts, so the daemon kept the choice (US1-3).
+  await expect(chip).toHaveText("Model: Opus", { timeout: 30_000 });
+  // A reload reads the row again from the daemon (SC-003).
+  await page.reload();
+  await expect(page.getByTestId("transcript-view")).toBeVisible({ timeout: 30_000 });
+  await expect(page.getByTestId("model-chip")).toHaveText("Model: Opus", { timeout: 30_000 });
 });
 
 test("US3-3: a session that asks for the user while elsewhere is listed in the attention list", async ({ page }) => {
@@ -136,6 +155,7 @@ test("#2206 US1: a new structured session runs in Auto, keeps it after the CLI's
   await signIn(page);
   await startStructured(page);
   // The dialog sends Auto untouched; the chip shows the mode the daemon stored for the launch.
+  await pickFromComposerMenu(page, "mode");
   const chip = page.getByTestId("mode-chip");
   await expect(chip).toHaveText("Mode: Auto", { timeout: 30_000 });
   // The CLI's `init` reports the launched mode: a build that launched without `--permission-mode auto`
@@ -148,4 +168,53 @@ test("#2206 US1: a new structured session runs in Auto, keeps it after the CLI's
   await chip.click();
   await page.getByRole("menuitem", { name: "Plan", exact: true }).click();
   await expect(chip).toHaveText("Mode: Plan", { timeout: 30_000 });
+});
+
+/** The agent calls MCP `stop_session` on its own session; returns the confirmation dialog the web client shows. */
+async function askToStopItself(page: Page) {
+  await page.getByLabel("Prompt").fill("please stop yourself");
+  await page.getByRole("button", { name: "Send" }).click();
+  const dialog = page.getByTestId("confirmation-dialog");
+  await expect(dialog).toBeVisible({ timeout: 30_000 });
+  await expect(dialog).toContainText("stop the session");
+  // The dialog quotes the daemon's session name, which can differ from the header's fallback label.
+  await expect(dialog).toContainText(/stop the session “[^”]+”/);
+  await expect(dialog).toContainText("stop_session");
+  await expect(dialog).toContainText("This ends the session that asked.");
+  return dialog;
+}
+
+test("#2354: an agent's stop_session is confirmed in the web client and the session stops", async ({ page }) => {
+  await signIn(page);
+  const name = await startStructured(page);
+  const dialog = await askToStopItself(page);
+  // `name` is the default title, which every session on the shared stack carries, so it names many
+  // rows and a locator on it alone breaks strict mode (#2427). Count the rows with that title in the
+  // Working and Stopped states before the stop: this session's row moves from the one to the other.
+  const titled = page.getByTestId("session-row").filter({ hasText: name });
+  const inState = (state: string) => titled.filter({ has: page.getByTestId("state-text").filter({ hasText: new RegExp(`^${state}$`) }) });
+  await expect.poll(() => inState("Working").count(), { timeout: 30_000 }).toBeGreaterThan(0);
+  const workingBefore = await inState("Working").count();
+  const stoppedBefore = await inState("Stopped").count();
+  await dialog.getByRole("button", { name: "Confirm" }).click();
+  await expect(dialog).toHaveCount(0);
+  // The daemon replies "scheduled" and ends the session: its row leaves the working state, which the
+  // open turn (the agent waited on the tool call) held until the stop.
+  await expect.poll(() => inState("Working").count(), { timeout: 30_000 }).toBeLessThan(workingBefore);
+  await expect.poll(() => inState("Stopped").count(), { timeout: 30_000 }).toBe(stoppedBefore + 1);
+});
+
+test("#2354: denying an agent's stop_session returns a refusal to the agent and the session keeps running", async ({ page }) => {
+  await signIn(page);
+  await startStructured(page);
+  const dialog = await askToStopItself(page);
+  await dialog.getByRole("button", { name: "Deny" }).click();
+  await expect(dialog).toHaveCount(0);
+  const transcript = page.getByTestId("transcript-view");
+  await expect(transcript).toContainText("stop_session refused", { timeout: 30_000 });
+  await expect(transcript).toContainText("declined by the user");
+  // Still running: a next prompt is answered by the same session.
+  await page.getByLabel("Prompt").fill("still there?");
+  await page.getByRole("button", { name: "Send" }).click();
+  await expect(transcript).toContainText("Echo: still there?", { timeout: 30_000 });
 });

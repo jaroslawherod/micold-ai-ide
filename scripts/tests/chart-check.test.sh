@@ -79,6 +79,45 @@ else
   fail "an invalid manifest fails at kubeconform, naming the values file (exit $rc: $out)"
 fi
 
+# #2309 FR-011: state is never an emptyDir except where persistence is off. A fixture whose `data`
+# volume is a claim when `persist` is true and an emptyDir otherwise (`persist_when`), beside
+# scratch emptyDirs.
+volumes_chart() {
+  new_chart "$1" "$deployment
+      volumes:
+        - name: run
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: data
+          {{- if $2 }}
+          persistentVolumeClaim:
+            claimName: fixture-data
+          {{- else }}
+          emptyDir: {}
+          {{- end }}"
+  printf 'persist: true\n' >>"$1/values.yaml"
+  rm -f "$1/ci/two.yaml"
+}
+
+# Scratch emptyDirs, the data on a claim, and the no-persistence render holding it in an emptyDir
+# (the documented exception): passes.
+volumes_chart "$work/claim" .Values.persist
+printf 'persist: false\n' >"$work/claim/ci/no-persistence.yaml"
+out="$(CHART="$work/claim" CHART_CHECK_CONFORMANCE=0 "$SCRIPT" 2>&1)"
+rc=$?
+if [ "$rc" -eq 0 ]; then ok "scratch emptyDirs and a claim pass, and the no-persistence render may use an emptyDir"; else fail "scratch emptyDirs and a claim pass (exit $rc: $out)"; fi
+
+# The data volume an emptyDir in a render that is not the no-persistence one: refused, naming it.
+volumes_chart "$work/lost" false
+out="$(CHART="$work/lost" CHART_CHECK_CONFORMANCE=0 "$SCRIPT" 2>&1)"
+rc=$?
+if [ "$rc" -ne 0 ] && grep -q "volume 'data' is an emptyDir" <<<"$out"; then
+  ok "a state volume that is an emptyDir is refused, naming it"
+else
+  fail "a state volume that is an emptyDir is refused, naming it (exit $rc: $out)"
+fi
+
 echo
 if [ "$failures" -ne 0 ]; then
   echo "chart-check: $failures of $cases case(s) failed"

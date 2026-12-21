@@ -60,7 +60,7 @@ impl Drop for Subscription {
 /// The answer to a subscribe.
 pub enum Subscribed {
     /// A fresh snapshot; changes after its `seq` follow.
-    Snapshot(Subscription, Snapshot),
+    Snapshot(Subscription, Box<Snapshot>),
     /// The changes after the asked position (maybe none); newer ones follow.
     Resumed(Subscription, Vec<Change>),
     /// The asked position cannot be served.
@@ -160,7 +160,7 @@ impl Feed {
                 let mut snapshot = inner.snapshot.clone().unwrap_or_default();
                 snapshot.epoch = inner.log.epoch();
                 snapshot.seq = inner.log.last_seq();
-                Subscribed::Snapshot(subscription, snapshot)
+                Subscribed::Snapshot(subscription, Box::new(snapshot))
             }
         }
     }

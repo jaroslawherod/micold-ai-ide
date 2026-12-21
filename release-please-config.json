@@ -73,6 +73,10 @@
           "jsonpath": "$.workspace.package.version"
         },
         {
+          "type": "generic",
+          "path": "deploy/helm/micold/Chart.yaml"
+        },
+        {
           "type": "toml",
           "path": "Cargo.lock",
           "jsonpath": "$.package[?(@.name.value === \"micold-core\" || @.name.value === \"micold-daemon\" || @.name.value === \"micold-client\")].version"

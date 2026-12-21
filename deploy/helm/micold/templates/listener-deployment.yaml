@@ -1,0 +1,92 @@
+{{- /*
+#2689: the daemon listener. It reconciles DaemonInstance objects in the sessions namespace into
+pods, PVCs and secrets; the Lease picks one reconciling replica (FR-016). It mints enrollment
+tokens on the orchestrator's /listener/v1 with the credential Secret.
+*/}}
+{{- if include "micold.crdBackend" . }}
+{{- $ca := include "micold.listenerCaSecret" . }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "micold.fullname" . }}-listener
+  labels:
+    {{- include "micold.labels" . | nindent 4 }}
+    app.kubernetes.io/component: listener
+spec:
+  replicas: {{ .Values.listener.replicas }}
+  selector:
+    matchLabels:
+      {{- include "micold.selectorLabels" (list . "listener") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "micold.labels" . | nindent 8 }}
+        app.kubernetes.io/component: listener
+      annotations:
+        micold.dev/advertise-url: {{ include "micold.provisionAdvertiseUrl" . | quote }}
+    spec:
+      serviceAccountName: {{ include "micold.fullname" . }}-listener
+      automountServiceAccountToken: true
+      securityContext:
+        {{- include "micold.podSecurityContext" . | nindent 8 }}
+      containers:
+        - name: listener
+          image: {{ default (include "micold.daemonImage" .) .Values.listener.image | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          command: ["/micold-daemon"]
+          args: ["listener"]
+          env:
+            - name: RUST_LOG
+              value: "info"
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: MICOLD_LISTENER_NAMESPACE
+              value: {{ include "micold.provisionerNamespace" . | quote }}
+            - name: MICOLD_LISTENER_ADVERTISE_URL
+              value: {{ include "micold.provisionAdvertiseUrl" . | quote }}
+            - name: MICOLD_LISTENER_HELPER_IMAGE
+              value: {{ include "micold.busybox" . | quote }}
+            - name: MICOLD_LISTENER_ORCHESTRATOR_URL
+              value: {{ printf "https://%s-orchestrator-enroll.%s.svc:8444" (include "micold.fullname" .) .Release.Namespace | quote }}
+            - name: MICOLD_LISTENER_CREDENTIAL_FILE
+              value: /etc/micold/listener/credential
+            - name: MICOLD_LISTENER_LEASE
+              value: {{ printf "%s-listener" (include "micold.fullname" .) | quote }}
+            {{- if $ca }}
+            - name: MICOLD_LISTENER_CA_FILE
+              value: /etc/micold/listener-ca/ca.crt
+            {{- end }}
+          securityContext:
+            {{- include "micold.containerSecurityContext" . | nindent 12 }}
+          {{- with .Values.listener.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: credential
+              mountPath: /etc/micold/listener
+              readOnly: true
+            {{- if $ca }}
+            - name: ca
+              mountPath: /etc/micold/listener-ca
+              readOnly: true
+            {{- end }}
+      volumes:
+        - name: credential
+          secret:
+            secretName: {{ include "micold.listenerCredentialSecret" . }}
+            defaultMode: 0400
+            items:
+              - key: credential
+                path: credential
+        {{- if $ca }}
+        - name: ca
+          secret:
+            secretName: {{ $ca }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
+{{- end }}

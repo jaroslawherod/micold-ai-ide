@@ -1,6 +1,6 @@
 //! Pure project domain types.
 //!
-//! No I/O and no dependency on iced. The **identity** of a project is its filesystem
+//! No I/O and no dependency on a GUI crate. The **identity** of a project is its filesystem
 //! path; every other field is application-managed metadata (FR-012, FR-021). Rename
 //! validation lives here too (added with User Story 4).
 
@@ -34,6 +34,19 @@ pub struct Project {
     pub is_git_repo: bool,
     /// Whether the folder currently exists on disk (FR-022). Recomputed, never persisted.
     pub availability: Availability,
+    /// Set when this project is a coordinator's state area (#2460 FR-017, FR-018): the runtime
+    /// registered it, it belongs to no user project, and it is left out of the project identities,
+    /// the registry sync and the user's project add, remove and rename. Persisted.
+    pub area: Option<CoordinatorAreaTag>,
+}
+
+/// The coordinator a state-area project belongs to (#2460, contracts/link-protocol.md).
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub struct CoordinatorAreaTag {
+    /// The coordinator's id.
+    pub coordinator: String,
+    /// The coordinator's name, which labels the project.
+    pub name: String,
 }
 
 /// A single subfolder surfaced while browsing in the selector (directories only).
@@ -59,6 +72,7 @@ impl Project {
             display_name,
             is_git_repo,
             availability,
+            area: None,
         }
     }
 }

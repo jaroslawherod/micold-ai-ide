@@ -13,8 +13,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use micold_core::endpoint::Endpoint;
+use micold_core::link_status::{LinkStatusReport, STATUS_FILE, STATUS_VERSION};
 use micold_core::protocol::version::{BUILD_FINGERPRINT, PACKAGE_VERSION, PROTOCOL_VERSION};
-use micold_core::ssh::status::{LinkStatusReport, RemoteStatus, STATUS_FILE, STATUS_VERSION};
+use micold_core::ssh::status::RemoteStatus;
 use tokio::sync::watch;
 
 use crate::orchestrator_link::LinkState;

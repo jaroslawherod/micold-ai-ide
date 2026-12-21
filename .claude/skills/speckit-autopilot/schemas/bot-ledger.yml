@@ -1,0 +1,30 @@
+kind: bot-ledger
+about: The bot's ledger `.orchestrator/<bot>.yml`, never committed. `bot-status.sh` renders the status from it and the live state.
+fields:
+  bot: {type: string, example: bot-1}
+  projects: {type: list, of: string, min: 1, example: [default]}
+  cap: {type: int, example: 3}
+  priority: {type: text, example: "start order"}
+  focus: {type: text, required: false, about: "the owner's current focus"}
+  owner: {type: string, required: false, about: "session id of the bot acting on this ledger; written by bot-ledger.sh owner"}
+  last_tick: {type: string, example: "2026-12-14T10:00:00Z", about: "events after it are this tick's"}
+  units: {type: list, ref: bot-row, min: 0, required: false}
+  events:
+    type: list
+    required: false
+    min: 0
+    fields:
+      at: {type: string, example: "2026-12-14T10:05:00Z"}
+      event: {type: "enum:event", example: started}
+      unit: {type: string, example: u2484}
+      pr: {type: int, required: false}
+      sha: {type: sha, required: false}
+      text: {type: string, required: false}
+  notes:
+    type: list
+    required: false
+    min: 0
+    fields:
+      date: {type: date, example: 2026-12-14}
+      text: {type: string, example: "a dated remark"}
+  removed: {type: list, of: string, min: 0, required: false, about: "cleaned units"}

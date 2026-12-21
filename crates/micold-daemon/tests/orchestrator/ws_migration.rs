@@ -11,6 +11,7 @@
 // unix-only: the fixtures run `git`.
 #![cfg(unix)]
 
+use micold_core::depth::{Depth, Standing};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -254,6 +255,7 @@ async fn a_running_session_survives_the_migration() {
                     micold_core::session::SessionKind::Terminal,
                     micold_core::session::PermissionMode::default(),
                     micold_core::occupancy::Additional::Yes,
+                    Standing::worker(Depth(0)),
                 )
                 .unwrap();
             state.open_shell(id, ShellInstanceId(1)).unwrap();

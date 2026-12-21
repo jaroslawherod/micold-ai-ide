@@ -78,7 +78,10 @@ impl VirtualConn {
         // Not aborted when the conn ends: the server must see the pipe close and release the
         // client (attachments, presence) as it does for a socket that closes.
         tokio::spawn(async move {
-            if let Err(e) = crate::server::serve_connection(state, server_io).await {
+            if let Err(e) =
+                crate::server::serve_connection_from(state, server_io, crate::server::Origin::Link)
+                    .await
+            {
                 tracing::debug!(conn, error = %e, "virtual connection ended with an error");
             }
         });

@@ -8,6 +8,7 @@ use std::time::Instant;
 use super::announce::{LinkAnnouncement, RefuseReason};
 use super::liveness::Heartbeat;
 use super::record::{DaemonRecord, Health};
+use crate::project_identity::ProjectIdentity;
 use crate::protocol::keepalive::{KeepaliveAction, LIVENESS_DEADLINE};
 use crate::protocol::routing::WireDaemonId;
 use crate::protocol::version::{MIN_COMPATIBLE_PROTOCOL_VERSION, PROTOCOL_VERSION};
@@ -271,6 +272,15 @@ impl Registry {
             .is_some_and(|beat| !beat.is_silent())
     }
 
+    /// Whether `id` has a confirmed link whose transport is still open (#2452): false for an
+    /// unknown id, a reservation only, or an ended transport.
+    #[must_use]
+    pub fn link_live(&self, id: &WireDaemonId) -> bool {
+        self.links
+            .get(id)
+            .is_some_and(|slot| slot.confirmed.is_some() && !slot.ended)
+    }
+
     /// Close `id`'s confirmed link: its token turns `Stale`.
     fn close_confirmed(&mut self, id: &WireDaemonId) {
         if let Some(slot) = self.links.get_mut(id) {
@@ -322,10 +332,9 @@ impl Registry {
             announced.tenant.as_deref(),
         );
         record.health = Health::NeedsUpdate;
-        record.last_seen = self
-            .records
-            .get(&announced.id)
-            .map_or(0, |earlier| earlier.last_seen);
+        let earlier = self.records.get(&announced.id);
+        record.last_seen = earlier.map_or(0, |earlier| earlier.last_seen);
+        record.project_identities = merged_identities(&announced.project_identities, earlier);
         self.records.insert(announced.id.clone(), record);
     }
 
@@ -376,6 +385,7 @@ impl Registry {
         }
         self.close_confirmed(&id);
         let announced = reservation.announced;
+        let identities = merged_identities(&announced.project_identities, self.records.get(&id));
         let mut record = DaemonRecord::new(
             announced.id,
             announced.kind,
@@ -384,6 +394,7 @@ impl Registry {
             announced.capabilities,
             announced.tenant.as_deref(),
         );
+        record.project_identities = identities;
         record.health = Health::Online;
         record.last_seen = wall_secs;
         self.records.insert(id.clone(), record);
@@ -532,6 +543,55 @@ impl Registry {
         self.links.get(id).and_then(|slot| slot.confirmed)
     }
 
+    /// Replace `id`'s stored project identities with those of a catalogue the orchestrator just
+    /// read (#1727). Sorted and deduplicated; a snapshot when the stored set changed, so the store
+    /// saves it. An unknown daemon changes nothing.
+    pub fn set_project_identities(
+        &mut self,
+        id: &WireDaemonId,
+        identities: impl IntoIterator<Item = ProjectIdentity>,
+    ) -> Option<Snapshot> {
+        let mut identities: Vec<ProjectIdentity> = identities.into_iter().collect();
+        identities.sort();
+        identities.dedup();
+        let record = self.records.get_mut(id)?;
+        if record.project_identities == identities {
+            return None;
+        }
+        record.project_identities = identities;
+        Some(self.snapshot())
+    }
+
+    /// The daemons whose stored identities hold `identity`, online or not, sorted by id (#1727).
+    pub fn daemons_with_identity(&self, identity: &ProjectIdentity) -> Vec<WireDaemonId> {
+        self.records
+            .values()
+            .filter(|record| record.project_identities.contains(identity))
+            .map(|record| record.id.clone())
+            .collect()
+    }
+
+    /// The daemons a call of `caller` about `identity` may reach (#1727, FR-004): `None` when the
+    /// caller's own record does not hold `identity`; else the other daemons holding it, of the
+    /// caller's tenant, sorted by id (the caller included).
+    pub fn peers_in_project(
+        &self,
+        caller: &WireDaemonId,
+        identity: &ProjectIdentity,
+    ) -> Option<Vec<WireDaemonId>> {
+        let own = self.records.get(caller)?;
+        if !own.project_identities.contains(identity) {
+            return None;
+        }
+        Some(
+            self.records
+                .values()
+                .filter(|r| r.tenant == own.tenant && r.project_identities.contains(identity))
+                .map(|r| r.id.clone())
+                .collect(),
+        )
+    }
+
     /// Every record, sorted by id.
     pub fn list(&self) -> Vec<DaemonRecord> {
         self.records.values().cloned().collect()
@@ -543,6 +603,22 @@ impl Registry {
             seq: self.seq,
             records: self.list(),
         }
+    }
+}
+
+/// The identities an announcement states, or, when it states none (an older daemon), the ones
+/// already stored.
+fn merged_identities(
+    announced: &[ProjectIdentity],
+    earlier: Option<&DaemonRecord>,
+) -> Vec<ProjectIdentity> {
+    if announced.is_empty() {
+        earlier.map_or_else(Vec::new, |record| record.project_identities.clone())
+    } else {
+        let mut identities = announced.to_vec();
+        identities.sort();
+        identities.dedup();
+        identities
     }
 }
 
@@ -567,6 +643,7 @@ mod tests {
             tenant: None,
             streams: Vec::new(),
             boot_id: None,
+            project_identities: Vec::new(),
         }
     }
 
@@ -583,6 +660,88 @@ mod tests {
         let (link, _) = reserve(registry, &ann(id, id));
         registry.confirm(link, t0(), wall).unwrap();
         link
+    }
+
+    fn ident(text: &str) -> ProjectIdentity {
+        ProjectIdentity::new(text).unwrap()
+    }
+
+    #[test]
+    fn announced_identities_survive_offline_and_a_restart_and_name_an_offline_daemon() {
+        let mut registry = Registry::new();
+        let announced = LinkAnnouncement {
+            project_identities: vec![ident("remote:github.com/o/r")],
+            ..ann("box", "box")
+        };
+        let (link, _) = reserve(&mut registry, &announced);
+        registry.confirm(link, t0(), 1).unwrap();
+        registry.tick(link, at(3600));
+        assert_eq!(health(&registry, "box").0, Health::Offline);
+        let found = registry.daemons_with_identity(&ident("remote:github.com/o/r"));
+        assert_eq!(found, vec![WireDaemonId::new("box").unwrap()]);
+        assert!(registry
+            .daemons_with_identity(&ident("remote:github.com/o/x"))
+            .is_empty());
+        let restored = Registry::restore(registry.list());
+        assert_eq!(
+            restored
+                .daemons_with_identity(&ident("remote:github.com/o/r"))
+                .len(),
+            1
+        );
+    }
+
+    #[test]
+    fn a_catalogue_refreshes_the_identities_and_a_relink_without_any_keeps_them() {
+        let mut registry = Registry::new();
+        let link = online(&mut registry, "box", 1);
+        let id = WireDaemonId::new("box").unwrap();
+        let snapshot = registry.set_project_identities(
+            &id,
+            [ident("local:/b"), ident("local:/a"), ident("local:/a")],
+        );
+        assert!(snapshot.is_some());
+        assert!(registry
+            .set_project_identities(&id, [ident("local:/a"), ident("local:/b")])
+            .is_none());
+        assert!(registry
+            .set_project_identities(&WireDaemonId::new("nope").unwrap(), [ident("local:/a")])
+            .is_none());
+        registry.ended(link);
+        online(&mut registry, "box", 2);
+        assert_eq!(registry.daemons_with_identity(&ident("local:/b")), vec![id]);
+    }
+
+    #[test]
+    fn a_project_call_reaches_only_daemons_of_the_callers_tenant_and_needs_the_caller_to_hold_it() {
+        let mut registry = Registry::new();
+        let r = ident("remote:github.com/o/r");
+        for (id, tenant, held) in [
+            ("a", "t1", vec![r.clone()]),
+            ("b", "t1", vec![r.clone()]),
+            ("c", "t2", vec![r.clone()]),
+            ("d", "t1", vec![]),
+        ] {
+            let announced = LinkAnnouncement {
+                project_identities: held,
+                tenant: Some(tenant.to_owned()),
+                ..ann(id, id)
+            };
+            let (link, _) = reserve(&mut registry, &announced);
+            registry.confirm(link, t0(), 1).unwrap();
+        }
+        let id = |text: &str| WireDaemonId::new(text).unwrap();
+        assert_eq!(
+            registry.peers_in_project(&id("a"), &r),
+            Some(vec![id("a"), id("b")]),
+            "another tenant's daemon is not a peer"
+        );
+        assert_eq!(
+            registry.peers_in_project(&id("d"), &r),
+            None,
+            "the caller must hold it"
+        );
+        assert_eq!(registry.peers_in_project(&id("zz"), &r), None);
     }
 
     fn health(registry: &Registry, id: &str) -> (Health, u64) {
@@ -1250,6 +1409,19 @@ mod tests {
         assert_eq!(registry.tick(old_link, at(9)).0, LinkAction::Expired);
         assert_eq!(health(&registry, "a"), (Health::Offline, 100));
         assert_eq!(registry.ended(LinkToken(999)), (LinkAction::Stale, None));
+    }
+
+    #[test]
+    fn a_link_is_live_only_while_confirmed_and_not_ended() {
+        let mut registry = Registry::new();
+        let id = WireDaemonId::new("a").unwrap();
+        assert!(!registry.link_live(&id), "unknown id");
+        let reserved = reserve_at(&mut registry, &ann("a", "a"), at(0));
+        assert!(!registry.link_live(&id), "reserved only");
+        registry.confirm(reserved, at(0), 100).unwrap();
+        assert!(registry.link_live(&id), "confirmed");
+        registry.ended(reserved);
+        assert!(!registry.link_live(&id), "transport ended");
     }
 
     #[test]

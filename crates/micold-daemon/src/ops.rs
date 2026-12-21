@@ -397,6 +397,12 @@ pub fn start_session(
     let state = Arc::clone(state);
     tokio::spawn(async move {
         let _serialized = gate.await;
+        // The user (or an agent) starting a session is an action that clears the resume budget
+        // (#2383, research D7); the startup sweep starts through `start_holding_gate` instead.
+        if state.resume_attempts_spent(session) {
+            let reset = Arc::clone(&state);
+            let _ = tokio::task::spawn_blocking(move || reset.reset_resume_attempts(session)).await;
+        }
         start_holding_gate(&state, session, launch, additional)
             .await
             .is_ok()
@@ -630,16 +636,22 @@ pub async fn prompt_facts(
     let Ok(number) = facts.issue.parse::<u32>() else {
         return facts;
     };
-    if !state.github_issues_enabled() {
+    // #2341 FR-010: a project's held tracker decides, then the daemon's own switch (FR-013).
+    let Ok(held) = state.github_issues_for(project) else {
         return facts;
-    }
+    };
     let (st, project) = (Arc::clone(state), project.to_path_buf());
     let cwd = crate::work_orders::location_cwd(&project, dir_name);
     let read = tokio::task::spawn_blocking(move || {
-        let raw = GitCli::new().remote_list(&project).ok()?;
-        let repo = match choose_remote(&st.resolve_ssh_aliases(parse_remote_list(&raw))) {
-            RemoteChoice::Github { repo, .. } => repo,
-            RemoteChoice::NoGithubRemote => return None,
+        let repo = match held {
+            Some(repository) => repository,
+            None => {
+                let raw = GitCli::new().remote_list(&project).ok()?;
+                match choose_remote(&st.resolve_ssh_aliases(parse_remote_list(&raw))) {
+                    RemoteChoice::Github { repo, .. } => repo,
+                    RemoteChoice::NoGithubRemote => return None,
+                }
+            }
         };
         // With the project token of the worktree's task, when one is held there (BUG-2222).
         st.issue_lookup_at(&project, &cwd)?
@@ -671,6 +683,9 @@ pub struct NewSession<'a> {
     /// The model, effort and permission mode the caller picked (#2226); `None`, or none given,
     /// creates the session as before.
     pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
+    /// The role and depth stored with the session (spec 2414 FR-001). Built by the daemon, never
+    /// from a tool argument: the MCP path passes the depth its limit check admitted.
+    pub standing: micold_core::depth::Standing,
 }
 
 /// A new session's first input (see [`create_session_with_prompt`]).
@@ -769,6 +784,7 @@ fn create_record(
             new.cli,
             new.structured,
             new.additional,
+            new.standing,
         );
     };
     let session = state.create_session_in_mode(
@@ -778,6 +794,7 @@ fn create_record(
         SessionKind::Structured,
         picks.permission_mode.unwrap_or(PermissionMode::Auto),
         new.additional,
+        new.standing,
     )?;
     let stored = picks
         .model
@@ -1040,8 +1057,9 @@ pub struct StartDefinition<'a> {
     pub cli: AiCli,
     /// The first input, typed once the CLI is ready.
     pub prompt: Option<FirstPrompt<'a>>,
-    /// The parent to record before the session starts (spec 1945, D5), when the caller named one.
-    pub parent: Option<&'a micold_core::worktree_parent::ParentChoice>,
+    /// The parent to record before the session starts (spec 1945, D5), when the caller named one,
+    /// at the depth the limit admitted (spec 2286, D4).
+    pub parent: Option<&'a micold_core::worktree_parent::Placement>,
     /// The model, effort and permission mode the session starts with (#2226).
     pub parameters: Option<&'a micold_core::mcp::tools::SessionParameters>,
 }
@@ -1101,6 +1119,8 @@ pub async fn create_worktree_with_session(
             // A worktree this call just made is free: its session is the main one.
             additional: micold_core::occupancy::Additional::No,
             parameters: definition.parameters,
+            // Read after the record above, so it is the standing that was just stored.
+            standing: state.location_standing(&project, &dir_name),
         },
         definition.prompt,
     )

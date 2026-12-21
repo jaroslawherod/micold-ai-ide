@@ -17,6 +17,7 @@ fn workspace() -> Workspace {
         display_name: "one".into(),
         is_git_repo: true,
         availability: Availability::Available,
+        area: None,
     });
     ws
 }

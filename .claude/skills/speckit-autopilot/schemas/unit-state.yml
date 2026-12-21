@@ -1,0 +1,10 @@
+kind: unit-state
+about: A unit's durable state record, .autopilot/unit-state.json in its worktree (never /tmp). checkpoint.sh and unit-state.sh write it; the coordinator's tick reads it by worktree path.
+fields:
+  branch: {type: string, example: "chore/2720_m1-durable-unit-state", about: "git branch --show-current"}
+  head: {type: sha, example: "483fefbad", about: "git rev-parse HEAD when written"}
+  task: {type: string, example: C, about: "the ledger's first task row not yet merged or done, else its phase"}
+  pr: {type: int, required: false, example: 2550, about: "the ledger's latest open PR, null when none"}
+  ledger: {type: string, example: "specs/quick/2026-12-19-2720-state.autopilot.yml", about: "path relative to the worktree"}
+  written: {type: string, example: "2026-12-19T10:30:00Z", about: "UTC time of the write"}
+  gh_auth: {type: "enum:gh_auth", example: ok, about: "gh auth status at the write"}

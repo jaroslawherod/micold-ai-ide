@@ -23,15 +23,14 @@ category 5 or 6, labelled `blocked by work outside my flow`. Do not fix it.
 - merge conflicts with `main`, flaky reruns
 - checkless PRs ([../tasks/ci.md](../tasks/ci.md))
 - a red CI on a tooling-only diff (skills, agents, `scripts/autopilot`, their suites, `docs`, `specs`)
-  with a green local gate: `wait-merge.sh` merges past it and records the skipped check
-  ([../tasks/merge.md](../tasks/merge.md)). A red CI on a diff that touches `crates/` or other product
+  with a green `mise run gate` a human recorded for its head: `wait-merge.sh` merges past it and records the
+  skipped check ([../tasks/ci.md](../tasks/ci.md)). A red CI on a diff that touches `crates/` or other product
   code still goes by category 5.
 - equivalent implementations, naming, file layout, test count
 - a clarify question the repo answers
 
 ## Writing it down
 
-Every escalation goes into the ledger's *Open escalation* in full, in the format of
-`templates/autopilot-ledger.md`: category, question, every option, the recommendation and the
+Every escalation goes into the ledger's `escalation` in full: category, question, every option, the recommendation and the
 evidence. A supervised run ([../tasks/ask.md](../tasks/ask.md)) ends its turn on it, and
 `run-status.sh` reads it back, so a field left out is a question the supervisor cannot show.

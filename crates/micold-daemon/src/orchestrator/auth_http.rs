@@ -15,6 +15,8 @@ use micold_core::client_api::origin::OriginAllowList;
 use micold_core::orchestrator::flow::{
     pkce_matches, Completed, Pending, Purpose, SignInFlow, AUTH_CODE_TTL_SECS,
 };
+use micold_core::orchestrator::limits::KeyedLimiter;
+use micold_core::orchestrator::metrics::{Metrics, RefusalKind};
 use micold_core::orchestrator::ratelimit::RateLimiter;
 use micold_core::orchestrator::signin::{
     decide, random_token, Issued, Outcome, ProviderIdentity, Refusal, TokenIssuer,
@@ -158,8 +160,10 @@ pub struct AuthHttp {
     trusted_proxies: Vec<IpAddr>,
     flows: Mutex<Pending<SignInFlow>>,
     codes: Mutex<Pending<Completed>>,
-    limiter: Mutex<RateLimiter<String>>,
+    limiter: Mutex<Box<dyn KeyedLimiter<String> + Send>>,
     started: std::time::Instant,
+    /// Counts each sign-in the limiter refuses (#1742, FR-009).
+    metrics: Arc<Metrics>,
 }
 
 impl std::fmt::Debug for AuthHttp {
@@ -193,6 +197,24 @@ fn refused() -> Reply {
     Reply::error(401, "refused")
 }
 
+/// The address a request counts against for rate limiting (research R3): the peer, or, when the
+/// peer is one of `trusted_proxies`, the last address the last `X-Forwarded-For` line names
+/// (`last_forwarded_for`): the value the proxy itself added, whether it appended to the client's
+/// line or sent a line of its own. Shared by sign-in and the `/api/ws` upgrade.
+pub fn forwarded_address(
+    trusted_proxies: &[IpAddr],
+    peer: IpAddr,
+    last_forwarded_for: Option<&str>,
+) -> IpAddr {
+    if !trusted_proxies.contains(&peer) {
+        return peer;
+    }
+    last_forwarded_for
+        .and_then(|list| list.rsplit(',').next())
+        .and_then(|last| last.trim().parse().ok())
+        .unwrap_or(peer)
+}
+
 impl AuthHttp {
     /// The service over `store`, issuing with `issuer`. `allow` is the CORS and `Origin`
     /// allow-list; `loopback` says whether the API listener is bound to loopback (only then
@@ -220,9 +242,17 @@ impl AuthHttp {
             trusted_proxies: Vec::new(),
             flows: Mutex::default(),
             codes: Mutex::default(),
-            limiter: Mutex::new(RateLimiter::new(10, Duration::from_secs(60))),
+            limiter: Mutex::new(Box::new(RateLimiter::new(10, Duration::from_secs(60)))),
             started: std::time::Instant::now(),
+            metrics: Arc::default(),
         }
+    }
+
+    /// Count the sign-ins the limiter refuses in `metrics` (#1742, FR-009).
+    #[must_use]
+    pub fn with_metrics(mut self, metrics: Arc<Metrics>) -> Self {
+        self.metrics = metrics;
+        self
     }
 
     /// For the web e2e stack, a provider-configured orchestrator on loopback over plain http: the
@@ -254,10 +284,10 @@ impl AuthHttp {
         self.redirect_uris = sign_in.redirect_uris;
         self.flow_ttl = sign_in.flow_ttl;
         self.trusted_proxies = sign_in.trusted_proxies;
-        self.limiter = Mutex::new(RateLimiter::new(
+        self.limiter = Mutex::new(Box::new(RateLimiter::new(
             sign_in.rate_limit_per_minute.max(1) as usize,
             Duration::from_secs(60),
-        ));
+        )));
         self
     }
 
@@ -390,23 +420,21 @@ impl AuthHttp {
             || https(head.header("origin"))
     }
 
-    /// The client's address for rate limiting: the peer, or, when the peer is a trusted proxy,
-    /// the last address the last `X-Forwarded-For` line names (R7): the value the proxy itself
-    /// added, whether it appended to the client's line or sent a line of its own.
+    /// The client's address for rate limiting, see [`forwarded_address`].
     fn client_address(&self, head: &Head, peer: IpAddr) -> IpAddr {
-        if !self.trusted_proxies.contains(&peer) {
-            return peer;
-        }
-        head.last_header("x-forwarded-for")
-            .and_then(|list| list.rsplit(',').next())
-            .and_then(|last| last.trim().parse().ok())
-            .unwrap_or(peer)
+        forwarded_address(
+            &self.trusted_proxies,
+            peer,
+            head.last_header("x-forwarded-for"),
+        )
     }
 
-    /// Count an attempt of `key`; the 429 reply when the key used its window (FR-017).
+    /// Count an attempt of `key`; the 429 reply when the key used its window (FR-017). Each
+    /// refusal is counted as `sign_in_rate` (#1742, FR-009).
     fn limited(&self, key: &str) -> Option<Reply> {
         let now_ms = u64::try_from(self.started.elapsed().as_millis()).unwrap_or(u64::MAX);
         let refused = lock(&self.limiter).hit(&key.to_owned(), now_ms).err()?;
+        self.metrics.refused(RefusalKind::SignInRate);
         let secs =
             refused.retry_after.as_secs() + u64::from(refused.retry_after.subsec_nanos() > 0);
         Some(Reply::error(429, "rate_limited").with(format!("Retry-After: {}", secs.max(1))))
@@ -692,7 +720,8 @@ impl AuthHttp {
         match result {
             Ok(issued) => issued_reply(&issued, secure),
             Err(Refusal::Replay(user)) => {
-                self.audit("refresh_replay", user.as_str(), "family revoked");
+                self.audit("refresh_replay", user.as_str(), "family revoked")
+                    .await;
                 cleared(refused(), secure)
             }
             Err(Refusal::Refused) => cleared(refused(), secure),
@@ -728,7 +757,8 @@ impl AuthHttp {
                     "local_link_redeem",
                     issued.user.as_str(),
                     "local access link",
-                );
+                )
+                .await;
                 issued_reply(&issued, secure)
             }
             Err(Refusal::Store(e)) => {
@@ -746,13 +776,17 @@ impl AuthHttp {
         }
     }
 
-    /// Append an audit entry; a failure is logged, never shown.
-    fn audit(&self, action: &str, actor: &str, detail: &str) {
+    /// Append an audit entry; a failure is logged, never shown. The store blocks (Postgres), so
+    /// the append runs on the blocking pool: from async code it would refuse (#1733).
+    async fn audit(&self, action: &'static str, actor: &str, detail: &str) {
         let now = (self.clock)();
         match NewAuditEntry::new(now, actor, action, "auth", detail) {
             Ok(entry) => {
-                if let Err(e) = self.audit.append(&entry) {
-                    tracing::warn!(error = %e, action, "audit entry not written");
+                let audit = Arc::clone(&self.audit);
+                match tokio::task::spawn_blocking(move || audit.append(&entry)).await {
+                    Ok(Ok(_)) => {}
+                    Ok(Err(e)) => tracing::warn!(error = %e, action, "audit entry not written"),
+                    Err(e) => tracing::warn!(error = %e, action, "audit entry not written"),
                 }
             }
             Err(e) => tracing::warn!(error = %e, action, "audit entry refused"),
@@ -794,7 +828,9 @@ pub fn is_auth_path(path: &str) -> bool {
 mod tests {
     use micold_core::orchestrator::signin::create_local_link;
     use micold_core::orchestrator::token::KeySet;
-    use micold_core::orchestrator::{MemoryAuditStore, MemoryAuthStore, TenantId};
+    use micold_core::orchestrator::{
+        AuditEntry, MemoryAuditStore, MemoryAuthStore, StoreError, TenantId,
+    };
 
     use super::*;
 
@@ -1029,6 +1065,59 @@ mod tests {
         // An untrusted peer's header is ignored.
         let stranger = IpAddr::from([192, 0, 2, 1]);
         assert_eq!(fx.http.client_address(&appended, stranger), stranger);
+    }
+
+    /// An audit store that, like the Postgres one (`StoreHandle::block_on`), cannot run from inside
+    /// an async task (#1733, #2126 M9 follow-up).
+    struct SyncOnlyAudit(MemoryAuditStore);
+
+    impl AuditStore for SyncOnlyAudit {
+        fn append(&self, entry: &NewAuditEntry) -> Result<AuditEntry, StoreError> {
+            let blocked = std::panic::catch_unwind(|| {
+                let rt = tokio::runtime::Builder::new_current_thread()
+                    .build()
+                    .unwrap();
+                rt.block_on(async {});
+            });
+            if blocked.is_err() {
+                return Err(StoreError::Unavailable {
+                    target: "<test>".to_owned(),
+                    reason: "runtime within runtime".to_owned(),
+                });
+            }
+            self.0.append(entry)
+        }
+        fn recent(&self, limit: u32, before: Option<i64>) -> Result<Vec<AuditEntry>, StoreError> {
+            self.0.recent(limit, before)
+        }
+        fn by_actor(&self, actor: &str, limit: u32) -> Result<Vec<AuditEntry>, StoreError> {
+            self.0.by_actor(actor, limit)
+        }
+    }
+
+    #[tokio::test]
+    async fn a_redeemed_local_link_is_audited_by_a_store_that_blocks() {
+        let fx = fixture(true);
+        let audit = Arc::new(SyncOnlyAudit(MemoryAuditStore::new(TenantId::default())));
+        let http = AuthHttp::new(
+            Arc::new(TokenIssuer::new(KeySet::generate().unwrap().1, 900, 3600)),
+            Arc::clone(&fx.store) as Arc<dyn AuthStore>,
+            Arc::clone(&audit) as Arc<dyn AuditStore>,
+            OriginAllowList::new([ORIGIN]).unwrap(),
+            true,
+            Arc::new(super::super::authn::unix_now),
+        );
+        let fx = Fixture {
+            http,
+            store: fx.store,
+            audit: fx.audit,
+        };
+        assert_eq!(status(&sign_in(&fx).await), "200");
+        let rows = audit.recent(10, None).unwrap();
+        assert!(
+            rows.iter().any(|r| r.action == "local_link_redeem"),
+            "{rows:?}"
+        );
     }
 
     #[tokio::test]

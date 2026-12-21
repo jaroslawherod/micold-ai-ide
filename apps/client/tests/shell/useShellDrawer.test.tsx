@@ -20,6 +20,7 @@ const input = (over: Partial<ShellDrawerInput> = {}): ShellDrawerInput => ({
   onOverview: jest.fn(),
   onOpenSession: jest.fn(),
   onOpenChanges: jest.fn(),
+  onOpenRuns: jest.fn(),
   modalOpen: false,
   onModalOpen: jest.fn(),
   onModalClose: jest.fn(),

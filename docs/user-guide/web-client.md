@@ -17,14 +17,32 @@ installs the last three at the versions the project uses). It creates a kind clu
 |---|---|
 | The orchestrator's client API, keeping its state in Postgres | `ws://127.0.0.1:8730/api/ws` |
 | The web client | `http://127.0.0.1:8731` |
-| One daemon, linked to the orchestrator | no address; it dials the orchestrator inside the cluster |
+| Two daemons, `local-0` and `local-1`, linked to the orchestrator: each a container `daemon-<i>` of the orchestrator pod with its own data directory `daemon-<i>/` | no address; they dial the orchestrator inside the cluster |
 | Postgres | none; only the orchestrator uses it |
+| The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, at most 2). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, and the daemon is listed; add your own project from there. The tests need a session
+orchestrator**, and both daemons are listed; add your own project to either from there. The tests need a session
 to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a second worktree and
-two sessions; you do not need it.
+two sessions on `local-0`; you do not need it.
+
+Each daemon container is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
+CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
+CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
+and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
+container has no requests or limits. To change them, set `daemons.resources` in a values file the
+chart reads, for the local stack `deploy/helm/micold/ci/local.yaml`:
+
+```yaml
+daemons:
+  resources:
+    requests: {cpu: 500m, memory: 512Mi}
+    limits: {cpu: "2", memory: 4Gi}
+```
+
+A key set to `null` removes that request or limit; a request removed while its limit stays becomes
+equal to the limit.
 
 Press `Ctrl+C` to stop: the cluster is kept. Running the command again reuses it, rebuilds the
 images and restarts the pods on them, and the web client lists the same projects, worktrees and
@@ -37,6 +55,9 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
+- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 1 to 8 (default 2, kind mode only). Any other
+  value is refused before the cluster is touched. Lowering it keeps the removed daemons' data
+  directories, and those daemons show offline.
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - After a reboot the cluster's node is stopped: run the command again and it starts the node and
@@ -45,6 +66,42 @@ a message to delete it first.
 - If the cluster is deleted (by hand, by a kind upgrade, or a container runtime reset), run the
   command again: it creates a new cluster that mounts the same data directory, so Postgres data,
   worktrees and sessions are back.
+  What comes back is the newest database dump in `dumps/` in the data directory. `local-stack-down`
+  (and an ephemeral stop) writes a dump first and notes it in `dumps/LAST_DOWN`; if that dump is
+  not the newest, the command warns that it is restoring a periodic snapshot and how old it is. A
+  snapshot is taken every 10 minutes, so after a cluster that was deleted without `local-stack-down`
+  you lose at most the last 10 minutes of changes. `local-stack-down` refuses, and deletes nothing,
+  when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
+  the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
+  the half-restored database) and then the command again.
+
+### Carrying an older local stack over
+
+A data directory from before the daemons ran as their own pods (it has `postgres/`, `orchestrator/`
+and `daemon-<i>/` side by side) is carried over in place by the same `mise run local-stack`, with
+no extra command or answer, whether its cluster still runs, its node is stopped, or the cluster is
+gone. The command stops the old stack, copies each daemon's directory and the orchestrator's into
+the new layout, moves the database into the new one through a dump of a copy, and checks that the
+projects, sessions and daemons are the same before it says `migration: verified`. Each step is
+recorded in `migration/state` in the data directory, so an interrupted run resumes where it stopped.
+A session that was running shows as after a daemon restart and can be started again.
+
+- The old directories are never changed or removed by the carry-over. If a check fails, the command
+  exits with the failed check and what to do, deletes the new cluster, and the previous release's
+  script still starts the old stack on the same data.
+- With `MICOLD_LOCAL_DAEMONS` below the old count, the extra `daemon-<i>` directories stay where they
+  are and the summary names them; raise the count and run again to bring them over.
+- It needs free space for one copy of the data, and says how much is missing if there is not enough.
+
+Once you are satisfied, free the old directories:
+
+```sh
+mise run local-stack-remove-old-layout          # lists what it would remove
+mise run local-stack-remove-old-layout -- --yes # removes only the old-layout paths
+```
+
+It refuses, and removes nothing, unless the carry-over was verified; after it the previous release's
+script can no longer start the old stack. `local-stack`, `local-stack-down` and a rerun never run it.
 
 Remove the cluster, or the cluster and its data, with:
 
@@ -87,13 +144,24 @@ starts a structured Claude Code session in it with a short first prompt, as **Ne
 issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
 the worktree).
 
-Claude Code in the daemon must be signed in once. On the local stack:
+Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
+summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
 
 ```sh
-kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-1 -c daemon -- claude auth login
 ```
 
-The sign-in is kept on the data volume for every later session.
+The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
+by name and names the ones that are not signed in.
+
+Coordinator pods, which the stack starts on demand (provisioned daemons), have no shell of yours to
+sign in from and their volume starts empty. They use a long-lived token instead: run `claude
+setup-token` once, save the token it prints in `~/.local/share/micold/local-stack/secrets/claude-token`
+(mode 600; under `MICOLD_LOCAL_DATA_DIR` when set) and run `mise run local-stack` again. The stack
+stores it as the Secret `micold-signin-claude`, and each coordinator pod hands it to Claude Code as
+`CLAUDE_CODE_OAUTH_TOKEN`. Without the file the stack says so at start, and those pods answer
+`Not logged in`.
 
 ## Without Kubernetes: local processes
 
@@ -128,10 +196,33 @@ worktree › session*. The project name goes to the Overview and the worktree na
 changes. The header's other actions are icon buttons; **Rename worktree** and **End session** are in
 its ⋮ menu.
 
+### As a viewer
+
+Someone with the **Viewer** role reads a session but does not change it. The transcript shows and
+updates live, as it does for anyone, but there is no composer below it (no prompt field and no model,
+effort or mode chips), the header has no ⋮ menu (no **Rename worktree** or **End session**), and a
+permission prompt or a question shows as information with no **Allow** or **Deny**. A terminal
+session shows the notice *You are a viewer: you can read this session, but not use its terminal*
+instead of the terminal; no terminal is opened for a viewer. Until the client knows the role (just
+after it connects) it shows the session the same way.
+
+The rest of the app is read only too. The sidebar and the drawer offer no **New session** button or
+Alt+N shortcut, no new worktree, **Add project**, project **Setup** or **Forget** action, and no setup
+status on a worktree row; the Overview's empty state has no **New session** or **Add project** button.
+The Changes view shows the diffs, but has no review bar (no **Send to session**), no **Mark reviewed**,
+no review drawer and no way to add a line comment. **Settings** opens (the back control works) and
+shows the notice *You are a viewer: you can read sessions, but settings are only for people who may
+change things* in place of its sections.
+
+When the owner changes your role, an open session shows or hides these controls within about five
+seconds, without a reload: raised to **Operator**, the composer, actions and the app-wide controls appear; lowered to
+**Viewer**, they vanish. An **Owner** or **Operator** sees the session as described above. The roles
+are in [Orchestrator mode](orchestrator-mode.md#manage-people-owner-only).
+
 ## Structured agent sessions
 
 Every new Claude Code session runs as a structured transcript instead of a terminal: in **New
-session**, pick **claude_code**, then **Start**. There is no checkbox: the New session button, the
+session**, pick **claude_code** among the **Agent** choices, then **Start**. There is no checkbox: the New session button, the
 new-session shortcut and a worktree started from an issue all start a structured session. Other
 providers, and **Terminal** (a plain shell), start in a terminal. A terminal Claude Code session is
 still available to API clients, which send `structured: false` on `create_session`. Sessions you
@@ -139,14 +230,42 @@ already had keep the kind they were created with.
 
 - **Not signed in**: when Claude Code on the daemon is not signed in, its reply says `Not logged in`
   and the transcript adds how to sign it in (`claude auth login` on the daemon's machine), which a
-  structured transcript cannot do itself.
+  structured transcript cannot do itself, with a link to the guide's setup section (Claude Code
+  routes). **Settings → Daemons → Connections** shows each daemon's sign-in state before you start
+  a session (see [the daemon configuration file](daemon-configuration.md#seeing-whether-claude-code-is-signed-in)).
 - **A start that failed**: a session whose start failed shows **This session did not start:** with
   the daemon's reason (the CLI not installed, its folder gone, or what the CLI said when it exited).
 
-- **Transcript**: the session shows its messages as they arrive, without a reload: your prompts, the
-  agent's replies (formatted: headings, lists, bold, inline code and code blocks), and status lines.
-  Tool calls and their results start collapsed; choose **Show details** to read one. A long entry may
-  be shortened, and the client says so.
+- **Transcript**: the session reads as a conversation, shown as the messages arrive, without a reload.
+  Your prompts sit in a bubble at the end of the line; the agent's replies start at the other end
+  beside one Micold avatar for each run of replies, with no "You" or "Assistant" caption lines
+  (screen readers still hear whose message it is). Status lines are muted. A long entry may be
+  shortened, and the client says so.
+- **Formatting**: the agent's replies, your own prompts and the plan on a permission card render
+  markdown: headings, bold, italic, strikethrough, inline code, code blocks, quotes, nested and
+  numbered lists, task lists with their checked state, and tables. A wide table or a long code line
+  scrolls sideways. Raw HTML shows as the text it is and never runs. Only `http`, `https` and
+  `mailto` links open, each in a new tab that cannot reach back into the client; any other link
+  shows as plain text. Images are never loaded: an image shows as its description, with a link to
+  its address when that is an `http` or `https` one.
+- **Code blocks**: each code block has a **Copy** button that copies the code exactly as written,
+  without the fence lines, and then says **Copied.** Where the browser refuses the clipboard, as it
+  may when you reach the client over plain `http` on a LAN address, the button says so instead:
+  select the code and copy it yourself. A finished block in one of these languages is colored:
+  shell (`bash`, `sh`, `shell`, `zsh`), TypeScript, JavaScript, JSON, Rust, Python, YAML, TOML and
+  INI, diff, Go, HTML and XML, CSS, SQL and Markdown, also under their usual short names (`ts`,
+  `py`, `golang`, `jsonc` and the like). A block still being written, a block with no or another
+  language, and a block over 20,000 characters stay plain.
+- **While the agent writes**: a reply grows in place, and the parts already shown stay where they
+  are. An open code block grows as code, without its fence characters. A link or an emphasis shows
+  as typed, such as `[text](http://ex` or `**word`, until it is complete, then as a link or in bold.
+  A table's header row shows as text until the dashed line under it arrives.
+- **Tool cards**: each tool call and its result are one card with the tool's name, a one-line summary
+  of what it was asked to do, and a status: **Running** while the result has not arrived, **Done**, or
+  **Failed** when the result is an error (an icon and the word, not colour alone). Cards start
+  collapsed; select a card, or focus it and press **Enter**, to read the input and the result as
+  written. A result whose call is not shown, such as one older than the entries drawn, is a card of
+  its own, and a call that never gets a result stays visible.
 - **Prompt**: write in the **Prompt** box under the transcript and press **Enter** or choose
   **Send**; **Alt+Enter** (**Option+Enter** on a Mac) or **Shift+Enter** adds a new line, and the hint
   beside **Send** names the keys for your system. On a touch-only device Enter adds a new line and only
@@ -176,20 +295,40 @@ already had keep the kind they were created with.
   offers **Approve and accept edits**, **Approve** or **Keep planning**; questions take one choice
   each, then **Answer**, or **Decline**. Once answered, here or in another window, the card says how
   it ended and the agent continues. A prompt the agent no longer needs says so.
-- **Effort**: the **Effort** chip beside **Send** names how hard the agent reasons and opens the
+  A card that waits for you is marked **Needs your answer** with a tinted fill and a thick edge on
+  its start side; it keeps the same buttons.
+- **Subagent runs in the transcript**: a subagent the agent starts shows as one group line under its
+  call: its type, how many entries it has and its state (running, finished, failed, or ended when
+  the CLI exited). **Show the run** opens its entries; **Hide the run** folds them. A permission
+  card from inside a subagent shows under the group line even while it is folded.
+- **The composer**: one bar under the transcript. The round **More actions** (+) button opens a menu
+  of **Attach**, **Slash commands**, **Permission mode**, **Effort** and **Expand editor**; **Permission
+  mode** and **Effort** show their chip below the bar. The **Model** chip always shows below the bar,
+  without the menu. The prompt field is a rounded pill with
+  attach, slash-command and expand icons at its end, and the round **Send** arrow sits beside it. The
+  line naming the send keys shows while the field has the focus.
+- **Effort**: the **Effort** chip (from the + menu) names how hard the agent reasons and opens the
   choices: **Default** (the agent's own), **Low**, **Medium**, **High**, **Extra high** or **Max**.
   **Escape** closes the choices without changing anything. The choice is kept with the session and
   every window shows it.
+- **Model**: the **Model** chip names the model the session runs on and opens the choices: **Default**
+  (Claude Code's own), **Sonnet**, **Opus** or **Haiku**; a name set elsewhere, such as a full model
+  name, shows as is and is listed too. The choice is kept with the session, also after a restart, and
+  applies from the next turn: a turn already running finishes on the model it started with. Every
+  window shows the change. If the change is refused, the chip says the model was not changed and why,
+  and keeps naming the session's model. A choice made while a turn runs is accepted at once; if Claude
+  Code refuses it when the turn ends, the chip goes back to the previous model without a message. With the client in Polish the chip reads **Model: ...** and the
+  default is **Domyślny**.
 - **Permission mode and Auto**: a structured Claude session runs in one permission mode: **Auto**,
   **Default** (asks as your rules say), **Accept edits**, **Plan** or **Bypass** (never asks). **A new
   structured session starts in Auto**, so it can run unattended without Bypass: Claude's own
   classifier approves routine requests (reading files, edits and commands that are clearly safe) and
   blocks the risky ones, which then reach you as the permission cards above.
   - **Choosing at the start**: in **New session**, once **claude_code** is picked, a **Permission
-    mode** list shows the five modes, each with a one-line description and **Auto** selected. Pick
-    another to start the session in it. The list is not shown for a terminal session, which has no
+    mode** dropdown shows **Auto** with its one-line description; open it to see the five modes and pick
+    another to start the session in it (**Bypass** asks first). The list is not shown for a terminal session, which has no
     permission mode.
-  - **Changing it later**: the **Mode** chip beside **Effort** under the transcript names the
+  - **Changing it later**: the **Mode** chip (from the + menu) names the
     session's mode; choose another from its list at any time. The change takes effect for the next
     request without a restart and without losing the conversation, and every window shows it. If the
     change is refused, the chip says the mode was not changed and why.
@@ -211,8 +350,10 @@ already had keep the kind they were created with.
     `set_permission_mode`; a `create_session` of a Claude session (structured unless it sends
     `structured: false`) that names none starts in Auto
     on a daemon that supports it, in Default on one that does not. The session's row carries
-    `auto_unavailable` after a fallback, and choosing a mode clears it.
-- Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode and set effort.
+    `auto_unavailable` after a fallback, and choosing a mode clears it. A client sets a session's
+    model with `set_model`: a name such as `sonnet`, `opus` or `haiku`, or none for Claude Code's
+    default. The session's row carries `model`, absent for the default.
+- Every signed-in user may start sessions, send prompts, answer permission prompts, set the permission mode, set effort and set the model.
 - **Usage and subagents**: the header above the transcript shows the session's tokens (input and
   output) and cost so far, and the subagents the agent started, with their state (running or
   finished). They show as a tree: each subagent with the type and description the agent gave it,
@@ -229,14 +370,17 @@ already had keep the kind they were created with.
   run** line, open or folded, so a question is never hidden. A run shows finished once its result
   arrives or the agent's turn ends (for example when you interrupt it), and while the transcript is
   closed.
-- **Raw events**: turn on **Show raw events** above the transcript to also see the agent's
+- **Run header**: above the transcript, and in view while it scrolls, the header shows the session's
+  title, a status pill (**Running**, **Needs your answer**, **Ended** or **Disconnected**; each has an
+  icon and a word, never colour alone) and the figures so far: tokens, cost, tool calls and subagents.
+- **Raw events**: turn on **Raw events** in the run header to also see the agent's
   thinking and the lines the CLI wrote that the transcript does not otherwise show, such as the
   session start and compaction markers. Each raw line starts collapsed under **Raw event**; **Show
   details** shows it exactly as the CLI wrote it. Turning the switch on or off reads the transcript
   again. The switch is off each time a session is opened. Subagent runs fold the same way with the
   switch on: a subagent's thinking and raw lines stay under its run. An orchestrator from before
   this switch ignores it: the transcript stays as it was, with nothing more shown.
-- **Pictures**: choose **Attach** to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
+- **Pictures**: choose **Attach** (the paperclip, or in the + menu) to pick pictures, or drop them on the prompt box. PNG, JPEG, GIF
   and WebP are accepted (judged by their content, not the file name); a message carries at most 20
   pictures, each at most 3,750,000 bytes (about 3.6 MiB), and at most 9 MiB together. Each shows as a
   chip you can remove before sending. A file that does not fit is refused with a line naming it and
@@ -254,10 +398,38 @@ change, without a reload. Sessions on an offline daemon stay on their (dimmed) c
 counted; a line under the counts says how many.
 
 - **A session line** on a card opens that session.
-- **The card** itself (anywhere outside its session lines) opens that worktree's changes.
+- **The card** itself (anywhere outside its session lines and its count) opens that worktree's changes.
+- **The count** in the card's top corner appears when two or more of the worktree's sessions are
+  running in parallel (working or waiting for you); pressing it opens that worktree's Runs screen.
 - **Keyboard**: **Tab** moves through each card and each of its session lines with a visible focus
   ring; **Enter** or **Space** opens what has focus.
 - With no session at all, the Overview says so and offers **New session** and **Add project**.
+
+## A worktree's runs
+
+The Runs screen lists one worktree's sessions in two groups: **Running in parallel** (working or
+waiting for you) and **Not running** (idle, errored or stopped), each with its count. It opens at
+`?runs=<worktree>` in the address, so reload and Back/Forward return to it; the arrow at its top
+goes back to the Overview.
+
+**Opening it**: when two or more of a worktree's sessions are running in parallel, its Overview card
+and its sidebar row show that number as a small count. Press the count to open the Runs screen. The
+count follows the sessions as they start and finish and disappears at one or none; sessions on an
+offline daemon are not counted, and a card or row showing last-known data has no count. Pressing the
+count does not open the card's changes or select the sidebar row. With the keyboard, **Tab** reaches
+the card's count, right after the card itself.
+
+- **A row** shows the session's name, its kind (structured or terminal), its state and, when it has
+  one, its effort. A session in error is marked with the word **Error** and a cross, so it is not
+  mistaken for an idle or stopped one. Pressing a row (or **Enter** or **Space** on it) opens that
+  session.
+- A session whose daemon cannot be reached stays in the list, marked **Unavailable**, cannot be
+  opened, and never counts as running.
+- A note at the top says the list shows the sessions the daemon is tracking now: older sessions are
+  not shown.
+- A worktree with no session says so and offers **New session**.
+
+Rows move between the groups as soon as a session changes state, without a reload.
 
 ## Sessions that need you
 
@@ -279,14 +451,31 @@ report their own session.
 
 ## Starting, typing in and ending sessions
 
-- **Start**: choose **New session** above the list, pick a kind (**Terminal** for a login shell, or
-  one of the agent providers the daemon offers) and a location, then **Start**. The dialog opens on
-  the worktree you selected in the sidebar, else the one of the session you have open, else the first
-  location, and on the daemon's default session kind (shown under the daemon in **Settings**), or
-  **Terminal** when it has none: from a selected worktree, **New session** then **Start** is enough.
-  Type in **Search locations** to list only the locations whose project, worktree or branch name
-  contains the text (case does not matter). Only locations on an online daemon are offered; with none
-  online the dialog says so and cannot be sent. The new session appears in the list and opens.
+- **Start from a worktree**: every worktree row in the sidebar, the project's **default worktree**
+  too, has a **New session in** *worktree* button (a plus) beside **Show changes**, on the row of a
+  worktree on an online daemon that exists on disk (a locked worktree has it; a missing or prunable
+  one, and the rows of an offline daemon, do not). It opens the dialog on its **Details** step for
+  that worktree, so activate it and press **Start**. With the keyboard, focus the row, press
+  **Shift+F10** (or the context-menu key) and **Enter**.
+- **Start from the dialog**: **New session** above the list opens it on the **Picker** step. **Search
+  locations** lists only the worktrees whose project, worktree or branch name contains the text (case
+  does not matter); the one you have picked stays listed. A **Recent** group comes first with the worktree
+  you selected in the sidebar, else the one of the session you have open, already picked; with neither,
+  the first usable worktree is picked and there is no Recent group. Below it each project is a group
+  showing its daemon, and each row shows the worktree, its branch and its number of sessions; the Recent row also shows its project, and every row's spoken name includes the project. A worktree
+  whose folder is missing or can be pruned is listed with its status but cannot be picked. Only
+  worktrees on an online daemon are listed; if the one you picked goes offline or is deleted it stays
+  as **Unavailable** and **Next** stays off until you pick another. **Down** and **Up** move the pick
+  through the rows, **Enter** in the search box (or **Next**) goes on, so a branch name, **Down** and
+  **Enter** need no pointer. **+ New worktree… (project)** starts the new-worktree dialog for the picked
+  (or only, else the Recent worktree's) project; the link names it.
+- **Details**: the step shows the worktree (project / worktree, branch and daemon) with **Change** to
+  go back to the list with it still picked, then the **Agent** as one row of choices (the agents the
+  daemon offers, then **Terminal**), starting on the daemon's default (shown under the daemon in
+  **Settings**), or **Terminal** when it has none. A structured agent also shows the **Permission mode**
+  list with the description of the chosen mode; every agent has an optional **First prompt**. It fits
+  a 1280 x 720 window without scrolling. **Start** waits until the daemon has answered; the new
+  session appears in the list and opens.
 - **Dialogs and Escape**: **Escape** closes the dialog on top, as its **Cancel** or **Close** would.
   A dialog busy with a request (its **Cancel** greyed out) stays open until the request ends.
 - **Type**: a terminal session shows a live terminal in a framed box. Until output arrives the box
@@ -308,7 +497,7 @@ report their own session.
   the one the header's name and actions belong to); click into the other pane, or its **Switch
   to** button, to make it the active one. **One pane** goes back to one terminal. Opening any other
   session shows it alone; coming back to one of the two shows both again.
-- **Dropping files**: unlike the desktop app, dropping a file onto a terminal does not paste its
+- **Dropping files**: dropping a file onto a terminal does not paste its
   path, because a browser does not tell the page where a dropped file lives. Paste a path as text
   instead.
 - **Switching sessions**: choosing another session in the list shows it at once; a terminal you
@@ -323,7 +512,7 @@ report their own session.
   text drawn over it.
 - **Rename worktree**: choose **Rename worktree** in the session header's ⋮ menu on a session to give it a name; clear the name to go back to its
   label, or **Untitled session**. The name belongs to the session's location (its worktree), so
-  sessions in the same worktree share it, as on the desktop. A session at the project root cannot
+  sessions in the same worktree share it. A session at the project root cannot
   be renamed.
 - **Lost connection**: the terminal says it is reconnecting, and typing while the connection is
   down is not sent: the client says so instead. Once it is back, the terminal resumes where it left
@@ -375,25 +564,25 @@ project added by path keeps its files. A private repository needs the daemon's o
   gets a local branch that tracks it.
 - **From a GitHub issue**: pick one of the project's open issues; type to narrow them by title or
   number (when the project has more open issues than the daemon holds, the search asks GitHub). The
-  branch is named from the issue as the desktop app named it, `<type>/<number>_<title>` (for example
+  branch is named from the issue, `<type>/<number>_<title>` (for example
   `fix/42_login-crashes-on-an-empty-password`; the type comes from the label: `bug` → `fix`,
   `documentation` → `docs`, otherwise `feat`), and you can change it before you create it.
 - **From a Jira ticket**: pick one of the open tickets of the project's Jira connection; type to
   narrow them by summary or key (when the daemon could not hold them all, the search asks Jira). The
-  branch is named as the desktop app named it, `<type>/<key>_<summary>` (for example
+  branch is named `<type>/<key>_<summary>` (for example
   `fix/abc-7_login-fails`; the type comes from the ticket's issue type or labels as for an issue), and
   you can change it.
 
   Jira is read by the daemon that owns the project, with the project's Jira connection from that
   daemon's settings and the API token in a file on the daemon's machine
-  (`<data dir>/jira/<project id>.token`, saved there by the desktop app); the web client never sees the
+  (`<data dir>/jira/<project id>.token`); the web client never sees the
   token. When Jira cannot be read the picker says why: Jira turned off on the daemon, no Jira
   connection for the project, no token file, the token refused, no access, offline, rate-limited, no
   answer in time, or an address that is not Jira Cloud.
 
 Creating a worktree can take a few minutes when the repository runs setup scripts or has
-submodules; the dialog says so while it waits. When it is done, the New session dialog opens with the
-new worktree already chosen.
+submodules; the dialog says so while it waits. When it is done, the New session dialog opens on its **Details** step for the
+new worktree.
 
 In the sidebar, in the Overview and in the New session dialog a project's own (first) worktree reads
 **default worktree**, not the project's name. The worktree of the session you have open, or have just
@@ -403,17 +592,17 @@ you pick in the navigation drawer is still the one **New session** opens on afte
 until you open a session in another worktree or reload; closing the drawer with Escape, a tap outside it or the browser's Back keeps the pick. A link `?session=…` to a session the sidebar
 has not listed yet is kept, and the session opens once it appears.
 
-When you choose an agent there (not **Terminal**), a **First prompt** field shows the daemon's
-default prompt template (Settings, **Default first prompt**) filled in for the new worktree: its
+When you choose an agent there (not **Terminal**), the **First prompt** field of the **Details** step shows the daemon's
+default prompt template (Settings, **Default first prompt**), or the project's own **Default prompt** when it has one, filled in for the new worktree: its
 issue or ticket number and title, branch, type and name, and for a GitHub issue its body as plain text (a Jira ticket has none).
 Change it as you like; **Start** sends exactly what the field holds. Leave it empty to send nothing.
-With no template on the daemon the field starts empty. The issue's title and body are filled in only while
+With no template on the daemon, and in a worktree that already existed, the field starts empty. The issue's title and body are filled in only while
 the branch keeps the name made from the issue. A **Structured transcript** session gets the prompt as its
 first message at once, and it shows once at the top of the transcript. In a terminal the prompt is typed once the agent is ready for input; it is
 not typed when the agent would first ask whether to trust the folder, or when it is not ready within
 the daemon's first-prompt wait. No prompt is sent when the session fails to start. The daemon's log
-says why (as for the
-desktop's first prompt: [agent tools](agent-tools.md), *The first prompt*).
+says why (see
+[agent tools](agent-tools.md), *The first prompt*).
 
 A worktree that is not in a normal state shows it beside its name: **folder missing** (its
 directory is gone), **locked**, or **can be pruned**.
@@ -567,8 +756,8 @@ tone so you can see where the page continues.
 In a window 600 px or wider the home screen has a navigation drawer at its start edge, 300 px wide, on
 a slightly different tone from the page, with a thin line between them. From the top it holds:
 
-- **New session**, a floating action button with a plus icon. It opens the New session dialog, on
-  the worktree selected in the tree if there is one. While no daemon is online it is greyed out and
+- **New session**, a floating action button with a plus icon. It opens the New session dialog on its
+  list, with the worktree selected in the tree picked if there is one. While no daemon is online it is greyed out and
   its tooltip says why.
 - **Overview**, which shows the Overview; it is highlighted while the Overview is shown.
 - A **filter** box: type part of a project's name, a worktree's name or branch, or a session's name, and
@@ -731,17 +920,50 @@ side swap: **Left** widens the drawer and opens a tree row, **Right** narrows it
   has to report it first. Hover over the label (a tooltip) or use a screen reader for every window; a window already past
   its reset is left out.
 
+## Coordinators
+
+The navigation drawer's **Coordinators** section lists your coordinators and offers **New
+coordinator**; a coordinator's page has its own address (`/coordinator?id=…`). See [Coordinators
+and their state area](coordinators.md#in-the-web-client). A project's repositories are in Settings
+› Projects ([Projects and their repositories](projects.md)).
+
+A coordinator's row carries a badge with the number of its questions waiting for you; the status
+bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
+coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
+answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)).
+
 ## Settings
 
-**Settings** in the top app bar opens the Settings page. It shows the same navigation drawer as the
-Overview, beside the page from 600 px and as the modal drawer below, so a session or project in it
-opens on the home screen. On a phone the page has two menu buttons: **Open navigation** (the
-drawer) and **Open the settings sections**. It has its own address (`/settings`, with the
-section in `?section=`, for example `/settings?section=tokens`), so you can bookmark a section, and
-the browser's **Back** returns to where you were. The page has five sections, listed beside the
-content on a wide window; below 600 px the list is a page of its own, a section opens over it, and
-the arrow at the top (or **Back**) returns to the list, and the menu button beside it opens a drawer
-with the sections, so you can go straight to another one.
+**Settings** in the top app bar opens the Settings page. It fills the whole window: the navigation
+drawer and the top app bar are not shown. The arrow at the top left (**Close settings**) returns to
+the page you came from, or to the Overview when you opened Settings from its address; the browser's
+**Back** does the same. The page has its own address (`/settings`, with the section in `?section=`,
+for example `/settings?section=tokens`), so you can bookmark a section; opening it scrolls to that
+section.
+
+The page is one scrolling column of cards. Each of its sections (Account, Appearance, Projects,
+Daemons, Integrations and Tokens, and Users for an owner) is a card with its title, and each group inside a section is a card
+of its own with a title and an outline, so you see where one ends and the next starts. A screen
+reader lists every card as a named region, and Tab moves through them in the order you see them.
+The section index stays in place while the cards scroll: on a wide window it is a column beside
+them, below 600 px a row of chips under the title. Picking a section scrolls to its card, and the
+index marks the section you are looking at.
+
+### Projects
+
+One card per project, with its name and identity at the top; the arrow at its right hides and shows
+its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
+GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
+**Jira**, **Default prompt**, **Environment variables** and **Placements** (the daemons that may run it, with its folder
+on each). Each group has its own save button and saves on its own: when a save is refused, the
+reason shows in that group, and what you typed in the other groups stays. A project no daemon has
+any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials
+that go with it. **Add a project by its identity**, at the end, adds one the sidebar does not have.
+
+The project list follows the sidebar: it loads when you open Settings, reloads when a project is
+added or forgotten (in this window or another), and checks again every 5 seconds while it is open.
+When it cannot be read it says so and offers **Retry loading projects**, instead of saying there are
+no projects.
 
 ### Account
 
@@ -772,6 +994,13 @@ save.
   brace, is not saved: the line under the box names the placeholder and lists the valid ones, and
   the daemon keeps its previous template.
   A new worktree's session step fills it in as its **First prompt** (see *Projects and worktrees*).
+- **Default prompt (per project).** A project's card in **Projects** has a **Default prompt** group:
+  a box holding the text a new session in that project starts from, **in place of** the daemon's
+  default first prompt (it does not add to it). It takes the same placeholders and the same rules; a
+  count beside the box shows its length against the limit (8000 characters). **Save default prompt**
+  stores it; a text with an unknown placeholder, a lone brace or too many characters is refused with
+  the reason shown and nothing is stored. **Clear default prompt** removes it, and the daemon's default
+  first prompt applies again. Only the users who may change the project's other settings can change it.
 - **Environment include.** Each daemon's section has a switch, a script path and a timeout in
   seconds. While the switch is on, the daemon sources that shell script before it starts a session
   and gives the session the variables the script sets (for example your version manager's `PATH`).
@@ -794,15 +1023,21 @@ save.
   since the owner set that file on the machine. The script runs at the daemon's next start, not
   on save; the restart note then shows. A container or pod daemon, and a daemon started without a
   configuration file, cannot be changed here: its script is set where it is provisioned.
-- **Daemons.** The top of the section lists every daemon the orchestrator knows, online or not, with
+- **Daemons.** The **Connections** card at the top of the section lists every daemon the orchestrator knows, online or not, with
   its kind, protocol version and when it last answered, as a relative time ("Last seen 3 hours
   ago"); point at it or reach it with Tab for the full date and time. **Reconnect** ends a linked daemon's link;
   the daemon dials again by itself within a few seconds, and the row shows it offline and online
   again. **Forget** is for a daemon that is not linked: after you confirm it leaves the list and its
   projects and sessions disappear from the web client. Nothing on the daemon's machine is removed,
   and a daemon that is still running links again by itself. A linked daemon cannot be forgotten.
-  Adding a new daemon from here is not available yet (enrollment is tracked in #1729); a daemon
-  is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
+  Adding a daemon you install yourself is not available here (enrollment is tracked in #1729); that
+  daemon is added in its `daemon.toml` (see [daemon configuration](../daemon.md)).
+- **Provisioned daemons.** Below Connections, a card lists the daemons the orchestrator creates
+  itself in its cluster. An owner adds one with **Add provisioned daemon** (name, image, CPU,
+  memory, storage, an optional project repository and the secrets it may receive), starts it and
+  watches the start's steps, and stops or removes it after a confirmation that names the sessions
+  or objects affected. A failed start shows its step and cause. Anyone else only reads the list.
+  See [provisioned daemons](provisioned-daemons.md).
 ### Integrations
 
 For each online daemon:
@@ -837,8 +1072,24 @@ The orchestrator's own named GitHub tokens, then each online daemon's GitHub tok
   that repository.
 
 The GitHub API address, the container name and the GitHub tokens option of a Kubernetes deployment
-(which delivers the desktop's stored tokens into the pod) are daemon configuration and are not
+(which delivers stored GitHub tokens into the pod) are daemon configuration and are not
 changed from the web client.
+
+### Users
+
+Only an owner has this section; for an operator or a viewer there is no **Users** entry, and
+opening `/settings?section=users` says that only an owner can manage users (the orchestrator refuses
+the list to anyone else). It lists every active user with their name, when they were added, their
+role (**Owner**, **Operator** or **Viewer**) and each sign-in they have linked: the provider, the email
+the provider reported when it did, and **not verified** when the provider did not confirm the email.
+Below 600 px each user is a card.
+
+- **Change a role.** Pick another role in the user's row. It applies at the user's next message.
+- **Remove a user.** **Remove** asks first, naming the user. Confirming ends their open sessions at
+  once and they cannot sign in again unless they are invited again.
+- **The last owner.** Demoting or removing the only owner is refused with "The last owner cannot be
+  changed." and nothing changes. If another owner changed the same user a moment earlier, the
+  list is read again and you see how it stands.
 
 ## The connection
 
@@ -879,3 +1130,24 @@ is for design and testing work, not for your real sessions.
 
 Choose English or Polski in **Settings › Appearance**; every message of the client is translated.
 Until you choose, the client follows your browser's language.
+
+## The memory warning
+
+When a daemon uses more than 85% of the memory limit of the cgroup it runs in, the sidebar shows a
+warning under that daemon's name: `Memory is nearly full on <daemon>: <percent>% of <limit> MiB in
+use.` Free memory by stopping sessions or builds you do not need; the warning goes away once use
+falls to 85% or below. The figure is read from the orchestrator every 30 seconds.
+
+A daemon that has no cgroup memory figures (macOS, or a host without cgroup files) shows no
+warning and no error.
+
+### Sessions after a daemon restart
+
+When a daemon restarts, it resumes the sessions that were running, with the same id and worktree.
+Two things can show on a session's row in the sidebar:
+
+- **Waiting for memory.** The daemon holds a session back while the host has too little free memory
+  to start it, and starts it once memory frees up. Nothing to do; the badge goes away on its own.
+- **Lost to an out-of-memory kill.** The kernel killed the session's process because the cgroup ran
+  out of memory. Choose the dismiss button on the row to clear the marker. The marker also clears
+  when the session ends normally, and it stays through further daemon restarts until you dismiss it.

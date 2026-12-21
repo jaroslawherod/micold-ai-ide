@@ -7,6 +7,7 @@
 
 pub mod attach;
 pub mod classify;
+pub mod commands;
 pub mod content;
 pub mod diff;
 pub mod log;

@@ -719,3 +719,62 @@ fn claude_starts_as_continuation_only_for_a_leading_clear_command() {
     assert!(!ClaudeProvider.starts_as_continuation(config.path(), cwd, empty));
     assert!(!ClaudeProvider.starts_as_continuation(config.path(), cwd, Uuid::from_u128(4)));
 }
+
+#[test]
+fn recorded_events_replay_only_real_messages() {
+    let tmp = tempfile::tempdir().unwrap();
+    let id = fixed_id();
+    write_transcript(
+        tmp.path(),
+        "/repo/replay",
+        id,
+        "{\"type\":\"ai-title\",\"aiTitle\":\"t\"}\n\
+         {\"type\":\"user\",\"message\":{\"content\":\"kept\"}}\n\
+         {\"type\":\"user\",\"isCompactSummary\":true,\"message\":{\"content\":\"summary\"}}\n\
+         {\"type\":\"user\",\"isVisibleInTranscriptOnly\":true,\"message\":{\"content\":\"note\"}}\n\
+         {\"type\":\"user\",\"isMeta\":true,\"message\":{\"content\":\"meta\"}}\n\
+         {\"type\":\"assistant\",\"isSidechain\":true,\"message\":{\"content\":[]}}\n\
+         {\"type\":\"assistant\",\"message\":{\"content\":[]}}\n",
+    );
+    let events = ClaudeProvider.recorded_events(tmp.path(), Path::new("/repo/replay"), id);
+    assert_eq!(events.len(), 2, "{events:?}");
+    assert!(events[0].contains("kept"));
+}
+
+#[test]
+fn recorded_events_read_only_the_tail_a_stream_can_hold() {
+    // A transcript larger than the saved-history bound: the oldest message is not read, the
+    // newest are, and a line cut by the bound is dropped whole.
+    let tmp = tempfile::tempdir().unwrap();
+    let id = fixed_id();
+    let path = write_transcript(
+        tmp.path(),
+        "/repo/big",
+        id,
+        "{\"type\":\"user\",\"message\":{\"content\":\"OLDEST\"}}\n",
+    );
+    let filler = format!(
+        "{{\"type\":\"system\",\"pad\":\"{}\"}}\n",
+        "x".repeat(1024 * 1024)
+    );
+    let mut file = std::fs::OpenOptions::new()
+        .append(true)
+        .open(&path)
+        .unwrap();
+    let writes = micold_core::structured::MAX_EVENTS_FILE_BYTES / filler.len() as u64 + 2;
+    for _ in 0..writes {
+        std::io::Write::write_all(&mut file, filler.as_bytes()).unwrap();
+    }
+    std::io::Write::write_all(
+        &mut file,
+        b"{\"type\":\"user\",\"message\":{\"content\":\"NEWEST\"}}\n",
+    )
+    .unwrap();
+    drop(file);
+    assert!(
+        std::fs::metadata(&path).unwrap().len() > micold_core::structured::MAX_EVENTS_FILE_BYTES
+    );
+    let events = ClaudeProvider.recorded_events(tmp.path(), Path::new("/repo/big"), id);
+    assert_eq!(events.len(), 1, "{}", events.len());
+    assert!(events[0].contains("NEWEST"));
+}

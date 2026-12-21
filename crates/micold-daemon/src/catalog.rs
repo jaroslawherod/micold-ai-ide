@@ -15,6 +15,7 @@
 use micold_core::agent_run::AgentSignal;
 use micold_core::attach::{cap_per_location, AttachOutcome, RefuseReason};
 use micold_core::attention::{NotificationKind, NotificationKinds};
+use micold_core::depth::{Depth, Standing};
 use micold_core::occupancy::{occupancy, refusal_text, Additional, ExistingSession, Occupancy};
 use std::collections::{BTreeSet, HashSet};
 use std::io;
@@ -218,6 +219,8 @@ pub struct Catalog {
     /// The SSH host aliases of github.com the user's machine resolved (#1475), shared with
     /// [`crate::state::DaemonState`], for the repository a project row names (#2126).
     github_aliases: Arc<Mutex<std::collections::BTreeSet<String>>>,
+    /// The per-session record files of a daemon that keeps no catalog on disk (#2309, FR-007).
+    records: Option<crate::session_records::RecordSync>,
 }
 
 /// What a project's git config says about it: its identity and its GitHub repository.
@@ -366,7 +369,7 @@ impl Catalog {
     ) -> Self {
         let loaded = project_store.load();
         let settings = settings_store.load();
-        Self {
+        let mut catalog = Self {
             workspace: loaded.workspace,
             settings: settings.settings,
             project_store: Some(Arc::new(OrderedStore::new(project_store))),
@@ -377,7 +380,10 @@ impl Catalog {
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
             github_aliases: Arc::default(),
-        }
+            records: None,
+        };
+        catalog.fill_session_standings();
+        catalog
     }
 
     /// Adopt the catalog from the conventional per-user locations. Falls back to an ephemeral,
@@ -405,7 +411,77 @@ impl Catalog {
             daemon: WireDaemonId::local(),
             identities: Mutex::default(),
             github_aliases: Arc::default(),
+            records: None,
         }
+    }
+
+    /// Keep one record file per session under `data_dir/sessions` from now on (#2309, FR-007),
+    /// for a daemon that keeps no catalog on disk. Returns the store, to restore from.
+    pub fn enable_session_records(
+        &mut self,
+        data_dir: &Path,
+    ) -> Arc<crate::session_records::SessionRecords> {
+        let records = Arc::new(crate::session_records::SessionRecords::at(data_dir));
+        self.records = Some(crate::session_records::RecordSync::new(Arc::clone(
+            &records,
+        )));
+        records
+    }
+
+    /// The record store, when this daemon keeps one.
+    pub fn session_records(&self) -> Option<Arc<crate::session_records::SessionRecords>> {
+        self.records.as_ref().map(|r| Arc::clone(r.records()))
+    }
+
+    /// Queue the differences between the sessions held and their record files (#2309). Never
+    /// touches the disk itself: a writer thread does.
+    fn sync_records(&self) {
+        if let Some(records) = &self.records {
+            records.sync(
+                self.workspace
+                    .sessions
+                    .iter()
+                    .flat_map(|(project, list)| list.iter().map(move |s| (project.as_path(), s))),
+            );
+        }
+    }
+
+    /// Add the sessions a daemon's record files hold for `project` that this catalog does not
+    /// know, with the settings they were stored with and without claiming a main (the record
+    /// holds the flag). Returns how many were added (#2309, FR-008).
+    pub fn adopt_recorded_sessions(&mut self, project: &Path, recorded: Vec<Session>) -> usize {
+        let known = self.known_session_ids(project);
+        let list = self
+            .workspace
+            .sessions
+            .entry(project.to_path_buf())
+            .or_default();
+        let before = list.len();
+        for mut session in recorded {
+            if session.archived || known.contains(&session.id.0) {
+                continue;
+            }
+            // One main per location: a record never takes a main another session already holds.
+            if session.main
+                && list
+                    .iter()
+                    .any(|s| s.main && !s.archived && s.location == session.location)
+            {
+                session.main = false;
+            }
+            // What the record holds is on disk: the first sync need not write it, a later
+            // removal still removes it.
+            if let Some(records) = &self.records {
+                records.seed(project, &session);
+            }
+            list.push(session);
+        }
+        let added = list.len() - before;
+        if list.is_empty() {
+            self.workspace.sessions.remove(project);
+        }
+        self.fill_session_standings();
+        added
     }
 
     /// Whether the catalog is written to disk: not once the daemon runs stateless (#2126 M9).
@@ -575,6 +651,7 @@ impl Catalog {
                     worktrees,
                     sessions,
                     clone: None,
+                    area: p.area.clone(),
                 }
             })
             .collect();
@@ -977,9 +1054,18 @@ impl Catalog {
         provider: AiCli,
         structured: Option<bool>,
         additional: Additional,
+        standing: Standing,
     ) -> Result<SessionId, CreateSessionError> {
         let (kind, mode) = new_session_kind(provider, structured)?;
-        self.create_session_in_mode(project, worktree_dir, provider, kind, mode, additional)
+        self.create_session_in_mode(
+            project,
+            worktree_dir,
+            provider,
+            kind,
+            mode,
+            additional,
+            standing,
+        )
     }
 
     /// [`Self::create_session`] of a session of `kind`, refused before anything is written when
@@ -992,6 +1078,7 @@ impl Catalog {
         provider: AiCli,
         kind: SessionKind,
         additional: Additional,
+        standing: Standing,
     ) -> Result<SessionId, CreateSessionError> {
         self.create_session_in_mode(
             project,
@@ -1000,11 +1087,13 @@ impl Catalog {
             kind,
             PermissionMode::Default,
             additional,
+            standing,
         )
     }
 
     /// [`Self::create_session_of_kind`] in permission mode `mode` (#942, FR-013), refused before
     /// anything is written for a terminal session in a mode other than Default (FR-018).
+    #[allow(clippy::too_many_arguments)] // the session's own fields, and its stored standing (2414)
     pub fn create_session_in_mode(
         &mut self,
         project: &Path,
@@ -1013,6 +1102,7 @@ impl Catalog {
         kind: SessionKind,
         mode: PermissionMode,
         additional: Additional,
+        standing: Standing,
     ) -> Result<SessionId, CreateSessionError> {
         kind.check(provider).map_err(CreateSessionError::Kind)?;
         kind.check_mode(mode).map_err(CreateSessionError::Mode)?;
@@ -1027,6 +1117,8 @@ impl Catalog {
         // so nothing here re-decides it.
         let mut session = Session::start_new_of_kind(location, provider, kind);
         session.permission_mode = mode;
+        // The role and depth are stored with the session and never recomputed (spec 2414 FR-001).
+        session.standing = Some(standing);
         let id = session.id;
         let list = self
             .workspace
@@ -1152,6 +1244,22 @@ impl Catalog {
             mark_conversation_archived(&project, session, superseded);
         }
         Ok(true)
+    }
+
+    /// The session that holds `worktree_dir` of `project`, and whether its lifecycle says it
+    /// runs or is about to (#2460 FR-009: a coordinator session that ended is replaced).
+    pub fn occupant(&self, project: &Path, worktree_dir: &str) -> Option<(SessionId, bool)> {
+        let Occupancy::Taken(existing) = self.occupancy(project, &location_of(worktree_dir)) else {
+            return None;
+        };
+        let live = self
+            .workspace
+            .find_session(existing.id)
+            .is_some_and(|(_, session)| {
+                session.lifecycle.is_live()
+                    || session.lifecycle == SessionLifecycle::WaitingForMemory
+            });
+        Some((existing.id, live))
     }
 
     /// Whether `location` of `project` has an un-archived session (feature 776).
@@ -1732,7 +1840,7 @@ impl Catalog {
     fn edit_worktree_parents<R>(
         &mut self,
         project: &Path,
-        rule: impl FnOnce(&mut wp::Ids, &mut wp::Links) -> (bool, R),
+        rule: impl FnOnce(&mut wp::Ids, &mut wp::Links, &mut wp::Roles) -> (bool, R),
     ) -> io::Result<R> {
         let mut ids = self
             .workspace
@@ -1744,7 +1852,12 @@ impl Catalog {
             .worktree_parents
             .remove(project)
             .unwrap_or_default();
-        let (changed, out) = rule(&mut ids, &mut links);
+        let mut roles = self
+            .workspace
+            .worktree_roles
+            .remove(project)
+            .unwrap_or_default();
+        let (changed, out) = rule(&mut ids, &mut links, &mut roles);
         if !ids.is_empty() {
             self.workspace
                 .worktree_ids
@@ -1754,6 +1867,11 @@ impl Catalog {
             self.workspace
                 .worktree_parents
                 .insert(project.to_path_buf(), links);
+        }
+        if !roles.is_empty() {
+            self.workspace
+                .worktree_roles
+                .insert(project.to_path_buf(), roles);
         }
         if changed {
             self.persist()?;
@@ -1768,7 +1886,9 @@ impl Catalog {
         project: &Path,
         live: &BTreeSet<String>,
     ) -> io::Result<()> {
-        self.edit_worktree_parents(project, |ids, links| (wp::reconcile(ids, links, live), ()))
+        self.edit_worktree_parents(project, |ids, links, roles| {
+            (wp::reconcile(ids, links, roles, live), ())
+        })
     }
 
     /// Record a worktree just created: a fresh id, and `parent` as its link when given.
@@ -1776,19 +1896,19 @@ impl Catalog {
         &mut self,
         project: &Path,
         dir_name: &str,
-        parent: Option<&wp::ParentChoice>,
+        parent: Option<&wp::Placement>,
     ) -> io::Result<()> {
-        self.edit_worktree_parents(project, |ids, links| {
-            wp::record(ids, links, dir_name, parent);
+        self.edit_worktree_parents(project, |ids, links, roles| {
+            wp::record(ids, links, roles, dir_name, parent);
             (true, ())
         })
     }
 
     /// The worktree `dir_name` was deleted: tombstone its children, drop its own entries.
     pub fn forget_worktree_parent(&mut self, project: &Path, dir_name: &str) -> io::Result<()> {
-        self.edit_worktree_parents(project, |ids, links| {
+        self.edit_worktree_parents(project, |ids, links, roles| {
             let known = ids.contains_key(dir_name);
-            wp::forget(ids, links, dir_name);
+            wp::forget(ids, links, roles, dir_name);
             (known, ())
         })
     }
@@ -1810,6 +1930,68 @@ impl Catalog {
                 .get(project)
                 .unwrap_or(&empty_links),
         )
+    }
+
+    /// The stored role and depth of each worktree of `project` that has an id, by directory name
+    /// (spec 2414 FR-007): a worktree from before the feature reads as a worker.
+    pub fn worktree_standings(
+        &self,
+        project: &Path,
+    ) -> std::collections::BTreeMap<String, Standing> {
+        let (empty_ids, empty_links, empty_roles) =
+            (wp::Ids::new(), wp::Links::new(), wp::Roles::new());
+        wp::standings(
+            self.workspace
+                .worktree_ids
+                .get(project)
+                .unwrap_or(&empty_ids),
+            self.workspace
+                .worktree_parents
+                .get(project)
+                .unwrap_or(&empty_links),
+            self.workspace
+                .worktree_roles
+                .get(project)
+                .unwrap_or(&empty_roles),
+        )
+    }
+
+    /// What a session created at `worktree_dir` (empty is the project root) is stored as: a worker
+    /// at the depth of that location (spec 2414 FR-002). For a session the app, a run or a review
+    /// creates, which names no depth of its own.
+    pub fn location_standing(&self, project: &Path, worktree_dir: &str) -> Standing {
+        if worktree_dir.is_empty() {
+            return Standing::worker(Depth(0));
+        }
+        Standing::worker(
+            self.worktree_standings(project)
+                .get(worktree_dir)
+                .map_or(Depth(1), |s| s.depth()),
+        )
+    }
+
+    /// Give every session that was stored without a role and depth the migration standing: a
+    /// worker at the depth of its location (spec 2414 FR-007). Returns how many it filled.
+    pub fn fill_session_standings(&mut self) -> usize {
+        let mut filled = 0;
+        let projects: Vec<PathBuf> = self.workspace.sessions.keys().cloned().collect();
+        for project in projects {
+            let standings = self.worktree_standings(&project);
+            let Some(list) = self.workspace.sessions.get_mut(&project) else {
+                continue;
+            };
+            for session in list.iter_mut().filter(|s| s.standing.is_none()) {
+                let depth = match &session.location {
+                    SessionLocation::Default => Depth(0),
+                    SessionLocation::Worktree(dir) => {
+                        standings.get(dir).map_or(Depth(1), |s| s.depth())
+                    }
+                };
+                session.standing = Some(Standing::worker(depth));
+                filled += 1;
+            }
+        }
+        filled
     }
 
     /// The worktree ids of `project`, by directory name.
@@ -1882,6 +2064,48 @@ impl Catalog {
         self.persist()
     }
 
+    /// Register a coordinator's state area repository as a project tagged `area` (#2460 FR-017,
+    /// FR-018), persisting. Unlike [`Self::add_project`] it does not make the project the active
+    /// one: no user opened it. An already-known path keeps its record and gets the tag.
+    pub fn register_area_project(
+        &mut self,
+        path: &Path,
+        area: micold_core::project::CoordinatorAreaTag,
+        scanner: &dyn FolderScanner,
+    ) -> io::Result<()> {
+        let path = micold_core::project::canonicalize_best_effort(path);
+        let projects = &mut self.workspace.projects;
+        match projects.iter_mut().find(|p| p.path == path) {
+            Some(known) => known.area = Some(area),
+            None => {
+                let available = if scanner.is_available(&path) {
+                    micold_core::project::Availability::Available
+                } else {
+                    micold_core::project::Availability::Unavailable
+                };
+                let mut project = micold_core::project::Project::new(
+                    path.clone(),
+                    scanner.is_git_repo(&path),
+                    available,
+                );
+                project.display_name = area.name.clone();
+                project.area = Some(area);
+                projects.push(project);
+            }
+        }
+        self.persist()
+    }
+
+    /// The coordinator whose state area `path` is, when it is one (#2460 FR-018).
+    pub fn area_of(&self, path: &Path) -> Option<micold_core::project::CoordinatorAreaTag> {
+        let path = micold_core::project::canonicalize_best_effort(path);
+        self.workspace
+            .projects
+            .iter()
+            .find(|p| p.path == path)
+            .and_then(|p| p.area.clone())
+    }
+
     /// Re-read project `path`'s folder facts once its clone has landed (#2081), forget its cached
     /// identity and persist.
     pub fn rescan_project(&mut self, path: &Path, scanner: &dyn FolderScanner) -> io::Result<()> {
@@ -1916,6 +2140,9 @@ impl Catalog {
     pub fn forget_project(&mut self, path: &Path) -> io::Result<Vec<SessionId>> {
         let ids = self.workspace.session_ids_of_project(path);
         self.workspace.forget(path);
+        if let Some(records) = &self.records {
+            records.records().remove_project(path);
+        }
         self.persist()?;
         // Delete the project's per-project state file so its session records are durably discarded
         // and cannot be reloaded if the folder is re-opened (feature 014, FR-005/FR-012). A no-op for
@@ -2144,6 +2371,16 @@ impl Catalog {
         // FR-005); the catalog change the exit already broadcasts carries it.
         micold_core::agent_run::stop_running(&mut session.agents);
         let action = supervise_exit(session, outcome);
+        // A clean exit ends the run normally; a spent crash-loop budget settles it `Failed`; neither
+        // is resumed by a later restart (#2383, FR-010, FR-011).
+        let ended = match action {
+            SupervisionAction::Stop => session.end_run(true),
+            SupervisionAction::GiveUp => session.end_run(false),
+            SupervisionAction::Restart => false,
+        };
+        if ended {
+            self.persist_run_record(id);
+        }
         Some((project, action, cwd, mode, provider))
     }
 
@@ -2161,7 +2398,21 @@ impl Catalog {
             session.lifecycle = SessionLifecycle::Idle;
         }
         micold_core::agent_run::stop_running(&mut session.agents);
+        // A user stop is not resumed after a restart, and ends the run normally (#2383, FR-010).
+        let changed = session.end_run(true);
+        if changed {
+            self.persist_run_record(id);
+        }
         Some(project)
+    }
+
+    /// Write the run record fields (`was_running`, `resume_attempts`, `lost_to_oom`) of `id` after
+    /// they changed in memory (#2383, T031). A failed write is logged: the process state it
+    /// describes already changed and the next write carries the same fields.
+    fn persist_run_record(&self, id: SessionId) {
+        if let Err(err) = self.persist() {
+            tracing::warn!(session = %id.0, %err, "could not persist the session's run record");
+        }
     }
 
     /// Mark a session `Running` **iff** it is currently `Restarting` — a respawned process that has
@@ -2194,11 +2445,113 @@ impl Catalog {
     /// `Restarting` is the only state that means anything.
     pub fn mark_session_running(&mut self, id: SessionId) -> Option<PathBuf> {
         let (project, session) = self.workspace.find_session_mut(id)?;
-        if matches!(session.lifecycle, SessionLifecycle::Running) {
-            return None;
-        }
+        let started = !session.was_running;
+        session.was_running = true;
+        let announced = !matches!(session.lifecycle, SessionLifecycle::Running);
         session.mark_running();
-        Some(project)
+        if started {
+            // Durable before anything can kill the daemon: a restart resumes what this says ran
+            // (#2383, FR-010).
+            self.persist_run_record(id);
+        }
+        announced.then_some(project)
+    }
+
+    /// Settle `id` `Failed` for a resume budget spent (#2383, research D7): it is not resumed by a
+    /// later restart either, and the reason is the one [`micold_core::resume::give_up_reason`]
+    /// words. `false` for an unknown or archived session.
+    pub fn give_up_resume(&mut self, id: SessionId, reason: String, attempts: u8) -> bool {
+        let Some((_, session)) = self.workspace.find_session_mut(id) else {
+            return false;
+        };
+        if session.archived {
+            return false;
+        }
+        session.lifecycle = SessionLifecycle::Failed { reason, attempts };
+        session.was_running = false;
+        self.persist_run_record(id);
+        true
+    }
+
+    /// Queue `id` for a resume that waits for memory (#2383, T031): only from
+    /// `InterruptedResumable`. `false` when it was not.
+    pub fn queue_resume(&mut self, id: SessionId) -> bool {
+        let Some((_, session)) = self.workspace.find_session_mut(id) else {
+            return false;
+        };
+        if !matches!(session.lifecycle, SessionLifecycle::InterruptedResumable) {
+            return false;
+        }
+        session.lifecycle = SessionLifecycle::WaitingForMemory;
+        true
+    }
+
+    /// Flag `ids` as lost to an OOM kill and persist once (#2383, FR-011); the ones changed.
+    pub fn flag_lost_to_oom(&mut self, ids: &[SessionId]) -> usize {
+        let mut changed = 0;
+        for &id in ids {
+            if let Some((_, session)) = self.workspace.find_session_mut(id) {
+                if !session.lost_to_oom {
+                    session.lost_to_oom = true;
+                    changed += 1;
+                }
+            }
+        }
+        if changed > 0 {
+            if let Err(err) = self.persist() {
+                tracing::warn!(%err, "could not persist the lost-to-OOM flags");
+            }
+        }
+        changed
+    }
+
+    /// Clear the lost-to-OOM marker of `id` because the user dismissed it (#2383, FR-011) and
+    /// persist; whether it was set. An unknown or unflagged session changes nothing.
+    pub fn dismiss_lost_to_oom(&mut self, id: SessionId) -> bool {
+        match self.workspace.find_session_mut(id) {
+            Some((_, session)) if session.lost_to_oom => session.lost_to_oom = false,
+            _ => return false,
+        }
+        if let Err(err) = self.persist() {
+            tracing::warn!(%err, "could not persist the dismissed lost-to-OOM marker");
+        }
+        true
+    }
+
+    /// Spend one resume launch of `id` (#2383, FR-010): `resume_attempts + 1` in memory, and the
+    /// snapshot to write once the caller has released the lock. `None` for an unknown session or an
+    /// ephemeral catalog (nothing to write).
+    pub fn begin_resume_attempt(&mut self, id: SessionId) -> Option<PendingWrite> {
+        let (_, session) = self.workspace.find_session_mut(id)?;
+        session.resume_attempts = session.resume_attempts.saturating_add(1);
+        self.pending_write()
+    }
+
+    /// Record that `id`'s task was shared from `from` (BUG-2626), unless one is recorded already.
+    pub fn set_task_from(&mut self, id: SessionId, from: &Path) {
+        if let Some((_, session)) = self.workspace.find_session_mut(id) {
+            if session.task_from.is_none() {
+                session.task_from = Some(from.to_path_buf());
+                self.persist_run_record(id);
+            }
+        }
+    }
+
+    /// The record writer's handle, so a caller can wait until queued record writes are on disk.
+    pub fn records_handle(&self) -> Option<std::sync::Arc<crate::session_records::SessionRecords>> {
+        self.records
+            .as_ref()
+            .map(|sync| std::sync::Arc::clone(sync.records()))
+    }
+
+    /// Reset the resume counter of `id` once it ran stably or ended on a user action (research D7).
+    pub fn reset_resume_attempts(&mut self, id: SessionId) {
+        if let Some((_, session)) = self.workspace.find_session_mut(id) {
+            if session.resume_attempts != 0 {
+                session.resume_attempts = 0;
+                self.persist_run_record(id);
+            }
+        }
     }
 
     /// Present interrupted-but-resumable sessions after a service restart (FR-006a/b).
@@ -2230,10 +2583,25 @@ impl Catalog {
         &mut self,
         is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
     ) -> usize {
-        let mut marked = 0;
+        self.present_interrupted_resumable_where(|_| true, is_resumable)
+            .len()
+    }
+
+    /// [`Self::present_interrupted_resumable`] for the sessions `only` accepts: those a stateless
+    /// daemon restored from their records after the startup presentation ran (#2479). Returns the
+    /// ids it marked.
+    pub fn present_interrupted_resumable_where(
+        &mut self,
+        only: impl Fn(&Session) -> bool,
+        is_resumable: impl Fn(SessionId, &Path, TerminalMode, AiCli) -> bool,
+    ) -> Vec<SessionId> {
+        let mut marked = Vec::new();
         for (project, sessions) in self.workspace.sessions.iter_mut() {
             for session in sessions.iter_mut() {
-                if session.archived || !matches!(session.lifecycle, SessionLifecycle::Idle) {
+                if session.archived
+                    || !matches!(session.lifecycle, SessionLifecycle::Idle)
+                    || !only(session)
+                {
                     continue;
                 }
                 let cwd = session.location.cwd(project);
@@ -2266,7 +2634,7 @@ impl Catalog {
                     session.set_mode(TerminalMode::AiCli);
                 }
                 session.mark_interrupted_resumable();
-                marked += 1;
+                marked.push(session.id);
             }
         }
         marked
@@ -2408,6 +2776,7 @@ impl Catalog {
 
     /// Persist the project catalog atomically (temp + rename). A no-op for an ephemeral catalog.
     pub fn persist(&self) -> io::Result<()> {
+        self.sync_records();
         if let Some(store) = &self.project_store {
             store.save(&self.workspace)?;
         }
@@ -2418,6 +2787,7 @@ impl Catalog {
     /// this catalog (feature 039, BUG-567). `None` for an ephemeral catalog. A snapshot that a later
     /// write has overtaken is not written: see [`PendingWrite::write`].
     pub fn pending_write(&self) -> Option<PendingWrite> {
+        self.sync_records();
         let store = self.project_store.as_ref()?;
         Some(PendingWrite {
             seq: store.issue(),
@@ -2478,17 +2848,21 @@ impl OrderedStore {
     /// Write `workspace` now: the caller holds the state lock, so it is the newest.
     fn save(&self, workspace: &Workspace) -> io::Result<()> {
         let seq = self.issue();
-        self.save_issued(workspace, seq).map(|_| ())
+        self.save_issued(workspace, seq, false).map(|_| ())
     }
 
     /// Write `workspace`, issued as `seq`, unless a later write is already stored. Returns whether
     /// it wrote.
-    fn save_issued(&self, workspace: &Workspace, seq: u64) -> io::Result<bool> {
+    fn save_issued(&self, workspace: &Workspace, seq: u64, durable: bool) -> io::Result<bool> {
         let mut stored = self.stored.lock().unwrap_or_else(|e| e.into_inner());
         if *stored >= seq {
             return Ok(false);
         }
-        self.store.save(workspace)?;
+        if durable {
+            self.store.save_durable(workspace)?;
+        } else {
+            self.store.save(workspace)?;
+        }
         *stored = seq;
         Ok(true)
     }
@@ -2506,7 +2880,12 @@ impl PendingWrite {
     /// Write the snapshot. **Blocking.** `Ok(false)` when a write issued after it is already
     /// stored, which holds everything this one would have.
     pub fn write(self) -> io::Result<bool> {
-        self.store.save_issued(&self.workspace, self.seq)
+        self.store.save_issued(&self.workspace, self.seq, false)
+    }
+
+    /// [`Self::write`], synced to disk before it returns: the resume-attempt count (#2383).
+    pub fn write_durable(self) -> io::Result<bool> {
+        self.store.save_issued(&self.workspace, self.seq, true)
     }
 }
 
@@ -2560,7 +2939,9 @@ fn session_summary(
         effort: session.effort.clone(),
         // Only a structured session has a mode to fall back from (SessionSummary.auto_unavailable).
         auto_unavailable: session.auto_unavailable && !session.kind.is_terminal(),
+        lost_to_oom: session.lost_to_oom,
         env_received: Vec::new(),
+        binding_notice: None,
         lifecycle: wire_lifecycle(session.lifecycle.clone()),
         activity: ActivitySignal::Unknown,
         input_serial: 0,
@@ -2615,6 +2996,7 @@ fn wire_lifecycle(lifecycle: SessionLifecycle) -> WireLifecycle {
         SessionLifecycle::Restarting { attempts } => WireLifecycle::Restarting { attempts },
         SessionLifecycle::Failed { reason, attempts } => WireLifecycle::Failed { reason, attempts },
         SessionLifecycle::InterruptedResumable => WireLifecycle::InterruptedResumable,
+        SessionLifecycle::WaitingForMemory => WireLifecycle::WaitingForMemory,
     }
 }
 
@@ -2974,13 +3356,22 @@ mod parent_dir_tests {
                 .map(|(d, n)| (d.to_owned(), n.to_owned()))
                 .collect(),
         );
-        let auth = wp::ParentChoice::Worktree("auth".into());
+        let place = |catalog: &Catalog, choice| {
+            wp::place(
+                Some(choice),
+                &catalog.worktree_parent_views(&path),
+                micold_core::depth::MaxDepth::default(),
+            )
+            .unwrap()
+        };
         catalog.record_worktree_parent(&path, "auth", None).unwrap();
+        let auth = place(&catalog, wp::ParentChoice::Worktree("auth".into()));
         catalog
-            .record_worktree_parent(&path, "login", Some(&auth))
+            .record_worktree_parent(&path, "login", auth.as_ref())
             .unwrap();
+        let top = place(&catalog, wp::ParentChoice::Default);
         catalog
-            .record_worktree_parent(&path, "top", Some(&wp::ParentChoice::Default))
+            .record_worktree_parent(&path, "top", top.as_ref())
             .unwrap();
 
         let snapshot = catalog.snapshot();

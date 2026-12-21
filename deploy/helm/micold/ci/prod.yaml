@@ -1,0 +1,67 @@
+# The production path on kind (#1740 M5, T040): scripts/e2e-kind-prod.sh installs this with Envoy Gateway
+# and CloudNativePG in the cluster. A host behind a Gateway (HTTP listener `http` of
+# deploy/e2e/gateway.yaml), a CloudNativePG database, two OAuth client secrets by reference, the
+# link and enrollment Services, and the CA and link certificate as Secrets the script makes with
+# random values. No secret value appears here. The CRD checks are off so `helm template` and
+# kubeconform render it without a cluster; the script sets `capabilityChecks=true` on the live
+# install.
+capabilityChecks: false
+image:
+  tag: e2e
+  pullPolicy: Never
+state:
+  mode: postgres
+cloudnativepg:
+  enabled: true
+  instances: 1
+  storage:
+    size: 1Gi
+ops:
+  enabled: true
+orchestrator:
+  api:
+    enabled: true
+    bindAll: true
+  auth:
+    secret: micold-auth
+    config: |
+      callback_url = "https://micold.e2e.test/auth/callback"
+      redirect_uris = ["https://micold.e2e.test/signin/complete"]
+
+      [auth.providers.github]
+      client_id = "e2e-github"
+      client_secret_file = "/etc/micold/auth/github-secret"
+      authorize_url = "http://fake-idp:8080/login/oauth/authorize"
+      token_url = "http://fake-idp:8080/login/oauth/access_token"
+      api_url = "http://fake-idp:8080"
+
+      [auth.providers.google]
+      client_id = "e2e-google"
+      client_secret_file = "/etc/micold/auth/google-secret"
+      discovery_url = "http://fake-idp:8080/.well-known/openid-configuration"
+  ca:
+    secret: micold-ca
+  enroll:
+    enabled: true
+daemons:
+  enroll:
+    # The Secret the daemon pods read their one-time tokens from (renders nothing at daemons.count 0).
+    tokenSecret: micold-daemon-tokens
+link:
+  enabled: true
+  tls:
+    secret: micold-link-tls
+  service:
+    type: NodePort
+gateway:
+  enabled: true
+  host: micold.e2e.test
+  parentRefs:
+    - name: eg
+      namespace: envoy-gateway-system
+      sectionName: http
+  backendTrafficPolicy:
+    enabled: true
+# #2689 T035: the provisioner is on by default; this file keeps its pre-#2689 render (no listener).
+provisioner:
+  enabled: false

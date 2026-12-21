@@ -371,9 +371,26 @@ fn the_build_fingerprint_is_a_separate_mechanism_from_the_schema_hash() {
 /// (`MigrationStart`, `MigrationAck`, `MigrationConfirmed`, `MigrationFailed`); 106 → 107 for #2175's
 /// credential relay (`WorkOrder.upstreams`, `UpstreamUpdate`, `UpstreamRevoke`); 107 → 108 for #2206's
 /// Auto permission mode (`SessionSummary.auto_unavailable`); 108 → 109 for #2126's Jira settings in
-/// the registry (`WorkOrder.jira`, `MigrationStart.format`); 109 → 110 for the Jira ticket list's
-/// settings (`TicketList.jira`).
-const FEATURE_026_PROTOCOL_VERSION: u32 = 110;
+/// the registry (`WorkOrder.jira`, `MigrationStart.format`); 109 → 110 for #2383's memory state
+/// (`MemoryRequest`, `DaemonMsg::Memory`); 110 → 111 for #2383's sidebar state
+/// (`SessionSummary.lost_to_oom`, `WireLifecycle::WaitingForMemory`, `SessionDismissLostToOom`);
+/// 111 → 112 for #2349's retained confirmations (`ConfirmationRequested.retained`);
+/// 112 → 113 for #2341's tracker in work orders (`WorkOrder.tracker`);
+/// 113 → 114 for #1952's Claude state (`ClaudeState`, `ClaudeStateRefresh`);
+/// 114 → 115 for #2630's binding notice (`SessionSummary.binding_notice`);
+/// 115 → 116 for #1727's peer calls
+/// (`PeerCall`, `PeerServe`, `PeerAnswer`, `PeerServed`, `PeerHidden`, `ConfirmationRequested.target_daemon`);
+/// 116 → 117 for #2452's daemon facts (`ClientMsg::DaemonFacts`);
+/// 117 → 118 for #2460's coordinator state area (`CoordinatorSessionStart`, `CoordinatorLedgerWrite`,
+/// `CoordinatorAreaRemove`, `CoordinatorSessionStarted`, `ProjectSnapshot.area`);
+/// 118 → 119 for #2460 M4's area backup (`ClientMsg::CoordinatorAreaBundle`);
+/// 119 → 120 for #2460 M5's area restore (`ClientMsg::CoordinatorAreaRestore`,
+/// `OperationResult::CoordinatorAreaRestored`);
+/// 120 → 121 for #2778 M2's coordinator calls (`ClientMsg::CoordinatorCall`,
+/// `DaemonMsg::CoordinatorAnswer`);
+/// 121 → 122 for #2778 M2's workspace root (`ClientMsg::WorkspaceProvision`,
+/// `OperationResult::WorkspaceProvisioned`).
+const FEATURE_026_PROTOCOL_VERSION: u32 = 122;
 
 #[test]
 fn the_wire_changes_for_this_feature_cost_exactly_one_version_bump() {
@@ -413,9 +430,10 @@ fn every_field_this_feature_added_is_present_in_one_protocol_source() {
     }
     assert_eq!(
         canonicalize(&messages).matches("provider: AiCli,").count(),
-        2,
-        "exactly two `provider: AiCli` fields ride the wire: one inbound on `SessionCreate`, one \
-         outbound on `SessionSummary`"
+        4,
+        "exactly four `provider: AiCli` fields ride the wire: one inbound on `SessionCreate`, one \
+         outbound on `SessionSummary`, #2460's inbound `CoordinatorSessionStart` and #2778's \
+         inbound `WorkspaceProvision`"
     );
 }
 
@@ -600,6 +618,65 @@ fn the_notification_kinds_and_the_threshold_are_in_the_hashed_source() {
     }
     // The number itself is pinned once, by `FEATURE_026_PROTOCOL_VERSION` above: BUG-454 took 35
     // after this, so this test checks only what version 34 added.
+}
+
+#[test]
+fn the_coordinator_area_messages_are_in_the_hashed_source() {
+    // #2460 M1 (version 118, contracts/link-protocol.md): one bump for all three and their answer.
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "CoordinatorSessionStart {",
+        "require_existing_area: bool,",
+        "CoordinatorLedgerWrite {",
+        "CoordinatorAreaRemove {",
+        "CoordinatorSessionStarted {",
+        "area_created: bool,",
+        "area: Option<crate::project::CoordinatorAreaTag>,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 118's hash does not cover the state area"
+        );
+    }
+}
+
+#[test]
+fn the_area_backup_frame_is_in_the_hashed_source() {
+    // #2460 M4 (version 119, contracts/link-protocol.md *Milestone 4*): one bump for the frame.
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "CoordinatorAreaBundle {",
+        "head: String,",
+        "size: u64,",
+        "offset: u64,",
+        "bundle: Option<Vec<u8>>,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 119's hash does not cover the area backup"
+        );
+    }
+}
+
+#[test]
+fn the_area_restore_messages_are_in_the_hashed_source() {
+    // #2460 M5 (version 120, contracts/link-protocol.md *Milestone 5*): one bump for the request
+    // and its answer.
+    let (messages, _grid, _envelope, _routing) = read_protocol_source();
+    let messages = canonicalize(&messages);
+    for anchor in [
+        "CoordinatorAreaRestore {",
+        "CoordinatorAreaRestored {",
+        "restored: bool,",
+        "bundle: Vec<u8>,",
+    ] {
+        assert!(
+            messages.contains(anchor),
+            "`{anchor}` is not in messages.rs, so version 120's hash does not cover the area restore"
+        );
+    }
 }
 
 #[test]

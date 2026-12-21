@@ -393,7 +393,7 @@ async fn back_to_back_creates_from_one_caller_all_succeed() {
     );
 }
 
-/// U219 (constitution 1.7.0, FR-015a; the isolation & lifecycle gate): a session in the project
+/// U219 (constitution 1.7.0; the isolation & lifecycle gate): a session in the project
 /// root (Default) creates a worktree through the tool server and gets exactly what a session in
 /// a worktree gets: the dialog's worktree, recorded as created by the app, in every window.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
@@ -437,33 +437,24 @@ async fn a_default_session_creates_a_worktree_as_any_session_does() {
     assert_eq!(who["worktree"], "default", "{who}");
 }
 
-/// The exception is create-only: a Default session that just created a worktree is still refused
-/// renaming it, or any other, and the refusal no longer says it may not create.
+/// #2327 (US2 s1; constitution 3.1.0): a Default session renames the worktree it just created; only
+/// its display name changes, never its folder or branch.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn a_default_session_is_still_refused_rename_after_creating() {
+async fn a_default_session_renames_the_worktree_it_created() {
     let f = Fixture::new().await;
-    f.ok(sid(1), json!({"branch": "feat-x"})).await;
-    let before = f.snapshot().await;
-    for worktree in ["feat-x", "b"] {
-        let error = call_err(
-            f.addr,
-            &credential(&f.state, sid(1)),
-            "rename_worktree",
-            json!({"worktree": worktree, "display_name": "Renamed"}),
-        )
-        .await;
-        assert_eq!(
-            error["category"], "refused_by_policy",
-            "{worktree}: {error}"
-        );
-        let message = error["message"].as_str().unwrap();
-        assert!(message.contains("Principle III"), "{worktree}: {error}");
-        assert!(
-            !message.contains("create"),
-            "{worktree}: creating is allowed, so the refusal must not name it: {error}"
-        );
-    }
-    f.assert_unchanged(&before).await;
+    let created = f.ok(sid(1), json!({"branch": "feat-x"})).await;
+    let row = call_ok(
+        f.addr,
+        &credential(&f.state, sid(1)),
+        "rename_worktree",
+        json!({"worktree": "feat-x", "display_name": "Renamed"}),
+    )
+    .await;
+    assert_eq!(row["display_name"], "Renamed", "{row}");
+    assert_eq!(row["ref"], "feat-x", "{row}");
+    assert_eq!(row["branch"], created["branch"], "{row}");
+    assert_eq!(row["path"], created["path"], "{row}");
+    assert_eq!(f.on_disk(), ["b", "feat-x"]);
 }
 
 /// A create the dialog would refuse is refused for a Default session the same way, by the same
@@ -882,6 +873,80 @@ mod github_issue {
         let row = f.ok(sid(3), json!({"github_issue": 123})).await;
         assert_eq!(row["branch"], "fix/123_login-crash");
         assert_eq!(fake.lookup_calls(), vec![("o/r".to_string(), 123)]);
+    }
+
+    /// #2341 T026 (FR-010, contracts/work-order.md): a held tracker of another kind refuses
+    /// `github_issue` with the tracker's text before any request; with no tracker held the
+    /// daemon's own switch decides.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_held_jira_or_none_tracker_refuses_github_issue_before_any_request() {
+        use micold_core::project_registry::TrackerKind;
+        use micold_core::work_order::{OrderTracker, TaskId};
+        let f = Fixture::new().await;
+        let fake = on_github(
+            &f,
+            FakeIssueSource::new().with_lookup(Ok(snapshot(123, "Login crash", &["bug"]))),
+        );
+        let task = TaskId::for_location("held#");
+        for (kind, name) in [(TrackerKind::Jira, "Jira"), (TrackerKind::None, "None")] {
+            f.state.held_trackers().hold(
+                &task,
+                f.repo(),
+                OrderTracker {
+                    kind,
+                    github_repository: None,
+                },
+            );
+            let before = f.snapshot().await;
+            let error = f.err(sid(3), json!({"github_issue": 123})).await;
+            assert_eq!(error["category"], "invalid_input", "{error}");
+            assert_eq!(
+                error["message"],
+                format!(
+                    "this project's issue tracker is {name} (its Issue tracker settings). Give a \
+                     branch, or type, ticket and name instead."
+                )
+            );
+            assert!(fake.lookup_calls().is_empty(), "no GitHub request");
+            f.assert_unchanged(&before).await;
+        }
+        // The held tracker wins over the daemon's own switch, on or off.
+        f.state.held_trackers().end(&task);
+        f.state.set_github_issues_enabled(false).unwrap();
+        let error = f.err(sid(3), json!({"github_issue": 123})).await;
+        assert!(
+            error["message"]
+                .as_str()
+                .unwrap()
+                .contains("turned off in Settings"),
+            "{error}"
+        );
+    }
+
+    /// #2341 T026 (FR-010): *GitHub issues* with a repository reads that repository, even with the
+    /// daemon's own switch off; the project's remote is not asked.
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn a_held_github_tracker_reads_its_repository_with_the_switch_off() {
+        use micold_core::github::GithubRepo;
+        use micold_core::project_registry::TrackerKind;
+        use micold_core::work_order::{OrderTracker, TaskId};
+        let f = Fixture::new().await;
+        let fake = on_github(
+            &f,
+            FakeIssueSource::new().with_lookup(Ok(snapshot(123, "Login crash", &["bug"]))),
+        );
+        f.state.set_github_issues_enabled(false).unwrap();
+        f.state.held_trackers().hold(
+            &TaskId::for_location("held#"),
+            f.repo(),
+            OrderTracker {
+                kind: TrackerKind::GithubIssues,
+                github_repository: Some(GithubRepo::parse_entry("acme/tracker").unwrap()),
+            },
+        );
+        let row = f.ok(sid(3), json!({"github_issue": 123})).await;
+        assert_eq!(row["branch"], "fix/123_login-crash");
+        assert_eq!(fake.lookup_calls(), vec![("acme/tracker".to_string(), 123)]);
     }
 
     /// US3 s2: no mapped label and no `type` is the form's "Select a type"; an explicit type works.

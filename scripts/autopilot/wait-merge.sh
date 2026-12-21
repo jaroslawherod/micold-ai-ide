@@ -1,11 +1,13 @@
 #!/usr/bin/env bash
-# Wait for a PR's `ci complete` check on its current head, then rebase-merge it on green.
+# Wait for a PR's `ci complete` check on its current head, then squash-merge it on green.
+# Logs go to $AUTOPILOT_LOG_DIR, by default <worktree>/.autopilot/logs/ (${TMPDIR:-/tmp} outside a work tree).
 #
 # Usage: wait-merge.sh <pr> [--no-merge|--squash]
-#   --squash   squash-merge instead of rebase-merge
+#   --squash   the default, kept for callers that name it: branches take main by merge, so the PR
+#              lands as one squash commit (a rebase-merge cannot replay a merge from main)
 #   --no-merge stop at green and merge nothing (the verdict guard is skipped)
-# Tooling-only diffs: when `ci complete` is red, the diff is autopilot tooling only (diff-class.sh) and a green
-# local gate (scripts/gate.sh / `mise run gate`) is recorded for the head's tree, the merge proceeds with
+# Tooling-only diffs: when `ci complete` is red, the diff is autopilot tooling only (diff-class.sh) and an
+# optional local gate (scripts/gate.sh / `mise run gate`, run by a human) is recorded for the head's tree, the merge proceeds with
 # `--admin`, after SKIPPED-CI is printed, written to <log-dir>/pr-<pr>-skipped-checks.txt and commented on the
 # PR. The caller records it in the ledger and the epic checklist. Any product change keeps the full CI requirement.
 # Before any merge it runs verdict-guard.sh: a head whose approved review covers another head is refused.
@@ -25,17 +27,34 @@
 #                                       Each wake after a timeout re-writes the orchestrator's cache (about 170k cost_eq at 100k of
 #                                       context): a 2 h cap woke it four times in one run while CI sat queued for 2 h 44 min.
 #
+# Watcher file: .autopilot/watcher-<pr>.json (worktree) holds its pid and a beat (epoch seconds), rewritten on
+# each poll and removed when the script exits with a terminal line; a SIGKILLed watcher leaves it, stale.
+# Logs default to .autopilot/logs/ in the worktree, never /tmp (AUTOPILOT_LOG_DIR overrides).
+#
 # Never approves runs, closes, reopens or pushes: those stay with the caller.
 set -uo pipefail
 
 pr="${1:?usage: wait-merge.sh <pr> [--no-merge|--squash]}"
-merge=1; method=--rebase
-case "${2:-}" in --no-merge) merge=0 ;; --squash) method=--squash ;; esac
+merge=1; method=--squash
+case "${2:-}" in --no-merge) merge=0 ;; esac
 poll="${AUTOPILOT_POLL:-20}"
 checkless_after="${AUTOPILOT_CHECKLESS_AFTER:-300}"
 max_wait="${AUTOPILOT_MAX_WAIT:-21600}"
-logdir="${AUTOPILOT_LOG_DIR:-${TMPDIR:-/tmp}}"
+top="$(git rev-parse --show-toplevel 2>/dev/null)"
+state="${top:+$top/.autopilot}"
+logdir="${AUTOPILOT_LOG_DIR:-${state:+$state/logs}}"
+logdir="${logdir:-${TMPDIR:-/tmp}}"
+mkdir -p "$logdir" 2>/dev/null
 waited=0
+watcher="${state:+$state/watcher-$pr.json}"
+# A watcher beat: the pid and the poll's time, atomic so a reader never sees half a file.
+beat() {
+  [ -n "$watcher" ] || return 0
+  mkdir -p "$state" 2>/dev/null && printf '{"pr": %s, "pid": %s, "beat": %s}\n' "$pr" "$$" "$(date +%s)" >"$watcher.tmp" \
+    && mv -f "$watcher.tmp" "$watcher"
+  return 0
+}
+[ -n "$watcher" ] && trap 'rm -f "$watcher" "$watcher.tmp"' EXIT
 
 view() { gh pr view "$pr" --json "$1" -q "$2"; }
 merged_line() { echo "MERGED $pr $(view mergeCommit '.mergeCommit.oid' 2>/dev/null)"; }
@@ -48,6 +67,7 @@ ci_state() {
 }
 # Exits when the PR is no longer open; otherwise sleeps one poll, bounded by max_wait.
 tick() {
+  beat
   case "$(view state .state 2>/dev/null)" in
     MERGED) merged_line; exit 0 ;;
     CLOSED) echo "CLOSED $pr"; exit 5 ;;

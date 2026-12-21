@@ -2,7 +2,7 @@
 # PreToolUse(Bash) hook: enforces speckit-autopilot's hard rules in code, not just in prose.
 #
 # A no-op unless the command's directory is on a branch that an autopilot ledger names
-# (specs/*/autopilot.md, specs/*/autopilot-*.md, specs/*/bugs/*.autopilot.md or specs/quick/*.autopilot.md). There it blocks, with exit 2 and the
+# (specs/*/autopilot.yml, specs/*/autopilot-*.yml, specs/*/bugs/*.autopilot.yml or specs/quick/*.autopilot.yml). There it blocks, with exit 2 and the
 # reason on stderr (Claude Code shows it to the agent):
 #   gh pr merge --delete-branch or --admin     the IDE owns cleanup; --admin bypasses the gate
 #   any other gh pr merge at command position  use wait-merge.sh: it checks the review verdict's head
@@ -11,14 +11,14 @@
 #                                              when #<n> is not this flow's: not in the ledger and
 #                                              not from this branch
 #   gh api writes that merge a PR              use wait-merge.sh
-#   git push                                   when the branch changes code (anything outside
-#                                              docs/, specs/, .claude/ and *.md) and no green
-#                                              `mise run gate` saw HEAD's code
+#   git push --force, --force-with-lease, -f, +<refspec>
+#                                              branches take main by merge, never by rebase: a
+#                                              rewrite orphans the commits review verdicts name
 # And, for a subagent of a run (also one preparing a later milestone in another worktree):
 #   a foreground Bash call with a timeout over 250 s, other than hold.sh
 #                                              a subagent's prompt cache lasts 5 minutes; a longer
 #                                              wait re-writes its whole context. Detach and hold.
-# `mise run gate` records the tree it passed on in $(git rev-parse --git-path autopilot-gate-ok).
+# A push needs no local gate: GitHub Actions on the PR is the merge gate (wait-merge.sh checks it).
 set -uo pipefail
 in=$(cat)
 cmd=$(jq -r '.tool_input.command // empty' <<<"$in")
@@ -41,11 +41,10 @@ if [[ $cmd =~ $re_gitdir ]]; then cd "${BASH_REMATCH[1]}" 2>/dev/null || exit 0;
 top=$(git rev-parse --show-toplevel 2>/dev/null) && cd "$top" || exit 0
 b=$(git branch --show-current 2>/dev/null)
 [ -n "$b" ] || exit 0
-ledger=$(grep -lxF -- "- **Worktree branch**: $b" specs/*/autopilot.md specs/*/autopilot-*.md specs/*/bugs/*.autopilot.md specs/quick/*.autopilot.md 2>/dev/null | head -1)
+ledger=$(grep -lxF -e "worktree_branch: $b" specs/*/autopilot.yml specs/*/autopilot-*.yml specs/*/bugs/*.autopilot.yml specs/quick/*.autopilot.yml 2>/dev/null | head -1)
 [ -n "$ledger" ] || exit 0
 
 deny() { printf 'autopilot gate: %s\n' "$*" >&2; exit 2; }
-exempt='^(docs/|specs/|\.claude/)|\.md$'
 
 if [[ $cmd =~ gh[[:space:]]+pr[[:space:]]+merge([^\;\&\|]*) ]]; then
   args=${BASH_REMATCH[1]}
@@ -72,21 +71,19 @@ fi
 re_pr='(gh[[:space:]]+pr[[:space:]]+(merge|close|review|comment|edit|ready|reopen)|wait-merge\.sh)[[:space:]]+#?([0-9]+)'
 if [[ $cmd =~ $re_pr ]]; then
   n=${BASH_REMATCH[3]}
-  grep -qE "#$n([^0-9]|$)" "$ledger" && exit 0
+  grep -qE "^[[:space:]]*-? *pr: \"?#?$n\"?[[:space:]]*$" "$ledger" && exit 0
   head=$(gh pr view "$n" --json headRefName -q .headRefName 2>/dev/null) || deny "cannot read #$n to check it is this flow's PR."
   [ "$head" = "$b" ] && exit 0
   deny "#$n is not this flow's PR: not in $ledger and not from branch $b. Never merge, review, comment on or close another flow's PR."
 fi
 
-re_push='(^|[[:space:];&|(])git([[:space:]]+-C[[:space:]]+[^[:space:]]+)?[[:space:]]+push([[:space:]]|$)'
-if [[ $cmd =~ $re_push ]]; then
-  [ -n "$(git diff --name-only origin/main...HEAD 2>/dev/null | grep -vE "$exempt")" ] || exit 0
-  head_tree=$(git rev-parse 'HEAD^{tree}')
-  stamps=$(git rev-parse --git-path autopilot-gate-ok)
-  for t in $(tail -20 "$stamps" 2>/dev/null); do
-    git cat-file -e "$t^{tree}" 2>/dev/null || continue
-    [ -z "$(git diff --name-only "$t" "$head_tree" | grep -vE "$exempt")" ] && exit 0
-  done
-  deny "HEAD's code has not passed 'mise run gate' in this worktree (only docs may change after it). Run the gate (detached, per pr-and-merge.md §2), commit, then push. If the full gate is too slow or the diff is small, record the tree and let CI validate (tasks/gate.md)."
-fi
+# Every `git push` in the command, after any global options (-C <dir>, -c <k=v>, --<option>).
+re_push='(^|[[:space:];&|(])git(([[:space:]]+(-[Cc][[:space:]]+[^[:space:]]+|--[^[:space:]]+))*)[[:space:]]+push([^;&|]*)'
+re_force='(^|[[:space:]])(--force(-with-lease)?(=[^[:space:]]*)?|-[a-zA-Z]*f[a-zA-Z]*|\+[^[:space:]]+)([[:space:]]|$)'
+rest=$cmd
+while [[ $rest =~ $re_push ]]; do
+  whole=${BASH_REMATCH[0]}; args=${BASH_REMATCH[5]}
+  [[ " $args " =~ $re_force ]] && deny "never force-push: bring the branch up to date with 'git merge origin/main' and push fast-forward, so the commits review verdicts name stay reachable."
+  rest=${rest#*"$whole"}
+done
 exit 0

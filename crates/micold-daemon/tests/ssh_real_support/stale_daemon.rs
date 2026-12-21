@@ -37,9 +37,14 @@ pub fn build(suffix: &str) -> Result<PathBuf, String> {
         .args(["--features", "ssh-real-runtime", "--target-dir"])
         .arg(&target)
         .env("MICOLD_FIXTURE_VERSION_SUFFIX", suffix);
-    if profile == "release" {
+    // A release build gets a release stale daemon; any other profile (debug, or CI's
+    // `real-runtime` archive, #2623) an unoptimised one, which cargo puts under `debug/`.
+    let built = if profile == "release" {
         cmd.arg("--release");
-    }
+        "release"
+    } else {
+        "debug"
+    };
     let out = cmd
         .output()
         .map_err(|e| format!("cargo could not run: {e}"))?;
@@ -54,7 +59,7 @@ pub fn build(suffix: &str) -> Result<PathBuf, String> {
                 .join("\n")
         ));
     }
-    let exe = target.join(profile).join("micold-daemon");
+    let exe = target.join(built).join("micold-daemon");
     exe.is_file()
         .then_some(exe)
         .ok_or_else(|| "the stale daemon was not produced".to_string())

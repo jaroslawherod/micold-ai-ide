@@ -103,6 +103,12 @@ expect() {
 # --- the repository itself
 expect "the real list and the real scripts do not drift" ok "$ROOT/scripts/image-binaries.list" "$ROOT/scripts/autopilot"
 
+# the uptime row and its hint name the session probe, not the deleted supervisor.sh load check (#2449)
+uptime_text="$(grep -E '^uptime |^[[:space:]]*uptime\) reason=' "$ROOT/scripts/image-binaries.list" "$ROOT/scripts/autopilot/preflight.sh")"
+if [ "$(printf '%s\n' "$uptime_text" | grep -c 'local-stack-session-probe.sh')" = 2 ] && ! grep -qF 'supervisor.sh' <<<"$uptime_text"; then
+  ok "the uptime row and hint name the session probe, not supervisor.sh"
+else fail "the uptime row and hint name the session probe, not supervisor.sh: $uptime_text"; fi
+
 # --- fixtures
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT

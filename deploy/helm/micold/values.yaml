@@ -37,7 +37,73 @@ postgres:
   # Empty: generated once and kept in the Secret. Set: used as is (the local stack keeps it in its data dir).
   password: ""
 
+# The pod provisioner (#1957): the orchestrator creates daemon pods, their volumes and secrets in one
+# namespace. Off by default: no ServiceAccount, Role or RoleBinding for it, and the orchestrator pod
+# mounts no token. Needs state.mode=postgres.
+provisioner:
+  # #2689 T035 (D4): null (unset) is on when its prerequisites hold (state.mode=postgres,
+  # orchestrator.enroll, link, and for backend crd the listener and a CA Secret), else skipped with
+  # a NOTES.txt warning. true fails the render on an unmet prerequisite; false turns it off.
+  enabled: null
+  # The one sessions namespace the Role is limited to. Empty uses the release namespace.
+  namespace: ""
+  # The in-cluster URL the provisioned daemons dial. Empty sets no variable and the orchestrator
+  # derives it from its link listener.
+  advertiseUrl: ""
+  # #2689: `crd` (default) runs the daemon listener, which reconciles DaemonInstance objects the
+  # orchestrator creates; `pod` is #1957's backend (the orchestrator creates pods itself). Installs
+  # already on the pod backend must pin `pod` before upgrading. Never mixed (FR-015).
+  backend: crd
+  crd:
+    # The DaemonTemplate the orchestrator's daemons use.
+    template: default
+    # Seconds from an instance's first status until its daemon must be online; past it the
+    # instance is deleted and the start fails (a coordinator's pod is then replaced, #2460).
+    enrolSeconds: 120
+    # Seconds a coordinator's daemon may stay unlinked before its pod is lost; past it the pod is
+    # replaced and the coordinator's session briefed from the orchestrator's records (#2460).
+    relinkSeconds: 180
+
+# The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
+# combination fails the render.
+listener:
+  enabled: true
+  # Empty: the release's daemon image (daemons.image).
+  image: ""
+  # The Lease picks one reconciler.
+  replicas: 2
+  resources: {}
+  credential:
+    # A Secret with key `credential`; empty: the chart generates one and keeps it.
+    existingSecret: ""
+  # A Secret with key `ca.crt`: the orchestrator CA the listener trusts on the enroll Service;
+  # empty trusts the system roots only.
+  caSecret: ""
+
+# DaemonTemplate objects, one per entry (backend crd). Empty image: the release's daemon image.
+daemonTemplates:
+  default:
+    image: ""
+    roles:
+      coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}
+      worker: {cpuMilli: 4000, memoryBytes: 6442450944}
+    storage: {size: 5Gi, className: "", retention: delete}
+    # Sign-in Secrets micold-signin-<cli> a pod mounts, e.g. [{signIn: claude}]: its `token` key is
+    # Claude Code's long-lived token (`claude setup-token`), handed over as CLAUDE_CODE_OAUTH_TOKEN (#2722).
+    allowedSecrets: []
+    # Extra environment of the daemon container, a list of {name, value}; empty uses daemons.env (#2722).
+    env: []
+    maxInstances: 4
+
 orchestrator:
+  # 1, or 0 only while the local stack restores a database (#2657 M4): an orchestrator started on
+  # the new, empty database deletes every token value file whose row is not there yet.
+  replicas: 1
+  # The Edge controller (#2051): watches `Edge` custom resources in this release's namespace and
+  # writes their status. Needs the micold.dev `Edge` CRD installed; opt-in because it gives the
+  # orchestrator pod a ServiceAccount token (namespaced Role: edges, edges/status; no ClusterRole).
+  edgeController:
+    enabled: false
   api:
     # true: the client API (/api/ws, #1732) on the pod's loopback, reached by `kubectl port-forward`.
     enabled: false
@@ -60,22 +126,234 @@ orchestrator:
   # Extra environment of the orchestrator container, a list of {name, value} (tests only, #2126:
   # ci/local-fakes.yaml sets MICOLD_GITHUB_API_URL to the fake GitHub).
   env: []
+  # The signing key set (#1740): a Secret with `signing-key.pem`, mounted read-only at
+  # /etc/micold/signing and named by `signing_key_file`. "" lets the orchestrator generate one.
+  signingKey:
+    secret: ""
+  # The CA (#1740): a Secret with `ca.key` and `ca.crt`. An init container copies both into the
+  # 0700 `ca/` directory of the data volume. "" lets the orchestrator generate the CA, which needs
+  # a persistent data volume. Required by `link.enabled`.
+  ca:
+    secret: ""
+  # The enrollment listener (#1740): `--enroll-listen=0.0.0.0:8444` and a ClusterIP Service.
+  enroll:
+    enabled: false
+    # The https URL the enrollment certificate names. "" is the in-cluster enroll Service.
+    publicUrl: ""
+    service:
+      type: ClusterIP
+      annotations: {}
+  # Extra pod annotations, for example a reloader annotation that restarts the pod when the link
+  # certificate is renewed (the link listener reads its files once at start).
+  podAnnotations: {}
+  # Must exceed the orchestrator's drain time (#1742). 30 is Kubernetes' own default and is not
+  # rendered.
+  terminationGracePeriodSeconds: 30
+  # The [limits] table of the orchestrator's daemon.toml (#1742). Per replica: the aggregate limit
+  # is the value times the replicas. Each /api/ws connection (one browser tab) has its own budget.
+  limits:
+    # Requests a second one connection may send: a positive integer, or "off" for no limit. A
+    # request over the budget gets a `rate_limited` error and the connection stays open.
+    sessionRequestsPerSecond: 20
+    # The burst a connection may spend at once; ignored with "off". A positive integer.
+    sessionRequestBurst: 100
+    # `/api/ws` connection upgrades a minute one source address may make: a positive integer, or
+    # "off". Over it, the upgrade completes and is closed 4429 `rate_limited`. Behind a trusted
+    # proxy the forwarded address counts.
+    upgradesPerMinute: 60
+    # Bytes a second one daemon link carries, each direction on its own (default 32 MiB): a
+    # positive integer, or "off". Traffic over it is slowed, never refused.
+    linkBytesPerSecond: 33554432
+
+link:
+  # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
+  # orchestrator) and a Service in front of it. Needs `orchestrator.ca.secret` and `tls.secret`.
+  enabled: false
+  port: 8443
+  tls:
+    # A Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA, mounted read-only at
+    # /etc/micold/link-tls.
+    secret: ""
+  service:
+    # LoadBalancer, or ClusterIP/NodePort (for example behind a TLSRoute).
+    type: LoadBalancer
+    annotations: {}
+    loadBalancerClass: ""
+    externalTrafficPolicy: ""
+  # true: a TLSRoute that passes the link's TLS through to the link Service (the orchestrator
+  # terminates it, so the daemon's client certificate arrives). The Gateway listener must be
+  # `protocol: TLS`, `tls.mode: Passthrough`. Use link.service.type ClusterIP with it.
+  tlsRoute:
+    enabled: false
+    # The standard channel moved TLSRoute: v1alpha2 (experimental channel), or v1 on newer Gateway APIs.
+    apiVersion: v1alpha2
+    # The SNI host daemons dial.
+    host: ""
+    parentRefs: []
+
+# true: fail the render when a CRD a resource needs (Gateway API, cert-manager, Envoy Gateway) is
+# not installed. false for `helm template`/`helm lint` and GitOps renderers that see no cluster.
+capabilityChecks: true
+
+# Routes (#1740): they front the client API, so they need the API on every pod address and a
+# sign-in provider (FR-016). The chart renders the route, not the Gateway it attaches to.
+gateway:
+  # true: an HTTPRoute for `host`: /api and /auth to the API Service, / to the web Service (when
+  # web.enabled). The ops port is never routed.
+  enabled: false
+  host: ""
+  # The Gateways the route attaches to: a list of {name, namespace, sectionName}.
+  parentRefs: []
+  # Envoy Gateway's BackendTrafficPolicy: raises the timeouts that would cut a long-lived
+  # /api/ws WebSocket. Other gateways have their own setting (see the chart README).
+  backendTrafficPolicy:
+    enabled: false
+    requestTimeout: 0s
+    connectionIdleTimeout: 1h
+ingress:
+  # true: the same routes as a classic Ingress. Both may be on at once.
+  enabled: false
+  host: ""
+  className: ""
+  annotations: {}
+  tls:
+    # The TLS Secret of the host. Empty: certManager.gateway's Secret when that is enabled, else no tls.
+    secretName: ""
+
+certManager:
+  gateway:
+    # true: a Certificate for the gateway and ingress hosts, written to `secretName`.
+    enabled: false
+    issuerRef:
+      name: ""
+      kind: ClusterIssuer
+      group: cert-manager.io
+    # Empty: <release>-gateway-tls. The Ingress references it; reference it from the Gateway's
+    # listener yourself.
+    secretName: ""
+  link:
+    # true: a CA Issuer over `caSecret` and a Certificate for the link listener, written to
+    # `secretName` (empty: <release>-link-tls), which replaces link.tls.secret.
+    enabled: false
+    # A kubernetes.io/tls Secret (`tls.crt`, `tls.key`) holding the orchestrator CA: the daemon
+    # trusts only that CA.
+    caSecret: ""
+    # The link's public name; the in-cluster Service name is added.
+    host: ""
+    secretName: ""
+    # The link certificate is read once at start: a renewal needs a pod restart.
+    duration: 8760h
+    renewBefore: 720h
+
+# NetworkPolicies (#1740, FR-006): one for the orchestrator pod, one for the web pod. The cluster's
+# CNI must enforce them (kind's default does not). Kubelet probes come from the node and are allowed
+# by the CNIs the chart supports.
+networkPolicy:
+  enabled: false
+  # The cluster's pod and service CIDRs: egress to port 443 may go anywhere outside them. The
+  # default is the three private ranges, which cover most clusters; set the real ones.
+  clusterCIDRs:
+    - 10.0.0.0/8
+    - 172.16.0.0/12
+    - 192.168.0.0/16
+  # The DNS pods egress is allowed to.
+  dns:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: kube-system
+    podSelector:
+      matchLabels:
+        k8s-app: kube-dns
+  # The namespace of the gateway or ingress controller: reaches the API and web ports. Required with
+  # the API or web enabled. A label selector, for example
+  # {namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: envoy-gateway-system}}}.
+  gateway: {}
+  # The namespace of Prometheus: reaches the ops port. Required while ops.enabled.
+  monitoring: {}
+  # Egress to the database for database.existingSecret: `cidr` or `podSelector` (with an optional
+  # `namespaceSelector`), and `port` (5432). Not used with postgres.enabled or cloudnativepg.enabled.
+  database: {}
+  # Egress to the Kubernetes API server, rendered only with provisioner.enabled or
+  # orchestrator.edgeController.enabled. `cidr` is the API server's address (the node or load
+  # balancer IP of the control plane, as seen after kube-proxy DNAT; `kubectl get endpoints
+  # kubernetes`), `port` its port. An empty `cidr` allows the port to any destination.
+  apiServer:
+    cidr: ""
+    port: 6443
+
+# A Prometheus Operator ServiceMonitor scraping the ops Service's /metrics (#1740, FR-007). Needs
+# the monitoring.coreos.com/v1 CRD. /metrics itself is #1742.
+serviceMonitor:
+  enabled: false
+  interval: 30s
+  # Extra labels, for example the `release` label a Prometheus selects ServiceMonitors by.
+  labels: {}
+
+# A CloudNativePG Cluster for state.mode=postgres (#1740, FR-007): its generated app Secret's `uri`
+# is the database URL. Needs the postgresql.cnpg.io/v1 CRD (the CloudNativePG operator).
+cloudnativepg:
+  enabled: false
+  instances: 1
+  storage:
+    size: 1Gi
+    storageClass: ""
 
 hostData:
   # A directory on the (single) node holding all state as hostPath subdirectories: postgres/,
   # orchestrator/, daemon-<i>/ (#2071). Empty: the PVC/emptyDir volumes above. Local kind stack only.
   path: ""
+  # #2657: true binds the chart's own claims (the orchestrator's `<release>-data` and each daemon's
+  # `daemon-<release>-daemon-<i>`) to `orchestrator-pvc/` and `daemon-pvc-<i>/` of `path` with static
+  # PersistentVolumes of class `micold-hostdata` (set the claims' storageClass to it). Needs `path`.
+  bindClaims: false
+  # #2657: with `path` and cloudnativepg.enabled, a CronJob dumps the database every 10 minutes
+  # into `<path>/dumps/app-<UTC time>.dump` (newest 6 kept), which the local stack restores into a
+  # recreated cluster. Local kind stack only.
+  dump:
+    enabled: false
 daemons:
-  # Seeded daemons run as sidecars of the orchestrator pod, dialling its socket (#1732 M5, FR-021).
+  # How the daemons run (#2492: `pod` is the default; `sidecar` goes in a later release). `sidecar`: containers of the orchestrator pod, dialling its socket (#1732
+  # M5, FR-021). `pod` (#2456): a StatefulSet `<release>-daemon` of `count` pods, each with its own
+  # PVC, dialling the link Service over mTLS with a certificate from the enrollment listener. It
+  # needs `link.enabled`, `orchestrator.enroll.enabled`, `enroll.*` and `image` below.
+  mode: pod
+  # Sidecar containers or StatefulSet replicas.
   count: 0
+  # `pod` mode: the PVC each pod gets from volumeClaimTemplates for its daemon directory.
+  storage:
+    size: 10Gi
+    # Empty uses the cluster's default StorageClass.
+    storageClass: ""
+  # `pod` mode: how a pod gets its client certificate. It runs `micold-daemon enroll` once, while it
+  # has none.
+  enroll:
+    # A Secret with one one-time token per daemon, key `token-<ordinal>` (`token-0`, `token-1`, ...),
+    # made in Settings > Daemons.
+    tokenSecret: ""
+    # The SHA-256 of the orchestrator CA certificate (64 hex characters) the daemons pin.
+    caSha256: ""
   # true seeds a demo project with a worktree and two sessions (tests only, BUG-2093); false: an empty catalog.
   demo: false
+  # `[session.start_gate] mode` seeded into each daemon.toml: `warn` or `block`; empty keeps the
+  # daemon's default (`warn` until M5 of #2286 switches it to `block`, #2449). Tests only: ci/e2e.yaml
+  # keeps pinning `warn`, since the e2e suites run sessions side by side on one daemon and are not testing the cap.
+  startGateMode: ""
   # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
   # ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []
   # Extra environment of one daemon container, by its index as a string: {"2": [{name, value}]}
   # (tests only, #2126 M7: ci/tokens.yaml makes daemon 2 announce an older capability set).
   envByIndex: {}
+  # Requests and limits of every daemon container, sidecar or pod (#2317), and of no other container (the
+  # orchestrator's are the top-level `resources`). A key set to null removes it (a request removed
+  # while its limit stays becomes equal to the limit).
+  resources:
+    requests:
+      cpu: 500m
+      memory: 512Mi
+    limits:
+      cpu: "4"
+      memory: 8Gi
   # The daemon sidecars' image. It needs `git` and ca-certificates (adding a project by GitHub URL
   # clones it): Dockerfile.orchestrator `--target daemon`. Empty: the orchestrator image, which has
   # no git, so such clones fail.

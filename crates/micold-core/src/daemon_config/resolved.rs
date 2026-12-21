@@ -58,6 +58,11 @@ pub enum CliCredential {
     SignInFile(SecretStatus),
     TokenFile(SecretStatus),
     ApiKeyFile(SecretStatus),
+    /// A cloud provider route (#1952): the provider and its credential file's path and state.
+    Provider {
+        provider: super::ClaudeProvider,
+        file: SecretStatus,
+    },
     MachineSignIn,
 }
 
@@ -118,6 +123,8 @@ pub struct ResolvedView {
     pub session_env: Vec<(String, String)>,
     pub session_secret_env: Vec<(String, SecretStatus)>,
     pub session_files: Vec<SessionFileView>,
+    /// `session.max_depth` in force, the default 3 included (spec 2286).
+    pub session_max_depth: u8,
     pub ca_file: Option<PathBuf>,
     pub startup: Option<StartupView>,
     /// `None` when the file has no `[orchestrator]` table.
@@ -286,6 +293,7 @@ pub fn resolved_view(config: &DaemonConfig) -> ResolvedView {
             .iter()
             .map(|(k, p)| (k.clone(), probe(p.path())))
             .collect(),
+        session_max_depth: config.session.max_depth().get(),
         session_files: config
             .session
             .files
@@ -341,7 +349,12 @@ fn url_file_status(path: &Path) -> SecretStatus {
 }
 
 fn cli_view(cli: &AiCli) -> CliView {
-    let credential = if let Some(p) = &cli.sign_in_file {
+    let credential = if let (Some(provider), Some(file)) = (cli.provider, &cli.provider_file) {
+        Some(CliCredential::Provider {
+            provider,
+            file: probe(file.path()),
+        })
+    } else if let Some(p) = &cli.sign_in_file {
         Some(CliCredential::SignInFile(probe(p.path())))
     } else if let Some(p) = &cli.token_file {
         Some(CliCredential::TokenFile(probe(p.path())))
@@ -478,6 +491,9 @@ impl std::fmt::Display for ResolvedView {
                 Some(CliCredential::SignInFile(s)) => write!(f, ", sign_in_file {s}")?,
                 Some(CliCredential::TokenFile(s)) => write!(f, ", token_file {s}")?,
                 Some(CliCredential::ApiKeyFile(s)) => write!(f, ", api_key_file {s}")?,
+                Some(CliCredential::Provider { provider, file }) => {
+                    write!(f, ", provider {} provider_file {file}", provider.as_str())?;
+                }
                 Some(CliCredential::MachineSignIn) => write!(f, ", machine sign-in")?,
                 None => {}
             }
@@ -507,6 +523,7 @@ impl std::fmt::Display for ResolvedView {
                 file.mode
             )?;
         }
+        writeln!(f, "session.max_depth: {}", self.session_max_depth)?;
         if let Some(p) = &self.ca_file {
             writeln!(f, "network.ca_file: {}", p.display())?;
         }

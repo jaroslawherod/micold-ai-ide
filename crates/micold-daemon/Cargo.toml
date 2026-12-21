@@ -70,7 +70,7 @@ sqlx = { version = "0.8", default-features = false, features = ["runtime-tokio",
 sha1 = { workspace = true }
 # #1732 (research R1): the orchestrator's `/api/ws` listener. Already in `Cargo.lock` through
 # kube's `ws` feature; the handshake only, no TLS (loopback until #1733).
-tokio-tungstenite = { version = "0.29", default-features = false, features = ["handshake"] }
+tokio-tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 
 # #1729: the enrollment endpoint (rustls server), the `enroll` subcommand (rustls client, CSR) and
 # the CA files (`orchestrator::ca_files`).
@@ -83,6 +83,9 @@ getrandom = { workspace = true }
 ring = { workspace = true }
 time = { workspace = true }
 sha2 = { workspace = true }
+# #2051: the `Edge` controller (watch CRs, patch status). rustls on the ring backend, no OpenSSL.
+kube = { version = "5.3.0", default-features = false, features = ["client", "rustls-tls", "ring", "runtime", "derive"] }
+k8s-openapi = { version = "0.29.0", default-features = false, features = ["v1_36"] }
 
 [target.'cfg(unix)'.dependencies]
 # Ownership/mode verification for the `/tmp` endpoint fallback (protocol.md §1, FR-030).
@@ -109,6 +112,9 @@ serde_json = { workspace = true }
 # Integration tests drive real PTY sessions and read the interpreted grid directly.
 alacritty_terminal = { workspace = true }
 portable-pty = { workspace = true }
+# `edge_controller.rs` answers `kube::Client` calls from a canned `tower::service_fn`.
+tower = { version = "0.5", features = ["util"] }
+http = "1"
 
 [lints]
 workspace = true
@@ -120,6 +126,12 @@ workspace = true
 [[test]]
 name = "orchestrator"
 path = "tests/orchestrator/main.rs"
+
+# #2666: counts the process's children, so it must not share a process with the tests of `orchestrator`
+# that spawn sessions.
+[[test]]
+name = "orchestrator_no_child"
+path = "tests/orchestrator_no_child.rs"
 
 # #1729: the enrollment CA's targets. Each is its own binary: the store cases share the SQL
 # backends of `orchestrator/store_support.rs`, the others bind sockets or spawn the daemon.
@@ -170,8 +182,64 @@ name = "enroll_cli"
 path = "tests/enroll_cli.rs"
 
 [[test]]
+name = "crd_provisioner"
+path = "tests/crd_provisioner.rs"
+
+[[test]]
+name = "kube_client_tls"
+path = "tests/kube_client_tls.rs"
+
+[[test]]
+name = "listener_enrollment"
+path = "tests/listener_enrollment.rs"
+
+[[test]]
+name = "listener_reconcile"
+path = "tests/listener_reconcile.rs"
+
+[[test]]
+name = "provisioning_supervisor"
+path = "tests/provisioning_supervisor.rs"
+
+[[test]]
+name = "provisioning_client_api"
+path = "tests/provisioning_client_api.rs"
+
+[[test]]
+name = "provisioning_secret_scan"
+path = "tests/provisioning_secret_scan.rs"
+
+[[test]]
+name = "provisioning_cluster_rest"
+path = "tests/provisioning_cluster_rest.rs"
+
+[[test]]
+name = "provisioning_pod"
+path = "tests/provisioning_pod.rs"
+
+[[test]]
+name = "provisioning_failure"
+path = "tests/provisioning_failure.rs"
+
+[[test]]
+name = "provisioning_edit"
+path = "tests/provisioning_edit.rs"
+
+[[test]]
+name = "provisioning_stop_remove"
+path = "tests/provisioning_stop_remove.rs"
+
+[[test]]
+name = "provisioning_version"
+path = "tests/provisioning_version.rs"
+
+[[test]]
 name = "enroll_secret_scan"
 path = "tests/enroll_secret_scan.rs"
+
+[[test]]
+name = "mcp_peer"
+path = "tests/mcp_peer/main.rs"
 
 [[test]]
 name = "orchestrator_route"
@@ -217,6 +285,18 @@ name = "ai_cli_config"
 path = "tests/ai_cli_config.rs"
 
 [[test]]
+name = "session_records_restore"
+path = "tests/session_records_restore.rs"
+
+[[test]]
+name = "discover_claude_structured"
+path = "tests/discover_claude_structured.rs"
+
+[[test]]
+name = "claude_provider_env"
+path = "tests/claude_provider_env.rs"
+
+[[test]]
 name = "attach_apply"
 path = "tests/attach_apply.rs"
 
@@ -251,6 +331,10 @@ path = "tests/codex_opencode_start.rs"
 [[test]]
 name = "codex_resume"
 path = "tests/codex_resume.rs"
+
+[[test]]
+name = "second_daemon_exits"
+path = "tests/second_daemon_exits.rs"
 
 [[test]]
 name = "config_wiring"
@@ -323,6 +407,10 @@ path = "tests/history_timing.rs"
 [[test]]
 name = "hooks_receiver"
 path = "tests/hooks_receiver.rs"
+
+[[test]]
+name = "auto_resume"
+path = "tests/auto_resume.rs"
 
 [[test]]
 name = "idle_race"
@@ -647,3 +735,21 @@ path = "tests/startup_script.rs"
 [[test]]
 name = "stateless_order"
 path = "tests/stateless_order.rs"
+
+# #2383: the memory sampler's log lines, push and `MemoryRequest`; its own target so it can be run
+# alone (`cargo test -p micold-daemon --test sampler`) without linking the combined `main`.
+[[test]]
+name = "sampler"
+path = "tests/sampler.rs"
+
+[[test]]
+name = "edge_controller"
+path = "tests/edge_controller.rs"
+
+[[test]]
+name = "edge_enroll"
+path = "tests/edge_enroll.rs"
+
+[[test]]
+name = "edge_cli"
+path = "tests/edge_cli.rs"

@@ -1,34 +1,9 @@
-// 2198 M3 (US3, FR-008, FR-009): a settings drawer under 600 px, `Choice` reporting its checked state,
+// 2198 M3 (US3, FR-008, FR-009): `Choice` reporting its checked state,
 // Edit waiting for the daemon's editability and `{issue_body}` in the first-prompt prefill. (The Alt+N
-// toast with no daemon and `?` / Alt+N in a terminal moved to shortcuts.spec.ts and terminal.spec.ts, 2232.)
+// toast with no daemon and `?` / Alt+N in a terminal moved to shortcuts.spec.ts and terminal.spec.ts, 2232;
+// the settings drawer under 600 px gave way to the index row of #2277 M2, settings-layout.spec.ts.)
 import { expect, test } from "@playwright/test";
 import { openSettings, setStartupEditable, signIn, storePromptTemplate } from "./helpers";
-
-test("below 600 px a drawer button opens the settings sections and picks one", async ({ page }) => {
-  await page.setViewportSize({ width: 400, height: 800 });
-  await signIn(page);
-  await openSettings(page, "appearance");
-  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
-  await page.getByTestId("settings-drawer-open").click();
-  const drawer = page.getByTestId("modal-drawer");
-  await expect(drawer).toBeVisible();
-  await drawer.getByTestId("settings-section-daemons").click();
-  await expect(page.getByTestId("settings-body-daemons")).toBeVisible();
-  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
-});
-
-test("the settings drawer does not stay open when the page widens and narrows again", async ({ page }) => {
-  await page.setViewportSize({ width: 400, height: 800 });
-  await signIn(page);
-  await openSettings(page, "appearance");
-  await page.getByTestId("settings-drawer-open").click();
-  await expect(page.getByTestId("modal-drawer")).toBeVisible();
-  await page.setViewportSize({ width: 1200, height: 800 });
-  await expect(page.getByTestId("settings-drawer-open")).toHaveCount(0);
-  await page.setViewportSize({ width: 400, height: 800 });
-  await expect(page.getByTestId("settings-page")).toBeVisible();
-  await expect(page.getByTestId("modal-drawer")).toHaveCount(0);
-});
 
 test("a Choice reports its checked state to assistive tech", async ({ page }) => {
   await signIn(page);

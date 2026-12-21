@@ -20,6 +20,7 @@ use micold_core::client_api::classify::{classify, Access, KINDS};
 use micold_core::client_api::log::Since;
 use micold_core::client_api::messages::{
     clone_refusal, Change, ClientRequest, ErrorCode, RequestBody, ServerBody, ServerMessage,
+    SignedInUser,
 };
 use micold_core::client_api::origin::OriginAllowList;
 use tokio::net::{TcpListener, TcpStream};
@@ -34,6 +35,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tokio_tungstenite::WebSocketStream;
 
 use super::authz;
+use super::coordinator_runtime;
 use super::directory::{
     ApiError, CreateOptions, FileDiffRequest, GithubTokensChange, LinkDirectory, PrFileRequest,
     ReviewedFile,
@@ -44,9 +46,13 @@ use super::setup::SetupHandle;
 use super::terminal::{Control, Sent, TerminalHandle};
 use super::tokens::{TokenFailure, TokenService};
 use super::transcript::TranscriptHandle;
+use super::user_ops::wire_role;
 use super::view::ViewHandle;
 use micold_core::client_api::attach::prompt_images;
 use micold_core::client_api::messages::{GithubTokenRow, RegistryProject, UpstreamCredentialRow};
+use micold_core::orchestrator::limits::{KeyedLimiter, Limit, TokenBucket};
+use micold_core::orchestrator::metrics::{Channel, Direction, Gauge, Metrics, RefusalKind};
+use micold_core::orchestrator::ratelimit::{Limited, RateLimiter};
 use micold_core::orchestrator::{Role, UserId};
 use micold_core::session::SessionId;
 
@@ -95,6 +101,25 @@ pub struct ApiOptions {
     /// Where the orchestrator reads GitHub for the web client (#2126, FR-018):
     /// `MICOLD_GITHUB_API_URL`, else `https://api.github.com`; tests serve a loopback fake.
     pub github_api: String,
+    /// Where the orchestrator reads a project's Jira tickets with its token (#2341): Jira Cloud;
+    /// tests a fake.
+    pub jira: super::jira_api::JiraReader,
+    /// Where the connected clients and their frame bytes are counted (#1742, FR-002); the
+    /// orchestrator shares one with its ops listener and its links.
+    pub metrics: Arc<Metrics>,
+    /// Each connection's request budget (#1742, FR-003).
+    pub limits: super::config::LimitSettings,
+    /// The proxies whose `X-Forwarded-For` names the client behind them: the upgrade limit counts
+    /// that address, as sign-in does (#1742, FR-003a).
+    pub trusted_proxies: Vec<std::net::IpAddr>,
+    /// The drain: on the first stop signal the listener stops accepting and each connection
+    /// finishes the frame in hand, sends `going_away` and closes 1012 (#1742, FR-007, FR-008).
+    pub shutdown: super::shutdown::Shutdown,
+    /// Attached to the orchestrator when it starts, so a test or M18 reads the daemons' facts
+    /// in process (#2452); none leaves them unread.
+    pub facts: Option<super::facts::FactsProbe>,
+    /// How often a starting coordinator's dedicated pod is looked at (#2460 M2); tests shorten it.
+    pub pod_poll: Duration,
 }
 
 impl Default for ApiOptions {
@@ -110,6 +135,13 @@ impl Default for ApiOptions {
             users: None,
             auth_timeout: AUTH_TIMEOUT,
             github_api: super::github_api::base_url(),
+            jira: super::jira_api::JiraReader::default(),
+            metrics: Arc::default(),
+            limits: super::config::LimitSettings::default(),
+            trusted_proxies: Vec::new(),
+            shutdown: super::shutdown::Shutdown::default(),
+            facts: None,
+            pod_poll: super::coordinator_hooks::POLL,
         }
     }
 }
@@ -129,16 +161,21 @@ pub async fn serve(
         .unwrap_or_else(|| Arc::new(DenyAll::default()));
     let feed = Feed::new(Arc::clone(&directory), options.poll, options.backlog);
     let slots = Arc::new(tokio::sync::Semaphore::new(options.max_sockets));
+    let upgrades = UpgradeLimit::new(options.limits, options.trusted_proxies.clone());
+    let shutdown = options.shutdown.clone();
     let mut sockets = tokio::task::JoinSet::new();
     loop {
         while sockets.try_join_next().is_some() {}
-        let (stream, peer) = match listener.accept().await {
-            Ok(accepted) => accepted,
-            Err(e) => {
-                tracing::warn!(error = %e, "client API accept failed");
-                tokio::time::sleep(Duration::from_millis(100)).await;
-                continue;
-            }
+        let (stream, peer) = tokio::select! {
+            () = shutdown.token().cancelled() => break,
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(e) => {
+                    tracing::warn!(error = %e, "client API accept failed");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
         };
         let Ok(slot) = Arc::clone(&slots).try_acquire_owned() else {
             tracing::warn!(peer = %peer, "client API at its socket limit; connection dropped");
@@ -153,11 +190,16 @@ pub async fn serve(
             auth_timeout: options.auth_timeout,
             users: options.users.clone(),
             user: std::sync::Mutex::new(None),
+            metrics: Arc::clone(&options.metrics),
+            limits: options.limits,
+            shutdown: shutdown.clone(),
         };
         let allow = Arc::clone(&allow);
         let handshake = options.handshake;
         let auth_http = options.auth_http.clone();
-        sockets.spawn(async move {
+        let upgrades = upgrades.clone();
+        // Tracked, so the drain waits for it; still owned by `sockets`, so an abort ends it.
+        sockets.spawn(shutdown.tracker().track_future(async move {
             let _slot = slot;
             let target = tokio::time::timeout(handshake, peek_path(&stream)).await;
             if let Ok(Some(path)) = &target {
@@ -177,11 +219,80 @@ pub async fn serve(
                 }
             }
             match tokio::time::timeout(handshake, upgrade(stream, peer, &allow)).await {
-                Ok(Some(socket)) => connection.run(socket).await,
+                Ok(Some((socket, forwarded))) => {
+                    if let Some(limited) = upgrades.hit(peer, forwarded.as_deref()) {
+                        connection.metrics.refused(RefusalKind::UpgradeRate);
+                        tracing::debug!(peer = %peer, ?limited, "client API upgrade over its limit");
+                        // Closed before any authentication frame is read (FR-003a).
+                        let mut socket = socket;
+                        let frame = CloseFrame {
+                            code: CloseCode::Library(CLOSE_RATE_LIMITED),
+                            reason: "rate_limited".into(),
+                        };
+                        let _ = socket.close(Some(frame)).await;
+                        return;
+                    }
+                    connection.run(socket).await;
+                }
                 Ok(None) => {}
                 Err(_) => tracing::debug!(peer = %peer, "client API upgrade timed out"),
             }
-        });
+        }));
+    }
+    // Stopped accepting: the port is released now, the open connections drain.
+    drop(listener);
+    while sockets.join_next().await.is_some() {}
+    Ok(())
+}
+
+/// The close code of an upgrade over its per-address limit (#1742, FR-003a): the web client shows
+/// the rate-limit copy and retries after its normal backoff.
+pub const CLOSE_RATE_LIMITED: u16 = 4429;
+
+/// The per-address limit on `/api/ws` upgrades, shared by every connection of the listener.
+#[derive(Clone)]
+struct UpgradeLimit {
+    limiter: Option<Arc<std::sync::Mutex<Box<dyn KeyedLimiter<std::net::IpAddr> + Send>>>>,
+    trusted_proxies: Arc<Vec<std::net::IpAddr>>,
+    since: std::time::Instant,
+}
+
+impl UpgradeLimit {
+    fn new(limits: super::config::LimitSettings, trusted_proxies: Vec<std::net::IpAddr>) -> Self {
+        let limiter = match limits.upgrades_per_minute {
+            Limit::Off => None,
+            Limit::On(n) => {
+                let limiter: Box<dyn KeyedLimiter<std::net::IpAddr> + Send> =
+                    Box::new(RateLimiter::new(n.get() as usize, Duration::from_secs(60)));
+                Some(Arc::new(std::sync::Mutex::new(limiter)))
+            }
+        };
+        Self {
+            limiter,
+            trusted_proxies: Arc::new(trusted_proxies),
+            since: std::time::Instant::now(),
+        }
+    }
+
+    /// Count an upgrade from `peer` (`forwarded`: the last `X-Forwarded-For` line); the refusal
+    /// when its address is over the limit.
+    fn hit(&self, peer: SocketAddr, forwarded: Option<&str>) -> Option<Limited> {
+        let limiter = self.limiter.as_ref()?;
+        let address =
+            super::auth_http::forwarded_address(&self.trusted_proxies, peer.ip(), forwarded);
+        // An IPv6 client owns a whole /64: it is one source, however it varies the rest.
+        let address = match address {
+            std::net::IpAddr::V6(v6) => std::net::IpAddr::V6(std::net::Ipv6Addr::from(
+                u128::from(v6) & !u128::from(u64::MAX),
+            )),
+            v4 => v4,
+        };
+        let now_ms = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        limiter
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .hit(&address, now_ms)
+            .err()
     }
 }
 
@@ -218,7 +329,8 @@ async fn upgrade(
     stream: TcpStream,
     peer: SocketAddr,
     allow: &OriginAllowList,
-) -> Option<WebSocketStream<TcpStream>> {
+) -> Option<(WebSocketStream<TcpStream>, Option<String>)> {
+    let mut forwarded = None;
     // The signature is tungstenite's: its `ErrorResponse` is the plain HTTP refusal.
     #[allow(clippy::result_large_err)]
     let check = |request: &Request, response: Response| {
@@ -234,10 +346,17 @@ async fn upgrade(
             tracing::warn!(peer = %peer, "refused origin {shown}");
             return Err(refusal(StatusCode::FORBIDDEN, "origin not allowed"));
         }
+        forwarded = request
+            .headers()
+            .get_all("x-forwarded-for")
+            .iter()
+            .next_back()
+            .and_then(|v| v.to_str().ok())
+            .map(str::to_owned);
         Ok(response)
     };
     match tokio_tungstenite::accept_hdr_async(stream, check).await {
-        Ok(socket) => Some(socket),
+        Ok(socket) => Some((socket, forwarded)),
         Err(e) => {
             tracing::debug!(peer = %peer, error = %e, "client API upgrade not completed");
             None
@@ -257,7 +376,53 @@ struct Connection {
     users: Option<Arc<super::user_ops::UserOps>>,
     /// Who this socket is, set once its first frame was accepted.
     user: std::sync::Mutex<Option<UserId>>,
+    /// Counts this socket while it is authenticated, and its frame bytes (#1742).
+    metrics: Arc<Metrics>,
+    /// This socket's request budget (#1742, FR-003).
+    limits: super::config::LimitSettings,
+    /// The drain this socket follows.
+    shutdown: super::shutdown::Shutdown,
 }
+
+/// One connection's request budget (#1742, FR-003): its own bucket, so one tab over its limit
+/// never throttles another.
+struct Budget {
+    bucket: TokenBucket,
+    /// The bucket's clock starts here.
+    since: Instant,
+    /// The refusal's message, naming the limit.
+    refusal: String,
+}
+
+impl Budget {
+    /// A full budget from now; none when the limit is off (never an infinite rate).
+    fn new(limits: super::config::LimitSettings) -> Option<Self> {
+        let Limit::On(rate) = limits.session_requests_per_second else {
+            return None;
+        };
+        let burst = limits.session_request_burst;
+        Some(Self {
+            bucket: TokenBucket::new(rate, burst, 0),
+            since: Instant::now(),
+            refusal: format!("session request limit: {rate}/s, burst {burst}"),
+        })
+    }
+
+    /// Take a token for request `id`, or the `rate_limited` refusal answering it.
+    fn take(&mut self, id: u64) -> Result<(), Box<ServerMessage>> {
+        let now_ms = u64::try_from(self.since.elapsed().as_millis()).unwrap_or(u64::MAX);
+        self.bucket.try_take(now_ms).map_err(|_| {
+            Box::new(ServerMessage::rate_limited(
+                id,
+                RefusalKind::SessionRate.label(),
+                self.refusal.clone(),
+            ))
+        })
+    }
+}
+
+/// How long the notice and the close of a draining connection may take to write.
+const GOING_AWAY_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// Why a connection ends.
 enum End {
@@ -265,6 +430,8 @@ enum End {
     Gone,
     /// Close with this code and reason.
     Close(CloseCode, &'static str),
+    /// The orchestrator is shutting down: `going_away`, then close 1012 (#1742, FR-007).
+    GoingAway,
 }
 
 /// How many unsolicited terminal messages wait for a socket before each relay holds its own.
@@ -275,6 +442,9 @@ const TERMINAL_QUEUE: usize = 64;
 struct Terminals {
     /// Keyed by the parsed session id, so two spellings of one id name one terminal.
     open: HashMap<SessionId, TerminalHandle>,
+    /// The daemon each open terminal's session lives on: its input waits on that daemon's link
+    /// bandwidth (#1742, FR-005), never on a `busy` answer.
+    daemons: HashMap<SessionId, String>,
     /// The structured transcripts this socket follows (#2061 M3a), each opened by an
     /// `open_transcript` that passed [`authz::may_drive`].
     transcripts: HashMap<String, TranscriptHandle>,
@@ -298,14 +468,65 @@ struct Feeding {
 
 impl Connection {
     async fn run(self, mut socket: WebSocketStream<TcpStream>) {
-        let end = self.serve(&mut socket).await;
-        if let End::Close(code, reason) = end {
-            let frame = CloseFrame {
-                code,
-                reason: reason.into(),
-            };
-            let _ = socket.close(Some(frame)).await;
+        // A socket that raced the stop: no authentication, the notice and the close.
+        let end = if self.shutdown.is_draining() {
+            self.metrics.refused(RefusalKind::ShuttingDown);
+            End::GoingAway
+        } else {
+            self.serve(&mut socket).await
+        };
+        match end {
+            End::Close(code, reason) => {
+                let frame = CloseFrame {
+                    code,
+                    reason: reason.into(),
+                };
+                let _ = socket.close(Some(frame)).await;
+            }
+            End::GoingAway => self.going_away(&mut socket).await,
+            End::Gone => {}
         }
+    }
+
+    /// Tell the client to reconnect and close 1012, bounded: a peer that stops reading must not
+    /// hold the drain (the watchdog forces the exit at the deadline anyway).
+    async fn going_away(&self, socket: &mut WebSocketStream<TcpStream>) {
+        let notice = ServerMessage {
+            id: None,
+            body: ServerBody::GoingAway,
+        };
+        let frame = CloseFrame {
+            code: CloseCode::Library(super::shutdown::CLOSE_GOING_AWAY),
+            reason: "going_away".into(),
+        };
+        let _ = tokio::time::timeout(GOING_AWAY_TIMEOUT, async {
+            if self.send(socket, &notice).await.is_ok() {
+                let _ = socket.close(Some(frame)).await;
+            }
+        })
+        .await;
+    }
+
+    /// Send `message` as a text frame, counting its bytes.
+    async fn send(
+        &self,
+        socket: &mut WebSocketStream<TcpStream>,
+        message: &ServerMessage,
+    ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+        let text = serde_json::to_string(message).expect("a server message serializes");
+        self.send_text(socket, text).await
+    }
+
+    /// Send `text` as a text frame, counting its bytes as client out once sent (#1742).
+    async fn send_text(
+        &self,
+        socket: &mut WebSocketStream<TcpStream>,
+        text: String,
+    ) -> Result<(), tokio_tungstenite::tungstenite::Error> {
+        let n = text.len() as u64;
+        socket.send(Message::text(text)).await?;
+        self.metrics.add_bytes(Channel::Client, Direction::Out, n);
+        Ok(())
     }
 
     /// The role of the connection's user as of the last check.
@@ -364,8 +585,9 @@ impl Connection {
         }
     }
 
-    /// Whether `principal` may still use the socket, and its role now (FR-003, SC-006).
-    async fn revalidate(&self, principal: &Principal) -> Result<(), End> {
+    /// Whether `principal` may still use the socket, and its role now (FR-003, SC-006): the
+    /// role when it differs from the one held for the connection, which it replaces (#1736 R2).
+    async fn revalidate(&self, principal: &Principal) -> Result<Option<Role>, End> {
         if self.authenticator.now() >= principal.token_exp {
             return Err(End::Close(
                 CloseCode::Library(CLOSE_UNAUTHENTICATED),
@@ -374,17 +596,39 @@ impl Connection {
         }
         match self.authenticator.current(&principal.user).await {
             Some(snapshot) => {
-                *self
+                let mut role = self
                     .role
                     .lock()
-                    .unwrap_or_else(std::sync::PoisonError::into_inner) = snapshot.role;
-                Ok(())
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                let changed = *role != snapshot.role;
+                *role = snapshot.role;
+                Ok(changed.then_some(snapshot.role))
             }
             None => Err(End::Close(
                 CloseCode::Library(CLOSE_UNAUTHENTICATED),
                 "unauthenticated",
             )),
         }
+    }
+
+    /// [`Self::revalidate`], then `role_changed` to `socket` when the role moved, so the client
+    /// learns it within the tick (#1736 FR-001, SC-004): once per change, before anything else
+    /// is sent under the new role. `Err` ends the connection.
+    async fn refresh(
+        &self,
+        principal: &Principal,
+        socket: &mut WebSocketStream<TcpStream>,
+    ) -> Result<(), End> {
+        let Some(role) = self.revalidate(principal).await? else {
+            return Ok(());
+        };
+        let pushed = ServerMessage {
+            id: None,
+            body: ServerBody::RoleChanged {
+                role: wire_role(role),
+            },
+        };
+        self.send(socket, &pushed).await.map_err(|_| End::Gone)
     }
 
     /// A renewal `{"type":"auth","token":...}` sent on a signed-in socket (the client refreshed its
@@ -416,10 +660,15 @@ impl Connection {
     }
 
     async fn serve(&self, socket: &mut WebSocketStream<TcpStream>) -> End {
-        let mut principal = match self.authenticate(socket).await {
-            Ok(principal) => principal,
-            Err(end) => return end,
+        let mut principal = tokio::select! {
+            () = self.shutdown.token().cancelled() => return End::GoingAway,
+            authenticated = self.authenticate(socket) => match authenticated {
+                Ok(principal) => principal,
+                Err(end) => return end,
+            },
         };
+        // Counted from authentication until the socket ends, however it ends.
+        let _connected = self.metrics.connected(Gauge::ConnectedClients);
         *self
             .role
             .lock()
@@ -428,15 +677,17 @@ impl Connection {
             .user
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(principal.user.clone());
-        let hello = serde_json::json!({
-            "type": "auth_ok",
-            "user": {
-                "id": principal.user.as_str(),
-                "name": principal.name,
-                "role": principal.role.as_str(),
+        let hello = ServerMessage {
+            id: None,
+            body: ServerBody::AuthOk {
+                user: SignedInUser {
+                    id: principal.user.as_str().to_owned(),
+                    name: principal.name.clone(),
+                    role: wire_role(principal.role),
+                },
             },
-        });
-        if socket.send(Message::text(hello.to_string())).await.is_err() {
+        };
+        if self.send(socket, &hello).await.is_err() {
             return End::Gone;
         }
         let mut events = Some(self.authenticator.subscribe());
@@ -445,9 +696,13 @@ impl Connection {
         let mut deadline = Instant::now() + self.idle;
         let mut malformed = 0u32;
         let mut feeding: Option<Feeding> = None;
+        let mut budget = Budget::new(self.limits);
+        // The confirmations last sent, by daemon and id (#2284).
+        let mut confirming: Vec<(String, u64)> = Vec::new();
         let (sink, mut unsolicited) = mpsc::channel(TERMINAL_QUEUE);
         let mut terminals = Terminals {
             open: HashMap::new(),
+            daemons: HashMap::new(),
             transcripts: HashMap::new(),
             setups: HashMap::new(),
             creates: tokio::task::JoinSet::new(),
@@ -455,6 +710,10 @@ impl Connection {
             sink,
         };
         loop {
+            // A request in hand ran to its reply above; the next frame is not read (FR-008).
+            if self.shutdown.is_draining() {
+                return End::GoingAway;
+            }
             let batch = async {
                 match feeding.as_mut() {
                     Some(f) => f.subscription.batches.recv().await,
@@ -468,9 +727,25 @@ impl Connection {
                 }
             };
             tokio::select! {
+                () = self.shutdown.token().cancelled() => return End::GoingAway,
                 _ = ticker.tick() => {
-                    if let Err(end) = self.revalidate(&principal).await {
+                    if let Err(end) = self.refresh(&principal, socket).await {
                         return end;
+                    }
+                    // Agents' confirmations reach the user here: the watches hold them, and the
+                    // list goes out whenever the set changes (#2284).
+                    let items = self.directory.confirmations();
+                    let keys: Vec<(String, u64)> =
+                        items.iter().map(|c| (c.daemon.clone(), c.id)).collect();
+                    if keys != confirming {
+                        confirming = keys;
+                        let message = ServerMessage {
+                            id: None,
+                            body: ServerBody::Confirmations { items },
+                        };
+                        if self.send(socket, &message).await.is_err() {
+                            return End::Gone;
+                        }
                     }
                 }
                 event = event => match event {
@@ -478,12 +753,12 @@ impl Connection {
                         return End::Close(CloseCode::Library(CLOSE_UNAUTHENTICATED), "unauthenticated");
                     }
                     Ok(AuthEvent::Changed(user)) if user == principal.user => {
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
                     Err(RecvError::Lagged(_)) => {
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
@@ -493,6 +768,10 @@ impl Connection {
                 frame = socket.next() => {
                     let Some(Ok(frame)) = frame else { return End::Gone };
                     deadline = Instant::now() + self.idle;
+                    if let Message::Text(_) | Message::Binary(_) = &frame {
+                        let n = frame.len() as u64;
+                        self.metrics.add_bytes(Channel::Client, Direction::In, n);
+                    }
                     if let Message::Text(text) = &frame {
                         match self.renew(text.as_str(), &mut principal).await {
                             Some(Ok(())) => continue,
@@ -502,13 +781,14 @@ impl Connection {
                     }
                     if matches!(frame, Message::Text(_) | Message::Binary(_)) {
                         // The next message is authorized under the role of this moment (SC-006).
-                        if let Err(end) = self.revalidate(&principal).await {
+                        if let Err(end) = self.refresh(&principal, socket).await {
                             return end;
                         }
                     }
                     let reply = match frame {
                         Message::Text(text) => {
-                            self.request(text.as_str(), &mut feeding, &mut terminals).await
+                            self.request(text.as_str(), &mut feeding, &mut terminals, budget.as_mut())
+                                .await
                         }
                         Message::Binary(_) => Err(Box::new(ServerMessage::error(
                             None,
@@ -534,7 +814,7 @@ impl Connection {
                         }
                     };
                     for reply in replies {
-                        if send(socket, &reply).await.is_err() {
+                        if self.send(socket, &reply).await.is_err() {
                             return End::Gone;
                         }
                     }
@@ -558,7 +838,7 @@ impl Connection {
                                     },
                                 };
                                 feeding = None;
-                                if send(socket, &message).await.is_err() {
+                                if self.send(socket, &message).await.is_err() {
                                     return End::Gone;
                                 }
                                 continue;
@@ -567,13 +847,13 @@ impl Connection {
                         Err(RecvError::Closed) => return End::Close(CloseCode::Error, "internal failure"),
                     };
                     if let Some(message) = self.changes(f, changes) {
-                        if send(socket, &message).await.is_err() {
+                        if self.send(socket, &message).await.is_err() {
                             return End::Gone;
                         }
                     }
                 }
                 Some(message) = unsolicited.recv() => {
-                    if send(socket, &message).await.is_err() {
+                    if self.send(socket, &message).await.is_err() {
                         return End::Gone;
                     }
                 }
@@ -608,12 +888,45 @@ impl Connection {
         text: &str,
         feeding: &mut Option<Feeding>,
         terminals: &mut Terminals,
+        budget: Option<&mut Budget>,
     ) -> Result<Result<Vec<ServerMessage>, ()>, Box<ServerMessage>> {
         let request = parse(text)?;
         let id = request.id;
+        // Terminal keystrokes and resizes take no token (research R2): typing is never refused.
+        let exempt = matches!(
+            request.body,
+            RequestBody::TerminalInput { .. } | RequestBody::TerminalResize { .. }
+        );
+        if let (Some(budget), false) = (budget, exempt) {
+            if let Err(refusal) = budget.take(id) {
+                self.metrics.refused(RefusalKind::SessionRate);
+                return Err(refusal);
+            }
+        }
+        // A frame bound for a daemon whose link is over its cap waits for it (FR-005): slowed,
+        // never refused, and its route stays open.
+        let bound = match &request.body {
+            RequestBody::TerminalInput { session, .. }
+            | RequestBody::TerminalResize { session, .. } => {
+                session_key(session).and_then(|key| terminals.daemons.get(&key).map(String::as_str))
+            }
+            body => body.daemon(),
+        };
+        if let Some(at) = bound.and_then(|daemon| self.directory.outbound_ready_at(daemon)) {
+            tokio::time::sleep_until(at.into()).await;
+        }
         match classify(&request) {
             Access::Read => {}
-            Access::Write => {
+            // The role `revalidate` refreshed for this very request (FR-008), checked before the
+            // daemon is looked up, so nothing of a viewer's change runs (#1736 FR-006, R1).
+            Access::Write if !authz::may_change(self.role()) => {
+                return Err(Box::new(ServerMessage::error(
+                    Some(id),
+                    ErrorCode::Forbidden,
+                    "a viewer may not change sessions",
+                )));
+            }
+            Access::Write | Access::Follow => {
                 if let Some(refusal) = self.refuse_drive(id, &request.body).await? {
                     return Err(Box::new(refusal));
                 }
@@ -722,6 +1035,13 @@ impl Connection {
                 .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::ListUsers => {
+                let (users, asker) = self.user_ops(id)?;
+                users
+                    .list(&asker)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?
+            }
             RequestBody::InviteCreate {
                 role,
                 email,
@@ -756,6 +1076,25 @@ impl Connection {
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
+            }
+            body @ (RequestBody::ListProvisioners
+            | RequestBody::ListProvisionedDaemons
+            | RequestBody::AddProvisionedDaemon { .. }
+            | RequestBody::EditProvisionedDaemon { .. }
+            | RequestBody::StartProvisionedDaemon { .. }
+            | RequestBody::StopProvisionedDaemon { .. }
+            | RequestBody::RemoveProvisionedDaemon { .. }
+            | RequestBody::GetStartAttempt { .. }
+            | RequestBody::ReplaceProvisionedDaemon { .. }) => {
+                let service = self.directory.provisioning();
+                super::provisioning::service::handle(
+                    service.as_deref(),
+                    self.role(),
+                    &self.actor(),
+                    body,
+                )
+                .await
+                .map_err(|e| Box::new(e.to_message(id)))?
             }
             RequestBody::RevokeDaemon { daemon_id, reason } => {
                 let service = self.enrollment(id)?;
@@ -868,11 +1207,15 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 // The daemon's answer named this session, so its id parsed.
                 if let Some(key) = key {
+                    terminals.daemons.insert(key, daemon.clone());
                     terminals.open.insert(key, handle);
                 }
                 opened
             }
             RequestBody::CloseTerminal { session } => {
+                if let Some(key) = session_key(&session) {
+                    terminals.daemons.remove(&key);
+                }
                 return match session_key(&session).and_then(|key| terminals.open.remove(&key)) {
                     Some(_) => Ok(Ok(Vec::new())),
                     None => Err(Box::new(not_open(id))),
@@ -888,7 +1231,14 @@ impl Connection {
                             format!("data is not base64: {e}"),
                         ))
                     })?;
-                return drive(id, terminals, &session, Control::Input(bytes));
+                let sent = drive(id, terminals, &session, Control::Input(bytes));
+                let capped = terminals
+                    .daemon_of(&session)
+                    .is_some_and(|daemon| self.directory.outbound_capped(daemon));
+                if let (true, Ok(_), Some(terminal)) = (capped, &sent, terminals.get(&session)) {
+                    terminal.drained().await;
+                }
+                return sent;
             }
             RequestBody::TerminalResize {
                 session,
@@ -949,6 +1299,17 @@ impl Connection {
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
             }
+            RequestBody::AnswerConfirmation {
+                daemon,
+                prompt,
+                allow,
+            } => {
+                self.directory
+                    .answer_confirmation(&daemon, prompt, allow)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
             RequestBody::SetPermissionMode {
                 daemon,
                 session,
@@ -967,6 +1328,17 @@ impl Connection {
             } => {
                 self.directory
                     .set_effort(&daemon, &session, effort.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::SetModel {
+                daemon,
+                session,
+                model,
+            } => {
+                self.directory
+                    .set_model(&daemon, &session, model.as_deref())
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
@@ -1000,6 +1372,20 @@ impl Connection {
             } => {
                 self.directory
                     .rename_session(&daemon, &session, name.as_deref())
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::RestartSession { daemon, session } => {
+                self.directory
+                    .restart_session(&daemon, &session)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?;
+                ServerBody::Ok
+            }
+            RequestBody::DismissLostToOom { daemon, session } => {
+                self.directory
+                    .dismiss_lost_to_oom(&daemon, &session)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?;
                 ServerBody::Ok
@@ -1172,8 +1558,21 @@ impl Connection {
             }
             RequestBody::MapProjectToken { project, token } => {
                 let actor = self.actor();
-                self.tokens(id, move |s| s.map(&actor, &project, token.as_deref()))
-                    .await?
+                let changed = project.trim().to_owned();
+                let moved = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let flag = Arc::clone(&moved);
+                let body = self
+                    .tokens(id, move |s| {
+                        let (rows, moved) = s.map_changed(&actor, &project, token.as_deref())?;
+                        flag.store(moved, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
+                    .await?;
+                // Work in hand holds the old mapping (#2614).
+                if moved.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_changed(&changed).await;
+                }
+                body
             }
             RequestBody::ListUpstreamCredentials => {
                 self.upstreams(id, |s| s.upstreams.list()).await?
@@ -1240,14 +1639,238 @@ impl Connection {
             }
             RequestBody::MapProjectUpstreams { project, names } => {
                 let actor = self.actor();
-                self.upstreams(id, move |s| s.upstreams.map(&actor, &project, &names))
-                    .await?
+                let identity = project.trim().to_owned();
+                let changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+                let seen = Arc::clone(&changed);
+                let body = self
+                    .upstreams(id, move |s| {
+                        let (rows, changed) = s.upstreams.map(&actor, &project, &names)?;
+                        seen.store(changed, std::sync::atomic::Ordering::Relaxed);
+                        Ok(rows)
+                    })
+                    .await?;
+                // A changed set re-orders the project's running locations (#2630, FR-006,
+                // FR-009, research R2): a new upstream is held, an unmapped one's token dropped.
+                if changed.load(std::sync::atomic::Ordering::Relaxed) {
+                    self.directory.project_upstreams_changed(&identity).await;
+                }
+                body
             }
             RequestBody::ListProjectRegistry => self.registry(id, |s| s.registry()).await?,
+            RequestBody::ListCoordinators => {
+                self.token_store(id, |s| {
+                    s.coordinator_views()
+                        .map(|coordinators| ServerBody::Coordinators { coordinators })
+                })
+                .await?
+            }
+            RequestBody::AddProjectRepository {
+                project,
+                url,
+                default_branch,
+            } => {
+                let actor = self.actor();
+                let change = super::projects::RepositoryRequest::Add {
+                    url,
+                    default_branch,
+                };
+                self.registry(id, move |s| s.change_repository(&actor, &project, change))
+                    .await?
+            }
+            RequestBody::RemoveProjectRepository {
+                project,
+                repository,
+            } => {
+                let actor = self.actor();
+                let change = super::projects::RepositoryRequest::Remove { repository };
+                self.registry(id, move |s| s.change_repository(&actor, &project, change))
+                    .await?
+            }
+            RequestBody::SetProjectHarness {
+                project,
+                repository,
+            } => {
+                let actor = self.actor();
+                let change = super::projects::RepositoryRequest::Harness { repository };
+                self.registry(id, move |s| s.change_repository(&actor, &project, change))
+                    .await?
+            }
+            // #2778 FR-095: warnings are recorded from M2's workspaces; until then a known project
+            // has none.
+            RequestBody::ListProjectWarnings { project } => {
+                self.token_store(id, move |s| {
+                    let known = s.registry()?.iter().any(|p| p.identity == project.trim());
+                    if !known {
+                        return Err(TokenFailure::ProjectRefused {
+                            reason: "unknown_project",
+                            names: Vec::new(),
+                        });
+                    }
+                    Ok(ServerBody::ProjectWarnings {
+                        warnings: Vec::new(),
+                    })
+                })
+                .await?
+            }
+            RequestBody::ListQuestions {
+                coordinator,
+                status,
+            } => {
+                self.messages(id, move |s| {
+                    s.question_views(coordinator.as_deref(), status)
+                        .map(|questions| (ServerBody::Questions { questions }, None))
+                })
+                .await?
+            }
+            RequestBody::ListChildren {
+                coordinator,
+                cursor,
+            } => {
+                // FR-025: a child whose session shows a permission prompt waits on the user; the
+                // directory's snapshot already joined the sessions' live state.
+                let prompting: std::collections::HashSet<String> = self
+                    .list()
+                    .await
+                    .map(|snapshot| {
+                        snapshot
+                            .children
+                            .into_iter()
+                            .filter(|c| {
+                                c.state
+                                    == micold_core::client_api::messages::ChildState::WaitingOnUser
+                            })
+                            .filter_map(|c| c.session)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.messages(id, move |s| {
+                    s.child_views(Some(&coordinator)).map(|mut rows| {
+                        super::messages::mark_prompting(&mut rows, |s| prompting.contains(s));
+                        let (children, next) = super::messages::child_page(rows, cursor.as_deref());
+                        (ServerBody::Children { children, next }, None)
+                    })
+                })
+                .await?
+            }
+            RequestBody::AnswerQuestion {
+                request_id,
+                text,
+                option,
+            } => {
+                let user = self.role().as_str().to_owned();
+                let now = unix_now();
+                self.messages(id, move |s| {
+                    s.answer_as_user(&user, &request_id, text.as_deref(), option.as_deref(), now)
+                        .map(|(question, pointer)| (ServerBody::Question { question }, pointer))
+                })
+                .await?
+            }
+            RequestBody::DismissQuestion { request_id } => {
+                let now = unix_now();
+                self.messages(id, move |s| {
+                    s.dismiss_question(&request_id, now)
+                        .map(|question| (ServerBody::Question { question }, None))
+                })
+                .await?
+            }
             RequestBody::UpdateProject { project, patch } => {
                 let actor = self.actor();
-                self.registry(id, move |s| s.update_project(&actor, &project, &patch))
-                    .await?
+                let changed = project.trim().to_owned();
+                // What a running session's order carries: the token, the git author, the
+                // environment names. Placements, prompts and the like leave it alone (#2614).
+                let order_changed = patch.token.is_some()
+                    || patch.git_identity.is_some()
+                    || patch.env_allowlist.is_some();
+                let body = self
+                    .registry(id, move |s| s.update_project(&actor, &project, &patch))
+                    .await?;
+                if order_changed {
+                    self.directory.project_changed(&changed).await;
+                }
+                body
+            }
+            RequestBody::DeleteProject {
+                project,
+                remove_credentials,
+            } => {
+                let actor = self.actor();
+                self.registry(id, move |s| {
+                    s.delete_project(&actor, &project, &remove_credentials)
+                })
+                .await?
+            }
+            RequestBody::SetProjectJiraToken { project, token } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_project_jira_token(&actor, &project, token.as_ref())
+                        .map(|saved| ServerBody::JiraToken { saved })
+                })
+                .await?
+            }
+            // User-only coordinator requests (#2451): the role check is `classify`'s above; the
+            // registry check and the audit entry are the service's.
+            RequestBody::CreateCoordinator { name, projects, .. } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.create_coordinator(&actor, &name, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            RequestBody::SetCoordinatorProjects {
+                coordinator,
+                projects,
+            } => {
+                let actor = self.actor();
+                self.token_store(id, move |s| {
+                    s.set_coordinator_projects(&actor, &coordinator, projects)
+                        .map(|coordinator| ServerBody::Coordinator { coordinator })
+                })
+                .await?
+            }
+            // The coordinator runtime (#2460 M1): user-only as `classify` says; the start's daemon
+            // passed `refuse_drive`.
+            RequestBody::StartCoordinatorSession {
+                coordinator,
+                daemon,
+            } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let started = coordinator_runtime::start_session(
+                    &*self.directory,
+                    tokens,
+                    self.actor(),
+                    coordinator,
+                    daemon,
+                )
+                .await;
+                runtime_answer(id, started)?
+            }
+            RequestBody::StartCoordinator { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let restarted =
+                    coordinator_runtime::restart(tokens, self.actor(), coordinator).await;
+                runtime_answer(id, restarted)?
+            }
+            RequestBody::RemoveCoordinator { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                let removed = coordinator_runtime::remove(
+                    &*self.directory,
+                    tokens,
+                    self.actor(),
+                    coordinator,
+                )
+                .await;
+                runtime_answer(id, removed)?
+            }
+            RequestBody::GetCoordinatorRuntime { coordinator } => {
+                let tokens = self.coordinator_tokens(id)?;
+                runtime_answer(id, coordinator_runtime::get(tokens, coordinator).await)?
+            }
+            RequestBody::DismissTrackerNotice { project } => {
+                self.token_store(id, move |s| {
+                    s.dismiss_tracker_notice(&project).map(|()| ServerBody::Ok)
+                })
+                .await?
             }
             RequestBody::GetStartupScript { daemon } => {
                 let (editable, script) = self
@@ -1283,6 +1906,13 @@ impl Connection {
                 settings: self
                     .directory
                     .get_settings(&daemon)
+                    .await
+                    .map_err(|e| Box::new(e.to_message(id)))?,
+            },
+            RequestBody::RefreshClaudeState { daemon } => ServerBody::ClaudeState {
+                report: self
+                    .directory
+                    .refresh_claude_state(&daemon)
                     .await
                     .map_err(|e| Box::new(e.to_message(id)))?,
             },
@@ -1605,11 +2235,12 @@ impl Connection {
         Ok(Ok(vec![ServerMessage::reply(id, body)]))
     }
 
-    /// The refusal of a write request whose daemon this viewer may not drive (#2061, D1,
-    /// [`authz::may_drive`]); `None` when it may. A request that names no daemon
-    /// (`terminal_input`, `terminal_resize`, `close_terminal`, `close_transcript`) addresses a stream this socket
-    /// opened, and is served only for a session in its [`Terminals`], each checked here when
-    /// opened.
+    /// The refusal of a write or follow request whose daemon this connection may not drive
+    /// (#2061, D1, [`authz::may_drive`]); `None` when it may. It is not the role guard: a
+    /// viewer's write is refused by [`authz::may_change`] before this runs (#1736). A request
+    /// that names no daemon (`terminal_input`, `terminal_resize`, `close_terminal`,
+    /// `close_transcript`, `close_setup`) addresses a stream this socket opened, and is served
+    /// only for a session in its [`Terminals`], each checked here when opened.
     async fn refuse_drive(
         &self,
         id: u64,
@@ -1723,10 +2354,35 @@ impl Connection {
         id: u64,
         call: impl FnOnce(&TokenService) -> Result<Vec<RegistryProject>, TokenFailure> + Send + 'static,
     ) -> Result<ServerBody, Box<ServerMessage>> {
-        self.token_store(id, move |s| {
-            call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+        let mut body = self
+            .token_store(id, move |s| {
+                call(s).map(|projects| ServerBody::ProjectRegistry { projects })
+            })
+            .await?;
+        // #2341: a project with a tracker lists the daemons placing it that cannot follow it.
+        if let ServerBody::ProjectRegistry { projects } = &mut body {
+            for project in projects.iter_mut().filter(|p| p.tracker.is_some()) {
+                project.tracker_lagging = project
+                    .placements
+                    .iter()
+                    .filter(|p| self.directory.follows_issue_tracker(&p.daemon) == Some(false))
+                    .map(|p| p.daemon.clone())
+                    .collect();
+                project.tracker_lagging.dedup();
+            }
+        }
+        Ok(body)
+    }
+
+    /// The store the coordinator runtime lives on (#2460), or the refusal where there is none.
+    fn coordinator_tokens(&self, id: u64) -> Result<Arc<TokenService>, Box<ServerMessage>> {
+        self.directory.github_token_store().ok_or_else(|| {
+            Box::new(ServerMessage::refused(
+                id,
+                "unsupported",
+                "this orchestrator keeps no coordinators",
+            ))
         })
-        .await
     }
 
     /// `call` on the token store off the runtime's thread; a refusal is its typed error.
@@ -1760,6 +2416,51 @@ impl Connection {
         }
     }
 
+    /// A question request (#2778 M3) on the message store off the runtime's thread; a pointer it
+    /// returns is typed into its reader's session. A refusal answers its code.
+    async fn messages(
+        &self,
+        id: u64,
+        call: impl FnOnce(
+                &TokenService,
+            ) -> Result<
+                (ServerBody, Option<super::messages::Pointer>),
+                micold_core::protocol::messages::CoordinatorCallError,
+            > + Send
+            + 'static,
+    ) -> Result<ServerBody, Box<ServerMessage>> {
+        let store = self.coordinator_tokens(id)?;
+        let directory = Arc::clone(&self.directory);
+        let handle = tokio::runtime::Handle::current();
+        let done = tokio::task::spawn_blocking(move || {
+            let (body, pointer) = call(&store)?;
+            if let Some(pointer) = pointer {
+                super::coordinator_calls::deliver_pointers(
+                    &store,
+                    &*directory,
+                    &handle,
+                    &[pointer],
+                );
+            }
+            Ok(body)
+        })
+        .await
+        .map_err(|_| {
+            Box::new(ServerMessage::error(
+                Some(id),
+                ErrorCode::Internal,
+                "the message store failed",
+            ))
+        })?;
+        done.map_err(|e: micold_core::protocol::messages::CoordinatorCallError| {
+            Box::new(if e.code == "internal" {
+                ServerMessage::error(Some(id), ErrorCode::Internal, e.message)
+            } else {
+                ServerMessage::refused(id, e.code, e.message)
+            })
+        })
+    }
+
     /// The directory's list, on its own task so a panic there is an internal failure.
     async fn list(&self) -> Result<micold_core::client_api::messages::Snapshot, ()> {
         let directory = Arc::clone(&self.directory);
@@ -1790,7 +2491,7 @@ impl Connection {
                     ServerBody::Subscribed {
                         epoch,
                         seq: snapshot.seq,
-                        snapshot: Some(snapshot),
+                        snapshot: Some(*snapshot),
                     },
                 )]
             }
@@ -1817,11 +2518,26 @@ impl Connection {
 }
 
 /// The terminal key of a session named on the wire; `None` for a string that is no session id.
+/// A coordinator runtime answer to request `id`, or its typed error (#2460).
+fn runtime_answer(
+    id: u64,
+    result: Result<micold_core::client_api::messages::CoordinatorRuntimeView, ApiError>,
+) -> Result<ServerBody, Box<ServerMessage>> {
+    result
+        .map(|runtime| ServerBody::CoordinatorRuntime { runtime })
+        .map_err(|error| Box::new(error.to_message(id)))
+}
+
 fn session_key(session: &str) -> Option<SessionId> {
     session.parse().ok().map(SessionId)
 }
 
 impl Terminals {
+    /// The daemon `session`'s open terminal lives on.
+    fn daemon_of(&self, session: &str) -> Option<&str> {
+        self.daemons.get(&session_key(session)?).map(String::as_str)
+    }
+
     /// The open terminal of the session named `session`.
     fn get(&self, session: &str) -> Option<&TerminalHandle> {
         self.open.get(&session_key(session)?)
@@ -1910,6 +2626,12 @@ fn parse(text: &str) -> Result<ClientRequest, Box<ServerMessage>> {
             format!("no request type '{kind}'"),
         )));
     }
+    let mut value = value;
+    if let (Some(id), "update_project") = (id, kind.as_str()) {
+        super::projects::read_repository_entry(&mut value).map_err(|problem| {
+            Box::new(super::projects::tracker_refusal(&problem).to_message(id))
+        })?;
+    }
     serde_json::from_value(value).map_err(|e| {
         Box::new(ServerMessage::error(
             id,
@@ -1917,14 +2639,6 @@ fn parse(text: &str) -> Result<ClientRequest, Box<ServerMessage>> {
             format!("a malformed '{kind}': {e}"),
         ))
     })
-}
-
-async fn send(
-    socket: &mut WebSocketStream<TcpStream>,
-    message: &ServerMessage,
-) -> Result<(), tokio_tungstenite::tungstenite::Error> {
-    let text = serde_json::to_string(message).expect("a server message serializes");
-    socket.send(Message::text(text)).await
 }
 
 /// The answer to a GitHub tokens request: the opt-in and whether a token is stored, never the
@@ -1943,6 +2657,13 @@ async fn github_tokens(
             saved: state.saved,
         })
         .map_err(|e| Box::new(e.to_message(id)))
+}
+
+/// Unix seconds now.
+fn unix_now() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX))
 }
 
 #[cfg(test)]

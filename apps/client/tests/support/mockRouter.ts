@@ -28,10 +28,11 @@ function to(href: string | { pathname?: string; params?: Params }, how: "push" |
   emit();
 }
 
-export const routerCalls: { push: jest.Mock; replace: jest.Mock; back: jest.Mock } = {
+export const routerCalls: { push: jest.Mock; replace: jest.Mock; back: jest.Mock; canGoBack: jest.Mock } = {
   push: jest.fn((href) => to(href, "push")),
   replace: jest.fn((href) => to(href, "replace")),
   back: jest.fn(() => back()),
+  canGoBack: jest.fn(() => at > 0),
 };
 
 /** Resets to one entry with `params`, as a page loaded with that URL. */

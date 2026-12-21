@@ -19,6 +19,8 @@ mod files;
 pub mod matching;
 mod resolved;
 mod secret;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_file;
 mod validate;
 
 #[cfg(test)]
@@ -75,6 +77,35 @@ pub struct DaemonConfig {
     /// The orchestrator's TLS WebSocket listener for daemon links (#1730, FR-001); off when absent.
     #[serde(default)]
     pub link_listener: Option<LinkListenerConfig>,
+    /// `[provisioning]` (#1957): the orchestrator provisions daemons itself; off when absent.
+    #[serde(default)]
+    pub provisioning: Option<ProvisioningConfig>,
+    /// The orchestrator's rate limits and caps (#1742, FR-006); defaults when absent.
+    #[serde(default)]
+    pub limits: Option<Limits>,
+}
+
+/// `[provisioning]` (#1957): where provisioned daemons reach the orchestrator, the pod namespace
+/// and image the Kubernetes adapter uses and the enable switch.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ProvisioningConfig {
+    /// The URL a provisioned daemon dials the orchestrator on.
+    #[serde(default)]
+    pub advertise_url: Option<String>,
+    /// The only namespace the Kubernetes adapter writes (the chart's `provisioner.namespace`).
+    #[serde(default)]
+    pub pod_namespace: Option<String>,
+    /// The daemon image a pod starts from when the settings name none.
+    #[serde(default)]
+    pub pod_image: Option<String>,
+    /// Whether provisioning is on when the table is present.
+    #[serde(default = "default_provisioning_enabled")]
+    pub enabled: bool,
+}
+
+fn default_provisioning_enabled() -> bool {
+    true
 }
 
 /// What kind of daemon the file is for; sets defaults and is reported, nothing more.
@@ -95,6 +126,10 @@ impl DaemonConfig {
 }
 
 impl Kind {
+    /// Every kind this build knows, for the one test that lists them (#2492, FR-003): M6 reduces it
+    /// to `[Kubernetes]`.
+    pub const ALL: [Kind; 4] = [Kind::Host, Kind::Ssh, Kind::Container, Kind::Kubernetes];
+
     /// The name the file uses.
     pub fn as_str(self) -> &'static str {
         match self {
@@ -143,6 +178,11 @@ pub struct Daemon {
     pub image: Option<String>,
     pub idle_stop: Option<IdleStopSetting>,
     pub log: Option<String>,
+    /// Resume the sessions that were running after a restart (#2383, FR-010); absent means on.
+    pub auto_resume_on_restart: Option<bool>,
+    /// Resume launches per session before it settles `Failed` (#2383); absent means
+    /// [`crate::session::MAX_RESTART_ATTEMPTS`].
+    pub resume_max_attempts: Option<u8>,
 }
 
 /// `daemon.idle_stop` as written.
@@ -364,6 +404,21 @@ pub struct LinkListenerConfig {
     pub client_ca_file: Option<SecretPath>,
 }
 
+/// `[limits]` (#1742, FR-006): the orchestrator's limits, per replica. Each limit is a positive
+/// integer or `"off"`; zero is refused at startup.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Limits {
+    /// Requests per second one `/api/ws` connection may send (default 20).
+    pub session_requests_per_second: Option<crate::orchestrator::limits::RawLimit>,
+    /// How many requests one connection may send at once (default 100).
+    pub session_request_burst: Option<i64>,
+    /// Connection upgrades per minute one source address may make (default 60).
+    pub upgrades_per_minute: Option<crate::orchestrator::limits::RawLimit>,
+    /// Bytes per second one daemon link carries in each direction (default 32 MiB).
+    pub link_bytes_per_second: Option<crate::orchestrator::limits::RawLimit>,
+}
+
 /// `[database]` (#1948): the orchestrator's PostgreSQL server. `url_file` names a file holding the
 /// URL with its password; no URL is ever held or shown here.
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -543,10 +598,34 @@ pub struct AiCli {
     pub sign_in_file: Option<SecretPath>,
     pub token_file: Option<SecretPath>,
     pub api_key_file: Option<SecretPath>,
+    /// Claude Code only (#1952): run it against a cloud provider; paired with `provider_file`.
+    pub provider: Option<ClaudeProvider>,
+    pub provider_file: Option<SecretPath>,
     pub settings_file: Option<PathBuf>,
     #[serde(default)]
     pub place: Vec<Place>,
     pub use_machine_sign_in: Option<bool>,
+}
+
+/// The cloud provider Claude Code runs against (`ai.cli.provider`, #1952). A value outside these
+/// three does not parse, so an unknown provider cannot reach the launch code.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ClaudeProvider {
+    Bedrock,
+    Vertex,
+    Foundry,
+}
+
+impl ClaudeProvider {
+    /// The name the file uses.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            ClaudeProvider::Bedrock => "bedrock",
+            ClaudeProvider::Vertex => "vertex",
+            ClaudeProvider::Foundry => "foundry",
+        }
+    }
 }
 
 /// One entry of `ai.cli.place`: `{ file, as }`.
@@ -572,6 +651,41 @@ pub struct Session {
     pub secret_env: BTreeMap<String, SecretPath>,
     #[serde(default)]
     pub files: Vec<SessionFile>,
+    /// `max_depth` as written (spec 2286 FR-001): kept raw so any wrong type or value reaches V20.
+    #[serde(default)]
+    pub max_depth: Option<toml::Value>,
+    /// `[session.role_rules]` (spec 2416): each role row's mode, `warn` (the default) or `block`.
+    #[serde(default)]
+    pub role_rules: crate::mcp::policy::RoleRules,
+    /// `[session.start_gate]` (spec 2449): the cap and the resource gate on starting a session.
+    #[serde(default)]
+    pub start_gate: crate::start_gate::StartGate,
+}
+
+impl Session {
+    /// The maximum worktree depth in force: the value set, else 3. On a config that failed V20
+    /// it is the default too; only a validated config is ever put in force.
+    pub fn max_depth(&self) -> crate::depth::MaxDepth {
+        self.max_depth_set()
+            .and_then(Result::ok)
+            .unwrap_or_default()
+    }
+
+    /// `max_depth` when present: the maximum, or V20's message.
+    pub(crate) fn max_depth_set(&self) -> Option<Result<crate::depth::MaxDepth, String>> {
+        let value = self.max_depth.as_ref()?;
+        Some(
+            value
+                .as_integer()
+                .and_then(|n| crate::depth::MaxDepth::try_from(n).ok())
+                .ok_or_else(|| {
+                    format!(
+                        "`session.max_depth` must be a whole number from 1 to {}",
+                        crate::depth::MaxDepth::HARD_MAX
+                    )
+                }),
+        )
+    }
 }
 
 /// `[[session.files]]`: `{ file, as, mode }`.

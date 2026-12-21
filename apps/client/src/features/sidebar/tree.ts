@@ -11,6 +11,7 @@ import type {
   Session,
   Snapshot,
 } from "@micold/protocol";
+import { userProjects } from "@micold/protocol";
 
 interface RowBase {
   key: RowKey;
@@ -37,6 +38,8 @@ export interface WorktreeTreeRow extends RowBase {
 export interface SessionTreeRow extends RowBase {
   kind: "session";
   session: Session;
+  /** The daemon that owns it, for an action on the row (#2383). */
+  daemon: Daemon["id"];
 }
 export type TreeRow =
   | DaemonTreeRow
@@ -98,7 +101,7 @@ export function buildTree(snapshot: Snapshot): DaemonTreeRow[] {
       children: [],
     });
   const projects = new Map<string, ProjectTreeRow>();
-  for (const project of snapshot.projects) {
+  for (const project of userProjects(snapshot.projects)) {
     const d = daemons.get(project.daemonId);
     if (!d) continue;
     const row: ProjectTreeRow = {
@@ -153,6 +156,7 @@ export function buildTree(snapshot: Snapshot): DaemonTreeRow[] {
         kind: "session",
         key: `${w.key}/${session.id}`,
         session,
+        daemon: w.project.daemonId,
         offline: w.offline,
       });
   }

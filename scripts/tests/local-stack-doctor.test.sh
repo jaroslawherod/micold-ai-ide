@@ -12,19 +12,21 @@ pass() { printf 'ok    %s\n' "$1"; }
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
 mkdir "$tmp/bin"
-# STUB_NO_STACK, STUB_SIGNED_OUT, STUB_NOT_READY, STUB_WARN change one answer each.
+# STUB_NO_STACK, STUB_SIGNED_OUT, STUB_SIGNED_OUT_1 (daemon-1 only), STUB_NOT_READY, STUB_WARN change one answer each.
 cat >"$tmp/bin/kubectl" <<'STUB'
 #!/usr/bin/env bash
 case "$*" in
   *"get deployment micold-orchestrator") [ -z "${STUB_NO_STACK:-}" ] || { echo 'error: context "kind-micold-local" does not exist' >&2; exit 1; } ;;
-  *"get pods -o jsonpath"*)
-    echo "orchestrator true 0  "
-    if [ -n "${STUB_NOT_READY:-}" ]; then echo "daemon-0 false 3 CrashLoopBackOff Error"; else echo "daemon-0 true 0  "; fi ;;
-  *"get deployment/micold-orchestrator -o jsonpath"*) printf 'orchestrator\ndaemon-0\nweb\n' ;;
+  *"get pods -o jsonpath"*"containerStatuses"*)
+    echo "micold-orchestrator-abc/orchestrator true 0  "
+    if [ -n "${STUB_NOT_READY:-}" ]; then echo "micold-daemon-0/daemon false 3 CrashLoopBackOff Error"; else echo "micold-daemon-0/daemon true 0  "; fi
+    echo "micold-daemon-1/daemon true 0  " ;;
+  *"get pods -o jsonpath"*) printf 'micold-orchestrator-abc\nmicold-daemon-0\nmicold-daemon-1\n' ;;
   *" claude --version") echo "2.1.337 (Claude Code)" ;;
-  *"HOME is not set"*) echo "/var/lib/micold/daemon-0/home" ;;
+  *"HOME is not set"*) case "$*" in *"pod/micold-daemon-1"*) echo "/var/lib/micold/daemon-1/home" ;; *) echo "/var/lib/micold/daemon-0/home" ;; esac ;;
+  *"pod/micold-daemon-1 -c daemon -- claude auth status --text") [ -z "${STUB_SIGNED_OUT_1:-}" ] && echo "Logged in using Claude account" || { echo "Not logged in. Run claude auth login to authenticate."; exit 1; } ;;
   *" claude auth status --text") [ -z "${STUB_SIGNED_OUT:-}" ] && echo "Logged in using Claude account" || { echo "Not logged in. Run claude auth login to authenticate."; exit 1; } ;;
-  *" logs "*"-c daemon-0"*) [ -z "${STUB_WARN:-}" ] || echo "2026-12-06T12:00:00Z  WARN micold_daemon::state: session spawn refused; not starting" ;;
+  *" logs pod/micold-daemon-0 "*) [ -z "${STUB_WARN:-}" ] || echo "2026-12-06T12:00:00Z  WARN micold_daemon::state: session spawn refused; not starting" ;;
   *" logs "*) : ;;
   *) echo "stub kubectl: unexpected $*" >&2; exit 9 ;;
 esac
@@ -38,7 +40,7 @@ elif grep -q "is 'mise run local-stack' running?" "$tmp/o"; then pass "says the 
 
 if run STUB_SIGNED_OUT=1; then fail "passed while Claude Code is signed out"
 elif grep -q "PROBLEM  daemon-0: Claude Code is not signed in" "$tmp/o" \
-  && grep -q "kubectl --context kind-micold-local -n micold exec -it deployment/micold-orchestrator -c daemon-0 -- claude auth login" "$tmp/o"; then
+  && grep -q "kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login" "$tmp/o"; then
   pass "names the missing sign-in and the command that signs in"; else fail "signed out: $(cat "$tmp/o")"; fi
 
 run STUB_NOT_READY=1
@@ -51,4 +53,9 @@ run X=1
 if grep -q "OK       daemon-0: Claude Code is signed in" "$tmp/o" && grep -q "OK       daemon-0: HOME /var/lib/micold/daemon-0/home is writable" "$tmp/o" \
   && [ "$(grep "^PROBLEM" "$tmp/o" | grep -vc "ws://")" = 0 ]; then
   pass "a healthy stack has no problem but the unreachable API"; else fail "healthy: $(cat "$tmp/o")"; fi
+# #2317 FR-012: with daemon-1 signed out only, daemon-0 is OK and daemon-1 is named with its own command.
+if run STUB_SIGNED_OUT_1=1; then fail "passed while daemon-1 is signed out"
+elif grep -q "OK       daemon-0: Claude Code is signed in" "$tmp/o" && grep -q "PROBLEM  daemon-1: Claude Code is not signed in" "$tmp/o" \
+  && grep -q "pod/micold-daemon-1 -c daemon -- claude auth login" "$tmp/o" && ! grep -q "PROBLEM  daemon-0" "$tmp/o"; then
+  pass "reports each daemon by name and names the unsigned one"; else fail "one unsigned: $(cat "$tmp/o")"; fi
 exit "$failures"

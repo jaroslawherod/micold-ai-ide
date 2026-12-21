@@ -32,7 +32,7 @@ At each checkpoint (a finished step, a gate or review round) run
 gives you. It prints branch, changed files, unmerged commits, the ledger's phase, next step and
 open handover or escalation, and a `CONTEXT` line. It is the one probe you need at a checkpoint.
 
-- `OVER`: write *Handover* in the ledger (what is done, the next step, open findings, your PR if
+- `OVER`: write `handover` in the ledger (what is done, the next step, open findings, your PR if
   you opened one), commit, push only if your PR is already open, and return `STATUS: HANDOVER`. A
   fresh unit of the same kind continues from it.
 - Exit 2: the check cannot run. Say so in your return's lines and carry on.
@@ -41,6 +41,6 @@ open handover or escalation, and a `CONTEXT` line. It is the one probe you need 
 
 ## Continuing a handover
 
-Your prompt says so. Read the ledger's *Handover*, carry on from its next step, and set the section
+Your prompt says so. Read the ledger's `handover`, carry on from its next step, and set the section
 back to `None.` in your first commit. If it names your unit's own open PR, skip `branch-start.sh`:
-stay on the branch as it is. Review rounds already counted in *Review rounds* stay counted.
+stay on the branch as it is. Review rounds already counted in `reviews` stay counted.

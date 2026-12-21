@@ -7,8 +7,9 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { View } from "react-native";
 import { Button, Text } from "react-native-paper";
-import type { Daemon, DaemonDetail } from "@micold/protocol";
+import { CLAUDE_STATE_CAPABILITY, type Daemon, type DaemonDetail } from "@micold/protocol";
 import { useApi } from "../../api/ApiProvider";
+import { SettingsCard } from "../../components/SettingsCard";
 import { RelativeTime } from "../../components/RelativeTime";
 import { useT, useTranslator } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
@@ -17,6 +18,7 @@ import { errorKeyOf } from "../session/errors";
 import { useRequest } from "../projects/useRequest";
 import { statusLabel } from "../sidebar/daemonStatus";
 import { useNow } from "../../platform/useNow";
+import { ClaudeStateLine } from "./ClaudeStateLine";
 import { EnrollmentTokens, useEnrollment } from "./EnrollmentTokens";
 
 // A certificate renews two thirds into its lifetime (24 h by default): the last 8 h of a valid one
@@ -51,10 +53,7 @@ export function DaemonConnections({ daemons }: { daemons: readonly Daemon[] }) {
   // The feed's list decides which daemons exist; the details only add to it.
   const rows = daemons.map((d) => ({ daemon: d, detail: details.find((x) => x.id === d.id) }));
   return (
-    <View testID="settings-daemons" style={{ gap: spacing.sm }}>
-      <Text variant="titleMedium" accessibilityRole="header">
-        {t("settings.daemons.title")}
-      </Text>
+    <SettingsCard testID="settings-daemons" title={t("settings.daemons.connections")}>
       {loadFailure ? (
         <Text accessibilityRole="alert" variant="bodySmall">
           {t("settings.daemons.loadFailed", { reason: t(loadFailure) })}
@@ -65,7 +64,7 @@ export function DaemonConnections({ daemons }: { daemons: readonly Daemon[] }) {
         <DaemonRow key={daemon.id} daemon={daemon} detail={detail} canRevoke={canRevoke} onRevoked={() => setRound((n) => n + 1)} />
       ))}
       <EnrollmentTokens enrollment={enrollment} />
-    </View>
+    </SettingsCard>
   );
 }
 
@@ -118,6 +117,7 @@ function DaemonRow({ daemon, detail, canRevoke, onRevoked }: { daemon: Daemon; d
           )}
         </View>
       ) : null}
+      {detail ? <ClaudeStateLine daemon={daemon.id} name={daemon.name} report={detail.claudeState} online={online} canCheck={detail.capabilities.includes(CLAUDE_STATE_CAPABILITY)} /> : null}
       {detail?.envNotice?.length && !noticeSeen ? (
         <View style={{ gap: spacing.xs }}>
           <Text testID={`daemon-env-notice-${daemon.id}`} accessibilityRole="alert" variant="bodySmall">

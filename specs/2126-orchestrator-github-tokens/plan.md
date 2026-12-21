@@ -346,6 +346,7 @@ Taken from spec.md *Milestone sizing*, each with its design anchor and its first
 | `gh` gets the token as `GH_TOKEN` in its own process environment, for one call (D14) | `gh` has no credential-helper mode; the only other carriers are a config file holding the token or `gh auth login`, both leave a copy on disk (SC-004) | per-task `hosts.yml`: a readable copy until removed |
 | 60 s lease (D6) | with the link down, a revoked token may be served for at most the lease; online revocation is immediate | no lease: stale value served indefinitely |
 | Ten milestones in three sub-epics | Q5 (user) | none, user's decision |
+| Amended by #2309 (specs/2309-state-survives-pod-loss, Constitution VII): the stateless daemon of FR-023 writes one session record file per session under `sessions/` of its volume | sessions with no conversation record, and per-session model, effort and mode, exist nowhere else | staying fully stateless loses them with the pod |
 
 ## Sub-epic E: credential relay for MCP tools and environment allowlist (US12, US13, D19 to D24)
 

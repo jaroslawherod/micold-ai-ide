@@ -224,4 +224,41 @@ describe("useSessionHistory", () => {
     act(() => result.current.up());
     expect(routerCalls.back).toHaveBeenCalledTimes(1);
   });
+
+  // #1956 T003: the Runs screen's address.
+  describe("?runs=", () => {
+    const place = locationId("loc-1");
+
+    it("reads ?runs= from the page's URL, and writes it with the list as its parent", () => {
+      loadPage({ runs: "loc-1" });
+      const { result } = renderHook();
+      expect(result.current).toMatchObject({ open: undefined, changes: undefined, runs: place });
+      act(() => result.current.up());
+      expect(result.current).toMatchObject({ runs: undefined });
+    });
+
+    it("pushes ?runs= from the list, and the in-app back returns to the list entry", () => {
+      const { result } = renderHook();
+      act(() => result.current.openRuns(place));
+      expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/", params: { runs: "loc-1" } });
+      expect(result.current).toMatchObject({ runs: place });
+      act(() => result.current.up());
+      expect(routerCalls.back).toHaveBeenCalled();
+      expect(result.current).toMatchObject({ runs: undefined });
+    });
+
+    it("is exclusive with session and changes: a session or changes in the URL wins", () => {
+      loadPage({ session: "a", runs: "loc-1" });
+      expect(renderHook().result.current).toMatchObject({ open: a, runs: undefined });
+      loadPage({ changes: "loc-1", runs: "loc-2" });
+      expect(renderHook().result.current).toMatchObject({ changes: place, runs: undefined });
+    });
+
+    it("opening a session from it drops ?runs=", () => {
+      loadPage({ runs: "loc-1" });
+      const { result } = renderHook();
+      act(() => result.current.go(a));
+      expect(routerCalls.push).toHaveBeenLastCalledWith({ pathname: "/", params: { session: "a" } });
+    });
+  });
 });

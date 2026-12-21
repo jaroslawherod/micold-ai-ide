@@ -24,7 +24,7 @@ ok() { printf 'OK       %s\n' "$*"; }
 bad() { printf 'PROBLEM  %s\n' "$*"; problems=$((problems + 1)); }
 info() { printf '         %s\n' "$*"; }
 k() { kubectl --context "$ctx" -n "$ns" "$@"; }
-pod="deployment/$release-orchestrator"
+orch="deployment/$release-orchestrator"
 
 echo "micold local-stack doctor: context $ctx, namespace $ns, release $release"
 
@@ -41,22 +41,28 @@ rm -f "${TMPDIR:-/tmp}/doctor.$$"
 ok "the cluster answers and the $release-orchestrator deployment exists"
 
 # Every container of every pod: ready, restarts, and why it is not running.
-statuses="$(k get pods -o jsonpath='{range .items[*]}{range .status.containerStatuses[*]}{.name}{" "}{.ready}{" "}{.restartCount}{" "}{.state.waiting.reason}{.state.terminated.reason}{" "}{.lastState.terminated.reason}{"\n"}{end}{end}')"
-while read -r name ready restarts now last; do
-  [ -n "$name" ] || continue
+statuses="$(k get pods -o jsonpath='{range .items[*]}{.metadata.name}{"/"}{range .status.containerStatuses[*]}{.name}{" "}{.ready}{" "}{.restartCount}{" "}{.state.waiting.reason}{.state.terminated.reason}{" "}{.lastState.terminated.reason}{"\n"}{end}{end}')"
+while read -r id ready restarts now last; do
+  [ -n "$id" ] || continue
+  # id is <pod>/<container>: a daemon pod micold-daemon-<i> is shown as daemon-<i>, the orchestrator as orchestrator.
+  pod="${id%%/*}" cname="${id#*/}"
+  case "$pod" in "$release"-daemon-[0-9]*) name="${pod#"$release"-}" ;; *) name="$cname" ;; esac
+  logs="pod/$pod"; [ "$cname" != orchestrator ] || logs="$orch"
   if [ "$ready" != true ]; then
-    bad "container $name is not ready${now:+ ($now)}${last:+, last ended: $last}; see: kubectl --context $ctx -n $ns logs $pod -c $name --previous"
+    bad "container $name is not ready${now:+ ($now)}${last:+, last ended: $last}; see: kubectl --context $ctx -n $ns logs $logs -c $cname --previous"
   elif [ "${restarts:-0}" -gt 0 ]; then
-    bad "container $name restarted $restarts time(s)${last:+, last ended: $last}; see: kubectl --context $ctx -n $ns logs $pod -c $name --previous"
+    bad "container $name restarted $restarts time(s)${last:+, last ended: $last}; see: kubectl --context $ctx -n $ns logs $logs -c $cname --previous"
   else
     ok "container $name is ready"
   fi
 done <<<"$statuses"
 
-daemons="$(k get "$pod" -o jsonpath='{range .spec.template.spec.containers[*]}{.name}{"\n"}{end}' | grep '^daemon-' || true)"
-[ -n "$daemons" ] || bad "the deployment has no daemon-N container"
-for d in $daemons; do
-  kx() { k exec "$pod" -c "$d" -- "$@"; }
+daemons="$(k get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$release-daemon-[0-9]" || true)"
+[ -n "$daemons" ] || bad "there is no $release-daemon-<i> pod"
+for dp in $daemons; do
+  d="${dp#"$release"-}"
+  pod="pod/$dp"
+  kx() { k exec "$pod" -c daemon -- "$@"; }
   if ! out="$(kx claude --version 2>&1)"; then
     bad "$d: Claude Code (claude) is not installed in the daemon image, or not on its PATH: $(printf '%s' "$out" | tail -n 1). Rebuild the image: mise run local-stack"
     continue
@@ -71,10 +77,10 @@ for d in $daemons; do
     ok "$d: Claude Code is signed in: $(printf '%s' "$out" | head -n 1)"
   else
     bad "$d: Claude Code is not signed in, so every Claude session ends at once with 'Not logged in'. Sign in once (the sign-in is kept on the data volume):"
-    info "kubectl --context $ctx -n $ns exec -it $pod -c $d -- claude auth login"
+    info "kubectl --context $ctx -n $ns exec -it $pod -c daemon -- claude auth login"
   fi
   # The daemon's own log on stderr (#2082): its warnings and errors, newest last.
-  lines="$(k logs "$pod" -c "$d" --since="$since" 2>&1 | grep -E '\b(WARN|ERROR)\b' | tail -n 15)"
+  lines="$(k logs "$pod" -c daemon --since="$since" 2>&1 | grep -E '\b(WARN|ERROR)\b' | tail -n 15)"
   if [ -n "$lines" ]; then
     bad "$d logged warnings or errors in the last $since (newest last):"
     while IFS= read -r l; do info "$l"; done <<<"$lines"
@@ -82,7 +88,7 @@ for d in $daemons; do
     ok "$d logged no warnings or errors in the last $since"
   fi
 done
-lines="$(k logs "$pod" -c orchestrator --since="$since" 2>&1 | grep -E '\b(WARN|ERROR)\b' | tail -n 15)"
+lines="$(k logs "$orch" -c orchestrator --since="$since" 2>&1 | grep -E '\b(WARN|ERROR)\b' | tail -n 15)"
 if [ -n "$lines" ]; then
   bad "the orchestrator logged warnings or errors in the last $since (newest last):"
   while IFS= read -r l; do info "$l"; done <<<"$lines"
