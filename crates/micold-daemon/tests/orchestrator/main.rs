@@ -20,6 +20,7 @@ mod ws_support;
 
 mod claude_state_relay;
 mod coordinator_area_backup;
+mod coordinator_calls;
 mod coordinator_pods;
 mod coordinator_runtime_store;
 mod dispatch;
