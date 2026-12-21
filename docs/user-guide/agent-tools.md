@@ -637,7 +637,9 @@ category and the only code for it). The more specific codes are the role rules a
 |---|---|---|
 | `depth_limit` | `depth_limit` | the worktree would be deeper than `session.max_depth` |
 | `no_capacity` | `service_error` | the start gate, in `block` mode, found no capacity to start another session: workers at the daemon's cap, or memory or load short |
-| `project_not_assigned` | `refused_by_policy` | reserved, nothing emits it yet (M12b #2447): the session is not assigned to the project it names |
+| `project_not_assigned` | `refused_by_policy` | a coordinator's `create_worktree` names a project that is not in its selection; nothing was created. Ask the user to add the project to the coordinator |
+| `invalid_argument` | `invalid_input` | a coordinator call's argument is missing or not one non-empty string |
+| `internal` | `service_error` | the orchestrator could not carry out an allowed coordinator call: retry later |
 
 
 ## Which sessions are connected

@@ -138,6 +138,18 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user to add the project to the coordinator's selection",
     ),
     row(
+        "invalid_argument",
+        ErrorCategory::InvalidInput,
+        "a coordinator call's argument is missing or not one non-empty string",
+        "fix the argument the message names and call again",
+    ),
+    row(
+        "internal",
+        ErrorCategory::ServiceError,
+        "the orchestrator could not carry out an allowed call",
+        "retry later; report the message to the user if it repeats",
+    ),
+    row(
         "worker_create_session",
         ErrorCategory::RefusedByPolicy,
         "a worker may not create sessions",
@@ -441,7 +453,13 @@ mod tests {
                 a.code
             );
         }
-        for code in ["depth_limit", "no_capacity", "project_not_assigned"] {
+        for code in [
+            "depth_limit",
+            "no_capacity",
+            "project_not_assigned",
+            "invalid_argument",
+            "internal",
+        ] {
             assert!(refusal(code).is_some(), "{code}");
         }
     }

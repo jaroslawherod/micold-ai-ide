@@ -339,33 +339,12 @@ reviews:
 
 declined: []
 handover: |
-  M2 part 11 (claude/project-thread-9f072k, pushed, PR #2787 draft). Ticked: T019, T020, T021, T023-T032.
-  Done this part: daemon passes --add-dir <worktree> per repository + CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1
-  for a workspace session (state.rs workspace_launch_for; test in one_session_per_worktree.rs). Web e2e run
-  locally and GREEN: coordinator-harness.spec.ts (6 cases, real CLI 2.1.353) and coordinator-worker.spec.ts
-  (chromium). To run: `pnpm install --frozen-lockfile` in apps/client, `EXPO_PUBLIC_E2E=1
-  EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws pnpm --filter @micold/client web:export`, cargo build
-  micold-daemon --features auth-test-control + micold-fake-idp, then env MICOLD_LOCAL_DAEMON_BIN,
-  MICOLD_LOCAL_FAKE_IDP_BIN, MICOLD_LOCAL_WEB_DIR=apps/client/dist, PW_CHROMIUM_CHANNEL=chrome (preinstalled
-  chromium build is the wrong revision), `npx playwright test e2e/stack/<spec> --config playwright.stack.config.ts
-  --project chromium`. The worker e2e found and fixed real bugs in coordinator_calls.rs answer(): store called on
-  the async runtime (role_of, projects.list) -> spawn_blocking; role_of looked only at dedicated runtime rows (new
-  CoordinatorRuntimeStore::live(), both placements); the selection holds identities but calls name the
-  identity_label (names_project); URL-less repositories are placed by the project identity (placed_id) and
-  candidates' placements come from the project's placements; provider id "claude_code" (directory::provider_id).
-  The worker spec uses branch coord-one (the demo seed already has branch feature) and the tool arg ref+prompt.
-  NEXT: (1) T022 kind e2e crates/micold-e2e/tests/coordinator/tools.rs (still the stub, runs only on kind; model
-  on tests/tokens mcp_depth.rs/mcp_structured.rs: claude_caller-style binding file -> Tools; coordinator via ws
-  create_coordinator{name,projects:[registry identity e.g. remote:github.com/octo/repo]} +
-  start_coordinator_session; the tokens helpers (support.rs, relay.rs in_daemon/binding_files, Tools) are in the
-  tokens test binary: share by #[path] of support.rs and extract the Tools/in_daemon helpers into
-  micold-e2e src rather than copying (duplication budget); cases: unselected refused (message "is not in your
-  selection; ask the user to add it"), selection change obeyed, other coordinator's unit unreachable, no daemon
-  names in results; retry/no_capacity/three-repository are covered by tests/orchestrator start_flow); (2) US12
-  stale-confirm and repository-id e2es; (3) T033 (tick, errors rows for new MCP codes, Verify lines); (4) PR text
-  /tmp/scratch-2778/pr-title.txt, pr-body.txt; (5) milestone diff review is then due (REVIEW-NEEDED).
-  Not yet run: coordinator-worker in firefox/webkit; start_flow/clippy for micold-daemon pass.
-  Other gaps: Candidate headroom/load (true/0), LinkStartOps no prompt, worker neighbourhood caller.
+  M2 part 12: all tasks T019-T033 ticked and pushed. Done: T022 kind e2e (tests/coordinator/tools.rs, shared
+  micold_e2e::mcp_tools, suite runs in the tokens shard), refusal rows invalid_argument/internal and docs, drift-M2.md,
+  PR text /tmp/scratch-2778/pr-{title,body}.txt. US12 stale-confirm (project-repositories.spec.ts) and repository-id
+  (project_repositories.rs) were already covered by M1 tests. NEXT: milestone diff review (A code-review high on
+  origin/main...HEAD, B conformance prompt /tmp/scratch-2778/review-b-prompt.txt), fix findings, update the PR body's
+  Agent review lines, mark PR #2787 ready.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

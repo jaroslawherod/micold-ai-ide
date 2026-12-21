@@ -47,7 +47,7 @@ Phases are the order of work; the `## Milestones` section at the end says what s
 - [x] T030 [US5] Daemon side `crates/micold-daemon/src/workspace_root.rs` (lay out the root, copy the harness `.claude/`, `.mcp.json`, `CLAUDE.md`, skills; wrap each hook as in T025) and anchored denies appended to the per-session `--settings` file in `crates/micold-daemon/src/hooks.rs`; project Micold settings applied unchanged (FR-096). Verify: T020 green.
 - [x] T031 [US5] `coordinator_calls.rs` `CoordinatorCall` (authorize by caller session and role, resolve unit, forward the seven tools by project-qualified ref, one project per worker) in `crates/micold-daemon/src/orchestrator/`; project-less parent, `neighbourhood`, `project_not_assigned`, redaction, role routing in `crates/micold-daemon/src/mcp/{tools.rs,server.rs}`; route coordinator and worker starts through `start_flow.rs` in `crates/micold-daemon/src/orchestrator/{coordinator_runtime.rs,directory.rs}`. Verify: T022, T023, T024 green.
 - [x] T032 [US5] User guide: `docs/user-guide/{coordinators.md,agent-tools.md,projects.md}` (workspace, one session per workspace deviation, harness precedence, hook working directory, warnings). Verify: links resolve.
-- [ ] T033 [US5] Run T020, T022, T023 green; every new MCP code has an errors row. Verify: `mise run e2e-kind` suite `coordinator`; `mise run client-e2e-stack`.
+- [x] T033 [US5] Run T020, T022, T023 green; every new MCP code has an errors row. Verify: `mise run e2e-kind` suite `coordinator`; `mise run client-e2e-stack`.
 
 ## Phase 3: M3, durable messages (US8)
 
