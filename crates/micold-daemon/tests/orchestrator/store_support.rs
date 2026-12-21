@@ -445,4 +445,3 @@ pub fn dialect_handles() -> Vec<(&'static str, Arc<StoreHandle>, Box<dyn std::an
     }
     out
 }
-

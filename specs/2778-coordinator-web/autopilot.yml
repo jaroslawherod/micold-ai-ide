@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-9f072k
 started: 2026-12-20
 phase: milestones
-next_step: "M3: durable messages (see handover)"
+next_step: "M3 part 2: T041 tool wiring (see handover)"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -43,12 +43,13 @@ milestones:
     pr: 2787
     merge_sha: ed3a848dbaeaffad1ec82871d0febec4ec07e2f3
   - id: M3
-    tasks: TBD
+    tasks: T034-T044
     tier: full
     deliverable: "Durable messages (question, answer, done, event): first answer wins, restart-safe"
-    state: next
+    state: running
+    bundled_with: M4
   - id: M4
-    tasks: TBD
+    tasks: T045-T055
     tier: full
     deliverable: "Children, Needs-you inbox and the shell (badge, status bar, notifications) in the web client"
     state: queued
@@ -138,6 +139,18 @@ tasks:
       - gate: "kind e2e, Playwright stack"
         status: excluded
         reason: "not runnable in the cloud container; CI is the gate"
+  - id: T035,T036,T038,T039,T037-part,T040-part
+    unit: "milestone unit M3+M4 part 1"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-core --lib orchestrator::; cargo test -p micold-core --lib mcp::errors; cargo test -p micold-daemon --test orchestrator -- messages:: project_repositories store_migrations; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "pass on SQLite (PostgreSQL skipped locally, CI runs it); 398 core orchestrator tests, 9 messages tests (4 store, 5 service), migration chain with v0023 fixtures"
+      - gate: "kind e2e, Playwright stack"
+        status: excluded
+        reason: "not runnable in the cloud container; CI is the gate"
   - id: S
     unit: spec unit
     model: opus
@@ -149,6 +162,12 @@ tasks:
         status: run
         result: round 1 CHANGES, fixed in af6faf4; round 2 CLEAN (2 MINOR, folded in by the clarify unit)
 decisions:
+  - id: D21
+    phase: implement
+    question: "message_state.answer_id: the answer row's id is only known after its insert, but first-answer-wins must claim before the answer is stored (else a losing answer row would be delivered)"
+    answer: "Claim first with answer_id = `reply:<question id>`; the answer text is found by the answer row's reply_to. pointer_pending is BIGINT 0/1 (sqlx Any reads no bool from SQLite); messages gain a unique (tenant_id, seq) index and the insert retries a lost race. New MCP refusal rows request_mismatch, already_answered, question_closed, too_large, and role codes coordinator_ask (ask/report_done from a coordinator) and worker_answer (answer/escalate/close from a worker) in place of RoleRows, enforced in the orchestrator service."
+    by: agent
+    evidence: "crates/micold-daemon/src/orchestrator/messages.rs answer(); db/messages.rs; tests/orchestrator/messages.rs"
   - id: D16
     phase: implement
     question: "Repository requests answer `project_registry`, not `project` as contracts/client-api.md said"
@@ -353,7 +372,7 @@ reviews:
     scope: "origin/main...HEAD at 7b0f00fb0"
     verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed: F1 as A1; F2 kind e2e adds project second (seeded octo/second, deploy/e2e/fake-github.yaml) at US7 s1 and asserts the workers land on both daemons through the client API; F3 one selects() rule for create and neighbourhood; F4 internal refusals carry a fixed message, detail logged. Residual: room is computed before the reservation, so two starts racing in the same instant can both see the last slot (the daemon's own gate refuses the second). Re-review prompt /tmp/scratch-2778/rereview-prompt.txt, sonnet"
 declined: []
-handover: "M2 merged (PR #2787, ed3a848). Next: M3 (durable messages). jaro 2026-12-21: bundle more work per PR to cut CI round trips (M3+M4 together if the plan allows) and keep going without stopping for questions; merge-on-green approved for #2778. Open M2 follow-ups: placement room computed before reservation (daemon gate refuses the second); coordinator_calls answer()/role_of lacked direct tests; workspace name uses identity key; harness probe hook case unverified headless."
+handover: "M3+M4 part 1 done (unpushed? no: pushed on claude/project-thread-165p6l, no PR yet). Done: core orchestrator/{message.rs,child_state.rs} (T035, T036, T038), migration 0023 + db/messages.rs SqlMessageStore + v0023 fixtures (T039), MCP refusal rows, service crates/micold-daemon/src/orchestrator/messages.rs (serve for the six tools, answer() for the user path, session_ended, close_coordinator) with tests in tests/orchestrator/messages.rs. NEXT (T041): add `messages: Arc<SqlMessageStore>` to TokenService (tokens.rs); in coordinator_calls::answer route MESSAGE_TOOLS to messages::serve before the create_worktree branch (Caller from role_of, or a worker by its running unit's session_id), deliver each Pointer with directory.send_prompt (reader session -> daemon via snapshot session->location->project.daemon_id; coordinator session from coordinator_runtime row); in the daemon mcp/tools.rs route MESSAGE_TOOLS for workers too (coordinator_route only routes coordinator callers today), declare the six tools in micold-core mcp/tools.rs (Operation, definitions, parse) and policy; send_parent_input also writes a message (FR-031); wire session_ended into the unit stop path and close_coordinator into RemoveCoordinator. Then T037 rest (ws classes Write, viewer forbidden, FR-039 enumeration), T042 client API (ListQuestions, AnswerQuestion via messages::answer with AnsweredBy::User, DismissQuestion, Entity::Question, regen protocol), T043 docs, T034 kind e2e messages.rs, then all of M4 T045-T055."
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:

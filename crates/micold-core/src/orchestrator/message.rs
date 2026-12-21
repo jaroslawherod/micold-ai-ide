@@ -118,7 +118,8 @@ impl AnsweredBy {
         if text == "coordinator" {
             return Some(Self::Coordinator);
         }
-        text.strip_prefix("user:").map(|id| Self::User(id.to_owned()))
+        text.strip_prefix("user:")
+            .map(|id| Self::User(id.to_owned()))
     }
 }
 
@@ -418,8 +419,7 @@ pub trait MessageStore: Send + Sync {
     fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError>;
     /// Record `by` and `answer_id` on question `id` when nobody answered it yet (the conditional
     /// update of FR-033); false when someone did.
-    fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str)
-        -> Result<bool, StoreError>;
+    fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str) -> Result<bool, StoreError>;
 }
 
 /// An in-memory [`MessageStore`] (tests and the file backend).
@@ -493,12 +493,7 @@ impl MessageStore for MemoryMessageStore {
         })
     }
 
-    fn claim_answer(
-        &self,
-        id: &str,
-        by: &AnsweredBy,
-        answer_id: &str,
-    ) -> Result<bool, StoreError> {
+    fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str) -> Result<bool, StoreError> {
         let mut inner = self.lock();
         let Some((_, state)) = inner.rows.get_mut(id) else {
             return Ok(false);

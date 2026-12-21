@@ -39,13 +39,13 @@ impl SqlMessageStore {
     fn row(&self, row: &AnyRow) -> Result<(StoredMessage, MessageState), StoreError> {
         self.decode(row)
             .map_err(|e| self.db.corrupt(format!("a message row: {e}")))?
-            .ok_or_else(|| self.db.corrupt("a message row has an unknown kind or value"))
+            .ok_or_else(|| {
+                self.db
+                    .corrupt("a message row has an unknown kind or value")
+            })
     }
 
-    fn decode(
-        &self,
-        row: &AnyRow,
-    ) -> Result<Option<(StoredMessage, MessageState)>, sqlx::Error> {
+    fn decode(&self, row: &AnyRow) -> Result<Option<(StoredMessage, MessageState)>, sqlx::Error> {
         let kind: String = row.try_get("kind")?;
         let Some(kind) = MessageKind::parse(&kind) else {
             return Ok(None);
@@ -162,7 +162,11 @@ impl SqlMessageStore {
         row.as_ref().map(|r| self.row(r)).transpose()
     }
 
-    fn try_insert(&self, message: &NewMessage, now: i64) -> Result<Option<StoredMessage>, StoreError> {
+    fn try_insert(
+        &self,
+        message: &NewMessage,
+        now: i64,
+    ) -> Result<Option<StoredMessage>, StoreError> {
         let id = uuid::Uuid::new_v4().to_string();
         let options = (!message.options.is_empty())
             .then(|| serde_json::to_string(&message.options).unwrap_or_default());
@@ -281,12 +285,7 @@ impl MessageStore for SqlMessageStore {
         Ok(changed == 1)
     }
 
-    fn claim_answer(
-        &self,
-        id: &str,
-        by: &AnsweredBy,
-        answer_id: &str,
-    ) -> Result<bool, StoreError> {
+    fn claim_answer(&self, id: &str, by: &AnsweredBy, answer_id: &str) -> Result<bool, StoreError> {
         let changed = self.db.run(async {
             sqlx::query(
                 "UPDATE message_state SET answered_by = $3, answer_id = $4 \

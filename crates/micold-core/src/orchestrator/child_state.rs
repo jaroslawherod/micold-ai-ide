@@ -75,11 +75,7 @@ pub fn child_state(facts: ChildFacts) -> ChildState {
 /// The unit state to record when a running unit's session ends (FR-026): none when the unit has
 /// already reported done (only `close_unit` or the coordinator's removal moves it on), else
 /// `fallback`, the state the session end means by itself.
-pub fn on_session_end(
-    unit: UnitState,
-    has_done: bool,
-    fallback: UnitState,
-) -> Option<UnitState> {
+pub fn on_session_end(unit: UnitState, has_done: bool, fallback: UnitState) -> Option<UnitState> {
     if unit != UnitState::Running || has_done {
         None
     } else {
@@ -171,7 +167,10 @@ mod tests {
     fn a_session_end_after_done_leaves_the_unit_running() {
         use UnitState as U;
         assert_eq!(on_session_end(U::Running, true, U::Stopped), None);
-        assert_eq!(on_session_end(U::Running, false, U::Failed), Some(U::Failed));
+        assert_eq!(
+            on_session_end(U::Running, false, U::Failed),
+            Some(U::Failed)
+        );
         assert_eq!(on_session_end(U::Done, false, U::Stopped), None);
     }
 

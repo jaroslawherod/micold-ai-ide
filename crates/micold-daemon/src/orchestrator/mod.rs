@@ -58,6 +58,7 @@ pub mod link_listener;
 pub mod link_start;
 pub mod list;
 pub mod listener_api;
+pub mod messages;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod peer;
