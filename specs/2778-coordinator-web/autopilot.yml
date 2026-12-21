@@ -425,6 +425,11 @@ reviews:
     round: 1
     scope: "origin/main...HEAD at 7b0f00fb0"
     verdict: "CHANGES: 2 MAJOR, 2 MINOR, all fixed: F1 as A1; F2 kind e2e adds project second (seeded octo/second, deploy/e2e/fake-github.yaml) at US7 s1 and asserts the workers land on both daemons through the client API; F3 one selects() rule for create and neighbourhood; F4 internal refusals carry a fixed message, detail logged. Residual: room is computed before the reservation, so two starts racing in the same instant can both see the last slot (the daemon's own gate refuses the second). Re-review prompt /tmp/scratch-2778/rereview-prompt.txt, sonnet"
+  - review: "Review A+B M3 2778"
+    round: 1
+    scope: "origin/main...HEAD at 36a718667"
+    snapshot: "d04245310a0c151a28051eba16b05e4ee42dc330:36a71866714fecd8dc3419bea5670ab2228cc07b"
+    verdict: "pending: prompt /tmp/scratch-2778/review-prompt.txt; PR title/body /tmp/scratch-2778/pr-title.txt, pr-body.md"
 declined: []
 handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
