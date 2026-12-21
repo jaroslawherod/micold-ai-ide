@@ -21,3 +21,6 @@
   when it has any, else from its `done`.
 - **Read-only view (T075).** The PR list sits under the children on the coordinator page (no new
   tab); a chip opens the PR's GitHub page only when the record has a `url` (FR-079).
+- **Answer rows (T069).** A worker's `read_inbox` answer and a coordinator's notice carry the
+  question's `request_id` (the one the asker gave); the stored answer's own key stays
+  `reply:<question id>` (D21) and is not shown.

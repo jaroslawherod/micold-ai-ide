@@ -425,6 +425,27 @@ mod service {
         assert_eq!(all[0].1.answer_id, None);
     }
 
+    /// T069 journey: a worker holds its run on its question's request id, so the answer it reads
+    /// (and a late answer's notice) names that id, not the stored reply's key.
+    #[test]
+    fn an_answer_names_the_question_request_id_it_answers() {
+        let w = World::new();
+        let ask = json!({"subject": "Base?", "request_id": "rq-journey-1"});
+        w.call(&w.worker("w1"), "ask_coordinator", ask).unwrap();
+        let (_, pointers) = w
+            .call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "rq-journey-1", "option": "main"}),
+            )
+            .unwrap();
+        assert_eq!(pointers.len(), 1);
+        assert_eq!(pointers[0].session.as_deref(), Some("w1"));
+        let (got, _) = w.call(&w.worker("w1"), "read_inbox", json!({})).unwrap();
+        assert_eq!(got["answers"][0]["request_id"], "rq-journey-1");
+        assert_eq!(got["answers"][0]["body"], "main");
+    }
+
     #[test]
     fn an_answer_after_done_is_a_notice_for_the_coordinator() {
         let w = World::new();
@@ -451,6 +472,7 @@ mod service {
         let (coord, _) = w.call(&coordinator(), "read_inbox", json!({})).unwrap();
         assert_eq!(coord["notices"].as_array().unwrap().len(), 1);
         assert_eq!(coord["notices"][0]["answer"], "late");
+        assert_eq!(coord["notices"][0]["request_id"], "r1");
         let dones = coord["dones"].as_array().unwrap();
         assert_eq!(dones.len(), 1);
         assert_eq!(dones[0]["prs"][0]["repository"], "app");

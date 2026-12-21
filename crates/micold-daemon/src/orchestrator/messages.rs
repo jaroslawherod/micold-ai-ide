@@ -258,10 +258,32 @@ fn row(message: &StoredMessage) -> Value {
     })
 }
 
+/// The request id an answer row is read under: its question's, the one the asker gave (an answer
+/// is stored as `reply:<question id>`, which the asker never saw).
+fn asked_request_id<'a>(
+    all: &'a [(StoredMessage, MessageState)],
+    answer: &'a StoredMessage,
+) -> &'a str {
+    all.iter()
+        .find(|(m, _)| Some(&m.id) == answer.message.reply_to.as_ref())
+        .map_or(answer.message.request_id.as_str(), |(q, _)| {
+            q.message.request_id.as_str()
+        })
+}
+
 fn inbox_value(all: &[(StoredMessage, MessageState)], listed: &Inbox, coordinator: bool) -> Value {
     let rows = |list: &[StoredMessage]| list.iter().map(row).collect::<Vec<_>>();
+    let answers = |list: &[StoredMessage]| {
+        list.iter()
+            .map(|a| {
+                let mut value = row(a);
+                value["request_id"] = json!(asked_request_id(all, a));
+                value
+            })
+            .collect::<Vec<_>>()
+    };
     if !coordinator {
-        return json!({ "answers": rows(&listed.answers), "events": rows(&listed.events) });
+        return json!({ "answers": answers(&listed.answers), "events": rows(&listed.events) });
     }
     let notices: Vec<Value> = listed
         .notices
@@ -272,7 +294,7 @@ fn inbox_value(all: &[(StoredMessage, MessageState)], listed: &Inbox, coordinato
                 .find(|(m, _)| Some(&m.id) == answer.message.reply_to.as_ref());
             json!({
                 "id": answer.id,
-                "request_id": answer.message.request_id,
+                "request_id": asked_request_id(all, answer),
                 "question": question.map(|(q, _)| q.message.subject.clone()),
                 "answer": answer.message.body,
                 "answered_by": question.and_then(|(_, s)| s.answered_by.as_ref().map(AnsweredBy::to_text)),

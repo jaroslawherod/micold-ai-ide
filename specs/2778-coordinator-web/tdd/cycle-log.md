@@ -56,4 +56,5 @@ M4 parts 1 and 2 wrote the failing tests (T045 to T048) in their own commits bef
 | Scripted PR state (T072) | `fake_github::a_monitor_read_answers_each_alias_from_its_script` | test-after | pass |
 | PR monitors on kind (T068) | `coordinator::prs` | written, not run here | CI |
 | PR chip in the stack (T069) | `coordinator-prs.spec.ts` | test-after | pass (chromium) |
-| Journey (T069) | `coordinator-journey.spec.ts` | written first | red: the answer's pointer does not reach a queue-started worker |
+| Journey (T069) | `coordinator-journey.spec.ts` | written first | red, then pass (chromium): the worker's answer row named `reply:<question id>`, not the request id it asked under, so it never resumed |
+| An answer names its question's request id (journey fix) | `messages::service::an_answer_names_the_question_request_id_it_answers`; notice `request_id` in `an_answer_after_done_is_a_notice_for_the_coordinator` | test-first (red: `reply:<uuid>` != `rq-journey-1`) | pass |
