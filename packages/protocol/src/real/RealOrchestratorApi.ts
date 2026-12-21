@@ -8,7 +8,10 @@ import {
   callerRoleOf,
   type ApiErrorCode,
   type BranchRow,
+  type ChildRow,
   type CoordinatorRow,
+  type QuestionAnswer,
+  type QuestionRow,
   type CoordinatorView,
   type ProjectWarning,
   type PendingConfirmation,
@@ -1095,6 +1098,32 @@ export class RealOrchestratorApi implements OrchestratorApi {
 
   async removeCoordinator(coordinator: string): Promise<void> {
     return this.coordinatorRuntime({ type: "remove_coordinator", coordinator });
+  }
+
+  async listChildren(coordinator: string): Promise<ChildRow[]> {
+    const out: ChildRow[] = [];
+    let cursor: string | undefined;
+    for (;;) {
+      const reply = await this.request({ type: "list_children", coordinator, ...(cursor ? { cursor } : {}) });
+      if (reply.type !== "children") throw new ApiError("internal");
+      out.push(...reply.children);
+      if (!reply.next) return out;
+      cursor = reply.next;
+    }
+  }
+
+  async answerQuestion(requestId: string, answer: QuestionAnswer): Promise<QuestionRow> {
+    return this.questionRow({ type: "answer_question", request_id: requestId, ...answer });
+  }
+
+  async dismissQuestion(requestId: string): Promise<QuestionRow> {
+    return this.questionRow({ type: "dismiss_question", request_id: requestId });
+  }
+
+  private async questionRow(ask: Record<string, unknown>): Promise<QuestionRow> {
+    const reply = await this.request(ask);
+    if (reply.type !== "question") throw new ApiError("internal");
+    return reply.question;
   }
 
   private async coordinatorRow(ask: Record<string, unknown>): Promise<CoordinatorRow> {

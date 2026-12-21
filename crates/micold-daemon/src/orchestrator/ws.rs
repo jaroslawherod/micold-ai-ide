@@ -1722,6 +1722,36 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::ListChildren {
+                coordinator,
+                cursor,
+            } => {
+                // FR-025: a child whose session shows a permission prompt waits on the user; the
+                // directory's snapshot already joined the sessions' live state.
+                let prompting: std::collections::HashSet<String> = self
+                    .list()
+                    .await
+                    .map(|snapshot| {
+                        snapshot
+                            .children
+                            .into_iter()
+                            .filter(|c| {
+                                c.state
+                                    == micold_core::client_api::messages::ChildState::WaitingOnUser
+                            })
+                            .filter_map(|c| c.session)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                self.messages(id, move |s| {
+                    s.child_views(Some(&coordinator)).map(|mut rows| {
+                        super::messages::mark_prompting(&mut rows, |s| prompting.contains(s));
+                        let (children, next) = super::messages::child_page(rows, cursor.as_deref());
+                        (ServerBody::Children { children, next }, None)
+                    })
+                })
+                .await?
+            }
             RequestBody::AnswerQuestion {
                 request_id,
                 text,
@@ -2461,7 +2491,7 @@ impl Connection {
                     ServerBody::Subscribed {
                         epoch,
                         seq: snapshot.seq,
-                        snapshot: Some(snapshot),
+                        snapshot: Some(*snapshot),
                     },
                 )]
             }

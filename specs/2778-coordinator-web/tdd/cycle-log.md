@@ -22,3 +22,24 @@ Tests written first, run red, then fixed. Red run: `cargo test -p micold-daemon 
 | A-F3 / B-F1 catalog | `mcp_tools_catalog::tools_list_names_exactly_the_shipped_tools` | failed (6 tools missing from the list) | list updated |
 
 Green: 17 messages tests, 11 core message tests, 69 catalog tests.
+
+# M4 (#2778)
+
+M4 parts 1 and 2 wrote the failing tests (T045 to T048) in their own commits before the code (T049 to T052), but no red run output was kept, so the evidence below is marked as such.
+
+| Behavior | Test | Red evidence | Green |
+|---|---|---|---|
+| Stack e2e: children, escalate and answer, shell (T045, T046) | `apps/client/e2e/stack/coordinator-children.spec.ts` | test-after (red not captured) | Chromium pass |
+| Child ordering, needs-you, notify once, triage (T047) | `apps/client/tests/coordinators/*` | written first, red not captured | jest pass |
+| Reducer: Child and Question entities, stable rows (T048) | `packages/protocol/tests/children.test.ts` | written first, red not captured | jest pass |
+| `list_children`, child rows, feed (T049) | `micold-daemon --test orchestrator messages::` children tests | test-after | pass |
+| Protocol client (T050), panes (T051), shell (T052) | the T047/T048 tests | test-after | pass |
+
+## M4 review round 1 fixes
+
+| Finding | Test | Red | Green |
+|---|---|---|---|
+| A-F1 permission prompt | `service::a_child_whose_session_shows_a_permission_prompt_waits_on_the_user`; e2e "permission please" child | test-after (the function was added with the test) | pass |
+| A-F2 non-running coordinator | `child.test.ts` starting/recovering/not_started/removing cases | test-after | pass |
+| A-F3 unknown cursor | `service::children_page_by_unit_cursor` | test-after | pass |
+| B-F4 e2e gaps | third test of `coordinator-children.spec.ts` | test-after | see ledger gates |

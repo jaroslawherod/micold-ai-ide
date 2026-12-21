@@ -107,6 +107,7 @@ pub const KINDS: &[&str] = &[
     "set_project_harness",
     "list_project_warnings",
     "list_questions",
+    "list_children",
     "answer_question",
     "dismiss_question",
     "update_project",
@@ -179,6 +180,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListCoordinators
         | RequestBody::ListProjectWarnings { .. }
         | RequestBody::ListQuestions { .. }
+        | RequestBody::ListChildren { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
         | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
@@ -359,6 +361,7 @@ pub fn sample(kind: &str) -> ClientRequest {
             r#","project":"remote:x/y","repository":"r1""#
         }
         "list_questions" => "",
+        "list_children" => r#","coordinator":"c""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
@@ -522,6 +525,7 @@ mod tests {
             "list_coordinators",
             "list_project_warnings",
             "list_questions",
+            "list_children",
             "list_interrupted_tasks",
             "list_provisioners",
             "list_provisioned_daemons",

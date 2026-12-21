@@ -927,6 +927,11 @@ coordinator**; a coordinator's page has its own address (`/coordinator?id=…`).
 and their state area](coordinators.md#in-the-web-client). A project's repositories are in Settings
 › Projects ([Projects and their repositories](projects.md)).
 
+A coordinator's row carries a badge with the number of its questions waiting for you; the status
+bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
+coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
+answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)).
+
 ## Settings
 
 **Settings** in the top app bar opens the Settings page. It fills the whole window: the navigation

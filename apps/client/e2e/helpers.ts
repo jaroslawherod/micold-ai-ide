@@ -93,3 +93,49 @@ export async function createCoordinator(page: Page, name: string): Promise<void>
   // The dialog's fade-out over the page would read as low contrast to axe.
   await expect(dialog).toHaveCount(0);
 }
+
+/**
+ * Gives the mock's first coordinator (`coord-1`, the first one a fresh page creates) two children
+ * and a question waiting for the user (#2778 T053), so the children and Needs-you panes show rows.
+ */
+export async function seedChildren(page: Page): Promise<void> {
+  const child = (unit: string, state: string, extra: Record<string, unknown> = {}) => ({
+    kind: "upsert",
+    entity: {
+      type: "child",
+      value: {
+        unit,
+        coordinator: "coord-1",
+        session: `${unit}-s`,
+        project: "p1",
+        workspace: ["app"],
+        state,
+        last_activity: 1_700_000_000,
+        prs: [],
+        ready_to_close: false,
+        ...extra,
+      },
+    },
+  });
+  await pushChange(page, child("u1", "waiting_on_user", { question: "rq-1" }));
+  await pushChange(page, child("u2", "ready_for_review", { prs: [{ repository: "app", number: 41 }] }));
+  await pushChange(page, {
+    kind: "upsert",
+    entity: {
+      type: "question",
+      value: {
+        request_id: "rq-1",
+        coordinator: "coord-1",
+        asker_session: "u1-s",
+        asker_unit: "u1",
+        subject: "Base?",
+        body: "main or next",
+        options: ["main", "next"],
+        escalated: true,
+        status: "pending",
+        created_at: 1_700_000_000,
+      },
+    },
+  });
+  await expect(page.getByTestId("question-rq-1")).toBeVisible();
+}

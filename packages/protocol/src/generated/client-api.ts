@@ -1139,6 +1139,17 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      /**
+       * The `next` of the previous page.
+       */
+      cursor?: string | null;
+      type: "list_children";
+    }
+  | {
+      /**
        * One of the question's options.
        */
       option?: string | null;
@@ -2244,6 +2255,17 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The children of this page.
+       */
+      children: ChildRow[];
+      /**
+       * The cursor of the next page; absent on the last.
+       */
+      next?: string | null;
+      type: "children";
+    }
+  | {
+      /**
        * The question as stored now.
        */
       question: QuestionRow;
@@ -2495,6 +2517,10 @@ export type EntryKind = "text" | "tool_call" | "tool_result" | "status" | "think
  */
 export type Role = "user" | "assistant" | "system";
 /**
+ * The six states of a child (FR-025).
+ */
+export type ChildState = "working" | "waiting_on_user" | "ready_for_review" | "done" | "failed" | "stopped";
+/**
  * Why a coordinator is not running, in words a client translates (#2778, data-model.md *Cause
  * strings*); the raw `coordinator.pod.*` key never reaches a client.
  */
@@ -2615,6 +2641,10 @@ export type Entity =
   | {
       type: "question";
       value: QuestionRow;
+    }
+  | {
+      type: "child";
+      value: ChildRow;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2651,6 +2681,10 @@ export type EntityRef =
   | {
       id: string;
       type: "question";
+    }
+  | {
+      id: string;
+      type: "child";
     };
 /**
  * Why a resume cannot be served.
@@ -3754,6 +3788,10 @@ export interface TurnUsage {
  */
 export interface Snapshot {
   /**
+   * The coordinators' children (#2778 M4, FR-020).
+   */
+  children?: ChildRow[];
+  /**
    * Coordinators but `implicit`, by name (#2778, FR-001); never a daemon.
    */
   coordinators?: CoordinatorView[];
@@ -3793,6 +3831,64 @@ export interface Snapshot {
    * Sessions.
    */
   sessions: Session[];
+}
+/**
+ * A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
+ */
+export interface ChildRow {
+  /**
+   * The coordinator that started it.
+   */
+  coordinator: string;
+  /**
+   * Unix seconds of its latest message, or 0.
+   */
+  last_activity: number;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Its pull requests, one per repository where known.
+   */
+  prs: ChildPr[];
+  /**
+   * The request id of its pending question, if any.
+   */
+  question?: string | null;
+  /**
+   * The unit may be closed (FR-076, M6); false before.
+   */
+  ready_to_close: boolean;
+  /**
+   * The session the unit runs as, once started.
+   */
+  session?: string | null;
+  /**
+   * Its state (FR-025).
+   */
+  state: ChildState;
+  /**
+   * The unit's id.
+   */
+  unit: string;
+  /**
+   * The repositories' labels, in label order.
+   */
+  workspace: string[];
+}
+/**
+ * A pull request of a child: its repository's label and number (#2778 M4, FR-020).
+ */
+export interface ChildPr {
+  /**
+   * The pull request number.
+   */
+  number: number;
+  /**
+   * The repository's label within the child's project.
+   */
+  repository: string;
 }
 /**
  * A coordinator in the client's list and feed (#2778, FR-001, FR-007): its row and runtime, and no

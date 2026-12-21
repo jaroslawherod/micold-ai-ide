@@ -3,7 +3,7 @@
 // share one wrapping container, keyed, so a card that changes group moves without remounting and its
 // focused line keeps focus. Card widths follow the column rule (FR-012, research R13).
 import React, { useState } from "react";
-import { View, type LayoutChangeEvent } from "react-native";
+import { Pressable, View, type LayoutChangeEvent } from "react-native";
 import { Button, Text, useTheme } from "react-native-paper";
 import type { LocationId, SessionId } from "@micold/protocol";
 import { OverviewCard } from "../../components/OverviewCard";
@@ -12,6 +12,8 @@ import { useT } from "../../i18n/IntlProvider";
 import type { MessageId } from "../../i18n/catalog";
 import { CARD_GAP, gridColumns } from "../../theme/layout";
 import { spacing } from "../../theme/tokens.generated";
+import { needsYouQuestions } from "../coordinators/child";
+import { openCoordinator } from "../coordinators/CoordinatorsSection";
 import { Notice } from "../sidebar/Sidebar";
 import { parallelCount } from "../runs/runs";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
@@ -19,7 +21,10 @@ import type { LocationRowModel } from "../sidebar/store";
 import { TRIAGE_ORDER, triage, type TriageGroup } from "./triage";
 
 const GROUP: Record<TriageGroup, { title: MessageId; count: MessageId }> = {
-  "needs-you": { title: "overview.group.needsYou", count: "overview.count.needsYou" },
+  "needs-you": {
+    title: "overview.group.needsYou",
+    count: "overview.count.needsYou",
+  },
   errors: { title: "overview.group.errors", count: "overview.count.errors" },
   working: { title: "overview.group.working", count: "overview.count.working" },
   idle: { title: "overview.group.idle", count: "overview.count.idle" },
@@ -38,7 +43,16 @@ export interface OverviewProps {
   onNewSession?: () => void;
 }
 
-export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChanges, onOpenRuns, onAddProject, onNewSession }: OverviewProps) {
+export function Overview({
+  wide,
+  estimatedWidth,
+  open,
+  onOpenSession,
+  onOpenChanges,
+  onOpenRuns,
+  onAddProject,
+  onNewSession,
+}: OverviewProps) {
   const t = useT();
   const theme = useTheme();
   const snapshot = useSnapshot((s) => s.snapshot);
@@ -47,7 +61,9 @@ export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChan
   const width = Math.max(0, measured ?? estimatedWidth);
   const columns = gridColumns(width, wide);
   // Floored: a fractional width can round up past the row and wrap its last card.
-  const cardWidth = Math.floor(columns === 1 ? width : (width - CARD_GAP * (columns - 1)) / columns);
+  const cardWidth = Math.floor(
+    columns === 1 ? width : (width - CARD_GAP * (columns - 1)) / columns,
+  );
   const board = snapshot ? triage(snapshot, connection, open) : undefined;
   const empty = board !== undefined && board.groups.length === 0;
   return (
@@ -56,41 +72,83 @@ export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChan
         {t("overview.title")}
       </Text>
       {board ? (
-        <View testID="triage-counts" style={{ flexDirection: "row", flexWrap: "wrap", columnGap: spacing.lg }}>
+        <View
+          testID="triage-counts"
+          style={{
+            flexDirection: "row",
+            flexWrap: "wrap",
+            columnGap: spacing.lg,
+          }}
+        >
           {TRIAGE_ORDER.map((g) => (
-            <Text key={g} variant="labelLarge" style={{ color: theme.colors.onSurfaceVariant }}>
+            <Text
+              key={g}
+              variant="labelLarge"
+              style={{ color: theme.colors.onSurfaceVariant }}
+            >
               {t(GROUP[g].count, { count: board.counts[g] })}
             </Text>
           ))}
         </View>
       ) : null}
       {board && board.offline > 0 ? (
-        <Text testID="triage-offline" variant="bodySmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <Text
+          testID="triage-offline"
+          variant="bodySmall"
+          style={{ color: theme.colors.onSurfaceVariant }}
+        >
           {t("overview.offline", { count: board.offline })}
         </Text>
       ) : null}
       {empty ? (
         <View style={{ gap: spacing.sm, alignItems: "flex-start" }}>
-          <Notice id={snapshot?.locations.length === 0 ? "overview.empty" : "overview.noSessions"} />
+          <Notice
+            id={
+              snapshot?.locations.length === 0
+                ? "overview.empty"
+                : "overview.noSessions"
+            }
+          />
           <WhenMayChange>
-            <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.sm }}>
-              <Button mode="contained-tonal" onPress={onNewSession} accessibilityLabel={t("session.new.action")}>
+            <View
+              style={{
+                flexDirection: "row",
+                flexWrap: "wrap",
+                gap: spacing.sm,
+              }}
+            >
+              <Button
+                mode="contained-tonal"
+                onPress={onNewSession}
+                accessibilityLabel={t("session.new.action")}
+              >
                 {t("session.new.action")}
               </Button>
-              <Button mode="outlined" onPress={onAddProject} accessibilityLabel={t("project.add.action")}>
+              <Button
+                mode="outlined"
+                onPress={onAddProject}
+                accessibilityLabel={t("project.add.action")}
+              >
                 {t("project.add.action")}
               </Button>
             </View>
           </WhenMayChange>
         </View>
       ) : null}
+      <QuestionsGroup />
       <View
         testID="overview-grid"
-        onLayout={(e: LayoutChangeEvent) => setMeasured(e.nativeEvent.layout.width)}
+        onLayout={(e: LayoutChangeEvent) =>
+          setMeasured(e.nativeEvent.layout.width)
+        }
         style={{ flexDirection: "row", flexWrap: "wrap", gap: CARD_GAP }}
       >
         {board?.groups.flatMap((group) => [
-          <View key={`group-${group.id}`} testID={`triage-group-${group.id}`} style={{ width: "100%" }}>
+          <View
+            key={`group-${group.id}`}
+            testID={`triage-group-${group.id}`}
+            style={{ width: "100%" }}
+          >
             <Text variant="titleMedium" accessibilityRole="header">
               {t(GROUP[group.id].title)}
             </Text>
@@ -104,12 +162,46 @@ export function Overview({ wide, estimatedWidth, open, onOpenSession, onOpenChan
               width={cardWidth}
               onOpenSession={onOpenSession}
               onOpenChanges={onOpenChanges}
-              runCount={snapshot ? parallelCount(snapshot, card.row.location.id) : 0}
+              runCount={
+                snapshot ? parallelCount(snapshot, card.row.location.id) : 0
+              }
               onOpenRuns={onOpenRuns}
             />
           )),
         ])}
       </View>
+    </View>
+  );
+}
+
+/** The coordinators' questions waiting for the user (#2778 M4, US6 s2, US9 s1): one line each, opening its coordinator. */
+function QuestionsGroup() {
+  const t = useT();
+  const snapshot = useSnapshot((s) => s.snapshot);
+  const questions = needsYouQuestions(snapshot);
+  if (questions.length === 0) return null;
+  return (
+    <View testID="triage-group-questions" style={{ gap: spacing.xs }}>
+      <Text variant="titleMedium" accessibilityRole="header">
+        {t("overview.group.questions")}
+      </Text>
+      {questions.map((q) => (
+        <Pressable
+          key={q.request_id}
+          testID="overview-question"
+          accessibilityRole="link"
+          onPress={() => openCoordinator(q.coordinator)}
+        >
+          <Text variant="bodyMedium">
+            {t("overview.question", {
+              coordinator:
+                snapshot?.coordinators?.find((c) => c.id === q.coordinator)
+                  ?.name ?? "",
+              subject: q.subject,
+            })}
+          </Text>
+        </Pressable>
+      ))}
     </View>
   );
 }

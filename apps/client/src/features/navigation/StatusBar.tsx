@@ -7,6 +7,7 @@ import { Button, Text, useTheme } from "react-native-paper";
 import type { SessionId } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
+import { needsYouQuestions } from "../coordinators/child";
 import { triage } from "../overview/triage";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
 import { PlanUsageStatus } from "./PlanUsageStatus";
@@ -26,27 +27,48 @@ export function StatusBar({ open, onOpenSession }: StatusBarProps = {}) {
   const daemons = snapshot?.daemons ?? [];
   const sessions = snapshot?.sessions ?? [];
   // The plan usage of each online daemon, only while connected: a stale reading would look current.
-  const online = connected && snapshot ? daemons.filter((d) => d.status === "online") : [];
+  const online =
+    connected && snapshot ? daemons.filter((d) => d.status === "online") : [];
   // Connected but no snapshot yet, there is nothing to count. Not connected, the counts would be the last snapshot's: say only that (FR-013 marks it stale).
   const parts = !connected
     ? [t("status.disconnected")]
     : !snapshot
-    ? [t("status.connected")]
-    : [
-        t("status.connected"),
-        t("status.daemons", { online: daemons.filter((d) => d.status === "online").length, total: daemons.length }),
-        t("status.sessions", { count: sessions.length }),
-      ];
-  const needYou = connected && snapshot ? triage(snapshot, connection, open).needsYou : undefined;
+      ? [t("status.connected")]
+      : [
+          t("status.connected"),
+          t("status.daemons", {
+            online: daemons.filter((d) => d.status === "online").length,
+            total: daemons.length,
+          }),
+          t("status.sessions", { count: sessions.length }),
+        ];
+  const needYou =
+    connected && snapshot
+      ? triage(snapshot, connection, open).needsYou
+      : undefined;
+  // #2778 M4 (US9): the coordinators' questions waiting for the user.
+  const questions = connected ? needsYouQuestions(snapshot).length : 0;
   return (
     <View
       testID="status-bar"
       role="contentinfo"
       accessibilityLabel={t("status.label")}
-      style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.md, paddingHorizontal: spacing.lg, paddingVertical: spacing.xs, backgroundColor: theme.colors.surfaceVariant }}
+      style={{
+        flexDirection: "row",
+        flexWrap: "wrap",
+        gap: spacing.md,
+        paddingHorizontal: spacing.lg,
+        paddingVertical: spacing.xs,
+        backgroundColor: theme.colors.surfaceVariant,
+      }}
     >
       {parts.map((p, i) => (
-        <Text key={i} testID={`status-bar-${i}`} variant="labelSmall" style={{ color: theme.colors.onSurfaceVariant }}>
+        <Text
+          key={i}
+          testID={`status-bar-${i}`}
+          variant="labelSmall"
+          style={{ color: theme.colors.onSurfaceVariant }}
+        >
           {p}
         </Text>
       ))}
@@ -57,12 +79,23 @@ export function StatusBar({ open, onOpenSession }: StatusBarProps = {}) {
           compact
           disabled={needYou.length === 0}
           onPress={() => needYou[0] && onOpenSession?.(needYou[0].id)}
-          accessibilityLabel={t("status.attentionJump", { count: needYou.length })}
+          accessibilityLabel={t("status.attentionJump", {
+            count: needYou.length,
+          })}
           labelStyle={{ marginVertical: 0 }}
           style={{ marginVertical: -spacing.xs }}
         >
           {t("status.attention", { count: needYou.length })}
         </Button>
+      ) : null}
+      {questions > 0 ? (
+        <Text
+          testID="status-bar-questions"
+          variant="labelSmall"
+          style={{ color: theme.colors.onSurfaceVariant }}
+        >
+          {t("status.questions", { count: questions })}
+        </Text>
       ) : null}
       {online.map((d) => (
         <PlanUsageStatus key={d.id} daemon={d} showDaemon={online.length > 1} />

@@ -187,8 +187,8 @@ mod service {
         CoordinatorId, MemoryUnitStore, NewUnit, UnitState, UnitStore,
     };
     use micold_daemon::orchestrator::messages::{
-        close_coordinator, serve, session_ended, settle_exited, Caller, MessageEnv, Pointer,
-        PARENT_INPUT, PARENT_INPUT_EVENT,
+        child_page, child_rows, close_coordinator, mark_prompting, serve, session_ended,
+        settle_exited, Caller, MessageEnv, Pointer, PARENT_INPUT, PARENT_INPUT_EVENT,
     };
     use serde_json::{json, Value};
 
@@ -486,6 +486,78 @@ mod service {
         );
     }
 
+    /// #2778 M4 T049 (FR-020, FR-025): one row per unit, its state, question and PRs.
+    #[test]
+    fn children_carry_state_question_and_prs() {
+        use micold_core::client_api::messages::ChildState;
+        let w = World::new();
+        let state = |unit: &str| {
+            let rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+            let row = rows
+                .into_iter()
+                .find(|r| r.session.as_deref() == Some(unit))
+                .unwrap();
+            (row.state, row.question, row.prs, row.last_activity)
+        };
+        assert_eq!(state("w1").0, ChildState::Working);
+        assert_eq!(state("w1").3, 0);
+        w.call(
+            &w.worker("w1"),
+            "ask_coordinator",
+            json!({"subject": "Base?", "request_id": "r1"}),
+        )
+        .unwrap();
+        assert_eq!(state("w1").0, ChildState::Working);
+        assert_eq!(state("w1").1.as_deref(), Some("r1"));
+        w.call(
+            &coordinator(),
+            "escalate_question",
+            json!({"request_id": "r1"}),
+        )
+        .unwrap();
+        assert_eq!(state("w1").0, ChildState::WaitingOnUser);
+        assert_eq!(state("w2").0, ChildState::Working);
+        w.call(
+            &w.worker("w2"),
+            "report_done",
+            json!({"outcome": "succeeded", "body": "", "prs": [{"number": 12}]}),
+        )
+        .unwrap();
+        let (got, _, prs, at) = state("w2");
+        assert_eq!(got, ChildState::ReadyForReview);
+        assert_eq!((prs[0].repository.as_str(), prs[0].number), ("app", 12));
+        assert_eq!(at, 10);
+        w.call(&coordinator(), "close_unit", json!({"session": "w2"}))
+            .unwrap();
+        assert_eq!(state("w2").0, ChildState::Done);
+        assert!(child_rows(&w.env(0), &["c2".to_owned()])
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn children_page_by_unit_cursor() {
+        let w = World::new();
+        let rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+        let (page, next) = child_page(rows.clone(), None);
+        assert_eq!((page.len(), next), (2, None));
+        let (rest, _) = child_page(rows.clone(), Some(&rows[0].unit));
+        assert_eq!(rest, vec![rows[1].clone()]);
+        // A cursor naming a unit no longer listed ends the listing, never restarts it.
+        assert_eq!(child_page(rows, Some("gone")), (Vec::new(), None));
+    }
+
+    #[test]
+    fn a_child_whose_session_shows_a_permission_prompt_waits_on_the_user() {
+        use micold_core::client_api::messages::ChildState;
+        let w = World::new();
+        let mut rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+        let prompting = rows[0].session.clone().unwrap();
+        mark_prompting(&mut rows, |s| s == prompting);
+        assert_eq!(rows[0].state, ChildState::WaitingOnUser);
+        assert_ne!(rows[1].state, ChildState::WaitingOnUser);
+    }
+
     #[test]
     fn a_worker_that_exits_by_itself_is_stopped_and_its_question_closed() {
         let w = World::new();
@@ -676,6 +748,24 @@ mod ws {
     fn refused(reply: &Value, reason: &str) {
         assert_eq!(reply["type"], "error", "{reply}");
         assert_eq!(reply["reason"], reason, "{reply}");
+    }
+
+    /// #2778 M4 T049: `list_children` answers `children`; an unknown coordinator is `not_found`.
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_user_lists_a_coordinators_children() {
+        let api = start(Role::Owner).await;
+        let mut ws = api.client().await;
+        let coordinator = seeded(&api, &mut ws).await;
+        let listed = ws
+            .ask(json!({"id":3,"type":"list_children","coordinator":coordinator}))
+            .await;
+        assert_eq!(listed["type"], "children", "{listed}");
+        assert_eq!(listed["children"], json!([]), "{listed}");
+        refused(
+            &ws.ask(json!({"id":4,"type":"list_children","coordinator":"nobody"}))
+                .await,
+            "not_found",
+        );
     }
 
     #[tokio::test(flavor = "multi_thread")]

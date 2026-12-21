@@ -4,7 +4,7 @@
 // phone's modal drawer opens on the right.
 import AxeBuilder from "@axe-core/playwright";
 import { expect, test, type Page } from "@playwright/test";
-import { createCoordinator, openSeeded, signIn } from "./helpers";
+import { createCoordinator, openSeeded, seedChildren, signIn } from "./helpers";
 
 // The init script runs before the page's own document element exists in some browsers: set `dir` the
 // moment one does, ahead of the first render.
@@ -170,6 +170,12 @@ test("the coordinator page mirrors and passes axe", async ({ page }) => {
   await signIn(page);
   await createCoordinator(page, "rtl-c");
   await expect(page.getByTestId("coordinator-children")).toBeVisible();
+  // #2778 T053: with child rows and a question, so the panes' rows mirror too.
+  await seedChildren(page);
+  const state = await page.getByTestId("child-state-u1").boundingBox();
+  const chip = await page.getByTestId("child-project-u1").boundingBox();
+  // Right to left: the project chip starts the row on the right, the state follows to its left.
+  expect(state!.x).toBeLessThan(chip!.x);
   const result = await new AxeBuilder({ page })
     .include('[data-testid="coordinator-page"]')
     .withRules(["color-contrast", "button-name", "aria-allowed-attr", "aria-required-attr", "aria-valid-attr-value", "aria-valid-attr"])

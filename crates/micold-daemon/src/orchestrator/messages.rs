@@ -4,8 +4,12 @@
 //! [`UnitStore`], so the rules are tested on the in-memory stores; the caller delivers the
 //! returned [`Pointer`]s (data-model.md, *Pointer rule*).
 
-use micold_core::client_api::messages::{Answerer, QuestionRow, QuestionStatus};
-use micold_core::orchestrator::child_state::on_session_end;
+use micold_core::client_api::messages::{
+    Answerer, ChildPr, ChildRow, QuestionRow, QuestionStatus, CHILDREN_PAGE,
+};
+use micold_core::orchestrator::child_state::{
+    child_state, on_session_end, ChildFacts, ChildState, LatestDone,
+};
 use micold_core::orchestrator::message::question_status;
 use micold_core::orchestrator::message::{
     answer_reader, check_answer, inbox, needs_pointer, pointer_text, validate, AnswerRefusal,
@@ -497,12 +501,7 @@ fn prs_of(unit: &StoredUnit, args: &Value) -> Result<Vec<PrRef>, CoordinatorCall
     let list = list
         .as_array()
         .ok_or_else(|| refusal("invalid_argument", "prs must be a list"))?;
-    let labels: Vec<String> = match &unit.workspace {
-        Some(w) => w.repositories.clone(),
-        None => vec![micold_core::orchestrator::repository::identity_label(
-            &unit.record.project,
-        )],
-    };
+    let labels = workspace_labels(unit);
     list.iter()
         .map(|pr| {
             let number = pr
@@ -834,6 +833,155 @@ pub fn question_rows(
     Ok(out)
 }
 
+/// `unit` as the coordinator page shows it (#2778 M4, FR-020, FR-025), from the messages of its
+/// coordinator, `all`.
+pub fn child_row(all: &[(StoredMessage, MessageState)], unit: &StoredUnit) -> ChildRow {
+    let id = unit.record.id.as_str();
+    let mine: Vec<&(StoredMessage, MessageState)> = all
+        .iter()
+        .filter(|(m, _)| m.message.unit.as_deref() == Some(id))
+        .collect();
+    let latest_done = mine
+        .iter()
+        .rev()
+        .find(|(m, _)| m.message.kind == MessageKind::Done)
+        .map(|(m, _)| &m.message);
+    let pending: Vec<&(StoredMessage, MessageState)> = mine
+        .iter()
+        .copied()
+        .filter(|(m, s)| {
+            m.message.kind == MessageKind::Question && question_status(s) == QuestionStatus::Pending
+        })
+        .collect();
+    let escalated = pending.iter().find(|(_, s)| s.escalated_at.is_some());
+    let question = escalated
+        .or_else(|| pending.first())
+        .map(|(m, _)| m.message.request_id.clone());
+    let state = child_state(ChildFacts {
+        unit: unit.record.state,
+        permission_prompt: false,
+        escalated_question: escalated.is_some(),
+        latest_done: latest_done.and_then(|d| {
+            d.outcome.map(|outcome| LatestDone {
+                outcome,
+                has_pr: !d.prs.is_empty(),
+            })
+        }),
+    });
+    let mut prs: Vec<ChildPr> = latest_done
+        .map(|d| {
+            d.prs
+                .iter()
+                .map(|p| ChildPr {
+                    repository: p.repository.clone(),
+                    number: p.number,
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    if prs.is_empty() {
+        if let Some(number) = unit.record.pr {
+            prs.push(ChildPr {
+                repository: workspace_labels(unit)
+                    .into_iter()
+                    .next()
+                    .unwrap_or_default(),
+                number,
+            });
+        }
+    }
+    ChildRow {
+        unit: id.to_owned(),
+        coordinator: unit.record.coordinator.as_str().to_owned(),
+        session: unit.session_id.clone(),
+        project: unit.record.project.clone(),
+        workspace: workspace_labels(unit),
+        state,
+        last_activity: mine.iter().map(|(m, _)| m.created_at).max().unwrap_or(0),
+        prs,
+        ready_to_close: false,
+        question,
+    }
+}
+
+fn workspace_labels(unit: &StoredUnit) -> Vec<String> {
+    match &unit.workspace {
+        Some(w) => w.repositories.clone(),
+        None => vec![micold_core::orchestrator::repository::identity_label(
+            &unit.record.project,
+        )],
+    }
+}
+
+/// The children of each of `coordinators`, in the unit store's order.
+pub fn child_rows(
+    env: &MessageEnv<'_>,
+    coordinators: &[String],
+) -> Result<Vec<ChildRow>, CoordinatorCallError> {
+    let units = env.units.units().map_err(internal)?;
+    let mut out = Vec::new();
+    for coordinator in coordinators {
+        let all = env.messages.list(coordinator).map_err(internal)?;
+        out.extend(
+            units
+                .iter()
+                .filter(|u| u.record.coordinator.as_str() == coordinator)
+                .map(|u| child_row(&all, u)),
+        );
+    }
+    Ok(out)
+}
+
+/// Marks `waiting_on_user` each row whose session waits for the user, a permission prompt
+/// (#2778 M4, FR-025): `prompting` answers for a session id. That state wins over every other
+/// (`child_state`), so setting it after the fact equals deriving it with the prompt.
+pub fn mark_prompting(rows: &mut [ChildRow], prompting: impl Fn(&str) -> bool) {
+    for row in rows {
+        if row.session.as_deref().is_some_and(&prompting) {
+            row.state = ChildState::WaitingOnUser;
+        }
+    }
+}
+
+/// The ids of the sessions in `projects` stopped mid-turn on a permission prompt or a question
+/// for the user (`paused_on_user`); a session merely idle after its turn is not one.
+pub fn prompting_sessions(
+    projects: &[micold_core::protocol::messages::ProjectSnapshot],
+) -> std::collections::HashSet<String> {
+    projects
+        .iter()
+        .flat_map(|p| &p.sessions)
+        .filter(|s| s.paused_on_user)
+        .map(|s| s.id.to_string())
+        .collect()
+}
+
+/// One page of `rows` after `cursor` (a unit id), and the next page's cursor.
+pub fn child_page(rows: Vec<ChildRow>, cursor: Option<&str>) -> (Vec<ChildRow>, Option<String>) {
+    // An unknown cursor (the unit was closed meanwhile) ends the listing: restarting at 0 would
+    // repeat rows already shown.
+    let start = match cursor {
+        None => 0,
+        Some(c) => match rows.iter().position(|r| r.unit == c) {
+            Some(at) => at + 1,
+            None => return (Vec::new(), None),
+        },
+    };
+    let page: Vec<ChildRow> = rows
+        .into_iter()
+        .skip(start)
+        .take(CHILDREN_PAGE + 1)
+        .collect();
+    if page.len() > CHILDREN_PAGE {
+        let mut page = page;
+        page.truncate(CHILDREN_PAGE);
+        let next = page.last().map(|r| r.unit.clone());
+        (page, next)
+    } else {
+        (page, None)
+    }
+}
+
 /// Which of `coordinators` holds question `request_id`.
 pub fn locate_question(
     env: &MessageEnv<'_>,
@@ -950,6 +1098,22 @@ impl super::tokens::TokenService {
             ids = vec![only.to_owned()];
         }
         question_rows(&self.message_env(0), &ids, status)
+    }
+
+    /// The children of `coordinator`, or of every coordinator (#2778 M4, `list_children`, the
+    /// feed's `children`). **Blocking.**
+    pub fn child_views(
+        &self,
+        coordinator: Option<&str>,
+    ) -> Result<Vec<ChildRow>, CoordinatorCallError> {
+        let mut ids = self.coordinator_ids()?;
+        if let Some(only) = coordinator {
+            if !ids.iter().any(|id| id == only) {
+                return Err(not_found("coordinator"));
+            }
+            ids = vec![only.to_owned()];
+        }
+        child_rows(&self.message_env(0), &ids)
     }
 
     /// The user's answer (`answer_question`, FR-033); wakes the feed. **Blocking.**

@@ -70,6 +70,8 @@ function entity(e: Wire.Entity): Entity {
       return { type: "project-repositories", value: e.value };
     case "question":
       return { type: "question", value: e.value };
+    case "child":
+      return { type: "child", value: e.value };
   }
 }
 
@@ -91,6 +93,8 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "project-repositories", id: e.id };
     case "question":
       return { type: "question", id: e.id };
+    case "child":
+      return { type: "child", id: e.id };
   }
 }
 
@@ -106,6 +110,7 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     ...(s.coordinators?.length ? { coordinators: s.coordinators } : {}),
     ...(s.project_repositories?.length ? { projectRepositories: s.project_repositories } : {}),
     ...(s.questions?.length ? { questions: s.questions } : {}),
+    ...(s.children?.length ? { children: s.children } : {}),
   };
 }
 

@@ -8,10 +8,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-9f072k
+worktree_branch: claude/project-thread-vj56up
 started: 2026-12-20
 phase: milestones
-next_step: "CI on PR #2788 after part 6 CI fixes; M3 round-2 re-review (sonnet, /tmp/scratch-2778/review-r2-prompt.txt), then PR (M3 only); T044 ticks when CI kind run is green; M4 in the next thread"
+next_step: "M4 review round 2 (prompts /tmp/scratch-2778/review-r2-*-prompt.txt), then open the M4 PR; T055 ticks when CI runs Firefox and WebKit green"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -24,6 +24,11 @@ prs:
     milestone: M1
     state: merged
     merge_sha: 919122cc6e653d710a6f8e4f25ff105b89b02988
+  - pr: 2788
+    kind: milestone
+    milestone: M3
+    state: merged
+    merge_sha: b72e33fd31a8205327e83263c51ec5334a42bd7a
   - pr: 2787
     kind: milestone
     milestone: M2
@@ -52,7 +57,8 @@ milestones:
     tasks: T045-T055
     tier: full
     deliverable: "Children, Needs-you inbox and the shell (badge, status bar, notifications) in the web client"
-    state: queued
+    state: running
+    previous_merge_sha: b72e33fd31a8205327e83263c51ec5334a42bd7a
   - id: M5
     tasks: TBD
     tier: full
@@ -196,6 +202,28 @@ tasks:
       - gate: "cargo test -p micold-daemon --test orchestrator messages::; cargo test -p micold-core --lib orchestrator::message; cargo test -p micold-core --test main mcp_tools_catalog; cargo fmt"
         status: run
         result: "red 14/3 before the fixes; green 17, 11, 69"
+  - id: "T045-T055 (M4), review-1 fixes"
+    unit: "milestone unit M4 part 2"
+    model: opus
+    effort: high
+    state: done
+    note: "Review r1: child permission prompt from the sessions' paused_on_user (mark_prompting; directory snapshot and list_children); non-running coordinators route to the user; unknown children cursor ends the listing; keyOf cast; Subscribed::Snapshot boxed (clippy large_enum_variant); drift-M4.md; cycle-log M4 rows; e2e third test (PR chip with repository label, close_unit done row, permission prompt, coordinator-first); T053 pseudo/rtl/screenshots with seeded children and a question."
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator children permission_prompt_waits; cargo clippy -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "4 pass; clippy, fmt clean"
+      - gate: "jest apps/client tests/coordinators; protocol tests"
+        status: run
+        result: "54 and 408 pass"
+      - gate: "playwright stack coordinator-children.spec.ts, chromium"
+        status: run
+        result: "3 passed"
+      - gate: "playwright pseudo, rtl, screenshots (coordinator tests), chromium"
+        status: run
+        result: "4 passed (axe in light and dark, rtl)"
+      - gate: "playwright stack on firefox and webkit (T055)"
+        status: excluded
+        reason: "Firefox and WebKit browsers are not installable in the cloud container; CI runs them"
   - id: "M3 CI red 1 fixes"
     unit: "milestone unit M3 part 6"
     model: opus
@@ -461,6 +489,8 @@ handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
+  - "M4: ending a worker's session from the page did not close its escalated question as asker_gone in the process stack within 60 s (exit watch, messages.rs watch_worker_exits); check that a UI-ended session reaches settle_exited, then add the asker-gone dismiss case to coordinator-children.spec.ts."
+  - "M4: coordinator_failed/removed routing to the user has no stack e2e (fake CLI cannot fail a coordinator); covered by child.test.ts."
   - "M1 review A: LinkDirectory::list() now reads coordinator_views and project_repository_views on every call; cache them and refresh on their Notify (crates/micold-daemon/src/orchestrator/directory.rs)."
   - "M1 review A: update_project's repository_url writes the harness row without check_repository_url or duplicate/in-use checks; a UNIQUE clash answers internal (db/projects.rs update)."
   - "M1 review A: add_project_repository with default_branch is two writes; make it one transaction."
