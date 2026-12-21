@@ -51,6 +51,13 @@ impl Api {
             .expect("the client API accepts the upgrade")
     }
 
+    /// [`Self::connect`], or `None` while the API does not answer (the orchestrator restarting).
+    #[allow(dead_code)]
+    pub fn try_connect(&self) -> Option<Ws> {
+        let signed_in = self.cluster.sign_in(self.addr, ORIGIN, true).ok()?;
+        Ws::connect(self.addr, ORIGIN, &signed_in.access_token).ok()
+    }
+
     /// Repeats `step` once a second until it gives a value, or panics after `within` naming `what`.
     pub fn until<T>(&self, what: &str, within: Duration, step: impl FnMut() -> Option<T>) -> T {
         self.until_explained(what, within, String::new, step)
