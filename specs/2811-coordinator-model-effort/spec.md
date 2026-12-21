@@ -30,7 +30,22 @@ those choices honoured." Part of the coordinator work in #2778.
 
 ## Clarifications
 
-_None yet. Open questions are marked `[NEEDS CLARIFICATION]` below for the clarify unit._
+### Session 2026-12-21
+
+- Q: Is a change of the coordinator's own model or effort also applied live to its running session,
+  or only stored for its next start? → A: Only stored, for its next start ("Start again", a recovery,
+  a restore); the running coordinator session is not changed. To change the running one, the user
+  uses the Model and Effort chips of its chat on the coordinator page, as for any session.
+  _(agent-resolved: issue #2811#Acceptance — "takes effect for sessions started afterwards and does
+  not restart running ones"; apps/client/src/features/coordinators/CoordinatorPage.tsx:222 — the
+  coordinator chat is the session's own `SessionContent`, with its composer chips)_
+- Q: When the CLI refuses a stored model or effort at a session's start, does the session start on
+  the CLI's default or does the start fail? → A: The session starts: a stored choice never stops or
+  fails a start. The daemon's existing handling of a refused stored choice applies unchanged (an
+  unsupported effort is not named, so the CLI's default applies; a refused model shows the CLI's
+  refusal in the session as today). _(agent-resolved: specs/1554-structured-effort-switch/spec.md#FR-010a;
+  specs/1737-web-model-picker/spec.md#Clarifications — refusal at launch reuses the daemon's existing
+  handling)_
 
 ## User Scenarios & Testing *(mandatory)*
 
@@ -99,10 +114,9 @@ from M to M2; the running worker stays on M; the next worker the coordinator sta
    default to M2, **Then** the running worker keeps M and is not restarted, and the next worker
    started runs on M2.
 2. **Given** a running coordinator on M, **When** the user changes the coordinator's model to M2,
-   **Then** the coordinator session is not restarted. [NEEDS CLARIFICATION: Should a change of the coordinator's own
-   model or effort also be applied to its running session live (as the composer's Model and Effort
-   chips already do, without a restart), or only stored for its next start (after "Start again", a
-   recovery or a restore)? Either way its next start uses M2 (FR-003).]
+   **Then** the coordinator session is neither restarted nor switched: it keeps running on M, and its
+   next start ("Start again", a recovery or a restore) uses M2 (FR-003). The running session's model
+   is changed only from its own chat's Model chip, as for any session.]
 3. **Given** a queued task, **When** the worker default changes before the task is started,
    **Then** the worker started for it runs on the default in force when it starts.
 
@@ -137,9 +151,9 @@ default.
 - A worker started with its own model and effort: the default does not apply to it; its row shows
   its own values.
 - A model or effort the CLI refuses at a session's start (for example a model withdrawn since it was
-  picked, or an effort level the chosen model does not support). [NEEDS CLARIFICATION: Should the
-  session then start on the CLI's default and show why the choice did not take, or should the start
-  fail with the refusal as its cause?]
+  picked, or an effort level the chosen model does not support): the session still starts; a stored
+  choice never stops or fails a start. The daemon's existing handling of a refused stored choice
+  applies unchanged (FR-003a).
 - A worker started as a session that takes no model or effort choice (not structured, or on an AI
   CLI without such choices): the default is skipped, the start goes ahead as today (FR-004a).
 - An effort level the chosen model does not support is not offered next to that model; a stored
@@ -176,6 +190,10 @@ default.
 - **FR-003**: The coordinator's session starts on the coordinator's own choice whenever it starts:
   the first start, "Start again", a recovery and a restore. A "Default" value adds nothing to the
   start, as today.
+- **FR-003a**: A stored or defaulted model or effort never stops or fails a start of the coordinator
+  or of a worker: a choice the CLI refuses at the start is handled as the daemon already handles a
+  refused stored choice of any session (an effort the model is known not to support is not named,
+  so the CLI's default applies; a refused model shows the CLI's refusal in the session).
 - **FR-004**: A worker the coordinator starts, through any of its start paths (creating a session,
   starting a queued task), starts on the worker default for each value the start does not name. A
   value named by the start replaces the default for that value only. A value that is "Default" in
@@ -188,7 +206,7 @@ default.
   coordinator's own session and its own choice (FR-003).
 - **FR-005**: A user can change the coordinator's own choice and the workers' default of an existing
   coordinator from its page. A change is stored at once, applies to sessions started afterwards, and
-  never restarts or changes a running worker.
+  never restarts or changes a running session, the coordinator's own included.
 - **FR-006**: The pickers offer "Default" and only the models and effort levels the AI CLI of the
   sessions they apply to accepts, the same lists a session's own pickers offer today (the reported
   ones, or the fallback list when the CLI reports none); an effort level is offered only when the

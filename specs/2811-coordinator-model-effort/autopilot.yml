@@ -11,8 +11,8 @@ model: opus
 supervised: false
 worktree_branch: feat/2811_choose-the-model-and-effort-of-a-coordinator-and
 started: 2026-12-21
-phase: clarify
-next_step: Clarify unit - resolve the 2 NEEDS CLARIFICATION markers in spec.md (live change of the coordinator's own choice; CLI refusing a stored choice at start)
+phase: plan
+next_step: Plan unit - write plan.md for the whole feature as one milestone M1 (one PR)
 prs: []
 milestones:
   - id: M1
@@ -38,6 +38,18 @@ decisions:
     answer: One PR, one milestone M1 covering every task; the Tasks unit cuts exactly one milestone
     by: user
     evidence: user instruction relayed by the coordinator during the spec unit
+  - id: D2
+    phase: clarify
+    question: Is a change of the coordinator's own model or effort applied live to its running session?
+    answer: No, stored for its next start only; the running session is changed from its own chat chips
+    by: agent
+    evidence: "issue #2811 Acceptance; apps/client/src/features/coordinators/CoordinatorPage.tsx:222"
+  - id: D3
+    phase: clarify
+    question: Does a model or effort the CLI refuses at start fail the start?
+    answer: No, a stored choice never fails a start; the daemon's existing refused-choice handling applies (FR-003a)
+    by: agent
+    evidence: "specs/1554-structured-effort-switch/spec.md FR-010a; specs/1737-web-model-picker/spec.md Clarifications"
 reviews:
   - review: Spec review
     round: 1
