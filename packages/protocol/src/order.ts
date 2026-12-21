@@ -5,10 +5,10 @@ import type { Change, Snapshot } from "./types";
 /** A row's identity: `daemon/project/location` for a location, `.../session` for a session. */
 export type RowKey = string;
 
-type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "questions" | "children">;
+type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "questions" | "children" | "tasks">;
 type ListName = keyof Lists;
 
-const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "question" | "child", ListName> = {
+const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "question" | "child" | "task", ListName> = {
   daemon: "daemons",
   project: "projects",
   location: "locations",
@@ -18,6 +18,7 @@ const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned"
   "project-repositories": "projectRepositories",
   question: "questions",
   child: "children",
+  task: "tasks",
 };
 
 /** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), else `id`. */

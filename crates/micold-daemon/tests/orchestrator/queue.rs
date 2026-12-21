@@ -430,3 +430,172 @@ mod service {
         );
     }
 }
+
+/// The user's side over `/api/ws` (#2778 M5, T064): `list_queue` a read, `reorder_queue_task` and
+/// `cancel_queue_task` writes a viewer is forbidden; the feed's snapshot carries the tasks.
+mod ws {
+    use std::time::Duration;
+
+    use micold_core::orchestrator::queue::Enqueue;
+    use micold_core::orchestrator::{Role, TenantId};
+    use micold_daemon::orchestrator::db::queue::SqlQueueStore;
+    use micold_daemon::orchestrator::db::StoreHandle;
+    use micold_daemon::orchestrator::ws::ApiOptions;
+    use serde_json::{json, Value};
+
+    use crate::ws_coordinators::register;
+    use crate::ws_support::{authed, Api, Ws};
+
+    const A: &str = "remote:github.com/acme/a";
+
+    async fn start(role: Role) -> Api {
+        let options = ApiOptions {
+            poll: Duration::from_millis(50),
+            ..authed(role)
+        };
+        Api::start_with_tokens(options, |_, _| {}).await
+    }
+
+    /// A coordinator on `A` with tasks `one`, `two` (after `one`) and `three`; its id and the
+    /// task ids.
+    async fn seeded(api: &Api, ws: &mut Ws) -> (String, Vec<String>) {
+        register(ws, &[A]).await;
+        let made = ws
+            .ask(json!({"id":2,"type":"create_coordinator","name":"api","projects":[A]}))
+            .await;
+        let id = made["coordinator"]["id"]
+            .as_str()
+            .unwrap_or_else(|| panic!("{made}"))
+            .to_owned();
+        let data = api.orchestrator.dir.path().to_path_buf();
+        let coordinator = id.clone();
+        let tasks = tokio::task::spawn_blocking(move || {
+            let store = SqlQueueStore::new(
+                StoreHandle::open_sqlite(&data).unwrap(),
+                TenantId::default(),
+            );
+            let mut ids: Vec<String> = Vec::new();
+            for (title, after) in [("one", None), ("two", Some(0)), ("three", None)] {
+                let after = after.map(|at: usize| ids[at].clone());
+                let task = Enqueue {
+                    project: A,
+                    title,
+                    brief: "do it",
+                    after: after.as_deref(),
+                };
+                let t = store
+                    .enqueue(&coordinator, task, &[A.to_owned()], 5)
+                    .unwrap()
+                    .unwrap();
+                ids.push(t.task.id);
+            }
+            ids
+        })
+        .await
+        .unwrap();
+        (id, tasks)
+    }
+
+    fn refused(reply: &Value, reason: &str) {
+        assert_eq!(reply["type"], "error", "{reply}");
+        assert_eq!(reply["reason"], reason, "{reply}");
+    }
+
+    fn titles(listed: &Value) -> Vec<&str> {
+        listed["tasks"]
+            .as_array()
+            .unwrap_or_else(|| panic!("{listed}"))
+            .iter()
+            .map(|t| t["title"].as_str().unwrap())
+            .collect()
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn the_user_lists_reorders_and_cancels_and_nothing_starts() {
+        let api = start(Role::Owner).await;
+        let mut ws = api.client().await;
+        let (coordinator, ids) = seeded(&api, &mut ws).await;
+        let listed = ws
+            .ask(json!({"id":3,"type":"list_queue","coordinator":coordinator}))
+            .await;
+        assert_eq!(listed["type"], "queue", "{listed}");
+        assert_eq!(titles(&listed), ["one", "two", "three"]);
+        assert_eq!(listed["tasks"][1]["after"], json!(ids[0]), "{listed}");
+        assert!(
+            listed["tasks"][0].get("brief").is_none(),
+            "no brief: {listed}"
+        );
+        refused(
+            &ws.ask(json!({"id":4,"type":"list_queue","coordinator":"nobody"}))
+                .await,
+            "not_found",
+        );
+        // A position past the end means last; nothing starts.
+        let moved = ws
+            .ask(json!({"id":5,"type":"reorder_queue_task","task":ids[0],"position":99}))
+            .await;
+        assert_eq!(moved["type"], "task", "{moved}");
+        assert_eq!(moved["task"]["state"], "queued", "{moved}");
+        let listed = ws
+            .ask(json!({"id":6,"type":"list_queue","coordinator":coordinator}))
+            .await;
+        assert_eq!(titles(&listed), ["two", "three", "one"]);
+        // Cancelling `one` blocks `two`, which waits for it.
+        let cancelled = ws
+            .ask(json!({"id":7,"type":"cancel_queue_task","task":ids[0]}))
+            .await;
+        assert_eq!(cancelled["task"]["state"], "cancelled", "{cancelled}");
+        refused(
+            &ws.ask(json!({"id":8,"type":"cancel_queue_task","task":ids[0]}))
+                .await,
+            "task_finished",
+        );
+        refused(
+            &ws.ask(json!({"id":9,"type":"reorder_queue_task","task":"none","position":0}))
+                .await,
+            "not_found",
+        );
+        let listed = ws
+            .ask(json!({"id":10,"type":"list_queue","coordinator":coordinator}))
+            .await;
+        let two = listed["tasks"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|t| t["title"] == "two")
+            .unwrap();
+        assert_eq!(
+            (&two["state"], &two["cause"]),
+            (&json!("blocked"), &json!("dependency"))
+        );
+        // The feed's snapshot carries the queue.
+        let snapshot = ws.ask(json!({"id":11,"type":"subscribe"})).await;
+        let fed = snapshot["snapshot"]["tasks"]
+            .as_array()
+            .cloned()
+            .unwrap_or_default();
+        assert_eq!(fed.len(), 3, "{snapshot}");
+    }
+
+    #[tokio::test(flavor = "multi_thread")]
+    async fn a_viewer_lists_the_queue_and_is_forbidden_to_reorder_or_cancel() {
+        let api = start(Role::Viewer).await;
+        let mut ws = api.client().await;
+        for (id, body) in [
+            (
+                1,
+                json!({"type":"reorder_queue_task","task":"t","position":0}),
+            ),
+            (2, json!({"type":"cancel_queue_task","task":"t"})),
+        ] {
+            let mut body = body;
+            body["id"] = json!(id);
+            let reply = ws.ask(body).await;
+            assert_eq!(reply["code"], "forbidden", "{reply}");
+        }
+        let listed = ws
+            .ask(json!({"id":3,"type":"list_queue","coordinator":"nobody"}))
+            .await;
+        refused(&listed, "not_found");
+    }
+}

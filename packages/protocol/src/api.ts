@@ -2,7 +2,7 @@
 // an `Api` only from its `ApiProvider`; the mock and the real client (#1732, #1733) both implement it.
 import type { ChecksState, ClaudeMethod, ClaudeSignIn, ClaudeStateReport, ClaudeUnknownReason, ContentEntry, ErrorCode, PermissionChoice, ProjectTracker, PermissionPrompt, MemorySnapshot, PermissionResolution, PromptAnswer, PromptImage, PullRequestState, ReviewDecision, TurnUsage } from "./generated/client-api";
 import type { FailureRecord, FieldError, KindSettings, ProvisionedSummary, ProvisionerKind, Step } from "./generated/client-api";
-import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus } from "./generated/client-api";
+import type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, TaskRowState } from "./generated/client-api";
 import type { AuthProvider, Change, ConnectionState, DaemonId, DaemonStatus, LocationId, PermissionMode, ProjectId, SessionId, Snapshot } from "./types";
 
 export type Unsubscribe = () => void;
@@ -252,6 +252,12 @@ export interface OrchestratorApi {
   removeCoordinator(coordinator: string): Promise<void>;
   /** A coordinator's children, every page (#2778 M4, FR-020). Refused `not_found`. The feed keeps the snapshot's `children` current. */
   listChildren(coordinator: string): Promise<ChildRow[]>;
+  /** A coordinator's queue in position order (#2778 M5, FR-064). Refused `not_found`. The feed keeps the snapshot's `tasks` current. */
+  listQueue(coordinator: string): Promise<TaskRow[]>;
+  /** Moves a `queued` or `blocked` task to `position` (0 first; past the end means last); starts nothing (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
+  reorderQueueTask(task: string, position: number): Promise<TaskRow>;
+  /** Cancels a `queued` or `blocked` task (#2778 FR-065). Refused `not_found`, `task_running`, `task_finished`. */
+  cancelQueueTask(task: string): Promise<TaskRow>;
   /** Answers a question as the user; the first answer wins (#2778 FR-033). Refused `already_answered` (the message names who answered first), `question_closed`, `not_found`, `too_large`, `invalid_answer`. */
   answerQuestion(requestId: string, answer: QuestionAnswer): Promise<QuestionRow>;
   /** Dismisses an `asker gone` question (#2778 FR-036). Refused `not_found`, `question_closed`. */
@@ -379,7 +385,7 @@ export interface RepositoryEntry {
   harness: boolean;
 }
 
-export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus };
+export type { ChildPr, ChildRow, ChildState, CoordinatorCause, CoordinatorRow, CoordinatorRuntime, CoordinatorView, ProjectRepositories, ProjectWarning, QuestionRow, QuestionStatus, TaskRow, TaskRowState };
 
 /** The user's answer to a question: free text, or one of its options (#2778 M3, FR-033). */
 export type QuestionAnswer = { text: string } | { option: string };

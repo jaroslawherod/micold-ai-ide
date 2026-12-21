@@ -1752,6 +1752,27 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::ListQueue { coordinator } => {
+                self.messages(id, move |s| {
+                    s.task_views(Some(&coordinator))
+                        .map(|tasks| (ServerBody::Queue { tasks }, None))
+                })
+                .await?
+            }
+            RequestBody::ReorderQueueTask { task, position } => {
+                self.messages(id, move |s| {
+                    s.reorder_as_user(&task, position)
+                        .map(|task| (ServerBody::Task { task }, None))
+                })
+                .await?
+            }
+            RequestBody::CancelQueueTask { task } => {
+                self.messages(id, move |s| {
+                    s.cancel_as_user(&task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
             RequestBody::AnswerQuestion {
                 request_id,
                 text,

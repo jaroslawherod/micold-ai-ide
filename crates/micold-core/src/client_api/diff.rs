@@ -6,7 +6,7 @@
 
 use super::messages::{
     ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, Project,
-    ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot,
+    ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot, TaskRow,
 };
 
 /// A row of one of the snapshot's lists.
@@ -148,6 +148,18 @@ impl Row for ChildRow {
     }
 }
 
+impl Row for TaskRow {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::Task(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Task(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -231,6 +243,7 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
     );
     list(&old.questions, &new.questions, &mut removes, &mut upserts);
     list(&old.children, &new.children, &mut removes, &mut upserts);
+    list(&old.tasks, &new.tasks, &mut removes, &mut upserts);
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -276,6 +289,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     }
                     Entity::Question(r) => upsert(&mut out.questions, r, after),
                     Entity::Child(r) => upsert(&mut out.children, r, after),
+                    Entity::Task(r) => upsert(&mut out.tasks, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -290,6 +304,7 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 }
                 EntityRef::Question(id) => out.questions.retain(|r| r.request_id != id),
                 EntityRef::Child(id) => out.children.retain(|r| r.unit != id),
+                EntityRef::Task(id) => out.tasks.retain(|r| r.id != id),
             },
         }
     }

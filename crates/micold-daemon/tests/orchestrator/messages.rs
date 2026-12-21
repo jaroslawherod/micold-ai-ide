@@ -889,6 +889,10 @@ mod ws {
                 "DismissQuestion",
                 "dismiss_question",
                 "list_questions",
+                "ReorderQueueTask",
+                "CancelQueueTask",
+                "reorder_queue_task",
+                "cancel_queue_task",
             ] {
                 assert!(!text.contains(name), "{} names {name}", source.display());
             }

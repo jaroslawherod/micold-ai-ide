@@ -542,3 +542,110 @@ pub(super) fn capacity_changed(
         }
     }
 }
+
+/// A task as the client sees it (contracts/client-api.md, FR-064): no brief, no daemon.
+pub fn task_row(t: &StoredTask) -> micold_core::client_api::messages::TaskRow {
+    use micold_core::client_api::messages::{TaskRow, TaskRowState};
+    TaskRow {
+        id: t.task.id.clone(),
+        coordinator: t.task.coordinator.clone(),
+        title: t.task.title.clone(),
+        project: t.task.project.clone(),
+        state: match t.task.state {
+            TaskState::Queued => TaskRowState::Queued,
+            TaskState::Running => TaskRowState::Running,
+            TaskState::Done => TaskRowState::Done,
+            TaskState::Failed => TaskRowState::Failed,
+            TaskState::Cancelled => TaskRowState::Cancelled,
+            TaskState::Blocked => TaskRowState::Blocked,
+        },
+        cause: t.task.cause.map(|c| c.as_str().to_owned()),
+        after: t.task.after.clone(),
+        position: t.task.position,
+        unit: t.unit.clone(),
+    }
+}
+
+/// A user's request names a task by id alone: `not_found` when no queue holds it.
+fn users_task(
+    tokens: &super::tokens::TokenService,
+    task: &str,
+) -> Result<StoredTask, CoordinatorCallError> {
+    tokens
+        .queue
+        .get(task)
+        .map_err(internal)?
+        .ok_or_else(|| refusal("not_found", "no such task"))
+}
+
+impl super::tokens::TokenService {
+    fn queue_env(&self) -> QueueEnv<'_> {
+        QueueEnv {
+            queue: &self.queue,
+            messages: &*self.messages,
+            units: &*self.units,
+            now: self.now(),
+        }
+    }
+
+    /// The tasks of `coordinator`, or of every coordinator, each queue in position order (#2778
+    /// M5, `list_queue`, the feed's `tasks`). **Blocking.**
+    pub fn task_views(
+        &self,
+        coordinator: Option<&str>,
+    ) -> Result<Vec<micold_core::client_api::messages::TaskRow>, CoordinatorCallError> {
+        use micold_core::orchestrator::CoordinatorStore;
+        let known: Vec<String> = self
+            .coordinators
+            .list()
+            .map_err(internal)?
+            .iter()
+            .map(|c| c.id.as_str().to_owned())
+            .collect();
+        if coordinator.is_some_and(|only| !known.iter().any(|k| k == only)) {
+            return Err(refusal("not_found", "no such coordinator"));
+        }
+        // A removed coordinator's rows go with it (contracts/client-api.md, *Feed*).
+        Ok(self
+            .queue
+            .list(coordinator)
+            .map_err(internal)?
+            .iter()
+            .filter(|t| known.contains(&t.task.coordinator))
+            .map(task_row)
+            .collect())
+    }
+
+    /// The user moves a task (`reorder_queue_task`, FR-065): starts nothing; wakes the feed.
+    /// **Blocking.**
+    pub fn reorder_as_user(
+        &self,
+        task: &str,
+        position: u32,
+    ) -> Result<micold_core::client_api::messages::TaskRow, CoordinatorCallError> {
+        let t = users_task(self, task)?;
+        let moved = move_task(
+            &self.queue_env(),
+            &t.task.coordinator,
+            task,
+            usize::try_from(position).unwrap_or(usize::MAX),
+        );
+        self.messages_changed();
+        moved?;
+        Ok(task_row(&users_task(self, task)?))
+    }
+
+    /// The user cancels a task (`cancel_queue_task`, FR-065); its dependents block, and their
+    /// `task_blocked` events reach the coordinator. Wakes the feed. **Blocking.**
+    pub fn cancel_as_user(
+        &self,
+        task: &str,
+    ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
+    {
+        let t = users_task(self, task)?;
+        let cancelled = cancel(&self.queue_env(), &t.task.coordinator, task);
+        self.messages_changed();
+        let mut pointers = cancelled?;
+        Ok((task_row(&users_task(self, task)?), pointers.pop()))
+    }
+}
