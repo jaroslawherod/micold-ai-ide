@@ -25,7 +25,7 @@ Keep your context small: never read a child's transcript; learn its state from `
 
 Every task the user hands over (an issue, a bug, a chore or a skill change) runs as a worktree plus a
 child session, never in the bot's own session. A task without an issue gets one filed first
-(`gh issue create`). Record it with `queue.sh add`, then start it as in "Queue" with
+(load the skill `autopilot-issue`: type, flow, effort and area labels, outcome-only body; then `gh issue create`). Record it with `queue.sh add`, then start it as in "Queue" with
 `/speckit-autopilot #<n> supervised` and the orchestrator block. The bot keeps the ledger, runs the
 queue. It never merges a PR and never closes an issue: the unit does both. It never asks the user
 whether to merge.
