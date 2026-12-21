@@ -420,3 +420,154 @@ declined:
 handover: None.
 escalation: None.
 followups: []
+tokens:
+  - phase: milestones
+    kind: unit
+    unit: orchestrator
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: self
+    input: 44
+    cache_read: 924520
+    cache_write: 100880
+    output: 6052
+    cost_eq: 324516
+    wall_s: 40429
+    tool_calls: 17
+    rebuilds: 1
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M2 1727 round 5 [a1c0e9]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 6
+    cache_read: 48364
+    cache_write: 28315
+    output: 702
+    cost_eq: 43746
+    wall_s: 10
+    tool_calls: 3
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 1727 part 3 [a1e43e]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 96
+    cache_read: 3012990
+    cache_write: 95060
+    output: 25717
+    cost_eq: 548805
+    wall_s: 1345
+    tool_calls: 58
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Milestone M2 1727 part 2 [a40a7a]"
+    model_name: opus-5-5
+    effort_level: high
+    executes: unit
+    input: 24
+    cache_read: 470858
+    cache_write: 52560
+    output: 6486
+    cost_eq: 145240
+    wall_s: 57
+    tool_calls: 21
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M2 1727 round 5 [a48f8e]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 4
+    cache_read: 26554
+    cache_write: 21311
+    output: 614
+    cost_eq: 32368
+    wall_s: 10
+    tool_calls: 2
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review A M2 1727 round 4 [a4bae5]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 8
+    cache_read: 75994
+    cache_write: 28442
+    output: 688
+    cost_eq: 46600
+    wall_s: 11
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: unit
+    unit: "Review B M2 1727 round 4 [aa961f]"
+    model_name: sonnet-5-5
+    effort_level: high
+    executes: unit
+    input: 12
+    cache_read: 102648
+    cache_write: 22020
+    output: 1954
+    cost_eq: 47572
+    wall_s: 25
+    tool_calls: 4
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: total
+    unit: run
+    model_name: -
+    effort_level: -
+    executes: -
+    input: 194
+    cache_read: 4661928
+    cache_write: 348588
+    output: 42213
+    cost_eq: 1188847
+    wall_s: 41887
+    tool_calls: 109
+    rebuilds: 1
+    review_rounds: "54"
+  - phase: milestones
+    kind: model
+    unit: "model:opus-5-5"
+    model_name: opus-5-5
+    effort_level: -
+    executes: -
+    input: 120
+    cache_read: 3483848
+    cache_write: 147620
+    output: 32203
+    cost_eq: 694045
+    wall_s: 1402
+    tool_calls: 79
+    rebuilds: 0
+    review_rounds: -
+  - phase: milestones
+    kind: model
+    unit: "model:sonnet-5-5"
+    model_name: sonnet-5-5
+    effort_level: -
+    executes: -
+    input: 74
+    cache_read: 1178080
+    cache_write: 200968
+    output: 10010
+    cost_eq: 494802
+    wall_s: 40485
+    tool_calls: 30
+    rebuilds: 1
+    review_rounds: -
