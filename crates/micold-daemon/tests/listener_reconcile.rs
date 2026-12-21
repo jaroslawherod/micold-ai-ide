@@ -847,7 +847,8 @@ async fn a_template_edit_replaces_the_pod_on_the_same_claim() {
     *w.tokens.enrolled.lock().unwrap() = true;
     let mut t = template(Retention::Delete);
     t.image = "micold-daemon:next".into();
-    t.roles.coordinator.cpu_milli = 500;
+    t.roles.coordinator.cpu.requests = "500m".into();
+    t.roles.coordinator.cpu.limits = None;
     w.store.put_template("default", 2, t);
     w.passes(1).await;
     assert_eq!(w.count("patch deployments micold-d1"), 1);

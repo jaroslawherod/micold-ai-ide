@@ -182,8 +182,8 @@ mod tests {
         let mut t = json!({
             "image": "micold-daemon:1",
             "roles": {
-                "coordinator": {"cpuMilli": 250, "memoryBytes": 268435456},
-                "worker": {"cpuMilli": 100, "memoryBytes": 134217728}
+                "coordinator": {"cpu": {"requests": "250m"}, "memory": {"requests": "256Mi"}},
+                "worker": {"cpu": {"requests": "100m"}, "memory": {"requests": "128Mi"}}
             },
             "storage": {"size": "1Gi"}
         });
@@ -204,8 +204,8 @@ mod tests {
             "storage is never rolled out"
         );
         let image = settings(|t| t["image"] = json!("micold-daemon:2"));
-        let cpu = settings(|t| t["roles"]["coordinator"]["cpuMilli"] = json!(500));
-        let worker = settings(|t| t["roles"]["worker"]["cpuMilli"] = json!(500));
+        let cpu = settings(|t| t["roles"]["coordinator"]["cpu"] = json!({"requests": "500m"}));
+        let worker = settings(|t| t["roles"]["worker"]["cpu"] = json!({"requests": "500m"}));
         assert_eq!(
             template_hash(&worker, &[]),
             base,

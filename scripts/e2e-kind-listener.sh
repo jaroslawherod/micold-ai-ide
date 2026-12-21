@@ -428,7 +428,7 @@ EOF
     # repository are still there.
     uid="$(listener_pod_uid "$sel")"
     claim="$(listener_claim_uid "$sel")"
-    listener_template_patch '{"spec":{"roles":{"coordinator":{"cpuMilli":300}}}}' || listener_fail "B5 template edit"
+    listener_template_patch '{"spec":{"roles":{"coordinator":{"cpu":{"requests":"300m","limits":"300m"}}}}}' || listener_fail "B5 template edit"
     listener_wait_rolled "$inst" "$sel" "$uid" B5 ||
       { listener_fail "B5 the pod of $did was not replaced, instance $(listener_phase "$inst")"; listener_show "$inst" "$did"; }
     rolled="$(listener_live_pods "$sel" | head -n1)"
@@ -465,7 +465,7 @@ EOF
     if pid="$(listener_add_start e2e-pace)" && listener_wait_state "$pid" running; then
       pinst="micold-$pid"
       listener_wait_phase "$pinst" "Ready/" 30 || listener_fail "B8 $pinst is $(listener_phase "$pinst")"
-      listener_template_patch '{"spec":{"rolloutConcurrency":1,"roles":{"coordinator":{"cpuMilli":350}}}}' ||
+      listener_template_patch '{"spec":{"rolloutConcurrency":1,"roles":{"coordinator":{"cpu":{"requests":"350m","limits":"350m"}}}}}' ||
         listener_fail "B8 template edit"
       want="" both=0 done=0
       for _ in $(seq 1 180); do
