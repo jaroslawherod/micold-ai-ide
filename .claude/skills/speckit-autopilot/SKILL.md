@@ -6,7 +6,6 @@ user-invocable: true
 ---
 
 # Spec Kit autopilot
-
 One prompt or one issue in; reviewed work merged to `main` out. Ask the human **only** for
 decisions that are theirs. **No human reviews anything here:** every artifact and diff is reviewed
 by a fresh-context subagent, never the context that wrote it. Green CI is not a review.
