@@ -8,7 +8,11 @@
 // "subagent" (#2061 T268) runs an Explore subagent first: a Task call, the subagent's own message
 // under it (`parent_tool_use_id`), and the call's result. One that mentions "stop yourself" (#2354)
 // calls the daemon's `stop_session` tool on its own session and replies with the outcome. One that
-// is `@tool <name> <json>` (#2778) calls that MCP tool and replies with its result or refusal.
+// is `@tool <name> <json>` (#2778) calls that MCP tool and replies with its result or refusal. One
+// that is `@tools [[<name>, <json>], ...]` (#2778 M6) calls them in order and replies once with every
+// outcome; a step `["@await", "<text>"]` pauses the rest: each later prompt (a message pointer) makes
+// it call `read_inbox`, acknowledge what it read, and go on once that held the text (an answer names
+// its request id), so one brief plays a worker's whole run.
 "use strict";
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -53,6 +57,37 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
     return;
   }
   if (message.type !== "user") return;
+  if (awaiting) {
+    const held = awaiting;
+    callTool("read_inbox", {}, undefined, (result) => {
+      const text = result?.content?.[0]?.text ?? "";
+      let ids = [];
+      try {
+        const inbox = JSON.parse(text);
+        ids = Object.values(inbox).flatMap((rows) => (Array.isArray(rows) ? rows.map((r) => r?.id).filter(Boolean) : []));
+      } catch {}
+      const go = () => {
+        if (!text.includes(held.text)) {
+          echo(`still awaiting ${held.text}`);
+          return;
+        }
+        awaiting = null;
+        runSteps(held.steps, [`resumed on ${held.text}`]);
+      };
+      if (ids.length > 0) callTool("read_inbox", { ack: ids }, undefined, go);
+      else go();
+    });
+    return;
+  }
+  const steps = /^@tools (.*)$/s.exec(textOf(message).trim());
+  if (steps) {
+    let list = [];
+    try {
+      list = JSON.parse(steps[1]);
+    } catch {}
+    runSteps(list, []);
+    return;
+  }
   // `@tool <name> <json>` (#2778 T023): call that daemon MCP tool with those arguments and reply
   // `tool <name> => <result text>`, or `tool <name> refused: <text>` when the call is an error.
   const tool = /^@tool (\S+) (.*)$/s.exec(textOf(message).trim());
@@ -80,6 +115,27 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
 });
 
 let calls = 0;
+/** The steps of an `@tools` run held by an `@await` step, and the text that resumes them. */
+let awaiting = null;
+
+/** Run `steps` in order, then reply once with every outcome; an `@await` step holds the rest. */
+function runSteps(steps, said) {
+  const [step, ...rest] = steps;
+  if (!step) {
+    echo(said.join(" | ") || "no steps");
+    return;
+  }
+  const [name, toolArguments] = step;
+  if (name === "@await") {
+    awaiting = { text: String(toolArguments), steps: rest };
+    echo([...said, `awaiting ${toolArguments}`].join(" | "));
+    return;
+  }
+  callTool(name, toolArguments ?? {}, undefined, (result) => {
+    const text = result?.content?.[0]?.text ?? "no answer";
+    runSteps(rest, [...said, result?.isError ? `tool ${name} refused: ${text}` : `tool ${name} => ${text}`]);
+  });
+}
 
 /** An Explore subagent's run, as the real CLI streams one: its events name the Task call. */
 function runSubagent() {

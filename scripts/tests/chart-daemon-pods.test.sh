@@ -23,20 +23,23 @@ if render pod "${POD[@]}"; then
   check "the name comes from the ordinal" "$work/pod.yaml" 'SEED_NAME="local-\$n"'
   check "the daemons.resources default is the container's" "$work/pod.yaml" '^ +memory: 8Gi$'
   refute "the start gate stays at the daemon's default unless set (#2449)" "$work/pod.yaml" '^ +- name: SEED_START_GATE_MODE$'
+  refute "the load limit stays at the daemon's default unless set (#2778)" "$work/pod.yaml" '^ +- name: SEED_START_GATE_MAX_LOAD$'
   refute "no daemon sidecar in the orchestrator pod" "$work/pod.yaml" '^ +- name: daemon-[0-9]$'
   refute "no seed init container in the orchestrator pod" "$work/pod.yaml" '^ +- name: seed-[0-9]$'
 else
   fail "pod mode renders ($(cat "$work/pod.err"))"
 fi
 
-if render gate "${POD[@]}" --set daemons.startGateMode=warn; then
+if render gate "${POD[@]}" --set daemons.startGateMode=warn --set-string daemons.startGateMaxLoad=1000000.0; then
   check "daemons.startGateMode seeds the daemon's start gate (#2449)" "$work/gate.yaml" '^ +- name: SEED_START_GATE_MODE$'
+  check "daemons.startGateMaxLoad seeds the daemon's load limit (#2778)" "$work/gate.yaml" '^ +- name: SEED_START_GATE_MAX_LOAD$'
 else
   fail "pod mode with startGateMode renders ($(cat "$work/gate.err"))"
 fi
 
-if render side --set daemons.mode=sidecar --set daemons.count=2; then
+if render side --set daemons.mode=sidecar --set daemons.count=2 --set-string daemons.startGateMaxLoad=1000000.0; then
   check "sidecar mode (selected) keeps its sidecars" "$work/side.yaml" '^ +- name: daemon-1$'
+  check "a sidecar's seed gets daemons.startGateMaxLoad (#2778)" "$work/side.yaml" '^ +- name: SEED_START_GATE_MAX_LOAD$'
   refute "sidecar mode renders no StatefulSet" "$work/side.yaml" '^kind: StatefulSet$'
 else
   fail "sidecar mode renders ($(cat "$work/side.err"))"

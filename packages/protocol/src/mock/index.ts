@@ -1,7 +1,7 @@
 // The mock orchestrator and auth service (FR-005), for dev, tests and the Playwright harness only.
 // The production export must never contain this module: the bundle check (scripts/client/
 // bundle-check.mjs) fails on the sentinel below.
-import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
+import { ApiError, CLAUDE_STATE_CAPABILITY, JIRA_TOKEN_CREDENTIAL, createAuthSession, type Api, type AuthFailureReason, type AuthSession, type ChangeList, type FileDiff, type ContentEntry, type DaemonSettings, type DaemonStartup, type DaemonEnvAllowlist, type DaemonStartupScript, type StartupScript, type PlanUsage, type ReviewComment, type ReviewEdit, type ReviewEntry, type ReviewMark, type GithubTokensState, type GithubTokenEntry, type HeldTokenEntry, type InterruptedTaskEntry, type UpstreamEntry, type UpstreamAuth, type RegistryProjectEntry, type RepositoryEntry, type CoordinatorView, type QuestionRow, type TaskRow, type ProjectJiraSettings, type LabelType, type IssueRow, type LocationReviewRow, type PullRequestBadge, type TicketRow, type PermissionPrompt, type PendingConfirmation, type SetupEvent, type SetupRun, type TerminalEvent, type TranscriptEvent, type Unsubscribe, type DaemonCert, type EnrollmentToken, type UserRole, type UserIdentity, type CallerRole, type KindSettings, type ProvisionStep, type ProvisionedSummary, type ProvisionerKind, type StartStep, type ProvisionSaveResult } from "../api";
 import { type LocationId, locationId as toLocationId, projectId as toProjectId, sessionId as toSessionId, type SessionId } from "../types";
 import type { AuthProvider, Change, CloneReason, ConnectionState, DaemonId, ProjectClone, ProjectId, Snapshot } from "../types";
 import type { ClaudeStateReport, MemorySnapshot, RepositoryView } from "../generated/client-api";
@@ -1468,11 +1468,48 @@ export function createMockApi(): { api: Api; control: MockControl } {
           { kind: "remove", entity: { type: "coordinator", id: view.id } },
           ...(snap.children ?? []).filter((c) => c.coordinator === view.id).map((c) => ({ kind: "remove" as const, entity: { type: "child" as const, id: c.unit } })),
           ...(snap.questions ?? []).filter((q) => q.coordinator === view.id).map((q) => ({ kind: "remove" as const, entity: { type: "question" as const, id: q.request_id } })),
+          ...(snap.tasks ?? []).filter((t) => t.coordinator === view.id).map((t) => ({ kind: "remove" as const, entity: { type: "task" as const, id: t.id } })),
+          ...(snap.prs ?? []).filter((p) => p.coordinator === view.id).map((p) => ({ kind: "remove" as const, entity: { type: "pr" as const, id: p.key } })),
         ]);
       },
       async listChildren(coordinator) {
         coordinatorOf(coordinator);
         return (snap.children ?? []).filter((c) => c.coordinator === coordinator).map((c) => structuredClone(c));
+      },
+      async listQueue(coordinator) {
+        coordinatorOf(coordinator);
+        return (snap.tasks ?? []).filter((t) => t.coordinator === coordinator).map((t) => structuredClone(t));
+      },
+      async listPrs(coordinator) {
+        coordinatorOf(coordinator);
+        return (snap.prs ?? []).filter((p) => p.coordinator === coordinator).map((p) => structuredClone(p));
+      },
+      async reorderQueueTask(task, position) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        if (row.state === "running") throw new ApiError("refused", "task_running");
+        if (row.state !== "queued" && row.state !== "blocked") throw new ApiError("refused", "task_finished");
+        // As the orchestrator: `position` counts the queue's unfinished tasks only, in position order
+        // (ties in feed order); each changed row is upserted in place.
+        const unfinished = (t: TaskRow) => t.state === "queued" || t.state === "blocked" || t.state === "running";
+        const queue = (snap.tasks ?? []).filter((t) => t.coordinator === row.coordinator && unfinished(t)).sort((a, b) => a.position - b.position);
+        const rest = queue.filter((t) => t.id !== task);
+        rest.splice(Math.min(position, rest.length), 0, row);
+        const changed: TaskRow[] = rest.map((t, at) => ({ ...t, position: at })).filter((t, at) => queue[at]?.id !== t.id || queue.find((q) => q.id === t.id)?.position !== at);
+        pushBatch(changed.map((t) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t } })));
+        return structuredClone({ ...row, position: Math.min(position, rest.length - 1) });
+      },
+      async cancelQueueTask(task) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        if (row.state === "running") throw new ApiError("refused", "task_running");
+        if (row.state !== "queued" && row.state !== "blocked") throw new ApiError("refused", "task_finished");
+        const next: TaskRow = { ...row, state: "cancelled" };
+        const dependents: TaskRow[] = (snap.tasks ?? []).filter((t) => t.after === task && t.state === "queued").map((t) => ({ ...t, state: "blocked", cause: "dependency" }));
+        pushBatch([next, ...dependents].map((t) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t } })));
+        return structuredClone(next);
       },
       async answerQuestion(requestId, answer) {
         if (!isOwner) throw new ApiError("forbidden");

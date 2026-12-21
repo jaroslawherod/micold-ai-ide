@@ -1150,6 +1150,38 @@ export type ClientRequest1 =
     }
   | {
       /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "list_queue";
+    }
+  | {
+      /**
+       * Its new position, 0 first.
+       */
+      position: number;
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "reorder_queue_task";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
+      type: "cancel_queue_task";
+    }
+  | {
+      /**
+       * The coordinator's id.
+       */
+      coordinator: string;
+      type: "list_prs";
+    }
+  | {
+      /**
        * One of the question's options.
        */
       option?: string | null;
@@ -2266,6 +2298,27 @@ export type ServerMessage1 =
     }
   | {
       /**
+       * The tasks.
+       */
+      tasks: TaskRow[];
+      type: "queue";
+    }
+  | {
+      /**
+       * The task as stored now.
+       */
+      task: TaskRow;
+      type: "task";
+    }
+  | {
+      /**
+       * The monitors.
+       */
+      prs: PrRow[];
+      type: "prs";
+    }
+  | {
+      /**
        * The question as stored now.
        */
       question: QuestionRow;
@@ -2557,6 +2610,26 @@ export type CloneState =
  */
 export type CloneReason = "not_found_or_no_access" | "unreachable" | "disk_full" | "interrupted" | "other";
 /**
+ * A pull request's CI (FR-071, FR-078).
+ */
+export type CiState = "none" | "pending" | "passing" | "failing" | "unknown";
+/**
+ * Why a PR could not be read (FR-078): a class, never a secret or a token name.
+ */
+export type CiReason = "no_token" | "no_access" | "token_refused" | "rate_limited" | "unavailable";
+/**
+ * A pull request's review decision (FR-071).
+ */
+export type PrReview = "none" | "approved" | "changes_requested";
+/**
+ * A pull request's state (FR-071).
+ */
+export type PrState = "open" | "merged" | "closed";
+/**
+ * A queued task's state (#2778 M5, data-model.md *Task*).
+ */
+export type TaskRowState = "queued" | "running" | "done" | "failed" | "cancelled" | "blocked";
+/**
  * One change of the feed.
  */
 export type Change = {
@@ -2645,6 +2718,14 @@ export type Entity =
   | {
       type: "child";
       value: ChildRow;
+    }
+  | {
+      type: "task";
+      value: TaskRow;
+    }
+  | {
+      type: "pr";
+      value: PrRow;
     };
 /**
  * The identity of a row of one of the snapshot's lists.
@@ -2685,6 +2766,14 @@ export type EntityRef =
   | {
       id: string;
       type: "child";
+    }
+  | {
+      id: string;
+      type: "task";
+    }
+  | {
+      id: string;
+      type: "pr";
     };
 /**
  * Why a resume cannot be served.
@@ -3820,6 +3909,10 @@ export interface Snapshot {
    */
   provisioned?: ProvisionedSummary[];
   /**
+   * The coordinators' PR monitors (#2778 M6, FR-071).
+   */
+  prs?: PrRow[];
+  /**
    * The coordinators' questions, oldest first (#2778 M3, FR-032).
    */
   questions?: QuestionRow[];
@@ -3831,6 +3924,10 @@ export interface Snapshot {
    * Sessions.
    */
   sessions: Session[];
+  /**
+   * The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
+   */
+  tasks?: TaskRow[];
 }
 /**
  * A coordinator's child as the client sees it (#2778 M4, FR-020): keyed by `unit`; no daemon.
@@ -4041,6 +4138,68 @@ export interface Project {
   name: string;
 }
 /**
+ * A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`
+ * (`<project>/<repository>#<number>`); no token, no daemon. Read only.
+ */
+export interface PrRow {
+  /**
+   * The CI of its head.
+   */
+  ci: CiState;
+  /**
+   * Why `ci` is unknown.
+   */
+  ci_reason?: CiReason | null;
+  /**
+   * The coordinator that watches it.
+   */
+  coordinator: string;
+  /**
+   * The monitor ended (merged, closed, or its units done, FR-075).
+   */
+  ended?: boolean;
+  /**
+   * The failing checks' names when `ci` is failing.
+   */
+  failing_checks?: string[];
+  /**
+   * The head commit, short.
+   */
+  head?: string | null;
+  /**
+   * `<project>/<repository>#<number>`.
+   */
+  key: string;
+  /**
+   * The pull request number.
+   */
+  number: number;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * The repository's label within the project.
+   */
+  repository: string;
+  /**
+   * The review decision.
+   */
+  review: PrReview;
+  /**
+   * Open, merged or closed.
+   */
+  state: PrState;
+  /**
+   * The units it is linked to.
+   */
+  units?: string[];
+  /**
+   * The PR's GitHub page, once read (FR-079).
+   */
+  url?: string | null;
+}
+/**
  * A worker's question to its coordinator as the client sees it (#2778 M3, FR-032): keyed by
  * `request_id`; the asker is a session id the client joins to the snapshot (D5).
  */
@@ -4106,6 +4265,48 @@ export interface Answerer {
    * The user's name; absent for the coordinator.
    */
   name?: string | null;
+}
+/**
+ * A coordinator's queued task as the client sees it (#2778 M5, FR-064): keyed by `id`; no
+ * brief, no daemon.
+ */
+export interface TaskRow {
+  /**
+   * The task it waits for.
+   */
+  after?: string | null;
+  /**
+   * Why it is blocked: `dependency`, `project_unselected` or `project_removed`.
+   */
+  cause?: string | null;
+  /**
+   * The coordinator whose queue holds it.
+   */
+  coordinator: string;
+  /**
+   * The task's id.
+   */
+  id: string;
+  /**
+   * Its place in the queue, 0 first (a priority hint).
+   */
+  position: number;
+  /**
+   * The project's registry identity.
+   */
+  project: string;
+  /**
+   * Its state.
+   */
+  state: TaskRowState;
+  /**
+   * Its title.
+   */
+  title: string;
+  /**
+   * The unit its start created.
+   */
+  unit?: string | null;
 }
 /**
  * One command of a session's own list, as the web menu gets it (FR-003).

@@ -212,6 +212,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -263,7 +264,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -451,6 +453,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -502,7 +505,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -756,6 +760,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -807,7 +812,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     },
     {
@@ -953,6 +959,7 @@
           }
         ],
         "provisioned": [],
+        "prs": [],
         "questions": [],
         "seq": 0,
         "sessions": [
@@ -1004,7 +1011,8 @@
             "reachable": true,
             "state": "error"
           }
-        ]
+        ],
+        "tasks": []
       }
     }
   ],

@@ -298,6 +298,16 @@ const MESSAGE_TOOLS: &[&str] = &[
     "answer_question",
     "escalate_question",
     "close_unit",
+    "enqueue_task",
+    "list_queue",
+    "start_task",
+    "reorder_task",
+    "set_task_after",
+    "cancel_task",
+    "report_pr",
+    "watch_pr",
+    "list_prs",
+    "get_pr",
 ];
 
 /// Arguments with which `tool` succeeds for `caller`, a session in worktree `b`.

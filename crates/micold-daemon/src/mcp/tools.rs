@@ -349,6 +349,18 @@ const MESSAGE_TOOLS: &[&str] = &[
     "answer_question",
     "escalate_question",
     "close_unit",
+    // The queue tools (#2778 M5): the orchestrator refuses a worker `worker_queue`.
+    "enqueue_task",
+    "list_queue",
+    "start_task",
+    "reorder_task",
+    "set_task_after",
+    "cancel_task",
+    // The PR tools (#2778 M6): report_pr from a worker, the others from a coordinator.
+    "report_pr",
+    "watch_pr",
+    "list_prs",
+    "get_pr",
 ];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a

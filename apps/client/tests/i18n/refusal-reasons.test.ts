@@ -123,6 +123,9 @@ const REASONS = [
   "unknown_repository",
   "last_repository",
   "harness_repository",
+  // The user's reorder and cancel of a queued task (#2778 M5).
+  "task_running",
+  "task_finished",
 ];
 
 describe("refusal reasons", () => {

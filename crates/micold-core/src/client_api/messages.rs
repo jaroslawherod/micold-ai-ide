@@ -843,6 +843,33 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cursor: Option<String>,
     },
+    /// A coordinator's queue in position order (#2778 M5, FR-064); answered `queue`. Refused
+    /// `not_found` for an unknown coordinator.
+    ListQueue {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// Move a `queued` or `blocked` task to `position` (#2778 M5, FR-065); starts nothing.
+    /// Answered `task`; refused `not_found`, `task_running` or `task_finished`. A position past
+    /// the end means last.
+    ReorderQueueTask {
+        /// The task's id.
+        task: String,
+        /// Its new position, 0 first.
+        position: u32,
+    },
+    /// Cancel a `queued` or `blocked` task (#2778 M5, FR-065); answered `task`. Refused
+    /// `not_found`, `task_running` or `task_finished`.
+    CancelQueueTask {
+        /// The task's id.
+        task: String,
+    },
+    /// A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the
+    /// client never writes to GitHub. Refused `not_found` for an unknown coordinator.
+    ListPrs {
+        /// The coordinator's id.
+        coordinator: String,
+    },
     /// Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of
     /// `text` and `option`; answered `question`. Refused `not_found`, `already_answered`,
     /// `question_closed`, `too_large` or `invalid_answer`.
@@ -1819,6 +1846,10 @@ impl RequestBody {
             | Self::ListProjectWarnings { .. }
             | Self::ListQuestions { .. }
             | Self::ListChildren { .. }
+            | Self::ListQueue { .. }
+            | Self::ReorderQueueTask { .. }
+            | Self::CancelQueueTask { .. }
+            | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
@@ -2384,6 +2415,21 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
+    /// The answer to `list_queue` (#2778 M5), in position order.
+    Queue {
+        /// The tasks.
+        tasks: Vec<TaskRow>,
+    },
+    /// The answer to `reorder_queue_task` and `cancel_queue_task` (#2778 M5).
+    Task {
+        /// The task as stored now.
+        task: TaskRow,
+    },
+    /// The answer to `list_prs` (#2778 M6), in registration order.
+    Prs {
+        /// The monitors.
+        prs: Vec<PrRow>,
+    },
     /// The answer to `answer_question` and `dismiss_question` (#2778 M3).
     Question {
         /// The question as stored now.
@@ -2821,6 +2867,91 @@ pub struct ChildRow {
     pub question: Option<String>,
 }
 
+/// A queued task's state (#2778 M5, data-model.md *Task*).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskRowState {
+    /// Waiting for the coordinator's `start_task`.
+    Queued,
+    /// Its worker runs.
+    Running,
+    /// Its worker reported success and its unit ended.
+    Done,
+    /// Its worker failed or stopped.
+    Failed,
+    /// Cancelled by the coordinator or the user.
+    Cancelled,
+    /// Cannot start until its cause is gone.
+    Blocked,
+}
+
+/// A coordinator's queued task as the client sees it (#2778 M5, FR-064): keyed by `id`; no
+/// brief, no daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskRow {
+    /// The task's id.
+    pub id: String,
+    /// The coordinator whose queue holds it.
+    pub coordinator: String,
+    /// Its title.
+    pub title: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// Its state.
+    pub state: TaskRowState,
+    /// Why it is blocked: `dependency`, `project_unselected` or `project_removed`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cause: Option<String>,
+    /// The task it waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// Its place in the queue, 0 first (a priority hint).
+    pub position: u32,
+    /// The unit its start created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+}
+
+/// A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`
+/// (`<project>/<repository>#<number>`); no token, no daemon. Read only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrRow {
+    /// `<project>/<repository>#<number>`.
+    pub key: String,
+    /// The coordinator that watches it.
+    pub coordinator: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// The repository's label within the project.
+    pub repository: String,
+    /// The pull request number.
+    pub number: u64,
+    /// Open, merged or closed.
+    pub state: crate::orchestrator::pr_monitor::PrState,
+    /// The CI of its head.
+    pub ci: crate::orchestrator::pr_monitor::Ci,
+    /// Why `ci` is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_reason: Option<crate::orchestrator::pr_monitor::CiReason>,
+    /// The failing checks' names when `ci` is failing.
+    #[serde(default)]
+    pub failing_checks: Vec<String>,
+    /// The review decision.
+    pub review: crate::orchestrator::pr_monitor::Review,
+    /// The head commit, short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The PR's GitHub page, once read (FR-079).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The units it is linked to.
+    #[serde(default)]
+    pub units: Vec<String>,
+    /// The monitor ended (merged, closed, or its units done, FR-075).
+    #[serde(default)]
+    pub ended: bool,
+}
+
 /// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
 /// and no instance, so no answer names where the coordinator runs (SC-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -3043,6 +3174,12 @@ pub struct Snapshot {
     /// The coordinators' children (#2778 M4, FR-020).
     #[serde(default)]
     pub children: Vec<ChildRow>,
+    /// The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
+    #[serde(default)]
+    pub tasks: Vec<TaskRow>,
+    /// The coordinators' PR monitors (#2778 M6, FR-071).
+    #[serde(default)]
+    pub prs: Vec<PrRow>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -3720,6 +3857,10 @@ pub enum Entity {
     Question(QuestionRow),
     /// A coordinator's child (#2778 M4).
     Child(ChildRow),
+    /// A coordinator's queued task (#2778 M5).
+    Task(TaskRow),
+    /// A monitored pull request (#2778 M6).
+    Pr(PrRow),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3744,6 +3885,10 @@ pub enum EntityRef {
     Question(String),
     /// A child, by unit id (#2778 M4).
     Child(String),
+    /// A queued task, by id (#2778 M5).
+    Task(String),
+    /// A monitored pull request, by `<project>/<repository>#<number>` (#2778 M6).
+    Pr(String),
 }
 
 /// Who wrote a [`ContentEntry`].

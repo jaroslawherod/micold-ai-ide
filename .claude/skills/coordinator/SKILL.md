@@ -205,6 +205,26 @@ a refusal prints `refused: <why>` and exits 1.
    input the bot sets with `push`/`move`). The bot's own `add` is for the units it creates (an epic's
    tasks, in dependency order, with `--blocked-by`). Never start anything that is not in the queue.
 
+## Runtime queue and PR monitors (when the tool list has them, #2778)
+
+A coordinator that micold's runtime started (the web client's coordinator page) has the queue and
+the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub yourself.
+
+- **Queue.** `enqueue_task` (project, title, brief, optional `after`), `list_queue`, `reorder_task`,
+  `set_task_after`, `cancel_task`. The order is a priority hint: nothing starts by itself. Start a
+  task with `start_task {task}`: the runtime places its worker and types the brief as its first
+  prompt; `no_capacity` means no host has room, so wait. Never poll for room: the runtime sends one
+  durable `capacity_free` event (read it with `read_inbox`, acknowledge it) naming the startable
+  tasks when a slot frees; start the next one then. `task_blocked` names a task that cannot start.
+- **PR monitors.** A worker reports its PR with `report_pr {number, repository?}`; you name one with
+  `watch_pr {project, number, repository?}`. One monitor per PR, read by the runtime's shared poller
+  (no agent polls GitHub). `list_prs` and `get_pr` return state, CI (`unknown` with its reason when
+  GitHub cannot be read), failing checks, review and each linked unit's `ready_to_close`. CI
+  failures, requested changes, merges and closes arrive once each as `read_inbox` events
+  (`ci_failed`, `review_changes`, `pr_merged`, `pr_closed`, `pr_unreadable`). A unit whose latest PR
+  per repository merged is ready to close: close it with `close_unit`; it is not done before.
+  `pr_watched_elsewhere` means another coordinator watches that PR.
+
 ## Message format
 
 Every message is one YAML document of a kind defined in the shared schemas

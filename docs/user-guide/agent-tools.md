@@ -497,6 +497,52 @@ session and of the orchestrator, and each one is read once.
 A worker that calls a coordinator's tool, or a coordinator that calls `ask_coordinator` or
 `report_done`, is refused (`worker_answer`, `coordinator_ask`).
 
+### The coordinator's task queue
+
+A coordinator keeps a queue of tasks, each for one of its projects. The runtime never starts a task
+by itself: the coordinator calls `start_task` when it wants one running.
+
+| Tool | What it does |
+|---|---|
+| `enqueue_task` | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it waits for. |
+| `list_queue` | Lists the queue top first, each task with its state, cause, `after`, project and unit. |
+| `start_task` | Starts a worker for a queued `task` with its brief as the first prompt; returns its `unit`. |
+| `reorder_task` | Moves a queued or blocked `task` to `position`; starts nothing. |
+| `set_task_after` | Sets or clears the task a queued or blocked `task` waits for. |
+| `cancel_task` | Cancels a queued or blocked `task`. |
+
+`start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
+`task_waiting` (naming the task it waits for), `project_not_assigned` (the task becomes blocked
+until the project is selected again) or `no_capacity` (the task stays queued). After a
+`no_capacity`, wait: when a slot frees, a `capacity_free` event arrives in `read_inbox` naming the
+tasks that could start. A task whose prerequisite fails or is cancelled becomes blocked and a
+`task_blocked` event says so. A worker has none of these tools (`worker_queue`).
+
+### Pull requests the runtime watches
+
+The runtime watches each pull request once, for every party that cares, and tells them when it
+changes; no agent reads GitHub for it.
+
+| Tool | Who calls it | What it does |
+|---|---|---|
+| `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. |
+| `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported. |
+| `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref, the one `close_unit` takes) with `ready_to_close`. |
+| `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |
+
+When CI fails, a reviewer asks for changes, or the pull request merges or closes, each linked worker
+gets one message and the coordinator one notice, read through `read_inbox` (`ci_failed`,
+`review_changes`, `pr_merged`, `pr_closed`). Reading the same state again sends nothing. When GitHub
+cannot be read (no token for the repository, no access, a refused token, the request limit) CI shows
+`unknown` with that reason and the coordinator gets one `pr_unreadable` notice. A unit whose latest
+pull request in each repository merged is *ready to close*; it is done only when the coordinator
+calls `close_unit`. `report_done` may list pull requests in `prs`; each is linked the same way.
+
+Refusals: `invalid_pr` (a number below 1), `unknown_repository` (the project has no such
+repository), `not_in_unit` (a repository of the project that the worker's unit does not hold),
+`pr_watched_elsewhere` (another coordinator watches it), `unknown_pr` (`get_pr` of one not
+watched), `coordinator_report_pr` and `worker_pr` (the other role's tool).
+
 ### Being told a message is waiting
 
 When a message arrives, the orchestrator types one line into the reader's session, telling it to
@@ -524,6 +570,12 @@ gone*: an answer is refused `question_closed`, and you can dismiss the question 
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
+| `unknown_task` | no such task in the coordinator's queue |
+| `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
+| `task_blocked`, `task_waiting` | the task is blocked, or waits for a task that has not succeeded |
+| `dependency_cycle` | `after` would make the task wait for itself |
+| `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
+| `worker_queue` | a worker called a queue tool |
 
 You answer only from the web client: no daemon and no tool can answer or dismiss a question on your
 behalf.

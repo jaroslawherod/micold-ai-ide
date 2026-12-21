@@ -340,6 +340,10 @@ daemons:
   # daemon's default (`warn` until M5 of #2286 switches it to `block`, #2449). Tests only: ci/e2e.yaml
   # keeps pinning `warn`, since the e2e suites run sessions side by side on one daemon and are not testing the cap.
   startGateMode: ""
+  # `[session.start_gate] max_load` seeded into each daemon.toml, as a string ("1000000.0"); empty
+  # keeps the daemon's default, its core count (#2778). Tests only: a daemon reads the whole host's
+  # load average, so on a shared CI runner the load of everything else there refuses its starts.
+  startGateMaxLoad: ""
   # Extra environment of each daemon container, a list of {name, value} (tests only, #2115:
   # ci/local-fakes.yaml puts a stand-in `claude` on PATH and a fake GitHub behind git).
   env: []

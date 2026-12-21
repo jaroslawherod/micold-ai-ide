@@ -26,6 +26,8 @@
 #                           Needs a daemon built with `--features auth-test-control`. For a test that signs in through
 #                           a provider; without it the stack signs in with a local access link only.
 #   MICOLD_LOCAL_FAKE_IDP_BIN the micold-fake-idp binary (built with cargo when unset)
+#   MICOLD_LOCAL_START_GATE_PER_UNIT_MIB the daemon's [session.start_gate] per_unit_mib (tests: 10000000 caps it at
+#                           one worker, which the orchestrator's placement enforces; #2778 M5)
 #   MICOLD_LOCAL_DAEMON_OPTIONAL 1 keeps the orchestrator and web server up when the daemon alone exits (tests)
 #
 # Both modes check the two ports first and exit, naming the port and its holder, if one is in use.
@@ -60,7 +62,7 @@ check_ports() {
 }
 
 # seed <dir>: the seeded catalog, shared with the chart's seed init container (kind mode).
-seed() { SEED_DEMO="${MICOLD_LOCAL_DEMO:-}" sh "$ROOT/deploy/helm/micold/files/seed-catalog.sh" "$1"; }
+seed() { SEED_DEMO="${MICOLD_LOCAL_DEMO:-}" SEED_START_GATE_PER_UNIT_MIB="${MICOLD_LOCAL_START_GATE_PER_UNIT_MIB:-}" sh "$ROOT/deploy/helm/micold/files/seed-catalog.sh" "$1"; }
 
 # idp_config: the orchestrator's [auth] table for the fake identity provider (#1733 M3, FR-024). The client
 # secrets are files only this user reads; the fake accepts any secret. The page returns to /sign-in on the

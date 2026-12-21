@@ -8,8 +8,9 @@ import type { ChildRow } from "@micold/protocol";
 import { useT } from "../../i18n/IntlProvider";
 import { spacing } from "../../theme/tokens.generated";
 import { useSnapshot } from "../sidebar/SnapshotProvider";
-import { childStateKey, isFinished, prLabel, sortChildren } from "./child";
+import { childStateKey, isFinished, sortChildren } from "./child";
 import { projectLabel } from "./coordinatorCauseKey";
+import { PrChip, PrsList, findPr } from "./PrChip";
 
 export interface ChildrenPaneProps {
   coordinator: string;
@@ -77,6 +78,7 @@ export function ChildrenPane({
             ))
           : null}
       </View>
+      <PrsList coordinator={coordinator} />
     </View>
   );
 }
@@ -92,6 +94,7 @@ function ChildLine({
 }) {
   const t = useT();
   const projects = useSnapshot((s) => s.snapshot?.projects);
+  const prs = useSnapshot((s) => s.snapshot?.prs);
   const label = projectLabel(c.project, projects);
   const state = t(childStateKey(c.state));
   const time =
@@ -128,19 +131,25 @@ function ChildLine({
           {state}
         </Text>
         <Text variant="bodySmall">{time}</Text>
+        {c.ready_to_close ? (
+          <Chip compact testID={`child-ready-${c.unit}`}>
+            {t("child.readyToClose")}
+          </Chip>
+        ) : null}
       </Pressable>
       {c.prs.length > 0 ? (
         <View
           style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}
         >
           {c.prs.map((pr) => (
-            <Chip
-              compact
+            <PrChip
               key={`${pr.repository}#${pr.number}`}
               testID={`child-pr-${c.unit}`}
-            >
-              {prLabel(label, pr.repository, pr.number)}
-            </Chip>
+              label={label}
+              repository={pr.repository}
+              number={pr.number}
+              pr={findPr(prs, c.project, pr.repository, pr.number)}
+            />
           ))}
         </View>
       ) : null}

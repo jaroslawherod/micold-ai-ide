@@ -62,9 +62,11 @@ pub mod messages;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod peer;
+pub mod pr_watch;
 pub mod projects;
 pub mod provisioning;
 pub mod query;
+pub mod queue;
 mod review_relay;
 mod save;
 pub mod setup;
@@ -1487,7 +1489,26 @@ async fn serve_all(
     if let Some(tokens) = &tokens {
         shared.keep_env_notices_in(Arc::clone(tokens));
         // A worker whose process exits by itself settles its unit and questions (#2778 FR-036).
+        // The queue's boot (#2778 M5): a task left `running` without a unit is linked or requeued;
+        // nothing starts.
+        let queue_tokens = Arc::clone(tokens);
+        let booted = tokio::task::spawn_blocking(move || {
+            let env = queue::QueueEnv {
+                queue: &queue_tokens.queue,
+                messages: &*queue_tokens.messages,
+                units: &*queue_tokens.units,
+                now: queue_tokens.now(),
+            };
+            queue::boot(&env)
+        })
+        .await
+        .map_err(io::Error::other)?;
+        if let Err(error) = booted {
+            tracing::warn!(error = %error.message, "queue boot failed");
+        }
         messages::watch_worker_exits(Arc::downgrade(&shared), Arc::clone(tokens));
+        // The shared PR poller (#2778 M6): its first cycle reconciles every open monitor once.
+        pr_watch::watch(Arc::downgrade(&shared), Arc::clone(tokens));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks
         // on its own runtime, so on a blocking thread. A store that cannot be read starts empty.
         let store = Arc::clone(&tokens.task_book);

@@ -115,7 +115,32 @@ you, or a permission prompt), *ready for review* (it reported done with a pull r
 (the coordinator closed it), *failed* and *stopped*. Rows that need you come first, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
-to give the coordinator a goal. On a phone the chat, the children and **Needs you** are tabs.
+to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the queue are tabs.
+
+### Queue
+
+**Queue** lists the tasks the coordinator queued, top first: each with its title, its state
+(*queued*, *running*, *done*, *failed*, *cancelled* or *blocked*), why it is blocked (the task it
+waits for did not succeed, or its project left the coordinator's selection) and the task it waits
+for. The coordinator adds the tasks and starts them; nothing starts by itself. The order is a
+priority hint: **Up** and **Down** move a queued or blocked task, and **Cancel task** cancels it.
+Moving a task starts nothing. A task that waits for one you cancel becomes *blocked*, and the
+coordinator is told. A viewer reads the queue but cannot change it. On a phone the queue is a tab.
+
+When a worker ends and a slot frees, the coordinator gets one *capacity free* message naming the
+tasks it could start; it never has to check by itself.
+
+### Pull requests
+
+A child's pull request chip reads `project/repository #number · state · CI status` once a worker
+reported it ([the PR tools](agent-tools.md#pull-requests-the-runtime-watches)). The runtime reads
+each pull request from GitHub with the project's token, about every 20 seconds while one is open,
+and keeps the chip current. When GitHub cannot be read, CI shows *unknown* and **Pull requests**
+under the children says why (for example, the project has no GitHub token for the repository).
+When a chip has the pull request's GitHub page, it opens it in a new tab; nothing on the page
+changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
+its failing checks and whether a reviewer asked for changes. A child whose latest pull request in
+each repository merged shows **Ready to close**; it becomes *done* when the coordinator closes it.
 
 ### Needs you
 

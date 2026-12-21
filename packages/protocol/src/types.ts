@@ -1,7 +1,7 @@
 // STAND-IN: hand-written entity types for the web client (#1735, data-model.md). #1732's generated
 // types replace this file (constitution V); keep every import of them going through this package.
 
-import type { ChildRow, ClientPermissionMode, CoordinatorView, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
+import type { ChildRow, ClientPermissionMode, PrRow, TaskRow, CoordinatorView, ProjectRepositories, ProvisionedSummary, QuestionRow, CloneReason as WireCloneReason, CloneState as WireCloneState } from "./generated/client-api";
 
 declare const brand: unique symbol;
 /** An opaque id that cannot be passed where another kind of id is expected. */
@@ -137,6 +137,10 @@ export interface Snapshot {
   questions?: QuestionRow[];
   /** The coordinators' children, keyed by `unit` (#2778 M4, FR-020); the client sorts them (`child.ts`). */
   children?: ChildRow[];
+  /** The coordinators' queued tasks, each queue in position order, keyed by `id` (#2778 M5, FR-064). */
+  tasks?: TaskRow[];
+  /** The coordinators' PR monitors, keyed by `key` (`<project>/<repository>#<number>`; #2778 M6, FR-071). Read only. */
+  prs?: PrRow[];
 }
 
 export type Entity =
@@ -148,7 +152,9 @@ export type Entity =
   | { type: "coordinator"; value: CoordinatorView }
   | { type: "project-repositories"; value: ProjectRepositories }
   | { type: "question"; value: QuestionRow }
-  | { type: "child"; value: ChildRow };
+  | { type: "child"; value: ChildRow }
+  | { type: "task"; value: TaskRow }
+  | { type: "pr"; value: PrRow };
 
 export type EntityRef =
   | { type: "daemon"; id: DaemonId }
@@ -159,7 +165,9 @@ export type EntityRef =
   | { type: "coordinator"; id: string }
   | { type: "project-repositories"; id: string }
   | { type: "question"; id: string }
-  | { type: "child"; id: string };
+  | { type: "child"; id: string }
+  | { type: "task"; id: string }
+  | { type: "pr"; id: string };
 
 export type Change =
   | { seq: number; kind: "session-state"; sessionId: SessionId; state: SessionState }

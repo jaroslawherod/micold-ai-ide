@@ -760,6 +760,27 @@ async fn a_starter_that_keeps_losing_the_race_gives_up_after_one_retry_per_migra
     assert_eq!((attempts, ok), (migrations + 2, false));
 }
 
+/// A migration written `IF NOT EXISTS` runs again cleanly on the loser of the race, which then
+/// fails only on recording the version the winner already recorded.
+#[tokio::test]
+async fn a_starter_that_records_a_version_the_other_already_recorded_retries() {
+    let recorded = || {
+        sqlx::Error::Protocol(
+            "error returned from database: (code: 1555) UNIQUE constraint failed: _sqlx_migrations.version"
+                .into(),
+        )
+    };
+    let (attempts, migrations, ok) = attempts_after(1, recorded).await;
+    assert_eq!((attempts, ok), (migrations + 2, true));
+}
+
+#[tokio::test]
+async fn a_violated_constraint_outside_the_migrations_table_is_not_retried() {
+    let other = || sqlx::Error::Protocol("UNIQUE constraint failed: units.id".into());
+    let (attempts, _, ok) = attempts_after(5, other).await;
+    assert_eq!((attempts, ok), (1, false));
+}
+
 #[tokio::test]
 async fn an_error_that_is_not_a_lost_race_is_not_retried() {
     let other = || sqlx::Error::Protocol("syntax error near FROM".into());

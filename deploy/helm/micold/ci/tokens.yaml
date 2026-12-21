@@ -22,6 +22,10 @@ orchestrator:
     # GitHub (a list replaces ci/e2e.yaml's, and ci/local-fakes.yaml is not part of this stack).
     - name: MICOLD_JIRA_API_URL
       value: http://fake-github:8080
+    # #2778 M6: the PR monitors' shared poller reads every 5 s (20 s in production), so the
+    # coordinator suite's `prs` case sees a merge well within its 30 s.
+    - name: MICOLD_PR_POLL_SECS
+      value: "5"
     # #1733: a list replaces ci/e2e.yaml's, so the hook is named here too.
     - name: MICOLD_AUTH_TEST_CONTROL
       value: 127.0.0.1:9199
