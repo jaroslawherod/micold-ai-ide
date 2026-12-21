@@ -10,6 +10,7 @@ import {
   type BranchRow,
   type ChildRow,
   type TaskRow,
+  type PrRow,
   type CoordinatorRow,
   type QuestionAnswer,
   type QuestionRow,
@@ -1117,6 +1118,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "list_queue", coordinator });
     if (reply.type !== "queue") throw new ApiError("internal");
     return reply.tasks;
+  }
+
+  async listPrs(coordinator: string): Promise<PrRow[]> {
+    const reply = await this.request({ type: "list_prs", coordinator });
+    if (reply.type !== "prs") throw new ApiError("internal");
+    return reply.prs;
   }
 
   async reorderQueueTask(task: string, position: number): Promise<TaskRow> {

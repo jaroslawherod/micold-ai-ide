@@ -587,6 +587,93 @@ pub fn poll_once(
     Ok((pointers, changed))
 }
 
+/// A monitor as the client sees it (#2778 M6, FR-071, FR-079): no token, no daemon; `head` short.
+pub fn pr_row(m: &Monitor, links: &[Link]) -> micold_core::client_api::messages::PrRow {
+    micold_core::client_api::messages::PrRow {
+        key: m.key(),
+        coordinator: m.coordinator.clone(),
+        project: m.project.clone(),
+        repository: m.repository.clone(),
+        number: m.number,
+        state: m.record.state,
+        ci: m.record.ci,
+        ci_reason: m.record.ci_reason,
+        failing_checks: m.record.failing_checks.clone(),
+        review: m.record.review,
+        head: m.record.head.as_ref().map(|h| h.chars().take(7).collect()),
+        url: m.record.url.clone(),
+        units: links
+            .iter()
+            .filter(|l| l.monitor == m.id)
+            .map(|l| l.unit.clone())
+            .collect(),
+        ended: m.ended_at.is_some(),
+    }
+}
+
+/// Sets each child's PRs from its linked monitors (the latest per repository, FR-076) and its
+/// `ready_to_close` from [`readiness`]; a child with no monitor keeps the PRs its `done` named.
+pub fn mark_children(
+    rows: &mut [micold_core::client_api::messages::ChildRow],
+    monitors: &[Monitor],
+    links: &[Link],
+    units: &[StoredUnit],
+) {
+    use micold_core::client_api::messages::ChildPr;
+    let ready = readiness(monitors, links, units);
+    for row in rows {
+        row.ready_to_close = ready.get(&row.unit).copied().unwrap_or(false);
+        let mut latest: BTreeMap<&str, u64> = BTreeMap::new();
+        for link in links.iter().filter(|l| l.unit == row.unit) {
+            if let Some(m) = monitors.iter().find(|m| m.id == link.monitor) {
+                latest.insert(&m.repository, m.number);
+            }
+        }
+        if !latest.is_empty() {
+            row.prs = latest
+                .into_iter()
+                .map(|(repository, number)| ChildPr {
+                    repository: repository.to_owned(),
+                    number,
+                })
+                .collect();
+        }
+    }
+}
+
+impl super::tokens::TokenService {
+    /// The PR monitors of `coordinator`, or of every coordinator (#2778 M6, `list_prs`, the
+    /// feed's `prs`). **Blocking.**
+    pub fn pr_views(
+        &self,
+        coordinator: Option<&str>,
+    ) -> Result<Vec<micold_core::client_api::messages::PrRow>, CoordinatorCallError> {
+        if let Some(only) = coordinator {
+            if !self.coordinator_ids()?.iter().any(|id| id == only) {
+                return Err(refusal("not_found", "no such coordinator"));
+            }
+        }
+        let monitors = self.prs.list(coordinator).map_err(internal)?;
+        let links = self.prs.links().map_err(internal)?;
+        Ok(monitors.iter().map(|m| pr_row(m, &links)).collect())
+    }
+
+    /// [`mark_children`] over the stored monitors. **Blocking.**
+    pub(super) fn mark_prs(
+        &self,
+        rows: &mut [micold_core::client_api::messages::ChildRow],
+    ) -> Result<(), CoordinatorCallError> {
+        let monitors = self.prs.list(None).map_err(internal)?;
+        if monitors.is_empty() {
+            return Ok(());
+        }
+        let links = self.prs.links().map_err(internal)?;
+        let units = self.units.units().map_err(internal)?;
+        mark_children(rows, &monitors, &links, &units);
+        Ok(())
+    }
+}
+
 /// The seconds between cycles: [`POLL_ENV`] when set, else 20 (R15).
 pub fn poll_interval() -> std::time::Duration {
     let secs = std::env::var(POLL_ENV)

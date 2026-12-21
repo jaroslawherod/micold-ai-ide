@@ -3,6 +3,8 @@
 //! [`pr_transitions`] says which events a read gives; [`ready_to_close`] derives the child flag.
 //! The store and the poller are in the daemon crate (`orchestrator/pr_watch.rs`).
 
+use schemars::JsonSchema;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 /// The longest wait between two reads of the same PR, in seconds (R15: a merge shows within 30).
@@ -11,7 +13,8 @@ pub const POLL_SECS: u64 = 20;
 pub const PRS_PER_REQUEST: usize = 50;
 
 /// A pull request's state (FR-071).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum PrState {
     /// Open, draft or not.
     Open,
@@ -22,7 +25,9 @@ pub enum PrState {
 }
 
 /// A pull request's CI (FR-071, FR-078).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "CiState")]
 pub enum Ci {
     /// No check at all.
     None,
@@ -37,7 +42,8 @@ pub enum Ci {
 }
 
 /// Why a PR could not be read (FR-078): a class, never a secret or a token name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
 pub enum CiReason {
     /// The project has no token for the repository.
     NoToken,
@@ -52,7 +58,9 @@ pub enum CiReason {
 }
 
 /// A pull request's review decision (FR-071).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+#[schemars(rename = "PrReview")]
 pub enum Review {
     /// No decision.
     None,

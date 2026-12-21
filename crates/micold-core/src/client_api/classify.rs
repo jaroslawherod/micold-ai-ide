@@ -109,6 +109,7 @@ pub const KINDS: &[&str] = &[
     "list_questions",
     "list_children",
     "list_queue",
+    "list_prs",
     "reorder_queue_task",
     "cancel_queue_task",
     "answer_question",
@@ -185,6 +186,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListQuestions { .. }
         | RequestBody::ListChildren { .. }
         | RequestBody::ListQueue { .. }
+        | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
         | RequestBody::GetCoordinatorRuntime { .. } => Access::Read,
@@ -368,7 +370,7 @@ pub fn sample(kind: &str) -> ClientRequest {
             r#","project":"remote:x/y","repository":"r1""#
         }
         "list_questions" => "",
-        "list_children" | "list_queue" => r#","coordinator":"c""#,
+        "list_children" | "list_queue" | "list_prs" => r#","coordinator":"c""#,
         "reorder_queue_task" => r#","task":"t","position":0"#,
         "cancel_queue_task" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
@@ -536,6 +538,7 @@ mod tests {
             "list_questions",
             "list_children",
             "list_queue",
+            "list_prs",
             "list_interrupted_tasks",
             "list_provisioners",
             "list_provisioned_daemons",

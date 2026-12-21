@@ -864,6 +864,12 @@ pub enum RequestBody {
         /// The task's id.
         task: String,
     },
+    /// A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the
+    /// client never writes to GitHub. Refused `not_found` for an unknown coordinator.
+    ListPrs {
+        /// The coordinator's id.
+        coordinator: String,
+    },
     /// Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of
     /// `text` and `option`; answered `question`. Refused `not_found`, `already_answered`,
     /// `question_closed`, `too_large` or `invalid_answer`.
@@ -1843,6 +1849,7 @@ impl RequestBody {
             | Self::ListQueue { .. }
             | Self::ReorderQueueTask { .. }
             | Self::CancelQueueTask { .. }
+            | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
@@ -2418,6 +2425,11 @@ pub enum ServerBody {
         /// The task as stored now.
         task: TaskRow,
     },
+    /// The answer to `list_prs` (#2778 M6), in registration order.
+    Prs {
+        /// The monitors.
+        prs: Vec<PrRow>,
+    },
     /// The answer to `answer_question` and `dismiss_question` (#2778 M3).
     Question {
         /// The question as stored now.
@@ -2900,6 +2912,46 @@ pub struct TaskRow {
     pub unit: Option<String>,
 }
 
+/// A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`
+/// (`<project>/<repository>#<number>`); no token, no daemon. Read only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrRow {
+    /// `<project>/<repository>#<number>`.
+    pub key: String,
+    /// The coordinator that watches it.
+    pub coordinator: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// The repository's label within the project.
+    pub repository: String,
+    /// The pull request number.
+    pub number: u64,
+    /// Open, merged or closed.
+    pub state: crate::orchestrator::pr_monitor::PrState,
+    /// The CI of its head.
+    pub ci: crate::orchestrator::pr_monitor::Ci,
+    /// Why `ci` is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_reason: Option<crate::orchestrator::pr_monitor::CiReason>,
+    /// The failing checks' names when `ci` is failing.
+    #[serde(default)]
+    pub failing_checks: Vec<String>,
+    /// The review decision.
+    pub review: crate::orchestrator::pr_monitor::Review,
+    /// The head commit, short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The PR's GitHub page, once read (FR-079).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The units it is linked to.
+    #[serde(default)]
+    pub units: Vec<String>,
+    /// The monitor ended (merged, closed, or its units done, FR-075).
+    #[serde(default)]
+    pub ended: bool,
+}
+
 /// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
 /// and no instance, so no answer names where the coordinator runs (SC-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -3125,6 +3177,9 @@ pub struct Snapshot {
     /// The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
     #[serde(default)]
     pub tasks: Vec<TaskRow>,
+    /// The coordinators' PR monitors (#2778 M6, FR-071).
+    #[serde(default)]
+    pub prs: Vec<PrRow>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -3804,6 +3859,8 @@ pub enum Entity {
     Child(ChildRow),
     /// A coordinator's queued task (#2778 M5).
     Task(TaskRow),
+    /// A monitored pull request (#2778 M6).
+    Pr(PrRow),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3830,6 +3887,8 @@ pub enum EntityRef {
     Child(String),
     /// A queued task, by id (#2778 M5).
     Task(String),
+    /// A monitored pull request, by `<project>/<repository>#<number>` (#2778 M6).
+    Pr(String),
 }
 
 /// Who wrote a [`ContentEntry`].

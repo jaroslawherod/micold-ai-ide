@@ -1469,6 +1469,7 @@ export function createMockApi(): { api: Api; control: MockControl } {
           ...(snap.children ?? []).filter((c) => c.coordinator === view.id).map((c) => ({ kind: "remove" as const, entity: { type: "child" as const, id: c.unit } })),
           ...(snap.questions ?? []).filter((q) => q.coordinator === view.id).map((q) => ({ kind: "remove" as const, entity: { type: "question" as const, id: q.request_id } })),
           ...(snap.tasks ?? []).filter((t) => t.coordinator === view.id).map((t) => ({ kind: "remove" as const, entity: { type: "task" as const, id: t.id } })),
+          ...(snap.prs ?? []).filter((p) => p.coordinator === view.id).map((p) => ({ kind: "remove" as const, entity: { type: "pr" as const, id: p.key } })),
         ]);
       },
       async listChildren(coordinator) {
@@ -1478,6 +1479,10 @@ export function createMockApi(): { api: Api; control: MockControl } {
       async listQueue(coordinator) {
         coordinatorOf(coordinator);
         return (snap.tasks ?? []).filter((t) => t.coordinator === coordinator).map((t) => structuredClone(t));
+      },
+      async listPrs(coordinator) {
+        coordinatorOf(coordinator);
+        return (snap.prs ?? []).filter((p) => p.coordinator === coordinator).map((p) => structuredClone(p));
       },
       async reorderQueueTask(task, position) {
         if (!isOwner) throw new ApiError("forbidden");

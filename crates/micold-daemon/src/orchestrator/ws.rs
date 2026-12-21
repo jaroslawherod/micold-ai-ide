@@ -1759,6 +1759,13 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::ListPrs { coordinator } => {
+                self.messages(id, move |s| {
+                    s.pr_views(Some(&coordinator))
+                        .map(|prs| (ServerBody::Prs { prs }, None))
+                })
+                .await?
+            }
             RequestBody::ReorderQueueTask { task, position } => {
                 self.messages(id, move |s| {
                     s.reorder_as_user(&task, position)

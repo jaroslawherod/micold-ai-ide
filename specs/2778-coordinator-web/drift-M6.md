@@ -14,3 +14,10 @@
 - **`report_done` PR links.** The done's result gains `prs: [{repository, number, pr_link}]` only
   when it carries PRs; a PR of a project other than the unit's is `not_linked` (the done is stored).
 - **Poll interval.** `MICOLD_PR_POLL_SECS` overrides the 20 s cycle (tests).
+- **`PrRow` (T075).** The row carries `key` (`<project>/<repository>#<number>`, the feed key, as
+  `EntityRef::Pr`) and `ended` beyond data-model.md; `head` is the first 7 characters. The schema
+  names the review enum `PrReview` (the client API already has a `ReviewDecision` with
+  `review_required`). A child's `prs` come from its linked monitors (the latest per repository)
+  when it has any, else from its `done`.
+- **Read-only view (T075).** The PR list sits under the children on the coordinator page (no new
+  tab); a chip opens the PR's GitHub page only when the record has a `url` (FR-079).

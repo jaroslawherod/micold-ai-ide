@@ -113,6 +113,7 @@ function stubApi(): Api {
     removeCoordinator: async () => undefined,
     listChildren: async () => [],
     listQueue: async () => [],
+    listPrs: async () => [],
     reorderQueueTask: async () => { throw new Error("unused"); },
     cancelQueueTask: async () => { throw new Error("unused"); },
     answerQuestion: async () => { throw new Error("unused"); },

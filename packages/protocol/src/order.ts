@@ -5,10 +5,10 @@ import type { Change, Snapshot } from "./types";
 /** A row's identity: `daemon/project/location` for a location, `.../session` for a session. */
 export type RowKey = string;
 
-type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "questions" | "children" | "tasks">;
+type Lists = Pick<Snapshot, "daemons" | "projects" | "locations" | "sessions" | "provisioned" | "coordinators" | "projectRepositories" | "questions" | "children" | "tasks" | "prs">;
 type ListName = keyof Lists;
 
-const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "question" | "child" | "task", ListName> = {
+const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned" | "coordinator" | "project-repositories" | "question" | "child" | "task" | "pr", ListName> = {
   daemon: "daemons",
   project: "projects",
   location: "locations",
@@ -19,12 +19,14 @@ const LIST: Record<"daemon" | "project" | "location" | "session" | "provisioned"
   question: "questions",
   child: "children",
   task: "tasks",
+  pr: "prs",
 };
 
-/** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), else `id`. */
+/** A row's key in its list: `request_id` for a question (#2778 M3), `unit` for a child (M4), `key` for a PR (M6), else `id`. */
 export const keyOf = (row: object): string => {
-  const r = row as { id?: string; request_id?: string; unit?: string };
+  const r = row as { id?: string; request_id?: string; unit?: string; key?: string; number?: number };
   if (r.request_id !== undefined) return r.request_id;
+  if (r.key !== undefined && r.number !== undefined && r.id === undefined) return r.key;
   if (r.unit !== undefined && r.id === undefined) return r.unit;
   return r.id ?? "";
 };

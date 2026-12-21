@@ -1247,7 +1247,7 @@ fn current_row(
 
 impl super::tokens::TokenService {
     /// Every coordinator's id, `implicit` included, in the store's order.
-    fn coordinator_ids(&self) -> Result<Vec<String>, CoordinatorCallError> {
+    pub(super) fn coordinator_ids(&self) -> Result<Vec<String>, CoordinatorCallError> {
         use micold_core::orchestrator::CoordinatorStore;
         Ok(self
             .coordinators
@@ -1296,7 +1296,9 @@ impl super::tokens::TokenService {
             }
             ids = vec![only.to_owned()];
         }
-        child_rows(&self.message_env(0), &ids)
+        let mut rows = child_rows(&self.message_env(0), &ids)?;
+        self.mark_prs(&mut rows)?;
+        Ok(rows)
     }
 
     /// The user's answer (`answer_question`, FR-033); wakes the feed. **Blocking.**

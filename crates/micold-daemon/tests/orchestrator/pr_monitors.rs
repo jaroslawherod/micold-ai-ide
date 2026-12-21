@@ -16,7 +16,8 @@ use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::messages::Caller;
 use micold_daemon::orchestrator::pr_watch::{
-    apply_read, end_done, link_done, poll_once, readiness, serve, PrEnv, ProjectRepos, Source,
+    apply_read, end_done, link_done, mark_children, poll_once, pr_row, readiness, serve, PrEnv,
+    ProjectRepos, Source,
 };
 
 use super::store_support::dialect_handles;
@@ -376,6 +377,63 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
     );
     w.units.set_state(&u.record.id, UnitState::Done).unwrap();
     assert_eq!(ready(&w), Some(false), "a done unit is not ready to close");
+}
+
+#[test]
+fn the_client_row_and_the_child_carry_the_pr_and_ready_to_close() {
+    let w = world();
+    let u = worker(&w, "b1");
+    call(
+        &w,
+        &as_worker(&u),
+        "report_pr",
+        serde_json::json!({"number": 12}),
+    )
+    .unwrap();
+    let m = w.prs.open().unwrap().remove(0);
+    let rows = |w: &World| {
+        let units = w.units.units().unwrap();
+        let all = w.messages.list("c1").unwrap();
+        let mut rows = vec![micold_daemon::orchestrator::messages::child_row(
+            &all, &units[0],
+        )];
+        mark_children(
+            &mut rows,
+            &w.prs.list(None).unwrap(),
+            &w.prs.links().unwrap(),
+            &units,
+        );
+        rows.remove(0)
+    };
+    let child = rows(&w);
+    assert_eq!((child.prs.len(), child.prs[0].number), (1, 12));
+    assert!(!child.ready_to_close, "open is not ready");
+    apply_read(
+        &env(&w),
+        &m,
+        &PrRead::Read {
+            state: PrState::Merged,
+            ci: Ci::Passing,
+            failing_checks: vec![],
+            review: Review::Approved,
+            head: Some("0123456789abcdef".into()),
+            url: Some("https://github.com/octo/one/pull/12".into()),
+        },
+    )
+    .unwrap();
+    assert!(rows(&w).ready_to_close, "merged is ready to close");
+    let stored = w.prs.list(None).unwrap().remove(0);
+    let row = pr_row(&stored, &w.prs.links().unwrap());
+    assert_eq!(row.key, stored.key());
+    assert_eq!(row.head.as_deref(), Some("0123456"));
+    assert_eq!(
+        row.url.as_deref(),
+        Some("https://github.com/octo/one/pull/12")
+    );
+    assert_eq!(row.units, vec![u.record.id.as_str().to_owned()]);
+    assert!(row.ended);
+    let wire = serde_json::to_string(&row).unwrap();
+    assert!(wire.contains(r#""state":"merged""#) && wire.contains(r#""ci":"passing""#));
 }
 
 #[test]

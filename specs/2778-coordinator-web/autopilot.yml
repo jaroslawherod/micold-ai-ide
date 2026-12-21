@@ -11,7 +11,7 @@ supervised: false
 worktree_branch: claude/project-thread-92jxgq
 started: 2026-12-20
 phase: milestones
-next_step: "M6 T075 wire and client, T072/T068 kind, T069 Playwright, T076, T077 on the same branch; see handover"
+next_step: "M6 part 4 running: T072/T068 kind, T069 Playwright, T076, T077 after T075"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -551,10 +551,7 @@ reviews:
     scope: "round-1 findings only, fix commit 00c9aecd4"
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
 declined: []
-handover: |
-  Unit "milestone unit M5+M6 2778 part 3" handed over at the context cap. Branch claude/project-thread-92jxgq pushed, draft PR #2793 (M5+M6 in one PR).
-  Done (M6 server side): core orchestrator/pr_monitor.rs (records, pr_transitions, apply, ready_to_close, event_key, batched GraphQL read_query/parse_read; 7 table tests); migration 0025 both dialects; db/pr_monitors.rs (register one per PR, pr_watched_elsewhere, versioned save, end, remove_coordinator); pr_watch.rs (serve report_pr/watch_pr/list_prs/get_pr, link_done for report_done PRs, apply_read events with worker copies and asker gone, end_done, read_batch via HttpGh, poll_once grouped by token, watch() poller started at boot, woken by registration); routing in coordinator_calls.rs (serve_prs, caller_of, report_done links); MCP catalog (core tools.rs, errors.rs rows, daemon mcp/tools.rs list; catalog/audit/binding tests updated); tests/orchestrator/pr_monitors.rs 6 green. T070, T071, T073 ticked. drift-M6.md.
-  Next: T075 wire (PrRow, Entity::Pr, EntityRef::Pr, Snapshot.prs, ListPrs request, ChildRow.ready_to_close from pr_watch::readiness in messages::child_rows/child_row, feed upserts; scripts/api-types.sh; protocol TS; PrChip and read-only view in apps/client/src/features/coordinators, en/pl keys); T072 fake GitHub POST /__pr scripted state and a `pr0: repository(` GraphQL answer in crates/micold-e2e/src/fake_github.rs; T068 kind crates/micold-e2e/tests/coordinator/prs.rs (+ mod prs; set MICOLD_PR_POLL_SECS low on the orchestrator); T069 Playwright coordinator-prs.spec.ts and coordinator-journey.spec.ts (fake CLI scripted report_pr); T076 coordinator SKILL.md names start_task, capacity_free, report_pr, watch_pr, list_prs, get_pr; T077 docs/user-guide coordinators.md, agent-tools.md, web-client.md; T067 kind gaps (gate N no_capacity, stop/enqueue/start again, restart, unreachable repository) if cheap; cycle-log rows for M5 and M6 (test-after for this part); PR body additions to /tmp/scratch-2778/pr-body-m6.md (do not edit the PR body); review prompts /tmp/scratch-2778/*-prompt.txt; return REVIEW-NEEDED.
+handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
