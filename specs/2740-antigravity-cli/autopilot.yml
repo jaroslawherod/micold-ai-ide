@@ -9,7 +9,7 @@ model: sonnet
 worktree_branch: claude/project-thread-0ey73p
 started: 2026-12-18
 phase: milestones
-next_step: "M1 part A reviewed (rounds M1a-1, M1a-2 approved after ledger quote fix); M1 part B after the T001 spike (jaro sign-in) - T001, T003, T004, T009, T010, T011"
+next_step: "M1 part B-generic (T009 T010 T011) built and pushed on PR #2754, fresh review pending; T001 spike (jaro sign-in), T003, T004 remain parked"
 prs: []  # design PR #2743 merged as 750ca72d2
 milestones:
   - id: M1
@@ -69,6 +69,7 @@ handover: "None."
 escalation: "None."
 followups:
   - "M1 part 3 CI-red fix: available_here, cli_reason (2), mcp_tools_catalog tests expected AiCli::ALL, now provider::offered() (Antigravity hidden until T027); fake_agy.rs got its `// unix-only:` reason line. Local root-only failures (settings_*, worktree_leftovers: file-permission tests) are environment, not this change."
+  - "M1 part B-generic (T009-T011) follow-ups: wire provider_session_id through state.rs restarts (spawn_resuming); ACP permission prompts replace the decline in M2; Claude-only deferred set_model/effort writes in structured.rs need a backend gate for ACP (T014); model catalog, version probe and image blocks not built; every ACP fixture is unverified until T001."
 supervised: false
 tasks:
   - id: S
@@ -144,3 +145,42 @@ tasks:
       - gate: mise run gate, test-sandbox
         status: excluded
         reason: cloud thread without mise; CI on the PR is the gate
+  - id: T009
+    unit: milestone unit M1 part B (generic ACP)
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-core --test main acp_decode
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: "UNVERIFIED until T001: the goldens are hand-written agent lines in crates/micold-core/tests/acp_decode.rs (from the ACP spec and contracts/agy-acp.md), not T001 recordings; labelled in crates/micold-core/tests/fixtures/acp/README.md. Re-check every field name (sessionUpdate variants, usage_update used/size, stopReason, -32000/-32002) against the recordings."
+  - id: T010
+    unit: milestone unit M1 part B (generic ACP)
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test main agy_structured
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: "UNVERIFIED until T001: runs against the hand-written fake agy (T002). Written red first (spawn_resuming and provider_session_id did not exist), committed red. The structured:false refusal is asserted at SessionKind::check; the daemon create path is not exercised (already covered by antigravity_kind and session_kind). fake agy gained FAKE_AGY_TAG (session ids per process)."
+  - id: T011
+    unit: milestone unit M1 part B (generic ACP)
+    model: opus
+    effort: low
+    executes: unit
+    state: done
+    gates:
+      - gate: cargo test -p micold-daemon --test main agy_structured structured_backend fake_agy; --test structured_session ai_cli_availability session_start resume_failure_reported structured_switch; cargo test -p micold-core --test main
+        status: passed
+      - gate: mise run gate, test-sandbox
+        status: excluded
+        reason: cloud thread without mise; CI on the PR is the gate
+    note: "Agent-neutral: core structured/acp (envelope, update decode, encoders, login link, stream-json synth lines so saved histories re-parse) and daemon structured/backend/acp.rs (AcpBackend with AcpOptions; backend_for(cli, BackendStart) maps Antigravity to it; the provider still owns command, args, env, home). Seam grew LineOutcome (on_line: events plus writes back to stdin) and provider_session_id; StructuredSession::spawn_resuming. StructuredEvent::Notice {kind Info|AuthRequired|Steered, text} added (D3), saved as SavedEvent::Notice, transcript Raw row with RawReason::Notice. NOT done: model catalog fetch (needsModelList), version probe, images in prompts, permission prompts (requests are declined, M2), steer, persisting provider_session_id across a daemon restart (state.rs still calls spawn)."

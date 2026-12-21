@@ -6,7 +6,14 @@ use micold_core::session::AiCli;
 use micold_core::structured::attachment::admit;
 use micold_core::structured::control::{encode_initialize, encode_interrupt};
 use micold_core::structured::{encode_user_message, parse_line};
-use micold_daemon::structured::backend::{backend_for, StructuredBackend};
+use micold_daemon::structured::backend::{backend_for, BackendStart, StructuredBackend};
+
+fn start() -> BackendStart<'static> {
+    BackendStart {
+        cwd: std::path::Path::new("/work"),
+        resume: None,
+    }
+}
 
 const LINES: [&str; 4] = [
     r#"{"type":"system","subtype":"init","session_id":"s1"}"#,
@@ -17,7 +24,7 @@ const LINES: [&str; 4] = [
 
 #[test]
 fn claude_code_has_a_backend_that_decodes_like_parse_line() {
-    let backend = backend_for(AiCli::ClaudeCode).expect("Claude Code has a backend");
+    let backend = backend_for(AiCli::ClaudeCode, &start()).expect("Claude Code has a backend");
     for line in LINES {
         assert_eq!(backend.decode_line(line), parse_line(line), "{line}");
     }
@@ -25,7 +32,7 @@ fn claude_code_has_a_backend_that_decodes_like_parse_line() {
 
 #[test]
 fn the_claude_backend_encodes_like_the_core_functions() {
-    let backend = backend_for(AiCli::ClaudeCode).expect("Claude Code has a backend");
+    let backend = backend_for(AiCli::ClaudeCode, &start()).expect("Claude Code has a backend");
     let picture = admit(&[], "p.png", b"\x89PNG\r\n\x1a\n-".to_vec()).expect("a picture");
     for (text, images) in [("hello", vec![]), ("look", vec![picture])] {
         assert_eq!(
@@ -43,7 +50,7 @@ fn the_claude_backend_encodes_like_the_core_functions() {
 #[test]
 fn a_cli_without_a_structured_wire_has_no_backend() {
     for cli in [AiCli::Copilot, AiCli::Pi, AiCli::Codex, AiCli::OpenCode] {
-        assert!(backend_for(cli).is_none(), "{cli:?}");
+        assert!(backend_for(cli, &start()).is_none(), "{cli:?}");
     }
 }
 

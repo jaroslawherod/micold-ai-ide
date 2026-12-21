@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use backend::{backend_for, StructuredBackend};
+use backend::{backend_for, BackendStart, StructuredBackend};
 use micold_core::session::{KindRefusal, PermissionMode, SessionId};
 use micold_core::structured::commands::parse_initialize;
 use micold_core::structured::control::{
@@ -497,7 +497,7 @@ pub struct StructuredSession {
     /// The CLI's stdin, which user messages and control requests are written to (FR-008, #942
     /// R6). Behind a mutex so a write takes `&self` and two writes never interleave; `None` once
     /// teardown closed it.
-    stdin: Mutex<Option<ChildStdin>>,
+    stdin: Arc<Mutex<Option<ChildStdin>>>,
     /// The last turn whose user message was written to stdin. Set and read only under the stdin
     /// mutex, so an interrupt sees whether its turn's message is out yet (#941 R4).
     written: Mutex<Option<TurnId>>,
@@ -585,6 +585,21 @@ impl StructuredSession {
         on_turn_end: impl FnMut(TurnClosed) + Send + 'static,
         on_end: impl FnOnce() + Send + 'static,
     ) -> io::Result<Self> {
+        Self::spawn_resuming(id, spec, extra_args, None, on_event, on_turn_end, on_end)
+    }
+
+    /// [`Self::spawn`] that resumes the provider's own conversation `resume` (an ACP `sessionId`,
+    /// [`Self::provider_session_id`] of the process before), where the CLI's protocol can; a CLI
+    /// that cannot starts a new conversation and says so (#2740).
+    pub fn spawn_resuming(
+        id: SessionId,
+        spec: &LaunchSpec,
+        extra_args: &[OsString],
+        resume: Option<String>,
+        on_event: impl FnMut(StructuredEvent) + Send + 'static,
+        on_turn_end: impl FnMut(TurnClosed) + Send + 'static,
+        on_end: impl FnOnce() + Send + 'static,
+    ) -> io::Result<Self> {
         ensure_cwd_exists(&spec.cwd)?;
         let provider = spec.provider.provider();
         let Some(structured) = provider.structured_args() else {
@@ -593,7 +608,11 @@ impl StructuredSession {
                 KindRefusal::NotSupported(spec.provider).to_string(),
             ));
         };
-        let Some(backend) = backend_for(spec.provider) else {
+        let start = BackendStart {
+            cwd: &spec.cwd,
+            resume: resume.as_deref(),
+        };
+        let Some(backend) = backend_for(spec.provider, &start) else {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
                 format!("{} has no structured backend yet", provider.display_name()),
@@ -618,7 +637,8 @@ impl StructuredSession {
         let mut child = cmd.spawn()?;
         // Before anything else, as for a PTY child: on Windows this puts the child in its job.
         let tree = crate::platform::ProcessTree::adopt(child.id());
-        let stdin = child.stdin.take();
+        let stdin = Arc::new(Mutex::new(child.stdin.take()));
+        let reader_stdin = Arc::clone(&stdin);
         let stdout = child.stdout.take();
         let stderr = child.stderr.take();
         let process = SupervisedChild::new(Supervised::new(Box::new(child), tree));
@@ -712,6 +732,10 @@ impl StructuredSession {
                         &reader_turn,
                         &reader_emit,
                         &reader_stop_asked,
+                        // What the backend asks of the daemon in answer to a line (#2740).
+                        |line| {
+                            let _ = write_whole(&mut lock(&reader_stdin), line);
+                        },
                         |turn, by, interrupted| {
                             if by == ClosedBy::Exit {
                                 reader_ended.store(true, Ordering::Release);
@@ -753,7 +777,7 @@ impl StructuredSession {
             backend,
             process,
             last_stderr,
-            stdin: Mutex::new(stdin),
+            stdin,
             written: Mutex::new(None),
             control,
             model_asks,
@@ -778,6 +802,12 @@ impl StructuredSession {
             tracing::warn!(session = %id.0, %err, "the initialize request could not be written");
         }
         Ok(session)
+    }
+
+    /// The provider's own id of the conversation this process runs (an ACP `sessionId`), once the
+    /// agent has opened it: what [`Self::spawn_resuming`] takes to resume it (#2740).
+    pub fn provider_session_id(&self) -> Option<String> {
+        self.backend.provider_session_id()
     }
 
     /// The session's stable identity.
@@ -1308,9 +1338,10 @@ fn read_events(
     turn: &Mutex<TurnState>,
     emit: &Mutex<Emit>,
     stop_asked: &AtomicBool,
+    reply: impl FnMut(&str),
     mut on_turn_end: impl FnMut(Option<TurnId>, ClosedBy, bool),
 ) -> Option<StructuredEvent> {
-    read_lines(stdout, backend, |event| {
+    read_lines(stdout, backend, reply, |event| {
         let ended = {
             let mut emit = lock(emit);
             // The turn's lock is released before the event goes on, which takes the history's.
@@ -1357,8 +1388,18 @@ fn read_events(
 fn read_lines(
     mut stdout: impl Read,
     backend: &dyn StructuredBackend,
+    mut reply: impl FnMut(&str),
     mut on_event: impl FnMut(StructuredEvent),
 ) {
+    let mut one = |line: &str| {
+        let outcome = backend.on_line(line);
+        for write in &outcome.writes {
+            reply(write);
+        }
+        for event in outcome.events {
+            on_event(event);
+        }
+    };
     let mut splitter = LineSplitter::default();
     let mut buf = vec![0u8; 64 * 1024];
     loop {
@@ -1366,7 +1407,7 @@ fn read_lines(
             Ok(0) => break,
             Ok(n) => {
                 for line in splitter.push(&buf[..n]) {
-                    on_event(backend.decode_line(&line));
+                    one(&line);
                 }
             }
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
@@ -1374,7 +1415,7 @@ fn read_lines(
         }
     }
     if let Some(line) = splitter.finish() {
-        on_event(backend.decode_line(&line));
+        one(&line);
     }
 }
 
@@ -1541,7 +1582,12 @@ mod tests {
 
     fn events_of(bytes: &[u8]) -> Vec<StructuredEvent> {
         let mut got = Vec::new();
-        read_lines(bytes, &backend::ClaudeBackend, |event| got.push(event));
+        read_lines(
+            bytes,
+            &backend::ClaudeBackend,
+            |_| {},
+            |event| got.push(event),
+        );
         got
     }
 

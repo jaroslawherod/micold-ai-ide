@@ -16,3 +16,12 @@ Review round 1 fixes (F1, F3, F4, F5) also touched, beyond the files above:
 - crates/micold-core/src/provider.rs (`offered()`), src/mcp/tools.rs, crates/micold-daemon/src/orchestrator/directory.rs: Antigravity stays unreachable by agents and clients until T027.
 
 CI-red fix (part 3): tests/available_here.rs, tests/cli_reason.rs, tests/mcp_tools_catalog.rs (expectations now `provider::offered()`, not `AiCli::ALL`) and crates/micold-daemon/tests/fake_agy.rs (`// unix-only:` reason line above its gate): no task line names them; they follow from T006's new variant and the `offered()` rule.
+
+## M1 part B-generic (T009-T011)
+
+- crates/micold-core/src/structured/{event,saved}.rs, transcript/{build,entry}.rs, tests/structured_parse.rs: the `Notice` variant (D3) and its save/transcript arms.
+- crates/micold-core/src/structured/acp/{mod,decode,encode,login,synth}.rs: T011 names `acp/` only.
+- crates/micold-core/tests/{acp_decode.rs,fixtures/acp/README.md}: T009 home (task names `src/structured/acp/`); fixtures unverified until T001.
+- crates/micold-daemon/src/structured/backend/acp.rs: T011 names `src/structured/acp.rs`; it lives beside the seam it implements.
+- crates/micold-daemon/src/structured.rs, structured/backend.rs, tests/structured_backend.rs: seam grew `on_line`/`LineOutcome`/`provider_session_id`/`BackendStart`; `spawn_resuming`.
+- crates/micold-daemon/tests/fixtures/fake-agy/agy: `FAKE_AGY_TAG`.

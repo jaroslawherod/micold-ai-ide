@@ -276,3 +276,23 @@ fn the_stream_json_lines_an_update_becomes_parse_into_the_matching_events() {
     assert_eq!((subtype.as_str(), is_error), ("success", false));
     assert_eq!(usage.unwrap().input_tokens, Some(7));
 }
+
+#[test]
+fn a_notice_survives_a_save_and_a_reload() {
+    use micold_core::structured::{
+        decode_events, encode_events, NoticeKind, SequencedEvent, StructuredEvent,
+    };
+    let event = StructuredEvent::Notice {
+        kind: NoticeKind::AuthRequired,
+        text: "Sign-in needed".into(),
+    };
+    let bytes = encode_events(
+        0,
+        &[SequencedEvent {
+            seq: 1,
+            event: event.clone(),
+        }],
+    );
+    let (_, events) = decode_events(&bytes).expect("decodes");
+    assert_eq!(events[0], event);
+}

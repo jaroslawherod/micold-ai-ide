@@ -1,0 +1,364 @@
+//! The ACP backend: the generic Agent Client Protocol client (#2740 FR-003, FR-004), agent-neutral.
+//!
+//! Which agent runs, with which command, arguments, environment and home, is the provider's (the
+//! spawn). This backend only speaks the protocol: it handshakes (`initialize`, then `session/new`
+//! or, when the agent advertises `loadSession`, `session/load` of the session to resume), holds the
+//! user's first message until the session exists, numbers its requests, suppresses the history a
+//! load replays, and turns `session/update`s and the `session/prompt` answer into the same
+//! stream-json-shaped events Claude's backend produces, so history, transcript and clients are
+//! shared. Another ACP agent reuses it by passing its own [`AcpOptions`].
+//!
+//! **Unverified until T001**: the exchange is the ACP spec's and the hand-written fake agent's.
+
+use std::sync::{Mutex, MutexGuard};
+
+use micold_core::structured::acp::{
+    agent_capabilities, assistant_line, delta_line, encode_cancel, encode_error_reply,
+    encode_initialize, encode_load_session, encode_new_session, encode_permission_cancelled,
+    encode_prompt, parse_incoming, parse_permission_request, parse_update, result_line,
+    session_id_of, stop_outcome, tool_result_line, tool_use_line, AgentCapabilities, Incoming,
+    RpcError, ToolStatus, Update,
+};
+use micold_core::structured::attachment::ImageAttachment;
+use micold_core::structured::{parse_line, NoticeKind, StructuredEvent};
+
+use super::{LineOutcome, StructuredBackend};
+
+/// What differs per session and per agent.
+#[derive(Debug, Clone)]
+pub struct AcpOptions {
+    /// The session's working directory, sent in `session/new` and `session/load`.
+    pub cwd: String,
+    /// The agent's own id of the conversation to resume.
+    pub resume: Option<String>,
+    /// Put a zero-width space before a prompt's leading `/`, so the agent does not run it as one of
+    /// its slash commands.
+    pub escape_leading_slash: bool,
+}
+
+#[derive(Default)]
+struct State {
+    next_id: u64,
+    init_id: Option<u64>,
+    open_id: Option<u64>,
+    prompt_id: Option<u64>,
+    caps: AgentCapabilities,
+    /// A `session/load` is in flight: its replayed updates are not appended.
+    loading: bool,
+    session: Option<String>,
+    /// The user's message written before the session existed.
+    pending: Option<String>,
+    /// The handshake failed; the next message starts it again.
+    failed: bool,
+    text: String,
+    thought: String,
+    used: Option<u64>,
+}
+
+/// The ACP client of one agent process.
+pub struct AcpBackend {
+    options: AcpOptions,
+    state: Mutex<State>,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn notice(kind: NoticeKind, text: impl Into<String>) -> StructuredEvent {
+    StructuredEvent::Notice {
+        kind,
+        text: text.into(),
+    }
+}
+
+impl AcpBackend {
+    pub fn new(options: AcpOptions) -> Self {
+        Self {
+            options,
+            state: Mutex::new(State::default()),
+        }
+    }
+}
+
+impl State {
+    fn id(&mut self) -> u64 {
+        self.next_id += 1;
+        self.next_id
+    }
+
+    fn start_new(&mut self, writes: &mut Vec<String>, cwd: &str) {
+        let id = self.id();
+        self.open_id = Some(id);
+        writes.push(encode_new_session(id, cwd));
+    }
+
+    /// The handshake step after `initialize`: load the session to resume if the agent can, else a
+    /// new one.
+    fn open_session(&mut self, o: &AcpOptions, out: &mut LineOutcome) {
+        match &o.resume {
+            Some(resume) if self.caps.load_session => {
+                let id = self.id();
+                self.open_id = Some(id);
+                self.loading = true;
+                out.writes.push(encode_load_session(id, resume, &o.cwd));
+            }
+            Some(_) => {
+                out.events.push(notice(
+                    NoticeKind::Info,
+                    "The agent cannot resume a session; started a new one.",
+                ));
+                self.start_new(&mut out.writes, &o.cwd);
+            }
+            None => self.start_new(&mut out.writes, &o.cwd),
+        }
+    }
+
+    fn send_prompt(&mut self, o: &AcpOptions, text: &str) -> Option<String> {
+        let session = self.session.clone()?;
+        let id = self.id();
+        self.prompt_id = Some(id);
+        Some(encode_prompt(id, &session, text, o.escape_leading_slash))
+    }
+
+    /// The handshake failed: say why, and end the turn the held message would have opened.
+    fn fail(&mut self, kind: NoticeKind, text: String, out: &mut LineOutcome) {
+        self.failed = true;
+        self.loading = false;
+        out.events.push(notice(kind, text));
+        if self.pending.take().is_some() {
+            let session = self.session.clone().unwrap_or_default();
+            out.events
+                .push(parse_line(&result_line("error", true, None, &session)));
+        }
+    }
+
+    fn flush_text(&mut self, out: &mut LineOutcome) {
+        for (text, thinking) in [
+            (std::mem::take(&mut self.thought), true),
+            (std::mem::take(&mut self.text), false),
+        ] {
+            if !text.is_empty() {
+                out.events
+                    .push(parse_line(&assistant_line(&text, thinking)));
+            }
+        }
+    }
+
+    fn response(
+        &mut self,
+        o: &AcpOptions,
+        id: u64,
+        outcome: Result<serde_json::Value, RpcError>,
+        out: &mut LineOutcome,
+    ) {
+        if self.init_id == Some(id) {
+            self.init_id = None;
+            match outcome {
+                Ok(result) => {
+                    self.caps = agent_capabilities(&result);
+                    self.open_session(o, out);
+                }
+                Err(e) => self.fail(
+                    NoticeKind::Info,
+                    format!("The agent refused to start: {}", e.message),
+                    out,
+                ),
+            }
+        } else if self.open_id == Some(id) {
+            self.open_id = None;
+            match outcome {
+                Ok(result) => {
+                    let session = if self.loading {
+                        o.resume.clone()
+                    } else {
+                        session_id_of(&result)
+                    };
+                    self.loading = false;
+                    match session {
+                        Some(session) => {
+                            self.session = Some(session);
+                            if let Some(text) = self.pending.take() {
+                                out.writes.extend(self.send_prompt(o, &text));
+                            }
+                        }
+                        None => {
+                            self.fail(NoticeKind::Info, "The agent opened no session.".into(), out)
+                        }
+                    }
+                }
+                Err(e) if self.loading && e.is_session_not_found() => {
+                    self.loading = false;
+                    out.events.push(notice(
+                        NoticeKind::Info,
+                        "The agent no longer has the earlier session; started a new one.",
+                    ));
+                    self.start_new(&mut out.writes, &o.cwd);
+                }
+                Err(e) if e.is_auth_required() => self.fail(
+                    NoticeKind::AuthRequired,
+                    "Sign-in needed for the agent.".into(),
+                    out,
+                ),
+                Err(e) => self.fail(NoticeKind::Info, e.message, out),
+            }
+        } else if self.prompt_id == Some(id) {
+            self.prompt_id = None;
+            self.flush_text(out);
+            let session = self.session.clone().unwrap_or_default();
+            let used = self.used;
+            match outcome {
+                Ok(result) => {
+                    let stop = stop_outcome(result["stopReason"].as_str().unwrap_or("end_turn"));
+                    out.events
+                        .extend(stop.notice.map(|n| notice(NoticeKind::Info, n)));
+                    out.events.push(parse_line(&result_line(
+                        &stop.subtype,
+                        stop.is_error,
+                        used,
+                        &session,
+                    )));
+                }
+                Err(e) => {
+                    let kind = if e.is_auth_required() {
+                        NoticeKind::AuthRequired
+                    } else {
+                        NoticeKind::Info
+                    };
+                    out.events.push(notice(kind, e.message));
+                    out.events
+                        .push(parse_line(&result_line("error", true, used, &session)));
+                }
+            }
+        }
+        // Any other answer (a mode change, a cancel) has nothing to show.
+    }
+
+    fn update(&mut self, update: Update, out: &mut LineOutcome) {
+        match update {
+            Update::Text(text) => {
+                out.events.push(parse_line(&delta_line(&text, false)));
+                self.text.push_str(&text);
+            }
+            Update::Thought(text) => {
+                out.events.push(parse_line(&delta_line(&text, true)));
+                self.thought.push_str(&text);
+            }
+            // The daemon already holds the user's side of the transcript.
+            Update::UserText(_) => {}
+            Update::ToolCall {
+                id, title, input, ..
+            } => {
+                self.flush_text(out);
+                out.events
+                    .push(parse_line(&tool_use_line(&id, &title, &input)));
+            }
+            Update::ToolUpdate {
+                id,
+                status,
+                content,
+            } => match status {
+                ToolStatus::Completed | ToolStatus::Failed => out.events.push(parse_line(
+                    &tool_result_line(&id, &content, status == ToolStatus::Failed),
+                )),
+                ToolStatus::Pending | ToolStatus::InProgress => {}
+            },
+            Update::Usage { used } => self.used = Some(used),
+            Update::Other(name) => out
+                .events
+                .push(notice(NoticeKind::Info, format!("agent update: {name}"))),
+        }
+    }
+}
+
+impl StructuredBackend for AcpBackend {
+    /// ACP is request/response: [`Self::on_line`] is the decoder. This stateless view types only
+    /// what needs no state.
+    fn decode_line(&self, line: &str) -> StructuredEvent {
+        match parse_incoming(line) {
+            Incoming::Unreadable(text) => StructuredEvent::Unreadable { text },
+            _ => StructuredEvent::Unrecognised {
+                raw: line.to_string(),
+            },
+        }
+    }
+
+    fn on_line(&self, line: &str) -> LineOutcome {
+        let mut out = LineOutcome::default();
+        let mut state = lock(&self.state);
+        match parse_incoming(line) {
+            Incoming::Unreadable(text) => out.events.push(StructuredEvent::Unreadable { text }),
+            Incoming::Unrecognised => out.events.push(StructuredEvent::Unrecognised {
+                raw: line.to_string(),
+            }),
+            Incoming::Response { id, outcome } => {
+                state.response(&self.options, id, outcome, &mut out);
+            }
+            Incoming::Notification { method, params } if method == "session/update" => {
+                // A load replays the whole history first: the daemon already holds it.
+                if !state.loading {
+                    match parse_update(&params) {
+                        Some(update) => state.update(update, &mut out),
+                        None => out.events.push(StructuredEvent::Unrecognised {
+                            raw: line.to_string(),
+                        }),
+                    }
+                }
+            }
+            Incoming::Notification { .. } => out.events.push(StructuredEvent::Unrecognised {
+                raw: line.to_string(),
+            }),
+            Incoming::Request { id, method, params } if method == "session/request_permission" => {
+                // Permission prompts reach the web client in M2 (T014+): until then the request
+                // is declined, never allowed.
+                let title = parse_permission_request(&params)
+                    .map(|request| request.title)
+                    .unwrap_or_default();
+                out.writes.push(encode_permission_cancelled(&id));
+                out.events.push(notice(
+                    NoticeKind::Info,
+                    format!("Declined a permission request: {title}"),
+                ));
+            }
+            Incoming::Request { id, method, .. } => {
+                out.writes.push(encode_error_reply(&id, &method));
+            }
+        }
+        out
+    }
+
+    fn provider_session_id(&self) -> Option<String> {
+        lock(&self.state).session.clone()
+    }
+
+    /// The prompt when the session exists; otherwise the message is held and the handshake (restarted
+    /// after a failed one) writes it once the session opens. Pictures are not sent yet.
+    fn encode_user_message(&self, text: &str, _images: &[ImageAttachment]) -> String {
+        let mut state = lock(&self.state);
+        if let Some(line) = state.send_prompt(&self.options, text) {
+            return line;
+        }
+        state.pending = Some(text.to_string());
+        if !std::mem::take(&mut state.failed) {
+            return String::new();
+        }
+        let id = state.id();
+        state.init_id = Some(id);
+        encode_initialize(id)
+    }
+
+    fn encode_interrupt(&self, _request_id: &str) -> String {
+        lock(&self.state)
+            .session
+            .as_deref()
+            .map(encode_cancel)
+            .unwrap_or_default()
+    }
+
+    fn encode_initialize(&self, _request_id: &str) -> Option<String> {
+        let mut state = lock(&self.state);
+        let id = state.id();
+        state.init_id = Some(id);
+        Some(encode_initialize(id))
+    }
+}

@@ -29,7 +29,11 @@ fn fake_on_path() {
         std::fs::copy(source, &target).unwrap();
         std::fs::set_permissions(&target, std::fs::Permissions::from_mode(0o755)).unwrap();
         let mut path = vec![dir.clone()];
-        path.extend(std::env::var_os("PATH").iter().flat_map(std::env::split_paths));
+        path.extend(
+            std::env::var_os("PATH")
+                .iter()
+                .flat_map(std::env::split_paths),
+        );
         std::env::set_var("PATH", std::env::join_paths(path).unwrap());
         dir
     });
@@ -99,7 +103,10 @@ impl Run {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
-        panic!("timed out waiting for {what}: {:#?}", self.events.lock().unwrap());
+        panic!(
+            "timed out waiting for {what}: {:#?}",
+            self.events.lock().unwrap()
+        );
     }
 
     fn results(&self, n: usize) {
@@ -120,10 +127,12 @@ impl Run {
         self.events()
             .into_iter()
             .filter_map(|event| match event {
-                StructuredEvent::Assistant { blocks, .. } => blocks.into_iter().find_map(|b| match b {
-                    ContentBlock::Text { text } => Some(text),
-                    _ => None,
-                }),
+                StructuredEvent::Assistant { blocks, .. } => {
+                    blocks.into_iter().find_map(|b| match b {
+                        ContentBlock::Text { text } => Some(text),
+                        _ => None,
+                    })
+                }
                 _ => None,
             })
             .collect()
@@ -172,9 +181,20 @@ fn two_turns_run_on_one_process_and_one_session() {
     assert_eq!(count(&methods, "initialize"), 1);
     assert_eq!(count(&methods, "session/new"), 1);
     assert_eq!(count(&methods, "session/prompt"), 2);
-    assert_eq!(run.session.provider_session_id().as_deref(), Some("fake-session-1"));
-    assert_eq!(run.log_text().matches(r#""sessionId":"fake-session-1""#).count(), 2);
-    assert!(run.events().iter().all(|e| !matches!(e, StructuredEvent::Unreadable { .. } | StructuredEvent::Unrecognised { .. })));
+    assert_eq!(
+        run.session.provider_session_id().as_deref(),
+        Some("fake-session-1")
+    );
+    assert_eq!(
+        run.log_text()
+            .matches(r#""sessionId":"fake-session-1""#)
+            .count(),
+        2
+    );
+    assert!(run.events().iter().all(|e| !matches!(
+        e,
+        StructuredEvent::Unreadable { .. } | StructuredEvent::Unrecognised { .. }
+    )));
 }
 
 #[test]
@@ -206,8 +226,12 @@ fn a_restart_loads_the_session_when_advertised_and_does_not_double_the_replayed_
     let methods = run.methods();
     assert_eq!(count(&methods, "session/load"), 1);
     assert_eq!(count(&methods, "session/new"), 0);
-    assert_eq!(run.texts(), ["Hello world"], "the replayed answer is not appended");
-    assert!(!run.log_text().contains("earlier"));
+    assert_eq!(
+        run.texts(),
+        ["Hello world"],
+        "the replayed answer is not appended"
+    );
+    assert!(!format!("{:?}", run.events()).contains("earlier answer"));
     assert_eq!(
         run.session.provider_session_id().as_deref(),
         Some("fake-session-earlier-1")
@@ -235,7 +259,10 @@ fn an_unknown_session_falls_back_to_a_new_one_with_a_notice() {
     assert_eq!(count(&methods, "session/load"), 1);
     assert_eq!(count(&methods, "session/new"), 1);
     assert_eq!(run.notices(NoticeKind::Info).len(), 1);
-    assert_eq!(run.session.provider_session_id().as_deref(), Some("fake-session-1"));
+    assert_eq!(
+        run.session.provider_session_id().as_deref(),
+        Some("fake-session-1")
+    );
     assert_eq!(run.texts(), ["Hello world"]);
 }
 
@@ -245,7 +272,10 @@ fn a_signed_out_agent_says_sign_in_needed_and_the_turn_fails() {
     run.say("hello");
     run.results(1);
     assert_eq!(run.notices(NoticeKind::AuthRequired).len(), 1);
-    assert!(run.events().iter().any(|e| matches!(e, StructuredEvent::Result { is_error: true, .. })));
+    assert!(run
+        .events()
+        .iter()
+        .any(|e| matches!(e, StructuredEvent::Result { is_error: true, .. })));
     assert_eq!(count(&run.methods(), "session/prompt"), 0);
 }
 
@@ -254,7 +284,9 @@ fn a_crash_ends_the_turn_and_carries_the_stderr_tail() {
     let run = Run::start(&[("FAKE_AGY_CRASH", "1")], None);
     run.say("hello");
     run.until("the turn's end", |events| {
-        events.iter().any(|e| matches!(e, StructuredEvent::TurnEndedWithoutResult))
+        events
+            .iter()
+            .any(|e| matches!(e, StructuredEvent::TurnEndedWithoutResult))
     });
     let deadline = Instant::now() + Duration::from_secs(10);
     while run.session.exit_outcome().is_none() && Instant::now() < deadline {
@@ -281,8 +313,14 @@ fn two_sessions_at_once_keep_their_own_ids_and_transcripts() {
     b.say("use a tool");
     a.results(1);
     b.results(1);
-    assert_eq!(a.session.provider_session_id().as_deref(), Some("fake-session-a-1"));
-    assert_eq!(b.session.provider_session_id().as_deref(), Some("fake-session-b-1"));
+    assert_eq!(
+        a.session.provider_session_id().as_deref(),
+        Some("fake-session-a-1")
+    );
+    assert_eq!(
+        b.session.provider_session_id().as_deref(),
+        Some("fake-session-b-1")
+    );
     assert_eq!(a.texts(), ["Hello world"]);
     assert_eq!(b.texts(), ["done with the tool"]);
 }
@@ -297,5 +335,7 @@ fn antigravity_cannot_run_as_a_terminal_session() {
 
 #[test]
 fn an_agent_that_is_not_installed_is_unavailable() {
-    assert!(!AiCli::Antigravity.provider().is_available(OsStr::new("/nonexistent-dir")));
+    assert!(!AiCli::Antigravity
+        .provider()
+        .is_available(OsStr::new("/nonexistent-dir")));
 }
