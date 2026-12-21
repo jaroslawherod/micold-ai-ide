@@ -85,8 +85,8 @@ daemonTemplates:
   default:
     image: ""
     roles:
-      coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}
-      worker: {cpuMilli: 4000, memoryBytes: 6442450944}
+      coordinator: {cpu: {requests: "1", limits: "1"}, memory: {requests: 2Gi, limits: 2Gi}}
+      worker: {cpu: {requests: "4", limits: "4"}, memory: {requests: 6Gi, limits: 6Gi}}
     storage: {size: 5Gi, className: "", retention: delete}
     # Sign-in Secrets micold-signin-<cli> a pod mounts, e.g. [{signIn: claude}]: its `token` key is
     # Claude Code's long-lived token (`claude setup-token`), handed over as CLAUDE_CODE_OAUTH_TOKEN (#2722).

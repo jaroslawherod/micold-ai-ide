@@ -19,7 +19,7 @@
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
 #   MICOLD_LOCAL_DEMO=1       seed a demo project with two sessions (tests only; default: none)
 #   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub on the daemon (tests only, #2115)
-#   MICOLD_LOCAL_DAEMONS      how many daemons run, 1 to 8 (2); `up` only, any other value is refused (exit 2)
+#   MICOLD_LOCAL_DAEMONS      how many daemons run, 0 to 8 (daemons.count in ci/overlays/local.yaml, 2; 0 runs none); `up` only, any other value is refused (exit 2)
 #   MICOLD_LOCAL_EPHEMERAL=1  dump the database and delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
@@ -51,9 +51,11 @@ esac
 
 # The daemons the stack runs (#2317 FR-001, FR-002), each a pod micold-daemon-<i> with its own data
 # directory. A string match, so no arithmetic runs on a long value; refused before any change.
-DAEMONS="${MICOLD_LOCAL_DAEMONS:-2}"
-if [ "$CMD" = up ] && ! [[ "$DAEMONS" =~ ^[1-8]$ ]]; then
-  say "MICOLD_LOCAL_DAEMONS=$DAEMONS is not a whole number from 1 to 8" >&2
+# The default is `daemons.count` in the chart's local values file; the variable overrides it.
+LOCAL_VALUES="$ROOT/deploy/helm/micold/ci/overlays/local.yaml"
+DAEMONS="${MICOLD_LOCAL_DAEMONS:-$(awk '/^daemons:/{d=1;next} /^[^ #]/{d=0} d&&$1=="count:"{print $2;exit}' "$LOCAL_VALUES")}"
+if [ "$CMD" = up ] && ! [[ "$DAEMONS" =~ ^[0-8]$ ]]; then
+  say "MICOLD_LOCAL_DAEMONS=$DAEMONS is not a whole number from 0 to 8" >&2
   exit 2
 fi
 
@@ -413,6 +415,7 @@ restore_dump() {
 # temporary forward of the API (the real forwards start after the last restart).
 enroll() {
   local manifest="" ok=0 i
+  [ "$DAEMONS" != 0 ] || return 0
   "${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
   forwards=("$!")
   for i in $(seq 30); do
