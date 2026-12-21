@@ -51,3 +51,52 @@
   `Updating` phase needs. Add `watch` on `daemontemplates` to the Role.
 - #2792 (branch `claude/project-thread-x823v5`) edits `reconcile.rs`/`spec.rs` tests: merge main and
   expect conflicts in the test helpers `observed()`/`status()` of `reconcile.rs` only.
+
+## M2 built (branch `claude/project-thread-cojun9`)
+
+- Hash: `workload::template_hash(settings, env)` = sha256 (16 hex) of `settings_for`'s output minus
+  `storage_size`/`storage_class`, the template `env` and `POD_BUILDER_VERSION` (a manual constant,
+  bump when `pod::build`/`deployment` output changes). On the pod template as
+  `micold.dev/template-hash`; status `templateHash` + `templateGeneration`. Serialised settings, so
+  #2792's requests/limits fields enter the hash without code change (one rollout when it lands).
+- `reconcile::plan`: `ApplyWorkload` carries `hash`; new `UpdateWorkload {settings, hash}` when the
+  Deployment's hash differs from the template's (an M1 Deployment, no hash, rolls once). Phase
+  `Updating` until the workload is ready; pod failure reasons kept. Pacing: `Observed.others_rolling`
+  (siblings `Creating`/`Starting`/`Updating` without `RolloutPending`) >= `rolloutConcurrency` ->
+  `Updating/RolloutPending`; a failed rollout stays in flight, so it holds the queue. Missing or
+  invalid template: no rollout. Storage: `Observed.claim` (claim's requested size and class) vs the
+  template -> `Reason::StorageDrift` with a message naming both; className drift only when the
+  template names one.
+- Executor: `ObjectView.spec` (new, the object's spec) gives the Deployment's hash and the claim's
+  storage. Update = Secrets re-made as for apply, then `workload::template_patch` (merge patch of
+  `spec.template`, nulling keys the new template lacks). Statuses written in a pass feed later
+  instances of the same pass (pacing within one pass). A failed update stays `Updating` with the
+  reason (`apply_failed`), carrying workload/template fields.
+- Watch: `store::templates_api`; `listener::serve` runs an instance and a template watcher, either
+  wakes a pass. Listener Role already had `watch` on daemontemplates (no RBAC change).
+- CRD/chart: template `rolloutConcurrency` (default 1, min 1; CRD, values, schema, template), status
+  `templateHash`, phase `Updating`, reasons `RolloutPending`/`StorageDrift`. Template image already
+  renders from `daemons.image`; chart test checks it plus `rolloutConcurrency` and the template watch.
+- FakeCluster: the Deployment controller replaces pods whose spec/annotations differ from the
+  template (Recreate).
+- e2e (after B2, before B3): B7 listener restart -> same pod uid and hash; B5 patch template cpu
+  300 -> pod replaced (never two live), 300m request, same claim, daemon running, A4 project/session
+  in the snapshot, repo on the volume; B9 storage 2Gi -> `Ready/StorageDrift`, same pod, claim 1Gi,
+  then back; B8 second daemon, cpu 350 -> never both busy, both on the new hash; B6 tag the daemon
+  image `:e2e-b6`, `kind load`, `helm upgrade` with template image empty and `daemons.image` -> pod
+  runs it; then the release's values are restored (one more rollout). Not run here (no kind).
+- Tests: core `daemon_instance` (reconcile, workload), CRD test, daemon `listener_reconcile` (+5),
+  `crd_provisioner`, `provisioning_cluster_rest`, `main kube_adapters`, listener lib; clippy
+  core+daemon `-D warnings`; `cargo check --workspace --tests`.
+
+## M2 deviations and review notes
+
+- `POD_BUILDER_VERSION` is a manual constant, not the package version: a Micold upgrade that
+  changes no pod input rolls nothing (B7 holds across upgrades); the image change rolls via B6's
+  path. Bump the constant when the pod builder's output changes.
+- No server-side apply: update is a merge patch of `spec.template` computed against the current
+  spec (`template_patch`); replicas/selector/strategy untouched.
+- `Creating`/`Starting` siblings count against `rolloutConcurrency` (B8's "never both not-ready"),
+  so an instance stuck crash-looping outside a rollout also holds the queue.
+- #2792 conflicts expected in: reconcile/workload test templates (`cpuMilli` JSON), e2e B5/B8
+  `listener_template_patch` (`roles.coordinator.cpuMilli`) and their `requests.cpu` checks.

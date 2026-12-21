@@ -251,8 +251,14 @@ mod tests {
         assert!(patch["spec"].get("replicas").is_none(), "{patch}");
         let t = &patch["spec"]["template"];
         assert_eq!(t["spec"]["initContainers"], Value::Null);
-        assert!(t["spec"].as_object().unwrap().contains_key("initContainers"));
-        assert_eq!(t["spec"]["containers"], json!([{"name": "daemon", "image": "b"}]));
+        assert!(t["spec"]
+            .as_object()
+            .unwrap()
+            .contains_key("initContainers"));
+        assert_eq!(
+            t["spec"]["containers"],
+            json!([{"name": "daemon", "image": "b"}])
+        );
         assert_eq!(hash_of(&patch["spec"]), Some("new"));
         assert_eq!(merge_patch(&Value::Null, &json!({"a": 1})), json!({"a": 1}));
     }
