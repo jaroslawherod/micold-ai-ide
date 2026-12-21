@@ -340,8 +340,8 @@ is needed only with returns and ships with them.
   in every state on both dialects (SC-010).
 - **M2.** First tasks: the generated boards of SC-008 against `settle`, before any service code. If they find a lock-up
   that FR-009 and FR-019 do not cover, the spec is wrong and the unit escalates (category 6). The unit checks what
-  #2812 merged: at `5452050d` it holds only the pure ladder of `unit_ladder.rs`. If its wiring is still open, M2 adds the
-  parked check where #2812 will call it and records that in the ledger.
+  #2812 merged: at `5452050d` it holds only the pure ladder of `unit_ladder.rs`. If it merges with its wiring
+  still open, M2 adds the parked check to that rule and records it in the ledger; until it is merged, M2 does not start.
 - **M3.** First tasks: `DecideTask` against a changed head, and the restart between approval and merge.
 
 ## Requirement coverage
@@ -375,7 +375,7 @@ is needed only with returns and ships with them.
 | FR-050, 051, 053 | `BoardPane`, `BoardItem`, `BoardColumn`; marks and actions grow with their milestone | M1 to M3 |
 | FR-052, 054, 055 | feed rows, `classify.rs`, i18n keys | M1 to M3 |
 | FR-060, 061 | K1 to K3; docs and skill | M1 to M3 |
-| SC-001, 008 | generated runs over `settle` | M2 |
+| SC-001, 008 | generated runs over `settle`; with decisions and items sent back to TODO | M2; M3 |
 | SC-002, 006, 010 | store tests, K1, migration tests | M1 |
 | SC-003, 005 | K2 with timestamps | M2 |
 | SC-004 | `merge_gate.rs` tests and K3 | M3 |

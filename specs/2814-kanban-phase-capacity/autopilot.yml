@@ -12,10 +12,25 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-yfjizu
 started: 2026-12-21
-phase: plan
-next_step: "Dispatch round 1 of the plan review (opus) with /tmp/scratch-2814/plan-review-r1-prompt.txt, act on it, record the verdict (round 1 snapshot bd0ab3743158accd4d0008baf52093ef56e452f8:b1ab6b20178f36417f667ce8f5679e397394b998); then the tasks unit"
+phase: tasks
+next_step: "Dispatch the re-review (sonnet) of the plan fixes and tasks.md with /tmp/scratch-2814/tasks-review-prompt.txt, act on it, record both verdicts; then the orchestrator opens the design PR from /tmp/scratch-2814/pr-title.txt and pr-body.md"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T023
+    tier: full
+    deliverable: "A board with n/limit per phase, starts into a full phase refused by name, the plan as a comment on the issue"
+    state: queued
+  - id: M2
+    tasks: T024-T040
+    tier: full
+    deliverable: "Failed checks bring an item back to its parked worker; the third time the user gets one question. Needs PR #2812 merged"
+    state: queued
+  - id: M3
+    tasks: T041-T052
+    tier: full
+    deliverable: "The user decides on the board and the runtime merges exactly the approved commits once"
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2814
@@ -46,6 +61,18 @@ decisions:
     answer: "CLEAN with a note: Q1 to Q7 are working assumptions as recommended. jaro was asked on a card and has not answered; an answer that differs amends spec.md and plan.md"
     by: agent-resolved
     evidence: "Instruction of the orchestrating session, 2026-12-21; spec.md, Decisions on the issue's open questions"
+  - id: D4
+    phase: tasks
+    question: "Three milestones although each has more than 10 tasks and more than 800 changed lines?"
+    answer: "Kept at three: the user asked for few large PRs, and each has its own kind end-to-end test"
+    by: agent-resolved
+    evidence: "Ledger input; plan.md, Complexity Tracking"
+  - id: D5
+    phase: tasks
+    question: "What did speckit-analyze find?"
+    answer: "3 HIGH, 5 MEDIUM and 7 LOW, all fixed; SC-002 now covers phase and global-cap refusals only, as FR-013 says"
+    by: agent-resolved
+    evidence: "speckit-analyze run, 2026-12-21; tasks.md, plan.md, spec.md SC-002"
 reviews:
   - review: Spec review
     round: 1
@@ -59,6 +86,12 @@ reviews:
     snapshot: "079c708b7c65320346a3ba88f8d2e8ef9d545559:14b5a3ca49e5d17213f1d07681c75ee273cfc2a2"
     head: ccd718f4488214e18aa669cdfdf60b1f6f7b807d
     verdict: "CLEAN: 2 MINOR, both fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "bd0ab3743158accd4d0008baf52093ef56e452f8:b1ab6b20178f36417f667ce8f5679e397394b998"
+    head: d9de25cebb56edda072ce3117507f8c2d134819a
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR, all fixed"
 declined: []
 handover: None.
 escalation: None.

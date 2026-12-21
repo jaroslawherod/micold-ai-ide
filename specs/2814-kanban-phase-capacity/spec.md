@@ -505,7 +505,7 @@ keyboard and with a screen reader; no action depends on dragging.
 
 - **SC-001**: In a run of 12 items without `after` through a project with default limits, no phase ever holds more than its limit,
   IMPLEMENT never more than 3 and that only through returns, and all 12 items end.
-- **SC-002**: 100% of the refused starts name what is full with its count and limit.
+- **SC-002**: 100% of the starts refused by a phase limit or the global cap name what is full with its count and limit.
 - **SC-003**: A failed check shows its item in IMPLEMENT within 60 seconds of GitHub reporting it, and the worker
   names the failing check in its first reply without having asked GitHub.
 - **SC-004**: 0 merges without a valid approval by a user for exactly the merged commits, over all approval tests including
