@@ -24,15 +24,15 @@ daemonTemplates:
   default:
     image: micold-daemon:ci
     roles:
-      coordinator: {cpuMilli: 250, memoryBytes: 268435456}
-      worker: {cpuMilli: 250, memoryBytes: 268435456}
+      coordinator: {cpu: {requests: 250m, limits: 250m}, memory: {requests: 256Mi, limits: 256Mi}}
+      worker: {cpu: {requests: 250m, limits: 250m}, memory: {requests: 256Mi, limits: 256Mi}}
     storage: {size: 1Gi, className: "", retention: delete}
     maxInstances: 2
   keep:
     image: micold-daemon:ci
     roles:
-      coordinator: {cpuMilli: 250, memoryBytes: 268435456}
-      worker: {cpuMilli: 250, memoryBytes: 268435456}
+      coordinator: {cpu: {requests: 250m, limits: 250m}, memory: {requests: 256Mi, limits: 256Mi}}
+      worker: {cpu: {requests: 250m, limits: 250m}, memory: {requests: 256Mi, limits: 256Mi}}
     storage: {size: 1Gi, className: "", retention: keep}
     allowedSecrets: []
     maxInstances: 1

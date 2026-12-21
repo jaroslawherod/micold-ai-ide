@@ -408,7 +408,7 @@ run_stack "$tmp/d-one" MICOLD_LOCAL_DAEMONS=1 MICOLD_LOCAL_DATA_DIR="$tmp/d-one-
 all "MICOLD_LOCAL_DAEMONS=1 gives daemons.count=1 and only daemon-pvc-0" 'has "$tmp/d-one" "--set daemons.count=1 "' '[ -d "$tmp/d-one-data/daemon-pvc-0" ]' '[ ! -e "$tmp/d-one-data/daemon-pvc-1" ]' 'has "$tmp/d-one" "enroll.mjs --api $api --count 1"'
 run_stack "$tmp/d-zero" MICOLD_LOCAL_DAEMONS=0 MICOLD_LOCAL_DATA_DIR="$tmp/d-zero-data"
 all "MICOLD_LOCAL_DAEMONS=0 gives daemons.count=0, no daemon-pvc and no enrollment" 'has "$tmp/d-zero" "--set daemons.count=0 "' '[ ! -e "$tmp/d-zero-data/daemon-pvc-0" ]' '! has "$tmp/d-zero" "enroll.mjs"'
-grep -q 'memoryBytes: 8589934592' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "local coordinator memory is 8Gi" || fail "local coordinator memory is not 8Gi"
+grep -q 'coordinator: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 8Gi, limits: 8Gi}}' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "local coordinator memory is 8Gi" || fail "local coordinator memory is not 8Gi"
 run_stack "$tmp/d-three" MICOLD_LOCAL_DAEMONS=3 MICOLD_LOCAL_DATA_DIR="$tmp/d-three-data"
 all "MICOLD_LOCAL_DAEMONS=3 gives three sign-in lines in index order" 'has "$tmp/d-three" "--set daemons.count=3 "' '[ -d "$tmp/d-three-data/daemon-pvc-2" ]' \
   '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "pod/micold-daemon-[0-9]" | tr "\n" " ")" = "pod/micold-daemon-0 pod/micold-daemon-1 pod/micold-daemon-2 " ]'
