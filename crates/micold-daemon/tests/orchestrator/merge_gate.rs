@@ -1027,7 +1027,8 @@ fn draft() -> PrDetails {
 
 #[test]
 fn nothing_merges_while_github_has_not_said_whether_a_rule_holds() {
-    for state in ["UNKNOWN", "", "SOMETHING_NEW"] {
+    // The last one is what was true before the draft became ready.
+    for state in ["UNKNOWN", "", "SOMETHING_NEW", "DRAFT"] {
         each(|w| {
             let hub = Hub::with(&[("repo", 12)]);
             let (task, monitor) = w.in_review();
@@ -1297,10 +1298,11 @@ fn a_long_note_leaves_the_event_readable() {
 
 #[test]
 fn a_note_is_not_told_again_with_a_later_review() {
-    each(|w| {
+    each(|mut w| {
         let (task, monitor) = w.in_review();
         w.asks(&task, DecisionKind::Changes, "h1").unwrap();
         assert_eq!(w.returns()[0]["note"], "do it over");
+        w.now += 60;
         w.report(&task, 12);
         w.read_at(&monitor, "h2", "", PrState::Open, Ci::Passing);
         w.advance();

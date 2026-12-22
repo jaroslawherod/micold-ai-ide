@@ -203,10 +203,10 @@ pub fn merge_method(gh: &dyn GhRest, repo: &GithubRepo) -> Result<&'static str, 
 /// What GitHub answered a request to merge or close.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Sent {
-    /// None went out.
-    Unsent,
-    /// It may have acted on it or not, or asks to try later.
-    Unknown,
+    /// None went out, and why.
+    Unsent(String),
+    /// It may have acted on it or not, or asks to try later: its words, or what failed.
+    Unknown(String),
     /// It says it did.
     Accepted,
     /// It refused, in its words.
@@ -217,20 +217,23 @@ fn sent(answer: Result<(u16, Value), NoAnswer>) -> Sent {
     let (status, body) = match answer {
         Ok((200..=299, _)) => return Sent::Accepted,
         Ok(answer) => answer,
-        Err(NoAnswer) => return Sent::Unknown,
+        Err(NoAnswer) => return Sent::Unknown(CiReason::Unavailable.as_str().to_owned()),
     };
     let message = body["message"].as_str().unwrap_or_default();
+    let words = words(status, message);
     // GitHub's words for a base another merge just moved: it asks for the same request again.
     let again = message.contains("Base branch was modified");
     if status >= 500 || again || reason(status, &body) == CiReason::RateLimited {
-        return Sent::Unknown;
+        return Sent::Unknown(words);
     }
-    let words: String = message.chars().take(300).collect();
-    Sent::Refused(if words.is_empty() {
-        format!("HTTP {status}")
-    } else {
-        words
-    })
+    Sent::Refused(words)
+}
+
+fn words(status: u16, message: &str) -> String {
+    if message.is_empty() {
+        return format!("HTTP {status}");
+    }
+    message.chars().take(300).collect()
 }
 
 /// Asks GitHub to merge `number` at exactly `head`; it refuses any other head itself.
@@ -244,8 +247,14 @@ pub fn merge(gh: &dyn GhRest, repo: &GithubRepo, number: u64, head: &str, method
     sent(gh.send("PUT", &path, Some(&body)))
 }
 
-/// Closes `number` unmerged; its branch stays (FR-045).
+/// Closes `number` unmerged; its branch stays (FR-045). A token that may not is no answer about the
+/// pull request: nobody else closes it, so it is asked again.
 pub fn close(gh: &dyn GhRest, repo: &GithubRepo, number: u64) -> Sent {
     let path = format!("repos/{}/{}/pulls/{number}", repo.owner(), repo.name());
-    sent(gh.send("PATCH", &path, Some(&json!({ "state": "closed" }))))
+    let answer = gh.send("PATCH", &path, Some(&json!({ "state": "closed" })));
+    let no_access = matches!(answer, Ok((401 | 403 | 404, _)));
+    match sent(answer) {
+        Sent::Refused(words) if no_access => Sent::Unknown(words),
+        sent => sent,
+    }
 }

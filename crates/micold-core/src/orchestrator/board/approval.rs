@@ -25,6 +25,7 @@ pub(super) fn decided(kind: DecisionKind, prs: &[PrFacts]) -> Decision {
                 reason: None,
                 refused_facts: None,
                 ready: None,
+                tries: None,
             })
             .collect(),
     }
@@ -193,6 +194,25 @@ fn a_known_conflict_returns_an_approved_item_once_per_approval() {
     assert_eq!(gate_of(&facts), Gate::GithubRule);
     facts.decisions[0].id = "d2".into();
     assert!(seen(&facts).want.is_some(), "the next approval");
+}
+
+#[test]
+fn a_failed_request_waits_twice_as_long_each_time_up_to_an_hour() {
+    let mut tries = None;
+    let mut waits = Vec::new();
+    for _ in 0..12 {
+        let failed = Tries::failed(tries, NOW);
+        let wait = (0..).find(|wait| failed.is_due(NOW + wait)).unwrap();
+        waits.push(wait);
+        tries = Some(failed);
+    }
+    assert_eq!(waits[..4], [10, 20, 40, 80]);
+    assert_eq!(waits[8..], [2560, 3600, 3600, 3600]);
+    assert!(Tries {
+        count: u32::MAX,
+        at: 0
+    }
+    .is_due(3600));
 }
 
 // The merge conditions (FR-043, FR-044) and the table of FR-049.

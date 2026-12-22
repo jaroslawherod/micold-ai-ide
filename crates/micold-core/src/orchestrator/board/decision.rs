@@ -82,6 +82,35 @@ pub enum Ready {
     Failed(String),
 }
 
+/// Requests about a pull request that failed in a row, each sent again after a longer wait.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Tries {
+    /// How many failed.
+    pub count: u32,
+    /// When the last one did, Unix seconds.
+    pub at: i64,
+}
+
+impl Tries {
+    /// The longest wait, in seconds.
+    const MAX_WAIT: i64 = 3600;
+
+    /// One more after `before` failed at `now`.
+    pub fn failed(before: Option<Self>, now: i64) -> Self {
+        Self {
+            count: before.map_or(0, |t| t.count).saturating_add(1),
+            at: now,
+        }
+    }
+
+    /// Whether the next request may go out: 10 s after the first failure, then twice as long
+    /// after each, up to an hour.
+    pub fn is_due(self, now: i64) -> bool {
+        let doubled = self.count.saturating_sub(1).min(16);
+        now - self.at >= (10_i64 << doubled).min(Self::MAX_WAIT)
+    }
+}
+
 /// One pull request of a decision: the entry of `task_decisions.heads`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct DecidedPr {
@@ -106,6 +135,26 @@ pub struct DecidedPr {
     /// Whether it was made ready for review.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub ready: Option<Ready>,
+    /// The failed requests since the last one that GitHub answered with a yes or a no.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tries: Option<Tries>,
+}
+
+impl DecidedPr {
+    /// How it is named, as [`PrFacts::key`].
+    pub fn key(&self) -> String {
+        format!("{}#{}", self.repository, self.number)
+    }
+
+    /// Whether a request about it may go out at `now`.
+    pub fn is_due(&self, now: i64) -> bool {
+        self.tries.is_none_or(|t| t.is_due(now))
+    }
+
+    /// Notes at `now` that a request about it failed.
+    pub fn failed(&mut self, now: i64) {
+        self.tries = Some(Tries::failed(self.tries, now));
+    }
 }
 
 /// A decision about an item, as the rules read it.
@@ -153,7 +202,7 @@ pub enum Gate {
     Unreadable(CiReason),
     /// A review that GitHub requires.
     GithubReview,
-    /// Another rule of GitHub.
+    /// Another rule of GitHub, or GitHub has not said yet whether one holds.
     GithubRule,
     /// GitHub refused the merge, and nothing changed since.
     Refused(String),
@@ -234,10 +283,14 @@ fn rule(facts: &Facts, pr: &PrFacts) -> Option<Gate> {
     if let Some(entry) = refused {
         return Some(Gate::Refused(entry.reason.clone().unwrap_or_default()));
     }
-    if pr.rule_blocks || pr.conflict || pr.behind {
+    if pr.conflict || pr.behind || pr.rules_unknown {
         return Some(Gate::GithubRule);
     }
-    pr.draft.then(|| Gate::Draft { pr: pr.key() })
+    // GitHub calls a draft blocked for being one: what else blocks it shows once it is ready.
+    if pr.draft {
+        return Some(Gate::Draft { pr: pr.key() });
+    }
+    pr.rule_blocks.then_some(Gate::GithubRule)
 }
 
 /// Whether a pull request of the item was merged by anything but the runtime in a project that

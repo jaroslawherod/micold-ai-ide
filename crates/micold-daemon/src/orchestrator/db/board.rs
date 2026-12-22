@@ -88,6 +88,8 @@ pub struct PrReport {
     pub review: Option<ReviewLink>,
     /// It conflicts with its base.
     pub conflict: bool,
+    /// It is behind a base it has to be up to date with.
+    pub behind: bool,
 }
 
 /// The request id of the question that the return numbered `seq` raises (FR-035).
@@ -799,7 +801,12 @@ impl SqlQueueStore {
                 draft: details.draft,
                 review_required: details.review_required,
                 rule_blocks: details.merge_state == "blocked",
-                rules_unknown: false,
+                // Only what is known to allow or to forbid a merge counts. `dirty` is a conflict.
+                rules_unknown: match details.merge_state.as_str() {
+                    "clean" | "unstable" | "has_hooks" | "blocked" | "behind" => false,
+                    "draft" => !details.draft,
+                    _ => true,
+                },
                 merged_head: None,
             };
             let open = pr.state == PrState::Open;
@@ -807,6 +814,7 @@ impl SqlQueueStore {
                 failing: open && pr.ci == Ci::Failing,
                 review: details.changes_review.filter(|_| open),
                 conflict: open && pr.conflict,
+                behind: open && pr.behind,
                 failure: Failure {
                     pr: pr.key(),
                     head: pr.head.clone(),

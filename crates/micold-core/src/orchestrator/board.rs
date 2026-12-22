@@ -702,7 +702,7 @@ pub struct PrFacts {
     pub draft: bool,
     /// GitHub waits for a review.
     pub review_required: bool,
-    /// Another rule of GitHub blocks its merge.
+    /// Another rule of GitHub blocks its merge; also true of every draft.
     pub rule_blocks: bool,
     /// GitHub has not said whether a rule blocks its merge.
     pub rules_unknown: bool,
@@ -1608,7 +1608,7 @@ pub fn wants_session(item: &Item, judged: Judged) -> bool {
 mod decision;
 pub use decision::{
     gate, merged_without_approval, DecidedPr, Decision, DecisionKind, Gate, PrResult, Ready,
-    ReviewClock,
+    ReviewClock, Tries,
 };
 
 #[cfg(test)]

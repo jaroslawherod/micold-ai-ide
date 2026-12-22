@@ -166,15 +166,21 @@ impl Loaded {
             .iter()
             .map(|pr| (pr.repository.clone(), pr.number, pr.head.clone()))
             .collect();
-        if now_at.is_empty() || now_at != new.heads.iter().cloned().collect() {
+        // Without an open one there is nothing to merge, and still something to send back or reject.
+        let nothing = now_at.is_empty() && new.kind.merges();
+        if nothing || now_at != new.heads.iter().cloned().collect() {
             return Err(DecideRefusal::HeadsChanged);
         }
-        // The first approval of a pull request makes it ready for review, once (FR-056).
+        // The first approval of a pull request makes it ready for review, once (FR-056); one that
+        // ended before it could leaves that to the next.
+        let made = |d: &StoredDecision, pr: &PrFacts| {
+            d.decision.kind == DecisionKind::Approve
+                && d.decision
+                    .entry(pr)
+                    .is_some_and(|e| matches!(e.ready, Some(Ready::Done | Ready::Already)))
+        };
         let first = |pr: &PrFacts| {
-            new.kind == DecisionKind::Approve
-                && !self.decisions(id).any(|d| {
-                    d.decision.kind == DecisionKind::Approve && d.decision.entry(pr).is_some()
-                })
+            new.kind == DecisionKind::Approve && !self.decisions(id).any(|d| made(d, pr))
         };
         let heads = open
             .iter()
@@ -187,6 +193,7 @@ impl Loaded {
                 reason: None,
                 refused_facts: None,
                 ready: first(pr).then_some(if pr.draft { Ready::Due } else { Ready::Already }),
+                tries: None,
             })
             .collect();
         if let Some(at) = held {
@@ -244,6 +251,22 @@ impl Loaded {
             .unwrap_or_default()
     }
 
+    /// The pull request `key` of the item `id`, also when a newer one took its place.
+    pub fn pull(&self, id: &str, key: &str) -> Option<PrFacts> {
+        let prs = &self.facts.get(id)?.prs;
+        prs.iter().find(|pr| pr.key() == key).cloned()
+    }
+
+    /// Whether a request about the pull request `key` of the item `id` may go out at `now`: after
+    /// one that failed it waits.
+    pub fn is_due(&self, id: &str, key: &str, now: i64) -> bool {
+        let entry = |d: &StoredDecision| {
+            let mut heads = d.decision.heads.iter();
+            heads.find(|h| h.key() == key).is_none_or(|h| h.is_due(now))
+        };
+        self.decision(id).is_none_or(entry)
+    }
+
     /// Whether the project of the item `id` merges without an approval (FR-049).
     pub fn merges_alone(&self, id: &str) -> bool {
         self.task(id)
@@ -255,12 +278,13 @@ impl Loaded {
         &self.decisions
     }
 
-    /// Notes what became of pull request `at` of the decision `id`, which may be over.
-    pub fn note_result(
+    /// Notes what became of the request to close pull request `at` of the decision `id`, which may
+    /// be over: its result, or none when it failed and is sent again.
+    pub fn note_close(
         &mut self,
         id: &str,
         at: usize,
-        result: PrResult,
+        result: Option<PrResult>,
         reason: Option<String>,
         now: i64,
     ) {
@@ -268,9 +292,12 @@ impl Loaded {
             return;
         };
         if let Some(entry) = d.decision.heads.get_mut(at) {
-            entry.result = Some(result);
-            entry.result_at = Some(now);
             entry.reason = reason;
+            if result.is_some() {
+                (entry.result, entry.result_at, entry.tries) = (result, Some(now), None);
+            } else {
+                entry.failed(now);
+            }
         }
     }
 

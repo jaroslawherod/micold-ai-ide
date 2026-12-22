@@ -9,7 +9,7 @@ use std::sync::{Mutex, TryLockError};
 
 use micold_core::github::GithubRepo;
 use micold_core::orchestrator::board::{
-    DecisionKind, Ending, Gate, ItemState, Phase, PrFacts, PrResult, Ready,
+    DecidedPr, DecisionKind, Ending, Gate, ItemState, Phase, PrFacts, PrResult, Ready,
 };
 use micold_core::orchestrator::pr_monitor::{CiReason, PrRead, PrState};
 use micold_core::orchestrator::{UnitId, UnitState};
@@ -18,7 +18,7 @@ use micold_core::protocol::messages::CoordinatorCallError;
 use super::board::{change, wall_ms, Projects};
 use super::db::board::Loaded;
 use super::db::decisions::{DecideRefusal, NewDecision};
-use super::db::pr_monitors::SqlPrStore;
+use super::db::pr_monitors::{Monitor, SqlPrStore};
 use super::github_writes::{close, mark_ready, merge, merge_method, read_pull, GhRest, Sent};
 use super::pr_watch::{apply_read_since, PrEnv};
 use super::queue::{attempt_branch, internal, refusal, QueueEnv};
@@ -163,7 +163,8 @@ pub fn decide(
     Ok(pointers)
 }
 
-/// `RetryMerge` (FR-044): a merge that GitHub refused is sent again, with all conditions.
+/// `RetryMerge` (FR-044): a merge that GitHub refused is sent again, with all conditions, and what
+/// waits for its next try does not wait for it.
 pub fn retry(env: &QueueEnv<'_>, task: &str) -> Result<(), CoordinatorCallError> {
     let (found, pointers, _) = change(env, &Projects::default(), None, |board| {
         if board.task(task).is_none() {
@@ -174,7 +175,9 @@ pub fn retry(env: &QueueEnv<'_>, task: &str) -> Result<(), CoordinatorCallError>
             return Err(refusal("not_approved", "the item has no approval to merge"));
         }
         board.edit_decision(task, |d| {
+            d.error = None;
             for entry in &mut d.decision.heads {
+                entry.tries = None;
                 if entry.result == Some(PrResult::Refused) {
                     (entry.result, entry.result_at) = (None, None);
                     (entry.reason, entry.refused_facts) = (None, None);
@@ -228,99 +231,157 @@ fn item(env: &GateEnv<'_>, id: &str) -> Result<bool, CoordinatorCallError> {
     Ok(any)
 }
 
-/// Makes the drafts of a first approval ready for review (FR-056), each tried once per run. A
-/// failure stays on the item and never touches the approval.
+/// Makes the drafts of a first approval ready for review (FR-056). A failure stays on the item,
+/// never touches the approval and is tried again later.
 fn make_ready(env: &GateEnv<'_>, id: &str) -> Result<bool, CoordinatorCallError> {
     let board = env.board()?;
     let (Some(task), Some(d)) = (board.task(id), board.decision(id)) else {
         return Ok(false);
     };
+    // Without an approval a draft waits until nothing else holds its merge: see `claim`.
+    if d.decision.kind != DecisionKind::Approve {
+        return Ok(false);
+    }
+    let now = (env.clock)();
     let mut any = false;
     for entry in &d.decision.heads {
-        if !matches!(entry.ready, Some(Ready::Due | Ready::Failed(_))) {
-            continue;
-        }
-        let ready = ready_of(env, &task.task.project, &entry.repository, entry.number);
-        if ready == Ready::Done {
+        let due = matches!(entry.ready, Some(Ready::Due | Ready::Failed(_))) && entry.is_due(now);
+        if due {
             let actor = d.by.as_ref().map_or(RUNTIME_ACTOR, |(user, _)| user);
-            let detail = format!("{}#{}", entry.repository, entry.number);
-            (env.audit)(actor, "item.made_ready", id, &detail);
+            let pr = (entry.repository.as_str(), entry.number);
+            let ready = ready_one(env, id, &task.task.project, pr, actor)?;
+            any |= !matches!(ready, Ready::Failed(_));
         }
-        any |= !matches!(ready, Ready::Failed(_));
-        env.change(|b| {
-            b.edit_decision(id, |d| {
-                let at = |h: &&mut _| same(h, &entry.repository, entry.number);
-                if let Some(h) = d.decision.heads.iter_mut().find(at) {
-                    h.ready = Some(ready);
-                }
-            })
-        })?;
     }
     if any {
         // It is stored as a draft until it is read again.
-        refresh(env, id, None)?;
+        refresh(env, id)?;
     }
     Ok(any)
 }
 
-fn same(h: &micold_core::orchestrator::board::DecidedPr, repository: &str, number: u64) -> bool {
+/// Makes the draft `pr` ready for review and stores what became of it in the open decision.
+fn ready_one(
+    env: &GateEnv<'_>,
+    id: &str,
+    project: &str,
+    (repository, number): (&str, u64),
+    actor: &str,
+) -> Result<Ready, CoordinatorCallError> {
+    let ready = match (env.target)(project, repository) {
+        Ok(target) => match mark_ready(&*target.gh, &target.repo, number) {
+            Ok(true) => Ready::Done,
+            Ok(false) => Ready::Already,
+            Err(reason) => Ready::Failed(reason),
+        },
+        Err(reason) => Ready::Failed(reason.as_str().to_owned()),
+    };
+    if ready == Ready::Done {
+        let detail = format!("{repository}#{number}");
+        (env.audit)(actor, "item.made_ready", id, &detail);
+    }
+    let now = (env.clock)();
+    env.change(|b| {
+        b.edit_decision(id, |d| {
+            let at = |h: &&mut _| same(h, repository, number);
+            if let Some(h) = d.decision.heads.iter_mut().find(at) {
+                h.ready = Some(ready.clone());
+                match ready {
+                    Ready::Failed(_) => h.failed(now),
+                    _ => h.tries = None,
+                }
+            }
+        })
+    })?;
+    Ok(ready)
+}
+
+fn same(h: &DecidedPr, repository: &str, number: u64) -> bool {
     h.repository == repository && h.number == number
 }
 
-fn ready_of(env: &GateEnv<'_>, project: &str, repository: &str, number: u64) -> Ready {
-    let target = match (env.target)(project, repository) {
-        Ok(target) => target,
-        Err(reason) => return Ready::Failed(reason.as_str().to_owned()),
-    };
-    match mark_ready(&*target.gh, &target.repo, number) {
-        Ok(true) => Ready::Done,
-        Ok(false) => Ready::Already,
-        Err(reason) => Ready::Failed(reason),
+/// Reads one pull request from GitHub.
+fn read_one(env: &GateEnv<'_>, project: &str, repository: &str, number: u64) -> PrRead {
+    match (env.target)(project, repository) {
+        Ok(t) => read_pull(&*t.gh, &t.repo, number),
+        Err(reason) => PrRead::Unreadable(reason),
     }
 }
 
-/// Reads the open pull requests of the item, or only `only`, from GitHub and stores them. None
-/// when each was read, else why one was not.
-fn refresh(
+/// Stores `read`, which started at `started`, as the poller does.
+fn store(
+    env: &GateEnv<'_>,
+    m: &Monitor,
+    read: &PrRead,
+    started: i64,
+) -> Result<(), CoordinatorCallError> {
+    let prs = PrEnv {
+        prs: env.prs,
+        messages: env.queue.messages,
+        units: env.queue.units,
+        now: (env.clock)(),
+    };
+    let (pointers, _) = apply_read_since(&prs, m, read, started)?;
+    env.queue.outbox.park(prs.now, pointers);
+    Ok(())
+}
+
+/// The monitors among `all` of the pull requests of the item `id`.
+fn monitors(
     env: &GateEnv<'_>,
     id: &str,
-    only: Option<&str>,
-) -> Result<Option<CiReason>, CoordinatorCallError> {
-    let Some(unit) = env
-        .queue
-        .queue
-        .get(id)
-        .map_err(internal)?
-        .and_then(|t| t.unit)
-    else {
-        return Ok(None);
+    all: Vec<Monitor>,
+) -> Result<Vec<Monitor>, CoordinatorCallError> {
+    let stored = env.queue.queue.get(id).map_err(internal)?;
+    let Some(unit) = stored.and_then(|t| t.unit) else {
+        return Ok(Vec::new());
     };
     let links = env.prs.links().map_err(internal)?;
-    let mut failed = None;
-    for m in env.prs.open().map_err(internal)? {
-        let mine = links.iter().any(|l| l.monitor == m.id && l.unit == unit);
-        let key = format!("{}#{}", m.repository, m.number);
-        if !mine || only.is_some_and(|only| only != key) {
-            continue;
-        }
+    let mine = |m: &Monitor| links.iter().any(|l| l.monitor == m.id && l.unit == unit);
+    Ok(all.into_iter().filter(mine).collect())
+}
+
+/// Reads the open pull requests of the item from GitHub and stores them.
+fn refresh(env: &GateEnv<'_>, id: &str) -> Result<(), CoordinatorCallError> {
+    let open = env.prs.open().map_err(internal)?;
+    for m in monitors(env, id, open)? {
         let started = wall_ms();
-        let read = match (env.target)(&m.project, &m.repository) {
-            Ok(t) => read_pull(&*t.gh, &t.repo, m.number),
-            Err(reason) => PrRead::Unreadable(reason),
-        };
-        if let PrRead::Unreadable(reason) = &read {
-            failed = Some(*reason);
-        }
-        let prs = PrEnv {
-            prs: env.prs,
-            messages: env.queue.messages,
-            units: env.queue.units,
-            now: (env.clock)(),
-        };
-        let (pointers, _) = apply_read_since(&prs, &m, &read, started)?;
-        env.queue.outbox.park(prs.now, pointers);
+        let read = read_one(env, &m.project, &m.repository, m.number);
+        store(env, &m, &read, started)?;
     }
-    Ok(failed)
+    Ok(())
+}
+
+/// What GitHub says of the claimed pull request `key`: its state and head, or why it was not read.
+/// It is read whether or not anybody still polls it: only this ends the claim. One stored as
+/// merged stays merged.
+fn read_claimed(
+    env: &GateEnv<'_>,
+    id: &str,
+    key: &str,
+) -> Result<Result<(PrState, Option<String>), CiReason>, CoordinatorCallError> {
+    let board = env.board()?;
+    let stored = board.pull(id, key);
+    if let Some(pr) = stored.filter(|pr| pr.state == PrState::Merged) {
+        return Ok(Ok((PrState::Merged, Some(pr.head))));
+    }
+    let named = key.rsplit_once('#');
+    let named = named.and_then(|(repository, number)| Some((repository, number.parse().ok()?)));
+    let (Some(task), Some((repository, number))) = (board.task(id), named) else {
+        return Err(internal(format!("no pull request {key} to read")));
+    };
+    let started = wall_ms();
+    let read = read_one(env, &task.task.project, repository, number);
+    let all = env.prs.list(None).map_err(internal)?;
+    let same = |m: &Monitor| m.repository == repository && m.number == number;
+    // One watched again has a newer record, the one the board reads.
+    if let Some(m) = monitors(env, id, all)?.into_iter().rfind(same) {
+        store(env, &m, &read, started)?;
+    }
+    Ok(match read {
+        PrRead::Read { state, head, .. } => Ok((state, head)),
+        PrRead::Unreadable(reason) => Err(reason),
+    })
 }
 
 /// A merge request that was claimed.
@@ -342,55 +403,47 @@ enum Next {
 
 fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
     let board = env.board()?;
+    let now = (env.clock)();
     let held = board.decision(id).and_then(|d| d.merging.clone());
     if let Some((since, pr)) = held {
-        if (env.clock)() - since < STALE_SECS {
+        if now - since < STALE_SECS || !board.is_due(id, &pr, now) {
             return Ok(Step::Over(false));
         }
         // Its run died, or could not read GitHub after it: what became of it is read.
-        return record(env, id, &(since, pr), &Sent::Unknown);
+        return record(env, id, &(since, pr), None);
     }
     // What is stored says whether a read is worth it; the poller keeps it fresh.
-    let worth = match board.gate(id) {
-        Gate::Merge { .. } => true,
-        Gate::Draft { .. } => board.merges_alone(id),
-        _ => false,
+    let next = match board.gate(id) {
+        Gate::Merge {
+            repository, number, ..
+        } => format!("{repository}#{number}"),
+        Gate::Draft { pr } if board.merges_alone(id) => pr,
+        _ => return Ok(Step::Over(false)),
     };
-    if !worth {
+    if !board.is_due(id, &next, now) {
         return Ok(Step::Over(false));
     }
-    refresh(env, id, None)?;
+    refresh(env, id)?;
     match claim(env, id)? {
         Next::Wait => Ok(Step::Over(true)),
         Next::Ready(repository, number) => {
-            let project = &board
-                .task(id)
-                .ok_or_else(|| internal("an item is gone"))?
-                .task
-                .project;
-            match ready_of(env, project, &repository, number) {
-                Ready::Done => {
-                    let detail = format!("{repository}#{number}");
-                    (env.audit)(RUNTIME_ACTOR, "item.made_ready", id, &detail);
-                    Ok(Step::Again)
-                }
-                Ready::Failed(reason) => {
-                    tracing::info!(task = id, reason, "a draft was not made ready");
-                    Ok(Step::Over(true))
-                }
-                Ready::Due | Ready::Already => Ok(Step::Over(true)),
+            let task = board.task(id).ok_or_else(|| internal("an item is gone"))?;
+            let pr = (repository.as_str(), number);
+            match ready_one(env, id, &task.task.project, pr, RUNTIME_ACTOR)? {
+                Ready::Done => Ok(Step::Again),
+                Ready::Failed(_) | Ready::Due | Ready::Already => Ok(Step::Over(true)),
             }
         }
         Next::Merge(claim) => {
             let sent = send(env, &claim);
             let pr = format!("{}#{}", claim.repository, claim.number);
-            record(env, id, &(claim.since, pr), &sent)
+            record(env, id, &(claim.since, pr), Some(&sent))
         }
     }
 }
 
 /// Checks every condition again on the read just stored, and the project's setting, and claims the
-/// merge. Without an approval the runtime decides here (FR-049).
+/// merge. Without an approval the runtime decides here (FR-049), also before it makes a draft ready.
 fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
     let now = (env.clock)();
     env.change(|board| {
@@ -402,13 +455,20 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
                 repository,
                 number,
                 head,
-            } => (repository, number, head),
+            } => (repository, number, Some(head)),
             Gate::Draft { pr } if board.merges_alone(id) => {
-                let of = board.pulls(id).into_iter().find(|p| p.key() == pr);
-                return of.map_or(Next::Wait, |p| Next::Ready(p.repository, p.number));
+                let Some(of) = board.pull(id, &pr) else {
+                    return Next::Wait;
+                };
+                (of.repository, of.number, None)
             }
             _ => return Next::Wait,
         };
+        let pr = format!("{repository}#{number}");
+        // The read may have named another one than the stored facts did.
+        if !board.is_due(id, &pr, now) {
+            return Next::Wait;
+        }
         if board.decision(id).is_none() {
             let open = |p: &PrFacts| p.state == PrState::Open;
             let pulls = board.pulls(id).into_iter().filter(open);
@@ -423,7 +483,9 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
                 return Next::Wait;
             }
         }
-        let pr = format!("{repository}#{number}");
+        let Some(head) = head else {
+            return Next::Ready(repository, number);
+        };
         board.edit_decision(id, |d| d.merging = Some((now, pr)));
         Next::Merge(Claim {
             since: now,
@@ -438,14 +500,17 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
 /// Sends the claimed merge while the claim is young: another run takes it over at 60 s, and a
 /// request may take 30.
 fn send(env: &GateEnv<'_>, claim: &Claim) -> Sent {
-    let Ok(target) = (env.target)(&claim.project, &claim.repository) else {
-        return Sent::Unsent;
+    let unsent = |reason: CiReason| Sent::Unsent(reason.as_str().to_owned());
+    let target = match (env.target)(&claim.project, &claim.repository) {
+        Ok(target) => target,
+        Err(reason) => return unsent(reason),
     };
-    let Ok(method) = merge_method(&*target.gh, &target.repo) else {
-        return Sent::Unsent;
+    let method = match merge_method(&*target.gh, &target.repo) {
+        Ok(method) => method,
+        Err(reason) => return unsent(reason),
     };
     if (env.clock)() - claim.since > SEND_SECS {
-        return Sent::Unsent;
+        return unsent(CiReason::Unavailable);
     }
     merge(&*target.gh, &target.repo, claim.number, &claim.head, method)
 }
@@ -457,39 +522,48 @@ struct Merged {
 }
 
 /// Reads what became of the merge request `claim` and ends the claim with it, unless GitHub cannot
-/// be read: then the item stays held (FR-042).
+/// be read: then the item stays held (FR-042). `sent` is GitHub's answer; none when the run that
+/// asked is gone.
 fn record(
     env: &GateEnv<'_>,
     id: &str,
     claim: &(i64, String),
-    sent: &Sent,
+    sent: Option<&Sent>,
 ) -> Result<Step, CoordinatorCallError> {
-    let unread = match sent {
-        Sent::Unsent => None,
-        _ => refresh(env, id, Some(&claim.1))?,
+    // Nothing went out: whoever merged it meanwhile was not the runtime.
+    let read = match sent {
+        Some(Sent::Unsent(_)) => None,
+        _ => Some(read_claimed(env, id, &claim.1)?),
     };
     let now = (env.clock)();
     let (step, merged) = env.change(|board| {
-        let mine = board.decision(id).and_then(|d| d.merging.as_ref()) == Some(claim);
-        let pull = board.pulls(id).into_iter().find(|p| p.key() == claim.1);
-        let (true, Some(pull)) = (mine, pull) else {
+        if board.decision(id).and_then(|d| d.merging.as_ref()) != Some(claim) {
             return (Step::Over(false), None);
-        };
+        }
+        let facts = board.pull(id, &claim.1).map(|pr| pr.fingerprint());
         let (mut step, mut merged) = (Step::Over(true), None);
         board.edit_decision(id, |d| {
             let by = d.by.clone();
             let kind = d.decision.kind;
-            let at = |h: &&mut _| same(h, &pull.repository, pull.number);
+            let at = |h: &&mut DecidedPr| h.key() == claim.1;
             let Some(entry) = d.decision.heads.iter_mut().find(at) else {
                 d.merging = None;
                 return;
             };
-            if pull.state == PrState::Merged {
-                (d.merging, d.error) = (None, None);
-                // Another commit was merged by somebody else.
-                if pull.head == entry.head {
-                    entry.result = Some(PrResult::Merged);
-                    entry.result_at = Some(now);
+            match &read {
+                Some(Err(reason)) => {
+                    d.error = Some(reason.as_str().to_owned());
+                    entry.failed(now);
+                    return;
+                }
+                Some(Ok((PrState::Merged, head))) => {
+                    (d.merging, d.error, entry.tries) = (None, None, None);
+                    // Another commit was merged by somebody else.
+                    if head.as_ref().is_some_and(|head| *head != entry.head) {
+                        return;
+                    }
+                    (entry.result, entry.result_at) = (Some(PrResult::Merged), Some(now));
+                    (entry.reason, entry.refused_facts) = (None, None);
                     step = Step::Again;
                     merged = Some(Merged {
                         actor: by.map_or(RUNTIME_ACTOR.to_owned(), |(user, _)| user),
@@ -501,25 +575,28 @@ fn record(
                             _ => format!("{}@{} approved", claim.1, entry.head),
                         },
                     });
+                    return;
                 }
-                return;
-            }
-            if let Some(reason) = unread {
-                d.error = Some(reason.as_str().to_owned());
-                return;
+                Some(Ok(_)) | None => {}
             }
             match sent {
                 // GitHub says it merged and does not show it yet: the claim ends with a later read.
-                Sent::Accepted => return,
-                Sent::Refused(reason) => {
+                Some(Sent::Accepted) => return,
+                Some(Sent::Refused(reason)) => {
                     entry.result = Some(PrResult::Refused);
                     entry.result_at = Some(now);
                     entry.reason = Some(reason.clone());
-                    entry.refused_facts = Some(pull.fingerprint());
+                    entry.refused_facts = facts;
+                    (d.error, entry.tries) = (None, None);
                 }
-                Sent::Unsent | Sent::Unknown => {}
+                Some(Sent::Unsent(reason) | Sent::Unknown(reason)) => {
+                    d.error = Some(reason.clone());
+                    entry.failed(now);
+                }
+                // The claim was the wait.
+                None => d.error = None,
             }
-            (d.merging, d.error) = (None, None);
+            d.merging = None;
         });
         (step, merged)
     })?;
@@ -530,7 +607,8 @@ fn record(
 }
 
 /// Closes what a decision left behind: the pull requests of a rejected item (FR-045), and the unit
-/// of an item that is over by a decision (FR-043). Each is tried until GitHub answers.
+/// of an item that is over by a decision (FR-043). Each is tried, ever less often, until GitHub
+/// answers.
 fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
     let board = env.board()?;
     let units = env.queue.units.units().map_err(internal)?;
@@ -569,21 +647,22 @@ fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
             continue;
         }
         for (at, entry) in d.decision.heads.iter().enumerate() {
-            if entry.result.is_some() {
+            if entry.result.is_some() || !entry.is_due((env.clock)()) {
                 continue;
             }
+            // No token, no request: it goes on once there is one.
             let Ok(target) = (env.target)(&task.task.project, &entry.repository) else {
                 continue;
             };
             let (result, reason) = match close(&*target.gh, &target.repo, entry.number) {
-                Sent::Accepted => (PrResult::Closed, None),
-                Sent::Refused(reason) => (PrResult::Refused, Some(reason)),
-                Sent::Unsent | Sent::Unknown => continue,
+                Sent::Accepted => (Some(PrResult::Closed), None),
+                Sent::Refused(reason) => (Some(PrResult::Refused), Some(reason)),
+                Sent::Unsent(reason) | Sent::Unknown(reason) => (None, Some(reason)),
             };
             let now = (env.clock)();
-            env.change(|b| b.note_result(&d.decision.id, at, result, reason, now))?;
+            env.change(|b| b.note_close(&d.decision.id, at, result, reason, now))?;
             let actor = d.by.as_ref().map_or(RUNTIME_ACTOR, |(user, _)| user);
-            if result == PrResult::Closed {
+            if result == Some(PrResult::Closed) {
                 let detail = format!("{}#{}", entry.repository, entry.number);
                 (env.audit)(actor, "item.pr_closed", &d.task, &detail);
             }
