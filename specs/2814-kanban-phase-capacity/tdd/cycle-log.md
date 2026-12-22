@@ -218,3 +218,9 @@ that it was written first.
   pr_monitors 112 of 112; `micold-core --lib orchestrator::` 504 of 504; protocol jest 425 of 425; clippy of the three crates clean.
 - `ws_board_contract` failed in 2 of 11 runs under load, one of them read: `remove_task_dependency` (M2) writes the edge and the
   mark in two steps and the feed can see the row between them. Not of these fixes.
+
+## M3: the red kind run of K3 (D70)
+
+- Red: `the_worker_of_an_item_that_was_decided_before_it_was_parked_is_stopped_once`, no stop where one was expected, for the approval;
+  the loop ended there, so the two rejections were not seen red.
+- Green: orchestrator suite 924 of 924 on both dialects; clippy of micold-daemon and micold-e2e clean. K3 compiles; its kind run is CI's.

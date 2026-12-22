@@ -1355,6 +1355,12 @@ decisions:
     evidence: "db/board.rs, rules_unknown; board/decision.rs, rule"
   - id: D70
     phase: milestones
+    question: "K3's first run: a binding is left on daemon-1 after the merge. Is the test or the code wrong?"
+    answer: "Both. Code: parking needs two looks, an approval seconds after REVIEW/SHIP is faster, the item ends, and the looks go over open items only, so the worker ran on and held a slot for ever (FR-030). Its session is stopped now once its turn is over, once, also after a rejection; units.parked_at of a closed unit notes it. Test: it looked at once, and named closed units by project / worktree, which finds live ones only; it waits up to 60 s and names them by session. The failure in queue.rs follows from it by the placement rule: the leaked worker filled daemon-1's gate of one, and the coordinator leaves no room for a worker on daemon-0"
+    by: agent-resolved
+    evidence: "jobs 157905613690 and 157969058750; board_sessions.rs, stop_closed; micold-core placement.rs, room"
+  - id: D70
+    phase: milestones
     question: "What is read to end a claim (review A F2, F3)?"
     answer: "The claimed pull request itself, by its name, whether or not a monitor polls it or a newer one took its place. A merge that was never sent is read by nobody: a person who merged meanwhile is not taken for the runtime"
     by: agent-resolved
@@ -1444,6 +1450,8 @@ handover: |
   m3-pr-body.md there). The PR needs the label run-e2e: K3 has never run. T042 and T055 are ticked once it is green on kind.
   Red CI round 1 (run 51141845443, web client e2e): coordinator-board.spec.ts still counted 2 items in REVIEW/SHIP; the shared scenario has 8 since
   0a898278b. The spec now counts 8 and reads the five new waits; its chromium run is green here, Firefox and WebKit are left to CI.
+  Red CI round 2 (kind, K3 and queue.rs:289, both runs): D70. Orchestrator suite 924 of 924 on both dialects; K3 itself does not run here, and its
+  steps after the first merge have never run anywhere: the kind job has to show board:: and queue:: green.
   M4 UI starts from what is there: decideTask, retryMerge and requireApproval in packages/protocol, the mock with setReviewRequired, the texts of the
   refusals and of the new causes in en and pl; TaskRow.decision, review_overdue, merged_without_approval, PrRow.head_full, ProjectBoard.require_approval.
   Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh [filters] runs the
@@ -1454,6 +1462,7 @@ handover: |
   the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
 escalation: None.
 followups:
+  - "An item merged on GitHub, not by the runtime, before its worker is parked keeps that worker running (FR-030), as D70 covers decisions only; its unit also waits for close_unit. Read in the code, not seen; close-out unit"
   - "Flaky, M2 code: ws_board_contract sees the row between the two writes of remove_dependency (queue.rs: set_after, then advance), in about 1 of 7 runs under load. One board transaction for both fixes it; close-out unit"
   - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"
   - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; close-out unit"
