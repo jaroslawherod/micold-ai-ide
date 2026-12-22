@@ -97,9 +97,16 @@ jobs:
       # `test-build` archives the tests once and `test` runs a partition of the archive per shard).
       shards: ${{ steps.verdict.outputs.shards }}
       shard_matrix: ${{ steps.verdict.outputs.shard_matrix }}
-      # #2475: the e2e jobs (e2e-images and the jobs that load its images, client-e2e-stack) run when this is true: on
-      # every event but a pull request, and (#2633) on every pull request that is not documentation-only (a label forces it too).
+      # #2826: the e2e jobs are planned by path (scripts/ci-plan.sh, scripts/ci-e2e-map.txt). `run_e2e` is true when the plan
+      # needs the e2e images (so any kind job); the others say which job families run. A push, the nightly, a dispatch and the
+      # `full-ci` and `run-e2e` labels select everything; `browsers` is chromium alone on a pull request.
       run_e2e: ${{ steps.verdict.outputs.run_e2e }}
+      e2e_kube: ${{ steps.verdict.outputs.e2e_kube }}
+      e2e_prod: ${{ steps.verdict.outputs.e2e_prod }}
+      e2e_policy: ${{ steps.verdict.outputs.e2e_policy }}
+      e2e_compose: ${{ steps.verdict.outputs.e2e_compose }}
+      e2e_sandbox: ${{ steps.verdict.outputs.e2e_sandbox }}
+      browsers: ${{ steps.verdict.outputs.browsers }}
       # #2568: `mutants` runs on a pull request labeled `run-mutants` (or `full-ci`/`ci:full`), on a dispatch and nightly.
       run_mutants: ${{ steps.verdict.outputs.run_mutants }}
     steps:
@@ -114,7 +121,8 @@ jobs:
           # existing run replays the original event payload and would not see the new label. `ci:full`
           # is an alias (#2382): it forces `rust=true` and every job on.
           GH_TOKEN: ${{ github.token }}
-          E2E_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
+          # #2826: the `run-e2e` label asks for every e2e target in every browser (the plan reads it as CI_PLAN_E2E_FULL).
+          CI_PLAN_E2E_FULL: ${{ contains(github.event.pull_request.labels.*.name, 'run-e2e') }}
           MUTANTS_LABEL: ${{ contains(github.event.pull_request.labels.*.name, 'run-mutants') }}
           FORCE_FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'full-ci') || contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: |
@@ -141,11 +149,6 @@ jobs:
           scripts/classify-change.sh "$BASE" HEAD 2> "$RUNNER_TEMP/offenders.txt" \
             | tee -a "$GITHUB_OUTPUT"
           echo "full_ci=$FORCE_FULL_CI" >> "$GITHUB_OUTPUT"
-          # #2633: e2e on every pull request that is not documentation-only (it was on demand, #2475). The
-          # `run-e2e` and `full-ci` labels still force it (harmless now); a docs-only pull request skips it.
-          docs_only="$(sed -n 's/^docs_only=//p' "$GITHUB_OUTPUT" | tail -n1)"
-          if [ "${{ github.event_name }}" != pull_request ] || [ "$FORCE_FULL_CI" = true ] \
-            || [ "$E2E_LABEL" = true ] || [ "$docs_only" != true ]; then echo "run_e2e=true"; else echo "run_e2e=false"; fi >> "$GITHUB_OUTPUT"
           # #2568: mutants on demand: the `run-mutants` label (or full-ci), a dispatch, or the nightly.
           # A pull request without the label, and a push, skip them (advisory).
           if [ "${{ github.event_name }}" = workflow_dispatch ] || [ "${{ github.event_name }}" = schedule ] || { [ "${{ github.event_name }}" = pull_request ] \
@@ -156,6 +159,17 @@ jobs:
           plan="$(scripts/ci-plan.sh "$BASE" HEAD 2> "$RUNNER_TEMP/plan-reasons.txt")" && plan="$(jq -c . <<<"$plan")" || plan=""
           export PLAN="$plan"
           echo "plan=$plan" >> "$GITHUB_OUTPUT"
+          # #2826: which e2e jobs the plan runs (a doubt, or no plan, runs them all).
+          sel() { if scripts/ci-plan-select.sh "$@"; then echo true; else echo false; fi; }
+          {
+            echo "run_e2e=$(sel e2e-job images)"
+            echo "e2e_kube=$(sel e2e-job kube-e2e)"
+            echo "e2e_prod=$(sel e2e-job kube-prod-e2e)"
+            echo "e2e_policy=$(sel e2e-job kube-policy)"
+            echo "e2e_compose=$(sel e2e-job compose-example)"
+            echo "e2e_sandbox=$(sel e2e-job sandbox)"
+            echo "browsers=$(scripts/ci-plan-select.sh browsers)"
+          } >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh client-needed; then echo "plan_client=true"; else echo "plan_client=false"; fi >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh shell-needed; then echo "plan_shell=true"; else echo "plan_shell=false"; fi >> "$GITHUB_OUTPUT"
@@ -287,7 +301,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # local-stack-migrate.test.sh reads the fixture pin commit
+          fetch-depth: 0  # some suites read the history
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -401,7 +415,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        browser: [chromium, firefox, webkit]
+        # #2826: chromium alone on a pull request; main, the nightly, a dispatch and the `run-e2e` and `full-ci` labels run all three.
+        browser: ${{ fromJSON(needs.classify.outputs.browsers || '["chromium","firefox","webkit"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/peak-memory
@@ -447,79 +462,6 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # #1732 (T039, SC-001, SC-006, US3.3): the web client against the real stack, `mise run
-  # client-e2e-stack` step by step: scripts/local-stack.sh in process mode (the orchestrator, one
-  # daemon with the demo seed, the real web export) and Playwright in Chromium, Firefox and WebKit. Gated like
-  # client-e2e; the daemon build is what it adds. #2633: one job per browser (matrix), each building the
-  # daemon (cache hit) and running its own Playwright project.
-  client-e2e-stack:
-    name: web client e2e on the real stack (${{ matrix.browser }})
-    needs: classify
-    if: >-
-      ${{ !cancelled()
-      && needs.classify.result == 'success'
-      && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 20 # #2633: one browser per job (the three in one job took 15 min, 11 of them Playwright)
-    strategy:
-      fail-fast: false
-      matrix:
-        browser: [chromium, firefox, webkit]
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' && matrix.browser == 'chromium' }}
-      - run: corepack enable
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: "24"
-          cache: pnpm
-          cache-dependency-path: pnpm-lock.yaml
-      - run: pnpm install --frozen-lockfile
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ~/.cache/ms-playwright
-          key: playwright-${{ runner.os }}-${{ matrix.browser }}-${{ hashFiles('pnpm-lock.yaml') }}
-      - name: Playwright browsers
-        run: scripts/playwright-install.sh ${{ matrix.browser }}
-      # The several-repository harness cases (#2778) drive the real CLI at the orchestrator image's pin.
-      - name: Claude Code CLI at the image's pin
-        run: npm install -g --omit=dev "@anthropic-ai/claude-code@$(sed -n 's/^ARG CLAUDE_CODE_VERSION=//p' Dockerfile.orchestrator)"
-      - name: Web export for ws://127.0.0.1:8730/api/ws
-        env:
-          EXPO_PUBLIC_ORCHESTRATOR_URL: ws://127.0.0.1:8730/api/ws
-          # The e2e build exposes each terminal's buffer to the tests (TerminalView.web.tsx).
-          EXPO_PUBLIC_E2E: "1"
-        run: pnpm --filter @micold/client web:export
-      - name: Build the daemon (with the invite hook) and the fake identity provider
-        run: |
-          cargo build -p micold-daemon --features auth-test-control
-          cargo build -p micold-e2e --bin micold-fake-idp
-      - name: The local-stack script's own cases
-        run: scripts/tests/local-stack.test.sh
-      - name: Playwright on the real stack
-        run: |
-          target="$(scripts/build-lock.sh --print-target-dir)"
-          case "$target" in /*) ;; *) target="$PWD/$target" ;; esac
-          MICOLD_LOCAL_DAEMON_BIN="$target/debug/micold-daemon" \
-            MICOLD_LOCAL_FAKE_IDP_BIN="$target/debug/micold-fake-idp" \
-            MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist" pnpm --filter @micold/client e2e:stack --project=${{ matrix.browser }}
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ !cancelled() }}
-        with:
-          name: client-e2e-stack-${{ matrix.browser }}
-          path: |
-            apps/client/playwright-report-stack/
-            apps/client/test-results/
-          if-no-files-found: ignore
-          retention-days: 7
-
-  # Feature 806 (FR-009): the two static Linux daemons every package carries, built once here on
-  # Linux and handed to the jobs that need them as an artifact.
   # #2382 M4b: fail fast. The cheap checks (`fmt + clippy`, and the web client's lint, typecheck and
   # Jest) no longer gate the slow jobs through `needs:`: everything starts at once, and a red cheap
   # check cancels the rest of the run instead. `ci complete` still runs (`if: always()`) and blocks on
@@ -546,32 +488,9 @@ jobs:
           echo "A cheap check failed (classify \`$CLASSIFY\`, fmt + clippy \`$LINT\`, shell suites \`$SHELLSUITES\`, web client \`$CLIENT\`): the slow jobs of this run were cancelled." | tee -a "$GITHUB_STEP_SUMMARY"
           gh run cancel "$RUN_ID" --repo "$REPO" || echo "::warning::could not cancel run $RUN_ID; the slow jobs run on"
 
-  linux-daemons:
-    name: static Linux daemons (musl)
-    needs: classify
-    if: needs.classify.outputs.docs_only != 'true' && needs.classify.outputs.plan_rust == 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        with:
-          save-if: ${{ github.ref == 'refs/heads/main' }}
-      - uses: ./.github/actions/install-zigbuild
-      - name: Build the Linux daemons
-        run: |
-          rustup target add x86_64-unknown-linux-musl aarch64-unknown-linux-musl
-          scripts/remote-daemon-bundle.sh --out target/remote-daemon
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: linux-daemons
-          path: target/remote-daemon/micold-daemon-linux-*
-          retention-days: 7
 
   # #2382 M4b: the Rust tests start at once, in parallel with the cheap checks (`fail-fast` cancels
-  # them when one goes red); they no longer wait on `lint`, or on the musl daemons, whose artifact
-  # they never read. Two jobs:
+  # them when one goes red); they no longer wait on `lint`. Two jobs:
   # - `test-build`, only when the plan shards the tests (`shards` > 1, a large affected set): builds
   #   the instrumented tests once into a nextest archive.
   # - `test`, one leg per shard: with one shard it builds and runs the selected suites itself; with
@@ -937,13 +856,33 @@ jobs:
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: scripts/mutants-report.sh mutants-artifacts
 
-  # #2623: the `sandbox-real-runtime` and `ssh-real-runtime` tests, built once into a nextest
-  # archive that `sandbox-runtime` and `ssh-remote` run from. Each of those jobs used to compile
-  # the workspace itself (rust-cache never caches the workspace's own crates): on main run
-  # 49654359833 that was 1m45 (core, debug) + 10m15 (daemon, release) of sandbox's 19 min and 5m43
-  # of sshd's 14. One build now, under the `real-runtime` profile (Cargo.toml: release-like, no
-  # debug assertions, the workspace crates at opt-level 1), of only the real-runtime targets. It runs
-  # when either job below does, so its condition is the union of theirs.
+
+
+  # Constitution Principle VII: documentation ships and is verified in CI.
+  # Feature 021 (FR-027): the restructuring treats the existing suite as its behavior
+  # specification, which only works while the assertions are frozen.
+  #
+  # The job runs on every branch, but the rule it enforces does not apply to every branch: FR-027
+  # binds changes made *for feature 021*, and every other feature owns its own expectations. The
+  # script decides that for itself and reports without failing when out of scope (spec.md Q3).
+  #
+  # Blocking as of T074, and the thing that made that possible is not a lower false-positive rate
+  # -- it is that a false positive can now be answered. FR-027 forbids expectations being relaxed,
+  # rewritten or deleted; it cannot forbid an assertion's *spelling* changing when the thing it
+  # names changes shape, and spec.md Q3 refuses to let the check guess which is which. So a removal
+  # is either reinstated or adjudicated in specs/021-mvu-slice-architecture/assertion-adjudications.md,
+  # under a heading naming the task and with the reason, and the check re-verifies every entry
+  # against the current tree on every run: an adjudication whose assertion is no longer missing
+  # fails just as loudly. Scope still applies -- out of scope this reports in full and exits 0, so
+  # a concurrent feature is told what it did to the suite without being blocked.
+
+
+  # #2623: the `sandbox-real-runtime` tests, built once into a nextest archive that `sandbox-runtime`
+  # runs from (the job used to compile the workspace itself: rust-cache never caches the workspace's
+  # own crates). Built under the `real-runtime` profile (Cargo.toml: release-like, no debug assertions,
+  # the workspace crates at opt-level 1), of only the real-runtime targets. #2826: it and the job below
+  # run when the plan selects the sandbox (a change under the sandbox code or its image), and on main,
+  # the nightly and a dispatch.
   real-runtime-build:
     name: build the real-runtime test archive
     needs: classify
@@ -951,9 +890,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && (needs.classify.outputs.run_e2e == 'true'
-          || github.event_name != 'pull_request'
-          || needs.classify.outputs.daemon_runtime == 'true') }}
+      && needs.classify.outputs.e2e_sandbox == 'true' }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -966,18 +903,15 @@ jobs:
         with:
           system: "false"
           llvm-cov: "false"
-      # Only the targets the two jobs run: `--test 'sandbox_real_*'` (a cargo glob; micold-core's
-      # and micold-daemon's) and the daemon's `ssh_real` binary. The jobs filter on test names
-      # (`sandbox_real_`, `ssh_real_`), and every test those names match lives in these targets:
-      # the old `cargo test ... sandbox_real_` / `ssh_real_` runs over every target of the crate
-      # matched nothing in any other (0 passed in each). Both features in one build: they only
-      # gate test code, except `ssh-real-runtime`'s fixture version (micold-core build.rs), which
-      # is the cargo version unless MICOLD_FIXTURE_VERSION_SUFFIX is set, and it is not here.
+      # Only the targets the job runs: `--test 'sandbox_real_*'` (a cargo glob; micold-core's and
+      # micold-daemon's). The job filters on test names (`sandbox_real_`), and every test that name
+      # matches lives in these targets. #2826: the remote-daemon-over-sshd job is gone (containers
+      # are the supported runtime), so the `ssh_real` target is no longer built.
       - name: Build and archive the real-runtime tests
         run: >-
           cargo nextest archive --cargo-profile real-runtime -p micold-core -p micold-daemon
-          --features micold-core/sandbox-real-runtime,micold-daemon/sandbox-real-runtime,micold-daemon/ssh-real-runtime
-          --test 'sandbox_real_*' --test ssh_real
+          --features micold-core/sandbox-real-runtime,micold-daemon/sandbox-real-runtime
+          --test 'sandbox_real_*'
           --archive-file real-runtime-archive.tar.zst
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -1006,7 +940,7 @@ jobs:
       ${{ !cancelled()
       && needs.classify.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true'
+      && needs.classify.outputs.e2e_sandbox == 'true'
       && needs.real-runtime-build.result == 'success' }}
     runs-on: ubuntu-latest
     steps:
@@ -1081,40 +1015,6 @@ jobs:
   # against the current tree on every run: an adjudication whose assertion is no longer missing
   # fails just as loudly. Scope still applies -- out of scope this reports in full and exits 0, so
   # a concurrent feature is told what it did to the suite without being blocked.
-
-  # Feature 489. The remote daemon is reached with the user's own `ssh`; this job runs the
-  # `ssh_real_*` tests against a rootless `sshd` on loopback (no root, no container). The argv
-  # builders are covered by the `test` job.
-  ssh-remote:
-    name: remote daemon over a real sshd (linux)
-    # #2382 M4b: starts at once; a red cheap check cancels it (`fail-fast`). #2623: its tests come
-    # from `real-runtime-build`'s archive, so it compiles nothing but the stale-daemon fixture.
-    needs: [classify, real-runtime-build]
-    # #2527: ~19 min, the longest job of a run, and the `micold-daemon-runtime` path gate (#954) does
-    # not spare most pull requests (any change under crates/micold-core or crates/micold-daemon sets
-    # it). So, like the e2e jobs (#2475), it runs on every code pull request (#2633; was on demand,
-    # label `run-e2e`), on main pushes, the nightly and the release dispatch always
-    # run it, so nothing it tests is dropped. A skipped job satisfies `ci-complete`. An unset output
-    # (classify failed) is not 'true', but then `docs_only` is unset too and `classify` itself is
-    # red, which blocks `ci-complete`.
-    if: >-
-      ${{ !cancelled()
-      && needs.classify.result == 'success'
-      && needs.classify.outputs.docs_only != 'true'
-      && (github.event_name != 'pull_request' || needs.classify.outputs.daemon_runtime == 'true')
-      && needs.real-runtime-build.result == 'success' }}
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - uses: ./.github/actions/peak-memory
-      # The toolchain stays: the stale-daemon fixture (tests/ssh_real_support/stale_daemon.rs)
-      # builds two more daemons with cargo, into target dirs of their own, as it always did.
-      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
-      - uses: ./.github/actions/extract-real-runtime-archive
-      - name: Install the OpenSSH server
-        run: sudo apt-get update && sudo apt-get install -y openssh-server
-      - name: Run the real-sshd tests
-        run: scripts/ci-real-runtime-tests.sh 'package(micold-daemon) & test(ssh_real_)'
 
   kube-chart:
     name: helm chart and orchestrator image (linux)
@@ -1228,7 +1128,8 @@ jobs:
       && needs.classify.result == 'success'
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
+      && needs.classify.outputs.run_e2e == 'true'
+      && needs.classify.outputs.e2e_kube == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25 # #2473: a shard runs ~10 to 14 min with the images prebuilt; was 30 (#2427), 40 for the serial job (#2277)
     strategy:
@@ -1267,10 +1168,18 @@ jobs:
             provisioner: "1"
           # #2689: the crd backend's daemon listener (ci/listener.yaml, scripts/e2e-kind-listener.sh): CRDs
           # applied, add/start/stop/remove through DaemonInstance objects, RBAC, repair and the leak check.
+          # #2830: the steps took 24 to 25 min on one cluster, so they run in two parts on a cluster each (the parts are
+          # listed in scripts/e2e-kind-listener.sh; e2e-images.test.sh checks that both exist): `listener` ~14 min, `listener2` ~16.
           - shard: listener
             suites: ops
             matrix: "0"
             listener: "1"
+            listener_part: a
+          - shard: listener2
+            suites: ops
+            matrix: "0"
+            listener: "1"
+            listener_part: b
           # #2460: coordinators' dedicated pods (ci/listener.yaml + ci/coordinator.yaml,
           # scripts/e2e-kind-coordinator.sh): C4..C6, one pod per coordinator, three bounded attempts.
           - shard: coordinator
@@ -1279,20 +1188,33 @@ jobs:
             coordinator: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # #2826: a leg only runs when the plan selects it (scripts/ci-plan-select.sh e2e-shard); the others stop here, cheaply.
+      - id: pick
+        env:
+          PLAN: ${{ needs.classify.outputs.plan }}
+        run: |
+          if scripts/ci-plan-select.sh e2e-shard kube-e2e "${{ matrix.shard }}"; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; echo "not selected by the plan: ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: ./.github/actions/peak-memory
+        if: steps.pick.outputs.run == 'true'
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        if: steps.pick.outputs.run == 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.pick.outputs.run == 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install kind, kubectl and helm at pinned versions
+        if: steps.pick.outputs.run == 'true'
         run: |
           set -euo pipefail
           scripts/install-kube-tools.sh kind kubectl helm websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - name: The harness's own cases
+        if: steps.pick.outputs.run == 'true'
         run: scripts/tests/e2e-kind.test.sh
       - uses: ./.github/actions/load-e2e-images
+        if: steps.pick.outputs.run == 'true'
       - name: Run the kind end-to-end suites
+        if: steps.pick.outputs.run == 'true'
         env:
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
@@ -1300,13 +1222,14 @@ jobs:
           MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
           MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
           MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}
+          MICOLD_E2E_LISTENER_PART: ${{ matrix.listener_part }}
           MICOLD_E2E_COORDINATOR: ${{ matrix.coordinator || '0' }}
           # #2473: extra libtest arguments of a split suite (see the shards above); empty runs the whole suite.
           MICOLD_E2E_ARGS_tokens: ${{ matrix.tokens_args }}
           MICOLD_E2E_ARGS_auth: ${{ matrix.auth_args }}
         run: scripts/e2e-kind.sh
       - name: Upload the failure logs
-        if: failure()
+        if: (failure()) && steps.pick.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kube-e2e-logs-${{ matrix.shard }}
@@ -1326,79 +1249,76 @@ jobs:
       && needs.classify.result == 'success'
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
+      && needs.classify.outputs.run_e2e == 'true'
+      && needs.classify.outputs.e2e_prod == 'true' }}
     runs-on: ubuntu-latest
     # Every shard is capped at 25 minutes (#2657 SC-008, T037: never a longer timeout; the target is 20), which the registry's test
     # pins. What does not fit moves to another shard: measured on recent main runs, `prod` took 3 min, `local` 24 to 27 and `upgrade`
     # 31 to 33, so each of those two is split in parts that run as shards of their own, each on its own kind cluster (per shard,
     # `phase <name> <n>s` lines and a table at its end give the timing; ~15 to 17 min for `local-a`/`local-b`, ~14 for each `upgrade-*`).
     timeout-minutes: 25
-    # #2657 M1, M2, T037: one job, one matrix. `upgrade-a`, `upgrade-b` and `upgrade-c` carry a sidecar-layout local stack over
-    # (scripts/e2e-kind-upgrade.sh, MICOLD_E2E_PART=a|b|c: a is S5, M1..M7, M9; b is M3b, (b) and (c) of M3; c is M8; b and c redo M1, M2
-    # as their start, as their data copies are what they act on). `prod` is the production path (scripts/e2e-kind-prod.sh, rows
+    # #2657 M1, T037 (#2826 dropped the carry-over shards): one job, one matrix. `prod` is the production path (scripts/e2e-kind-prod.sh, rows
     # P1..P8); `local-a` and `local-b` the kind-mode local stack on the same chart (scripts/e2e-kind-local.sh, MICOLD_E2E_PART=a|b:
     # a is S1..S4, L01..L09, L11..L14, L16, L17, B3; b is L10, L15, B1, B2); scripts/e2e-inventory.txt lists the rows of each and
     # scripts/tests/e2e-inventory.test.sh keeps the registry, the scripts, this matrix and the timeout together.
     strategy:
       fail-fast: false
       matrix:
-        shard: [prod, local-a, local-b, upgrade-a, upgrade-b, upgrade-c]
+        shard: [prod, local-a, local-b]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          # S5 (local-stack-migrate.test.sh) diffs the previous-release fixture against its pinned commit.
-          fetch-depth: ${{ matrix.shard == 'upgrade-a' && '0' || '1' }}  # a string: the number 0 is falsy in an expression
+      # #2826: a leg only runs when the plan selects it (scripts/ci-plan-select.sh e2e-shard); the others stop here, cheaply.
+      - id: pick
+        env:
+          PLAN: ${{ needs.classify.outputs.plan }}
+        run: |
+          if scripts/ci-plan-select.sh e2e-shard kube-prod-e2e "${{ matrix.shard }}"; then echo "run=true" >> "$GITHUB_OUTPUT"; else echo "run=false" >> "$GITHUB_OUTPUT"; echo "not selected by the plan: ${{ matrix.shard }}" >> "$GITHUB_STEP_SUMMARY"; fi
       - uses: ./.github/actions/peak-memory
+        if: steps.pick.outputs.run == 'true'
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        if: steps.pick.outputs.run == 'true'
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        if: steps.pick.outputs.run == 'true'
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Install kind, kubectl, helm and the pinned cluster manifests
+        if: steps.pick.outputs.run == 'true'
         run: |
           set -euo pipefail
           scripts/install-kube-tools.sh kind kubectl helm gateway-api envoy-gateway cloudnative-pg websocat
           echo "$HOME/.local/bin" >> "$GITHUB_PATH"
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.pick.outputs.run == 'true'
         with:
           node-version: "24"
       - name: The registry's own cases
+        if: steps.pick.outputs.run == 'true'
         run: scripts/tests/e2e-inventory.test.sh
-      - name: The local stack's helper suites (secrets, enrollment, sidecar fixture, doctor, session probe)
-        if: matrix.shard == 'local-a'
+      - name: The local stack's helper suites (secrets, enrollment, doctor, session probe)
+        if: (matrix.shard == 'local-a') && steps.pick.outputs.run == 'true'
         run: |
           set -euo pipefail
           scripts/tests/local-stack-secrets.test.sh
-          scripts/tests/chart-local-sidecar.test.sh
           scripts/tests/local-stack-doctor.test.sh
           scripts/tests/local-stack-session-probe.test.sh
           node --test scripts/tests/local-stack-enroll.test.mjs
-      - name: The carry-over's verify script cases
-        if: matrix.shard == 'upgrade-a'
-        run: node --test scripts/tests/local-stack-verify.test.mjs
       - uses: ./.github/actions/load-e2e-images
+        if: steps.pick.outputs.run == 'true'
       - name: Run the production-path end to end (rows P1..P8, the harness's own cases first)
-        if: matrix.shard == 'prod'
+        if: (matrix.shard == 'prod') && steps.pick.outputs.run == 'true'
         env:
           MICOLD_NO_BUILD_LOCK: "1"
         run: scripts/e2e-kind-prod.sh
       - name: Run the local stack end to end (part a rows S1..S4, L01..L09, L11..L14, L16, L17, B3, part b rows L10, L15, B1, B2)
-        if: startsWith(matrix.shard, 'local-')
+        if: (startsWith(matrix.shard, 'local-')) && steps.pick.outputs.run == 'true'
         env:
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_PREBUILT: "1"
           DOCKER_BUILDKIT: "1"
           SHARD: ${{ matrix.shard }}
         run: MICOLD_E2E_PART="${SHARD##*-}" scripts/e2e-kind-local.sh
-      - name: Run the carry-over end to end (part a rows S5, M1..M7, M9, part b row M3b, part c row M8)
-        if: startsWith(matrix.shard, 'upgrade-')
-        env:
-          MICOLD_NO_BUILD_LOCK: "1"
-          MICOLD_E2E_PREBUILT: "1"
-          DOCKER_BUILDKIT: "1"
-          SHARD: ${{ matrix.shard }}
-        run: MICOLD_E2E_PART="${SHARD##*-}" scripts/e2e-kind-upgrade.sh
       - name: Upload the failure logs
-        if: failure()
+        if: (failure()) && steps.pick.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: kube-prod-e2e-logs-${{ matrix.shard }}
@@ -1416,7 +1336,8 @@ jobs:
       && needs.classify.result == 'success'
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
+      && needs.classify.outputs.run_e2e == 'true'
+      && needs.classify.outputs.e2e_policy == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1454,7 +1375,8 @@ jobs:
       && needs.classify.result == 'success'
       && needs.e2e-images.result == 'success'
       && needs.classify.outputs.docs_only != 'true'
-      && needs.classify.outputs.run_e2e == 'true' }}
+      && needs.classify.outputs.run_e2e == 'true'
+      && needs.classify.outputs.e2e_compose == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -1620,7 +1542,7 @@ jobs:
   # repository.
   ci-complete:
     name: ci complete
-    needs: [classify, lint, shell, fail-fast, client, client-e2e, client-e2e-stack, test-build, test, test-extras, linux-daemons, real-runtime-build, sandbox-runtime, ssh-remote, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, diff-coverage, mutants]
+    needs: [classify, lint, shell, fail-fast, client, client-e2e, test-build, test, test-extras, real-runtime-build, sandbox-runtime, kube-chart, e2e-images, kube-e2e, kube-prod-e2e, kube-policy, compose-example, assertions, docs, diff-coverage, mutants]
     # Load-bearing. Without it the implicit `success()` applies, so this job would be *skipped*
     # whenever a covered job failed -- and a skipped check reports success. The gate would go green
     # exactly when the run went red. `crates/micold-core/tests/ci_gate_covers_every_job.rs` asserts
@@ -1650,7 +1572,6 @@ jobs:
           SHELLSUITES: ${{ needs.shell.result }}
           CLIENT: ${{ needs.client.result }}
           CLIENTE2E: ${{ needs.client-e2e.result }}
-          CLIENTE2ESTACK: ${{ needs.client-e2e-stack.result }}
           TEST: ${{ needs.test.result }}
           TESTEXTRAS: ${{ needs.test-extras.result }}
           # #2382 M4b: the archive job is a Rust job when the plan shards (SHARDS > 1); `fail-fast`
@@ -1658,19 +1579,15 @@ jobs:
           TESTBUILD: ${{ needs.test-build.result }}
           FAILFAST: ${{ needs.fail-fast.result }}
           SHARDS: ${{ needs.classify.outputs.shards }}
-          LINUXDAEMONS: ${{ needs.linux-daemons.result }}
           # #2623: the archive the two jobs below run from.
           REALRUNTIMEBUILD: ${{ needs.real-runtime-build.result }}
           SANDBOX: ${{ needs.sandbox-runtime.result }}
-          SSHREMOTE: ${{ needs.ssh-remote.result }}
           KUBECHART: ${{ needs.kube-chart.result }}
           E2EIMAGES: ${{ needs.e2e-images.result }}
           KUBEE2E: ${{ needs.kube-e2e.result }}
           KUBEPRODE2E: ${{ needs.kube-prod-e2e.result }}
           KUBEPOLICY: ${{ needs.kube-policy.result }}
           COMPOSEEXAMPLE: ${{ needs.compose-example.result }}
-          # #2475: whether the e2e jobs were asked for; the verdict names the ones that were skipped.
-          RUN_E2E: ${{ needs.classify.outputs.run_e2e }}
           DOCS: ${{ needs.docs.result }}
           ASSERTIONS: ${{ needs.assertions.result }}
           # #1931: the guardrails; whether each blocks is the workflow-level GUARDRAIL_* switch.
