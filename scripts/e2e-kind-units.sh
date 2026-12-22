@@ -60,26 +60,19 @@ un_events() {
 
 un_fail() { say "units: FAIL $*" >&2; note_rc 1; }
 
-# un_wait_respawn <unit> <old pid> <max s>: wait until the unit's claude runs under a new pid;
-# prints the seconds it took, or returns 1 when none came.
+# un_wait_respawn <unit> <old pid> <max s>: after a kill, wait for the unit's claude to be gone and
+# then to run again under a new pid; prints the seconds since the call, or returns 1 when none came.
 un_wait_respawn() {
-  local t0 now
+  local t0 now gone=0
   t0="$(date +%s)"
   for _ in $(seq 1 "$3"); do
     now="$(un_claude_pid "$1")"
-    if [ -n "$now" ] && [ "$now" != "$2" ]; then echo "$(( $(date +%s) - t0 ))"; return 0; fi
+    if [ -z "$now" ]; then gone=1
+    elif [ "$gone" = 1 ] && [ "$now" != "$2" ]; then echo "$(( $(date +%s) - t0 ))"; return 0
+    fi
     sleep 1
   done
   return 1
-}
-
-# un_dump <unit> <why>: the unit row, the daemon container's log tail and the orchestrator's lines
-# for the unit, on a failed step.
-un_dump() {
-  local pod
-  say "units: DIAG $2: unit row: $(co_psql "select row_to_json(u) from units u where id = $(un_sql_quote "$1")" 2>&1 | cut -c1-500)" >&2
-  pod="$(un_pod "$1" 2>/dev/null)" && say "units: DIAG daemon log ($pod): $(cok logs "$pod" -c daemon --tail=60 2>&1 | cut -c1-400 | tr '\n' '|')" >&2
-  say "units: DIAG orchestrator log for $1: $(k -n "${co_ns:-}" logs deployment/micold-orchestrator --tail=400 2>&1 | grep -F "$1" | tail -40 | cut -c1-400 | tr '\n' '|')" >&2
 }
 
 unit_ladder_steps() {
