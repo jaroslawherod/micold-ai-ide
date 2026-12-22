@@ -879,10 +879,11 @@ async fn serve_messages(
                 };
                 value["prs"] =
                     serde_json::Value::Array(super::pr_watch::link_done(&env, unit, &prs));
-                let told = super::pr_watch::reported_fresh(&tokens, &env, unit.record.id.as_str())?;
-                deliver_pointers(&tokens, &*directory, &handle, &told);
+                let told = super::pr_watch::reported_fresh(&tokens, &env, unit.record.id.as_str());
+                // The `done` and its links are stored also when the report is refused.
                 tokens.prs_wake.notify_one();
                 tokens.messages_changed();
+                deliver_pointers(&tokens, &*directory, &handle, &told?);
             }
         }
         if matches!(tool.as_str(), "report_done" | "answer_question") {
@@ -1122,7 +1123,7 @@ async fn serve_plan_invalid(
 /// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's
 /// session, or the coordinator's from its runtime row, on whichever daemon the snapshot places
 /// it. A failed delivery is logged; the message stays stored for the reader's next `read_inbox`. The
-/// pointers whose session is not placed now. **Blocking.**
+/// pointers that were not typed: their session is not placed now, or took none. **Blocking.**
 pub(super) fn deliver_pointers(
     tokens: &super::tokens::TokenService,
     directory: &dyn super::directory::LinkDirectory,
@@ -1167,6 +1168,7 @@ pub(super) fn deliver_pointers(
             handle.block_on(directory.send_prompt(&daemon, &session, &pointer.text, Vec::new()))
         {
             tracing::warn!(coordinator = %pointer.coordinator, error = %error.message, "pointer not delivered");
+            left.push(pointer.clone());
         }
     }
     left

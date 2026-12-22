@@ -183,10 +183,22 @@ impl SqlPrStore {
 
     /// The units that work on a task of a queue.
     pub fn item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        self.units_of_items("")
+    }
+
+    /// The units of the items that did not end.
+    pub fn open_item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        self.units_of_items(" AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship')")
+    }
+
+    fn units_of_items(
+        &self,
+        which: &str,
+    ) -> Result<std::collections::BTreeSet<String>, StoreError> {
         self.db.run(async {
-            sqlx::query(
-                "SELECT unit_id FROM queue_tasks WHERE tenant_id = $1 AND unit_id IS NOT NULL",
-            )
+            sqlx::query(&format!(
+                "SELECT unit_id FROM queue_tasks WHERE tenant_id = $1 AND unit_id IS NOT NULL{which}"
+            ))
             .bind(self.tenant())
             .fetch_all(self.db.pool())
             .await?

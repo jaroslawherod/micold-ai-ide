@@ -3,6 +3,10 @@
 ALTER TABLE units ADD COLUMN parked_at BIGINT;
 ALTER TABLE units ADD COLUMN resume_started_at BIGINT;
 ALTER TABLE units ADD COLUMN resume_failures BIGINT NOT NULL DEFAULT 0;
+-- The new session of a replaced worker still waits for the brief and the plan.
+ALTER TABLE units ADD COLUMN brief_due BIGINT NOT NULL DEFAULT 0;
+-- The sessions (JSON) in the workspace before one was made to replace the worker's; null when none is.
+ALTER TABLE units ADD COLUMN replace_known TEXT;
 -- How often failed checks brought the item back, their summaries (JSON), and what already returned it (JSON).
 ALTER TABLE queue_tasks ADD COLUMN bounces BIGINT NOT NULL DEFAULT 0;
 ALTER TABLE queue_tasks ADD COLUMN failure_log TEXT;

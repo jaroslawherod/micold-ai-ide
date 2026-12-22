@@ -950,7 +950,11 @@ impl SqlQueueStore {
                 })
                 .count();
             let opened = done.moves.iter().any(|(_, c)| match c {
-                Change::Moved { to, .. } => *to > Phase::Plan,
+                Change::Moved {
+                    cause: MoveCause::StartFailed,
+                    ..
+                } => false,
+                Change::Moved { from, to, .. } => *from > Phase::Plan || *to > Phase::Plan,
                 Change::Ended { from, .. } => *from != Phase::Todo,
                 Change::Slot { .. } => false,
             });

@@ -451,7 +451,8 @@ fn event_body(
 /// Apply `read` to monitor `m` (FR-073, FR-074, FR-075): store each event (the coordinator's copy,
 /// and for `ci_failed` and `review_changes` one per linked unit's worker, `asker gone` when its
 /// session ended), then save the record from the version it was read at, then end the monitor when
-/// merged or closed. Events are stored before the record under the record's next version, so a
+/// merged or closed; one closed under an open item is read on, as it may be opened again (#2814
+/// FR-036). Events are stored before the record under the record's next version, so a
 /// crash between the two replays the same keys and stores nothing twice. The pointers to type and
 /// whether the record changed.
 pub fn apply_read(
@@ -557,7 +558,18 @@ fn apply_read_since(
             (!matches!(read, PrRead::Unreadable(_))).then_some(started),
         )
         .map_err(internal)?;
-    if matches!(next.state, PrState::Merged | PrState::Closed) {
+    let over = match next.state {
+        PrState::Open => false,
+        PrState::Merged => true,
+        PrState::Closed => {
+            let items = env.prs.open_item_units().map_err(internal)?;
+            let links = env.prs.links().map_err(internal)?;
+            !links
+                .iter()
+                .any(|l| l.monitor == m.id && items.contains(&l.unit))
+        }
+    };
+    if over {
         env.prs.end(&m.id, env.now).map_err(internal)?;
     }
     Ok((pointers, changed))

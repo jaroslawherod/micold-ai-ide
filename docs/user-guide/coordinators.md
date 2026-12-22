@@ -164,9 +164,9 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   | its worker waits for an answer | Answer the question. |
   | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
   | its checks failed too often | Answer the question under **Needs you**. |
-  | its worker failed, or stopped | Open **Worker** to see why; restart the session, or ask the coordinator to close the unit. |
+  | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes and the worker is told to go on. Or ask the coordinator to close the unit. |
   | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
-  | its pull request was closed without a merge | Reopen it, or have the worker open and report another one. |
+  | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
   | its project is not selected, or was removed | Select the project again. |
 - A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**.
 - **Plan** on a task opens the recorded plan. For a task with an issue, the plan is also one comment

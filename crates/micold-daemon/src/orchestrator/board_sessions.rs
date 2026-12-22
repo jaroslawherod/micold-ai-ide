@@ -9,7 +9,8 @@ use std::collections::BTreeSet;
 use std::sync::{Mutex, PoisonError};
 
 use micold_core::client_api::messages::{
-    DaemonStatus, Location, LocationStatus, NewSessionKind, Session, SessionState, Snapshot,
+    DaemonStatus, ErrorCode, Location, LocationStatus, NewSessionKind, ProcessState, Session,
+    SessionKind, SessionState, Snapshot,
 };
 use micold_core::orchestrator::board::{BlockCause, Phase};
 use micold_core::orchestrator::{StoredUnit, UnitState};
@@ -29,12 +30,24 @@ const RESUME_TRIES: u32 = 3;
 /// How long a stop may take to show, in seconds: then the session is taken as running.
 const STOP_SECS: i64 = 30;
 
-/// What the last look at the sessions saw: a session is parked, and a workspace lost, only when two
-/// looks agree.
+/// What the last look at the sessions saw: a session is parked or back, and a workspace lost, only
+/// when two looks agree. A CLI that fails a second into its start is seen up at most once.
 #[derive(Debug, Default)]
 pub struct Looks {
     idle: Mutex<BTreeSet<String>>,
+    up: Mutex<BTreeSet<String>>,
     lost: Mutex<BTreeSet<String>>,
+    /// The sessions of failed workers that were seen without a process, over all looks: one that
+    /// runs after that was started again, and did not only fall silent.
+    down: Mutex<BTreeSet<String>>,
+}
+
+/// What this look saw, for the next one.
+#[derive(Default)]
+struct Now {
+    idle: BTreeSet<String>,
+    up: BTreeSet<String>,
+    lost: BTreeSet<String>,
 }
 
 /// Whether `id` was in `last` too; `now` keeps it for the next look.
@@ -66,8 +79,14 @@ pub struct SessionsEnv<'a> {
 
 /// The units whose item still needs them: one of these that exits is stopped, whatever its worker
 /// reported before the item came back. **Blocking.**
-pub fn needed_units(_env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorCallError> {
-    Ok(BTreeSet::new())
+pub fn needed_units(env: &QueueEnv<'_>) -> Result<BTreeSet<String>, CoordinatorCallError> {
+    let units = env.units.units().map_err(internal)?;
+    let board = env.queue.board(&units).map_err(internal)?;
+    let needed = board
+        .tasks
+        .iter()
+        .filter(|t| board.wants_session(&t.task.id));
+    Ok(needed.filter_map(|t| t.unit.clone()).collect())
 }
 
 /// An open item with the worker it has.
@@ -76,6 +95,21 @@ struct Held<'a> {
     unit: &'a StoredUnit,
     session: &'a str,
     wants: bool,
+}
+
+/// The open items whose worker failed or was stopped, with its unit and session.
+fn ended<'a>(
+    board: &'a Loaded,
+    units: &'a [StoredUnit],
+) -> Vec<(&'a StoredTask, &'a StoredUnit, &'a str)> {
+    let open = board.tasks.iter().filter(|t| t.is_open());
+    open.filter_map(|task| {
+        let id = task.unit.as_deref()?;
+        let unit = units.iter().find(|u| u.record.id.as_str() == id)?;
+        let over = matches!(unit.record.state, UnitState::Failed | UnitState::Stopped);
+        over.then_some((task, unit, unit.session_id.as_deref()?))
+    })
+    .collect()
 }
 
 fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<Held<'a>> {
@@ -101,6 +135,8 @@ fn held<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<Held<'a>> {
 enum Seen {
     /// Its process runs; `idle` when it is in no turn.
     Live { idle: bool },
+    /// Its process is not up yet, or starts again after it died.
+    Starting,
     /// Its process does not run, or the daemon does not know it.
     Down,
     /// Its daemon does not answer.
@@ -111,7 +147,9 @@ fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Se
     let online = |d: &micold_core::client_api::messages::Daemon| {
         d.id == unit.daemon && d.status == DaemonStatus::Online
     };
-    if !snapshot.daemons.iter().any(online) {
+    // An online daemon without a project has not listed any yet.
+    let listed = |p: &micold_core::client_api::messages::Project| p.daemon_id == unit.daemon;
+    if !snapshot.daemons.iter().any(online) || !snapshot.projects.iter().any(listed) {
         return Seen::Unknown;
     }
     match session {
@@ -119,6 +157,8 @@ fn seen(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) -> Se
         Some(s) if !s.reachable => Seen::Unknown,
         Some(s) => match s.state {
             SessionState::Stopped | SessionState::Error => Seen::Down,
+            _ if s.process == ProcessState::Starting => Seen::Starting,
+            _ if s.process == ProcessState::Down => Seen::Down,
             // A session that waits is at its prompt: the item needs no answer of it any more.
             SessionState::Working => Seen::Live { idle: false },
             SessionState::Waiting | SessionState::Idle => Seen::Live {
@@ -161,8 +201,8 @@ fn is_lost(snapshot: &Snapshot, unit: &StoredUnit, session: Option<&Session>) ->
     }
 }
 
-/// Parks, resumes and replaces the sessions of the board's workers and marks the items whose
-/// workspace is gone. The pointers to type, and whether a session was to change, which the board may
+/// Parks, resumes and replaces the sessions of the board's workers, takes back the workers a user
+/// started again, and marks the items whose workspace is gone. The pointers to type, and whether a session was to change, which the board may
 /// show. **Blocking.**
 pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
     let queue = &env.queue;
@@ -180,14 +220,18 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         }
     }
     let held = held(&board, &units);
+    let ended = ended(&board, &units);
     // The daemons are asked only when a session is to change, and now and then for a workspace that
     // went and a parked session somebody started.
     let due = held.iter().any(|h| h.wants == h.unit.is_parked());
-    if held.is_empty() || !(due || queue.now % 10 < 2) {
+    if held.is_empty() && ended.is_empty() || !(due || queue.now % 10 < 2) {
         return Ok((pointers, false));
     }
     let snapshot = env.handle.block_on(env.directory.list());
-    let (mut idle, mut missing, mut lost) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    let (mut now, mut lost) = (Now::default(), BTreeSet::new());
+    let back = started_again(env, &ended, &snapshot, &mut now)?;
+    let revived = !back.is_empty();
+    pointers.extend(back);
     for h in &held {
         let session = snapshot.sessions.iter().find(|s| s.id == h.session);
         let at = seen(&snapshot, h.unit, session);
@@ -200,28 +244,32 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
             }
             continue;
         }
-        if is_lost(&snapshot, h.unit, session) && twice(&env.looks.lost, &mut missing, id) {
-            lost.insert(id.to_owned());
+        if is_lost(&snapshot, h.unit, session) {
+            // A mark needs no second look: this process may have started after it was set.
+            if twice(&env.looks.lost, &mut now.lost, id) || marked {
+                lost.insert(id.to_owned());
+            }
             continue;
         }
         if h.wants {
             if h.unit.is_parked() {
-                pointers.extend(bring_back(env, &board, h, &snapshot, session, at)?);
+                bring_back(env, &board, h, &snapshot, session, at, &mut now)?;
             }
         } else {
-            leave(env, &units, h, session, at, &mut idle)?;
+            leave(env, &units, h, session, at, &mut now)?;
         }
     }
-    keep(&env.looks.idle, idle);
-    keep(&env.looks.lost, missing);
+    keep(&env.looks.idle, now.idle);
+    keep(&env.looks.up, now.up);
+    keep(&env.looks.lost, now.lost);
     let marked = |h: &&Held<'_>| h.task.blocks().contains(&BlockCause::WorkspaceLost);
     let marked: BTreeSet<String> = held
         .iter()
         .filter(marked)
         .map(|h| h.unit.record.id.as_str().to_owned())
         .collect();
-    let changed = due || marked != lost;
-    if marked != lost {
+    let changed = due || revived || marked != lost;
+    if revived || marked != lost {
         let projects = Projects {
             lost: Some(lost),
             ..Projects::default()
@@ -229,6 +277,57 @@ pub fn run(env: &SessionsEnv<'_>) -> Result<(Vec<Pointer>, bool), CoordinatorCal
         pointers.extend(advance(queue, &projects)?);
     }
     Ok((pointers, changed))
+}
+
+/// The failed and stopped workers whose session a user started again go on: their unit runs, so the
+/// mark of their item goes with its cause (FR-036). What to type to each.
+fn started_again(
+    env: &SessionsEnv<'_>,
+    ended: &[(&StoredTask, &StoredUnit, &str)],
+    snapshot: &Snapshot,
+    now: &mut Now,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let mut pointers = Vec::new();
+    for &(task, unit, session) in ended {
+        let row = snapshot.sessions.iter().find(|s| s.id == session);
+        let was_down = {
+            let mut down = env.looks.down.lock();
+            let down = down.as_mut().unwrap_or_else(|e| e.get_mut());
+            match seen(snapshot, unit, row) {
+                Seen::Down => {
+                    down.insert(session.to_owned());
+                    continue;
+                }
+                Seen::Starting | Seen::Unknown => continue,
+                // Only an exit makes a worker `stopped`.
+                Seen::Live { .. } => {
+                    unit.record.state == UnitState::Stopped || down.contains(session)
+                }
+            }
+        };
+        if !was_down || !twice(&env.looks.up, &mut now.up, session) {
+            continue;
+        }
+        let id = &unit.record.id;
+        if let Err(error) = env.queue.units.set_state(id, UnitState::Running) {
+            tracing::warn!(unit = id.as_str(), %error, "board: a worker is live again and not taken");
+            continue;
+        }
+        env.looks
+            .down
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(session);
+        env.queue.queue.unpark_unit(id).map_err(internal)?;
+        (env.came_up)(id.as_str());
+        tracing::info!(
+            task = task.task.id,
+            unit = id.as_str(),
+            "board: worker started again"
+        );
+        pointers.push(words(&env.queue, task, session)?);
+    }
+    Ok(pointers)
 }
 
 /// The item needs no session: a live one is parked once two looks found it in no turn, and one that
@@ -239,7 +338,7 @@ fn leave(
     h: &Held<'_>,
     session: Option<&Session>,
     at: Seen,
-    idle: &mut BTreeSet<String>,
+    now: &mut Now,
 ) -> Result<(), CoordinatorCallError> {
     let queue = &env.queue;
     let (task, unit) = (h.task.task.id.as_str(), &h.unit.record.id);
@@ -250,9 +349,9 @@ fn leave(
             .map_err(internal)?;
     }
     let stop = match at {
-        Seen::Live { idle: true } => twice(&env.looks.idle, idle, h.session),
+        Seen::Live { idle: true } => twice(&env.looks.idle, &mut now.idle, h.session),
         Seen::Down => false,
-        Seen::Live { idle: false } | Seen::Unknown => return Ok(()),
+        Seen::Live { idle: false } | Seen::Starting | Seen::Unknown => return Ok(()),
     };
     let ended = at == Seen::Down && session.is_some() && !h.unit.is_parked();
     if !(stop || ended)
@@ -275,8 +374,23 @@ fn leave(
     Ok(())
 }
 
-/// The parked worker of an item that needs it: resumed, or replaced, and told of its messages once it
-/// is live.
+/// What a worker that is live again is told: of its messages, or to go on.
+fn words(
+    env: &QueueEnv<'_>,
+    task: &StoredTask,
+    session: &str,
+) -> Result<Pointer, CoordinatorCallError> {
+    let coordinator = &task.task.coordinator;
+    let unread = unread_pointer(&env.message_env(), coordinator, session)?;
+    Ok(unread.unwrap_or_else(|| Pointer {
+        coordinator: coordinator.clone(),
+        session: Some(session.to_owned()),
+        text: go_on(task),
+    }))
+}
+
+/// The parked worker of an item that needs it: resumed, or replaced. Once its session is live it is
+/// told why, and only then it is parked no more: a send that fails is made again by the next look.
 fn bring_back(
     env: &SessionsEnv<'_>,
     board: &Loaded,
@@ -284,7 +398,8 @@ fn bring_back(
     snapshot: &Snapshot,
     session: Option<&Session>,
     at: Seen,
-) -> Result<Option<Pointer>, CoordinatorCallError> {
+    now: &mut Now,
+) -> Result<(), CoordinatorCallError> {
     let queue = &env.queue;
     let store = queue.queue;
     let (task, unit) = (h.task.task.id.as_str(), &h.unit.record.id);
@@ -292,40 +407,55 @@ fn bring_back(
     let claimed = parking.resume_started_at;
     if matches!(at, Seen::Live { .. }) {
         let stopping = parking.at.is_some_and(|at| queue.now - at < STOP_SECS);
-        if claimed.is_none() && stopping {
-            return Ok(None);
+        if claimed.is_none() && stopping && !parking.brief_due {
+            return Ok(());
+        }
+        if !twice(&env.looks.up, &mut now.up, h.session) {
+            return Ok(());
+        }
+        let text = if parking.brief_due {
+            let plan = store.plan(task).map_err(internal)?;
+            first_words(h.task, plan.map(|(body, _)| body).as_deref(), board)
+        } else {
+            words(queue, h.task, h.session)?.text
+        };
+        let sent = env
+            .directory
+            .send_prompt(&h.unit.daemon, h.session, &text, Vec::new());
+        if let Err(error) = env.handle.block_on(sent) {
+            tracing::warn!(task, error = %error.message, "board: a worker was not told to go on");
+            return Ok(());
         }
         store.unpark_unit(unit).map_err(internal)?;
         store.set_machine_wait(task, false).map_err(internal)?;
+        (env.came_up)(unit.as_str());
         tracing::info!(task, unit = unit.as_str(), "board: worker resumed");
-        let coordinator = &h.task.task.coordinator;
-        let unread = unread_pointer(&queue.message_env(), coordinator, h.session)?;
-        return Ok(Some(unread.unwrap_or_else(|| Pointer {
-            coordinator: coordinator.clone(),
-            session: Some(h.session.to_owned()),
-            text: go_on(h.task),
-        })));
+        return Ok(());
     }
     let mut failures = parking.resume_failures;
     if let Some(claimed) = claimed {
         if queue.now - claimed < RESUME_SECS {
-            return Ok(None);
+            return Ok(());
         }
         if !store.resume_failed(unit, claimed).map_err(internal)? {
-            return Ok(None);
+            return Ok(());
         }
         failures += 1;
     }
     if !(env.room)(&h.unit.daemon) {
         store.set_machine_wait(task, true).map_err(internal)?;
-        return Ok(None);
+        return Ok(());
     }
     store.set_machine_wait(task, false).map_err(internal)?;
     if !store.claim_resume(unit, queue.now).map_err(internal)? {
-        return Ok(None);
+        return Ok(());
     }
     if failures >= RESUME_TRIES {
-        return replace(env, board, h, snapshot, session).map(|()| None);
+        return replace(env, h, snapshot, session, at);
+    }
+    if at == Seen::Starting {
+        // Somebody or its daemon starts it.
+        return Ok(());
     }
     if let Err(error) = env
         .handle
@@ -333,40 +463,43 @@ fn bring_back(
     {
         tracing::warn!(task, error = %error.message, "board: a session was not resumed");
     }
-    Ok(None)
+    Ok(())
 }
 
-/// Starts a new session in the workspace of `h`'s unit, for the claim this run holds, and gives it
-/// the brief and the plan; its messages move to it with the store.
+/// Starts a new session in the workspace of `h`'s unit, for the claim this run holds, and makes it
+/// the unit's; its messages move to it with the store. It gets its brief when it is live.
 fn replace(
     env: &SessionsEnv<'_>,
-    board: &Loaded,
     h: &Held<'_>,
     snapshot: &Snapshot,
     session: Option<&Session>,
+    at: Seen,
 ) -> Result<(), CoordinatorCallError> {
     let queue = &env.queue;
-    let task = h.task.task.id.as_str();
+    let (task, unit) = (h.task.task.id.as_str(), &h.unit.record.id);
     let Some(location) = location_of(snapshot, h.unit, session) else {
         tracing::warn!(task, "board: no workspace for a new session");
         return Ok(());
     };
-    // One that a crash left behind after it was made is taken, not a second one started.
-    let known: BTreeSet<String> = queue
-        .units
-        .units()
-        .map_err(internal)?
-        .into_iter()
-        .filter_map(|u| u.session_id)
-        .collect();
-    let left = snapshot.sessions.iter().find(|s| {
-        s.location_id == location.id
-            && !known.contains(&s.id)
-            && matches!(seen(snapshot, h.unit, Some(s)), Seen::Live { .. })
-    });
+    // A session that was made and not stored, as its answer was lost or this process ended, is the
+    // one that was not there before: it is taken, and no session a user has there.
+    let known = queue.queue.replace_known(unit).map_err(internal)?;
+    let left = match &known {
+        None => None,
+        Some(known) => made(env, snapshot, h, &location.id, known)?,
+    };
     let new = match left {
-        Some(session) => session.id.clone(),
+        Some(session) => session,
         None => {
+            let there = snapshot.sessions.iter();
+            let there: Vec<String> = there
+                .filter(|s| s.location_id == location.id)
+                .map(|s| s.id.clone())
+                .collect();
+            let store = |known| queue.queue.set_replace_known(unit, queue.now, known);
+            if !store(Some(&there)).map_err(internal)? {
+                return Ok(());
+            }
             let provider = super::directory::provider_id(micold_core::session::AiCli::ClaudeCode);
             let made = env.handle.block_on(env.directory.create_session(
                 &h.unit.daemon,
@@ -379,12 +512,14 @@ fn replace(
                 Ok(id) => id,
                 Err(error) => {
                     tracing::warn!(task, error = %error.message, "board: no new session");
+                    if error.code == ErrorCode::Refused {
+                        store(None).map_err(internal)?;
+                    }
                     return Ok(());
                 }
             }
         }
     };
-    let unit = &h.unit.record.id;
     if !queue
         .queue
         .replace_session(unit, h.session, &new, queue.now)
@@ -393,17 +528,37 @@ fn replace(
         return Ok(());
     }
     tracing::info!(task, unit = unit.as_str(), "board: worker replaced");
-    let plan = queue.queue.plan(task).map_err(internal)?;
-    let prompt = first_words(h.task, plan.map(|(body, _)| body).as_deref(), board);
-    if let Err(error) =
-        env.handle.block_on(
-            env.directory
-                .send_prompt(&h.unit.daemon, &new, &prompt, Vec::new()),
-        )
-    {
-        tracing::warn!(task, error = %error.message, "board: a new session got no brief");
+    if at == Seen::Starting {
+        // The old one may still come up, beside the new one.
+        let stopped = env.directory.stop_session(&h.unit.daemon, h.session);
+        if let Err(error) = env.handle.block_on(stopped) {
+            tracing::warn!(task, error = %error.message, "board: a replaced session was not stopped");
+        }
     }
     Ok(())
+}
+
+/// The agent session at `location` that is neither one of `known` nor a unit's.
+fn made(
+    env: &SessionsEnv<'_>,
+    snapshot: &Snapshot,
+    h: &Held<'_>,
+    location: &str,
+    known: &[String],
+) -> Result<Option<String>, CoordinatorCallError> {
+    let units = env.queue.units.units().map_err(internal)?;
+    let taken = |id: &str| units.iter().any(|u| u.session_id.as_deref() == Some(id));
+    let found = snapshot.sessions.iter().find(|s| {
+        s.location_id == location
+            && s.kind == SessionKind::Structured
+            && !known.contains(&s.id)
+            && !taken(&s.id)
+            && matches!(
+                seen(snapshot, h.unit, Some(s)),
+                Seen::Live { .. } | Seen::Starting
+            )
+    });
+    Ok(found.map(|s| s.id.clone()))
 }
 
 fn phase_label(task: &StoredTask) -> &'static str {

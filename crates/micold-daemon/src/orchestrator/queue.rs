@@ -719,7 +719,9 @@ fn sessions_looked_at(
             if changed || !pointers.is_empty() {
                 tokens.messages_changed();
             }
-            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            let left =
+                super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            tokens.outbox.park(tokens.now(), left);
         }
         Err(error) => {
             tracing::warn!(code = %error.code, "board: sessions not looked at: {}", error.message);

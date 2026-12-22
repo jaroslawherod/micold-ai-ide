@@ -315,13 +315,17 @@ fn tell_mark(
             "the task it comes after ended without being done: change or clear the edge with \
              set_task_after, or cancel it"
         }
-        BlockCause::WorkerFailed | BlockCause::WorkerStopped | BlockCause::WorkspaceLost => {
-            "its worker does not go on: close its unit with close_unit, which ends the task, and \
+        BlockCause::WorkspaceLost => {
+            "its workspace is gone: close its unit with close_unit, which ends the task, and \
              enqueue the rest of its work again"
         }
+        BlockCause::WorkerFailed | BlockCause::WorkerStopped => {
+            "its worker does not go on: tell the user, who can start its session again, or close its \
+             unit with close_unit, which ends the task, and enqueue the rest of its work again"
+        }
         BlockCause::PrClosed => {
-            "its pull request was closed unmerged: let the worker report another one, or close the \
-             unit"
+            "its pull request was closed unmerged: have it opened again, or name another one of the \
+             same repository with watch_pr and `task`, or close the unit"
         }
     };
     let after = task.task.after.as_deref().and_then(|a| board.task(a));

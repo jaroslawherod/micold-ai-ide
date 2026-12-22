@@ -232,8 +232,10 @@ the PR monitors as tools; use them in place of `queue.sh` and of reading GitHub 
   dead session, so do not restart or replace it. One `item_blocked` event per cause says that a task
   needs someone: `dependency` (clear it with `set_task_after {task}` when the task can go on alone),
   `bounce_limit` (its checks failed too often: only the user answers, `answer_question` is refused
-  `user_only`; tell the user), `worker_failed`, `worker_stopped`, `workspace_lost` (`close_unit`, then
-  queue the work again) and `pr_closed`. When a plan proves wrong, the worker, or you with `task`,
+  `user_only`; tell the user), `worker_failed` and `worker_stopped` (the user can restart
+  the session, which takes the mark away; otherwise `close_unit`, then queue the work again),
+  `workspace_lost` (`close_unit`, then queue the work again) and `pr_closed` (the user reopens it, or
+  you name another one with `watch_pr` and `task`, or `close_unit`). When a plan proves wrong, the worker, or you with `task`,
   calls `report_plan_invalid {reason}` and the task goes back to PLAN.
 - **PR monitors.** A worker reports its PR with `report_pr {number, repository?}`; you name one with
   `watch_pr {project, number, repository?}`. One monitor per PR, read by the runtime's shared poller

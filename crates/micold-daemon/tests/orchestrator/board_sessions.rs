@@ -844,6 +844,7 @@ fn a_returned_worker_that_exits_is_marked_although_it_reported_done_before() {
         w.look();
         w.read(&monitor, "h1", Ci::Failing);
         w.look();
+        w.fake.called();
         w.looks();
         assert_eq!(needed(), [unit.clone()].into());
         w.fake.state(&session, SessionState::Stopped);

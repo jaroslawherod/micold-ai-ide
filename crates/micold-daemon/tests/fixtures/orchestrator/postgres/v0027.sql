@@ -33,7 +33,7 @@ INSERT INTO provision_attempts VALUES ('default','pd1',1,119,120,'[]','last line
 INSERT INTO coordinators (tenant_id, id, name, creator, created_at) VALUES ('default','implicit','implicit',NULL,0);
 INSERT INTO coordinators (tenant_id, id, name, creator, created_at) VALUES ('default','c1','api','client:owner',122);
 INSERT INTO coordinator_projects VALUES ('default','c1','remote:github.com/acme-org/tool');
-INSERT INTO units VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','remote:github.com/acme-org/tool','w1','implicit',2,'running',12,'d1',121,'s1','{"repositories":["api","web"],"harness":"api","sources":[]}',131,NULL,0);
+INSERT INTO units VALUES ('default','8f9c2b0e-1d2a-4c3b-9e4f-5a6b7c8d9e0f','remote:github.com/acme-org/tool','w1','implicit',2,'running',12,'d1',121,'s1','{"repositories":["api","web"],"harness":"api","sources":[]}',131,NULL,0,0,NULL);
 INSERT INTO coordinator_runtime (tenant_id, coordinator_id, placement, state, cause, cause_detail, instance, attempts, series_started_at, running_since, session_id, last_briefing, unlinked_since, updated_at) VALUES ('default','c1','none','running',NULL,NULL,NULL,0,123,123,'s1','You are the coordinator "api".',NULL,123);
 INSERT INTO coordinator_areas VALUES ('default','c1','d1','present',123);
 INSERT INTO coordinator_area_backups VALUES ('default','c1','0123456789abcdef0123456789abcdef01234567',3,'\x010203',124,NULL,124);

@@ -51,11 +51,12 @@ impl SqlQueueStore {
         })
     }
 
-    /// The session of `unit` is live again.
+    /// The session of `unit` is live again and was told what it has to know.
     pub fn unpark_unit(&self, unit: &UnitId) -> Result<bool, StoreError> {
         self.on_unit(
             unit,
-            "UPDATE units SET parked_at = NULL, resume_started_at = NULL, resume_failures = 0 \
+            "UPDATE units SET parked_at = NULL, resume_started_at = NULL, resume_failures = 0, \
+             brief_due = 0, replace_known = NULL \
              WHERE tenant_id = $1 AND id = $2 AND parked_at IS NOT NULL",
             None,
         )
@@ -82,6 +83,47 @@ impl SqlQueueStore {
         )
     }
 
+    /// The sessions that were in the workspace of `unit` before one was made to replace its own;
+    /// none when none was made.
+    pub fn replace_known(&self, unit: &UnitId) -> Result<Option<Vec<String>>, StoreError> {
+        let stored: Option<Option<String>> = self.db.run(async {
+            sqlx::query_scalar("SELECT replace_known FROM units WHERE tenant_id = $1 AND id = $2")
+                .bind(self.tenant())
+                .bind(unit.as_str())
+                .fetch_optional(self.db.pool())
+                .await
+        })?;
+        stored
+            .flatten()
+            .map(|text| serde_json::from_str(&text))
+            .transpose()
+            .map_err(|e| self.db.corrupt(format!("the sessions of a workspace: {e}")))
+    }
+
+    /// Stores [`Self::replace_known`] for the run that claimed `unit` at `claimed`, or with `None`
+    /// takes it back: no session was made. Whether that run still holds the claim.
+    pub fn set_replace_known(
+        &self,
+        unit: &UnitId,
+        claimed: i64,
+        known: Option<&[String]>,
+    ) -> Result<bool, StoreError> {
+        let known = known.map(|k| serde_json::json!(k).to_string());
+        let changed = self.db.run(async {
+            sqlx::query(
+                "UPDATE units SET replace_known = $4 WHERE tenant_id = $1 AND id = $2 \
+                 AND resume_started_at = $3",
+            )
+            .bind(self.tenant())
+            .bind(unit.as_str())
+            .bind(claimed)
+            .bind(known)
+            .execute(self.db.pool())
+            .await
+        })?;
+        Ok(changed.rows_affected() == 1)
+    }
+
     /// `task` waits, or does not, for room on its machine. Whether that is new.
     pub fn set_machine_wait(&self, task: &str, waits: bool) -> Result<bool, StoreError> {
         let changed = self.db.run(async {
@@ -99,7 +141,8 @@ impl SqlQueueStore {
     }
 
     /// Makes `new` the session of `unit` in place of `old`, for the run that claimed it at
-    /// `claimed`: its unread messages and its open questions move with it, in one transaction.
+    /// `claimed`: its unread messages and its open questions move with it, in one transaction. The
+    /// unit stays parked and claimed until the new session is live and has its brief.
     pub fn replace_session(
         &self,
         unit: &UnitId,
@@ -110,8 +153,8 @@ impl SqlQueueStore {
         self.db.run(async {
             let mut tx = self.db.begin_write().await?;
             let done = sqlx::query(
-                "UPDATE units SET session_id = $5, parked_at = NULL, resume_started_at = NULL, \
-                 resume_failures = 0 WHERE tenant_id = $1 AND id = $2 AND session_id = $3 \
+                "UPDATE units SET session_id = $5, resume_failures = 0, brief_due = 1, \
+                 replace_known = NULL WHERE tenant_id = $1 AND id = $2 AND session_id = $3 \
                  AND resume_started_at = $4",
             )
             .bind(self.tenant())
@@ -198,7 +241,7 @@ impl SqlQueueStore {
 }
 
 const PARK: &str = "UPDATE units SET parked_at = COALESCE(parked_at, $3), \
-     resume_started_at = NULL, resume_failures = 0 \
+     resume_started_at = NULL, resume_failures = 0, replace_known = NULL \
      WHERE tenant_id = $1 AND id = $2 AND state = 'running'";
 
 /// The unread messages to a session that is not, or no longer, their unit's.

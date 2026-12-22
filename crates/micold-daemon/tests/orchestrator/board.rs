@@ -1583,6 +1583,7 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
         assert!(w.prs.open().unwrap().iter().any(|m| m.id == monitor));
         w.read(&monitor, PrState::Open, Ci::Pending);
         assert_eq!(w.blocks(&task), Vec::<&str>::new(), "opened again");
+        // In the same second: no second event.
         w.read(&monitor, PrState::Closed, Ci::Passing);
         w.report(&task, 13);
         assert_eq!(w.blocks(&task), Vec::<&str>::new(), "a newer one is open");
@@ -1597,7 +1598,6 @@ fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
         assert_eq!(
             told(),
             [
-                "pr_closed",
                 "pr_closed",
                 "worker_failed",
                 "worker_stopped",

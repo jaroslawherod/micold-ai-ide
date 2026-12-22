@@ -539,12 +539,13 @@ pub fn stopped_sessions(snapshot: &micold_core::client_api::messages::Snapshot) 
 }
 
 /// Settle every `running` unit whose session is in `stopped` as [`session_ended`] does (FR-026,
-/// FR-036): its questions close `asker gone`, and it goes `stopped` unless it reported done. The
+/// FR-036): its questions close `asker gone`, and it goes `stopped` unless it reported done. One of
+/// `needed` goes `stopped` in any case: its item came back after that report (#2814 FR-036). The
 /// units whose state changed.
 pub fn settle_exited(
     env: &MessageEnv<'_>,
     stopped: &[String],
-    _needed: &std::collections::BTreeSet<String>,
+    needed: &std::collections::BTreeSet<String>,
 ) -> Result<Vec<String>, CoordinatorCallError> {
     let mut changed = Vec::new();
     for unit in env.units.units().map_err(internal)? {
@@ -555,7 +556,17 @@ pub fn settle_exited(
                 .session_id
                 .as_ref()
                 .is_some_and(|s| stopped.contains(s));
-        if ended && session_ended(env, &unit, UnitState::Stopped)?.is_some() {
+        if !ended {
+            continue;
+        }
+        let mut settled = session_ended(env, &unit, UnitState::Stopped)?.is_some();
+        if !settled && needed.contains(unit.record.id.as_str()) {
+            env.units
+                .set_state(&unit.record.id, UnitState::Stopped)
+                .map_err(internal)?;
+            settled = true;
+        }
+        if settled {
             changed.push(unit.record.id.as_str().to_owned());
         }
     }
@@ -715,7 +726,8 @@ pub(crate) fn watch_worker_exits(
                     units: &*store.units,
                     now: store.now(),
                 };
-                let done = settle_exited(&env, &stopped, &Default::default());
+                let done = super::board_sessions::needed_units(&store.queue_env())
+                    .and_then(|needed| settle_exited(&env, &stopped, &needed));
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
                     super::queue::capacity_changed(&store, &*directory, &handle, false, true);
