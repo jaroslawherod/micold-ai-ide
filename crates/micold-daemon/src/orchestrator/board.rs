@@ -40,6 +40,8 @@ pub struct Projects {
     pub selections: BTreeMap<String, Vec<String>>,
     /// Every project of the registry.
     pub registry: Option<BTreeSet<String>>,
+    /// The units whose workspace is gone, when the daemons were looked at.
+    pub lost: Option<BTreeSet<String>>,
 }
 
 impl Projects {
@@ -47,7 +49,7 @@ impl Projects {
     pub fn of(coordinator: &str, selection: &[String]) -> Self {
         Self {
             selections: [(coordinator.to_owned(), selection.to_vec())].into(),
-            registry: None,
+            ..Self::default()
         }
     }
 
@@ -71,6 +73,7 @@ impl Projects {
                 })
                 .collect(),
             registry: Some(rows.iter().map(|r| r.identity.clone()).collect()),
+            lost: None,
         }
     }
 }
@@ -352,6 +355,37 @@ pub fn check_report(env: &QueueEnv<'_>, unit: &str) -> Result<(), CoordinatorCal
         )),
         _ => Ok(()),
     }
+}
+
+/// `report_plan_invalid` (FR-006): the plan of an item in IMPLEMENT does not hold, `reason` says why;
+/// it goes back to PLAN when there is room. The item is `task` of `coordinator`'s queue, or the one
+/// `unit` works on.
+pub fn plan_invalid(
+    _env: &QueueEnv<'_>,
+    _item: PlanOf<'_>,
+    _reason: &str,
+) -> Result<(Value, Vec<Pointer>), CoordinatorCallError> {
+    Err(internal("not built"))
+}
+
+/// Which item a [`plan_invalid`] is about.
+#[derive(Debug, Clone, Copy)]
+pub enum PlanOf<'a> {
+    /// The one this unit works on: its worker reports.
+    Unit(&'a str),
+    /// A task of this coordinator's queue.
+    Task {
+        /// The coordinator.
+        coordinator: &'a str,
+        /// The task.
+        task: &'a str,
+    },
+}
+
+/// Whether failed checks, a review or a conflict already brought back the item `unit` works on: its
+/// next report is judged on a fresh read (FR-018).
+pub fn returned_before(_env: &QueueEnv<'_>, _unit: &str) -> Result<bool, CoordinatorCallError> {
+    Ok(false)
 }
 
 /// The pull requests of the item `unit` works on were reported at `at` (Unix milliseconds): it goes

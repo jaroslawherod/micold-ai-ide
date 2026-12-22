@@ -365,6 +365,14 @@ pub fn serve(
     }
 }
 
+/// The user removes what the BLOCKED `task` comes after (`remove_task_dependency`, FR-017).
+pub fn remove_dependency(
+    _env: &QueueEnv<'_>,
+    _task: &str,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    Err(internal("not built"))
+}
+
 fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
     let loaded = loaded(env)?;
     Ok(loaded

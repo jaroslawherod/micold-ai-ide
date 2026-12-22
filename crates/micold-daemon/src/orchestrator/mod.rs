@@ -31,6 +31,7 @@ pub mod auth_http;
 pub mod authn;
 pub mod authz;
 pub mod board;
+pub mod board_sessions;
 pub mod ca_files;
 pub mod client;
 pub mod config;

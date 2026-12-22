@@ -280,6 +280,8 @@ pub enum WaitCause {
         /// The phase it waits to enter.
         phase: Phase,
     },
+    /// Room on its machine for its worker to go on.
+    Machine,
     /// Its checks run, or were not read since its report.
     Checks,
     /// Its pull request has no check.
@@ -1401,14 +1403,15 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
             .as_ref()
             .is_some_and(|after| !startable_after(board, after))
             .then_some(WaitCause::Dependency),
-        Phase::Ci => match checks {
+        // In IMPLEMENT only an item that returned and is reported again waits for its checks.
+        Phase::Ci | Phase::Implement => match checks {
             Checks::Pending => Some(WaitCause::Checks),
             Checks::NoChecks => Some(WaitCause::NoChecks),
             Checks::Failed => Some(WaitCause::ChecksFailed),
             Checks::Unreadable(reason) => Some(WaitCause::GithubUnreadable { reason }),
             Checks::Green | Checks::NotReported => None,
         },
-        Phase::Plan | Phase::Implement | Phase::ReviewShip => None,
+        Phase::Plan | Phase::ReviewShip => None,
     }
 }
 

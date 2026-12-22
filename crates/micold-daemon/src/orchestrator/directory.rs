@@ -238,6 +238,16 @@ pub trait LinkDirectory: Send + Sync {
         let _ = (daemon, session);
         async { Err(unsupported()) }.boxed()
     }
+    /// Stop a session's process and keep its record, conversation and worktree (#2814 FR-030):
+    /// [`Self::restart_session`] starts it again.
+    fn stop_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
     /// Restart a session with a configuration refresh (#2630, FR-007): its location's task gets
     /// its order again with what the project maps now, a live session is stopped, and it starts
     /// again resuming its conversation.

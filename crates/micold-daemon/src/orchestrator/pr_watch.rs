@@ -688,6 +688,17 @@ pub fn poll_once(
     Ok((pointers, changed))
 }
 
+/// Reads the open pull requests linked to `unit` now, for a report that is judged on a fresh read
+/// (#2814 FR-018). The pointers to type.
+pub fn refresh(
+    _env: &PrEnv<'_>,
+    _unit: &str,
+    _source_of: &dyn Fn(&Monitor) -> Source,
+    _runner_of: &dyn Fn(micold_core::scoped_credential::SecretToken) -> Box<dyn GhRunner>,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    Ok(Vec::new())
+}
+
 /// A monitor as the client sees it (#2778 M6, FR-071, FR-079): no token, no daemon; `head` short.
 pub fn pr_row(m: &Monitor, links: &[Link]) -> micold_core::client_api::messages::PrRow {
     micold_core::client_api::messages::PrRow {

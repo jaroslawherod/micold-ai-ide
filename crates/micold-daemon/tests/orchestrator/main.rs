@@ -19,6 +19,7 @@ mod support;
 mod ws_support;
 
 mod board;
+mod board_sessions;
 mod claude_state_relay;
 mod coordinator_area_backup;
 mod coordinator_calls;
