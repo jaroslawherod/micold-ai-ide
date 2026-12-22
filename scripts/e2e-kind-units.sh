@@ -92,6 +92,7 @@ un_wait_respawn() {
 unit_ladder_steps() {
   local unit="$1" coordinator="$2" pid took n
   say "units: A kill once: resumed after 10 s at the same attempt"
+  set -E; trap 'say "units: ERR line $LINENO: $BASH_COMMAND (rc $?)" >&2' ERR
   pid="$(un_claude_pid "$unit")"
   un_kill "$unit" || return
   took="$(un_wait_respawn "$unit" "$pid" 60)" || { un_fail "A no resume after the first kill"; return; }
@@ -108,6 +109,7 @@ unit_ladder_steps() {
   [ "$n" = 1 ] || { un_dump "$unit" "escalated count"; un_fail "A $n escalated events, not 1"; }
   un_events "$coordinator" escalated | jq -e '.body | contains("unit.exited")' >/dev/null ||
     un_fail "A escalated lost its cause"
+  trap - ERR
 }
 
 unit_stuck_steps() {
