@@ -3,11 +3,16 @@
 //! read and stores that one, so a plan recorded meanwhile is sent by the next run. The item never
 //! waits for it.
 
+use std::sync::{Mutex, TryLockError};
+
 use micold_core::orchestrator::pr_monitor::CiReason;
 
 use super::db::board::DuePlan;
 use super::db::queue::SqlQueueStore;
-use super::github_writes::{put_comment, GhRest};
+use super::github_writes::{put_comment, GhRest, NoAnswer};
+
+/// The age of a claim after which its run sends no more request, in seconds.
+const SEND_SECS: i64 = 20;
 
 /// Where a plan is posted.
 pub struct Target {
@@ -31,17 +36,45 @@ fn retry_after(waited: i64) -> i64 {
     }
 }
 
-/// Posts every plan that is due. `target_of` resolves a plan's repository and token. Whether any
-/// row changed.
+/// Sends a run's requests only while its claim is young: the next run takes it over at 60 s, and a
+/// request may take 30.
+struct Claimed<'a> {
+    gh: &'a dyn GhRest,
+    clock: &'a dyn Fn() -> i64,
+    since: i64,
+}
+
+impl GhRest for Claimed<'_> {
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<(u16, serde_json::Value), NoAnswer> {
+        if (self.clock)() - self.since > SEND_SECS {
+            return Err(NoAnswer);
+        }
+        self.gh.send(method, path, body)
+    }
+}
+
+/// Posts every plan that is due, each claimed at its own time by `clock` (Unix seconds).
+/// `target_of` resolves a plan's repository and token. A run that finds `posting` held posts
+/// nothing: the holder, or the next run, does. Whether any row changed.
 pub fn post_due(
     queue: &SqlQueueStore,
-    _posting: &std::sync::Mutex<()>,
+    posting: &Mutex<()>,
     clock: &dyn Fn() -> i64,
     target_of: &dyn Fn(&DuePlan) -> Result<Target, CiReason>,
 ) -> Result<bool, micold_core::orchestrator::StoreError> {
-    let now = clock();
+    let _run = match posting.try_lock() {
+        Ok(run) => run,
+        Err(TryLockError::Poisoned(run)) => run.into_inner(),
+        Err(TryLockError::WouldBlock) => return Ok(false),
+    };
     let mut any = false;
-    for due in queue.due_plans(now)? {
+    for due in queue.due_plans(clock())? {
+        let now = clock();
         if !queue.claim_plan(&due, now)? {
             continue;
         }
@@ -49,8 +82,13 @@ pub fn post_due(
         let mark = marker(&due.task);
         let body = format!("{mark}\n**Plan** for \"{}\"\n\n{}", due.title, due.body);
         let sent = target_of(&due).and_then(|t| {
+            let gh = Claimed {
+                gh: &*t.gh,
+                clock,
+                since: now,
+            };
             put_comment(
-                &*t.gh,
+                &gh,
                 &t.repo,
                 due.issue,
                 due.comment.as_deref(),
@@ -62,7 +100,8 @@ pub fn post_due(
             Ok(comment) => queue.plan_posted(&due, &comment, now)?,
             Err(reason) => {
                 tracing::info!(task = %due.task, reason = reason.as_str(), "plan not posted");
-                let next = now + retry_after(now - due.recorded_at);
+                let failed = clock();
+                let next = failed + retry_after(failed - due.recorded_at);
                 queue.plan_failed(&due, reason.as_str(), next, now)?;
             }
         }

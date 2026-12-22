@@ -253,9 +253,10 @@ pub struct Capacity {
 }
 
 impl Capacity {
-    /// The version as `coordinator` counts it.
-    pub fn of(&self, _coordinator: &str) -> i64 {
-        self.version
+    /// The version as `coordinator` counts it: a place that its own failed start gave back is no
+    /// news to it, or it would start, fail and be told again without end.
+    pub fn of(&self, coordinator: &str) -> i64 {
+        self.version - self.own_failures.get(coordinator).copied().unwrap_or(0)
     }
 }
 
@@ -481,10 +482,10 @@ impl SqlQueueStore {
         .iter()
         .map(|r| r.try_get("unit_id"))
         .collect::<Result<_, _>>()?;
-        // The latest `done` of each unit, and whether it named a pull request.
-        let mut done: BTreeMap<String, (Option<Outcome>, bool)> = BTreeMap::new();
+        // The latest `done` of each unit, whether it named a pull request, and when it was stored.
+        let mut done: BTreeMap<String, (Option<Outcome>, bool, i64)> = BTreeMap::new();
         for row in &sqlx::query(
-            "SELECT unit_id, outcome, prs FROM messages WHERE tenant_id = $1 \
+            "SELECT unit_id, outcome, prs, created_at FROM messages WHERE tenant_id = $1 \
              AND kind = 'done' AND unit_id IS NOT NULL ORDER BY seq",
         )
         .bind(self.tenant())
@@ -498,6 +499,7 @@ impl SqlQueueStore {
                 (
                     outcome.as_deref().and_then(Outcome::parse),
                     prs.is_some_and(|p| p.trim_start().starts_with("[{")),
+                    row.try_get("created_at")?,
                 ),
             );
         }
@@ -556,10 +558,13 @@ impl SqlQueueStore {
                     Some(UnitState::Done) => Worker::Closed,
                     Some(_) => Worker::SessionEnded,
                 };
-                if let Some((outcome, named)) = done.get(unit) {
+                if let Some((outcome, named, at)) = done.get(unit) {
                     // A `done` with pull requests whose links are not stored yet is not one
-                    // without: the item would end before they are.
-                    let linking = *named && f.prs.is_empty() && f.worker == Worker::Running;
+                    // without: the item would end before they are. Linking stores `reported_at`
+                    // (milliseconds) when it is over, linked or not.
+                    let linked = t.reported_at.is_some_and(|r| r >= at.saturating_mul(1000));
+                    let linking =
+                        *named && f.prs.is_empty() && f.worker == Worker::Running && !linked;
                     f.done = outcome.filter(|_| !linking);
                 }
             }
@@ -677,18 +682,29 @@ impl SqlQueueStore {
             }
             done.moves = self.store_moves(&mut tx, changes, reads.now).await?;
             // A place in a phase opened, or a dependency got far enough (FR-016). A start that
-            // failed gives back only what it just took.
+            // failed gives back a place another coordinator may have been refused meanwhile; one
+            // version for each, as [`Capacity::of`] takes them off.
+            let failed_starts = done
+                .moves
+                .iter()
+                .filter(|(_, c)| {
+                    matches!(c, Change::Moved { cause, .. } if *cause == MoveCause::StartFailed)
+                })
+                .count();
             let opened = done.moves.iter().any(|(_, c)| match c {
                 Change::Moved { to, .. } => *to > Phase::Plan,
                 Change::Ended { from, .. } => *from != Phase::Todo,
                 Change::Slot { .. } => false,
             });
-            if opened {
+            let raise = i64::from(opened) + i64::try_from(failed_starts).unwrap_or(0);
+            if raise > 0 {
                 sqlx::query(
-                    "INSERT INTO capacity_versions (tenant_id, version) VALUES ($1, 1) \
-                     ON CONFLICT (tenant_id) DO UPDATE SET version = capacity_versions.version + 1",
+                    "INSERT INTO capacity_versions (tenant_id, version) VALUES ($1, $2) \
+                     ON CONFLICT (tenant_id) DO UPDATE \
+                     SET version = capacity_versions.version + excluded.version",
                 )
                 .bind(self.tenant())
+                .bind(raise)
                 .execute(&mut *tx)
                 .await?;
             }
@@ -810,9 +826,30 @@ impl SqlQueueStore {
 
     /// The capacity version as each coordinator counts it (FR-016).
     pub fn capacity(&self) -> Result<Capacity, StoreError> {
-        Ok(Capacity {
-            version: self.capacity_version()?,
-            own_failures: BTreeMap::new(),
+        self.db.run(async {
+            // One snapshot: a failed start raises the version and adds its move together.
+            let rows = sqlx::query(
+                "SELECT v.version, f.coordinator_id, f.failures FROM capacity_versions v \
+                 LEFT JOIN (SELECT t.tenant_id, t.coordinator_id, COUNT(*) AS failures \
+                 FROM board_moves b JOIN queue_tasks t \
+                 ON t.tenant_id = b.tenant_id AND t.id = b.task_id \
+                 WHERE b.cause = $2 GROUP BY t.tenant_id, t.coordinator_id) f \
+                 ON f.tenant_id = v.tenant_id WHERE v.tenant_id = $1",
+            )
+            .bind(self.tenant())
+            .bind(MoveCause::StartFailed.as_str())
+            .fetch_all(self.db.pool())
+            .await?;
+            let mut capacity = Capacity::default();
+            for row in &rows {
+                capacity.version = row.try_get("version")?;
+                let coordinator: Option<String> = row.try_get("coordinator_id")?;
+                if let Some(coordinator) = coordinator {
+                    let failures = row.try_get("failures")?;
+                    capacity.own_failures.insert(coordinator, failures);
+                }
+            }
+            Ok(capacity)
         })
     }
 
@@ -885,47 +922,52 @@ impl SqlQueueStore {
         Ok(changed.rows_affected() == 1)
     }
 
-    /// `due` is on the issue as `comment`; a plan recorded meanwhile stays due.
+    /// `due` is on the issue as `comment`; a plan recorded meanwhile stays due. Nothing changes when
+    /// the claim of `claimed_at` was taken over.
     pub fn plan_posted(
         &self,
         due: &DuePlan,
         comment: &str,
-        _claimed_at: i64,
+        claimed_at: i64,
     ) -> Result<(), StoreError> {
         self.db
             .run(async {
                 sqlx::query(
                     "UPDATE task_plans SET comment_id = $3, posted_version = $4, posting_at = NULL, \
-                     post_error = NULL, next_try_at = NULL WHERE tenant_id = $1 AND task_id = $2",
+                     post_error = NULL, next_try_at = NULL WHERE tenant_id = $1 AND task_id = $2 \
+                     AND posting_at = $5",
                 )
                 .bind(self.tenant())
                 .bind(due.task.clone())
                 .bind(comment.to_owned())
                 .bind(due.version)
+                .bind(claimed_at)
                 .execute(self.db.pool())
                 .await
             })
             .map(|_| ())
     }
 
-    /// `due` was not posted for `reason`; it is tried again at `next`.
+    /// `due` was not posted for `reason`; it is tried again at `next`. Nothing changes when the claim
+    /// of `claimed_at` was taken over.
     pub fn plan_failed(
         &self,
         due: &DuePlan,
         reason: &str,
         next: i64,
-        _claimed_at: i64,
+        claimed_at: i64,
     ) -> Result<(), StoreError> {
         self.db
             .run(async {
                 sqlx::query(
                     "UPDATE task_plans SET posting_at = NULL, post_error = $3, next_try_at = $4 \
-                     WHERE tenant_id = $1 AND task_id = $2",
+                     WHERE tenant_id = $1 AND task_id = $2 AND posting_at = $5",
                 )
                 .bind(self.tenant())
                 .bind(due.task.clone())
                 .bind(reason.to_owned())
                 .bind(next)
+                .bind(claimed_at)
                 .execute(self.db.pool())
                 .await
             })

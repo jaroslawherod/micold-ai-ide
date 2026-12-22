@@ -476,7 +476,8 @@ pub async fn remove(
         // units did, on the capacity watch's next look.
         let queue = tokens.queue_env();
         if let Err(error) = super::queue::close_coordinator(&queue, &coordinator)
-            .and_then(|()| super::queue::settle(&queue).map(|_| ()))
+            .and_then(|()| super::queue::settle(&queue))
+            .map(|pointers| queue.outbox.park(queue.now, pointers))
         {
             tracing::warn!(error = %error.message, "coordinator removal: queue not closed");
         }

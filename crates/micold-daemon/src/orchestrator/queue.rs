@@ -18,8 +18,8 @@ use micold_core::orchestrator::UnitStore;
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
-use super::board::{advance, change, Projects};
-use super::db::board::Loaded;
+use super::board::{advance, change, judged, Projects};
+use super::db::board::{Capacity, Loaded};
 use super::db::queue::{SqlQueueStore, StoredTask};
 use super::messages::{store_event, MessageEnv, Pointer};
 
@@ -223,8 +223,9 @@ pub fn cancel(
         board.end(task, Ending::Cancelled, MoveCause::Cancelled);
         Ok(())
     })?;
-    cancelled.map_err(|refused| start_refusal(&refused))?;
-    Ok(pointers)
+    judged(env, cancelled, pointers)
+        .map(|(_, pointers)| pointers)
+        .map_err(|refused| start_refusal(&refused))
 }
 
 /// Move `task` to `position` in `coordinator`'s queue (FR-065): starts nothing.
@@ -391,7 +392,9 @@ fn issue_arg(
 
 /// `start_task`'s first half (FR-062, #2814 FR-004): the rules and the free place are judged and
 /// the place is taken in one transaction, into PLAN, or into IMPLEMENT for a `fast_path` task. A
-/// task whose project left the selection is BLOCKED for it.
+/// task whose project left the selection is BLOCKED for it. Whether it skips PLAN is kept when it is
+/// refused: `capacity_free` then names the phase it waits for (FR-016). What other items' moves are
+/// to tell is parked.
 pub fn claim(
     env: &QueueEnv<'_>,
     coordinator: &str,
@@ -400,11 +403,16 @@ pub fn claim(
     fast_path: bool,
 ) -> Result<StoredTask, CoordinatorCallError> {
     let projects = Projects::of(coordinator, selection);
-    let (claimed, _, done) = change(env, &projects, None, |board| {
+    let (claimed, pointers, done) = change(env, &projects, None, |board| {
         let target = start_phase(fast_path);
         board.reselected(task, selection);
+        if board
+            .task(task)
+            .is_some_and(|t| t.task.coordinator == coordinator && t.place_in(Phase::Todo))
+        {
+            board.set_fast_path(task, fast_path);
+        }
         start_check(&board.board, coordinator, task, selection, target)?;
-        board.set_fast_path(task, fast_path);
         let cause = if fast_path {
             MoveCause::FastPath
         } else {
@@ -413,6 +421,7 @@ pub fn claim(
         board.enter(task, target, cause, env.now);
         Ok(())
     })?;
+    env.outbox.park(env.now, pointers);
     claimed.map_err(|refused| start_refusal(&refused))?;
     done.after
         .task(task)
@@ -422,16 +431,16 @@ pub fn claim(
 
 /// Puts a started task without a unit back into TODO: its start failed.
 fn unclaim(env: &QueueEnv<'_>, task: &str) -> Result<(), CoordinatorCallError> {
-    change(env, &Projects::default(), None, |board| {
+    let ((), pointers, _) = change(env, &Projects::default(), None, |board| {
         if board
             .task(task)
             .is_some_and(|t| t.is_open() && t.unit.is_none() && !t.place_in(Phase::Todo))
         {
             board.enter(task, Phase::Todo, MoveCause::StartFailed, env.now);
-            board.set_fast_path(task, false);
         }
-    })
-    .map(|_| ())
+    })?;
+    env.outbox.park(env.now, pointers);
+    Ok(())
 }
 
 /// `start_task`'s second half (FR-062): link the unit the start answered with (`started`, its id).
@@ -468,8 +477,8 @@ pub fn settle(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> 
 
 /// Send `capacity_free` to each of `running` (the coordinators whose runtime is `running`, FR-068)
 /// with a startable task (FR-062), only while `slot_free` (some daemon passes the start gate
-/// `start_task` meets): keyed by the tenant's capacity version, and not while an earlier one of that
-/// coordinator is unacknowledged. Names no daemon.
+/// `start_task` meets): keyed by the capacity version as that coordinator counts it, and not while an
+/// earlier one of it is unacknowledged. Names no daemon.
 pub fn emit_capacity_free(
     env: &QueueEnv<'_>,
     running: &[String],
@@ -484,7 +493,7 @@ pub fn emit_capacity_free(
         .iter()
         .map(|t| (&t.task, t.fast_path))
         .collect();
-    let version = env.queue.capacity_version().map_err(internal)?;
+    let capacity = env.queue.capacity().map_err(internal)?;
     let mut pointers = Vec::new();
     for (coordinator, list) in capacity_free_for(running, &loaded.board, &tasks) {
         let undelivered = env
@@ -499,6 +508,7 @@ pub fn emit_capacity_free(
             continue;
         }
         let body = json!({ "tasks": list }).to_string();
+        let version = capacity.of(&coordinator);
         pointers.extend(store_event(
             &env.message_env(),
             &coordinator,
@@ -531,8 +541,10 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
             None => unclaim(env, &t.task.id)?,
         }
     }
-    // The pointers are not typed: no session is live yet, and each reads its inbox.
-    super::board::tell_again(env).map(|_| ())
+    // No daemon is linked yet: they are typed once their sessions are placed.
+    let pointers = super::board::tell_again(env)?;
+    env.outbox.park(env.now, pointers);
+    Ok(())
 }
 
 /// A removed coordinator's queue (FR-068): its tasks in TODO are cancelled, and its started ones
@@ -541,7 +553,9 @@ pub fn close_coordinator(
     env: &QueueEnv<'_>,
     coordinator: &str,
 ) -> Result<(), CoordinatorCallError> {
-    change(env, &Projects::default(), Some(coordinator), |_| ()).map(|_| ())
+    let ((), pointers, _) = change(env, &Projects::default(), Some(coordinator), |_| ())?;
+    env.outbox.park(env.now, pointers);
+    Ok(())
 }
 
 /// The coordinators whose runtime is `running` (FR-068): the only ones `capacity_free` reaches.
@@ -575,13 +589,13 @@ pub(super) fn capacity_changed(
         if bump {
             env.queue.bump_capacity().map_err(internal)?;
         }
-        let mut pointers = advance(&env, &Projects::read(tokens))?;
-        pointers.extend(emit_capacity_free(
-            &env,
-            &running_coordinators(tokens)?,
-            slot_free,
-        )?);
-        Ok(pointers)
+        let pointers = advance(&env, &Projects::read(tokens))?;
+        let free = running_coordinators(tokens)
+            .and_then(|running| emit_capacity_free(&env, &running, slot_free));
+        judged(&env, free, pointers).map(|(free, mut pointers)| {
+            pointers.extend(free);
+            pointers
+        })
     };
     match run() {
         Ok(pointers) => {
@@ -594,15 +608,18 @@ pub(super) fn capacity_changed(
     }
 }
 
-/// Moves the board on and types what it told. Errors are logged: the next run retries.
-/// **Blocking.**
+/// Moves the board on and types what it told, now and what it could not before. Errors are logged:
+/// the next run retries. **Blocking.**
 pub(super) fn board_changed(
     tokens: &super::tokens::TokenService,
     directory: &dyn super::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
 ) {
-    match advance(&tokens.queue_env(), &Projects::read(tokens)) {
-        Ok(pointers) => {
+    let env = tokens.queue_env();
+    let missed = super::board::tell_missed(&env);
+    match judged(&env, advance(&env, &Projects::read(tokens)), missed) {
+        Ok((moved, mut pointers)) => {
+            pointers.extend(moved);
             if !pointers.is_empty() {
                 tokens.messages_changed();
             }
@@ -614,25 +631,69 @@ pub(super) fn board_changed(
     }
 }
 
-/// The board's part of the capacity watch: moves it on, posts the plans that are due, and sends
-/// `capacity_free` when the capacity version is not `seen`. The version now. **Blocking.**
-pub(super) fn board_tick(
+/// Types the parked pointers whose session is placed; the others wait for the next tick.
+/// **Blocking.**
+fn deliver_parked(
     tokens: &super::tokens::TokenService,
     directory: &dyn super::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
-    seen: Option<i64>,
-    slot_free: bool,
-) -> Option<i64> {
-    board_changed(tokens, directory, handle);
-    post_plans(tokens);
-    let version = tokens.queue.capacity_version().ok()?;
-    if seen.is_some_and(|v| v != version) {
-        capacity_changed(tokens, directory, handle, false, slot_free);
+) {
+    for (since, pointer) in tokens.outbox.take_parked(&*tokens.messages, tokens.now()) {
+        let left =
+            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &[pointer]);
+        tokens.outbox.park(since, left);
     }
-    Some(version)
 }
 
-/// Posts the plans that are due on their issues (#2814 FR-022). **Blocking.**
+/// The board's part of the capacity watch: moves it on, types what was parked, starts a run that
+/// posts the plans that are due, and sends `capacity_free` to the coordinators for which the
+/// capacity version is not `seen`. The version to pass next. **Blocking.**
+pub(super) fn board_tick(
+    tokens: &std::sync::Arc<super::tokens::TokenService>,
+    directory: &dyn super::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    seen: Option<Capacity>,
+    slot_free: bool,
+) -> Option<Capacity> {
+    board_changed(tokens, directory, handle);
+    deliver_parked(tokens, directory, handle);
+    // GitHub may take minutes to answer, and the watch waits for this tick.
+    let posting = std::sync::Arc::clone(tokens);
+    handle.spawn_blocking(move || post_plans(&posting));
+    let Ok(now) = tokens.queue.capacity() else {
+        return seen;
+    };
+    let Some(before) = &seen else {
+        return Some(now);
+    };
+    if *before == now {
+        return seen;
+    }
+    let env = tokens.queue_env();
+    let told = running_coordinators(tokens).and_then(|running| {
+        let news: Vec<String> = running
+            .into_iter()
+            .filter(|c| before.of(c) != now.of(c))
+            .collect();
+        emit_capacity_free(&env, &news, slot_free)
+    });
+    match told {
+        Ok(pointers) => {
+            if !pointers.is_empty() {
+                tokens.messages_changed();
+            }
+            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            Some(now)
+        }
+        Err(error) => {
+            tracing::warn!(code = %error.code, "queue: capacity_free not sent: {}", error.message);
+            seen
+        }
+    }
+}
+
+/// Posts the plans that are due on their issues (#2814 FR-022), unless a run in this process does.
+/// **Blocking.**
 pub(super) fn post_plans(tokens: &super::tokens::TokenService) {
     use micold_core::orchestrator::pr_monitor::CiReason;
     let rows = tokens.projects.list().unwrap_or_default();
@@ -903,7 +964,10 @@ impl super::tokens::TokenService {
         let t = users_task(self, task)?;
         let cancelled = cancel(&self.queue_env(), &t.task.coordinator, task);
         self.messages_changed();
+        // Its caller types one; the readers of the others get theirs from the tick.
         let mut pointers = cancelled?;
-        Ok((self.task_view(task)?, pointers.pop()))
+        let first = pointers.pop();
+        self.outbox.park(self.now(), pointers);
+        Ok((self.task_view(task)?, first))
     }
 }

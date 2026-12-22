@@ -962,7 +962,16 @@ async fn serve_prs(
                 Some(unit.record.id.as_str().to_owned())
             }
             (super::messages::Caller::Coordinator { id, .. }, "watch_pr") => {
-                watched_unit(&queue, id, &args)?
+                let unit = watched_unit(&queue, id, &args)?;
+                if let Some(unit) = &unit {
+                    super::pr_watch::check_watched(
+                        unit,
+                        &selection,
+                        &project_of,
+                        &args_of(&args)?,
+                    )?;
+                }
+                unit.map(|unit| unit.record.id.as_str().to_owned())
             }
             _ => None,
         };
@@ -1002,7 +1011,7 @@ fn watched_unit(
     queue: &super::queue::QueueEnv<'_>,
     coordinator: &str,
     args: &str,
-) -> Result<Option<String>, CoordinatorCallError> {
+) -> Result<Option<micold_core::orchestrator::StoredUnit>, CoordinatorCallError> {
     let args = args_of(args)?;
     let Some(task) = args.get("task").and_then(serde_json::Value::as_str) else {
         return Ok(None);
@@ -1024,7 +1033,12 @@ fn watched_unit(
             )
         })?;
     super::board::check_report(queue, &unit)?;
-    Ok(Some(unit))
+    let units = queue.units.units().map_err(internal)?;
+    units
+        .into_iter()
+        .find(|u| u.record.id.as_str() == unit)
+        .map(Some)
+        .ok_or_else(|| refusal("wrong_phase", "the task's worker is gone: close its unit"))
 }
 
 /// Serve `record_plan` (#2814 FR-021) of a worker: the plan is stored, the item moves when it may,
@@ -1065,16 +1079,17 @@ async fn serve_plan(
 
 /// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's
 /// session, or the coordinator's from its runtime row, on whichever daemon the snapshot places
-/// it. A failed delivery is logged; the message stays stored for the reader's next `read_inbox`.
-/// **Blocking.**
+/// it. A failed delivery is logged; the message stays stored for the reader's next `read_inbox`. The
+/// pointers whose session is not placed now. **Blocking.**
 pub(super) fn deliver_pointers(
     tokens: &super::tokens::TokenService,
     directory: &dyn super::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
     pointers: &[super::messages::Pointer],
-) {
+) -> Vec<super::messages::Pointer> {
+    let mut left = Vec::new();
     if pointers.is_empty() {
-        return;
+        return left;
     }
     let snapshot = handle.block_on(directory.list());
     let live = tokens.coordinator_runtime.live().unwrap_or_default();
@@ -1085,11 +1100,13 @@ pub(super) fn deliver_pointers(
                 .and_then(|r| r.session.clone())
         });
         let Some(session) = session else {
-            tracing::info!(coordinator = %pointer.coordinator, "no live session for a pointer");
+            tracing::debug!(coordinator = %pointer.coordinator, "no live session for a pointer");
+            left.push(pointer.clone());
             continue;
         };
         let Some(daemon) = daemon_of_session(&snapshot, &session) else {
-            tracing::info!(coordinator = %pointer.coordinator, "a pointer's session is not placed");
+            tracing::debug!(coordinator = %pointer.coordinator, "a pointer's session is not placed");
+            left.push(pointer.clone());
             continue;
         };
         if let Err(error) =
@@ -1098,6 +1115,7 @@ pub(super) fn deliver_pointers(
             tracing::warn!(coordinator = %pointer.coordinator, error = %error.message, "pointer not delivered");
         }
     }
+    left
 }
 
 /// The daemon whose snapshot rows hold `session`.

@@ -551,7 +551,8 @@ pull request in each repository merged is *ready to close*; it is done only when
 calls `close_unit`. `report_done` may list pull requests in `prs`; each is linked the same way.
 
 Refusals: `invalid_pr` (a number below 1), `unknown_repository` (the project has no such
-repository), `not_in_unit` (a repository of the project that the worker's unit does not hold),
+repository), `not_in_unit` (a repository of the project that the worker's unit does not hold, or, for
+`watch_pr` with a `task`, a pull request of another project),
 `pr_watched_elsewhere` (another coordinator watches it), `unknown_pr` (`get_pr` of one not
 watched), `wrong_phase` (the task is in PLAN: `record_plan` comes first), `coordinator_report_pr`
 and `worker_pr` (the other role's tool).

@@ -1,7 +1,7 @@
 //! The board service (#2814, plan *The board service*): runs the board over the stores after
 //! everything that may move an item, and tells the coordinator and the workers what it did. Every
 //! event has a key of what it is about, so telling twice stores it once; a boot tells again what a
-//! crash left untold.
+//! crash left untold, and the tick what could not be stored. A stored change never fails for it.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -92,8 +92,24 @@ pub(super) fn change<R>(
         now: env.now,
     };
     let (out, done) = env.queue.change(reads, f).map_err(internal)?;
-    let pointers = tell(env, &done)?;
+    let pointers = tell(env, &done);
     Ok((out, pointers, done))
+}
+
+/// The result of a [`change`] whose rules may refuse. A refusal carries no pointers, and the same
+/// board run may have moved other items: theirs are parked.
+pub(super) fn judged<T, E>(
+    env: &QueueEnv<'_>,
+    out: Result<T, E>,
+    pointers: Vec<Pointer>,
+) -> Result<(T, Vec<Pointer>), E> {
+    match out {
+        Ok(out) => Ok((out, pointers)),
+        Err(refused) => {
+            env.outbox.park(env.now, pointers);
+            Err(refused)
+        }
+    }
 }
 
 /// Moves every item its facts and the limits let move. The pointers to deliver.
@@ -109,17 +125,30 @@ pub fn advance(
         removed: None,
         now: env.now,
     };
-    tell(env, &env.queue.advance(reads).map_err(internal)?)
+    Ok(tell(env, &env.queue.advance(reads).map_err(internal)?))
 }
 
-fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Result<Vec<Pointer>, CoordinatorCallError> {
+/// The pointer of one event. One that could not be stored is told by [`tell_missed`]: what it is
+/// about is stored already.
+fn told(
+    env: &QueueEnv<'_>,
+    pointer: Result<Option<Pointer>, CoordinatorCallError>,
+) -> Option<Pointer> {
+    pointer.unwrap_or_else(|error| {
+        tracing::warn!(code = %error.code, "board: an event was not stored: {}", error.message);
+        env.outbox.missed();
+        None
+    })
+}
+
+fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     let board = &done.after;
     let mut pointers = Vec::new();
     for task in done.blocked.iter().filter_map(|id| board.task(id)) {
-        pointers.extend(tell_blocked(env, board, task)?);
+        pointers.extend(told(env, tell_blocked(env, board, task)));
     }
     for task in done.no_checks.iter().filter_map(|id| board.task(id)) {
-        pointers.extend(tell_no_checks(env, task)?);
+        pointers.extend(told(env, tell_no_checks(env, task)));
     }
     for (seq, change) in &done.moves {
         if let Change::Moved {
@@ -130,11 +159,11 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Result<Vec<Pointer>, Coordinator
         } = change
         {
             if let Some(task) = board.task(item) {
-                pointers.extend(tell_phase_open(env, task, *seq)?);
+                pointers.extend(told(env, tell_phase_open(env, task, *seq)));
             }
         }
     }
-    Ok(pointers)
+    pointers
 }
 
 /// The `task_blocked` event, keyed by the task's version (FR-061 of #2778): blocked twice gives two.
@@ -218,8 +247,8 @@ fn tell_phase_open(
     Ok(pointer)
 }
 
-/// Boot: tells again what the last process may have stored and not told. The keys make a repeat
-/// store nothing.
+/// Tells again what may be stored and not told: at boot what the last process left. The keys make a
+/// repeat store nothing.
 pub(super) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let board = env.queue.board(&units).map_err(internal)?;
@@ -229,16 +258,16 @@ pub(super) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
             .blocks()
             .contains(&micold_core::orchestrator::board::BlockCause::Dependency)
         {
-            pointers.extend(tell_blocked(env, &board, task)?);
+            pointers.extend(told(env, tell_blocked(env, &board, task)));
         }
         if task.no_checks_told.is_some() {
-            pointers.extend(tell_no_checks(env, task)?);
+            pointers.extend(told(env, tell_no_checks(env, task)));
         }
     }
     for (seq, id, cause) in env.queue.entered(Phase::Implement).map_err(internal)? {
         if cause == MoveCause::Planned {
             if let Some(task) = board.task(&id) {
-                pointers.extend(tell_phase_open(env, task, seq)?);
+                pointers.extend(told(env, tell_phase_open(env, task, seq)));
             }
         }
     }
@@ -246,8 +275,15 @@ pub(super) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
 }
 
 /// Tells again what this process could not store. The pointers to deliver.
-pub fn tell_missed(_env: &QueueEnv<'_>) -> Vec<Pointer> {
-    Vec::new()
+pub fn tell_missed(env: &QueueEnv<'_>) -> Vec<Pointer> {
+    if !env.outbox.take_missed() {
+        return Vec::new();
+    }
+    tell_again(env).unwrap_or_else(|error| {
+        tracing::warn!(code = %error.code, "board: not told again: {}", error.message);
+        env.outbox.missed();
+        Vec::new()
+    })
 }
 
 /// `record_plan` (FR-021, FR-023): stores the plan of the item `unit` works on and moves it to
@@ -282,7 +318,7 @@ pub fn record_plan(
         board.record_plan(&task.task.id, plan);
         Ok(task.task.id)
     })?;
-    let id = recorded?;
+    let (id, pointers) = judged(env, recorded, pointers)?;
     let task = done
         .after
         .task(&id)

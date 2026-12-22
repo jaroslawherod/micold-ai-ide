@@ -564,7 +564,7 @@ pub(crate) fn watch_worker_exits(
         let mut every = tokio::time::interval(CAPACITY_WATCH);
         let mut tick: u32 = 0;
         let mut last: Option<String> = None;
-        let mut capacity: Option<i64> = None;
+        let mut capacity: Option<super::db::board::Capacity> = None;
         let mut missing = std::collections::BTreeSet::new();
         loop {
             every.tick().await;
@@ -618,12 +618,12 @@ pub(crate) fn watch_worker_exits(
                 std::sync::Arc::clone(&directory),
                 tokio::runtime::Handle::current(),
             );
-            let seen = capacity;
+            let seen = capacity.clone();
             capacity = tokio::task::spawn_blocking(move || {
                 super::queue::board_tick(&store, &*dir, &handle, seen, free)
             })
             .await
-            .unwrap_or(seen);
+            .unwrap_or(capacity);
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }
