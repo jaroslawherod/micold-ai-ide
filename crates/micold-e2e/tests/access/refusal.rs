@@ -185,7 +185,7 @@ impl<'a> SecondRepository<'a> {
                 .expect("add_project_repository"),
             "add_project_repository",
         );
-        let id = reply["project_repositories"]
+        let id = reply["projects"]
             .as_array()
             .and_then(|rows| rows.iter().find(|p| p["identity"] == json!(IDENTITY)))
             .and_then(|p| p["repositories"].as_array())
