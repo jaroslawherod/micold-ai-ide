@@ -509,14 +509,22 @@ the phases of its project's [board](coordinators.md#board) by what happens to it
 | `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
 | `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`. |
 | `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
-| `set_task_after` | the coordinator | Sets or clears the task a `task` in TODO comes after. |
+| `set_task_after` | the coordinator | Sets or clears the task a `task` comes after, also when it already started; a task that was blocked by it goes on. |
 | `cancel_task` | the coordinator | Cancels a `task` in TODO. |
 | `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
+| `report_plan_invalid` | the worker of a task, or the coordinator | Says that the recorded plan does not hold, with the `reason` (at most 4 KiB; a coordinator also names the `task`): the task goes back to PLAN and needs a new plan. |
 
 A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
 when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
-green checks move it to REVIEW/SHIP. It is done when its pull requests merged, or when its worker
+green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
+stopped, so end the turn after `report_pr`. When checks fail, changes are requested or the pull
+request conflicts, the task goes back to IMPLEMENT, the session resumes, and one `returned` event
+gives the cause, each pull request with its failing checks and their links or the review, and the
+count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull
+request anew for that report: with the same failed checks and nothing new it is refused
+`checks_still_failed`, naming them. After the third failure the user is asked and the task is blocked
+until the user answers; a coordinator's `answer_question` for it is refused `user_only`. A task is done when its pull requests merged, or when its worker
 reports `succeeded` without a pull request.
 
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
@@ -526,7 +534,8 @@ A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and 
 `global_cap` for the limit over all projects; without `full`, no machine has room. After a
 `no_capacity`, wait: when a place frees, a `capacity_free` event arrives in `read_inbox` naming the
 tasks that could start and the phase each would enter. A task that comes after one that fails or is
-cancelled becomes blocked and a `task_blocked` event says so. When a pull request still has no check
+cancelled becomes blocked. One `item_blocked` event per cause tells the coordinator: `dependency`,
+`bounce_limit`, `worker_failed`, `worker_stopped`, `workspace_lost` or `pr_closed`. When a pull request still has no check
 after 10 minutes, one `no_checks` event says so. A worker has none of the coordinator's tools
 (`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
 
@@ -544,7 +553,8 @@ changes; no agent reads GitHub for it.
 
 When CI fails, a reviewer asks for changes, or the pull request merges or closes, each linked worker
 gets one message and the coordinator one notice, read through `read_inbox` (`ci_failed`,
-`review_changes`, `pr_merged`, `pr_closed`). Reading the same state again sends nothing. When GitHub
+`review_changes`, `pr_merged`, `pr_closed`). The worker of a queued task gets `returned` in place of
+`ci_failed` and `review_changes`. Reading the same state again sends nothing. When GitHub
 cannot be read (no token for the repository, no access, a refused token, the request limit) CI shows
 `unknown` with that reason and the coordinator gets one `pr_unreadable` notice. A unit whose latest
 pull request in each repository merged is *ready to close*; it is done only when the coordinator
@@ -587,6 +597,8 @@ gone*: an answer is refused `question_closed`, and you can dismiss the question 
 | `unknown_task` | no such task in the coordinator's queue |
 | `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
+| `checks_still_failed` | the reported pull request still has the failed checks it came back for; push a fix first |
+| `user_only` | only the user answers whether a worker goes on after its checks failed too often |
 | `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |

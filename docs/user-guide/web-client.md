@@ -931,8 +931,9 @@ A coordinator's row carries a badge with the number of its questions waiting for
 bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
 coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
 answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)), its
-[board](coordinators.md#board) and the [pull requests](coordinators.md#pull-requests) its workers
-opened, read only, each child that may be closed marked **Ready to close**.
+[board](coordinators.md#board), which shows what comes back from its checks and what is blocked, and
+the [pull requests](coordinators.md#pull-requests) its workers opened, read only, each child that may
+be closed marked **Ready to close**.
 
 ## Settings
 
