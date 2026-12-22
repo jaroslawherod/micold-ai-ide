@@ -42,16 +42,6 @@ pub trait TokenSource: Send + Sync {
         &'a self,
         daemon_id: &'a str,
     ) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>>;
-
-    /// The token for `daemon_id` whose volume the listener makes new now: `AlreadyEnrolled` then
-    /// means the daemon lost its certificate with the old volume. Told to the orchestrator, which
-    /// replaces the daemon.
-    fn enrollment_on_new_volume<'a>(
-        &'a self,
-        daemon_id: &'a str,
-    ) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
-        self.enrollment(daemon_id)
-    }
 }
 
 /// `POST <base>/listener/v1/enrollment` with the bearer credential, trusting only the
@@ -88,14 +78,14 @@ impl HttpTokens {
         }
     }
 
-    fn call(&self, daemon_id: &str, new_volume: bool) -> Result<TokenAnswer, Unavailable> {
+    fn call(&self, daemon_id: &str) -> Result<TokenAnswer, Unavailable> {
         let credential = std::fs::read_to_string(&self.credential_file).map_err(|_| Unavailable)?;
         let mut response = self
             .agent
             .post(format!("{}/listener/v1/enrollment", self.base))
             .header("Authorization", format!("Bearer {}", credential.trim()))
             .header("Content-Type", "application/json")
-            .send(serde_json::json!({ "daemonId": daemon_id, "newVolume": new_volume }).to_string())
+            .send(serde_json::json!({ "daemonId": daemon_id }).to_string())
             .map_err(|_| Unavailable)?;
         match response.status().as_u16() {
             200 => {
@@ -119,11 +109,7 @@ impl HttpTokens {
 }
 
 impl HttpTokens {
-    fn ask<'a>(
-        &'a self,
-        daemon_id: &'a str,
-        new_volume: bool,
-    ) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
+    fn ask<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
         Box::pin(async move {
             let id = daemon_id.to_owned();
             let this = HttpTokens {
@@ -131,7 +117,7 @@ impl HttpTokens {
                 credential_file: self.credential_file.clone(),
                 agent: self.agent.clone(),
             };
-            tokio::task::spawn_blocking(move || this.call(&id, new_volume))
+            tokio::task::spawn_blocking(move || this.call(&id))
                 .await
                 .unwrap_or(Err(Unavailable))
         })
@@ -143,13 +129,6 @@ impl TokenSource for HttpTokens {
         &'a self,
         daemon_id: &'a str,
     ) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
-        self.ask(daemon_id, false)
-    }
-
-    fn enrollment_on_new_volume<'a>(
-        &'a self,
-        daemon_id: &'a str,
-    ) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
-        self.ask(daemon_id, true)
+        self.ask(daemon_id)
     }
 }

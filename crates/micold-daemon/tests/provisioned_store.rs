@@ -213,29 +213,3 @@ fn the_listener_lookup_reads_the_provisioned_rows() {
         );
     });
 }
-
-/// #2806: a daemon whose volume was replaced is recorded failed, so its owner replaces it.
-#[test]
-fn a_replaced_volume_marks_the_row_failed() {
-    use micold_core::orchestrator::provisioning::ProvisionState;
-    use micold_daemon::orchestrator::listener_api::{DaemonLookup, StoreLookup};
-
-    let backend = SqliteBackend::new();
-    let rows = Arc::new(store(&backend.handle(), "acme"));
-    rows.insert(&row("d1", "one")).unwrap();
-    let runtime = tokio::runtime::Runtime::new().unwrap();
-    let again = Arc::clone(&rows);
-    runtime.block_on(async move {
-        let rig = crate::provisioning_minter::enroll_rig::rig().await;
-        let lookup = StoreLookup::new(again, Arc::clone(&rig.service));
-        lookup.volume_replaced("d1").await;
-        // An id with no row is left alone.
-        lookup.volume_replaced("nobody").await;
-    });
-    let state = rows.get("d1").unwrap().unwrap().state;
-    assert!(
-        matches!(&state, ProvisionState::Failed { failure } if failure.cause == "volume_replaced"),
-        "{state:?}"
-    );
-    assert!(rows.get("nobody").unwrap().is_none());
-}

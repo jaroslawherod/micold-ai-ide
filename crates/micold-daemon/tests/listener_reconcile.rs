@@ -27,8 +27,6 @@ use serde_json::{json, Value};
 struct Tokens {
     down: Mutex<bool>,
     enrolled: Mutex<bool>,
-    /// The daemons asked for on a volume just made new.
-    on_new_volume: Mutex<Vec<String>>,
 }
 
 impl TokenSource for Tokens {
@@ -45,17 +43,6 @@ impl TokenSource for Tokens {
             })
         };
         Box::pin(async move { answer })
-    }
-
-    fn enrollment_on_new_volume<'a>(
-        &'a self,
-        daemon_id: &'a str,
-    ) -> BoxFuture<'a, Result<TokenAnswer, Unavailable>> {
-        self.on_new_volume
-            .lock()
-            .unwrap()
-            .push(daemon_id.to_owned());
-        self.enrollment(daemon_id)
     }
 }
 
@@ -360,18 +347,14 @@ async fn a_claim_deleted_with_its_pod_is_made_again_empty_not_held_by_the_new_po
     assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
 }
 
-/// #2806: an enrolled daemon's claim made again is empty, so its certificate is gone and a pod
-/// built without enrolment would crash for ever. The orchestrator is told the volume is new, and no
-/// workload is made on it.
+/// #2806, BUG-2829: an enrolled daemon's claim made again may be empty or the old directory again (the
+/// local stack keeps its volumes). The pod is made without an enrolment token and its `identity`
+/// init container says which; the listener does not guess.
 #[tokio::test]
-async fn an_enrolled_daemons_replaced_volume_makes_no_pod_that_cannot_enrol() {
+async fn an_enrolled_daemons_claim_made_again_gets_a_pod_that_checks_its_identity() {
     let w = world(Retention::Delete);
     let name = w.store.create(coordinator("d1"));
     w.passes(2).await;
-    assert!(
-        w.tokens.on_new_volume.lock().unwrap().len() == 1,
-        "first creation"
-    );
     *w.tokens.enrolled.lock().unwrap() = true;
     let old_pods = w.pods_of("micold-d1");
     w.cluster
@@ -384,17 +367,11 @@ async fn an_enrolled_daemons_replaced_volume_makes_no_pod_that_cannot_enrol() {
         .unwrap();
     w.passes(4).await;
     assert!(
-        w.tokens.on_new_volume.lock().unwrap().len() >= 2,
-        "the orchestrator was told the volume is new"
+        w.has(ObjectKind::Pvc, "micold-d1-data"),
+        "the claim is made again"
     );
-    assert!(
-        !w.has(ObjectKind::Deployment, "micold-d1"),
-        "no pod on an empty volume"
-    );
-    assert_eq!(
-        w.phase(&name),
-        Some((Phase::Pending, Some(Reason::EnrollmentTokenUnavailable)))
-    );
+    assert!(w.has(ObjectKind::Deployment, "micold-d1"));
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
 }
 
 /// A claim gone while its Deployment stays (the pod could never start again): made again empty.
