@@ -151,6 +151,7 @@ that it was written first.
 - F6, F8 and a head reset to a failed commit: red `3edbf697b`, 4 of 488 failed; green `f6bdc7fc4`
 - F1 to F5, F7 and the place that a move from IMPLEMENT to PLAN frees: red `b229eaff5`, 13 of 75 failed with the
   signatures there as stubs. One of the 13, the returned worker that exits, failed on a wrong argument of the test itself;
-  corrected, it fails when `needed_units` gives nothing. Green `514b058b0`; orchestrator suite 880 of 880
+  corrected, it fails when `needed_units` gives nothing. Green `514b058b0`; orchestrator suite 880 of 880;
+  after the merge of origin/main 879, see the flaky test in the ledger's follow-ups
 - `report_done` that is refused after its `done` was stored now wakes the pull request poller: no test, `serve_messages`
   has no fixture (as M1 re-review F4)

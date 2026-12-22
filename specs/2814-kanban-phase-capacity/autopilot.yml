@@ -1128,3 +1128,4 @@ escalation: None.
 followups:
   - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; do it in M3"
   - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; do it in M3"
+  - "Flaky, not of this feature: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails at coordinator_pods.rs:933 (two instances) in 5 of 24 runs alone at f26d67285, before the M2 review fixes, and in 3 of 12 after them. Not checked on main; no issue filed yet"
