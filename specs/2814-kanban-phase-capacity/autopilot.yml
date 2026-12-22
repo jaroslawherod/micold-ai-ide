@@ -189,6 +189,8 @@ reviews:
   - review: Amendment review
     round: 1
     scope: design
+    snapshot: "d3536fef8596335ffbdbf40a72cc49edd677f082:8f70f1704828312c8eaebc4ac06cd97221765f52"
+    head: 25a8788c0a1c8f079895d6a6072bc61a76b2b570
     verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed (F1 slotless CI item regains a slot only below the limit; F2 FR-008; F3 T001; F4 text drift). Not re-reviewed"
 declined: []
 handover: |

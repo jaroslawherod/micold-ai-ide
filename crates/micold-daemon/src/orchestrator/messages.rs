@@ -1078,6 +1078,8 @@ pub fn child_row(all: &[(StoredMessage, MessageState)], unit: &StoredUnit) -> Ch
                 has_pr: !d.prs.is_empty(),
             })
         }),
+        // The board service (#2814 T015) passes the item's phase; until then the unit decides.
+        phase: None,
     });
     let mut prs: Vec<ChildPr> = latest_done
         .map(|d| {
