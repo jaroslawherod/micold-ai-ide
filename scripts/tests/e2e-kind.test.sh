@@ -216,7 +216,7 @@ tok_out="$(
   say() { echo "$*"; }
   sleep() { :; }
   e2e_owner_signin() { :; }
-  e2e_add_start() { echo "id-${1#e2e-}"; }
+  e2e_add_start() { echo "id-${1#e2e-daemon-}"; }
   e2e_client_call() { echo '{"rows": [{"id": "id-0", "status": "online"}, {"id": "id-1", "status": "online"}, {"id": "id-2", "status": "online"}]}'; }
   e2e_ns_kubectl() {
     echo "$*" >>"$tok_log"

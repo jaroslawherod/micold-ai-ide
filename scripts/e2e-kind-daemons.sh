@@ -47,7 +47,7 @@ tok_daemons() {
   [ -z "${MICOLD_E2E_DAEMON_IDS:-}" ] || return 0
   e2e_owner_signin "$ns" || return 1
   for i in 0 1 2; do
-    id="$(e2e_add_start "e2e-$i")" || return 1
+    id="$(e2e_add_start "e2e-daemon-$i")" || return 1
     tok_wait_online "$id" || return 1
     ids+=("$id")
   done

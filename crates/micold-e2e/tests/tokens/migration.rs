@@ -112,6 +112,13 @@ fn token_names(api: &Api) -> Vec<String> {
     names
 }
 
+/// The two daemons' ids in the order [`registry`] lists them.
+fn sorted_daemons() -> Vec<String> {
+    let mut ids = DAEMONS.map(str::to_owned).to_vec();
+    ids.sort();
+    ids
+}
+
 /// The registry's rows for the repository: how many, and the daemons placed.
 fn registry(api: &Api) -> (usize, Vec<String>) {
     let reply = api
@@ -197,7 +204,7 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
     // both daemons (#2277 FR-001); the migration adds no second row and no other placement.
     assert_eq!(
         daemons,
-        DAEMONS.map(str::to_owned).to_vec(),
+        sorted_daemons(),
         "placed on both daemons, once each: {daemons:?}"
     );
 
@@ -252,7 +259,7 @@ fn two_daemons_on_one_repository_migrate_once_and_a_retry_changes_nothing() {
         names.contains(&format!("daemon-{}", DAEMONS[1])),
         "{names:?}"
     );
-    assert_eq!(registry(&api), (1, DAEMONS.map(str::to_owned).to_vec()));
+    assert_eq!(registry(&api), (1, sorted_daemons()));
     for reply in ws.replies() {
         assert!(
             !DAEMON_TOKENS.iter().any(|v| reply.contains(v)),

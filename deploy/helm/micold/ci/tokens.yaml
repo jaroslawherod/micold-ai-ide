@@ -43,11 +43,11 @@ daemons:
       value: probe-value
     - name: LANG
       value: C.UTF-8
-# The suites run many sessions on one daemon: room above ci/listener.yaml's, requests small enough
-# for three pods beside the release on one node.
+# The suites run many sessions on one daemon: more memory than ci/listener.yaml's, small enough for
+# three pods beside the release on one node. A template's limits must equal its requests.
 daemonTemplates:
   default:
     roles:
-      coordinator: {cpu: {requests: 100m, limits: "2"}, memory: {requests: 256Mi, limits: 2Gi}}
-      worker: {cpu: {requests: 100m, limits: "2"}, memory: {requests: 256Mi, limits: 2Gi}}
+      coordinator: {cpu: {requests: 100m, limits: 100m}, memory: {requests: 1Gi, limits: 1Gi}}
+      worker: {cpu: {requests: 100m, limits: 100m}, memory: {requests: 1Gi, limits: 1Gi}}
     maxInstances: 4

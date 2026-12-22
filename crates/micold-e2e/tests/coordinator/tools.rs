@@ -166,6 +166,11 @@ pub(crate) fn assert_no_daemon_names(what: &str, result: &Value) {
     for daemon in *DAEMONS {
         assert!(!text.contains(daemon), "{what} names {daemon}: {text}");
     }
+    // The display names scripts/e2e-kind-daemons.sh gives them.
+    assert!(
+        !text.contains("e2e-daemon-"),
+        "{what} names a daemon: {text}"
+    );
 }
 
 #[test]

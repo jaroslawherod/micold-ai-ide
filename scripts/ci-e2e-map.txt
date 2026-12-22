@@ -23,6 +23,9 @@ crates/micold-e2e/tests/coordinator/*|coordinator
 crates/micold-e2e/tests/provisioning*|provisioner,listener,listener2
 crates/micold-e2e/tests/policy/*|policy
 crates/micold-e2e/src/*|base
+# The kind daemons the tokens and coordinator suites use (#2838).
+crates/micold-e2e/src/daemons.rs|tokens
+crates/micold-e2e/src/mcp_tools.rs|tokens
 # The source each suite exercises.
 crates/micold-core/src/orchestrator/auth*|auth,auth2
 crates/micold-core/src/orchestrator/enroll*|base,auth
