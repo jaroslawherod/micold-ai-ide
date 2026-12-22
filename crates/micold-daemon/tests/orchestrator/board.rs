@@ -27,6 +27,7 @@ use micold_daemon::orchestrator::board::{
 use micold_daemon::orchestrator::db::board::{DuePlan, Reads};
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
+use micold_daemon::orchestrator::db::projects::SqlProjectStore;
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::github_writes::{labels, GhRest, NoAnswer};
@@ -48,6 +49,7 @@ pub(super) struct World {
     pub(super) queue: SqlQueueStore,
     pub(super) messages: SqlMessageStore,
     pub(super) prs: SqlPrStore,
+    pub(super) projects: SqlProjectStore,
     pub(super) units: Arc<MemoryUnitStore>,
     pub(super) outbox: Outbox,
     pub(super) posting: Mutex<()>,
@@ -59,6 +61,7 @@ fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
         queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
         messages: SqlMessageStore::new(handle.clone(), TenantId::default()),
         prs: SqlPrStore::new(handle.clone(), TenantId::default()),
+        projects: SqlProjectStore::new(handle.clone(), TenantId::default()),
         units,
         outbox: Outbox::default(),
         posting: Mutex::default(),
@@ -216,7 +219,7 @@ impl World {
             .to_owned()
     }
 
-    fn events(&self, kind: &str) -> Vec<(Option<String>, String)> {
+    pub(super) fn events(&self, kind: &str) -> Vec<(Option<String>, String)> {
         let all = self.messages.list("c1").unwrap();
         all.into_iter()
             .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
@@ -224,7 +227,13 @@ impl World {
             .collect()
     }
 
-    fn message(&self, kind: MessageKind, unit: &str, outcome: Option<Outcome>, prs: Vec<PrRef>) {
+    pub(super) fn message(
+        &self,
+        kind: MessageKind,
+        unit: &str,
+        outcome: Option<Outcome>,
+        prs: Vec<PrRef>,
+    ) {
         let message = NewMessage {
             coordinator: "c1".to_owned(),
             kind,

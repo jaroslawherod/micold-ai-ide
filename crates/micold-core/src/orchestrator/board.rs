@@ -309,6 +309,16 @@ pub enum WaitCause {
     },
     /// The item it comes after is not far enough.
     Dependency,
+    /// The owner's approval.
+    Decision,
+    /// A review that GitHub requires.
+    GithubReview,
+    /// Another rule of GitHub, or a conflict it was returned for before.
+    GithubRule,
+    /// GitHub refused the merge: a user tries again, or the pull request changes.
+    MergeRefused,
+    /// Its pull request is a draft.
+    Draft,
 }
 
 /// The next phase an item is ready for.

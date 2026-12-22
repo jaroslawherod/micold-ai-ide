@@ -35,11 +35,11 @@ pub const MAX_NOTE_BYTES: usize = 16 * 1024;
 pub const RUNTIME_ACTOR: &str = "micold";
 
 /// Where a pull request is.
-pub struct Target {
+pub struct Target<'a> {
     /// Its repository on GitHub.
     pub repo: GithubRepo,
     /// The sender with the project's token.
-    pub gh: Box<dyn GhRest>,
+    pub gh: Box<dyn GhRest + 'a>,
 }
 
 /// Writes one audit entry: the actor, the action, the item and the detail.
@@ -54,7 +54,7 @@ pub struct GateEnv<'a> {
     /// Unix seconds.
     pub clock: &'a dyn Fn() -> i64,
     /// The repository and sender for a repository label of a project.
-    pub target: &'a dyn Fn(&str, &str) -> Result<Target, CiReason>,
+    pub target: &'a dyn Fn(&str, &str) -> Result<Target<'a>, CiReason>,
     /// The audit log.
     pub audit: Audit<'a>,
 }
@@ -353,7 +353,7 @@ fn step(env: &GateEnv<'_>, id: &str) -> Result<Step, CoordinatorCallError> {
     // What is stored says whether a read is worth it; the poller keeps it fresh.
     let worth = match board.gate(id) {
         Gate::Merge { .. } => true,
-        Gate::Draft { .. } => board.approval_off(id),
+        Gate::Draft { .. } => board.merges_alone(id),
         _ => false,
     };
     if !worth {
@@ -403,7 +403,7 @@ fn claim(env: &GateEnv<'_>, id: &str) -> Result<Next, CoordinatorCallError> {
                 number,
                 head,
             } => (repository, number, head),
-            Gate::Draft { pr } if board.approval_off(id) => {
+            Gate::Draft { pr } if board.merges_alone(id) => {
                 let of = board.pulls(id).into_iter().find(|p| p.key() == pr);
                 return of.map_or(Next::Wait, |p| Next::Ready(p.repository, p.number));
             }
@@ -549,7 +549,7 @@ fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
         }
         let over = match kind {
             DecisionKind::RejectClose | DecisionKind::RejectTodo => true,
-            _ => task.place == ItemState::Ended(Ending::Done) && merged_any(d),
+            _ => task.place == ItemState::Ended(Ending::Done) && d.merged_any(),
         };
         if d.decision.open || !over {
             continue;
@@ -591,12 +591,6 @@ fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
         }
     }
     Ok(any)
-}
-
-fn merged_any(d: &super::db::decisions::StoredDecision) -> bool {
-    let merged =
-        |h: &micold_core::orchestrator::board::DecidedPr| h.result == Some(PrResult::Merged);
-    d.decision.heads.iter().any(merged)
 }
 
 fn close_unit(env: &GateEnv<'_>, unit: &UnitId) -> bool {

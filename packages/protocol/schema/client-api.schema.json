@@ -3619,6 +3619,66 @@
           "type": "object"
         },
         {
+          "description": "Decide about an item in REVIEW/SHIP (#2814 FR-041); answered `task`. `approve` is for the\nowner, the rest for whoever may write. Refused `forbidden`, `not_found`, `not_in_review`,\n`heads_changed` for other commits than it is at, `already_decided` naming who decided what,\n`note_required` for all but `approve`, or `too_large` over 16 KiB of note.",
+          "properties": {
+            "decision": {
+              "allOf": [
+                {
+                  "$ref": "#/definitions/TaskDecision"
+                }
+              ],
+              "description": "What."
+            },
+            "heads": {
+              "description": "The pull requests and commits the user saw.",
+              "items": {
+                "$ref": "#/definitions/DecidedHead"
+              },
+              "type": "array"
+            },
+            "note": {
+              "description": "What the user wrote.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "decide_task",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task",
+            "decision",
+            "heads"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Try the merge again that GitHub refused (#2814 FR-044); answered `task`. Refused\n`not_found` or `not_approved`.",
+          "properties": {
+            "task": {
+              "description": "The task's id.",
+              "type": "string"
+            },
+            "type": {
+              "const": "retry_merge",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "task"
+          ],
+          "type": "object"
+        },
+        {
           "description": "The recorded plan of a task (#2814, FR-021); answered `task_plan`. Refused `not_found` for\nan unknown task and for one without a plan.",
           "properties": {
             "task": {
@@ -4927,6 +4987,61 @@
         {
           "const": "needs_update",
           "description": "Linked, on another protocol version.",
+          "type": "string"
+        }
+      ]
+    },
+    "DecidedHead": {
+      "description": "A pull request at the commit the user saw.",
+      "properties": {
+        "head": {
+          "description": "The whole commit.",
+          "type": "string"
+        },
+        "number": {
+          "description": "Its number.",
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "repository": {
+          "description": "The repository's label within the project.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "repository",
+        "number",
+        "head"
+      ],
+      "type": "object"
+    },
+    "DecisionKind": {
+      "description": "What was decided about an item in REVIEW/SHIP.",
+      "oneOf": [
+        {
+          "const": "approve",
+          "description": "The owner approved it.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "The runtime's own, in a project that requires no approval (FR-049).",
+          "type": "string"
+        },
+        {
+          "const": "changes",
+          "description": "A user asked for changes.",
+          "type": "string"
+        },
+        {
+          "const": "reject_close",
+          "description": "Rejected, and over.",
+          "type": "string"
+        },
+        {
+          "const": "reject_todo",
+          "description": "Rejected, and back to TODO.",
           "type": "string"
         }
       ]
@@ -7130,6 +7245,13 @@
             "null"
           ]
         },
+        "head_full": {
+          "description": "The whole head commit: the one a decision names (#2814 FR-042).",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "key": {
           "description": "`<project>/<repository>#<number>`.",
           "type": "string"
@@ -7286,6 +7408,10 @@
           "description": "The project's registry identity.",
           "type": "string"
         },
+        "require_approval": {
+          "description": "Whether a merge needs the owner's approval (FR-049).",
+          "type": "boolean"
+        },
         "rules": {
           "allOf": [
             {
@@ -7300,7 +7426,8 @@
         "limits",
         "rules",
         "own",
-        "global_cap"
+        "global_cap",
+        "require_approval"
       ],
       "type": "object"
     },
@@ -7402,6 +7529,13 @@
           "description": "The repository URL.",
           "type": [
             "string",
+            "null"
+          ]
+        },
+        "require_approval": {
+          "description": "Whether an item of the project is merged only after the owner approved it (#2814 FR-049).\nOwner only: from anybody else the whole patch is refused `forbidden`.",
+          "type": [
+            "boolean",
             "null"
           ]
         },
@@ -11679,6 +11813,73 @@
       ],
       "type": "object"
     },
+    "TaskDecision": {
+      "description": "What a user decides about an item in REVIEW/SHIP (#2814 FR-041).",
+      "oneOf": [
+        {
+          "const": "approve",
+          "description": "Merge it at these commits.",
+          "type": "string"
+        },
+        {
+          "const": "request_changes",
+          "description": "Back to its worker with the note.",
+          "type": "string"
+        },
+        {
+          "const": "reject_close",
+          "description": "Close its pull requests and end it.",
+          "type": "string"
+        },
+        {
+          "const": "reject_todo",
+          "description": "Close its pull requests and start it over.",
+          "type": "string"
+        }
+      ]
+    },
+    "TaskDecisionRow": {
+      "description": "The decision of a [`TaskRow`].",
+      "properties": {
+        "at": {
+          "description": "When, Unix seconds.",
+          "format": "int64",
+          "type": "integer"
+        },
+        "by": {
+          "description": "The user's name.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why it could not be carried out yet, in GitHub's words or as a reason code.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "kind": {
+          "allOf": [
+            {
+              "$ref": "#/definitions/DecisionKind"
+            }
+          ],
+          "description": "What was decided; `auto` is the runtime's own, in a project without approval."
+        },
+        "merging": {
+          "description": "A merge request is under way.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "kind",
+        "at",
+        "merging"
+      ],
+      "type": "object"
+    },
     "TaskIssue": {
       "description": "The GitHub issue a task works on (#2814 FR-020).",
       "properties": {
@@ -11809,6 +12010,17 @@
           "description": "The coordinator whose queue holds it.",
           "type": "string"
         },
+        "decision": {
+          "anyOf": [
+            {
+              "$ref": "#/definitions/TaskDecisionRow"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The decision about it that holds, or the last one that was carried out."
+        },
         "fast_path": {
           "description": "It skipped PLAN.",
           "type": "boolean"
@@ -11831,6 +12043,10 @@
             }
           ],
           "description": "The issue it works on."
+        },
+        "merged_without_approval": {
+          "description": "It was merged on GitHub past the approval its project requires (FR-047).",
+          "type": "boolean"
         },
         "parked": {
           "description": "Its worker is stopped until the item needs it again.",
@@ -11872,6 +12088,10 @@
         },
         "returning": {
           "description": "It comes back to an earlier phase and waits for room there.",
+          "type": "boolean"
+        },
+        "review_overdue": {
+          "description": "It waits in REVIEW/SHIP longer than its project allows (FR-046).",
           "type": "boolean"
         },
         "session": {
@@ -12281,6 +12501,71 @@
           "properties": {
             "cause": {
               "const": "dependency",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The owner's approval.",
+          "properties": {
+            "cause": {
+              "const": "decision",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A review that GitHub requires.",
+          "properties": {
+            "cause": {
+              "const": "github_review",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Another rule of GitHub, or a conflict it was returned for before.",
+          "properties": {
+            "cause": {
+              "const": "github_rule",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "GitHub refused the merge: a user tries again, or the pull request changes.",
+          "properties": {
+            "cause": {
+              "const": "merge_refused",
+              "type": "string"
+            }
+          },
+          "required": [
+            "cause"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Its pull request is a draft.",
+          "properties": {
+            "cause": {
+              "const": "draft",
               "type": "string"
             }
           },

@@ -7,8 +7,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::orchestrator::board::{
-    start_check, wait_cause, BlockCause, Checks, Ending, ItemState, MoveCause, Occupancy, Phase,
-    WaitCause,
+    start_check, wait_cause, BlockCause, Checks, DecisionKind, Ending, Gate, ItemState, MoveCause,
+    Occupancy, Phase, Ready, WaitCause,
 };
 use micold_core::orchestrator::message::{pointer_text, MessageStore};
 use micold_core::orchestrator::queue::{
@@ -21,6 +21,7 @@ use serde_json::{json, Value};
 
 use super::board::{advance, change, judged, Projects};
 use super::db::board::{Capacity, Loaded};
+use super::db::decisions::StoredDecision;
 use super::db::queue::{SqlQueueStore, StoredTask};
 use super::messages::{store_event, MessageEnv, Pointer};
 
@@ -115,7 +116,53 @@ fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
         .get(&t.task.id)
         .copied()
         .unwrap_or(Checks::NotReported);
-    wait_cause(&loaded.board, loaded.board.item(&t.task.id)?, checks)
+    let cause = wait_cause(&loaded.board, loaded.board.item(&t.task.id)?, checks);
+    cause.or_else(|| review_cause(&loaded.gate(&t.task.id)))
+}
+
+/// What an item in REVIEW/SHIP waits for (FR-046, FR-049): the first thing its merge needs.
+fn review_cause(gate: &Gate) -> Option<WaitCause> {
+    match gate {
+        Gate::Decision => Some(WaitCause::Decision),
+        Gate::Dependency => Some(WaitCause::Dependency),
+        Gate::Checks => Some(WaitCause::Checks),
+        Gate::NoChecks => Some(WaitCause::NoChecks),
+        Gate::Unreadable(reason) => Some(WaitCause::GithubUnreadable { reason: *reason }),
+        Gate::GithubReview => Some(WaitCause::GithubReview),
+        Gate::GithubRule => Some(WaitCause::GithubRule),
+        Gate::Refused(_) => Some(WaitCause::MergeRefused),
+        Gate::Draft { .. } => Some(WaitCause::Draft),
+        Gate::Closed | Gate::Merging | Gate::Blocked | Gate::Merge { .. } => None,
+    }
+}
+
+/// The decision the client shows of an item: the one that holds, or the last one carried out.
+fn decision_row(
+    t: &StoredTask,
+    loaded: &Loaded,
+) -> Option<micold_core::client_api::messages::TaskDecisionRow> {
+    let over = |d: &&StoredDecision| {
+        d.void.is_none() && !(d.decision.kind == DecisionKind::Auto && !d.merged_any())
+    };
+    let shown = loaded
+        .decision(&t.task.id)
+        .or_else(|| loaded.decisions(&t.task.id).filter(over).last())?;
+    let failed = |ready: &Option<Ready>| match ready {
+        Some(Ready::Failed(reason)) => Some(reason.clone()),
+        _ => None,
+    };
+    let heads = &shown.decision.heads;
+    Some(micold_core::client_api::messages::TaskDecisionRow {
+        kind: shown.decision.kind,
+        by: shown.by.as_ref().map(|(_, name)| name.clone()),
+        at: shown.decided_at,
+        merging: shown.decision.merging,
+        error: shown
+            .error
+            .clone()
+            .or_else(|| heads.iter().find_map(|h| h.reason.clone()))
+            .or_else(|| heads.iter().find_map(|h| failed(&h.ready))),
+    })
 }
 
 /// A task as `list_queue` returns it: no brief, no daemon (FR-062, FR-085).
@@ -197,6 +244,7 @@ fn board_value(project: &str, loaded: &Loaded) -> Value {
             "fast_path_label": rules.fast_path_label,
             "no_checks_green": rules.no_checks_green,
         },
+        "require_approval": !loaded.approval_off.contains(project),
         "global_cap": { "n": held.active(), "limit": loaded.board.global_cap },
     })
 }
@@ -927,6 +975,9 @@ pub fn task_row(
         position: t.task.position,
         unit: t.unit.clone(),
         session,
+        decision: decision_row(t, loaded),
+        review_overdue: t.is_open() && t.review_reminded_at.is_some(),
+        merged_without_approval: t.merged_without_approval,
     }
 }
 
@@ -1054,6 +1105,7 @@ impl super::tokens::TokenService {
                         .cloned()
                         .unwrap_or_default(),
                     global_cap: loaded.board.global_cap,
+                    require_approval: !loaded.approval_off.contains(&row.identity),
                     project: row.identity,
                 }
             })
@@ -1107,6 +1159,49 @@ impl super::tokens::TokenService {
     ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
     {
         self.changed_by_user(task, remove_dependency(&self.queue_env(), task))
+    }
+
+    /// A user's decision about `task` (`DecideTask`, #2814 FR-041); `by` is the user's id and name.
+    /// The caller checked the role. **Blocking.**
+    pub fn decide_as_user(
+        &self,
+        by: (String, String),
+        task: &str,
+        decision: micold_core::client_api::messages::TaskDecision,
+        heads: Vec<micold_core::client_api::messages::DecidedHead>,
+        note: Option<String>,
+    ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
+    {
+        use micold_core::client_api::messages::TaskDecision;
+        let asked = super::merge_gate::Asked {
+            kind: match decision {
+                TaskDecision::Approve => DecisionKind::Approve,
+                TaskDecision::RequestChanges => DecisionKind::Changes,
+                TaskDecision::RejectClose => DecisionKind::RejectClose,
+                TaskDecision::RejectTodo => DecisionKind::RejectTodo,
+            },
+            by,
+            note,
+            heads: heads
+                .into_iter()
+                .map(|h| (h.repository, h.number, h.head))
+                .collect(),
+        };
+        let audit = |actor: &str, action: &str, item: &str, detail: &str| {
+            self.audit(actor, action, item, detail);
+        };
+        let decided = super::merge_gate::decide(&self.queue_env(), &audit, task, asked);
+        self.changed_by_user(task, decided)
+    }
+
+    /// A user's `RetryMerge` of `task` (#2814 FR-044). **Blocking.**
+    pub fn retry_as_user(
+        &self,
+        task: &str,
+    ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
+    {
+        let tried = super::merge_gate::retry(&self.queue_env(), task);
+        self.changed_by_user(task, tried.map(|()| Vec::new()))
     }
 
     /// The answer to a user's change of `task`. Its caller types one pointer; the readers of the

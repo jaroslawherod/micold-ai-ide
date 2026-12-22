@@ -45,6 +45,12 @@ impl StoredDecision {
         self.decision.merging = self.merging.is_some();
     }
 
+    /// Whether the runtime merged a pull request under it.
+    pub fn merged_any(&self) -> bool {
+        let merged = |h: &DecidedPr| h.result == Some(PrResult::Merged);
+        self.decision.heads.iter().any(merged)
+    }
+
     fn decode(row: &AnyRow) -> Result<Self, sqlx::Error> {
         let bad = |what: &str| sqlx::Error::Decode(format!("a decision with {what}").into());
         let kind: String = row.try_get("kind")?;
@@ -239,8 +245,9 @@ impl Loaded {
     }
 
     /// Whether the project of the item `id` merges without an approval (FR-049).
-    pub fn approval_off(&self, id: &str) -> bool {
-        self.facts.get(id).is_some_and(|f| f.approval_off)
+    pub fn merges_alone(&self, id: &str) -> bool {
+        self.task(id)
+            .is_some_and(|t| self.approval_off.contains(&t.task.project))
     }
 
     /// Every decision, void and finished ones too.
@@ -275,7 +282,7 @@ impl Loaded {
             .iter()
             .filter(|d| d.decision.open && d.decision.kind == DecisionKind::Auto)
             .filter(|d| d.merging.is_none() && self.facts.contains_key(&d.task))
-            .filter(|d| !self.approval_off(&d.task))
+            .filter(|d| !self.merges_alone(&d.task))
             .map(|d| d.task.clone())
             .collect();
         for id in over {

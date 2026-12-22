@@ -746,6 +746,7 @@ pub fn pr_row(m: &Monitor, links: &[Link]) -> micold_core::client_api::messages:
             .collect(),
         review: m.record.review,
         head: m.record.head.as_ref().map(|h| h.chars().take(7).collect()),
+        head_full: m.record.head.clone(),
         url: m.record.url.clone(),
         units: links
             .iter()

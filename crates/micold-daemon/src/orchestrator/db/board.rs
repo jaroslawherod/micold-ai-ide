@@ -109,6 +109,8 @@ pub struct Loaded {
     /// The projects with a limit or rule of their own.
     pub overrides: BTreeMap<String, KanbanOverride>,
     pub(super) facts: BTreeMap<String, Facts>,
+    /// The projects that merge without an approval of the owner (FR-049).
+    pub approval_off: BTreeSet<String>,
     /// What was decided, void and finished ones too.
     pub(super) decisions: Vec<StoredDecision>,
     moves: Vec<Change>,
@@ -622,7 +624,10 @@ impl SqlQueueStore {
                 },
             );
         }
-        let (mut facts, reports) = self.facts_in(&mut *conn, &tasks, &plans, reads).await?;
+        let approval_off = self.approval_off_in(&mut *conn).await?;
+        let (mut facts, reports) = self
+            .facts_in(&mut *conn, &tasks, &plans, &approval_off, reads)
+            .await?;
         let decisions = self.decisions_in(&mut *conn).await?;
         for d in &decisions {
             if let Some(f) = facts.get_mut(&d.task) {
@@ -635,6 +640,7 @@ impl SqlQueueStore {
         let marked = block_since.keys().filter_map(marked).collect();
         let let_go = self.let_go_in(&mut *conn, marked).await?;
         Ok(Loaded {
+            approval_off,
             let_go,
             block_since,
             board: Board {
@@ -719,6 +725,7 @@ impl SqlQueueStore {
         conn: &mut AnyConnection,
         tasks: &[StoredTask],
         plans: &BTreeMap<String, PlanInfo>,
+        approval_off: &BTreeSet<String>,
         reads: Reads<'_>,
     ) -> Result<(BTreeMap<String, Facts>, BTreeMap<String, Vec<PrReport>>), sqlx::Error> {
         let questions: BTreeSet<String> = sqlx::query(
@@ -816,7 +823,6 @@ impl SqlQueueStore {
                 .or_default()
                 .insert((pr.repository.clone(), pr.number), pr);
         }
-        let approval_off = self.approval_off_in(&mut *conn).await?;
         let (mut facts, mut of_task) = (BTreeMap::new(), BTreeMap::new());
         for t in tasks.iter().filter(|t| t.is_open()) {
             let selection = reads.selections.get(&t.task.coordinator);
@@ -890,7 +896,13 @@ impl SqlQueueStore {
             now: 0,
         };
         self.db.run(async {
-            let mut conn = self.db.pool().acquire().await?;
+            // One moment for every table: an item is never read before a move and its decision after.
+            let mut conn = self.db.pool().begin().await?;
+            if self.db.is_postgres() {
+                sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
+                    .execute(&mut *conn)
+                    .await?;
+            }
             let mut loaded = self.load(&mut conn, reads).await?;
             for item in &loaded.board.items {
                 let facts = loaded.facts.get(&item.id).cloned().unwrap_or_default();

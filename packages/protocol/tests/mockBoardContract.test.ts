@@ -3,7 +3,7 @@
 // changes lead to the same rows in the same order, and the real client decodes the orchestrator's frames of that file to
 // what the mock gives the app. `ws_board_contract.rs` checks the same file against the orchestrator.
 import { ApiError, applyChanges, changeFromWire, type Api, type Change, type RegistryPatch } from "../src";
-import type { Change as WireChange, TaskRow } from "../src/generated/client-api";
+import type { Change as WireChange, DecidedHead, PrRow, TaskDecision, TaskRow } from "../src/generated/client-api";
 import { createMockApi } from "../src/mock";
 import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
 import { FakeClock, FakeTransport } from "./fakes";
@@ -26,9 +26,12 @@ interface Push {
 }
 interface Scenario {
   name: string;
-  seed: { tasks: Json[]; plans?: { task: string; body: string; recorded_at: number }[] };
+  seed: { tasks: Json[]; plans?: { task: string; body: string; recorded_at: number }[]; prs?: { task: string; repository: string; number: number; head: string }[] };
   steps: (Step | Push)[];
 }
+
+/** A patch as the app writes it. */
+const patchOf = ({ require_approval, ...patch }: Json): RegistryPatch => ({ ...patch, ...(require_approval === undefined ? {} : { requireApproval: require_approval as boolean }) });
 
 /** The API call that sends `send`: how the app reaches this request. */
 function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
@@ -39,10 +42,14 @@ function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
       return api.cancelQueueTask(send.task as string);
     case "remove_task_dependency":
       return api.removeTaskDependency(send.task as string);
+    case "decide_task":
+      return api.decideTask(send.task as string, send.decision as TaskDecision, send.heads as DecidedHead[], send.note as string | undefined);
+    case "retry_merge":
+      return api.retryMerge(send.task as string);
     case "get_task_plan":
       return api.getTaskPlan(send.task as string);
     case "update_project":
-      return api.updateProject(send.project as string, send.patch as RegistryPatch);
+      return api.updateProject(send.project as string, patchOf(send.patch as Json));
     default:
       throw new Error(`no call for ${String(send.type)}: add it here with the scenario`);
   }
@@ -79,10 +86,14 @@ async function seededMock(scenario: Scenario) {
   const { api, control } = createMockApi();
   const project = (await api.orchestrator.listProjectRegistry())[0]!.identity;
   const coordinator = (await api.orchestrator.createCoordinator("api", [project])).id;
-  const bound = { $project: project, $coordinator: coordinator, $cancelled_at: NOW };
+  const bound = { $project: project, $coordinator: coordinator, $cancelled_at: NOW, $decided_at: NOW, $decided_by: "you" };
   const rows = fill(scenario.seed.tasks, bound) as unknown as TaskRow[];
   control.pushBatch(rows.map((value) => ({ kind: "upsert", entity: { type: "task", value } })));
   for (const { task, body, recorded_at } of scenario.seed.plans ?? []) control.setTaskPlan(task, { body, recordedAt: recorded_at });
+  // Each waits for a review on GitHub, as `ws_board_contract.rs` seeds it.
+  const prs = (scenario.seed.prs ?? []).map(({ task, repository, number, head }): PrRow => ({ key: `${project}/${repository}#${number}`, coordinator, project, repository, number, state: "open", ci: "passing", failing_checks: [], review: "none", head: head.slice(0, 7), head_full: head, units: [`u-${task}`], ended: false }));
+  control.pushBatch(prs.map((value) => ({ kind: "upsert", entity: { type: "pr", value } })));
+  control.setReviewRequired(prs.map((p) => p.key));
   const seen: Change[] = [];
   api.orchestrator.subscribe(0, (changes) => seen.push(...changes));
   seen.length = 0;

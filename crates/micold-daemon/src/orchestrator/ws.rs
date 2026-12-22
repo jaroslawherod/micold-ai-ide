@@ -190,6 +190,7 @@ pub async fn serve(
             auth_timeout: options.auth_timeout,
             users: options.users.clone(),
             user: std::sync::Mutex::new(None),
+            user_name: std::sync::Mutex::default(),
             metrics: Arc::clone(&options.metrics),
             limits: options.limits,
             shutdown: shutdown.clone(),
@@ -376,6 +377,8 @@ struct Connection {
     users: Option<Arc<super::user_ops::UserOps>>,
     /// Who this socket is, set once its first frame was accepted.
     user: std::sync::Mutex<Option<UserId>>,
+    /// The name of that user: a decision about an item names it (#2814 FR-041).
+    user_name: std::sync::Mutex<String>,
     /// Counts this socket while it is authenticated, and its frame bytes (#1742).
     metrics: Arc<Metrics>,
     /// This socket's request budget (#1742, FR-003).
@@ -677,6 +680,10 @@ impl Connection {
             .user
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(principal.user.clone());
+        self.user_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone_from(&principal.name);
         let hello = ServerMessage {
             id: None,
             body: ServerBody::AuthOk {
@@ -1802,6 +1809,35 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::DecideTask {
+                task,
+                decision,
+                heads,
+                note,
+            } => {
+                if decision == micold_core::client_api::messages::TaskDecision::Approve {
+                    self.may_approve(id, "only the owner approves an item")?;
+                }
+                let by = self.decider();
+                let body = self
+                    .messages(id, move |s| {
+                        s.decide_as_user(by, &task, decision, heads, note)
+                            .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                    })
+                    .await?;
+                self.run_merge_gate(id);
+                body
+            }
+            RequestBody::RetryMerge { task } => {
+                let body = self
+                    .messages(id, move |s| {
+                        s.retry_as_user(&task)
+                            .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                    })
+                    .await?;
+                self.run_merge_gate(id);
+                body
+            }
             RequestBody::AnswerQuestion {
                 request_id,
                 text,
@@ -1824,6 +1860,10 @@ impl Connection {
                 .await?
             }
             RequestBody::UpdateProject { project, patch } => {
+                if patch.require_approval.is_some() {
+                    let why = "only the owner changes whether a merge needs an approval";
+                    self.may_approve(id, why)?;
+                }
                 let actor = self.actor();
                 let changed = project.trim().to_owned();
                 // What a running session's order carries: the token, the git author, the
@@ -2361,6 +2401,41 @@ impl Connection {
                 "unsupported",
                 "this orchestrator has no user store",
             ))),
+        }
+    }
+
+    /// Refuses `forbidden`, saying `why`, whoever may not approve an item (#2814 FR-040).
+    fn may_approve(&self, id: u64, why: &str) -> Result<(), Box<ServerMessage>> {
+        if authz::may_approve(self.role()) {
+            return Ok(());
+        }
+        Err(Box::new(ServerMessage::error(
+            Some(id),
+            ErrorCode::Forbidden,
+            why,
+        )))
+    }
+
+    /// The id and name of this connection's user, for a decision about an item.
+    fn decider(&self) -> (String, String) {
+        let user = self
+            .user
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_ref()
+            .map_or_else(|| self.actor(), |user| user.as_str().to_owned());
+        let name = self
+            .user_name
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone();
+        (user, name)
+    }
+
+    /// Carries a decision out now rather than at the next tick; the answer does not wait for GitHub.
+    fn run_merge_gate(&self, id: u64) {
+        if let Ok(tokens) = self.coordinator_tokens(id) {
+            tokio::task::spawn_blocking(move || super::merge_gate::run_tokens(&tokens));
         }
     }
 
