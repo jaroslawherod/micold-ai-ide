@@ -101,6 +101,82 @@ pub fn missing_for(
     missing
 }
 
+/// Whether this daemon's `[git] config_file` names a complete git author (#2816, FR-022): what a
+/// session with no author of its own commits as here. The answer is kept while the file is the same,
+/// because every headroom report asks for it, and no longer than [`OwnAuthor::KEPT`], because the
+/// file may include another.
+#[derive(Debug, Default)]
+pub struct OwnAuthor(std::sync::Mutex<Option<OwnAuthorRead>>);
+
+#[derive(Debug)]
+struct OwnAuthorRead {
+    file: std::path::PathBuf,
+    stamp: Option<(std::time::SystemTime, u64)>,
+    at: std::time::Instant,
+    complete: bool,
+}
+
+impl OwnAuthor {
+    /// How long an answer stands for an unchanged file.
+    const KEPT: std::time::Duration = std::time::Duration::from_secs(10);
+
+    /// Whether `config` gives sessions here an author. Only a container's or a pod's sessions read
+    /// the shared copy (as `supervisor::container_git_edits`), so any other kind has none.
+    pub fn complete(&self, config: &micold_core::daemon_config::DaemonConfig) -> bool {
+        let file = match (config.daemon.kind, &config.git.config_file) {
+            (Kind::Container | Kind::Kubernetes, Some(file)) => file,
+            _ => return false,
+        };
+        let stamp = std::fs::metadata(file)
+            .and_then(|m| Ok((m.modified()?, m.len())))
+            .ok();
+        if stamp.is_none() {
+            return false;
+        }
+        let mut last = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if let Some(read) = last
+            .as_ref()
+            .filter(|r| r.file == *file && r.stamp == stamp && r.at.elapsed() < Self::KEPT)
+        {
+            return read.complete;
+        }
+        let complete = names_an_author(file);
+        *last = Some(OwnAuthorRead {
+            file: file.clone(),
+            stamp,
+            at: std::time::Instant::now(),
+            complete,
+        });
+        complete
+    }
+}
+
+/// Whether the git configuration `file` alone sets `user.name` and `user.email`, neither blank.
+fn names_an_author(file: &Path) -> bool {
+    let out = Command::new("git")
+        .args(["config", "--includes", "--null", "--file"])
+        .arg(file)
+        .args(["--get-regexp", r"^user\.(name|email)$"])
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .output();
+    let Ok(out) = out else { return false };
+    let text = String::from_utf8_lossy(&out.stdout);
+    // `key LF value NUL`; the last value of a key is the one git uses.
+    let value = |key: &str| {
+        text.split('\0')
+            .filter_map(|entry| entry.split_once('\n'))
+            .rfind(|(k, _)| *k == key)
+            .is_some_and(|(_, v)| !v.trim().is_empty())
+    };
+    value("user.name") && value("user.email")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

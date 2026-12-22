@@ -41,10 +41,10 @@ pub trait PeerGateway: Send + Sync {
         _args: String,
     ) -> BoxFuture<'_, Result<String, CoordinatorCallError>> {
         Box::pin(async {
-            Err(CoordinatorCallError {
-                code: "internal".to_owned(),
-                message: "this orchestrator does not serve coordinator calls".to_owned(),
-            })
+            Err(CoordinatorCallError::new(
+                "internal",
+                "this orchestrator does not serve coordinator calls",
+            ))
         })
     }
 }
@@ -105,10 +105,7 @@ impl LinkGateway {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&req);
-        CoordinatorCallError {
-            code: "internal".to_owned(),
-            message: why.to_owned(),
-        }
+        CoordinatorCallError::new("internal", why)
     }
 
     fn lost(&self, req: u64, why: &str) -> PeerError {

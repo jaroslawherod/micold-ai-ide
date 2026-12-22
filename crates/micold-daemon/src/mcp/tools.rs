@@ -407,7 +407,9 @@ async fn coordinator_route(
             let full = micold_core::orchestrator::board::Full::read(&error.message)
                 .filter(|_| error.code == "no_capacity")
                 .map(|full| full.value());
-            Err(coordinator_failure(&error.code, error.message).with_full(full))
+            Err(coordinator_failure(&error.code, error.message)
+                .with_full(full)
+                .with_access(error.access))
         }
     })
 }

@@ -295,6 +295,7 @@ impl World {
             load: 0,
             placements: repos.iter().map(|r| r.id.clone()).collect(),
             clonable: BTreeSet::new(),
+            git_author: false,
         }];
         let project = |name: &str| {
             (name == "shop" || name == IDENTITY).then(|| ProjectKey {
@@ -759,6 +760,7 @@ fn room_counts_the_running_units_and_the_reservations_of_each_daemon() {
         load: 99,
         placements: BTreeSet::new(),
         clonable: BTreeSet::new(),
+        git_author: false,
     };
     let mut candidates = [candidate("d1"), candidate("d2"), candidate("d3")];
     apply_room(

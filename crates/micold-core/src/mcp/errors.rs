@@ -138,6 +138,18 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user to add the project to the coordinator's selection",
     ),
     row(
+        "access_missing",
+        ErrorCategory::RefusedByPolicy,
+        "a worker could not commit or push: the project has no usable GitHub token, or neither it nor a daemon has a git author (#2816); nothing was created and the task stays queued",
+        "ask the user to set what the message names, then call again; start_capacity with the project answers the same without starting anything",
+    ),
+    row(
+        "several_repositories",
+        ErrorCategory::RefusedByPolicy,
+        "a worker over several repositories cannot get GitHub access yet (#2816); nothing was created and the task stays queued",
+        "ask the user; work on a project with one repository meanwhile",
+    ),
+    row(
         "invalid_argument",
         ErrorCategory::InvalidInput,
         "a coordinator call's argument is missing or not one non-empty string",
@@ -403,6 +415,8 @@ pub struct OpError {
     pub code: Option<&'static str>,
     /// What has no free place on the board (#2814), for a `no_capacity`.
     pub full: Option<Value>,
+    /// What the project misses (#2816), for an `access_missing`.
+    pub access: Option<Box<crate::orchestrator::access::AccessRefusal>>,
 }
 
 impl OpError {
@@ -413,6 +427,7 @@ impl OpError {
             confirmation: None,
             code: None,
             full: None,
+            access: None,
         }
     }
 
@@ -431,6 +446,7 @@ impl OpError {
             }),
             code: None,
             full: None,
+            access: None,
         }
     }
 
@@ -482,6 +498,7 @@ impl OpError {
             }),
             code: None,
             full: None,
+            access: None,
         }
     }
 
@@ -529,6 +546,15 @@ impl OpError {
     /// `no_capacity`.
     pub fn with_full(mut self, full: Option<Value>) -> Self {
         self.full = full;
+        self
+    }
+
+    /// This failure with what the project misses (#2816): the `access` of an `access_missing`.
+    pub fn with_access(
+        mut self,
+        access: Option<crate::orchestrator::access::AccessRefusal>,
+    ) -> Self {
+        self.access = access.map(Box::new);
         self
     }
 
@@ -583,6 +609,9 @@ pub fn tool_failure(error: &OpError) -> Value {
     if let Some(confirmation) = error.confirmation {
         detail["confirmation"] =
             serde_json::to_value(confirmation).expect("a confirmation always serialises");
+    }
+    if let Some(access) = &error.access {
+        detail["access"] = serde_json::to_value(access).expect("a refusal always serialises");
     }
     if let Some(full) = &error.full {
         detail["full"] = full.clone();
@@ -689,6 +718,39 @@ mod tests {
                 "isError": true,
             })
         );
+    }
+
+    /// #2816 contracts/mcp-tools.md: the refusal's code, its message and everything it misses.
+    #[test]
+    fn a_start_with_no_access_says_what_is_missing_and_names_no_daemon() {
+        use crate::orchestrator::access::{AccessRefusal, MissingItem, TokenReason};
+        let access = AccessRefusal {
+            project: "app".into(),
+            missing: vec![
+                MissingItem::Token {
+                    repository: "app".into(),
+                    reason: TokenReason::None,
+                    names: vec![],
+                },
+                MissingItem::Author,
+            ],
+        };
+        let message = access.message();
+        for code in [AccessRefusal::CODE, "several_repositories"] {
+            assert!(refusal(code).is_some(), "{code}");
+        }
+        let error = OpError::new(ErrorCategory::RefusedByPolicy, message.clone())
+            .with_code(AccessRefusal::CODE)
+            .with_access(Some(access.clone()));
+        let result = tool_failure(&error);
+        let error = &result["structuredContent"]["error"];
+        assert_eq!(error["code"], "access_missing");
+        assert_eq!(error["message"], message);
+        assert_eq!(
+            serde_json::from_value::<AccessRefusal>(error["access"].clone()).unwrap(),
+            access
+        );
+        assert!(message.contains("in the daemon configuration"), "{message}");
     }
 
     #[test]

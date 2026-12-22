@@ -14,17 +14,21 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: read the `access` kind shard of the M1 PR on the T001-T003 commit (the red run on unchanged code), record it here, decide T004, then T005 onwards. Push nothing before that run ends: a push cancels it"
+next_step: "M1: read the access shard of CI run 51079263373 (commit of T003, unchanged code), record it as the red run, tick T003, decide T004; then push the local commits and go on with T013"
 prs:
   - pr: 2833
     purpose: design
     state: merged
     sha: af7bf837040223bda529bc4d90b60a0334ea6f0b
+  - pr: 2841
+    purpose: M1
+    state: open
 milestones:
   - id: M1
     tasks: T001-T029
     tier: full
     deliverable: "One-repository workers pass gh auth status, commit, merge and push; a start without a usable token or author is refused access_missing before anything is created (board, start_capacity, placement by author); several repositories refused until M2"
+    pr: 2841
     state: running
   - id: M2
     tasks: T030-T056
@@ -81,6 +85,12 @@ tasks:
       - gate: fake-github-unit
         status: run
         result: "cargo test -p micold-e2e --lib fake_github: 6 passed (T001). gh 2.89 against the fake through gh_forward.py: gh auth status and gh api repos/octo/repo answer; a revoked token and no token exit 1"
+      - gate: phase-2-red
+        status: run
+        result: "seen red before the code: 6 tests of access.rs, 1 of placement.rs, 1 of facts.rs (T005, T006), 2 of git_author_fact.rs (T007), 1 of mcp/errors.rs (T011); all by assertion"
+      - gate: phase-2-green
+        status: run
+        result: "micold-core tests 2145 passed, 2 failed: settings_refuses_save_over_failed_read (fails on unchanged code too, seen) and settings_write_is_logged (not checked on unchanged code; both expect a write to be refused, and this sandbox runs as root); micold-daemon orchestrator suite filtered to facts, git_author, coordinator_calls, queue, board, start_flow: 94 passed; clippy on core, daemon and e2e clean; api-types --check current; client typecheck clean"
       - gate: kind-access
         status: excluded
         reason: "no kind in a cloud sandbox: the PR's `access` shard (label run-e2e) is the gate and gives the red run of T003"
@@ -244,6 +254,22 @@ declined:
     review: Plan review
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
-handover: None.
+handover: |
+  Done: T001, T002, T005 to T012. T003 is written and pushed (PR #2841, draft, label run-e2e); its kind run was
+  still queued at hand-over. Phase 2 is committed locally and NOT pushed: a push cancels CI run 51079263373,
+  which is the red run on unchanged code.
+  Next, in order:
+  1. Wait for the job "orchestrator end to end on kind (linux, access)" of run 51079263373. Expected: only the
+     audit actor fails. The test lists each failed check, so record the list here and tick T003. A failure of gh,
+     the commit, the merge or the push means the hand-over is broken: T004 fixes it. A failure in the harness
+     (gh.rs, session.rs) is not a red run: fix it and run again.
+  2. T013 and T014 (kind) must also be recorded red on the T008 to T012 code: push them alone, then the code.
+  3. T015 to T029.
+  Facts for the code to come: hold_location in orchestrator/directory.rs passes a fixed actor to location_order
+  (T025); start_worktree and serve_queue in coordinator_calls.rs build Candidate with git_author false (T023 has to
+  read it from the link's last facts); placement::with_author filters the candidates and AuthorAccess::of decides
+  the author; queue.rs task_row sets start_refusal None (T020); mcp/tools.rs already passes error.access on; no row
+  of several_repositories is used yet. All daemons of the kind release run in the orchestrator's pod.
+  No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.
 followups: []

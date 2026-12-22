@@ -5,12 +5,12 @@
 | Type | Fields or values | Rule |
 |---|---|---|
 | `ItemState` | `Present`, `Missing`, `NotVerified` | what `start_capacity` reports |
-| `TokenGap` | `None`, `Unsaved { name }`, `Ambiguous { names }`, `Rejected { name }`, `CannotPush { name }` | names only, never a value |
-| `RepositoryAccess` | `label`, `on_github`, `token: ItemState`, `gap: Option<TokenGap>` | not on github.com: `Present`, no gap |
+| `TokenGap` | `reason` (`None`, `Unsaved`, `Ambiguous`, `Rejected`, `CannotPush`), `names` | names only, never a value; `names` is empty for `None` |
+| `RepositoryAccess` | `label`, `token: ItemState`, `gap: Option<TokenGap>` | not on github.com: `Present`, no gap |
 | `AuthorAccess` | `Project`, `Daemon`, `Missing`, `NoneEligible` | `NoneEligible` is reported as not verified and refuses nothing |
 | `ProjectAccess` | `project`, `repositories`, `author` | one snapshot per decision |
 | `AccessRefusal` | `project`, `missing: Vec<MissingItem>` | never empty; every gap in one refusal |
-| `MissingItem` | `Token { repository, gap }`, `Author` | names no daemon |
+| `MissingItem` | `Token { repository, reason, names }`, `Author` | names no daemon |
 
 `decide(&ProjectAccess) -> Result<(), AccessRefusal>` refuses on any `Missing`, never on `NotVerified`. Refusal order in a start: selection and queue rules, `access_missing`, then placement (`no_capacity`). An author needs a non-empty name and email.
 

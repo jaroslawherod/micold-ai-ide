@@ -71,10 +71,7 @@ pub struct MessageEnv<'a> {
 }
 
 fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
-    CoordinatorCallError {
-        code: code.to_owned(),
-        message: message.into(),
-    }
+    CoordinatorCallError::new(code, message)
 }
 
 fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {

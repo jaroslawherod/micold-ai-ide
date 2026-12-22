@@ -53,10 +53,7 @@ impl QueueEnv<'_> {
 }
 
 pub(super) fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
-    CoordinatorCallError {
-        code: code.to_owned(),
-        message: message.into(),
-    }
+    CoordinatorCallError::new(code, message)
 }
 
 pub(super) fn internal(error: impl std::fmt::Display) -> CoordinatorCallError {
@@ -797,6 +794,7 @@ pub fn task_row(
         position: t.task.position,
         unit: t.unit.clone(),
         session: t.unit.as_deref().and_then(session_of),
+        start_refusal: None,
     }
 }
 

@@ -438,10 +438,10 @@ mod service {
         let err = link_start(
             &env(&w),
             &refused,
-            Err(micold_core::protocol::messages::CoordinatorCallError {
-                code: "no_capacity".into(),
-                message: "no daemon has room".into(),
-            }),
+            Err(micold_core::protocol::messages::CoordinatorCallError::new(
+                "no_capacity",
+                "no daemon has room",
+            )),
         )
         .unwrap_err();
         assert_eq!(err.code, "no_capacity");

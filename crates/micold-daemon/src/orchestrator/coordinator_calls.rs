@@ -142,10 +142,7 @@ pub struct CallEnv<'a> {
 }
 
 fn refusal(code: &str, message: impl Into<String>) -> CoordinatorCallError {
-    CoordinatorCallError {
-        code: code.to_owned(),
-        message: message.into(),
-    }
+    CoordinatorCallError::new(code, message)
 }
 
 impl From<CallRefusal> for CoordinatorCallError {
@@ -345,6 +342,7 @@ pub(super) fn slot_free(shared: &super::Shared, tokens: &super::tokens::TokenSer
             load: 0,
             placements: Default::default(),
             clonable: Default::default(),
+            git_author: false,
         })
         .collect();
     let reservations = SqlReservationStore::new(
@@ -544,6 +542,7 @@ async fn start_worktree(
                 .map(|(r, repo)| placed_id(&r.identity, repo))
                 .collect(),
             clonable: Default::default(),
+            git_author: false,
         })
         .collect();
     let keys: Vec<ProjectKey> = rows

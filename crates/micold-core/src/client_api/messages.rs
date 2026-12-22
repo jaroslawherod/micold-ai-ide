@@ -2985,6 +2985,10 @@ pub struct TaskRow {
     /// Its worker's session.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub session: Option<String>,
+    /// What the project missed when its last start was refused (#2816); absent when it was not, and
+    /// once it starts.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_refusal: Option<crate::orchestrator::access::AccessRefusal>,
 }
 
 /// The limits of the phases of a project (#2814 FR-011).

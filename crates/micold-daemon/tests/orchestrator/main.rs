@@ -25,6 +25,7 @@ mod coordinator_calls;
 mod coordinator_pods;
 mod coordinator_runtime_store;
 mod dispatch;
+mod git_author_fact;
 mod github_reads_local;
 mod github_tokens;
 mod github_tokens_authz;
