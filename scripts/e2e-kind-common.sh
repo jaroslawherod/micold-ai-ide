@@ -132,9 +132,9 @@ e2e_owner_signin() {
   [ -z "${E2E_PF_PID:-}" ] || { kill "$E2E_PF_PID" && wait "$E2E_PF_PID"; } 2>/dev/null || true
   k_bg -n "$n" port-forward "$pod" 18730:8730 >/dev/null 2>&1 &
   E2E_PF_PID=$!
-  # A route that answers: the listener closes any other path without a reply, which curl takes for a failure, so asking `/` used up
-  # all the tries on every sign-in (a minute each through the forward, #2829).
-  for i in $(seq 1 30); do curl -s -m 5 -o /dev/null "http://127.0.0.1:18730/auth/providers" && break; sleep 1; done
+  # Not a readiness check: `/` gets no reply from the listener, so this is a wait of about 30 s. The shards rely on that pause after an
+  # install (the old pods of a rollout are gone by then, A9), so it stays as it was.
+  for i in $(seq 1 30); do curl -s -o /dev/null "http://127.0.0.1:18730/" && break; sleep 1; done
   MICOLD_E2E_OWNER_TOKEN="$(curl -sf -X POST "http://127.0.0.1:18730/auth/local" -H "Origin: $E2E_ORIGIN" \
     -H 'Content-Type: application/json' -d "$(jq -nc --arg t "$link" '{token: $t}')" | jq -r .access_token)" || return 1
   [ -n "$MICOLD_E2E_OWNER_TOKEN" ] && [ "$MICOLD_E2E_OWNER_TOKEN" != null ] || return 1

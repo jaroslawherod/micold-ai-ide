@@ -160,16 +160,6 @@ printf 'Error from server (BadRequest): container "postgres" in pod "micold-post
 printf 'migration failed at dumped: pg_dump: error: connection refused\n' >"$work/other.log"
 image_pull_failed "$work/pull.log" && ! image_pull_failed "$work/other.log" && ! image_pull_failed "$work/none.log" \
   && ok "image_pull_failed tells a failed pull from another failure" || fail "image_pull_failed"
-# #2829: the sign-in waits for the forward on a route the listener answers. Any other path gets no reply (curl's exit 52), so a
-# wait on one runs out of tries on every sign-in.
-got="$(
-  waits=0 E2E_PF_PID=""
-  k() { case "$*" in *"get pods"*) echo pod/o ;; *) echo link ;; esac; }
-  k_bg() { :; }; sleep() { waits=$((waits + 1)); }
-  curl() { case "$*" in *"/auth/local"*) echo '{"access_token":"tok"}' ;; *"/auth/providers"*) return 0 ;; *) return 52 ;; esac; }
-  e2e_owner_signin n; echo "rc=$? waits=$waits token=$MICOLD_E2E_OWNER_TOKEN"
-)"
-[ "$got" = "rc=0 waits=0 token=tok" ] && ok "a sign-in waits only for its forward" || fail "the sign-in's wait: $got"
 # BUG-2829: parts c and d of e2e-kind-local.sh sign in again on every look; the token and the forward's pid must reach the next look, or
 # each one leaks a forward on 18730 and the row after it runs on an expired token. `looks <case>`: state_kept over stubs, the case
 # breaking one thing.

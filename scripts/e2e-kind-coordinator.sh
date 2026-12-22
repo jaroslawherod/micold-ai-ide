@@ -258,7 +258,7 @@ coordinator_steps() {
     sleep 2
   done
   if [ -z "$d7" ]; then
-    say "coordinator: C7 diagnostics: coordinator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'coordinator_pods|provisioning|listener_api' | cut -c12-260 | tail -40 | tr '\n' '|')" >&2
+    say "coordinator: C7 diagnostics: coordinator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'coordinator_pods|provisioning|listener_api|coordinator_hooks' | grep -v 'volume was replaced' | cut -c12-260 | tail -60 | tr '\n' '|')" >&2
     say "coordinator: C7 diagnostics: listener log $(k -n "$ns" logs deployment/micold-listener --tail=60 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" >&2
     say "coordinator: C7 diagnostics: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c .runtime)" >&2
     say "coordinator: C7 diagnostics: instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,s:.status}]')" >&2
