@@ -180,6 +180,7 @@ coordinator_steps() {
   say "coordinator: C7 c2's pod and claim deleted: a new instance, briefed from the records"
   cok delete pod,pvc -l "micold.dev/daemon=$d2" --wait=false >/dev/null || coord_fail "C7 delete c2's pod and claim"
   d7=""
+  c7_start=$SECONDS
   for i in $(seq 1 90); do
     d="$(co_daemon_of "$c2")"
     if [ -n "$d" ] && [ "$d" != "$d2" ] && [ "$(co_runtime "$c2" state)" = running ]; then
@@ -189,11 +190,16 @@ coordinator_steps() {
     sleep 2
   done
   if [ -z "$d7" ]; then
+    say "coordinator: C7 diagnostics: coordinator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'coordinator_pods|provisioning|listener_api' | cut -c12-260 | tail -40 | tr '\n' '|')" >&2
+    say "coordinator: C7 diagnostics: listener log $(k -n "$ns" logs deployment/micold-listener --tail=60 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" >&2
     say "coordinator: C7 diagnostics: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c .runtime)" >&2
     say "coordinator: C7 diagnostics: instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,s:.status}]')" >&2
     say "coordinator: C7 diagnostics: orchestrator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=200 2>&1 | cut -c1-700 | tr '\n' '|')" >&2
     coord_fail "C7 $c2 is $(co_runtime "$c2" state) on '$(co_daemon_of "$c2")', not running on a new instance within ~450 s"
   else
+    # The replaced volume cannot enrol again: the orchestrator is told at once and replaces the
+    # daemon, not after the 180 s relink bound (#2806).
+    [ $((SECONDS - c7_start)) -le 120 ] || coord_fail "C7 the new instance took $((SECONDS - c7_start)) s, not under 120 s"
     [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C7 c2 has instances: $(co_instances e2e-c2 | tr '\n' ' ')"
     e2e_wait_gone "$co_ns" daemoninstance "micold.dev/daemon=$d2" 30 || coord_fail "C7 the lost instance of $d2 is left"
     briefing="$(co_runtime "$c2" briefing)"

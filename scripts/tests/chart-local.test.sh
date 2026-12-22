@@ -134,11 +134,13 @@ if git -C "$ROOT" rev-parse -q --verify "$base^{commit}" >/dev/null && git -C "$
   # The base has no tokenSecret in prod.yaml: pass it, and the same daemons.image as PROD, so only the chart's own rendering is compared.
   # #2449 adds an unset-by-default SEED_START_GATE_MODE to the seed script the config map carries (and so to its
   # checksum): neither changes what a production pod runs, so those lines are left out of the comparison.
+  # #2824 pins the CloudNativePG Cluster to the image the dump client uses (`imageName`, and its comment): the pin is the
+  # fix, the same Postgres major the operator's default already runs, so those two lines are left out as well.
   # #2814 writes the board's limits, `[kanban]`, with the values the orchestrator has built in: its tables are left
   # out too, up to the next table or the end of the config.
   strip_gate() {
     awk '/^ *\[/ { skip = /^ *\[kanban/ } !/^    / && !/^$/ { skip = 0 } !skip' "$1" |
-      grep -v -e 'SEED_START_GATE_' -e 'session.start_gate' -e 'per_unit_mib' -e 'checksum/config:'
+      grep -v -e 'SEED_START_GATE_' -e 'session.start_gate' -e 'per_unit_mib' -e 'checksum/config:' -e '^  imageName: "ghcr.io/cloudnative-pg/' -e '#2824: pinned'
   }
   strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/A.yaml" >"$tmp/A.cmp"
   cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | head -10)"
@@ -190,6 +192,28 @@ PY
 # The exact state.mode refusal is the chart's own (kept).
 out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set state.mode=bogus --set provisioner.enabled=false)"
 grep -qF "state.mode=bogus is not supported by this chart: use file or postgres" <<<"$out" && pass "state.mode=bogus refused with the exact message" || fail "state.mode=bogus: $out"
+
+# #2824: the database server and the dump client are one pinned image. The CloudNativePG Cluster and the
+# db-dump CronJob take it from cloudnativepg.imageName, so pg_dump can never be older than the server (the operator's
+# own default image moved to a new major while the dump kept an older client). Both follow an override together.
+pgimage() {
+  python3 - "$1" <<'PY'
+import sys, yaml
+ds = [d for d in yaml.safe_load_all(open(sys.argv[1])) if d]
+cl = next(d for d in ds if d["kind"] == "Cluster")["spec"].get("imageName", "")
+cj = next(d for d in ds if d["kind"] == "CronJob")["spec"]["jobTemplate"]["spec"]["template"]["spec"]["containers"][0]["image"]
+print(cl); print(cj)
+PY
+}
+render "${PROD[@]}" "${OVERLAY[@]}" >"$tmp/pg1.yaml"
+render "${PROD[@]}" "${OVERLAY[@]}" --set cloudnativepg.imageName=ghcr.io/example/postgresql:99.1 >"$tmp/pg2.yaml"
+mapfile -t pg1 < <(pgimage "$tmp/pg1.yaml")
+mapfile -t pg2 < <(pgimage "$tmp/pg2.yaml")
+{ [ -n "${pg1[0]:-}" ] && [ "${pg1[0]}" = "${pg1[1]:-}" ]; } && pass "the Cluster's imageName and the dump CronJob's image are the same pinned image" || fail "dump image and database image differ: Cluster '${pg1[0]:-}' CronJob '${pg1[1]:-}'"
+{ [ "${pg2[0]:-}" = ghcr.io/example/postgresql:99.1 ] && [ "${pg2[1]:-}" = ghcr.io/example/postgresql:99.1 ]; } && pass "cloudnativepg.imageName moves the database and the dump client together" || fail "override reached only one: Cluster '${pg2[0]:-}' CronJob '${pg2[1]:-}'"
+grep -qE '@sha256:[0-9a-f]{64}$' <<<"${pg1[0]:-}" && pass "the database image is pinned by digest" || fail "the Cluster's imageName has no sha256 digest"
+out="$(render "${PROD[@]}" "${OVERLAY[@]}" --set cloudnativepg.imageName=)"
+grep -qF "cloudnativepg.imageName" <<<"$out" && grep -qiE "fail|error" <<<"$out" && pass "an empty cloudnativepg.imageName is refused" || fail "empty cloudnativepg.imageName rendered: $(head -c 300 <<<"$out")"
 
 # Default off: the chart's defaults and ci/prod.yaml alone render no PersistentVolume and no dump CronJob.
 grep -qE '^kind: (PersistentVolume|CronJob)$' "$tmp/A.yaml" && fail "production render has a PersistentVolume or CronJob" || pass "production render has no PersistentVolume and no CronJob"

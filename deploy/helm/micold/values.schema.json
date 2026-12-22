@@ -1055,6 +1055,10 @@
           "type": "integer",
           "minimum": 1
         },
+        "imageName": {
+          "type": "string",
+          "description": "The Postgres image of the database server and of the dump client (hostData.dump), one value so their major versions match (#2824)."
+        },
         "storage": {
           "type": "object",
           "additionalProperties": false,

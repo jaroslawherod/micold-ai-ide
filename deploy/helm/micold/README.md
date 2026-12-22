@@ -61,7 +61,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
 | `database.existingSecret` | `""` | `state.mode=postgres`: a Secret holding the database URL under `url` |
-| `cloudnativepg.enabled` / `instances` / `storage.size` / `storage.storageClass` | `false` / `1` / `1Gi` / `""` | a CloudNativePG `Cluster`; its `<release>-db-app` Secret's `uri` is the database URL; needs `state.mode=postgres` |
+| `cloudnativepg.enabled` / `instances` / `imageName` / `storage.size` / `storage.storageClass` | `false` / `1` / pinned `ghcr.io/cloudnative-pg/postgresql:19.0-…-standard-trixie@sha256:…` / `1Gi` / `""` | a CloudNativePG `Cluster` running `imageName` (the same image the `hostData.dump` CronJob runs `pg_dump` from, so client and server match, #2824); its `<release>-db-app` Secret's `uri` is the database URL; needs `state.mode=postgres` |
 | `serviceMonitor.enabled` / `interval` / `labels` | `false` / `30s` / `{}` | a `ServiceMonitor` of the ops Service's `ops` port, `/metrics`; needs `ops.enabled` |
 | `networkPolicy.enabled` | `false` | the two policies below |
 | `networkPolicy.clusterCIDRs` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | the `except` of the port 443 egress rule; see the caveat below |

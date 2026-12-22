@@ -372,11 +372,21 @@ impl Executor {
         hash: &str,
         target: Target<'_>,
     ) -> Result<(), Reason> {
-        let answer = self
-            .tokens
-            .enrollment(&instance.spec.daemon_id)
-            .await
-            .map_err(|_| Reason::EnrollmentTokenUnavailable)?;
+        // A claim made now is empty: an enrolled daemon has lost its certificate with the old one,
+        // and a pod built without enrolment would crash for ever. The orchestrator is told, and
+        // replaces the daemon; this instance is removed with it.
+        let new_volume = matches!(target, Target::Create { pvc: true, .. });
+        let answer = if new_volume {
+            self.tokens
+                .enrollment_on_new_volume(&instance.spec.daemon_id)
+                .await
+        } else {
+            self.tokens.enrollment(&instance.spec.daemon_id).await
+        }
+        .map_err(|_| Reason::EnrollmentTokenUnavailable)?;
+        if new_volume && answer == TokenAnswer::AlreadyEnrolled {
+            return Err(Reason::EnrollmentTokenUnavailable);
+        }
         let enrollment = match &answer {
             TokenAnswer::Grant {
                 enroll_url,
