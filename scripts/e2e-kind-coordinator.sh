@@ -180,19 +180,12 @@ coordinator_steps() {
   say "coordinator: C7 c2's pod and claim deleted: a new instance, briefed from the records"
   cok delete pod,pvc -l "micold.dev/daemon=$d2" --wait=false >/dev/null || coord_fail "C7 delete c2's pod and claim"
   d7=""
+  c7_start=$SECONDS
   for i in $(seq 1 90); do
     d="$(co_daemon_of "$c2")"
     if [ -n "$d" ] && [ "$d" != "$d2" ] && [ "$(co_runtime "$c2" state)" = running ]; then
       d7="$d"
       break
-    fi
-    if [ $((i % 10)) = 1 ]; then
-      say "coordinator: C7 trace $i: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c '.runtime|{state,cause,attempts}') instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,p:.status.phase,r:.status.reason}]') pods $(cok get pods,pvc --no-headers 2>&1 | awk '{print $1":"$2$3}' | tr '\n' ' ')" >&2
-    fi
-    if [ $((i % 10)) = 5 ]; then
-      for pod in $(cok get pods -l "micold.dev/daemon=$d2" -o name 2>/dev/null); do
-        say "coordinator: C7 trace $i: $pod $(cok get "$pod" -o json | jq -c '[.status.phase,(.status.containerStatuses[]?|{n:.name,s:.state,l:.lastState})]') log: $(cok logs "$pod" -c daemon --tail=15 2>&1 | cut -c1-240 | tr '\n' '|')" >&2
-      done
     fi
     sleep 2
   done
@@ -204,6 +197,9 @@ coordinator_steps() {
     say "coordinator: C7 diagnostics: orchestrator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=200 2>&1 | cut -c1-700 | tr '\n' '|')" >&2
     coord_fail "C7 $c2 is $(co_runtime "$c2" state) on '$(co_daemon_of "$c2")', not running on a new instance within ~450 s"
   else
+    # The replaced volume cannot enrol again: the orchestrator is told at once and replaces the
+    # daemon, not after the 180 s relink bound (#2806).
+    [ $((SECONDS - c7_start)) -le 120 ] || coord_fail "C7 the new instance took $((SECONDS - c7_start)) s, not under 120 s"
     [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C7 c2 has instances: $(co_instances e2e-c2 | tr '\n' ' ')"
     e2e_wait_gone "$co_ns" daemoninstance "micold.dev/daemon=$d2" 30 || coord_fail "C7 the lost instance of $d2 is left"
     briefing="$(co_runtime "$c2" briefing)"
