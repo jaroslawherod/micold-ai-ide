@@ -90,7 +90,7 @@ first. **Documentation**: the user-guide tasks sit in the milestone that ships t
 - [x] T051 (BUG-2829) Failing test, then D2: `ProvisionSupervisor::restore` makes the missing instance of a `Running` row again under the same id, retries an API that does not answer, leaves a present one untouched
 - [x] T052 (BUG-2829) Failing test in `ws_stateless_restart.rs`, then D3: a daemon that already lists a coordinator's state area gets its placed projects listed and its worker session restored
 - [x] T053 (BUG-2829) D4: StorageClass in `hostdata-volumes.yaml`, overlay `className`, node link and `instance-pvc` directory in `local-stack-kind.sh`; `chart-local.test.sh`, `local-stack-kind.test.sh`
-- [ ] T054 (BUG-2829) D5: `down` carries claims of another class; stub-tool test, also for a failed copy
+- [x] T054 (BUG-2829) D5: `down` carries claims of another class; stub-tool test, also for a failed copy
 - [ ] T055 (BUG-2829) Kind e2e in a new shard `local-c`: rerun, pod unlinked past a small `relinkSeconds`, node restart, `down` and up; login file, worker session record and conversation, unit `running`, same daemon id
 - [ ] T056 (BUG-2829) Docs: `coordinators.md`, `daemon-templates.md`, chart README, the header of `local-stack-kind.sh`
 

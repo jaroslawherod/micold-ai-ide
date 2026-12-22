@@ -41,6 +41,11 @@ case "$tool \$*" in
   "docker inspect -f {{.State.Running}}"*) printf '%s\n' "\${STUB_RUNNING:-true}" ;;
   "kubectl"*" wait "*) [ -z "\${STUB_WAIT_FAIL:-}" ] || exit 1 ;;
   "docker inspect"*) printf '%s\n' "\${STUB_MOUNTS:-}" ;;
+  # BUG-2829: claims of listener-made pods as "<name>|<class>|<volume>" lines, their volumes' paths in the node.
+  kubectl*"get pvc -l micold.dev/instance"*) [ -z "\${STUB_PVC_FAIL:-}" ] || exit 1; printf '%b' "\${STUB_PVCS:-}" ;;
+  kubectl*"get deployment -l micold.dev/instance"*) echo deployment.apps/micold-d1 ;;
+  kubectl*"get pv "*) [ -n "\${STUB_NO_PATH:-}" ] || echo "/var/local-path-provisioner/\$5" ;;
+  "docker exec"*"cp -a"*) [ -z "\${STUB_COPY_FAIL:-}" ] || exit 1 ;;
   "docker run"*) [ -z "\${STUB_RM_FAIL:-}" ] || [ -n "\${STUB_KEEP:-}" ] || unlink "\$STUB_RM_FAIL" ;;
   # The daemon data directories as they are when kind is called (#2317 FR-004).
   "kind create cluster"*) cp "\${@: -1}" "\$STUB_LOG.kind-config"
@@ -322,6 +327,30 @@ rm -f "$data"/dumps/app-*.dump
 sub down-fail down STUB_CLUSTERS=micold-local STUB_DUMP_FAIL=1
 rc=$?
 all "a failed dump keeps the cluster and exits 1, no dump file left" '[ "$rc" = 1 ]' '! has "$tmp/down-fail" "kind delete"' '[ -z "$(ls -A "$data/dumps")" ]' 'grep -q "dump" "$tmp/down-fail.out"'
+# BUG-2829: claims of coordinator pods that an older cluster keeps outside the data directory are copied into it by down.
+pvcs='micold-d1-data|standard|pvc-1\nmicold-d2-data|micold-instances|pvc-2\nmicold-d3-data|standard|\n'
+at() { grep -nF -- "$2" "$1" | head -1 | cut -d: -f1; }
+rm -f "$data"/dumps/app-*.dump
+sub down-claims down STUB_CLUSTERS=micold-local STUB_PVCS="$pvcs"
+rc=$?
+l="$tmp/down-claims"
+all "down copies the volume of a claim of another class into instance-pvc, and only that one" '[ "$rc" = 0 ]' \
+  '[ "$(grep -c "cp -a" "$l")" = 1 ]' 'has "$l" " sh /var/micold-local micold-d1-data /var/local-path-provisioner/pvc-1"'
+all "the order is dump, orchestrator and listener stopped, pods stopped, copy, delete" \
+  '[ "$(at "$l" pg_dump)" -lt "$(at "$l" "scale deployment/micold-orchestrator deployment/micold-listener --replicas=0")" ]' \
+  '[ "$(at "$l" "deployment/micold-listener --replicas=0")" -lt "$(at "$l" "scale -l micold.dev/instance deployment --replicas=0")" ]' \
+  '[ "$(at "$l" "scale -l micold.dev/instance deployment --replicas=0")" -lt "$(at "$l" "cp -a")" ]' '[ "$(at "$l" "cp -a")" -lt "$(at "$l" "kind delete")" ]'
+sub down-noclaims down STUB_CLUSTERS=micold-local STUB_PVCS='micold-d2-data|micold-instances|pvc-2\n'
+all "down with every volume in the data directory stops and copies nothing" '[ $? = 0 ]' '! has "$tmp/down-noclaims" " scale "' '! has "$tmp/down-noclaims" "cp -a"' 'has "$tmp/down-noclaims" "kind delete"'
+for case in STUB_COPY_FAIL STUB_NO_PATH STUB_PVC_FAIL; do
+  sub down-copyfail down STUB_CLUSTERS=micold-local STUB_PVCS="$pvcs" "$case=1"
+  rc=$?
+  all "down that cannot copy a volume ($case) exits 1 and deletes nothing" '[ "$rc" = 1 ]' '! has "$tmp/down-copyfail" "kind delete"' 'grep -qF "nothing was deleted" "$tmp/down-copyfail.out"'
+  [ "$case" = STUB_PVC_FAIL ] || all "and starts the orchestrator and the listener again ($case)" 'has "$tmp/down-copyfail" "scale deployment/micold-orchestrator deployment/micold-listener --replicas=1"'
+done
+run_stack "$tmp/eph-claims" MICOLD_LOCAL_EPHEMERAL=1 STUB_PVCS="$pvcs" STUB_COPY_FAIL=1
+all "an ephemeral stop that cannot copy a volume keeps the cluster" '! has "$tmp/eph-claims" "kind delete"' 'grep -qF "could not copy the volume of micold-d1-data" "$tmp/eph-claims.out"'
+rm -f "$data"/dumps/app-*.dump "$data/dumps/LAST_DOWN"
 sub down-none down MICOLD_LOCAL_DATA_DIR="$tmp/absent"
 [ $? = 0 ] && [ ! -e "$tmp/absent" ] && ! has "$tmp/down-none" "pg_dump" && pass "down with no cluster and no data directory exits 0, dumps nothing, creates nothing" || fail "down none: $(cat "$tmp/down-none.out")"
 sub reset-none reset MICOLD_LOCAL_DATA_DIR="$tmp/absent"
