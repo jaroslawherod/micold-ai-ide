@@ -12,13 +12,13 @@ model: opus
 supervised: false
 worktree_branch: claude/kanban-m1-1797901938
 started: 2026-12-21
-phase: implement
+phase: milestones
 next_step: "M1 continues at the handover: chart check of T012, T002, T011 (child_state.rs), T005 to T010, then T013 to T024"
 prs:
   - pr: 2818
     purpose: design
     state: merged
-    merge_sha: 8edf9803a
+    sha: 8edf9803aff316835c360afaa6dc02eda98198df
 milestones:
   - id: M1
     tasks: T001-T024
@@ -144,19 +144,19 @@ decisions:
     by: user
     evidence: "jaro, 2026-12-21 20:30; spec.md FR-049 table, US4 scenarios 17, 18, 22, Changes at approval F"
   - id: D17
-    phase: implement
+    phase: milestones
     question: "How does the board show failed checks in M1, when WaitCause of data-model.md has no value for it?"
     answer: "WaitCause gets checks_failed; plan.md, What main does between the milestones, asks for that mark. It needs an i18n key and a scenario in T008"
     by: agent-resolved
     evidence: "crates/micold-core/src/orchestrator/board.rs, WaitCause"
   - id: D18
-    phase: implement
+    phase: milestones
     question: "Does the fake backend push the same change frames as the orchestrator?"
     answer: "No: the orchestrator removes and re-adds rows with after_key. The scenario file lists its exact changes; the jest reader compares the resulting rows and their order. T001 found the mock left reordered rows in their old order; fixed in the mock"
     by: agent-resolved
     evidence: "packages/protocol/tests/mockBoardContract.test.ts"
   - id: D19
-    phase: implement
+    phase: milestones
     question: "SC-011: does a refusal code changed on one side turn only that side's reader red?"
     answer: "Yes. not_found changed in users_task of queue.rs (the code's place, not ws.rs): ws_board_contract red, jest 2 of 2 green. The same in the mock's cancelQueueTask: jest 1 of 2 red. Both undone, both green again"
     by: agent-resolved
