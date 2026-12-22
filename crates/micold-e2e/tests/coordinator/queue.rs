@@ -5,13 +5,15 @@
 //! doubled while unacknowledged) naming the startable tasks and no daemon; a cancelled task blocks
 //! its dependent with a `task_blocked` event. The gate-N and restart cases run on the SQL store in
 //! `crates/micold-daemon/tests/orchestrator/queue.rs` and in the stack spec
-//! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker).
+//! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker). The cases below the first
+//! test are the gate of N and the orchestrator restart (`harness.rs`).
 
 use std::time::Duration;
 
 use micold_e2e::env::cluster_or_skip;
 use serde_json::{json, Value};
 
+use crate::harness::{restart_orchestrator, GateOfOne};
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
 use crate::tools::{assert_no_daemon_names, clone_on_both, end_workers, refusal, Running};
 
@@ -202,4 +204,135 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
         .filter_map(|r| r["structuredContent"]["unit"].as_str().map(str::to_owned))
         .collect();
     end_workers(&coordinator, &started);
+}
+
+fn stamp() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_secs()
+}
+
+/// The coordinator's queue as the client API lists it: `(id, state)` in position order.
+fn listed(api: &Api, coordinator: &str) -> Vec<(String, String)> {
+    let reply = api
+        .connect()
+        .ask(json!({"type":"list_queue","coordinator":coordinator}))
+        .expect("list_queue");
+    assert_eq!(reply["type"], "queue", "{reply}");
+    reply["tasks"]
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .map(|t| {
+            (
+                t["id"].as_str().unwrap_or_default().to_owned(),
+                t["state"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect()
+}
+
+/// FR-062, FR-063: with a gate of one worker per daemon, `start_task` starts tasks until the gate
+/// is full; the next is refused `no_capacity` (no daemon named) and stays `queued`.
+#[test]
+fn start_task_stops_at_the_gate_and_leaves_the_rest_queued() {
+    let Some(cluster) = cluster_or_skip("coordinator::queue") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    cluster
+        .wait_ready(Duration::from_secs(180))
+        .expect("the orchestrator pod is Ready");
+    let gate = GateOfOne::set(&api);
+    clone_on_both(&api);
+    let coordinator = Running::start(&cluster, &api, &format!("gate-{}", stamp()), &[IDENTITY]);
+
+    let tasks: Vec<String> = (0..3)
+        .map(|n| enqueue(&coordinator, &format!("gate-{n}"), None))
+        .collect();
+    let mut started = Vec::new();
+    let mut refused = None;
+    for task in &tasks {
+        let result = coordinator.tools.result("start_task", json!({"task":task}));
+        if result["isError"] == json!(true) {
+            refused = Some((task.clone(), result));
+            break;
+        }
+        started.push(
+            result["structuredContent"]["unit"]
+                .as_str()
+                .expect("a unit")
+                .to_owned(),
+        );
+    }
+    let (left, result) = refused.expect("the gate refuses a start before the third task");
+    assert!(
+        (1..=2).contains(&started.len()),
+        "one worker per daemon at most: {started:?}"
+    );
+    assert_eq!(refusal(&result).0, "no_capacity", "{result}");
+    assert_no_daemon_names("start_task", &result);
+    assert_eq!(state(&coordinator, &left), "queued", "left queued");
+    end_workers(&coordinator, &started);
+    drop(coordinator);
+    drop(gate);
+}
+
+/// FR-069: the orchestrator restarting keeps the queue in order and starts nothing.
+#[test]
+fn an_orchestrator_restart_keeps_the_queue_and_starts_nothing() {
+    let Some(cluster) = cluster_or_skip("coordinator::queue") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    let api = Api::open(&cluster);
+    cluster
+        .wait_ready(Duration::from_secs(180))
+        .expect("the orchestrator pod is Ready");
+    clone_on_both(&api);
+    let coordinator = Running::start(&cluster, &api, &format!("boot-{}", stamp()), &[IDENTITY]);
+    let a = enqueue(&coordinator, "first", None);
+    let b = enqueue(&coordinator, "second", Some(&a));
+    let c = enqueue(&coordinator, "third", None);
+    let want = vec![
+        (a.clone(), "queued".to_owned()),
+        (b.clone(), "queued".to_owned()),
+        (c.clone(), "queued".to_owned()),
+    ];
+
+    restart_orchestrator(&api);
+
+    // The coordinator's tool server runs in the daemon, which the restart does not touch; its calls
+    // are refused until the daemon's link is back.
+    let api = Api::open(&cluster);
+    let kept = api.until(
+        "the queue to answer after the restart",
+        Duration::from_secs(180),
+        || {
+            let reply = api
+                .try_connect()
+                .and_then(|mut ws| {
+                    ws.ask(json!({"type":"list_queue","coordinator":coordinator.made.id}))
+                        .ok()
+                })
+                .filter(|r| r["type"] == "queue")?;
+            Some(reply)
+        },
+    );
+    let rows: Vec<(String, String)> = kept["tasks"]
+        .as_array()
+        .expect("tasks")
+        .iter()
+        .map(|t| {
+            (
+                t["id"].as_str().unwrap_or_default().to_owned(),
+                t["state"].as_str().unwrap_or_default().to_owned(),
+            )
+        })
+        .collect();
+    assert_eq!(rows, want, "the queue is kept, in order");
+    std::thread::sleep(Duration::from_secs(10));
+    assert_eq!(listed(&api, &coordinator.made.id), want, "nothing started");
 }

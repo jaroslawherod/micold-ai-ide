@@ -16,10 +16,13 @@
 - **Kind queue e2e coverage (T057).** `coordinator/queue.rs` covers enqueue order and refusals,
   reorder starts nothing, each `start_task` refusal but `no_capacity`, at most one start for two
   calls at once, one `capacity_free` on a unit's end not doubled while unacknowledged, and
-  `task_blocked` on a cancelled prerequisite. Gate N with `no_capacity`, the stop/enqueue/start
-  again case and restart are covered by the stack spec (gate of one) and the SQL store tests, not
-  on kind: setting `per_unit_mib` per kind daemon was not wired. The unreachable-repository cause
-  has no case yet.
+  `task_blocked` on a cancelled prerequisite. Gate N with `no_capacity` and the orchestrator restart are on kind too (PR #2808,
+  `start_task_stops_at_the_gate_and_leaves_the_rest_queued`, `an_orchestrator_restart_keeps_the_queue_and_starts_nothing`;
+  `coordinator/harness.rs` sets `per_unit_mib` in each daemon's config and restarts it). Not on
+  kind: the stopped coordinator (the runtime stays `running` when its session is ended, and there
+  is no stop request, so the capacity watch sees no transition; the SQL store tests and the stack
+  spec cover it) and the unreachable-repository cause (the fake GitHub has no repository one
+  daemon cannot clone; `tests/orchestrator/start_flow.rs` covers it).
 
 ## Paths the plan check lists (one branch for M5 and M6)
 
