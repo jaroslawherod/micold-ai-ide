@@ -106,26 +106,41 @@ test("the keyboard reaches sign-in, the locale control in Settings and the sideb
   await focusTo(/^workstation, /);
 });
 
-test("the sign-in and home screens have no axe violations", async ({ page }) => {
+// One test per screen: eight scans in one test sat at the 30 s test timeout on a loaded Firefox runner
+// (axe is slow there), so each screen gets its own budget and a failure names the screen.
+const axeTags = ["wcag2a", "wcag2aa"];
+const noViolations = async (page: Page) => expect((await new AxeBuilder({ page }).withTags(axeTags).analyze()).violations).toEqual([]);
+
+test("the sign-in screen has no axe violations", async ({ page }) => {
   await page.goto("/");
   await expect(page.getByRole("button", { name: /GitHub/ })).toBeVisible();
-  const tags = ["wcag2a", "wcag2aa"];
-  expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
-  await page.getByRole("button", { name: /GitHub/ }).click();
+  await noViolations(page);
+});
+
+test("the home screen has no axe violations", async ({ page }) => {
+  await signIn(page);
   await expect(page.getByTestId("sidebar")).toBeVisible();
-  expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
-  // The Settings page (#2061 M5d, 2174 FR-013), with the Jira token and label mapping fields shown.
+  await noViolations(page);
+});
+
+// The Settings page (#2061 M5d, 2174 FR-013), with the Jira token and label mapping fields shown.
+test("the Settings integrations section has no axe violations", async ({ page }) => {
+  await signIn(page);
   await openSettings(page, "integrations");
   await page.getByRole("switch", { name: "Jira" }).first().click();
   await expect(page.getByLabel(/^Jira API token for /).first()).toBeVisible();
-  expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
-  for (const section of ["account", "appearance", "daemons", "tokens"]) {
-    await page.getByTestId(`settings-section-${section}`).click();
+  await noViolations(page);
+});
+
+for (const section of ["account", "appearance", "daemons", "tokens"]) {
+  test(`the Settings ${section} section has no axe violations`, async ({ page }) => {
+    await signIn(page);
+    await openSettings(page, section);
     await expect(page.getByTestId(`settings-body-${section}`)).toBeVisible();
     if (section === "tokens") await expect(page.getByLabel("GitHub token").first()).toBeVisible();
-    expect((await new AxeBuilder({ page }).withTags(tags).analyze()).violations).toEqual([]);
-  }
-});
+    await noViolations(page);
+  });
+}
 
 for (const [what, width] of [
   ["300 px", 300],
