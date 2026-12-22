@@ -128,6 +128,7 @@ const REASONS = [
   // The user's reorder and cancel of a task in TODO (#2778 M5).
   "task_running",
   "task_finished",
+  "not_blocked",
 ];
 
 describe("refusal reasons", () => {

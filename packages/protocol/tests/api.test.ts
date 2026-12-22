@@ -116,6 +116,7 @@ function stubApi(): Api {
     listPrs: async () => [],
     reorderQueueTask: async () => { throw new Error("unused"); },
     getTaskPlan: () => Promise.resolve({ body: "", recordedAt: 0 }),
+    removeTaskDependency: () => Promise.reject(new ApiError("refused", "not_found")),
     cancelQueueTask: async () => { throw new Error("unused"); },
     answerQuestion: async () => { throw new Error("unused"); },
     dismissQuestion: async () => { throw new Error("unused"); },

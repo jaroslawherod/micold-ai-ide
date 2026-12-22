@@ -53,19 +53,28 @@ unreadable cycle leaves it. A stored result moves an item on only when `facts_at
 - `units.parked_at` (bigint, null): the runtime stopped the session because its item needs none.
 - `units.resume_started_at` (bigint, null): the claim of the run that resumes or replaces the session, stale after 60 s;
   `units.resume_failures` (bigint, default 0): resumes that were not live in time; at 3 the session is replaced.
+- `units.brief_due` (bigint 0/1): the session is a new one and has not got the brief and the plan yet. The unit stays
+  parked until a send of them, or of the pointer to a resumed one, succeeded.
+- `units.replace_known` (text, JSON, null): the sessions that were in the workspace before one was made to replace the
+  worker's, so that a run after a crash or a lost answer finds that one and takes no session of a user.
 - `queue_tasks`: `bounces` (bigint, default 0); `failure_log` (text, JSON: the summaries since the last reset, at most
-  `max_ci_bounces`); `return_evidence` (text, JSON, null: below); `machine_wait` (bigint 0/1).
-- `pr_monitors`: `check_details` (text, JSON: name, link), `checks_key` (text: newest check start), `changes_review` (text,
+  `max_ci_bounces`); `return_evidence` (text, JSON, null: below); `machine_wait` (bigint 0/1);
+  `plan_invalid` (text, null: why the plan does not hold, until the next plan is recorded).
+- `pr_monitors`: `check_details` (text, JSON: name, link), `checks_at` (text: newest start of a failed check), `changes_review` (text,
   JSON: id, link), `mergeable` (text), `merge_state` (text), `draft` (bigint 0/1).
 
 `failed_head` and `failing_checks` keep their meaning, so events of #2778 stay as they are.
 
 `return_evidence` holds, per PR and per kind, everything that has caused a return. Entries are added, never replaced by
-another kind, and cleared only on "back to TODO":
+another kind, and cleared only on "back to TODO". `green` is no evidence but the head the item last entered REVIEW/SHIP
+with; another head there is a new commit (REVIEW/SHIP to CI), and an item without it, from M1, stays.
+`reported` is the head it was last reported with, when that report was judged on a read: a known failure of another head
+means that the branch went back to it, and returns the item again:
 
 ```json
-{ "web#12": { "checks": { "<head>": "<newest check start>" }, "reviews": ["<review id>"],
-              "conflicts": ["<head>"], "refused_merges": ["<decision id>"] } }
+{ "web#12": { "checks": { "<head>": "<newest failed check start>" }, "reviews": ["<review id>"],
+              "conflicts": ["<head>"], "refused_merges": ["<decision id>"], "green": "<head>",
+              "reported": "<head>" } }
 ```
 
 A session that replaces another changes no schema: `units.session_id`, `messages.to_session` of the unit's

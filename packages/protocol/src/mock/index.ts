@@ -1557,6 +1557,18 @@ export function createMockApi(): { api: Api; control: MockControl } {
         pushBatch([next, ...dependents].map((t) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t } })));
         return structuredClone(next);
       },
+      async removeTaskDependency(task) {
+        if (!isOwner) throw new ApiError("forbidden");
+        const row = (snap.tasks ?? []).find((t) => t.id === task);
+        if (!row) throw new ApiError("refused", "not_found");
+        const blocks = row.blocks ?? [];
+        if (!blocks.some((b) => b.cause === "dependency")) throw new ApiError("refused", "not_blocked");
+        const { after: _after, blocks: _blocks, ...rest } = row;
+        const left = blocks.filter((b) => b.cause !== "dependency");
+        const next: TaskRow = { ...rest, ...(left.length > 0 ? { blocks: left } : {}) };
+        pushBatch([{ kind: "upsert", entity: { type: "task", value: next } }]);
+        return structuredClone(next);
+      },
       async answerQuestion(requestId, answer) {
         if (!isOwner) throw new ApiError("forbidden");
         const question = (snap.questions ?? []).find((q) => q.request_id === requestId);

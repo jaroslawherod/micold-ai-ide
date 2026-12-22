@@ -5,12 +5,15 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
-use micold_core::orchestrator::board::{BlockCause, Ending, ItemState, Phase};
+use micold_core::orchestrator::board::{BlockCause, Ending, Evidence, ItemState, Phase};
 use micold_core::orchestrator::kanban::KanbanDefaults;
+use micold_core::orchestrator::pr_monitor::CheckLink;
 use micold_core::orchestrator::queue::{
     enqueue_check, BlockedCause, Enqueue, EnqueueRefusal, Task, TaskState,
 };
 use micold_core::orchestrator::{StoreError, TenantId};
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use sqlx::any::AnyRow;
 use sqlx::Row;
 
@@ -20,7 +23,19 @@ pub(super) const COLUMNS: &str =
     "id, coordinator_id, project, title, brief, position, after_task, \
      version, unit_id, created_at, updated_at, started_at, phase, phase_since, want, want_cause, \
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
-     no_checks_since, no_checks_told";
+     no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
+     machine_wait";
+
+/// One pull request whose failed checks brought its item back.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Failure {
+    /// The repository's label and the number, `web#12`.
+    pub pr: String,
+    /// The commit.
+    pub head: String,
+    /// The checks that failed; empty when they are past the first page GitHub gives.
+    pub checks: Vec<CheckLink>,
+}
 
 /// One stored task: the rules' view and what only the store keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +66,16 @@ pub struct StoredTask {
     pub no_checks_since: Option<i64>,
     /// See `no_checks_since`.
     pub no_checks_told: Option<i64>,
+    /// How often failed checks brought it back since the last green or answer (FR-034).
+    pub bounces: u32,
+    /// What failed since then, oldest first.
+    pub failure_log: Vec<Failure>,
+    /// What already returned it (FR-018).
+    pub evidence: Evidence,
+    /// Why its plan does not hold, until the next one is recorded.
+    pub plan_invalid: Option<String>,
+    /// Its worker waits for room on its machine to go on.
+    pub machine_wait: bool,
 }
 
 impl StoredTask {
@@ -103,6 +128,16 @@ impl StoredTask {
             }
         };
     }
+}
+
+/// A JSON column; empty when it is null. One that does not parse is an error: evidence read as empty
+/// would return the item for what already returned it.
+fn json_of<T: Default + DeserializeOwned>(row: &AnyRow, name: &str) -> Result<T, sqlx::Error> {
+    let text: Option<String> = row.try_get(name)?;
+    text.map_or_else(
+        || Ok(T::default()),
+        |t| serde_json::from_str(&t).map_err(|e| sqlx::Error::Decode(Box::new(e))),
+    )
 }
 
 /// The queues of one tenant.
@@ -158,6 +193,11 @@ impl SqlQueueStore {
             reported_at: row.try_get("reported_at")?,
             no_checks_since: row.try_get("no_checks_since")?,
             no_checks_told: row.try_get("no_checks_told")?,
+            bounces: u32::try_from(row.try_get::<i64, _>("bounces")?).unwrap_or(0),
+            failure_log: json_of(row, "failure_log")?,
+            evidence: json_of(row, "return_evidence")?,
+            plan_invalid: row.try_get("plan_invalid")?,
+            machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
         };
         stored.derive_state();
         Ok(stored)

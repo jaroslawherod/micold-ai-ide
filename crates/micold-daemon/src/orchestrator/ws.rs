@@ -1795,6 +1795,13 @@ impl Connection {
                 })
                 .await?
             }
+            RequestBody::RemoveTaskDependency { task } => {
+                self.messages(id, move |s| {
+                    s.remove_dependency_as_user(&task)
+                        .map(|(task, pointer)| (ServerBody::Task { task }, pointer))
+                })
+                .await?
+            }
             RequestBody::AnswerQuestion {
                 request_id,
                 text,

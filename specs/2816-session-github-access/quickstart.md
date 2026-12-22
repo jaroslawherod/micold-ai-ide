@@ -1,0 +1,24 @@
+# Quickstart: checking #2816
+
+## A. Automated
+
+| What | Command |
+|---|---|
+| Decision, placement and masking rules | `mise run test-core` |
+| Orchestrator and daemon | `scripts/build-lock.sh cargo test -p micold-daemon <test>` |
+| Kind end to end | `MICOLD_E2E_SUITES=access scripts/e2e-kind.sh` (needs kind, kubectl, helm; else the PR's `access` shard) |
+
+Before each milestone's change, run its new kind test on the code without it and record the failing output in the ledger (FR-020).
+
+## B. By hand on the kind stack
+
+1. A project with no token and no author, daemons with no author. Queue a task and start it: refused `access_missing` naming both; `git worktree list` is unchanged; the board item shows the reason with two links.
+2. Save the token. The next start names only the author. Save the author. The next start works, with no restart.
+3. In the worker's shell: `gh auth status`, a commit (`git log -1 --format='%an %cn'`), `git merge origin/main`, `git push`.
+4. Delete the daemon's pod, then its pod and volume. Repeat step 3 in the resumed worker (first case) and in a new worker (both).
+5. Two projects with different tokens on one daemon: from one worker, ask the other's socket. Denied.
+6. Ask a coordinator to read an issue, then to file one. Decline once, allow once.
+7. In a worker, ask Claude to run `gh auth token`, then ask a subagent to do it. When the turn has ended, both appear masked in every file under the CLI's `projects` directory.
+8. Search transcripts, state area, audit log and pod logs for both token values: no match.
+
+Visual pass: the refused board item and the issue confirmation, light and dark, in English and Polish, on Chromium, Firefox and WebKit.

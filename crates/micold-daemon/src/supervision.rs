@@ -29,6 +29,9 @@ pub enum ExitOutcome {
         /// sentence and never punctuated — [`Session::on_unexpected_exit`] puts it inside one.
         how: String,
     },
+    /// Ended by SIGTERM: a rollout or restart the session did not cause (#2819). It is resumed
+    /// and spends no restart attempt, as the unit ladder's `Rollout` cause spends none.
+    Rollout,
 }
 
 impl ExitOutcome {
@@ -42,6 +45,8 @@ impl ExitOutcome {
             return ExitOutcome::Clean;
         }
         match status.signal() {
+            // TODO(#2286): heuristic; a manual kill -TERM also stops counting. Replace with a real daemon shutdown/rollout signal.
+            Some(signal) if signal.contains("Terminated") => ExitOutcome::Rollout,
             Some(signal) => ExitOutcome::crashed(format!("killed by {signal}")),
             None => ExitOutcome::crashed(format!("exit status {}", status.exit_code())),
         }
@@ -53,6 +58,7 @@ impl ExitOutcome {
         match self {
             ExitOutcome::Clean => Some(0),
             ExitOutcome::Crashed { how } => how.strip_prefix("exit status ")?.parse().ok(),
+            ExitOutcome::Rollout => None,
         }
     }
 
@@ -88,6 +94,10 @@ pub fn supervise_exit(session: &mut Session, outcome: ExitOutcome) -> Supervisio
             session.record_clean_exit();
             SupervisionAction::Stop
         }
+        ExitOutcome::Rollout => match session.on_rollout_exit() {
+            RestartDecision::Resume => SupervisionAction::Restart,
+            RestartDecision::GiveUp => SupervisionAction::GiveUp,
+        },
         ExitOutcome::Crashed { how } => match session.on_unexpected_exit(&how) {
             RestartDecision::Resume => SupervisionAction::Restart,
             RestartDecision::GiveUp => SupervisionAction::GiveUp,
@@ -113,6 +123,22 @@ mod tests {
         let mut s = Session::start_new(SessionLocation::Default, AiCli::ClaudeCode);
         s.mark_running();
         s
+    }
+
+    #[test]
+    fn a_rollout_exit_resumes_and_spends_no_attempt() {
+        let mut s = running_session();
+        for _ in 0..(MAX_RESTART_ATTEMPTS + 2) {
+            assert_eq!(
+                supervise_exit(&mut s, ExitOutcome::Rollout),
+                SupervisionAction::Restart
+            );
+        }
+        assert_eq!(s.lifecycle, SessionLifecycle::Restarting { attempts: 0 });
+        supervise_exit(&mut s, ExitOutcome::crashed("exit status 1"));
+        supervise_exit(&mut s, ExitOutcome::Rollout);
+        assert_eq!(s.lifecycle, SessionLifecycle::Restarting { attempts: 1 });
+        assert_eq!(ExitOutcome::Rollout.code(), None);
     }
 
     #[test]

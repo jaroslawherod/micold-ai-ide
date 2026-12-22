@@ -108,6 +108,7 @@ fn a_task_enqueued_after_finished_ones_goes_after_every_queued_one() {
                 selections: &selections,
                 registry: None,
                 removed: None,
+                lost: None,
                 now: 11,
             };
             s.change(reads, |board| {
@@ -332,7 +333,7 @@ mod service {
         w.units
             .set_state(
                 &micold_core::orchestrator::UnitId::new(unit),
-                UnitState::Failed,
+                UnitState::Done,
             )
             .unwrap();
         settle(&env(&w)).unwrap();
@@ -651,6 +652,7 @@ mod ws {
                 json!({"type":"reorder_queue_task","task":"t","position":0}),
             ),
             (2, json!({"type":"cancel_queue_task","task":"t"})),
+            (4, json!({"type":"remove_task_dependency","task":"t"})),
         ] {
             let mut body = body;
             body["id"] = json!(id);

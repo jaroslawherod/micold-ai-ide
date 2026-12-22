@@ -5,7 +5,7 @@
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
-use micold_core::orchestrator::message::MessageStore;
+use micold_core::orchestrator::message::{MessageState, MessageStore, StatePatch, StoredMessage};
 
 use super::messages::Pointer;
 
@@ -43,23 +43,48 @@ impl Outbox {
         }
     }
 
-    /// Takes the parked pointers whose reader still has one outstanding, each with its `since`.
+    /// Takes the parked pointers whose reader still has one outstanding, each with its `since`. One
+    /// that waited too long is dropped and no longer outstanding, so the reader's next message types
+    /// a new one.
     pub fn take_parked(&self, messages: &dyn MessageStore, now: i64) -> Vec<(i64, Pointer)> {
         let parked =
             std::mem::take(&mut *self.parked.lock().unwrap_or_else(PoisonError::into_inner));
         parked
             .into_iter()
-            .filter(|(since, _)| now - since < PARKED_SECS)
-            .filter(|(_, p)| {
+            .filter(|(since, p)| {
                 // A store that cannot be read keeps the pointer: typing one too many is harmless.
-                messages.list(&p.coordinator).map_or(true, |all| {
-                    all.iter().any(|(m, s)| {
-                        m.message.to_session == p.session
-                            && s.pointer_pending
-                            && s.acked_at.is_none()
-                    })
-                })
+                let Ok(all) = messages.list(&p.coordinator) else {
+                    return true;
+                };
+                let outstanding = outstanding(&all, p.session.as_deref());
+                if now - since < PARKED_SECS {
+                    return !outstanding.is_empty();
+                }
+                let dropped = StatePatch {
+                    pointer_pending: Some(false),
+                    ..Default::default()
+                };
+                for id in outstanding {
+                    if let Err(error) = messages.patch(id, &dropped) {
+                        tracing::warn!(%error, "a dropped pointer stays outstanding");
+                    }
+                }
+                false
             })
             .collect()
     }
+}
+
+/// The unread messages of the reader `session` (`None`: the coordinator) that have a pointer
+/// outstanding.
+pub(super) fn outstanding<'a>(
+    all: &'a [(StoredMessage, MessageState)],
+    session: Option<&str>,
+) -> Vec<&'a str> {
+    all.iter()
+        .filter(|(m, s)| {
+            m.message.to_session.as_deref() == session && s.pointer_pending && s.acked_at.is_none()
+        })
+        .map(|(m, _)| m.id.as_str())
+        .collect()
 }

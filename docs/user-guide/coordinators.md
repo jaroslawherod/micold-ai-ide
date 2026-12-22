@@ -144,9 +144,30 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
   green first, it is paused without a place until the other one is in **Review and ship**, so it
   never holds up the task it waits for. Such tasks are the second number in the header, for example
   *1 paused*.
-- **Blocked** says that someone has to act: the worker waits for an answer, the task it comes after
-  did not succeed, or its project left the coordinator's selection or was removed. The task keeps
-  its place.
+- When checks fail, a reviewer asks for changes, or the pull request conflicts with its base, the
+  task goes back to **Implement** and its worker gets one message with what happened: the failing
+  checks with their links, or the review. A task that comes back goes before new ones and may stand
+  one place over the limit; when that place is taken too, it waits where it is, marked **Returning**.
+- **Sent back by failed checks: 1/3** counts how often that happened. The third time blocks the task,
+  and one question with all the failures waits for you under **Needs you**. Only you can answer it;
+  your answer reaches the worker, the count starts again at 0, and the task goes on.
+- **Its worker is parked** means the task needs no worker now: its checks run, it waits for your
+  review, or it is blocked by its failed checks. The worker's session is stopped and gives its room
+  to other work; its worktree and its conversation stay. When the task needs it again the same
+  session resumes, and when that fails three times a new one starts in the same worktree. When its
+  machine has no room, the task says that it waits for it.
+- **Blocked** says that someone has to act. The task keeps its place, and the coordinator is told
+  once. The mark goes away by itself when its cause does:
+
+  | Cause | What to do |
+  |---|---|
+  | its worker waits for an answer | Answer the question. |
+  | the task it waits for did not succeed | **Remove dependency** on the task lets it go on alone. |
+  | its checks failed too often | Answer the question under **Needs you**. |
+  | its worker failed, or stopped | Open **Worker** to see why, then restart its session: once it runs the mark goes and the worker is told to go on. Or ask the coordinator to close the unit. |
+  | its workspace is gone | The worktree or its machine is lost: ask the coordinator to close the unit and queue the task again. |
+  | its pull request was closed without a merge | Reopen it: the runtime sees that within a minute. Or open another one in the same repository and ask the coordinator to watch it for the task, or to close the unit. |
+  | its project is not selected, or was removed | Select the project again. |
 - A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**.
 - **Plan** on a task opens the recorded plan. For a task with an issue, the plan is also one comment
   on that issue; a new plan edits the comment.
@@ -154,7 +175,8 @@ waits for, and its worker is told when it may go on. You cannot drag a task to a
 
 The order in **To do** is a priority hint: **Up** and **Down** move a task, and **Cancel task**
 cancels it. Moving a task starts nothing. A task that comes after one you cancel is blocked, and the
-coordinator is told. A viewer sees the board without these buttons. On a phone the board is a tab
+coordinator is told. A viewer sees the board without these buttons
+and without **Remove dependency**. On a phone the board is a tab
 and shows one column at a time; the buttons above it name each column with its count.
 
 When a place frees, the coordinator gets one *capacity free* message naming the tasks it could

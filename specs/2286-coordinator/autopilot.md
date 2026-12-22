@@ -41,3 +41,22 @@ None.
 | Plan | 2 | design | f90cc6690e4f25b7268a4465ac4f457ebef4170a | 6dc4656dd2984e8fa6bd4625cea9ed6dd45bdca5:b759d34caf1265ea886c1256156e367b0ef9e5ce | CHANGES: 1 MAJOR, 2 MINOR (fixed; test-plan wording only, no new behavior claim) |
 | Plan | 3 | design | b1ea88d3c324aa0360f1be416e79b89ab2f7ec48 | c9f76ecc54a75589c722445eaf13e7e2887e4678:996e35a721c64d341e5c221ae32f6b72cd2d1233 | CHANGES: 1 MAJOR, 2 MINOR (all fixed, prose only: Layer column and test cases added to plan text, no behavior claim changed) |
 | Plan | 4 | design | - | - | SKIPPED: the user chose to merge after the prose fixes (2026-12-12); decisions Q1 to Q5 recorded verbatim, no review run |
+
+## Follow-ups (M9/M10, 2026-12-21)
+
+- Real daemon shutdown/rollout signal instead of treating every SIGTERM exit as a rollout (`supervision.rs`).
+- Daemon kill message so a stuck unit's second window kills the session (KillAndResume has no channel).
+- `context_tokens` / `context_full`: the daemon gets no structured usage today; stuck detection is idle-time only.
+- Units e2e has never run on kind; template-patch step not covered.
+- PR2: retire `scripts/autopilot/supervisor*.sh` and the coordinator skill "Wake and recover".
+
+## Units kind e2e: where it stands (2026-12-22, PR #2812)
+
+Script: `scripts/e2e-kind-units.sh`, run inside the `coordinator` shard under `MICOLD_E2E_UNITS=1` (own CI shard `units`). Never green yet.
+
+- Kill 1 (SIGKILL of the unit's `claude` in its pod): works. Respawn after about 10 s, attempt stays 1.
+- Kill 2: the daemon logs show the 30 s backoff (job 157386281257: crash 2 at :13.7, new `claude` at :43). The e2e still measured about 10 s from the new `claude`'s own start (`un_claude_age`, jobs run 50982869514), so the "after the 30 s backoff" check fails. Suspect the measured process is not the respawn: `pgrep -x claude` can also match another process named claude (a sandbox wrapper or helper), or the kill hits only one of several claude processes.
+- Kill 3: the unit row stays `running` attempt 1 and no `escalated` event is stored. Give-up reaches `UnitSupervisor` in-process (tests `restarts_then_a_give_up_fail_the_unit...`, `respawn_backoff_ladder.rs`), but on kind the daemon's `Failed` lifecycle may not reach `watch.rs` (CatalogChanged path added in 496d1415e): check the orchestrator log for the unit id (`un_dump` prints daemon log and `ps`).
+- Gotchas found: `set -e` kills the script on a non-zero `pgrep`; a killed `claude` stays a zombie (named claude) until reaped, so skip State Z; `un_dump` and an ERR trap print the failing command; pods are found by label `micold.dev/daemon=<daemon id>`.
+- Coordinator shard C7/C8/C9 flake ("c2 failed on ''") also fails on main after 2819, and makes both shards run past the timeout (cancelled): triage that first, or the units run cannot finish.
+- Follow-ups already in this ledger: real shutdown signal for rollouts, daemon kill message for the stuck second window, `context_tokens`/`context_full`.

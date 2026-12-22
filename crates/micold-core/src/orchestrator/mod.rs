@@ -39,6 +39,7 @@ pub mod signin;
 pub mod store;
 pub mod token;
 pub mod unit;
+pub mod unit_ladder;
 pub mod users;
 pub mod workspace;
 
@@ -79,8 +80,8 @@ pub use store::{
     MemoryUnitStore, RegistrySaver, RegistryStore, SchemaError, StoreError, UnitStore,
 };
 pub use unit::{
-    CoordinatorId, NewUnit, StoredUnit, UnitError, UnitId, UnitRecord, UnitState, UnitWorkspace,
-    IMPLICIT_COORDINATOR,
+    CoordinatorId, NewUnit, Parking, StoredUnit, UnitError, UnitId, UnitRecord, UnitState,
+    UnitWorkspace, IMPLICIT_COORDINATOR,
 };
 
 /// The tenant a daemon that announces none belongs to.

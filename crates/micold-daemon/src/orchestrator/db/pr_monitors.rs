@@ -5,7 +5,9 @@
 
 use std::sync::Arc;
 
-use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrRecord, PrState, Review};
+use micold_core::orchestrator::pr_monitor::{
+    Ci, CiReason, Mergeable, PrDetails, PrRecord, PrState, Review,
+};
 use micold_core::orchestrator::{StoreError, TenantId};
 use sqlx::any::AnyRow;
 use sqlx::Row;
@@ -13,12 +15,41 @@ use sqlx::Row;
 use super::StoreHandle;
 
 const COLUMNS: &str = "id, coordinator_id, project, repository, number, state, ci, ci_reason, \
-     failing_checks, review, head_sha, url, failed_head, version, ended_at, read_at, created_at";
+     failing_checks, review, head_sha, url, failed_head, version, ended_at, read_at, created_at, \
+     check_details, checks_at, changes_review, mergeable, merge_state, draft";
 
 /// The failing checks as stored: a JSON list, or NULL when there are none.
 fn failing_json(record: &PrRecord) -> Option<String> {
     (!record.failing_checks.is_empty())
         .then(|| serde_json::to_string(&record.failing_checks).unwrap_or_default())
+}
+
+/// The failing checks with their pages as stored.
+fn checks_json(record: &PrRecord) -> Option<String> {
+    (!record.details.checks.is_empty())
+        .then(|| serde_json::to_string(&record.details.checks).unwrap_or_default())
+}
+
+/// The review that asks for changes as stored.
+fn review_json(record: &PrRecord) -> Option<String> {
+    let review = record.details.changes_review.as_ref()?;
+    serde_json::to_string(review).ok()
+}
+
+/// What the board needs of a stored PR (#2814, migration 0027).
+pub(super) fn details_of(row: &AnyRow) -> Result<PrDetails, sqlx::Error> {
+    let checks: Option<String> = row.try_get("check_details")?;
+    let review: Option<String> = row.try_get("changes_review")?;
+    Ok(PrDetails {
+        checks: checks
+            .and_then(|c| serde_json::from_str(&c).ok())
+            .unwrap_or_default(),
+        checks_key: row.try_get("checks_at")?,
+        changes_review: review.and_then(|r| serde_json::from_str(&r).ok()),
+        mergeable: Mergeable::parse(&row.try_get::<String, _>("mergeable")?).unwrap_or_default(),
+        merge_state: row.try_get("merge_state")?,
+        draft: row.try_get::<i64, _>("draft")? != 0,
+    })
 }
 
 /// One stored monitor.
@@ -117,6 +148,7 @@ impl SqlPrStore {
                 head: row.try_get("head_sha")?,
                 url: row.try_get("url")?,
                 failed_head: row.try_get("failed_head")?,
+                details: details_of(row)?,
             },
             version: u64::try_from(version).unwrap_or(0),
             ended_at: row.try_get("ended_at")?,
@@ -147,6 +179,33 @@ impl SqlPrStore {
             query.fetch_all(self.db.pool()).await
         })?;
         self.rows(&rows)
+    }
+
+    /// The units that work on a task of a queue.
+    pub fn item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        self.units_of_items("")
+    }
+
+    /// The units of the items that did not end.
+    pub fn open_item_units(&self) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        self.units_of_items(" AND phase IN ('todo', 'plan', 'implement', 'ci', 'review_ship')")
+    }
+
+    fn units_of_items(
+        &self,
+        which: &str,
+    ) -> Result<std::collections::BTreeSet<String>, StoreError> {
+        self.db.run(async {
+            sqlx::query(&format!(
+                "SELECT unit_id FROM queue_tasks WHERE tenant_id = $1 AND unit_id IS NOT NULL{which}"
+            ))
+            .bind(self.tenant())
+            .fetch_all(self.db.pool())
+            .await?
+            .iter()
+            .map(|row| row.try_get("unit_id"))
+            .collect()
+        })
     }
 
     /// Every monitor of `coordinator` (every coordinator with `None`), ended ones too.
@@ -245,9 +304,10 @@ impl SqlPrStore {
                     sqlx::query(
                         "INSERT INTO pr_monitors (tenant_id, id, coordinator_id, project, \
                          repository, number, state, ci, ci_reason, failing_checks, review, \
-                         head_sha, url, failed_head, version, ended_at, read_at, created_at) \
+                         head_sha, url, failed_head, version, ended_at, read_at, created_at, \
+                         check_details, checks_at, changes_review, mergeable, merge_state, draft) \
                          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, \
-                         $15, NULL, 0, $16)",
+                         $15, NULL, 0, $16, $17, $18, $19, $20, $21, $22)",
                     )
                     .bind(self.tenant())
                     .bind(new_id.clone())
@@ -265,6 +325,12 @@ impl SqlPrStore {
                     .bind(record.failed_head.clone())
                     .bind(version)
                     .bind(now)
+                    .bind(checks_json(&record))
+                    .bind(record.details.checks_key.clone())
+                    .bind(review_json(&record))
+                    .bind(record.details.mergeable.as_str().to_owned())
+                    .bind(record.details.merge_state.clone())
+                    .bind(i64::from(record.details.draft))
                     .execute(&mut *tx)
                     .await?;
                     (new_id.clone(), coordinator.to_owned())
@@ -323,7 +389,9 @@ impl SqlPrStore {
             sqlx::query(
                 "UPDATE pr_monitors SET state = $3, ci = $4, ci_reason = $5, failing_checks = $6, \
                  review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11, \
-                 failed_head = $13, facts_at = COALESCE($14, facts_at) WHERE tenant_id = $1 AND id = $2 AND version = $12",
+                 failed_head = $13, facts_at = COALESCE($14, facts_at), \
+                 check_details = $15, checks_at = $16, changes_review = $17, mergeable = $18, \
+                 merge_state = $19, draft = $20 WHERE tenant_id = $1 AND id = $2 AND version = $12",
             )
             .bind(self.tenant())
             .bind(id.to_owned())
@@ -339,6 +407,12 @@ impl SqlPrStore {
             .bind(i64::try_from(version).unwrap_or(i64::MAX))
             .bind(record.failed_head.clone())
             .bind(read_started)
+            .bind(checks_json(record))
+            .bind(record.details.checks_key.clone())
+            .bind(review_json(record))
+            .bind(record.details.mergeable.as_str().to_owned())
+            .bind(record.details.merge_state.clone())
+            .bind(i64::from(record.details.draft))
             .execute(self.db.pool())
             .await
             .map(|r| r.rows_affected())
