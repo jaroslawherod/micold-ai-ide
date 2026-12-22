@@ -91,8 +91,9 @@ first. **Documentation**: the user-guide tasks sit in the milestone that ships t
 - [x] T052 (BUG-2829) Failing test in `ws_stateless_restart.rs`, then D3: a daemon that already lists a coordinator's state area gets its placed projects listed and its worker session restored
 - [x] T053 (BUG-2829) D4: StorageClass in `hostdata-volumes.yaml`, overlay `className`, node link and `instance-pvc` directory in `local-stack-kind.sh`; `chart-local.test.sh`, `local-stack-kind.test.sh`
 - [x] T054 (BUG-2829) D5: `down` carries claims of another class; stub-tool test, also for a failed copy
-- [x] T055 (BUG-2829) Kind e2e in a new shard `local-c`: rerun, pod unlinked past a small `relinkSeconds`, node restart, `down` and up; login file, worker session record and conversation, unit `running`, same daemon id
+- [x] T055 (BUG-2829) Kind e2e in the new shards `local-c` (rerun, pod unlinked past a small `relinkSeconds`) and `local-d` (node restart, `down` and up, an older claim): login file, conversation and worker session record on the volume, same daemon id, coordinator `running`; a resumed worker only in process (no signed-in CLI in CI)
 - [x] T056 (BUG-2829) Docs: `coordinators.md`, `daemon-templates.md`, chart README, the header of `local-stack-kind.sh`
+- [x] T057 (BUG-2829) Failing tests, then: under `keep` a session ended by its daemon's restart is no failed attempt (core `running()`, a tick test of three restarts)
 
 ## Dependencies and order
 

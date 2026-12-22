@@ -10,11 +10,11 @@ supervised: false
 worktree_branch: claude/project-thread-18o65b
 started: 2026-12-22
 phase: bugfix
-next_step: "review A round 2 of the diff since 256b3f663 (REVIEW-NEEDED), then the PR and CI with run-e2e: local-c has never run"
+next_step: "CI with run-e2e: local-c and local-d on the reworked rows; the diff since a5d021c88 (coordinator_pod.rs, e2e scripts) needs a review"
 prs: []
 milestones:
   - id: M1
-    tasks: T049-T056
+    tasks: T049-T057
     tier: full
     deliverable: a local-stack restart keeps logins, volumes, units and sessions
     state: running
@@ -79,6 +79,25 @@ tasks:
       - gate: shell suites
         status: run
         result: "green: local-stack-kind, local-stack-migrate, e2e-kind-common, e2e-inventory, chart-local, local-stack-docs, documentation-set"
+      - gate: kind e2e
+        status: excluded
+        reason: no container runtime here, CI runs it with run-e2e
+  - id: red-ci-local-c
+    unit: Bugfix 2829 part 5
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: red first
+        status: run
+        result: "both tests of T057 failed before the fix (attempts 1; the third restart retired the instance); the sign-in case fails on the old e2e-kind-common.sh"
+      - gate: targeted tests
+        status: run
+        result: "green: micold-core coordinator_pod, micold-daemon coordinator_pods (lib) and coordinator_ (orchestrator)"
+      - gate: shell suites
+        status: run
+        result: "green: ci-plan, ci-plan-select, ci-complete-verdict, classify-change, e2e-images, e2e-inventory, e2e-kind-common, local-stack-kind, chart-local, local-stack-docs, documentation-set"
       - gate: kind e2e
         status: excluded
         reason: no container runtime here, CI runs it with run-e2e

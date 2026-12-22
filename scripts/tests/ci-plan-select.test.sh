@@ -121,6 +121,7 @@ expect "e2e-shard kube-prod-e2e prod: not selected" "" 1 "$p_some" "$stub" e2e-s
 expect "e2e-shard kube-prod-e2e local-a: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-a
 expect "e2e-shard kube-prod-e2e local-b: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-b
 expect "e2e-shard kube-prod-e2e local-c: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-c
+expect "e2e-shard kube-prod-e2e local-d: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-d
 expect "browsers: a pull request's plan" '["chromium"]' 0 "$p_some" "$stub" browsers
 expect "browsers: a full e2e plan" '["chromium","firefox","webkit"]' 0 "$p_full" "$stub" browsers
 expect "browsers: no plan" '["chromium","firefox","webkit"]' 0 "" "$stub" browsers

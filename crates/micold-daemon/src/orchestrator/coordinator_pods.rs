@@ -857,6 +857,36 @@ mod tests {
         assert_eq!(*fake.revoked.lock().unwrap(), ["inst-1"]);
     }
 
+    /// BUG-2829: three restarts of the stack in a row, each ending the coordinator's session with its pod,
+    /// leave the instance (and so its volume and its workers' units) alone where unlinked daemons are kept.
+    #[tokio::test]
+    async fn restarts_of_a_kept_daemon_never_retire_its_instance() {
+        let fake = Fake::running_on(InstanceSeen::Running);
+        let bounds = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        for n in 1..=3 {
+            *fake.linked.lock().unwrap() = false;
+            tick(&fake, C, &bounds).await;
+            *fake.linked.lock().unwrap() = true;
+            *fake.listed.lock().unwrap() = Some(false);
+            // The first ask is refused, as one whose daemon went offline again is.
+            *fake.refuse_sessions.lock().unwrap() = true;
+            tick(&fake, C, &bounds).await;
+            *fake.refuse_sessions.lock().unwrap() = false;
+            *fake.answer.lock().unwrap() = Some(SessionAnswer::Started(format!("r{n}")));
+            tick(&fake, C, &bounds).await;
+            *fake.listed.lock().unwrap() = Some(true);
+            tick(&fake, C, &bounds).await;
+        }
+        let record = fake.record();
+        assert!(fake.retired.lock().unwrap().is_empty(), "{record:?}");
+        assert_eq!((record.state, record.attempts), (PodState::Running, 0));
+        assert_eq!(record.instance.as_deref(), Some("inst-1"));
+        assert_eq!(record.session.as_deref(), Some("r3"));
+    }
+
     /// Review A2 M3 F3: a runtime row that could not be read ends nothing: the task looks again
     /// and still watches the coordinator.
     #[tokio::test]

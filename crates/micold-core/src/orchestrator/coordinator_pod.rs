@@ -333,7 +333,7 @@ pub struct Bounds {
     /// Seconds a daemon may stay unlinked before it is lost (FR-008): lost past it.
     pub relink: i64,
     /// Past [`Self::relink`] a daemon is not lost for being unlinked, only when its instance is
-    /// found gone (BUG-2829).
+    /// found gone, and a session that ended while it was unlinked is no failed attempt (BUG-2829).
     pub keep_unlinked: bool,
 }
 
@@ -495,7 +495,11 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
             Some(_) => (record.clone(), Vec::new()),
         };
     }
-    let relinked = if record.unlinked_since.is_some() {
+    // Where unlinked daemons are kept, the clock stays until the session's fate is known: an end that came
+    // with the daemon's restart is told from any other by it (BUG-2829).
+    let settled =
+        !bounds.keep_unlinked || seen.session_listed == Some(true) || seen.answer.is_some();
+    let relinked = if settled && record.unlinked_since.is_some() {
         PodRecord {
             unlinked_since: None,
             updated_at: now,
@@ -505,6 +509,13 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
         record.clone()
     };
     match &seen.answer {
+        // The session ended with a restart of its kept daemon: not a failed attempt, or a few restarts
+        // of the stack in a row would retire the instance with its volume (BUG-2829).
+        Some(SessionAnswer::Started(session))
+            if bounds.keep_unlinked && record.unlinked_since.is_some() =>
+        {
+            (running_on(record, session, now), Vec::new())
+        }
         // The new session is the restart: counted by the series rule (FR-005, FR-009).
         Some(SessionAnswer::Started(session)) => {
             let next = record.failed_attempt(PodCause::SessionEnded, None, now, bounds);
@@ -947,6 +958,46 @@ mod tests {
         let (lost, effects) = step(&first, &gone, &keep);
         assert_eq!(effects, vec![Effect::Retire("d1".into())]);
         assert_eq!(lost.state, PodState::Recovering);
+    }
+
+    /// BUG-2829: where unlinked daemons are kept, a session that ended with its daemon's restart is no failed
+    /// attempt, however often the stack restarts: three in ten minutes retired the instance, its volume with
+    /// it, and stopped its workers' units. One that ends while the daemon stays linked is still counted, and
+    /// so is every one under `replace`.
+    #[test]
+    fn a_kept_daemons_restarts_never_end_the_series_but_its_session_ends_do() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        let restart = |record: &PodRecord, now: i64, bounds: &Bounds| {
+            let (unlinked, _) = step(record, &down(now), bounds);
+            // Linked, the sessions not read yet: that tells nothing.
+            let (back, _) = step(&unlinked, &up(None, None, now + 5), bounds);
+            let (asked, effects) = step(&back, &up(Some(false), None, now + 10), bounds);
+            assert_eq!(effects.len(), 1, "one start: {effects:?}");
+            let started = SessionAnswer::Started(format!("s{now}"));
+            step(&asked, &up(Some(false), Some(started), now + 10), bounds)
+        };
+        let mut record = running(0);
+        for n in 1..=4 {
+            let now = NOW + 60 * n;
+            let (next, effects) = restart(&record, now, &keep);
+            assert!(effects.is_empty(), "restart {n}: {effects:?}");
+            assert_eq!((next.state, next.attempts), (PodState::Running, 0));
+            assert_eq!(next.instance.as_deref(), Some("d1"));
+            assert_eq!(next.session, Some(format!("s{now}")));
+            assert_eq!(next.unlinked_since, None);
+            record = next;
+        }
+        let ended = up(
+            Some(false),
+            Some(SessionAnswer::Started("s9".into())),
+            NOW + 300,
+        );
+        assert_eq!(step(&record, &ended, &keep).0.attempts, 1);
+        let (replaced, _) = restart(&running(0), NOW + 60, &Bounds::default());
+        assert_eq!(replaced.attempts, 1);
     }
 
     #[test]

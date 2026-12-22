@@ -257,9 +257,9 @@ them. The daemon-side work is one file (`state_area.rs`) behind three link arms.
 
 **BUG-2829** (FR-008): `Bounds.keep_unlinked` is set under `provisioner.crd.onUnlinked: keep`: past `relink` the pod task asks
 `Supervisor::target` and loses only an `Absent` or `Emptied` instance (`Emptied`: the listener's `IdentityMissing`, from the `identity` init
-container); the exit watch keeps the daemons with a running provisioned row; `ProvisionSupervisor::restore` makes a `Running` row's missing instance again under its id; the relist of placed
+container), and a session answered `Started` while `unlinked_since` is set counts no attempt; the exit watch keeps the daemons with a running provisioned row; `ProvisionSupervisor::restore` makes a `Running` row's missing instance again under its id; the relist of placed
 projects ignores state areas; the local stack keeps the claims in its data directory. Record and decisions D1 to D5:
-[bugs/BUG-2829.md](bugs/BUG-2829.md). Tasks T049 to T056.
+[bugs/BUG-2829.md](bugs/BUG-2829.md). Tasks T049 to T057.
 
 ## Merge order after M12a (#2451)
 
