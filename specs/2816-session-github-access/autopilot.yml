@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: read the access job of run 51120434901 (commit e9e5ba94f, no implementation) as the red run; tick T003, T004, T013, T014; push the local commits; T029"
+next_step: "M1: T029. Read the CI run of the pushed implementation (access, coordinator, tokens); then tick T003, T004, T013, T014, T029 as the evidence allows; then review A and B"
 prs:
   - pr: 2833
     purpose: design
@@ -103,6 +103,9 @@ tasks:
       - gate: red-run-T003-T013-T014
         status: run
         result: "INCOMPLETE, not usable as the red run: run 51094717890 (commit d6c31a1a9), job 157804536209, the only red job of the run. The 4 refusal tests FAILED and the control passed, as expected, but no reason was printed; restart failed waiting 180 s for the worker to be resumed, before any access check; its cleanup panicked again and aborted the suite, so worker (US1) never ran"
+      - gate: red-run-kind-2
+        status: run
+        result: "PARTLY usable: runs 51120434901 (e9e5ba94f, job 157878227072) and 51131776271 (468d543a8, job 157936866392), no implementation, 1 passed and 6 failed in both. A wrong field in the test's lookup of octo/second (two wrong keys; the first fix covered one) left that repository in the project, so every later test started its worker over two repositories. Valid red: no token or author, and a rejected token: 'start_task was not refused'. The control passed. NOT valid red: several repositories (failed in its own setup), placement by author, restart and worker (US1) (all in a workspace root, which is no git repository and gets no hand-over by design, G2). For those the red evidence is the local daemon tests only: phase-3-red and D19"
       - gate: phase-3-tests-2
         status: run
         result: "T017: 2 daemon tests of start_capacity with a project, green (written after the code, not seen red). T018: an older daemon gets no work, no token; seen red with the version check of candidates_for taken out. T019: board and catalog tests seen red before the component (the texts themselves were already in the catalogs)"
@@ -297,26 +300,18 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  Part 4 finished T017, T018, T019, T026, T027 and T028 in LOCAL commits of this worktree (/home/user/micold-ai-ide),
-  on top of 47c099fdd (the implementation). NOT pushed; if the container is gone, that work is lost.
-  Pushed alone, without the implementation, and already merged here: c5082cb63 (the access suite's cleanup) and
-  e9e5ba94f (main merged: the PR had conflicts, so GitHub started no run). Its CI run is 51120434901; a push cancels
-  it. Its "build + test" shards may fail on protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins
-  (124, not 123): fixed in the local merge.
-  Next, in order:
-  1. When the job "orchestrator end to end on kind (linux, access)" of run 51120434901 has ended, read its log and
-     record why worker (US1), the 4 refusal tests and restart fail. Expected: worker fails on gh auth status and the
-     author, not only on the actor; the refusal tests because the start goes through; refusal_control passes.
-     Then tick T003, T013 and T014, and T004 if worker failed as expected.
-  2. restart: the worker was NOT resumed within 180 s in the first run, cause unknown. It may be the test's seed or a
-     real gap of US3 (a coordinator's worker not resumed after a pod delete), which the implementation would not fix.
-     The test now prints the session records, the conversations and the AI CLIs of the worker's daemon: decide from it.
-  3. Correct plan line 55 and 111, research R12 and the spec's Background ("Not established") when step 1 confirms D19.
-  4. Push, merge main when behind, T029, read the CI: access, and coordinator for T026.
-  Facts: main took protocol 123 and migration 0027 (#2814 M2, #2286 M9): this branch has protocol 124 and migration
-  0028. Running the orchestrator suite leaves *-record files in crates/micold-daemon and one busy /bin/sh in a deleted
-  /tmp/.tmp* directory (on main too): delete the files, and kill the shells by pid or the load makes tests fail. Playwright's own
-  browsers are not installed: use launchOptions.executablePath /opt/pw-browsers/chromium in a temporary config.
+  Everything of part 4 is pushed: implementation, T017 to T019, T026 to T028, and the fixed lookup of octo/second.
+  Next: T029. Read the CI run of the head commit: the access, coordinator (T026) and tokens shards must be green.
+  This is the FIRST kind run of the implementation, and the first in which worker, restart and placement by author run
+  on a one-repository project. A red there is to be read from its log, not assumed to be the harness.
+  Red evidence in kind is missing for T003, T013 (b) and (d), and T014: see gate red-run-kind-2. Getting it needs a run
+  of the tests without the implementation; the orchestrator decides whether the local red evidence is enough.
+  Seen red without this branch's code being involved: sandbox_real_limits (memory limit, runner), and production path
+  local-a (the cnpg webhook did not answer).
+  Facts: this branch has protocol 124 and migration 0028. Running the orchestrator suite leaves *-record files in
+  crates/micold-daemon and one busy /bin/sh in a deleted /tmp/.tmp* directory (on main too): delete the files, and kill
+  the shells by pid. Playwright's own browsers are not installed: use launchOptions.executablePath
+  /opt/pw-browsers/chromium in a temporary config.
   No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.
 followups:
