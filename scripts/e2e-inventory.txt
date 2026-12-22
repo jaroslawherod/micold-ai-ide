@@ -2,33 +2,27 @@
 # (prod, local-a, local-b; T037 split the slow `local` to stay within SC-008's
 # 25 minutes); each row has one check call in its shard's script (scripts/e2e-kind-<prod|local>.sh, the part letter
 # of the shard is MICOLD_E2E_PART).
-# retired|S5 M1 M2 M3 M3b M4 M5 M6 M7 M8 M9 (#2826: the carry-over from the sidecar local stack is gone; the spec still lists them)
+# retired|S5 M1 M2 M3 M3b M4 M5 M6 M7 M8 M9 L03 L04 L05 L12 B1 B2 (#2826 the carry-over from the sidecar local stack; #2838 the rows about fixed daemons; the spec still lists them)
 # scripts/tests/e2e-inventory.test.sh holds the registry, the scripts, the matrix and the spec's inventory together.
 S1|local-a|chart-local.test.sh: overlay allowed differences over the production render
 S2|local-a|local-stack-kind.test.sh: kind mode with stub tools
 S3|local-a|local-stack-probe.test.sh
 S4|local-a|dockerfile-web.test.sh
 L01|local-a|up on a new cluster reaches the summary within 300 s (SC-004); the fresh baseline
-L02|local-a|probe: link sign-in, demo session, web root 200 within 120 s
-L03|local-a|local-0 and local-1 online, certificate-enrolled, registered; enrollment init container ran once each
-L04|local-a|one sign-in command per daemon targeting pod/micold-daemon-<i> -c daemon
-L05|local-a|daemon containers 4 CPU/8Gi limits, 500m/512Mi requests; the orchestrator none
-L06|local-a|the session probe against the daemon pod
-L07|local-a|state survives pod deletes and a stopped stack; a deleted daemon pod returns with its volume and no new token
+L02|local-a|probe: link sign-in, list_sessions answered, web root 200 within 120 s
+L06|local-a|the session probe against a provisioned daemon pod: the real claude, the worktree-session-push flow, the client API, permission modes, a daemon restart restores the session (#2838)
+L07|local-a|state survives the orchestrator and database pod deletes and a stopped stack (the marker row)
 L08|local-a|reuse: reusing cluster, up at most 70 percent of L01, data under the layout directories
 L09|local-a|a stopped node is started again
-L10|local-b|cluster deleted, data kept: back with no new token; the database from the dump
+L10|local-b|cluster deleted, data kept: back with the database from the dump (the marker row)
 L11|local-a|down keeps the data; reset removes it; reset with nothing exits 0
-L12|local-a|ephemeral, three daemons: the pod list; TERM deletes the cluster
 L13|local-a|on failure pods, describe and container logs are printed
 L14|local-a|each phase prints its duration
 L15|local-b|the secret scan against the local release
 L16|local-a|the provisioner (backend crd): the listener Ready, an added daemon's DaemonInstance Ready, enrolled, a project cloned and a structured session answered in its pod (#2689, #2722)
 L19|local-a|the db-dump CronJob dumps: its Job completes, the dump exists, server and pg_dump are the same major, and the CronJob runs the Cluster's pinned image (#2824)
-L18|local-a|the default stack (no MICOLD_LOCAL_DAEMONS) runs no static daemon pods, answers on the web port, and a coordinator still gets its own pod and runs a session
+L18|local-a|the stack has no fixed daemon pods, answers on the web port, a coordinator gets its own pod and runs a session, and TERM of an ephemeral stack deletes the cluster
 L17|local-a|a coordinator created through the client API: its own DaemonInstance (role coordinator) and pod, enrolled, running with a session, then removed and its instance released (#2460, #2722)
-B1|local-b|negative control: daemon-pvc-0 emptied, the daemon-state assertion fails
-B2|local-b|negative control: secrets/ca.* regenerated, the no-new-enrollment assertion fails
 B3|local-a|negative control: cluster without the data mount, up refuses naming local-stack-down
 P1|prod|chart installs with ci/prod.yaml and capabilityChecks on Gateway API, Envoy Gateway, CloudNativePG
 P2|prod|the HTTPRoute reaches the API through the Gateway NodePort
