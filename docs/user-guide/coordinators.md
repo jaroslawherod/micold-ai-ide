@@ -213,7 +213,13 @@ every check is green, the task is not blocked, and the task it comes after is do
   protection rule or a ruleset on GitHub. The runtime never passes such a rule, also when its token
   could.
 - **A refused merge** keeps the approval, and GitHub's reason is kept with it. The merge is sent again
-  when the pull request changes or when you try again. A conflict sends the task back to **Implement**.
+  when the pull request changes or when you try again. A conflict, or a branch that is behind its base
+  and must not be, sends the task back to **Implement**.
+- **When GitHub does not answer**, or the token cannot do what is asked, the runtime tries again after
+  10 seconds and then waits twice as long each time, up to an hour. The board shows the reason, and
+  trying the merge again skips the wait.
+- **A pull request that was closed on GitHub** leaves nothing to approve. You can still ask for changes
+  or reject the task.
 - **Merged without approval.** When somebody merges the pull request on GitHub before the owner
   approved it, the task is done and is marked so, and the coordinator is told once.
 

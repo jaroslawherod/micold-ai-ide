@@ -1588,7 +1588,8 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (row.decision && !(row.decision.kind === "auto" && !row.decision.merging)) throw new ApiError("refused", "already_decided");
         const prs = (snap.prs ?? []).filter((p) => p.state === "open" && row.unit != null && p.units?.includes(row.unit));
         const at = (h: DecidedHead[]) => h.map((x) => `${x.repository}#${x.number}@${x.head}`).sort().join(" ");
-        if (prs.length === 0 || at(heads) !== at(prs.map((p) => ({ repository: p.repository, number: p.number, head: p.head_full ?? "" })))) throw new ApiError("refused", "heads_changed");
+        // Without an open one there is nothing to approve, and still something to send back or reject.
+        if ((prs.length === 0 && decision === "approve") || at(heads) !== at(prs.map((p) => ({ repository: p.repository, number: p.number, head: p.head_full ?? "" })))) throw new ApiError("refused", "heads_changed");
         const now = Math.floor(Date.now() / 1000);
         const kind = decision === "request_changes" ? "changes" : decision;
         const { waiting: _waiting, ...rest } = row;

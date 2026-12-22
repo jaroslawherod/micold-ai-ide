@@ -140,3 +140,20 @@ describe("the fake backend keeps the board contract (#2814 FR-062)", () => {
     }
   });
 });
+
+describe("an item whose pull request was closed on GitHub (#2814 FR-041)", () => {
+  it.each([
+    ["request_changes", "implement"],
+    ["reject_close", "rejected"],
+    ["reject_todo", "todo"],
+  ] as const)("%s needs no pull request, an approval does", async (decision, phase) => {
+    const scenario = (scenarios as unknown as Scenario[]).find((s) => s.seed.prs?.some((p) => p.task === "t1"))!;
+    const { api, control } = await seededMock(scenario);
+    const prs = (await api.orchestrator.getSnapshot()).prs ?? [];
+    control.pushBatch(prs.map((pr) => ({ kind: "upsert", entity: { type: "pr", value: { ...pr, state: "closed" } } })));
+    const seen = [{ repository: "a", number: 11, head: "h1" }];
+    await expect(api.orchestrator.decideTask("t1", "approve", [])).rejects.toMatchObject({ reason: "heads_changed" });
+    await expect(api.orchestrator.decideTask("t1", decision, seen, "no")).rejects.toMatchObject({ reason: "heads_changed" });
+    expect((await api.orchestrator.decideTask("t1", decision, [], "no")).phase).toBe(phase);
+  });
+});
