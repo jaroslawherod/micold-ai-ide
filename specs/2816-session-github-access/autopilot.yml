@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: read the access job of run 51094717890 as the red run; T017 daemon test, T019, T026 to T028; push; T029"
+next_step: "M1: read the access job of run  (commit c5082cb63, no implementation) as the red run; tick T003, T004, T013, T014; push the local commits; T029"
 prs:
   - pr: 2833
     purpose: design
@@ -100,6 +100,21 @@ tasks:
       - gate: phase-3-green
         status: run
         result: "clippy -D warnings on core and daemon clean; daemon orchestrator suite 794 passed, 1 failed for the missing v0027 fixture, added after; daemon mcp suite 343 passed; core mcp tests green"
+      - gate: red-run-T003-T013-T014
+        status: run
+        result: "INCOMPLETE, not usable as the red run: run 51094717890 (commit d6c31a1a9), job 157804536209, the only red job of the run. The 4 refusal tests FAILED and the control passed, as expected, but no reason was printed; restart failed waiting 180 s for the worker to be resumed, before any access check; its cleanup panicked again and aborted the suite, so worker (US1) never ran"
+      - gate: phase-3-tests-2
+        status: run
+        result: "T017: 2 daemon tests of start_capacity with a project, green (written after the code, not seen red). T018: an older daemon gets no work, no token; seen red with the version check of candidates_for taken out. T019: board and catalog tests seen red before the component (the texts themselves were already in the catalogs)"
+      - gate: orchestrator-suite
+        status: run
+        result: "whole suite, with the v0027 fixture: 795 passed, 1 failed. coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails under load (3 of the last 5 full runs, passes 3 of 3 alone); origin/main fails the same way here (2 of 3 full runs at load 14 to 20), so it is not from this branch"
+      - gate: client
+        status: run
+        result: "Jest 2330 passed, typecheck and eslint clean; coordinator-board.spec.ts 7 passed in Chromium (the installed build, not Playwright's own; Firefox and WebKit not run)"
+      - gate: e2e-crate
+        status: run
+        result: "clippy -D warnings clean; the coordinator suite's new token and author setup is not run (no kind here)"
       - gate: kind-access
         status: excluded
         reason: "no kind in a cloud sandbox: the PR's `access` shard (label run-e2e) is the gate and gives the red run of T003"
@@ -221,6 +236,18 @@ decisions:
     answer: "No. The start flow's directory had no token store, so it sent no location order: a worker got no token and no author. T004 is needed; the refusal alone would not have fixed the issue"
     by: agent-resolved
     evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs start_worktree, InProcess::new without with_tokens; directory.rs hold_location returns None then; tests/orchestrator/access_start.rs fails with that line taken out"
+  - id: D20
+    phase: milestones
+    question: "T019, T026: the Playwright stack specs the tasks name do not exist"
+    answer: "They were removed by #2827. The refused board item is a case of apps/client/e2e/coordinator-board.spec.ts (mock backend); T026 covers the kind coordinator suite only. tasks.md corrected"
+    by: agent-resolved
+    evidence: "git show 5e37e76a3 --stat; apps/client/e2e"
+  - id: D21
+    phase: milestones
+    question: "The first red run hid its reasons: push the implementation, or take the red run again?"
+    answer: "Again: the harness fix alone was pushed (c5082cb63), the implementation stays local until its access job is read"
+    by: agent-resolved
+    evidence: "job 157804536209; tasks.md M1 Verify: T003, T013 and T014 recorded red before the code"
 reviews:
   - review: Spec review
     round: 1
@@ -270,29 +297,24 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  Part 3 wrote the backend of T004, T015 to T018 and T020 to T025 in LOCAL commits of this worktree
-  (/home/user/micold-ai-ide), on top of this ledger commit. They are NOT pushed: CI run 51094717890 (commit
-  d6c31a1a9) was still building, and a push of code cancels it. If the container is gone, that work is lost.
-  THE DEFECT (research R12 answered, D19): coordinator_calls.rs built the start's InProcess without with_tokens, so
-  hold_location returned None and a worker got no token and no author. Fixed; the test is access_start.rs.
+  Part 4 finished T017, T018, T019, T026, T027 and T028 in LOCAL commits of this worktree (/home/user/micold-ai-ide),
+  on top of 47c099fdd (the implementation). NOT pushed; if the container is gone, that work is lost.
+  Pushed alone: c5082cb63, a fix of the access suite's cleanup without the implementation, already merged here. Its CI
+  run is ; a push cancels it.
   Next, in order:
-  1. Wait for the job "orchestrator end to end on kind (linux, access)" of run 51094717890, read its log, and record
-     the red evidence of T003, T013 and T014 here. Expected with the defect: worker (US1) and restart fail on
-     gh auth status, not only on the actor; refusal_missing, refusal_token, refusal_several and refusal_placement
-     fail because the start goes through; refusal_control passes. A harness failure (gh.rs, session.rs, the seed in
-     restart.rs) is not a red run. Then tick T003, T004, T013, T014. If a red cheap check cancelled it, say so, push.
-  2. A test of the daemon side of T017: a worker's start_capacity with a project is refused worker_queue, a
-     coordinator's goes to the orchestrator (tests/mcp/mcp_start_capacity.rs). Then tick T017.
-     T018 lacks its first case: an older daemon gets no order and no token, and the refusal is placement's own.
-  3. T019 and T027 (board reason), T026 (token and author in the existing kind and Playwright start tests), T028
-     (guide), committed locally until step 1 is done.
-  4. Push, merge main when behind, T029, read the CI.
-  Facts: TaskRow.start_refusal is filled now. The access check is queue::admit (before claim) for start_task and
-  CallEnv.access for create_worktree; both use orchestrator/project_access.rs. start_capacity with a project answers
-  admit, reason (the code), message, access. token_changes moved from InProcess to Shared, so every directory of the
-  orchestrator waits for the same token change. Plan, research R12 and the spec's Background still say the hand-over
-  is sound: correct those lines when step 1 confirms it on kind. Running the orchestrator suite leaves *-record
-  files in crates/micold-daemon: delete them, never commit them.
+  1. When the job "orchestrator end to end on kind (linux, access)" of run  has ended, read its log and
+     record why worker (US1), the 4 refusal tests and restart fail. Expected: worker fails on gh auth status and the
+     author, not only on the actor; the refusal tests because the start goes through; refusal_control passes.
+     Then tick T003, T013 and T014, and T004 if worker failed as expected.
+  2. restart: the worker was NOT resumed within 180 s in the first run, cause unknown. It may be the test's seed or a
+     real gap of US3 (a coordinator's worker not resumed after a pod delete), which the implementation would not fix.
+     The test now prints the session records, the conversations and the AI CLIs of the worker's daemon: decide from it.
+  3. Correct plan line 55 and 111, research R12 and the spec's Background ("Not established") when step 1 confirms D19.
+  4. Push, merge main when behind (2 commits on 2026-12-22), T029, read the CI: access, and coordinator for T026.
+  Facts: running the orchestrator suite leaves *-record files in crates/micold-daemon: delete them. Playwright's own
+  browsers are not installed: use launchOptions.executablePath /opt/pw-browsers/chromium in a temporary config.
   No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.
-followups: []
+followups:
+  - "coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance is flaky under load, on main too: not filed"
+  - "BoardItem's issue link does not open with Enter (a text link without an address): not filed"
