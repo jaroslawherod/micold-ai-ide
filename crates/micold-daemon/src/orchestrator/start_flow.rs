@@ -62,6 +62,17 @@ pub enum StartRefusal {
     Store(String),
 }
 
+impl From<NoCandidate> for StartRefusal {
+    fn from(none: NoCandidate) -> Self {
+        StartRefusal::NoCapacity {
+            repository: match none {
+                NoCandidate::Unreachable(label) => Some(label),
+                NoCandidate::NoCapacity => None,
+            },
+        }
+    }
+}
+
 impl From<StoreError> for StartRefusal {
     fn from(error: StoreError) -> Self {
         StartRefusal::Store(error.to_string())
@@ -104,12 +115,7 @@ pub fn start_unit(
     branch: &str,
     now: i64,
 ) -> Result<Started, StartRefusal> {
-    let order = choose_daemon(candidates, repositories).map_err(|e| match e {
-        NoCandidate::Unreachable(label) => StartRefusal::NoCapacity {
-            repository: Some(label),
-        },
-        NoCandidate::NoCapacity => StartRefusal::NoCapacity { repository: None },
-    })?;
+    let order = choose_daemon(candidates, repositories)?;
     let mut repositories: Vec<&PlacedRepository> = repositories.iter().collect();
     repositories.sort_by(|a, b| a.label.cmp(&b.label));
     let mut failed_repository = None;

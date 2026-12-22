@@ -67,6 +67,7 @@ pub mod outbox;
 pub mod peer;
 pub mod plan_comment;
 pub mod pr_watch;
+pub mod project_access;
 pub mod projects;
 pub mod provisioning;
 pub mod query;
@@ -162,6 +163,10 @@ pub struct Shared {
         Mutex<std::collections::BTreeMap<String, micold_core::claude_state::ClaudeStateReport>>,
     /// The tokens handed to daemons for work in hand (#2126 M5b, FR-010).
     handovers: handovers::Handovers,
+    /// Held shared while a location order reads its token and is delivered, and exclusively while a
+    /// token change is told to its holders: an order that read the old value reaches the daemon
+    /// before the change does, never after it (#2780).
+    pub(crate) token_changes: tokio::sync::RwLock<()>,
     /// The tasks handed to daemons and what a daemon restart did to them (#2126 M9, FR-023).
     tasks: task_book::TaskBook,
     /// The `Edge` resources and their links (#2051).
@@ -197,6 +202,7 @@ impl Shared {
             memories: Mutex::default(),
             claude_states: Mutex::default(),
             handovers: handovers::Handovers::default(),
+            token_changes: tokio::sync::RwLock::new(()),
             tasks: task_book::TaskBook::default(),
             edges: Arc::default(),
             metrics,

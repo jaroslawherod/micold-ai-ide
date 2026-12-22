@@ -164,6 +164,11 @@ pub enum Operation {
     /// The start gate's view of this daemon: the cap, the live counts, the free worker slots and
     /// whether a start would be admitted (spec 2449, FR-008).
     StartCapacity,
+    /// `start_capacity` with a project (#2816, FR-011): whether `start_task` would start work on it.
+    /// The orchestrator answers it, for a coordinator only.
+    ProjectStartCapacity {
+        project: String,
+    },
     /// `parent` narrows the list to that worktree's direct children (spec 1857, FR-008).
     ListWorktrees {
         parent: Option<WorktreeRef>,
@@ -549,7 +554,7 @@ impl Operation {
         match self {
             Operation::Whoami => "whoami",
             Operation::Neighbourhood => "neighbourhood",
-            Operation::StartCapacity => "start_capacity",
+            Operation::StartCapacity | Operation::ProjectStartCapacity { .. } => "start_capacity",
             Operation::ListWorktrees { .. } => "list_worktrees",
             Operation::ListBranches => "list_branches",
             Operation::ListSessions { .. } => "list_sessions",
@@ -587,6 +592,7 @@ impl Operation {
             Operation::Whoami
             | Operation::Neighbourhood
             | Operation::StartCapacity
+            | Operation::ProjectStartCapacity { .. }
             | Operation::ListBranches
             | Operation::Message { .. } => String::new(),
             // The session is chosen later, by the daemon, which names it here once chosen (with a
@@ -647,6 +653,11 @@ pub fn is_mutating_tool(tool: &str) -> bool {
 
 fn no_properties() -> Value {
     json!({})
+}
+
+fn start_capacity_properties() -> Value {
+    json!({"project": {"type": "string", "minLength": 1,
+        "description": "A project of your selection; omitted, this daemon's own room."}})
 }
 
 fn optional_session_property() -> Value {
@@ -804,8 +815,12 @@ const TOOLS: &[Tool] = &[
             would be admitted) and reason (null, or the reason create_session would refuse with \
             as no_capacity). admit is the verdict of the same decision create_session takes, for \
             the readings of this call, so it can change before a start; in warn mode a start \
-            that is not admitted still goes through. Any session may call it.",
-        properties: no_properties,
+            that is not admitted still goes through. Any session may call it. With project, a \
+            coordinator's question about a project of its selection: whether start_task would start \
+            work on it. admit is that verdict, reason the refusal's code (access_missing, \
+            several_repositories, no_capacity) and message its text; access has the GitHub token of \
+            each of its repositories and the git author, each present, missing or not_verified.",
+        properties: start_capacity_properties,
         required: &[],
         read_only: true,
         destructive: false,
@@ -1512,7 +1527,10 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
     Ok(match name {
         "whoami" => Operation::Whoami,
         "neighbourhood" => Operation::Neighbourhood,
-        "start_capacity" => Operation::StartCapacity,
+        "start_capacity" => match optional_string(args, "project")? {
+            Some(project) => Operation::ProjectStartCapacity { project },
+            None => Operation::StartCapacity,
+        },
         "list_worktrees" => Operation::ListWorktrees {
             parent: optional_worktree(args, "parent")?,
         },

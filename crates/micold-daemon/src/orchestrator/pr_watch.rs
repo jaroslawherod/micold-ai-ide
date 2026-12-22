@@ -874,7 +874,10 @@ pub(crate) fn watch(
                 return;
             };
             let directory: std::sync::Arc<dyn super::directory::LinkDirectory> =
-                std::sync::Arc::new(super::directory::InProcess::new(strong));
+                std::sync::Arc::new(
+                    super::directory::InProcess::new(strong)
+                        .with_tokens(Some(std::sync::Arc::clone(&tokens))),
+                );
             let handle = tokio::runtime::Handle::current();
             let store = std::sync::Arc::clone(&tokens);
             let open = tokio::task::spawn_blocking(move || cycle(&store, &*directory, &handle))

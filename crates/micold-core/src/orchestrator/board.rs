@@ -564,26 +564,29 @@ pub fn start_check(
             project: item.project.clone(),
         });
     }
+    match full_for(board, &item.project, target) {
+        Some(full) => Err(StartRefusal::NoCapacity { full }),
+        None => Ok(target),
+    }
+}
+
+/// What has no free place for a start on `project` into `target`: the phase, else every project
+/// together. `None` when there is room.
+#[must_use]
+pub fn full_for(board: &Board, project: &str, target: Phase) -> Option<Full> {
     let held = Occupancy::of(board);
-    let count = held.count(&item.project, target);
-    if let Some(limit) = board.limit(&item.project, target).filter(|l| count >= *l) {
-        return Err(StartRefusal::NoCapacity {
-            full: Full::Phase {
-                phase: target,
-                count,
-                limit,
-            },
+    let count = held.count(project, target);
+    if let Some(limit) = board.limit(project, target).filter(|l| count >= *l) {
+        return Some(Full::Phase {
+            phase: target,
+            count,
+            limit,
         });
     }
-    if held.active() >= board.global_cap {
-        return Err(StartRefusal::NoCapacity {
-            full: Full::GlobalCap {
-                count: held.active(),
-                limit: board.global_cap,
-            },
-        });
-    }
-    Ok(target)
+    (held.active() >= board.global_cap).then(|| Full::GlobalCap {
+        count: held.active(),
+        limit: board.global_cap,
+    })
 }
 
 /// One pull request of an item, as last read.

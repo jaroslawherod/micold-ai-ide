@@ -669,6 +669,7 @@ mod calls {
             project: &|_| None,
             repositories: &repos,
             harness: &|_| Some("api".to_owned()),
+            access: &crate::coordinator_calls::with_all,
             warnings: Some(&warnings),
             now: 10,
         };
@@ -870,6 +871,7 @@ mod calls {
             project: &key,
             repositories: &repos,
             harness: &harness,
+            access: &crate::coordinator_calls::with_all,
             warnings: None,
             now: 10,
         };

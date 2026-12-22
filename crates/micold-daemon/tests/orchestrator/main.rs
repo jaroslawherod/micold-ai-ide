@@ -18,6 +18,9 @@ mod store_support;
 mod support;
 mod ws_support;
 
+mod access_gate;
+mod access_github;
+mod access_start;
 mod board;
 mod claude_state_relay;
 mod coordinator_area_backup;

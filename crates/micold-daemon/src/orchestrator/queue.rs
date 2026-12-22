@@ -426,6 +426,54 @@ pub fn claim(
         .ok_or_else(|| start_refusal(&StartRefusal::UnknownTask))
 }
 
+/// `start_task`'s way in (#2816, FR-008, FR-010): the queue's rules, then `judge` on the task's
+/// project, then [`claim`]. `judge` may take as long as GitHub does, so no place is held meanwhile
+/// and `claim` judges the rules again. What the project misses is kept on the task until its next
+/// start; only a refusal for a full board comes after it.
+pub fn admit(
+    env: &QueueEnv<'_>,
+    coordinator: &str,
+    selection: &[String],
+    task: &str,
+    fast_path: bool,
+    judge: &mut dyn FnMut(&str) -> Result<(), CoordinatorCallError>,
+) -> Result<StoredTask, CoordinatorCallError> {
+    let mut board = loaded(env)?;
+    board.reselected(task, selection);
+    let target = start_phase(fast_path);
+    let project = match start_check(&board.board, coordinator, task, selection, target) {
+        Ok(_) | Err(StartRefusal::NoCapacity { .. }) => {
+            board.task(task).map(|t| t.task.project.clone())
+        }
+        Err(_) => None,
+    };
+    let mine = |t: &StoredTask| t.task.coordinator == coordinator;
+    let record = |refused: Option<&CoordinatorCallError>| {
+        if board.task(task).is_some_and(mine) {
+            let access = refused.and_then(|r| r.access.as_ref());
+            env.queue.set_start_refusal(task, access).map_err(internal)
+        } else {
+            Ok(())
+        }
+    };
+    if let Some(project) = &project {
+        let judged = judge(project);
+        record(judged.as_ref().err())?;
+        judged?;
+        return claim(env, coordinator, selection, task, fast_path);
+    }
+    // The rules refuse it as the board stands: `claim` says why, and blocks what is to be blocked.
+    record(None)?;
+    let claimed = claim(env, coordinator, selection, task, fast_path)?;
+    // The board moved in between. It is judged now, and put back when its project misses something.
+    if let Err(refused) = judge(&claimed.task.project) {
+        unclaim(env, task)?;
+        record(Some(&refused))?;
+        return Err(refused);
+    }
+    Ok(claimed)
+}
+
 /// Puts a started task without a unit back into TODO: its start failed.
 fn unclaim(env: &QueueEnv<'_>, task: &str) -> Result<(), CoordinatorCallError> {
     let ((), pointers, _) = change(env, &Projects::default(), None, |board| {
@@ -794,7 +842,7 @@ pub fn task_row(
         position: t.task.position,
         unit: t.unit.clone(),
         session: t.unit.as_deref().and_then(session_of),
-        start_refusal: None,
+        start_refusal: t.start_refusal.clone(),
     }
 }
 

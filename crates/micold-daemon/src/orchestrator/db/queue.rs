@@ -5,6 +5,7 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
+use micold_core::orchestrator::access::AccessRefusal;
 use micold_core::orchestrator::board::{BlockCause, Ending, ItemState, Phase};
 use micold_core::orchestrator::kanban::KanbanDefaults;
 use micold_core::orchestrator::queue::{
@@ -20,7 +21,7 @@ pub(super) const COLUMNS: &str =
     "id, coordinator_id, project, title, brief, position, after_task, \
      version, unit_id, created_at, updated_at, started_at, phase, phase_since, want, want_cause, \
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
-     no_checks_since, no_checks_told";
+     no_checks_since, no_checks_told, start_refusal";
 
 /// One stored task: the rules' view and what only the store keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -51,6 +52,8 @@ pub struct StoredTask {
     pub no_checks_since: Option<i64>,
     /// See `no_checks_since`.
     pub no_checks_told: Option<i64>,
+    /// What the project missed when the task's last start was refused (#2816).
+    pub start_refusal: Option<AccessRefusal>,
 }
 
 impl StoredTask {
@@ -158,6 +161,10 @@ impl SqlQueueStore {
             reported_at: row.try_get("reported_at")?,
             no_checks_since: row.try_get("no_checks_since")?,
             no_checks_told: row.try_get("no_checks_told")?,
+            // A record for the reader: one that does not parse is none.
+            start_refusal: row
+                .try_get::<Option<String>, _>("start_refusal")?
+                .and_then(|text| serde_json::from_str(&text).ok()),
         };
         stored.derive_state();
         Ok(stored)
@@ -307,6 +314,23 @@ impl SqlQueueStore {
             vec![Some(unit.to_owned())],
             id,
         )
+    }
+
+    /// Record what the project missed when a start of `id` was refused, or that the last start was
+    /// not refused for that (#2816). Only a task in TODO holds one: a start and an end clear it.
+    pub fn set_start_refusal(
+        &self,
+        id: &str,
+        refused: Option<&AccessRefusal>,
+    ) -> Result<(), StoreError> {
+        let text = refused.and_then(|r| serde_json::to_string(r).ok());
+        self.update(
+            "UPDATE queue_tasks SET start_refusal = $3 \
+             WHERE tenant_id = $1 AND id = $2 AND phase = 'todo'",
+            vec![text],
+            id,
+        )
+        .map(|_| ())
     }
 
     /// Set or clear the `after` edge (the caller has run the edge rules).

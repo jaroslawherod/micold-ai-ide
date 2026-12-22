@@ -777,7 +777,8 @@ impl SqlQueueStore {
             "UPDATE queue_tasks SET phase = $3, phase_since = $4, want = $5, want_cause = $6, \
              want_since = $7, holds_slot = $8, fast_path = $9, reported_at = $10, \
              no_checks_since = $11, no_checks_told = $12, state = $13, cause = $14, \
-             version = $15, updated_at = $16, started_at = $17 \
+             version = $15, updated_at = $16, started_at = $17, \
+             start_refusal = CASE WHEN $18 = 1 THEN start_refusal ELSE NULL END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -797,6 +798,7 @@ impl SqlQueueStore {
         .bind(i64::try_from(t.task.version).unwrap_or(i64::MAX))
         .bind(t.updated_at)
         .bind(t.started_at)
+        .bind(i64::from(t.place_in(Phase::Todo)))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {
