@@ -65,7 +65,10 @@ that it was written first.
 
 - T002, K1: red not seen and green not seen: no kind here. The PR's CI is its first run
 - T010: green in Chromium; no red output kept. Firefox and WebKit need CI
-- T022: compiles; its suites need CI
+- T022: red in CI at `616a1ec0a` in three browsers: `coordinator-journey.spec.ts` expected "ready for review" of a child whose
+  item is in CI. The test was wrong, not the code: `child_state` keeps such a child `working` (spec.md, FR-025 as changed).
+  It now reads the worker's `done` in the coordinator's inbox. Green in Chromium here: the five coordinator stack specs that
+  start a worker, 8 of 8. The kind suites need CI
 
 ### Cycles 10 to 17: the findings of review A
 

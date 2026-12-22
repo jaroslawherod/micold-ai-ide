@@ -53,6 +53,7 @@ covers the file; `none` is real drift, with its reason.
 | `deploy/helm/micold/templates/_helpers.tpl` | T012 | named as "its config template" |
 | `deploy/helm/micold/templates/orchestrator-config.yaml` | T012 | named as "its config template" |
 | `scripts/tests/chart-defaults.test.sh` | T012 | the check of the chart's defaults |
+| `scripts/tests/chart-local.test.sh` | T012 | compares the production render with main's: leaves out the new `[kanban]` tables |
 | `docs/user-guide/agent-tools.md` | T023 | named in a brace list |
 | `docs/user-guide/coordinators.md` | T023 | named in a brace list |
 | `docs/user-guide/daemon-configuration.md` | T023 | named in a brace list |

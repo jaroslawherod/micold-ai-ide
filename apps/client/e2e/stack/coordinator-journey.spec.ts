@@ -2,7 +2,7 @@
 // creates and starts a coordinator and gives it a goal; the coordinator (its fake CLI) enqueues a
 // task and starts it with `start_task`; the child appears; the worker (its fake CLI, from the task's
 // brief) reports a PR and asks; the coordinator escalates; the user answers on the page; the worker
-// reports done and the child reads ready for review with its PR. The user's own steps take under
+// reports done, the coordinator reads that, and the child keeps its PR. The user's own steps take under
 // 60 s; waiting on the agents is not counted. Chromium, Firefox and WebKit
 // (playwright.stack.config.ts).
 import { join } from "node:path";
@@ -65,7 +65,13 @@ test("FR-051: create, goal, task, start_task, child, PR, question, answer, done"
   const card = page.getByTestId(`question-${ask.request_id}`);
   await user(() => card.getByRole("button", { name: "Answer main" }).click());
   await expect(page.getByTestId(`question-answered-${ask.request_id}`)).toContainText("main");
-  await expect(list).toContainText("ready for review", { timeout: 60_000 });
+  await expect(async () => {
+    const said = await say(page, "@tool read_inbox {}", "tool read_inbox =>");
+    expect(said.split("tool read_inbox =>").pop()).toContain('"succeeded"');
+  }).toPass({ timeout: 60_000 });
+  // Done, and its item waits in CI for checks that nobody can read here: a child is ready for review only
+  // once its item is in REVIEW/SHIP (#2814, FR-025 as changed).
+  await expect(list).toContainText("working");
   await expect(list.locator('[data-testid^="child-pr-"]').first()).toContainText("#7");
 
   expect(userMs, `the user's own steps took ${userMs} ms`).toBeLessThan(60_000);
