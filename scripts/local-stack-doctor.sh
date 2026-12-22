@@ -58,7 +58,8 @@ while read -r id ready restarts now last; do
 done <<<"$statuses"
 
 daemons="$(k get pods -o jsonpath='{range .items[*]}{.metadata.name}{"\n"}{end}' | grep "^$release-daemon-[0-9]" || true)"
-[ -n "$daemons" ] || bad "there is no $release-daemon-<i> pod"
+# #2838: no fixed daemons. A daemon is a provisioned pod (added through the client); the client API checks below cover it.
+[ -n "$daemons" ] || info "no fixed daemon pod: daemons are provisioned pods, added through the client; the checks below list the online ones"
 for dp in $daemons; do
   d="${dp#"$release"-}"
   pod="pod/$dp"

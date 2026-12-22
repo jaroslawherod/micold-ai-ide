@@ -17,17 +17,15 @@ installs the last three at the versions the project uses). It creates a kind clu
 |---|---|
 | The orchestrator's client API, keeping its state in Postgres | `ws://127.0.0.1:8730/api/ws` |
 | The web client | `http://127.0.0.1:8731` |
-| Two daemons, `local-0` and `local-1`, linked to the orchestrator: each a container `daemon-<i>` of the orchestrator pod with its own data directory `daemon-<i>/` | no address; they dial the orchestrator inside the cluster |
 | Postgres | none; only the orchestrator uses it |
 | The daemon provisioner (backend `crd`) and one daemon listener: provisioned daemons you add run in pods of their own from the `default` [daemon template](daemon-templates.md) (`micold-daemon:local`, at most 2). The script applies the chart's `crds/` before every release and makes the CA and link Secrets once | none |
 
 The first run builds the orchestrator and web client images, which takes several minutes; later
 runs reuse the build cache. The stack starts with no project. Open `http://127.0.0.1:8731`, choose **Sign in with Local
-orchestrator**, and both daemons are listed; add your own project to either from there. The tests need a session
-to open, so they set `MICOLD_LOCAL_DEMO=1`, which seeds a demo project with a second worktree and
-two sessions on `local-0`; you do not need it.
+orchestrator**, then open **Settings > Daemons** and choose **Add daemon** ([Kubernetes daemons](kubernetes-daemons.md)): it starts in a pod of its own and appears in the list once it has linked
+to the orchestrator. The stack runs no fixed daemons (#2838).
 
-Each daemon container is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
+Each daemon pod is bounded: it requests 500m CPU and 512Mi of memory and can use at most 4
 CPUs and 8Gi, so one busy daemon cannot take the whole machine. Two busy daemons can still use 8
 CPUs together, and a daemon whose sessions (a large build, say) pass 8Gi is stopped by the cluster
 and restarted, taking its running sessions with it: raise the limit for such work. The orchestrator
@@ -55,9 +53,9 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
-- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 0 to 8 (default 0: no static daemon pods; coordinators and daemons you add in the web client get their own pods; kind mode only). Any other
-  value is refused before the cluster is touched. Lowering it (an older stack ran two) keeps the removed daemons' data
-  directories, and those daemons show offline.
+- `MICOLD_LOCAL_DAEMONS` is no longer supported: the stack runs no fixed daemons, so any value is refused before the
+  cluster is touched. Coordinators and daemons you add in the web client get their own pods. Old `daemon-pvc-<i>`
+  data directories are left alone.
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
 - After a reboot the cluster's node is stopped: run the command again and it starts the node and
@@ -116,18 +114,16 @@ starts a structured Claude Code session in it with a short first prompt, as **Ne
 issue does, and prints what the transcript shows (it uses a little of your Claude plan, and keeps
 the worktree).
 
-Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
-summary prints one command per daemon (the local stack runs none by default; with `MICOLD_LOCAL_DAEMONS=2`, sign in to each):
+Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. A provisioned daemon
+runs in the pod `micold-<id>` (`kubectl --context kind-micold-local -n micold get pods` lists them):
 
 ```sh
-kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login
-kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-1 -c daemon -- claude auth login
+kubectl --context kind-micold-local -n micold exec -it pod/micold-<id> -c daemon -- claude auth login
 ```
 
-The sign-in is kept on the data volume for every later session. `mise run doctor` reports each daemon
-by name and names the ones that are not signed in.
+`mise run doctor` reports each daemon by name and names the ones that are not signed in.
 
-Coordinator pods, which the stack starts on demand (provisioned daemons), have no shell of yours to
+Coordinator pods, which the stack starts on demand, have no shell of yours to
 sign in from and their volume starts empty. They use a long-lived token instead: run `claude
 setup-token` once, save the token it prints in `~/.local/share/micold/local-stack/secrets/claude-token`
 (mode 600; under `MICOLD_LOCAL_DATA_DIR` when set) and run `mise run local-stack` again. The stack
