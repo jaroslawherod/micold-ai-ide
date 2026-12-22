@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: read the access job of run  (commit c5082cb63, no implementation) as the red run; tick T003, T004, T013, T014; push the local commits; T029"
+next_step: "M1: read the access job of run 51120434901 (commit e9e5ba94f, no implementation) as the red run; tick T003, T004, T013, T014; push the local commits; T029"
 prs:
   - pr: 2833
     purpose: design
@@ -108,10 +108,10 @@ tasks:
         result: "T017: 2 daemon tests of start_capacity with a project, green (written after the code, not seen red). T018: an older daemon gets no work, no token; seen red with the version check of candidates_for taken out. T019: board and catalog tests seen red before the component (the texts themselves were already in the catalogs)"
       - gate: orchestrator-suite
         status: run
-        result: "whole suite, with the v0027 fixture: 795 passed, 1 failed. coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails under load (3 of the last 5 full runs, passes 3 of 3 alone); origin/main fails the same way here (2 of 3 full runs at load 14 to 20), so it is not from this branch"
+        result: "whole suite after the merge of main, with the v0028 fixture: 822 passed, 0 failed. Before the merge 795 passed, 1 failed: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails under load (3 of the last 5 full runs, passes 3 of 3 alone); origin/main fails the same way here (2 of 3 full runs at load 14 to 20), so it is not from this branch"
       - gate: client
         status: run
-        result: "Jest 2330 passed, typecheck and eslint clean; coordinator-board.spec.ts 7 passed in Chromium (the installed build, not Playwright's own; Firefox and WebKit not run)"
+        result: "after the merge: Jest 2335 passed, typecheck and eslint clean; the coordinator board and CI loop specs 12 passed in Chromium (the installed build, not Playwright's own; Firefox and WebKit not run)"
       - gate: e2e-crate
         status: run
         result: "clippy -D warnings clean; the coordinator suite's new token and author setup is not run (no kind here)"
@@ -245,7 +245,7 @@ decisions:
   - id: D21
     phase: milestones
     question: "The first red run hid its reasons: push the implementation, or take the red run again?"
-    answer: "Again: the harness fix alone was pushed (c5082cb63), the implementation stays local until its access job is read"
+    answer: "Again: the harness fix alone was pushed (c5082cb63, e9e5ba94f), the implementation stays local until its access job is read"
     by: agent-resolved
     evidence: "job 157804536209; tasks.md M1 Verify: T003, T013 and T014 recorded red before the code"
 reviews:
@@ -299,10 +299,12 @@ declined:
 handover: |
   Part 4 finished T017, T018, T019, T026, T027 and T028 in LOCAL commits of this worktree (/home/user/micold-ai-ide),
   on top of 47c099fdd (the implementation). NOT pushed; if the container is gone, that work is lost.
-  Pushed alone: c5082cb63, a fix of the access suite's cleanup without the implementation, already merged here. Its CI
-  run is ; a push cancels it.
+  Pushed alone, without the implementation, and already merged here: c5082cb63 (the access suite's cleanup) and
+  e9e5ba94f (main merged: the PR had conflicts, so GitHub started no run). Its CI run is 51120434901; a push cancels
+  it. Its "build + test" shards may fail on protocol_roundtrip::the_protocol_version_is_the_one_the_schema_hash_pins
+  (124, not 123): fixed in the local merge.
   Next, in order:
-  1. When the job "orchestrator end to end on kind (linux, access)" of run  has ended, read its log and
+  1. When the job "orchestrator end to end on kind (linux, access)" of run 51120434901 has ended, read its log and
      record why worker (US1), the 4 refusal tests and restart fail. Expected: worker fails on gh auth status and the
      author, not only on the actor; the refusal tests because the start goes through; refusal_control passes.
      Then tick T003, T013 and T014, and T004 if worker failed as expected.
@@ -310,8 +312,10 @@ handover: |
      real gap of US3 (a coordinator's worker not resumed after a pod delete), which the implementation would not fix.
      The test now prints the session records, the conversations and the AI CLIs of the worker's daemon: decide from it.
   3. Correct plan line 55 and 111, research R12 and the spec's Background ("Not established") when step 1 confirms D19.
-  4. Push, merge main when behind (2 commits on 2026-12-22), T029, read the CI: access, and coordinator for T026.
-  Facts: running the orchestrator suite leaves *-record files in crates/micold-daemon: delete them. Playwright's own
+  4. Push, merge main when behind, T029, read the CI: access, and coordinator for T026.
+  Facts: main took protocol 123 and migration 0027 (#2814 M2, #2286 M9): this branch has protocol 124 and migration
+  0028. Running the orchestrator suite leaves *-record files in crates/micold-daemon and one busy /bin/sh in a deleted
+  /tmp/.tmp* directory (on main too): delete the files, and kill the shells by pid or the load makes tests fail. Playwright's own
   browsers are not installed: use launchOptions.executablePath /opt/pw-browsers/chromium in a temporary config.
   No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.

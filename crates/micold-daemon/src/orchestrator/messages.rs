@@ -30,6 +30,10 @@ pub const MESSAGE_TOOLS: &[&str] = &[
     "close_unit",
 ];
 
+/// The `event_type` of the runtime's own question to the user about checks that failed too often
+/// (#2814 FR-035): only the user answers it.
+pub const BOUNCE_QUESTION: &str = "bounce_limit";
+
 /// Who calls.
 #[derive(Debug, Clone)]
 pub enum Caller {
@@ -235,6 +239,63 @@ pub fn store_event_for(
         event_type: Some(event_type.to_owned()),
     };
     store(env, event)
+}
+
+/// Stores the runtime's question to the user about the failed checks of `unit`'s item (#2814 FR-035)
+/// under `request_id`, escalated from the start. The answer goes to `session`, the worker's. The
+/// pointer tells the coordinator.
+pub(super) fn ask_bounces(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    session: &str,
+    unit: &str,
+    request_id: &str,
+    subject: &str,
+    body: &str,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let question = NewMessage {
+        coordinator: coordinator.to_owned(),
+        kind: MessageKind::Question,
+        from_session: session.to_owned(),
+        to_session: None,
+        unit: Some(unit.to_owned()),
+        request_id: request_id.to_owned(),
+        reply_to: None,
+        subject: clipped(
+            subject,
+            micold_core::orchestrator::message::MAX_SUBJECT_BYTES,
+        )
+        .to_owned(),
+        body: clipped(body, micold_core::orchestrator::message::MAX_BODY_BYTES).to_owned(),
+        options: vec![],
+        outcome: None,
+        prs: vec![],
+        event_type: Some(BOUNCE_QUESTION.to_owned()),
+    };
+    let (stored, pointer) = store(env, question)?;
+    // Also when it was stored before: a crash may have left it unescalated.
+    let patch = StatePatch {
+        escalated_at: Some(env.now),
+        ..Default::default()
+    };
+    env.messages.patch(&stored.id, &patch).map_err(internal)?;
+    Ok(pointer)
+}
+
+/// The pointer that tells `session`, a worker of `coordinator`, of its unread messages; none when it
+/// has none.
+pub fn unread_pointer(
+    env: &MessageEnv<'_>,
+    coordinator: &str,
+    session: &str,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let all = env.messages.list(coordinator).map_err(internal)?;
+    let count = inbox(&all, Some(session)).len();
+    Ok((count > 0).then(|| Pointer {
+        coordinator: coordinator.to_owned(),
+        session: Some(session.to_owned()),
+        text: pointer_text(count),
+    }))
 }
 
 fn row(message: &StoredMessage) -> Value {
@@ -475,20 +536,34 @@ pub fn stopped_sessions(snapshot: &micold_core::client_api::messages::Snapshot) 
 }
 
 /// Settle every `running` unit whose session is in `stopped` as [`session_ended`] does (FR-026,
-/// FR-036): its questions close `asker gone`, and it goes `stopped` unless it reported done. The
+/// FR-036): its questions close `asker gone`, and it goes `stopped` unless it reported done. One of
+/// `needed` goes `stopped` in any case: its item came back after that report (#2814 FR-036). The
 /// units whose state changed.
 pub fn settle_exited(
     env: &MessageEnv<'_>,
     stopped: &[String],
+    needed: &std::collections::BTreeSet<String>,
 ) -> Result<Vec<String>, CoordinatorCallError> {
     let mut changed = Vec::new();
     for unit in env.units.units().map_err(internal)? {
+        // A parked session is stopped on purpose (#2814 FR-031).
         let ended = unit.record.state == UnitState::Running
+            && !unit.is_parked()
             && unit
                 .session_id
                 .as_ref()
                 .is_some_and(|s| stopped.contains(s));
-        if ended && session_ended(env, &unit, UnitState::Stopped)?.is_some() {
+        if !ended {
+            continue;
+        }
+        let mut settled = session_ended(env, &unit, UnitState::Stopped)?.is_some();
+        if !settled && needed.contains(unit.record.id.as_str()) {
+            env.units
+                .set_state(&unit.record.id, UnitState::Stopped)
+                .map_err(internal)?;
+            settled = true;
+        }
+        if settled {
             changed.push(unit.record.id.as_str().to_owned());
         }
     }
@@ -514,7 +589,7 @@ pub fn gone_sessions(
     use micold_core::client_api::messages::DaemonStatus;
     let now_missing: std::collections::BTreeSet<String> = units
         .iter()
-        .filter(|u| u.record.state == UnitState::Running)
+        .filter(|u| u.record.state == UnitState::Running && !u.is_parked())
         .filter(|u| {
             snapshot
                 .daemons
@@ -617,8 +692,13 @@ pub(crate) fn watch_worker_exits(
                 tokio::runtime::Handle::current(),
             );
             let seen = capacity.clone();
+            let gate = std::sync::Arc::clone(&strong);
             capacity = tokio::task::spawn_blocking(move || {
-                super::queue::board_tick(&store, &*dir, &handle, seen, free)
+                let room =
+                    |daemon: &str| super::coordinator_calls::room_on(&gate, &store, Some(daemon));
+                // The restart ladder forgets the failures of the run that ended.
+                let came_up = |unit: &str| gate.unit_supervision.on_stable(unit);
+                super::queue::board_tick(&store, &*dir, &handle, seen, free, &room, &came_up)
             })
             .await
             .unwrap_or(capacity);
@@ -644,7 +724,8 @@ pub(crate) fn watch_worker_exits(
                     units: &*store.units,
                     now: store.now(),
                 };
-                let done = settle_exited(&env, &stopped);
+                let done = super::board_sessions::needed_units(&store.queue_env())
+                    .and_then(|needed| settle_exited(&env, &stopped, &needed));
                 if done.as_ref().is_ok_and(|c| !c.is_empty()) {
                     store.messages_changed();
                     super::queue::capacity_changed(&store, &*directory, &handle, false, true);
@@ -914,6 +995,14 @@ pub fn serve(
                     ))
                 }
             };
+            let (question, _) = find_question(env, id, request_id)?;
+            if question.message.event_type.as_deref() == Some(BOUNCE_QUESTION) {
+                return Err(refusal(
+                    "user_only",
+                    "only the user answers whether a worker goes on after its checks failed this \
+                     often: tell the user about it",
+                ));
+            }
             let pointer = answer(
                 env,
                 id,
@@ -944,6 +1033,8 @@ pub fn serve(
             Ok((json!({ "escalated": true }), vec![]))
         }
         ("close_unit", Caller::Coordinator { id, .. }) => {
+            // The unit's id is all that `list_queue` and `item_blocked` name of a worker that stopped,
+            // and closing it is how its item ends (#2814 FR-036).
             let session = required(&args, "session")?;
             let unit = env
                 .units
@@ -951,7 +1042,9 @@ pub fn serve(
                 .map_err(internal)?
                 .into_iter()
                 .find(|u| {
-                    u.record.coordinator.as_str() == id && u.session_id.as_deref() == Some(session)
+                    u.record.coordinator.as_str() == id
+                        && (u.session_id.as_deref() == Some(session)
+                            || u.record.id.as_str() == session)
                 })
                 .ok_or_else(|| not_found("unit of this coordinator"))?;
             env.units

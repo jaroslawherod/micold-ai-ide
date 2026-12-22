@@ -4,17 +4,18 @@
 //! and the caller runs the start flow (`coordinator_calls.rs`). Runs over the stores, so the rules
 //! are tested without daemons.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::orchestrator::board::{
-    start_check, wait_cause, Checks, Ending, ItemState, MoveCause, Occupancy, Phase, WaitCause,
+    start_check, wait_cause, BlockCause, Checks, Ending, ItemState, MoveCause, Occupancy, Phase,
+    WaitCause,
 };
-use micold_core::orchestrator::message::MessageStore;
+use micold_core::orchestrator::message::{pointer_text, MessageStore};
 use micold_core::orchestrator::queue::{
     capacity_free_for, edge_check, reorder, start_phase, state_refusal, Enqueue, StartRefusal,
     Task, CAPACITY_FREE_EVENT,
 };
-use micold_core::orchestrator::UnitStore;
+use micold_core::orchestrator::{UnitState, UnitStore};
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
 
@@ -102,6 +103,10 @@ fn required<'a>(args: &'a Value, name: &str) -> Result<&'a str, CoordinatorCallE
 
 /// What the board of `loaded` says `t` waits for (FR-051).
 fn waiting(t: &StoredTask, loaded: &Loaded) -> Option<WaitCause> {
+    let blocked = !t.blocks().is_empty();
+    if t.machine_wait && !blocked && loaded.wants_session(&t.task.id) {
+        return Some(WaitCause::Machine);
+    }
     let checks = loaded
         .checks
         .get(&t.task.id)
@@ -125,10 +130,17 @@ pub fn task_value(t: &StoredTask, loaded: &Loaded) -> Value {
             "repository": repository, "number": number,
         })),
         "fast_path": t.fast_path,
+        "returning": returning(t),
+        "bounces": t.bounces,
         "after": t.task.after,
         "position": t.task.position,
         "unit": t.unit,
     })
+}
+
+/// Whether the task waits for room to come back to an earlier phase (FR-014).
+fn returning(t: &StoredTask) -> bool {
+    matches!(&t.place, ItemState::Open(o) if o.want.is_some_and(|w| w.cause.is_return()))
 }
 
 /// Whether the task is counted in its phase (FR-010).
@@ -342,8 +354,8 @@ pub fn serve(
             let after = str_arg(&args, "after").filter(|a| !a.is_empty());
             let stored = env.queue.list(Some(coordinator)).map_err(internal)?;
             let t = find(&stored, task)?;
-            if let Some(refused) = state_refusal(t.task.state) {
-                return Err(start_refusal(&refused));
+            if !t.is_open() {
+                return Err(start_refusal(&StartRefusal::TaskFinished));
             }
             let tasks = tasks_of(&stored);
             if let Some(a) = after {
@@ -360,6 +372,26 @@ pub fn serve(
         }
         _ => Err(refusal("not_found", "no such tool")),
     }
+}
+
+/// The user removes what the BLOCKED `task` comes after (`remove_task_dependency`, FR-017).
+pub fn remove_dependency(
+    env: &QueueEnv<'_>,
+    task: &str,
+) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let t = env
+        .queue
+        .get(task)
+        .map_err(internal)?
+        .ok_or_else(|| refusal("not_found", "no such task"))?;
+    if !t.blocks().contains(&BlockCause::Dependency) {
+        return Err(refusal(
+            "not_blocked",
+            "the task is not blocked by the task it comes after",
+        ));
+    }
+    env.queue.set_after(task, None).map_err(internal)?;
+    advance(env, &Projects::default())
 }
 
 fn one_value(env: &QueueEnv<'_>, id: &str) -> Result<Value, CoordinatorCallError> {
@@ -589,7 +621,41 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
     // No daemon is linked yet: they are typed once their sessions are placed.
     let pointers = super::board::tell_again(env)?;
     env.outbox.park(env.now, pointers);
+    env.outbox.park(env.now, untyped(env)?);
     Ok(())
+}
+
+/// The pointers a stopped process may not have typed: one for each reader with one outstanding, the
+/// coordinators and the workers that run. A reader that did get it reads its inbox once more.
+fn untyped(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
+    let units = env.units.units().map_err(internal)?;
+    let tasks = env.queue.list(None).map_err(internal)?;
+    let coordinators: BTreeSet<&str> = units
+        .iter()
+        .map(|u| u.record.coordinator.as_str())
+        .chain(tasks.iter().map(|t| t.task.coordinator.as_str()))
+        .collect();
+    let mut pointers = Vec::new();
+    for coordinator in coordinators {
+        let all = env.messages.list(coordinator).map_err(internal)?;
+        let workers = units.iter().filter(|u| {
+            u.record.coordinator.as_str() == coordinator && u.record.state == UnitState::Running
+        });
+        for session in workers
+            .filter_map(|u| u.session_id.as_deref().map(Some))
+            .chain([None])
+        {
+            let count = super::outbox::outstanding(&all, session).len();
+            if count > 0 {
+                pointers.push(Pointer {
+                    coordinator: coordinator.to_owned(),
+                    session: session.map(str::to_owned),
+                    text: pointer_text(count),
+                });
+            }
+        }
+    }
+    Ok(pointers)
 }
 
 /// A removed coordinator's queue (FR-068): its tasks in TODO are cancelled, and its started ones
@@ -676,6 +742,38 @@ pub(super) fn board_changed(
     }
 }
 
+/// Parks and brings back the workers whose items moved ([`super::board_sessions`]). Errors are
+/// logged: the next tick looks again. **Blocking.**
+fn sessions_looked_at(
+    tokens: &super::tokens::TokenService,
+    directory: &dyn super::directory::LinkDirectory,
+    handle: &tokio::runtime::Handle,
+    room: &dyn Fn(&str) -> bool,
+    came_up: &dyn Fn(&str),
+) {
+    let env = super::board_sessions::SessionsEnv {
+        queue: tokens.queue_env(),
+        directory,
+        handle,
+        looks: &tokens.looks,
+        room,
+        came_up,
+    };
+    match super::board_sessions::run(&env) {
+        Ok((pointers, changed)) => {
+            if changed || !pointers.is_empty() {
+                tokens.messages_changed();
+            }
+            let left =
+                super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+            tokens.outbox.park(tokens.now(), left);
+        }
+        Err(error) => {
+            tracing::warn!(code = %error.code, "board: sessions not looked at: {}", error.message);
+        }
+    }
+}
+
 /// Types the parked pointers whose session is placed; the others wait for the next tick.
 /// **Blocking.**
 fn deliver_parked(
@@ -683,10 +781,16 @@ fn deliver_parked(
     directory: &dyn super::directory::LinkDirectory,
     handle: &tokio::runtime::Handle,
 ) {
-    for (since, pointer) in tokens.outbox.take_parked(&*tokens.messages, tokens.now()) {
-        let left =
-            super::coordinator_calls::deliver_pointers(tokens, directory, handle, &[pointer]);
-        tokens.outbox.park(since, left);
+    let (since, pointers): (Vec<i64>, Vec<Pointer>) = tokens
+        .outbox
+        .take_parked(&*tokens.messages, tokens.now())
+        .into_iter()
+        .unzip();
+    let left = super::coordinator_calls::deliver_pointers(tokens, directory, handle, &pointers);
+    for (since, pointer) in since.into_iter().zip(pointers) {
+        if left.contains(&pointer) {
+            tokens.outbox.park(since, [pointer]);
+        }
     }
 }
 
@@ -699,8 +803,11 @@ pub(super) fn board_tick(
     handle: &tokio::runtime::Handle,
     seen: Option<Capacity>,
     slot_free: bool,
+    room: &dyn Fn(&str) -> bool,
+    came_up: &dyn Fn(&str),
 ) -> Option<Capacity> {
     board_changed(tokens, directory, handle);
+    sessions_looked_at(tokens, directory, handle, room, came_up);
     deliver_parked(tokens, directory, handle);
     // GitHub may take minutes to answer, and the watch waits for this tick.
     let posting = std::sync::Arc::clone(tokens);
@@ -787,12 +894,15 @@ pub(super) fn reads_fast_path(tokens: &super::tokens::TokenService, task: &str) 
     read().unwrap_or(false)
 }
 
+/// The session of each unit, and whether it is parked.
+type Sessions = BTreeMap<String, (Option<String>, bool)>;
+
 /// A task as the client sees it (contracts/client-api.md, FR-064): no brief, no daemon.
-/// `session_of` names the session of a unit.
+/// `sessions` holds what it shows of each unit.
 pub fn task_row(
     t: &StoredTask,
     loaded: &Loaded,
-    session_of: &dyn Fn(&str) -> Option<String>,
+    sessions: &Sessions,
 ) -> micold_core::client_api::messages::TaskRow {
     use micold_core::client_api::messages::{
         TaskBlock, TaskIssue, TaskPhase, TaskPlanRow, TaskRow,
@@ -810,6 +920,11 @@ pub fn task_row(
         ItemState::Ended(Ending::Cancelled) => TaskPhase::Cancelled,
         ItemState::Ended(Ending::Rejected) => TaskPhase::Rejected,
     };
+    let (session, parked) = t
+        .unit
+        .as_deref()
+        .and_then(|unit| sessions.get(unit).cloned())
+        .unwrap_or_default();
     TaskRow {
         id: t.task.id.clone(),
         coordinator: t.task.coordinator.clone(),
@@ -833,6 +948,9 @@ pub fn task_row(
             url: None,
         }),
         fast_path: t.fast_path,
+        returning: returning(t),
+        bounces: t.bounces,
+        parked,
         plan: loaded.plans.get(&t.task.id).map(|p| TaskPlanRow {
             recorded_at: p.recorded_at,
             posted: p.posted,
@@ -841,7 +959,7 @@ pub fn task_row(
         after: t.task.after.clone(),
         position: t.task.position,
         unit: t.unit.clone(),
-        session: t.unit.as_deref().and_then(session_of),
+        session,
         start_refusal: t.start_refusal.clone(),
     }
 }
@@ -893,16 +1011,19 @@ impl super::tokens::TokenService {
             .iter()
             .filter(|t| coordinator.is_none_or(|only| t.task.coordinator == only))
             .filter(|t| known.contains(&t.task.coordinator))
-            .map(|t| task_row(t, &loaded, &|unit| sessions.get(unit).cloned()))
+            .map(|t| task_row(t, &loaded, &sessions))
             .collect())
     }
 
     /// The board and the session of each unit.
-    fn board_read(&self) -> Result<(Loaded, BTreeMap<String, String>), CoordinatorCallError> {
+    fn board_read(&self) -> Result<(Loaded, Sessions), CoordinatorCallError> {
         let units = self.units.units().map_err(internal)?;
         let sessions = units
             .iter()
-            .filter_map(|u| Some((u.record.id.as_str().to_owned(), u.session_id.clone()?)))
+            .map(|u| {
+                let id = u.record.id.as_str().to_owned();
+                (id, (u.session_id.clone(), u.is_parked()))
+            })
             .collect();
         Ok((self.queue.board(&units).map_err(internal)?, sessions))
     }
@@ -914,7 +1035,7 @@ impl super::tokens::TokenService {
         let (loaded, sessions) = self.board_read()?;
         loaded
             .task(task)
-            .map(|t| task_row(t, &loaded, &|unit| sessions.get(unit).cloned()))
+            .map(|t| task_row(t, &loaded, &sessions))
             .ok_or_else(|| refusal("not_found", "no such task"))
     }
 
@@ -1009,9 +1130,29 @@ impl super::tokens::TokenService {
     {
         let t = users_task(self, task)?;
         let cancelled = cancel(&self.queue_env(), &t.task.coordinator, task);
+        self.changed_by_user(task, cancelled)
+    }
+
+    /// The user takes away the task that a BLOCKED one comes after (`remove_task_dependency`, #2814
+    /// FR-053). Wakes the feed. **Blocking.**
+    pub fn remove_dependency_as_user(
+        &self,
+        task: &str,
+    ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
+    {
+        self.changed_by_user(task, remove_dependency(&self.queue_env(), task))
+    }
+
+    /// The answer to a user's change of `task`. Its caller types one pointer; the readers of the
+    /// others get theirs from the tick.
+    fn changed_by_user(
+        &self,
+        task: &str,
+        changed: Result<Vec<Pointer>, CoordinatorCallError>,
+    ) -> Result<(micold_core::client_api::messages::TaskRow, Option<Pointer>), CoordinatorCallError>
+    {
         self.messages_changed();
-        // Its caller types one; the readers of the others get theirs from the tick.
-        let mut pointers = cancelled?;
+        let mut pointers = changed?;
         let first = pointers.pop();
         self.outbox.park(self.now(), pointers);
         Ok((self.task_view(task)?, first))

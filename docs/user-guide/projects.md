@@ -96,8 +96,8 @@ it. Save with the group's own button: the new values hold at once, in every open
 | Failed checks before you are asked | 3 | 1 to 20 |
 | Hours in review before a reminder | 24 | 1 to 720 |
 
-The last three are stored and not used yet: today a task whose checks fail stays in **CI**, and its
-worker gets the message about the failed checks there.
+A task whose checks fail goes back to **Implement**, and may stand over that limit by the number of
+returning items. The hours in review are stored and not used yet.
 
 A limit below what a phase holds stops nothing: the phase shows **Over the limit** and takes no new
 task until there is room. A value outside its range is refused and nothing is saved. A viewer cannot

@@ -3,6 +3,7 @@
 // moves of TODO, the plan, a phone's phase selector; a viewer reads.
 import React from "react";
 import { act, fireEvent, screen, within } from "@testing-library/react-native";
+import { ApiError } from "@micold/protocol";
 import type { BlockCause, MissingItem, Snapshot, TaskPhase, TaskRow, TokenReason, WaitCause } from "@micold/protocol";
 import { createMockApi } from "@micold/protocol/mock";
 import { BLOCK_KEY, boardOf, boardProjects, movesOf, PHASE_KEY, reachedCap, WAIT_KEY } from "../../src/features/coordinators/board";
@@ -248,6 +249,49 @@ describe("the board pane (#2814 US2)", () => {
     await push(task("a", "todo", 0));
     expect(screen.getByTestId("task-a")).toBeTruthy();
     for (const action of ["up", "down", "cancel"]) expect(screen.queryByTestId(`task-${action}-a`)).toBeNull();
+    await push(task("b", "implement", 1, { after: "a", blocks: [{ cause: "dependency" }] }));
+    expect(screen.getByTestId("task-block-b-dependency")).toBeTruthy();
+    expect(screen.queryByTestId("task-dependency-b")).toBeNull();
+  });
+
+  it("shows how often the checks sent an item back, that it returns, and a parked worker (#2814 US3)", async () => {
+    const { task, push } = await mounted();
+    await push(task("a", "ci", 0, { bounces: 1, returning: true, parked: true, waiting: { cause: "phase", phase: "implement" } }), task("b", "implement", 1));
+    expect(screen.getByTestId("task-bounces-a")).toHaveTextContent(/Sent back by failed checks: 1\/3$/);
+    expect(screen.getByTestId("task-returning-a")).toHaveTextContent(/Returning$/);
+    expect(screen.getByTestId("task-wait-a")).toHaveTextContent(/Paused: waits for a free place in Implement$/);
+    expect(screen.getByTestId("task-parked-a")).toHaveTextContent(/Its worker is parked until the task needs it$/);
+    for (const mark of ["bounces", "returning", "parked"]) expect(screen.queryByTestId(`task-${mark}-b`)).toBeNull();
+  });
+
+  it("removes the dependency of a task that is BLOCKED by it, in any phase, and of no other (#2814 FR-053)", async () => {
+    const { mock, id, second, task, push, press } = await mounted();
+    const blocked = { after: "x", blocks: [{ cause: "dependency" as const }] };
+    await push(
+      task("x", "failed", 0),
+      task("a", "todo", 1, blocked),
+      task("b", "ci", 2, blocked),
+      task("c", "todo", 3, { after: "a", waiting: { cause: "dependency" } }),
+      task("d", "implement", 4, { blocks: [{ cause: "worker_failed" }] }),
+      task("e", "todo", 0, { ...blocked, coordinator: second }),
+    );
+    for (const other of ["c", "d", "e"]) expect(screen.queryByTestId(`task-dependency-${other}`)).toBeNull();
+    expect(screen.getByLabelText("Remove the dependency of Task b")).toBeTruthy();
+    await press("task-dependency-b");
+    expect(screen.queryByTestId("task-block-b-dependency")).toBeNull();
+    expect(screen.queryByTestId("task-dependency-b")).toBeNull();
+    const b = (await mock.api.orchestrator.listQueue(id)).find((t) => t.id === "b")!;
+    expect(b).not.toHaveProperty("after");
+    expect(b.phase).toBe("ci");
+    expect(screen.getByTestId("task-dependency-a")).toBeTruthy();
+  });
+
+  it("says in words that a dependency is no longer in the way", async () => {
+    const { mock, task, push, press } = await mounted();
+    await push(task("a", "ci", 0, { after: "x", blocks: [{ cause: "dependency" }] }));
+    jest.spyOn(mock.api.orchestrator, "removeTaskDependency").mockRejectedValue(new ApiError("refused", "not_blocked"));
+    await press("task-dependency-a");
+    expect(screen.getByTestId("task-failure-a")).toHaveTextContent("The task it comes after no longer blocks this one.");
   });
 
   it("shows one column at a time on a phone, behind a selector with the counts", async () => {
@@ -312,7 +356,17 @@ describe("a start refused for the project's access (#2816 FR-018)", () => {
 describe("every phase, cause and wait has words in both languages (#2814 SC-007)", () => {
   beforeEach(() => width(1280));
   // Typed as complete records: a new cause of the wire does not compile without a line here.
-  const blocks: Record<BlockCause, true> = { question: true, dependency: true, project_unselected: true, project_removed: true };
+  const blocks: Record<BlockCause, true> = {
+    question: true,
+    dependency: true,
+    project_unselected: true,
+    project_removed: true,
+    bounce_limit: true,
+    worker_failed: true,
+    worker_stopped: true,
+    workspace_lost: true,
+    pr_closed: true,
+  };
   const waits: Record<WaitCause["cause"], WaitCause> = {
     phase: { cause: "phase", phase: "ci" },
     checks: { cause: "checks" },
@@ -320,6 +374,7 @@ describe("every phase, cause and wait has words in both languages (#2814 SC-007)
     checks_failed: { cause: "checks_failed" },
     github_unreadable: { cause: "github_unreadable", reason: "rate_limited" },
     dependency: { cause: "dependency" },
+    machine: { cause: "machine" },
   };
 
   it.each([

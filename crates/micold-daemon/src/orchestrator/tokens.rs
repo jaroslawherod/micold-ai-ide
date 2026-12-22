@@ -233,6 +233,8 @@ pub struct TokenService {
     pub(super) outbox: super::outbox::Outbox,
     /// Held by the run that posts plans (#2814): one at a time in this process.
     pub(super) posting: std::sync::Mutex<()>,
+    /// What the last look at the workers' sessions saw (#2814 FR-030).
+    pub(super) looks: super::board_sessions::Looks,
     /// The PR monitors (#2778 M6, migration 0025), on the same store.
     pub(super) prs: Arc<super::db::pr_monitors::SqlPrStore>,
     /// Wakes the PR poller: a monitor was registered (#2778 M6).
@@ -289,6 +291,7 @@ impl TokenService {
             )),
             outbox: Default::default(),
             posting: Default::default(),
+            looks: Default::default(),
             prs: Arc::new(super::db::pr_monitors::SqlPrStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

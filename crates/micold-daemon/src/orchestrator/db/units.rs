@@ -6,7 +6,7 @@ use std::future::Future;
 use std::sync::Arc;
 
 use micold_core::orchestrator::{
-    unix_now, CoordinatorId, NewUnit, StoredUnit, TenantId, UnitError, UnitId, UnitRecord,
+    unix_now, CoordinatorId, NewUnit, Parking, StoredUnit, TenantId, UnitError, UnitId, UnitRecord,
     UnitState, UnitStore, IMPLICIT_COORDINATOR,
 };
 use sqlx::any::AnyRow;
@@ -16,6 +16,9 @@ use super::{to_i64, to_u64, StoreHandle};
 
 const COLUMNS: &str =
     "id, project, worktree, coordinator_id, attempt, state, pr, daemon_id, session_id, workspace";
+
+/// What the board keeps of a unit's session (#2814 M2, migration 0027).
+const PARKING: &str = "parked_at, resume_started_at, resume_failures, brief_due";
 
 /// The unit rows of one tenant.
 pub struct SqlUnitStore {
@@ -72,6 +75,13 @@ impl SqlUnitStore {
             workspace: row
                 .try_get::<Option<String>, _>("workspace")?
                 .and_then(|text| serde_json::from_str(&text).ok()),
+            parking: Parking {
+                at: row.try_get("parked_at")?,
+                resume_started_at: row.try_get("resume_started_at")?,
+                resume_failures: u32::try_from(row.try_get::<i64, _>("resume_failures")?)
+                    .unwrap_or(u32::MAX),
+                brief_due: row.try_get::<i64, _>("brief_due")? != 0,
+            },
         }))
     }
 
@@ -150,13 +160,14 @@ impl UnitStore for SqlUnitStore {
             daemon: new.daemon().to_owned(),
             session_id: new.session_id().map(str::to_owned),
             workspace: new.workspace().cloned(),
+            parking: Parking::default(),
         })
     }
 
     fn live_unit(&self, project: &str, worktree: &str) -> Result<Option<StoredUnit>, UnitError> {
         let row = self.run(
             sqlx::query(&format!(
-                "SELECT {COLUMNS} FROM units \
+                "SELECT {COLUMNS}, {PARKING} FROM units \
                  WHERE tenant_id = $1 AND project = $2 AND worktree = $3 AND state = 'running'"
             ))
             .bind(self.tenant())
@@ -173,7 +184,7 @@ impl UnitStore for SqlUnitStore {
     fn units(&self) -> Result<Vec<StoredUnit>, UnitError> {
         let rows = self.run(
             sqlx::query(&format!(
-                "SELECT {COLUMNS} FROM units WHERE tenant_id = $1 ORDER BY created_at, id"
+                "SELECT {COLUMNS}, {PARKING} FROM units WHERE tenant_id = $1 ORDER BY created_at, id"
             ))
             .bind(self.tenant())
             .fetch_all(self.db.pool()),

@@ -70,6 +70,7 @@ fn session(id: &str, location_id: &str, state: SessionState) -> Session {
         env_received: Vec::new(),
         binding_notice: None,
         start_failure: None,
+        process: Default::default(),
     }
 }
 
@@ -405,6 +406,11 @@ mod board_scenarios {
                 BlockCause::Dependency => 1,
                 BlockCause::ProjectUnselected => 2,
                 BlockCause::ProjectRemoved => 3,
+                BlockCause::BounceLimit => 4,
+                BlockCause::WorkerFailed => 5,
+                BlockCause::WorkerStopped => 6,
+                BlockCause::WorkspaceLost => 7,
+                BlockCause::PrClosed => 8,
             }));
             waits.extend(row.waiting.map(|w| match w {
                 WaitCause::Phase { .. } => 0,
@@ -413,10 +419,11 @@ mod board_scenarios {
                 WaitCause::ChecksFailed => 3,
                 WaitCause::GithubUnreadable { .. } => 4,
                 WaitCause::Dependency => 5,
+                WaitCause::Machine => 6,
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
-        assert_eq!(blocks, (0..=3).collect(), "causes of a block");
-        assert_eq!(waits, (0..=5).collect(), "causes of a wait");
+        assert_eq!(blocks, (0..=8).collect(), "causes of a block");
+        assert_eq!(waits, (0..=6).collect(), "causes of a wait");
     }
 }

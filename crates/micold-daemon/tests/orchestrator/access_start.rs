@@ -1,6 +1,7 @@
 //! A coordinator's start hands its worker what the project has (#2816, T004 and T018): the start
 //! flow's own directory had no token store, so a worker got no token and no author. The project is
 //! not on github.com, so nothing here asks GitHub; its token is mapped by hand.
+// unix-only: the fixtures run `git`, a task socket and the POSIX stand-in CLI.
 #![cfg(unix)]
 
 use micold_core::orchestrator::coordinator_pod::{Placement, PodState};

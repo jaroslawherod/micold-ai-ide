@@ -23,6 +23,7 @@ mod access_github;
 mod access_placement;
 mod access_start;
 mod board;
+mod board_sessions;
 mod claude_state_relay;
 mod coordinator_area_backup;
 mod coordinator_calls;

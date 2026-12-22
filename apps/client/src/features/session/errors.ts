@@ -162,6 +162,7 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   // The user's reorder and cancel of a task in TODO (#2778 M5, FR-065).
   task_running: "refusal.queue.taskRunning",
   task_finished: "refusal.queue.taskFinished",
+  not_blocked: "refusal.queue.notBlocked",
 };
 
 export const REFUSAL_REASONS: readonly string[] = Object.keys(REFUSALS);

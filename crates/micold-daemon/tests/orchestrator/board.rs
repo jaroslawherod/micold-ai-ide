@@ -7,19 +7,22 @@ use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use micold_core::github::GithubRepo;
-use micold_core::orchestrator::board::{Full, Phase};
+use micold_core::orchestrator::board::{BlockCause, Full, Phase};
 use micold_core::orchestrator::kanban::KanbanDefaults;
 use micold_core::orchestrator::message::{
     AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
     StatePatch, StoredMessage,
 };
-use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrRead, PrState, Review};
+use micold_core::orchestrator::pr_monitor::{
+    CheckLink, Ci, CiReason, Mergeable, PrDetails, PrRead, PrState, Review, ReviewLink,
+};
 use micold_core::orchestrator::{
     CoordinatorId, MemoryUnitStore, NewUnit, StoreError, TenantId, UnitId, UnitState, UnitStore,
 };
 use micold_core::protocol::messages::CoordinatorCallError;
 use micold_daemon::orchestrator::board::{
-    advance, check_report, record_plan, reported, tell_missed, wall_ms, Projects,
+    advance, check_report, plan_invalid, record_plan, reported, returned_before, tell_missed,
+    wall_ms, PlanOf, Projects,
 };
 use micold_daemon::orchestrator::db::board::{DuePlan, Reads};
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
@@ -27,12 +30,15 @@ use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::github_writes::{labels, GhRest, NoAnswer};
+use micold_daemon::orchestrator::messages::{
+    serve as serve_message, user_answer, Caller, MessageEnv,
+};
 use micold_daemon::orchestrator::outbox::Outbox;
 use micold_daemon::orchestrator::plan_comment::{marker, post_due, Target};
 use micold_daemon::orchestrator::pr_watch::{apply_read, check_watched, PrEnv, ProjectRepos};
 use micold_daemon::orchestrator::queue::{
-    boot, cancel, claim, close_coordinator, emit_capacity_free, link_start, serve, settle,
-    task_branch, QueueEnv,
+    boot, cancel, claim, close_coordinator, emit_capacity_free, link_start, remove_dependency,
+    serve, settle, task_branch, QueueEnv,
 };
 use serde_json::{json, Value};
 
@@ -72,6 +78,12 @@ fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefault
     (d.limits.plan, d.limits.implement) = (plan, implement);
     (d.limits.ci, d.limits.review_ship) = (ci, review_ship);
     d
+}
+
+/// The time of a report made now: later than any read before it, which would count as made for it.
+fn report_ms() -> i64 {
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    wall_ms()
 }
 
 impl World {
@@ -143,19 +155,37 @@ impl World {
         let Registered::Monitor(m) = registered else {
             panic!("watched elsewhere");
         };
-        reported(&self.env(), &unit, wall_ms() - 1).unwrap();
+        reported(&self.env(), &unit, report_ms()).unwrap();
         m.id
     }
 
     fn read(&self, monitor: &str, state: PrState, ci: Ci) {
+        self.read_at(monitor, "h1", "", state, ci);
+    }
+
+    /// Reads the pull request at `head`, whose newest check started at `started`.
+    fn read_at(&self, monitor: &str, head: &str, started: &str, state: PrState, ci: Ci) {
         let m = self.prs.get(monitor).unwrap().unwrap();
+        let failing = ci == Ci::Failing;
+        let checks: Vec<CheckLink> = failing
+            .then(|| CheckLink {
+                name: "build".to_owned(),
+                url: Some("https://ci/1".to_owned()),
+            })
+            .into_iter()
+            .collect();
         let read = PrRead::Read {
             state,
             ci,
-            failing_checks: vec![],
+            failing_checks: checks.iter().map(|c| c.name.clone()).collect(),
             review: Review::None,
-            head: Some("h1".to_owned()),
+            head: Some(head.to_owned()),
             url: None,
+            details: Box::new(PrDetails {
+                checks,
+                checks_key: started.to_owned(),
+                ..PrDetails::default()
+            }),
         };
         let env = PrEnv {
             prs: &self.prs,
@@ -299,9 +329,6 @@ fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
         let monitor = w.report(&task, 12);
         assert_eq!(w.phase(&task), "ci");
         assert_eq!(w.row(&task)["waiting"]["cause"], "checks");
-        w.read(&monitor, PrState::Open, Ci::Failing);
-        assert_eq!(w.phase(&task), "ci", "M1 keeps it there with a mark");
-        assert_eq!(w.row(&task)["waiting"]["cause"], "checks_failed");
         w.read(&monitor, PrState::Open, Ci::Passing);
         assert_eq!(w.phase(&task), "review_ship");
         w.read(&monitor, PrState::Merged, Ci::Passing);
@@ -373,7 +400,7 @@ fn an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_lat
             json!({"cause": "phase", "phase": "implement"})
         );
         w.units
-            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .set_state(&UnitId::new(unit), UnitState::Done)
             .unwrap();
         settle(&w.env()).unwrap();
         assert_eq!(
@@ -398,7 +425,7 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
         w.planned(&second);
         let told = w.events("phase_open").len();
         w.units
-            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .set_state(&UnitId::new(unit), UnitState::Done)
             .unwrap();
         let units = w.units.units().unwrap();
         let reads = Reads {
@@ -406,6 +433,7 @@ fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
             selections: &Default::default(),
             registry: None,
             removed: None,
+            lost: None,
             now: w.now,
         };
         w.queue.advance(reads).unwrap();
@@ -772,7 +800,7 @@ fn one_waits_for_a_place_that_is_free(w: &World) -> (String, String) {
     w.planned(&second);
     let third = w.add("b", "three", None);
     w.units
-        .set_state(&UnitId::new(unit), UnitState::Failed)
+        .set_state(&UnitId::new(unit), UnitState::Done)
         .unwrap();
     (second, third)
 }
@@ -846,6 +874,7 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
                 selections: &Default::default(),
                 registry: None,
                 removed: None,
+                lost: None,
                 now: w.now,
             };
             w.queue.advance(reads).unwrap();
@@ -863,9 +892,9 @@ fn a_move_inside_another_call_leaves_its_pointer_to_type() {
 }
 
 #[test]
-fn a_parked_pointer_waits_ten_minutes_and_not_after_its_message_is_read() {
+fn a_parked_pointer_waits_ten_minutes_and_is_then_no_longer_outstanding() {
     each(|w| {
-        let (second, _) = one_waits_for_a_place_that_is_free(&w);
+        let _ = one_waits_for_a_place_that_is_free(&w);
         let pointers = settle(&w.env()).unwrap();
         w.outbox.park(w.now, pointers.clone());
         w.outbox.park(w.now + 5, pointers.clone());
@@ -874,6 +903,51 @@ fn a_parked_pointer_waits_ten_minutes_and_not_after_its_message_is_read() {
         w.outbox.park(w.now, pointers.clone());
         assert!(w.outbox.take_parked(&w.messages, w.now + 600).is_empty());
         w.outbox.park(w.now, pointers);
+        assert!(
+            parked(&w).is_empty(),
+            "after ten minutes nothing is outstanding: the next message types a new one"
+        );
+    });
+}
+
+/// M1 re-review F3: a restart loses the parked pointers, and a message with one outstanding stops
+/// every later pointer to its reader.
+#[test]
+fn a_restart_types_the_pointers_that_are_outstanding_once_for_each_reader() {
+    each(|w| {
+        let (second, _) = one_waits_for_a_place_that_is_free(&w);
+        settle(&w.env()).unwrap();
+        // A new process: nothing is parked.
+        let outbox = Outbox::default();
+        let env = QueueEnv {
+            outbox: &outbox,
+            ..w.env()
+        };
+        boot(&env).unwrap();
+        let sessions = || -> Vec<Option<String>> {
+            let taken = outbox.take_parked(&w.messages, w.now);
+            taken.into_iter().map(|(_, p)| p.session).collect()
+        };
+        assert_eq!(sessions(), [Some(format!("s-{second}"))]);
+        boot(&env).unwrap();
+        for (m, _) in w.messages.list("c1").unwrap() {
+            let read = StatePatch {
+                acked_at: Some(1),
+                ..Default::default()
+            };
+            w.messages.patch(&m.id, &read).unwrap();
+        }
+        assert!(sessions().is_empty(), "it was read");
+        boot(&env).unwrap();
+        assert!(sessions().is_empty(), "nothing is unread");
+    });
+}
+
+#[test]
+fn a_parked_pointer_is_dropped_once_its_message_is_read() {
+    each(|w| {
+        let (second, _) = one_waits_for_a_place_that_is_free(&w);
+        w.outbox.park(w.now, settle(&w.env()).unwrap());
         let session = Some(format!("s-{second}"));
         for (m, _) in w.messages.list("c1").unwrap() {
             if m.message.to_session == session {
@@ -1044,7 +1118,7 @@ fn a_refused_fast_path_start_hears_of_a_place_in_implement() {
         emit_capacity_free(&w.env(), &running, true).unwrap();
         assert!(w.events("capacity_free").is_empty(), "both are full");
         w.units
-            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .set_state(&UnitId::new(unit), UnitState::Done)
             .unwrap();
         settle(&w.env()).unwrap();
         emit_capacity_free(&w.env(), &running, true).unwrap();
@@ -1107,5 +1181,491 @@ fn a_done_whose_pull_request_was_not_linked_ends_the_item() {
         reported(&w.env(), &unit, wall_ms()).unwrap();
         w.advance();
         assert_eq!(w.phase(&task), "done");
+    });
+}
+
+#[test]
+fn failed_checks_return_an_item_once_and_the_third_time_block_it() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let stored = || w.queue.get(&task).unwrap().unwrap();
+        for (round, head) in [(1, "h1"), (2, "h2"), (3, "h3")] {
+            let monitor = w.report(&task, 12);
+            // The first report goes to CI unread; a later one only on a read that shows new work.
+            w.read_at(&monitor, head, "", PrState::Open, Ci::Pending);
+            assert_eq!(w.phase(&task), "ci", "{head}");
+            w.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
+            let t = stored();
+            assert_eq!((w.phase(&task).as_str(), t.bounces), ("implement", round));
+            assert_eq!(t.reported_at, None, "the work is reported again");
+            assert_eq!(t.failure_log.len(), usize::try_from(round).unwrap());
+            let last = t.failure_log.last().unwrap();
+            assert_eq!((last.pr.as_str(), last.head.as_str()), ("repo#12", head));
+            assert_eq!(last.checks[0].url.as_deref(), Some("https://ci/1"));
+            w.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
+            assert_eq!(stored().bounces, round, "the same failure is no second one");
+        }
+        assert_eq!(stored().blocks(), [BlockCause::BounceLimit].into());
+        w.advance();
+        assert_eq!(stored().blocks(), [BlockCause::BounceLimit].into());
+    });
+}
+
+#[test]
+fn the_same_failure_reported_again_does_not_reach_ci_and_a_new_run_does() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let monitor = w.report(&task, 12);
+        w.read_at(&monitor, "h1", "t1", PrState::Open, Ci::Failing);
+        assert_eq!(w.phase(&task), "implement");
+        w.report(&task, 12);
+        w.read_at(&monitor, "h1", "t1", PrState::Open, Ci::Failing);
+        assert_eq!(w.phase(&task), "implement");
+        w.read_at(&monitor, "h1", "t2", PrState::Open, Ci::Pending);
+        assert_eq!(w.phase(&task), "ci");
+        w.read_at(&monitor, "h1", "t2", PrState::Open, Ci::Passing);
+        let t = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((w.phase(&task).as_str(), t.bounces), ("review_ship", 0));
+        assert!(t.failure_log.is_empty(), "green starts the count anew");
+        w.read_at(&monitor, "h2", "t3", PrState::Open, Ci::Pending);
+        assert_eq!(w.phase(&task), "ci", "a new commit is checked first");
+    });
+}
+
+// Reports on a fresh read, and what is told (#2814 M2, T031, T032).
+
+impl World {
+    /// Plans `task` and brings it back with the failed checks of `head`; its unit and monitor.
+    fn bounced(&self, task: &str, head: &str) -> (String, String) {
+        let unit = self.planned(task);
+        let monitor = self.report(task, 12);
+        self.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
+        assert_eq!(self.phase(task), "implement");
+        (unit, monitor)
+    }
+
+    /// The bodies of the events of `kind` to `reader`.
+    fn bodies(&self, kind: &str, reader: Option<&str>) -> Vec<Value> {
+        let all = self.messages.list("c1").unwrap();
+        all.into_iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
+            .filter(|(m, _)| m.message.to_session.as_deref() == reader)
+            .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+            .collect()
+    }
+
+    fn blocks(&self, task: &str) -> Vec<&'static str> {
+        let blocks = self.queue.get(task).unwrap().unwrap().blocks();
+        blocks.into_iter().map(BlockCause::as_str).collect()
+    }
+
+    fn store_read(&self, monitor: &str, details: PrDetails, head: &str, ci: Ci) {
+        let m = self.prs.get(monitor).unwrap().unwrap();
+        let read = PrRead::Read {
+            state: PrState::Open,
+            ci,
+            failing_checks: vec![],
+            review: Review::None,
+            head: Some(head.to_owned()),
+            url: None,
+            details: Box::new(details),
+        };
+        let env = PrEnv {
+            prs: &self.prs,
+            messages: &self.messages,
+            units: &*self.units,
+            now: self.now,
+        };
+        apply_read(&env, &m, &read).unwrap();
+    }
+}
+
+#[test]
+fn a_report_after_a_return_is_judged_on_the_read_made_for_it() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.start(&task);
+        assert!(!returned_before(&w.env(), &unit).unwrap());
+        record_plan(&w.env(), &unit, "p").unwrap();
+        let monitor = w.report(&task, 12);
+        w.read_at(&monitor, "h1", "t1", PrState::Open, Ci::Failing);
+        assert!(returned_before(&w.env(), &unit).unwrap());
+        // The read of the report shows the same failure: refused by the names of the checks.
+        let at = wall_ms();
+        let failed = PrDetails {
+            checks: vec![CheckLink {
+                name: "build".to_owned(),
+                url: None,
+            }],
+            checks_key: "t1".to_owned(),
+            ..PrDetails::default()
+        };
+        w.store_read(&monitor, failed, "h1", Ci::Failing);
+        let refused = reported(&w.env(), &unit, at).unwrap_err();
+        assert_eq!(refused.code, "checks_still_failed");
+        assert!(refused.message.contains("build"), "{}", refused.message);
+        assert!(refused.message.contains("push"), "{}", refused.message);
+        assert_eq!(w.phase(&task), "implement");
+        let stored = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!(stored.reported_at, None, "a refused report leaves nothing");
+        // A push that the poller did not see yet.
+        let at = wall_ms();
+        w.store_read(&monitor, PrDetails::default(), "h2", Ci::Pending);
+        reported(&w.env(), &unit, at).unwrap();
+        assert_eq!(w.phase(&task), "ci");
+    });
+}
+
+#[test]
+fn a_report_while_github_cannot_be_read_waits_and_is_judged_later() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.bounced(&task, "h1");
+        reported(&w.env(), &unit, wall_ms() + 5_000).unwrap();
+        assert_eq!(w.phase(&task), "implement");
+        let m = w.prs.get(&monitor).unwrap().unwrap();
+        let env = PrEnv {
+            prs: &w.prs,
+            messages: &w.messages,
+            units: &*w.units,
+            now: w.now,
+        };
+        apply_read(&env, &m, &PrRead::Unreadable(CiReason::RateLimited)).unwrap();
+        w.advance();
+        assert_eq!(w.row(&task)["waiting"]["cause"], "github_unreadable");
+        // The first read after the report shows the failure that returned it.
+        w.prs_read_later(&task);
+        w.read_at(&monitor, "h1", "t1", PrState::Open, Ci::Failing);
+        assert_eq!(w.phase(&task), "implement");
+        let session = format!("s-{task}");
+        let told = w.bodies("returned", Some(&session));
+        assert_eq!(told.len(), 2, "{told:?}");
+        assert_eq!(told[1]["cause"], "checks_still_failed");
+        w.advance();
+        assert_eq!(w.bodies("returned", Some(&session)).len(), 2);
+        assert_eq!(w.queue.get(&task).unwrap().unwrap().bounces, 1);
+    });
+}
+
+impl World {
+    /// Takes the report of `task` back to now, so that the next read is after it.
+    fn prs_read_later(&self, task: &str) {
+        let unit = self.queue.get(task).unwrap().unwrap().unit.unwrap();
+        reported(&self.env(), &unit, report_ms()).unwrap();
+    }
+}
+
+#[test]
+fn the_worker_reads_one_message_with_what_brought_its_item_back() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.bounced(&task, "h1");
+        let session = format!("s-{task}");
+        let told = w.bodies("returned", Some(&session));
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0]["cause"], "checks_failed");
+        assert_eq!(told[0]["bounces"], 1);
+        assert_eq!(told[0]["max_ci_bounces"], 3);
+        let pr = &told[0]["prs"][0];
+        assert_eq!((&pr["pr"], &pr["head"]), (&json!("repo#12"), &json!("h1")));
+        assert_eq!(
+            pr["checks"],
+            json!([{"name": "build", "url": "https://ci/1"}])
+        );
+        // It replaces the worker's own copies; the coordinator's stay.
+        assert_eq!(
+            w.bodies("ci_failed", Some(&session)),
+            Vec::<Value>::new(),
+            "{unit}"
+        );
+        assert_eq!(w.bodies("ci_failed", None).len(), 1);
+        // A review comes with its link, a conflict with its commit.
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        let review = PrDetails {
+            changes_review: Some(ReviewLink {
+                id: "r1".to_owned(),
+                url: Some("https://gh/r1".to_owned()),
+            }),
+            ..PrDetails::default()
+        };
+        w.store_read(&monitor, PrDetails::default(), "h2", Ci::Pending);
+        w.advance();
+        assert_eq!(w.phase(&task), "ci");
+        w.store_read(&monitor, review, "h2", Ci::Pending);
+        w.advance();
+        assert_eq!(w.phase(&task), "implement");
+        let told = w.bodies("returned", Some(&session));
+        assert_eq!(told[1]["cause"], "changes_requested");
+        assert_eq!(told[1]["prs"][0]["review"], "https://gh/r1");
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        w.store_read(&monitor, PrDetails::default(), "h3", Ci::Pending);
+        w.advance();
+        let conflict = PrDetails {
+            mergeable: Mergeable::Conflicting,
+            ..PrDetails::default()
+        };
+        w.store_read(&monitor, conflict, "h3", Ci::Pending);
+        w.advance();
+        let told = w.bodies("returned", Some(&session));
+        assert_eq!(told[2]["cause"], "conflict");
+        assert_eq!(told[2]["prs"][0]["head"], "h3");
+        // A crash left nothing untold, and nothing is told twice.
+        boot(&w.env()).unwrap();
+        assert_eq!(w.bodies("returned", Some(&session)).len(), 3);
+    });
+}
+
+#[test]
+fn a_plan_that_does_not_hold_goes_back_to_plan_with_its_reason() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.start(&task);
+        let of_unit = PlanOf::Unit(&unit);
+        let refused = plan_invalid(&w.env(), of_unit, "no such API").unwrap_err();
+        assert_eq!(refused.code, "wrong_phase");
+        record_plan(&w.env(), &unit, "p").unwrap();
+        let blank = plan_invalid(&w.env(), of_unit, " ").unwrap_err();
+        assert_eq!(blank.code, "invalid_argument");
+        let before = w.queue.capacity().unwrap().of("c2");
+        let (answer, _) = plan_invalid(&w.env(), of_unit, "no such API").unwrap();
+        let after = w.queue.capacity().unwrap().of("c2");
+        assert_eq!(after, before + 1, "its place in IMPLEMENT is free");
+        assert_eq!(answer["phase"], "plan");
+        assert_eq!(w.phase(&task), "plan");
+        let told = w.bodies("returned", Some(&format!("s-{task}")));
+        assert_eq!(told[0]["cause"], "plan_invalid");
+        assert_eq!(told[0]["reason"], "no such API");
+        assert!(w.queue.plan(&task).unwrap().is_none(), "a new plan is due");
+        // The coordinator says it of an item of its own queue.
+        record_plan(&w.env(), &unit, "p2").unwrap();
+        assert_eq!(w.phase(&task), "implement", "the reason is used up");
+        let of = |coordinator| PlanOf::Task {
+            coordinator,
+            task: &task,
+        };
+        let refused = plan_invalid(&w.env(), of("c2"), "x").unwrap_err();
+        assert_eq!(refused.code, "unknown_task");
+        plan_invalid(&w.env(), of("c1"), "x").unwrap();
+        assert_eq!(w.phase(&task), "plan");
+    });
+}
+
+#[test]
+fn the_dependency_of_a_started_item_is_changed_by_its_coordinator_and_removed_by_the_user() {
+    each(|w| {
+        let (a, b) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.planned(&a);
+        let unit = w.planned(&b);
+        let set = |after: Value| w.call("c1", "set_task_after", json!({"task": b, "after": after}));
+        assert_eq!(set(json!(a)).unwrap()["after"], json!(a));
+        assert_eq!(
+            remove_dependency(&w.env(), &b).unwrap_err().code,
+            "not_blocked"
+        );
+        assert_eq!(
+            remove_dependency(&w.env(), "none").unwrap_err().code,
+            "not_found"
+        );
+        let first = w.queue.get(&a).unwrap().unwrap().unit.unwrap();
+        w.units
+            .set_state(&UnitId::new(first), UnitState::Done)
+            .unwrap();
+        w.advance();
+        assert_eq!(w.phase(&a), "failed");
+        assert_eq!(w.blocks(&b), ["dependency"]);
+        remove_dependency(&w.env(), &b).unwrap();
+        assert_eq!(w.blocks(&b), Vec::<&str>::new());
+        assert_eq!(w.queue.get(&b).unwrap().unwrap().task.after, None);
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Done)
+            .unwrap();
+        w.advance();
+        assert_eq!(set(Value::Null), Err("task_finished".to_owned()));
+    });
+}
+
+#[test]
+fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let (unit, monitor) = w.bounced(&task, "h1");
+        for head in ["h2", "h3"] {
+            reported(&w.env(), &unit, report_ms()).unwrap();
+            w.read_at(&monitor, head, "t1", PrState::Open, Ci::Pending);
+            w.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
+        }
+        assert_eq!(w.blocks(&task), ["bounce_limit"], "and no open question");
+        w.advance();
+        boot(&w.env()).unwrap();
+        let questions: Vec<(StoredMessage, MessageState)> = w
+            .messages
+            .list("c1")
+            .unwrap()
+            .into_iter()
+            .filter(|(m, _)| m.message.kind == MessageKind::Question)
+            .collect();
+        let [(question, state)] = questions.as_slice() else {
+            panic!("one question: {questions:?}");
+        };
+        assert!(state.escalated_at.is_some());
+        assert_eq!(
+            question.message.unit.as_ref(),
+            Some(&unit),
+            "the unit that `list_queue` names"
+        );
+        for head in ["h1", "h2", "h3"] {
+            assert!(question.message.body.contains(head), "{question:?}");
+        }
+        let session = format!("s-{task}");
+        assert_eq!(w.bodies("returned", Some(&session)).len(), 2);
+        let request = question.message.request_id.as_str();
+        let env = w.env();
+        let menv = MessageEnv {
+            messages: env.messages,
+            units: env.units,
+            now: w.now,
+        };
+        let coordinator = Caller::Coordinator {
+            id: "c1".to_owned(),
+            session: "cs".to_owned(),
+        };
+        let args = json!({"request_id": request, "text": "go on"}).to_string();
+        let refused = serve_message(&menv, &coordinator, "answer_question", &args).unwrap_err();
+        assert_eq!(refused.code, "user_only");
+        let asked = ["c1".to_owned()];
+        user_answer(&menv, &asked, request, "jo", Some("go on"), None).unwrap();
+        w.advance();
+        let t = w.queue.get(&task).unwrap().unwrap();
+        assert_eq!((t.bounces, t.blocks().len()), (0, 0));
+        assert!(t.failure_log.is_empty());
+        assert_eq!(w.phase(&task), "implement");
+        let told = w.bodies("returned", Some(&session));
+        assert_eq!(told.len(), 3, "now the worker goes on: {told:?}");
+        assert_eq!(told[2]["prs"][0]["head"], "h3");
+        // The next failure counts from the start.
+        reported(&w.env(), &unit, report_ms()).unwrap();
+        w.read_at(&monitor, "h4", "t1", PrState::Open, Ci::Pending);
+        w.read_at(&monitor, "h4", "t1", PrState::Open, Ci::Failing);
+        assert_eq!(w.queue.get(&task).unwrap().unwrap().bounces, 1);
+        assert_eq!(w.blocks(&task), Vec::<&str>::new());
+    });
+}
+
+/// `delete_worktree` leaves a unit `stopped`: the item keeps its phase and its place (FR-036), and what
+/// `list_queue` and the event name as its `unit` is enough to close it, as its session is listed no
+/// more.
+#[test]
+fn an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_unit() {
+    each(|w| {
+        let first = w.add("a", "one", None);
+        let next = w.add("a", "two", Some(&first));
+        let unit = w.start(&first);
+        w.units
+            .set_state(&UnitId::new(unit.clone()), UnitState::Stopped)
+            .unwrap();
+        w.advance();
+        assert_eq!(w.phase(&first), "plan");
+        assert_eq!(w.blocks(&first), ["worker_stopped"]);
+        assert_eq!(w.blocks(&next), Vec::<&str>::new(), "it only waits");
+        let told = w.bodies("item_blocked", None);
+        assert_eq!(told[0]["task"]["unit"], json!(unit), "{told:?}");
+        let before = w.queue.capacity().unwrap().of("c1");
+
+        let env = w.env();
+        let menv = MessageEnv {
+            messages: env.messages,
+            units: env.units,
+            now: w.now,
+        };
+        let close = |id: &str| {
+            let coordinator = Caller::Coordinator {
+                id: id.to_owned(),
+                session: "cs".to_owned(),
+            };
+            let args = json!({ "session": unit }).to_string();
+            serve_message(&menv, &coordinator, "close_unit", &args)
+        };
+        assert_eq!(close("c2").unwrap_err().code, "not_found");
+        close("c1").unwrap();
+        w.advance();
+        assert_eq!(w.phase(&first), "failed");
+        assert_eq!(w.blocks(&next), ["dependency"]);
+        assert_eq!(w.queue.capacity().unwrap().of("c1"), before + 1);
+    });
+}
+
+#[test]
+fn a_blocked_item_is_told_once_per_cause_and_the_mark_goes_with_its_cause() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let monitor = w.report(&task, 12);
+        let unit = UnitId::new(unit);
+        let told = || {
+            let mut causes: Vec<String> = w
+                .bodies("item_blocked", None)
+                .iter()
+                .map(|b| b["cause"].as_str().unwrap().to_owned())
+                .collect();
+            causes.sort();
+            causes
+        };
+        for (state, cause) in [
+            (UnitState::Failed, "worker_failed"),
+            (UnitState::Stopped, "worker_stopped"),
+        ] {
+            w.units.set_state(&unit, state).unwrap();
+            w.advance();
+            w.advance();
+            assert_eq!(w.blocks(&task), [cause]);
+        }
+        assert_eq!(told(), ["worker_failed", "worker_stopped"]);
+        w.units.set_state(&unit, UnitState::Running).unwrap();
+        w.advance();
+        assert_eq!(w.blocks(&task), Vec::<&str>::new());
+        w.read(&monitor, PrState::Closed, Ci::Passing);
+        assert_eq!(w.blocks(&task), ["pr_closed"]);
+        // It is still read, so one that is opened again counts.
+        assert!(w.prs.open().unwrap().iter().any(|m| m.id == monitor));
+        w.read(&monitor, PrState::Open, Ci::Pending);
+        assert_eq!(w.blocks(&task), Vec::<&str>::new(), "opened again");
+        // In the same second: no second event.
+        w.read(&monitor, PrState::Closed, Ci::Passing);
+        w.report(&task, 13);
+        assert_eq!(w.blocks(&task), Vec::<&str>::new(), "a newer one is open");
+        let lost = Projects {
+            lost: Some([unit.as_str().to_owned()].into()),
+            ..Projects::default()
+        };
+        advance(&w.env(), &lost).unwrap();
+        w.advance();
+        assert_eq!(w.blocks(&task), ["workspace_lost"]);
+        boot(&w.env()).unwrap();
+        assert_eq!(
+            told(),
+            [
+                "pr_closed",
+                "worker_failed",
+                "worker_stopped",
+                "workspace_lost"
+            ]
+        );
+        // Its monitor ends with its unit.
+        w.units.set_state(&unit, UnitState::Done).unwrap();
+        w.advance();
+        w.read(&monitor, PrState::Closed, Ci::Passing);
+        assert!(!w.prs.open().unwrap().iter().any(|m| m.id == monitor));
+        // A dependency that ended without its work: also for a task in TODO.
+        let first = w.add("b", "dep", None);
+        let next = w.add("b", "next", Some(&first));
+        cancel(&w.env(), "c1", &first).unwrap();
+        assert_eq!(w.blocks(&next), ["dependency"]);
+        // A later change of the item is no second mark (M1 re-review, F2).
+        w.call("c1", "reorder_task", json!({"task": next, "position": 0}))
+            .unwrap();
+        boot(&w.env()).unwrap();
+        assert_eq!(told().iter().filter(|c| *c == "dependency").count(), 1);
     });
 }

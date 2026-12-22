@@ -23,8 +23,8 @@ mod sandbox_real_support;
 use std::time::Duration;
 
 use sandbox_real_support::{
-    cli, cli_out, input_serial, open_session, seed, start_sandbox, wait_for_accept, SandboxSpec,
-    Terminal,
+    cli_out, input_serial, memory_kill_evidence, oom_kills, open_session, seed, start_sandbox,
+    wait_for_accept, SandboxSpec, Terminal,
 };
 
 const CONTAINER: &str = "micold-limits-probe";
@@ -32,19 +32,20 @@ const NETWORK: &str = "micold-limits-probe-net";
 /// Not 7727, and not any other probe's port: these tests may run beside each other.
 const PORT: u16 = 17732;
 
-/// Small enough that a single allocation passes it in well under a second, large enough that the
-/// daemon and a shell fit inside it comfortably — if the daemon itself could not run in this much,
-/// the test would be measuring the wrong death.
-const MEMORY_MIB: u64 = 256;
+/// Small enough that one allocation passes it in well under a second, large enough that the daemon,
+/// a shell and the page cache of what they read fit inside it with room to spare — if the daemon
+/// itself could not run in this much, the test would be measuring the wrong death. 256 MiB left no
+/// such room on CI runners (#2834): the cgroup sat at its limit and the kernel killed the session's
+/// shell before the probe ran.
+const MEMORY_MIB: u64 = 512;
 /// What the session tries to allocate. Twice the cap, in one string, so there is no gradual growth
 /// for the kernel to reclaim its way out of.
-const ASK_MIB: u64 = 512;
+const ASK_MIB: u64 = 1024;
 
-/// What `cli update` applies for a memory limit, plus the swap flag `argv::budget_args` does not
-/// pass.
+/// The memory limit as `argv::budget_args` passes it, plus the swap flag it does not pass.
 ///
 /// `--memory-swap` equal to `--memory` is what makes this a *memory* limit rather than a swap
-/// limit: Docker's default is twice the memory, so without it a 512 MiB allocation under a 256 MiB
+/// limit: Docker's default is twice the memory, so without it a 1 GiB allocation under a 512 MiB
 /// cap succeeds — slowly, on disk — and the test proves nothing while looking like it passed.
 /// The production argv does not pass it, so the failure it prevents is the test's, not the
 /// application's: see the note in `evidence/us4-limits.md`.
@@ -68,6 +69,11 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
     let home = std::env::var("HOME").unwrap_or_else(|_| "/tmp".into());
     let daemon_log = data.join("micold-ai-ide").join("micold-daemon.log");
 
+    // The limit is set when the container is created, as in the next test, and not applied to the
+    // running one with `update`: lowering a limit under a daemon that has just started makes the
+    // kernel reclaim and, failing that, kill inside the cgroup on the spot. CI's failures all show the
+    // session's first shell dying 0.2 s after it started and the probe going unanswered (#2834).
+    let flags = memory_flags();
     let _sandbox = start_sandbox(&SandboxSpec {
         container: CONTAINER,
         network: NETWORK,
@@ -76,17 +82,9 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
         project: &project,
         home: &home,
         survive_logout: false,
-        extra: &[],
+        extra: &flags,
     });
-
-    // Provisioning runs `npm install` in the container, which does not fit in this cap, so the
-    // daemon is provisioned first and the cap applied to the running container. That the limit is
-    // fixed at creation is the next test's subject, and the one after it.
     let (mut conn, catalog) = wait_for_accept(PORT).await;
-    let mut update = vec!["update".to_string()];
-    update.extend(memory_flags());
-    update.push(CONTAINER.to_string());
-    cli(&update.iter().map(String::as_str).collect::<Vec<_>>());
 
     // The limit reached the container, not just the argv (FR-015) -------------------------------
     let enforced = cli_out(&["inspect", "-f", "{{.HostConfig.Memory}}", CONTAINER]);
@@ -113,35 +111,75 @@ async fn sandbox_real_limits_stop_the_session_not_the_daemon() {
     // reported, so under a working limit the process is killed and the screen shows exactly what
     // the test asks for. It surfaced the moment the limit was not enforced (T098), which is the
     // one run where this probe had to be trustworthy.
-    let out = term
-        .run_within(
-            &format!("perl -e '$x = \"A\" x ({ASK_MIB} * 1024 * 1024); print \"ALLOCATED\\n\"'"),
-            Duration::from_secs(60),
-        )
-        .await;
-    assert!(
-        !out.contains("ALLOCATED"),
-        "a session allocated {ASK_MIB} MiB under a {MEMORY_MIB} MiB limit; got:\n{out}"
-    );
-    // Named, not merely non-empty. `!contains("ALLOCATED")` on its own is satisfied by a command
-    // that never ran at all — a missing interpreter, a quoting mistake, a session that dropped the
-    // input — so the probe has to show the shape of a death for its passing to mean anything.
-    eprintln!("the session's account of the limit being reached:\n{out}");
-    let died = out.contains("Killed") || out.to_lowercase().contains("out of memory");
-    assert!(
-        died,
-        "the session must show the process being stopped, not merely fail to print its success \
-         line — a silent absence is indistinguishable from a command that never ran; got:\n{out}"
-    );
+    let probe = format!("perl -e '$x = \"A\" x ({ASK_MIB} * 1024 * 1024); print \"ALLOCATED\\n\"'");
+    match term.try_run_within(&probe, Duration::from_secs(30)).await {
+        // The usual end: the kernel killed perl, the shell reported it and answered.
+        Some(out) => {
+            assert!(
+                !out.contains("ALLOCATED"),
+                "a session allocated {ASK_MIB} MiB under a {MEMORY_MIB} MiB limit; got:\n{out}"
+            );
+            // Named, not merely non-empty. `!contains("ALLOCATED")` on its own is satisfied by a
+            // command that never ran at all — a missing interpreter, a quoting mistake, a session
+            // that dropped the input — so the probe has to show the shape of a death for its
+            // passing to mean anything.
+            eprintln!("the session's account of the limit being reached:\n{out}");
+            let died = out.contains("Killed") || out.to_lowercase().contains("out of memory");
+            assert!(
+                died,
+                "the session must show the process being stopped, not merely fail to print its \
+                 success line — a silent absence is indistinguishable from a command that never \
+                 ran; got:\n{out}"
+            );
+        }
+        // The other end, in about one run in three on CI (#2834): the memory perl held is not
+        // free the instant it is killed, the daemon's next allocation meets the limit again, and
+        // the kernel's second victim is the session's shell (`oom_score_adj` +500, #2776), so
+        // nothing answers. That is still the limit stopping the session and not the daemon, which
+        // is the claim; what is left to show is that the kernel did it and the session comes back.
+        None => {
+            let kills = oom_kills(CONTAINER);
+            assert!(
+                kills >= 1,
+                "the probe got no answer and the kernel killed nothing, so the command never ran or \
+                 the session is stuck for another reason; screen:\n{}\n{}",
+                term.screen.all(),
+                memory_kill_evidence(CONTAINER)
+            );
+            assert!(
+                !term.screen.all().contains("ALLOCATED"),
+                "a session allocated {ASK_MIB} MiB under a {MEMORY_MIB} MiB limit"
+            );
+            eprintln!("the shell was stopped with the process (oom_kill={kills}); waiting for it");
+        }
+    }
 
-    // …and the session it happened in still works -----------------------------------------------
-    let alive = term.run("echo still-here").await;
+    // …and the session it happened in works again: the shell answers, as it does once the daemon has
+    // replaced one the kernel took with the process.
+    let mut alive = String::new();
+    for _ in 0..6 {
+        if let Some(out) = term
+            .try_run_within("echo still-here", Duration::from_secs(10))
+            .await
+        {
+            alive = out;
+            break;
+        }
+    }
     assert!(
         alive.contains("still-here"),
-        "the session must survive one of its processes being stopped; got:\n{alive}"
+        "the session must survive one of its processes being stopped; got:\n{alive}\n{}",
+        memory_kill_evidence(CONTAINER)
     );
 
-    // …and so does the daemon, on its own connection (FR-035's premise) -------------------------
+    // …and so does the daemon: the same process as before, still answering, and a second
+    // connection to it (FR-035's premise) -----------------------------------------------------
+    let log = std::fs::read_to_string(&daemon_log).unwrap_or_default();
+    assert_eq!(
+        log.matches("micold-daemon starting").count(),
+        1,
+        "the daemon must not have been killed and started again; log:\n{log}"
+    );
     assert_eq!(
         cli_out(&["inspect", "-f", "{{.State.Running}}", CONTAINER]),
         "true",

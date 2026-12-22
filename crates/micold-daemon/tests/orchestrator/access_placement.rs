@@ -1,6 +1,7 @@
 //! Where a coordinator's worker may go (#2816 T018; FR-022): a daemon of another version cannot take
 //! a token per task, so it is not offered, gets no order and no token, and the refusal is
 //! placement's own. The placement by author is in `access_gate.rs`, the actor in `access_start.rs`.
+// unix-only: the fixtures run `git`, a task socket and the POSIX stand-in CLI.
 #![cfg(unix)]
 
 use serde_json::{json, Value};

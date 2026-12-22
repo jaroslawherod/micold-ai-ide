@@ -15,10 +15,10 @@ use micold_core::client_api::messages::{
     ChecksState, ClientPermissionMode, ContentEntry, Daemon, DaemonDetail, DaemonStatus, DiffLine,
     DiffLineKind, ErrorCode, FileDiff, GithubIssue, Hunk, InterruptedTask, IssueStatus, JiraTicket,
     Location, LocationReview, LocationStatus, NewSessionKind, PendingConfirmation, PlanUsage,
-    PlanWindow, PrHead, Project, PullRequest, PullRequestState, ReviewComment, ReviewDecision,
-    ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind, SessionState,
-    Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome, StartupRunReason,
-    StartupRunReasonKind, StartupState, TerminalPosition,
+    PlanWindow, PrHead, ProcessState, Project, PullRequest, PullRequestState, ReviewComment,
+    ReviewDecision, ReviewEdit, ReviewMark, ServerBody, ServerMessage, Session, SessionKind,
+    SessionState, Settings, SettingsChange, Snapshot, StartupRun, StartupRunOutcome,
+    StartupRunReason, StartupRunReasonKind, StartupState, TerminalPosition,
 };
 use micold_core::client_api::permission::PermissionChoice;
 use micold_core::issue_types::LabelTypeEntry;
@@ -231,6 +231,16 @@ pub trait LinkDirectory: Send + Sync {
     }
     /// Kill a session and delete its record; `Ok` for an unknown one too (#2061).
     fn end_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        let _ = (daemon, session);
+        async { Err(unsupported()) }.boxed()
+    }
+    /// Stop a session's process and keep its record, conversation and worktree (#2814 FR-030):
+    /// [`Self::restart_session`] starts it again.
+    fn stop_session<'a>(
         &'a self,
         daemon: &'a str,
         session: &'a str,
@@ -1858,6 +1868,28 @@ impl InProcess {
             .map_err(missing)?;
         // Leaving drops the link: wait until the daemon has read the restart; a closed link or no
         // answer in time fails the request (`ok` promises the daemon read it).
+        conversation
+            .send(&ClientMsg::Ping { nonce: 1 })
+            .map_err(missing)?;
+        within(
+            LIST_DEADLINE,
+            answer(&mut conversation, |m| {
+                matches!(m, DaemonMsg::Pong { .. }).then_some(())
+            }),
+        )
+        .await
+    }
+
+    /// Stop a session's process; its record, conversation and worktree stay (#2814 FR-031).
+    async fn stop(&self, daemon: &str, session: &str) -> Result<(), ApiError> {
+        let (mut conversation, catalog) = self.welcome(daemon).await?;
+        let (_, summary) = find_session(&catalog, session).ok_or_else(|| no_session(session))?;
+        conversation
+            .send(&ClientMsg::SessionStop {
+                session: summary.id,
+            })
+            .map_err(missing)?;
+        // Leaving drops the link: wait until the daemon has read the stop.
         conversation
             .send(&ClientMsg::Ping { nonce: 1 })
             .map_err(missing)?;
@@ -4967,6 +4999,14 @@ impl LinkDirectory for InProcess {
         self.end(daemon, session).boxed()
     }
 
+    fn stop_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<(), ApiError>> {
+        self.stop(daemon, session).boxed()
+    }
+
     fn restart_session<'a>(
         &'a self,
         daemon: &'a str,
@@ -5698,6 +5738,20 @@ fn state(summary: &SessionSummary) -> SessionState {
     }
 }
 
+/// Whether the process of a session with `lifecycle` runs; [`state`] shows most of these as idle.
+fn process(lifecycle: &WireLifecycle) -> ProcessState {
+    match lifecycle {
+        WireLifecycle::Starting
+        | WireLifecycle::Restarting { .. }
+        | WireLifecycle::WaitingForMemory => ProcessState::Starting,
+        WireLifecycle::InterruptedResumable => ProcessState::Down,
+        // `state` says it of these.
+        WireLifecycle::Running | WireLifecycle::Idle | WireLifecycle::Failed { .. } => {
+            ProcessState::Up
+        }
+    }
+}
+
 /// The snapshot of `records` with the projects the online daemons `answered`. A daemon that gave
 /// no rows keeps the ones it had in `previous`, its sessions marked unreachable (FR-014a).
 pub fn snapshot_of(
@@ -5808,6 +5862,7 @@ fn add_project(out: &mut Snapshot, project: &ProjectSnapshot, daemon_id: &str) {
                 WireLifecycle::Failed { reason, .. } => Some(reason.clone()),
                 _ => None,
             },
+            process: process(&session.lifecycle),
         });
     }
 }
@@ -5987,6 +6042,8 @@ mod tests {
             env_received: Vec::new(),
             binding_notice: None,
             lost_to_oom: false,
+            context_tokens: None,
+            last_activity_at: None,
             input_serial: 0,
             live_shells: Vec::new(),
             attention_seq: 0,
@@ -6010,6 +6067,9 @@ mod tests {
             ),
             summary(2, WireLifecycle::Running),
             summary(3, WireLifecycle::WaitingForMemory),
+            summary(4, WireLifecycle::Starting),
+            summary(5, WireLifecycle::Restarting { attempts: 1 }),
+            summary(6, WireLifecycle::InterruptedResumable),
         ];
         let mut out = Snapshot::default();
         add_project(&mut out, &project, "d1");
@@ -6020,6 +6080,12 @@ mod tests {
         assert!(!out.sessions[0].waiting_for_memory);
         assert!(!out.sessions[1].waiting_for_memory);
         assert!(out.sessions[2].waiting_for_memory);
+        // #2814 FR-032: these look idle to the client, and no process answers.
+        let process: Vec<ProcessState> = out.sessions[1..].iter().map(|s| s.process).collect();
+        use ProcessState::{Down, Starting, Up};
+        assert_eq!(process, [Up, Starting, Starting, Starting, Down]);
+        let wire = serde_json::to_value(&out.sessions[5]).unwrap();
+        assert!(wire.get("process").is_none(), "{wire}");
     }
 
     /// #2778 D18: a coordinator's state area reaches the client tagged with its coordinator, so

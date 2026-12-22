@@ -96,3 +96,72 @@ that it was written first.
   the test commit
 - no test: that `board_tick` does not wait for the plan run, that `watch_pr` calls the check of F6, and that
   `cancel_as_user` and the removal of a coordinator park their pointers. They need a running orchestrator
+
+## M2
+
+### Cycle M2-1: the engine of the CI loop (T027, T028), then T034
+
+- test: `board/returns.rs`, committed with the types and no behaviour before the engine
+- red: 31 passed, 20 failed, each for the missing behaviour (`cargo test -p micold-core --lib orchestrator::board`)
+- green: the engine commit after it; `orchestrator::` in micold-core green
+- checked: without the exchange of FR-009 the five chain and generated-board tests fail, so they do find a lock-up
+- changed on purpose: the M1 rows "failed checks move nothing" and "a worker's end is the item's" are gone, as plan.md says
+
+### Cycle M2-2: the PR read (T029), then T035
+
+- red: `afca01fc1`, 6 of 13 failed. `d3156d011`, the two new board tests failed
+- green: `8ab665d49`; orchestrator suite 857 of 857
+
+### Cycle M2-3: parked sessions, reports, blocked items (T030, T031, T032), then T036 and T037
+
+- red: `30a127927`, `cargo test -p micold-daemon --test orchestrator -- board`: 29 passed, 15 failed, the 15 new ones. The
+  signatures were there as stubs
+- green: `00fc42d28`. The agent tools (`eae2768bd`) came after it: their catalog tests were changed with the code, no red kept
+
+### Cycle M2-4: the client contract (T032, T038)
+
+- red: before the code `every_frame_of_the_board_scenarios_prints_back_as_written` failed with
+  ``unknown variant `remove_task_dependency` ``. The jest reader was not run red
+- green: `c75f62983`
+
+### Cycle M2-5: the board (T033), then T039
+
+- red: at `c75f62983` `board.test.tsx`: 5 failed, 25 passed. The Playwright spec was not run
+  before the code. Run later, with `BoardItem.tsx` as before `0885728f9` and the rest of the branch: 3 of 5 failed, on
+  "Its worker is parked", "Returning" and the missing **Remove dependency**; 5 of 5 pass with it
+- green: `0885728f9`; 2321 jest, Chromium 36 of 36
+- found by a spec: the new button pushed Cancel to a second line, so `rtl.spec.ts` failed; the button is last now
+
+### Cycle M2-6: end-to-end (T026, T041)
+
+- K2: red not seen and green not seen: no kind here
+- `coordinator-journey.spec.ts` had to change: its worker asked after `report_pr`, and a worker in CI is parked now (D44). Green
+  in Chromium with the worker shown as parked; the coordinator stack specs: 8 of 8
+
+### Cycle M2-7: M1 re-review F2, F3, F5
+
+- F2: covered by the test of T032 that a cause is told once
+- F3: red, `a_restart_types_the_pointers_that_are_outstanding_once_for_each_reader` and
+  `a_parked_pointer_waits_ten_minutes_and_is_then_no_longer_outstanding`; green at `1539f5c36`, suite 874 of 874
+- F5: no test, one read of the directory in place of one per pointer
+- F1 and F4: not done, follow-ups in the ledger
+
+### Cycle M2-8: the findings of review A
+
+- F6, F8 and a head reset to a failed commit: red `3edbf697b`, 4 of 488 failed; green `f6bdc7fc4`
+- F1 to F5, F7 and the place that a move from IMPLEMENT to PLAN frees: red `b229eaff5`, 13 of 75 failed with the
+  signatures there as stubs. One of the 13, the returned worker that exits, failed on a wrong argument of the test itself;
+  corrected, it fails when `needed_units` gives nothing. Green `514b058b0`; orchestrator suite 880 of 880;
+  after the merge of origin/main 879, see the flaky test in the ledger's follow-ups
+- `report_done` that is refused after its `done` was stored now wakes the pull request poller: no test, `serve_messages`
+  has no fixture (as M1 re-review F4)
+
+### Cycle M2-9: the first kind run of K2 (run 51036460029, head fe7dc8cc1)
+
+- K2 and `the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees` failed, both on the test's side (D52, D53).
+  SC-005: parked after 4.1 s, 4.2 s, 19.7 s and 17.2 s; SC-003: back after 1.0 s, 1.0 s and 3.0 s
+- `close_unit` by the unit of `list_queue`: red, `not_found`, in
+  `an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_unit`; green with the change of `messages.rs`
+- Not seen yet: K2 past the question, and the changed queue test. The next kind run shows both
+- `failed_checks_return_an_item_once_and_the_third_time_block_it` failed once here (`checks_still_failed`): the tests took
+  a report's time 1 ms back, so a read just before it counted as made for it. The report's time is now after it (`report_ms`)

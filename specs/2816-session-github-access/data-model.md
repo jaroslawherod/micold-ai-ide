@@ -32,7 +32,7 @@ These change the link and client protocols, so each milestone that touches them 
 
 ## Stored state (orchestrator)
 
-Migration `0027_start_refusal.sql`, for `migrations/sqlite` and `migrations/postgres`: `queue_tasks.start_refusal`, nullable JSON of `AccessRefusal`.
+Migration `0028_start_refusal.sql`, for `migrations/sqlite` and `migrations/postgres`: `queue_tasks.start_refusal`, nullable JSON of `AccessRefusal`.
 
 - Set when a start of the task is refused with `access_missing`; the task stays in TODO and takes no place.
 - Cleared when the task starts, is cancelled, or a later start is refused for another reason.

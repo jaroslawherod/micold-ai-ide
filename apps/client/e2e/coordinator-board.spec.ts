@@ -22,11 +22,12 @@ test("every phase is a column with its count, limit and marks; every item names 
   await seedBoard(page);
   await expect(count(page, "todo")).toHaveText("3");
   await expect(count(page, "plan")).toHaveText("2/3");
-  await expect(count(page, "implement")).toHaveText("1/1");
-  await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Full");
-  await expect(count(page, "ci")).toHaveText("4/6");
+  await expect(count(page, "implement")).toHaveText("5/1");
+  await expect(page.getByTestId(`${boardColumn("implement")}-mark`)).toContainText("Over the limit");
+  await expect(count(page, "ci")).toHaveText("6/6");
+  await expect(page.getByTestId(`${boardColumn("ci")}-mark`)).toContainText("Full");
   await expect(page.getByTestId(`${boardColumn("ci")}-paused`)).toHaveText("1 paused");
-  await expect(count(page, "review_ship")).toHaveText("1/10");
+  await expect(count(page, "review_ship")).toHaveText("2/10");
   await expect(page.getByTestId("task-wait-p1")).toContainText("Paused: waits for a free place in Implement");
   await expect(page.getByTestId("task-wait-p8")).toContainText("Paused: waits for task p4");
   await expect(page.getByTestId("task-block-p2-question")).toContainText("Blocked: its worker waits for an answer");
@@ -101,7 +102,7 @@ test("on a phone one column shows at a time, behind a selector with the counts",
   await seedBoard(page);
   await expect(page.getByTestId(boardColumn("todo"))).toBeVisible();
   await expect(page.getByTestId(boardColumn("ci"))).toHaveCount(0);
-  await page.getByRole("radio", { name: "CI 4/6" }).click();
+  await page.getByRole("radio", { name: "CI 6/6" }).click();
   await expect(page.getByTestId("task-p4")).toBeVisible();
   await expect(page.getByTestId(boardColumn("todo"))).toHaveCount(0);
   // Nothing sticks out of a phone.

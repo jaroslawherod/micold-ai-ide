@@ -1187,7 +1187,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "close_unit",
         description: "Move one of your workers' units to done (coordinators only), by its \
-            session.",
+            session or by the unit that list_queue names.",
         properties: session_property,
         required: &["session"],
         read_only: false,
@@ -1264,8 +1264,9 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "set_task_after",
-        description: "Set or clear the task a queued or blocked task waits for (coordinators \
-            only); omit after to clear it. A blocked task whose cause is gone returns to queued.",
+        description: "Set or clear the task that a task of your queue comes after, also when it \
+            already started (coordinators only); omit after to clear it. A task blocked by the one \
+            it came after goes on.",
         properties: || {
             json!({
                 "task": {"type": "string", "minLength": 1},
@@ -1289,7 +1290,8 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "report_pr",
         description: "Report the pull request you opened (workers only): the runtime monitors \
-            it and tells you when its CI fails or changes are requested, so do not poll GitHub. \
+            it, so do not poll GitHub: end your turn. A `returned` event in your inbox says when \
+            its checks fail or changes are requested. Report it again after you pushed a fix. \
             repository is required when your project has several.",
         properties: || {
             json!({
@@ -1315,6 +1317,24 @@ const TOOLS: &[Tool] = &[
             })
         },
         required: &["plan"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "report_plan_invalid",
+        description: "Say that the recorded plan of a task in IMPLEMENT does not hold: the task goes \
+            back to PLAN with your reason and needs a new plan. A worker reports its own task; a \
+            coordinator names one of its queue in task.",
+        properties: || {
+            json!({
+                "reason": {"type": "string", "minLength": 1,
+                    "description": "What is wrong with the plan, at most 4 KiB."},
+                "task": {"type": "string",
+                    "description": "The task's id: required for a coordinator, not for a worker."},
+            })
+        },
+        required: &["reason"],
         read_only: false,
         destructive: false,
         shipped: true,
@@ -1601,10 +1621,24 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
             stop_sessions: optional_bool(args, "stop_sessions")?.unwrap_or(false),
             delete_branch: optional_bool(args, "delete_branch")?.unwrap_or(true),
         },
-        "ask_coordinator" | "report_done" | "read_inbox" | "answer_question"
-        | "escalate_question" | "close_unit" | "enqueue_task" | "list_queue" | "start_task"
-        | "reorder_task" | "set_task_after" | "cancel_task" | "report_pr" | "record_plan"
-        | "watch_pr" | "list_prs" | "get_pr" => Operation::Message {
+        "ask_coordinator"
+        | "report_done"
+        | "read_inbox"
+        | "answer_question"
+        | "escalate_question"
+        | "close_unit"
+        | "enqueue_task"
+        | "list_queue"
+        | "start_task"
+        | "reorder_task"
+        | "set_task_after"
+        | "cancel_task"
+        | "report_pr"
+        | "record_plan"
+        | "report_plan_invalid"
+        | "watch_pr"
+        | "list_prs"
+        | "get_pr" => Operation::Message {
             tool: tool.name,
             arguments: Value::Object(args.clone()),
         },

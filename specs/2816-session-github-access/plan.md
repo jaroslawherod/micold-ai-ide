@@ -14,7 +14,7 @@ A start that cannot commit or push is refused before anything is created, with e
 
 **Primary Dependencies**: existing crates only; no new one is planned
 
-**Storage**: the orchestrator's SQL store (SQLite or PostgreSQL), one nullable column in migration `0027`; daemon state in memory only
+**Storage**: the orchestrator's SQL store (SQLite or PostgreSQL), one nullable column in migration `0028`; daemon state in memory only
 
 **Testing**: `cargo test`, Jest, Playwright, and the kind suites of `crates/micold-e2e`
 
@@ -55,7 +55,7 @@ The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 2. The User Story 1 test on unchanged code. Its result decides whether the hand-over needs a fix (research R12).
 3. `access.rs` and `project_access.rs`: the decision and its token check.
 4. `DaemonFacts.git_author`, `placement::author`, and placement on daemons with an author.
-5. The gate in `coordinator_calls.rs`; `access_missing`; `start_capacity` with a project; migration `0027`.
+5. The gate in `coordinator_calls.rs`; `access_missing`; `start_capacity` with a project; migration `0028`.
 6. The board item's reason and links, English and Polish; the user guide.
 
 *Until M2 merges*, a worker over several repositories would pass this check and still get no token: `provision_workspace_of` sends no order. M1 therefore refuses every start on a project with several repositories, with the code `several_repositories` ([contract](contracts/mcp-tools.md)). Such starts work today, without GitHub access, so this takes them away between the two merges. The guide says so, and M2 removes the refusal.
@@ -152,7 +152,7 @@ crates/micold-core/src/
 ├── client_api/messages.rs
 └── protocol/{messages,version,routing}.rs
 crates/micold-daemon/
-├── migrations/{sqlite,postgres}/0027_start_refusal.sql   # new
+├── migrations/{sqlite,postgres}/0028_start_refusal.sql   # new
 ├── src/orchestrator/project_access.rs                    # new: the token check
 ├── src/orchestrator/issues.rs                            # new: read and file
 ├── src/orchestrator/{coordinator_calls,queue,start_flow,link_start,directory,projects,link,pr_watch}.rs
