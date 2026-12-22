@@ -186,9 +186,14 @@ coordinator_steps() {
       d7="$d"
       break
     fi
+    if [ $((i % 10)) = 1 ]; then
+      say "coordinator: C7 trace $i: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c '.runtime|{state,cause,attempts}') instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,p:.status.phase,r:.status.reason}]') pods $(cok get pods,pvc --no-headers 2>&1 | awk '{print $1":"$2$3}' | tr '\n' ' ')" >&2
+    fi
     sleep 2
   done
   if [ -z "$d7" ]; then
+    say "coordinator: C7 diagnostics: coordinator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | grep -E 'coordinator_pods|provisioning|listener_api' | cut -c12-260 | tail -40 | tr '\n' '|')" >&2
+    say "coordinator: C7 diagnostics: listener log $(k -n "$ns" logs deployment/micold-listener --tail=60 2>&1 | sed 's/\x1b\[[0-9;]*m//g' | cut -c1-240 | tr '\n' '|')" >&2
     say "coordinator: C7 diagnostics: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c .runtime)" >&2
     say "coordinator: C7 diagnostics: instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,s:.status}]')" >&2
     say "coordinator: C7 diagnostics: orchestrator log $(k -n "$ns" logs deployment/micold-orchestrator --tail=200 2>&1 | cut -c1-700 | tr '\n' '|')" >&2
