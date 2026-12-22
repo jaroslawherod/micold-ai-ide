@@ -70,7 +70,7 @@ A coordinator that starts a task on a project with no usable GitHub access or no
 5. **Given** the missing setting is then saved, **When** `start_task` is called again, **Then** the worker starts, with no restart of the daemon or orchestrator.
 6. **Given** a task refused for this reason, **When** a user opens the coordinator's page, **Then** the task shows the reason in the user's language and where to fix it.
 7. **Given** a coordinator calling `create_worktree` on a project with the token or author missing, **When** the call is made, **Then** it is refused with the same reason and creates nothing.
-8. **Given** a project with a token and no author, and two daemons able to take the task, only one with an author of its own, **When** `start_task` is called, repeatedly and also when the other daemon has more room, **Then** every worker starts on the daemon with the author and commits as that author. **When** that daemon has no room left, **Then** the refusal is `no_capacity`, not a missing author.
+8. **Given** a project with a token and no author, and two daemons able to take the task, only one with an author of its own, **When** `start_task` is called, repeatedly and also when the other daemon has more room, **Then** every worker starts on the daemon with the author and commits as that author. **When** that daemon has no room left, **Then** the refusal is `no_capacity`, not a missing author. **When** a coordinator calls `create_worktree` for the project and names the daemon with no author, **Then** it is refused for the missing author and creates nothing.
 9. **Given** a project whose saved token GitHub reports as invalid, or as unable to push to the repository, **When** `start_task` is called, **Then** it is refused as in scenario 1, naming the token by its name and never its value.
 10. **Given** a project with a token and an author while GitHub cannot be reached, **When** `start_capacity` is called for it, **Then** the token is reported as not verified, and **When** `start_task` is called, **Then** it is not refused for the token.
 
@@ -105,7 +105,7 @@ A user asks a coordinator to "add 1737 to the queue". The coordinator reads the 
 1. **Given** a coordinator that selected a project with a token, **When** it reads an issue by number, **Then** it gets the title, body, state and labels.
 2. **Given** a selected project with several repositories, **When** the coordinator reads or files an issue without naming the repository, or names one the project does not have, **Then** it is refused with a reason that lists the project's repositories, no confirmation is shown and no request reaches GitHub. With the repository named, the issue of that repository is read or filed.
 3. **Given** a coordinator filing an issue, **When** the user confirms, **Then** the issue exists on the project's repository and the coordinator gets its number and address.
-4. **Given** the same request, **When** the user declines or does not answer in time, **Then** nothing is sent to GitHub and the coordinator is told which of the two happened.
+4. **Given** the same request, **When** the user declines or does not answer before the prompt is withdrawn, **Then** nothing is sent to GitHub and the coordinator is told which of the two happened.
 5. **Given** a project the coordinator did not select, **When** it reads or files an issue there, **Then** it is refused and no request reaches GitHub.
 6. **Given** a coordinator that selected no project, one, or several with different authors, **When** its session commits in its state area, **Then** the commit succeeds with the runtime's fixed author, and with no project's author.
 
@@ -131,12 +131,13 @@ A user gives the orchestrator a token for one project. No record the system keep
 ### Edge Cases
 
 - **Empty**: no token stored at all; a project with no repository address; an author with only a name or only an email counts as missing, for the project's and for the daemon's author.
-- **Not on GitHub**: a project whose repository is not on GitHub is not refused for a missing token. An author is still required (FR-004).
+- **Not on GitHub**: a project whose repository is not on github.com (GitHub Enterprise included) is not refused for a missing token. An author is still required (FR-004).
 - **Author only on some daemons**: with no project author, the worker is started only on a daemon that has its own (FR-022, User Story 2 scenario 8).
 - **Daemon that does not report whether it has an author** (an older version): it counts as having none.
 - **Ambiguous token**: two tokens match the owner and none is mapped. The start is refused and the reason says to choose one.
 - **Rejected token**: GitHub answers that the token is invalid or cannot push to the repository. The start is refused, naming the token by its name only.
 - **GitHub unreachable or rate limited** during the check: the start is not refused for that; `start_capacity` reports the access as not verified.
+- **GitHub does not answer after an issue was confirmed**: the coordinator is told the issue may or may not exist; nothing is sent again by itself (FR-023).
 - **Several repositories, one without access**: the start is refused, naming that repository.
 - **Token replaced or removed while a worker runs**: the next git or `gh` command uses the new one, or fails naming the token (#2126 FR-010).
 - **Concurrency (Principle II)**: two workers of different projects on one daemon each use only their own project's token and author. A setting removed between `start_capacity` and `start_task` is caught by `start_task`.
@@ -156,20 +157,22 @@ A user gives the orchestrator a token for one project. No record the system keep
 - **FR-004**: Commits made by a worker MUST carry, as author and committer, the project's author, or the daemon's author when the project has none. When neither exists the author is missing and the start MUST be refused (FR-008). No author is ever made up, and an author a daemon only remembers from an earlier order does not count, because it is lost on restart.
 - **FR-005**: A commit made in a coordinator's state area, by the runtime or by the coordinator's own session, MUST succeed with the runtime's existing fixed author, whatever number of projects the coordinator selected and whatever authors they have. A missing project author MUST NOT stop a coordinator from starting.
 - **FR-006**: A coordinator MUST be able to read an issue by number, and to file an issue, on the projects it selected and on no other, through tools the orchestrator serves. No token is given to a coordinator's session. The tools MUST take the project and, as `report_pr` does, require the repository when the project has several; a missing or unknown repository MUST be refused with a reason before anything is asked of the user or GitHub.
-- **FR-007**: Filing an issue MUST wait for a user's confirmation that shows the repository, title and body. Without it nothing is sent.
+- **FR-007**: Filing an issue MUST wait for a user's confirmation that shows the repository, title and body. Without it nothing is sent. The confirmation follows the existing rules for agents' requests (#2349): after 60 seconds the coordinator is told it is still pending, the prompt stays answerable for 10 more minutes, an allow files the shown draft once, and a changed draft asks again. Any user who may answer agents' requests today may answer it; a viewer may not.
+- **FR-023**: When GitHub gives no answer after a confirmed filing, the coordinator MUST be told that the issue may or may not exist, and the filing MUST NOT be repeated without a new confirmation.
 
 **Preflight**
 
 - **FR-008**: `start_task`, and a coordinator's `create_worktree`, MUST refuse before creating a worktree, branch or session when the project has no usable token (for a GitHub repository) or its author is missing under FR-004 and FR-022. There is no way to bypass this check.
 - **FR-009**: The refusal MUST have a code of its own, distinct from `no_capacity`, MUST name the project or repository and every missing item, MUST say where to set each, and MUST NOT name a daemon or contain a credential. For a missing author it MUST name both places: the project's author setting, and the daemon configuration's git author with its user-guide page. Saying "the daemon configuration" in general does not name a daemon.
 - **FR-010**: A refused task MUST stay queued, take no capacity, and be startable as soon as the setting is saved.
-- **FR-011**: `start_capacity` MUST let a coordinator ask about a named project and MUST then report whether each item is present, missing or not verified, using the same decision as `start_task`. The author is missing when the project has none and every eligible daemon (FR-022) has none; when only some have one it is present. Called without a project it MUST answer as it does today.
-- **FR-012**: A token that GitHub reports as invalid, or as unable to push to the repository, MUST count as missing. A failure to reach GitHub MUST NOT.
+- **FR-011**: `start_capacity` MUST let a coordinator ask about a named project and MUST then report whether each item is present, missing or not verified, using the same decision as `start_task`. The author is missing when the project has none, every eligible daemon (FR-022) has none, and at least one daemon is eligible; with none eligible the author is reported as not verified and the answer is today's no-daemon answer. When only some eligible daemons have one it is present. Called without a project it MUST answer as it does today.
+- **FR-012**: A token that GitHub reports as invalid, or as unable to push to the repository, MUST count as missing. A failure to reach GitHub MUST NOT; no answer within 30 seconds, the orchestrator's existing limit for one GitHub request, is such a failure.
 - **FR-022**: When the project has no author, `start_task` and a coordinator's `create_worktree` MUST place the work only on a daemon that has an author of its own. A daemon is *eligible* when it passes every placement check of today (healthy, connected, current version, able to reach every repository of the work) except room.
   - When there are eligible daemons and none has an author, the start MUST be refused for the missing author (FR-008, FR-009).
   - When an eligible daemon has an author but none of those has room, the refusal MUST be `no_capacity`, as today, because no setting is missing.
   - When no daemon is eligible, the refusal MUST be the one given today.
-  - The orchestrator MUST know this before the start from what each daemon reports about its startup configuration every time it connects: only whether it has a complete author. It MUST NOT infer it from an author remembered from an earlier order.
+  - When the caller of `create_worktree` names a daemon, only that daemon counts: the call MUST be refused for the missing author when that daemon has none, whatever other daemons have.
+  - The decision MUST use each daemon's current startup configuration, and only whether it has a complete author; an author remembered from an earlier order MUST NOT count. An older daemon that cannot tell counts as having none.
 
 **Durability**
 
@@ -224,10 +227,22 @@ Chosen by the spec unit while fixing the review, also **to be confirmed by the o
 - Q: Which author do a coordinator's own commits use? → A: The runtime's fixed author. The state area is the coordinator's own record and not project work, and a coordinator may have no project or several with different authors (FR-005).
 - Q: What if only some daemons have an author and the project has none? → A: The work goes only to those; if they are full the answer is `no_capacity` (FR-022).
 
+Clarify round 1, all settled by the repository:
+
+- Q: How long does a request to file an issue wait for the user, and can one allow file it twice? → A: The existing rules: 60 seconds, then pending and answerable for 10 more minutes, one allow for one filing (FR-007). _(agent-resolved: specs/2349-mcp-late-confirmation/spec.md#FR-001, crates/micold-daemon/src/mcp/confirm.rs#CONFIRM_TIMEOUT)_
+- Q: Who may confirm it? → A: Whoever may answer agents' requests today, never a viewer (FR-007). _(agent-resolved: crates/micold-core/src/client_api/classify.rs#AnswerConfirmation)_
+- Q: What if GitHub does not answer a confirmed filing? → A: The result is unknown and is reported so; no automatic repeat (FR-023). _(agent-resolved: crates/micold-daemon/src/orchestrator/github_writes.rs#NoAnswer)_
+- Q: When does the token check give up on GitHub? → A: After 30 seconds, and the token is then not verified (FR-012). _(agent-resolved: crates/micold-daemon/src/orchestrator/github_writes.rs#TIMEOUT)_
+- Q: Does a GitHub Enterprise repository count as "on GitHub"? → A: No, only github.com does. _(agent-resolved: crates/micold-core/src/github.rs#GithubRepo::from_remote_url)_
+
 ## Delivery Constraints
 
 - Milestones are bundled into as few, larger pull requests as the plan allows.
 - Each milestone carries its own end-to-end test (FR-020).
+
+## In Scope beyond the orchestrator
+
+- The daemon reports whether its startup configuration has a complete author, for the decision in FR-022. Only that yes or no is reported, not the name or email.
 
 ## Out of Scope
 
@@ -241,6 +256,7 @@ Chosen by the spec unit while fixing the review, also **to be confirmed by the o
 ## Assumptions
 
 - No daemon reports today whether it has an author of its own; the report FR-022 needs is new. How it is carried is for the plan.
+- A coordinator's `create_worktree` takes a project and a branch today, no daemon. FR-022's rule for a named daemon, and its case in User Story 2 scenario 8, apply wherever a call can name one; the plan must say whether any can.
 - The daemon's author is the one in `[git] config_file` only. On a host or SSH daemon a session can also commit as the machine user's own git configuration; under FR-004 that does not count, so a project without an author is refused there unless that daemon's `config_file` is set. The plan must check that such a daemon's sessions then use that author.
 - Not checked: whether sessions on one daemon, which may run as the same system user, can reach each other's hand-over channel on purpose. The plan must settle this for FR-003 and User Story 5 scenario 2.
 - The kind stack's fake GitHub can accept an authenticated push and answer `gh auth status`; if it cannot, extending it is part of the first milestone.

@@ -13,8 +13,8 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-v4dqo7
 started: 2026-12-22
-phase: spec
-next_step: "Dispatch the round 3 spec review (model sonnet, fix diff from the round 2 snapshot; last counted round); then have the owner confirm D1 to D5"
+phase: plan
+next_step: "Dispatch the plan unit (tasks/plan.md); the owner has still to confirm D1 to D5"
 prs: []
 milestones: []
 tasks:
@@ -23,11 +23,11 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: in-review
+    state: done
     gates:
       - gate: ledger-schema
         status: run
-        result: "valid; round 2 fixes committed, awaiting round 3"
+        result: "valid; spec review CLEAN after round 3; clarify done in 2 rounds"
 decisions:
   - id: D1
     phase: clarify
@@ -59,6 +59,30 @@ decisions:
     answer: "Place only on a daemon that reports an author; none eligible has one: refuse for the author; those are full: no_capacity. To be confirmed by the owner"
     by: agent-resolved
     evidence: "spec unit, from round 2 finding F1; DaemonFacts and the capabilities carry no author today; placement.rs choose_daemon"
+  - id: D6
+    phase: clarify
+    question: "FR-007: how long does a filing wait for the user, how often may an allow be used, and who may answer?"
+    answer: "The existing confirmation rules: 60 s, then pending and answerable for 10 min; one allow files once; whoever may answer agents' requests today, never a viewer"
+    by: agent-resolved
+    evidence: "specs/2349-mcp-late-confirmation/spec.md FR-001, FR-002; crates/micold-daemon/src/mcp/confirm.rs; client_api/classify.rs AnswerConfirmation"
+  - id: D7
+    phase: clarify
+    question: "FR-023: GitHub does not answer a confirmed filing?"
+    answer: "Report the result as unknown; never repeat without a new confirmation"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/github_writes.rs NoAnswer"
+  - id: D8
+    phase: clarify
+    question: "FR-012: when does the token check give up on GitHub?"
+    answer: "After 30 s; the token is then not verified and the start is not refused for it"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/github_writes.rs TIMEOUT"
+  - id: D9
+    phase: clarify
+    question: "Does a GitHub Enterprise repository count as on GitHub?"
+    answer: "No, only github.com"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/github.rs GithubRepo::from_remote_url"
 reviews:
   - review: Spec review
     round: 1
@@ -72,6 +96,12 @@ reviews:
     snapshot: "278bf15b1a373f2ee3e4afeec8dd453a407151bf:1c0144c474237e8ef8cbe5ed4c81765e1a1e5933"
     head: b3a7b45a51fc657f0e7d03aa40fd44932876c9b1
     verdict: "CHANGES: 1 MAJOR, 2 MINOR; all fixed, none declined"
+  - review: Spec review
+    round: 3
+    scope: design
+    snapshot: not passed to the clarify unit
+    head: 7ea88b53878aa5b4cf41765fa2c213bdedb9bab0
+    verdict: "CLEAN: 3 MINOR (FR-011 none eligible, FR-022 named daemon, FR-022 wording and scope); all fixed in the clarify unit, no new round"
 declined: []
 handover: None.
 escalation: None.
