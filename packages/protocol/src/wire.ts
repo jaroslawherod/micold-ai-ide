@@ -68,10 +68,16 @@ function entity(e: Wire.Entity): Entity {
       return { type: "coordinator", value: e.value };
     case "project_repositories":
       return { type: "project-repositories", value: e.value };
+    case "project_board":
+      return { type: "project-board", value: e.value };
     case "question":
       return { type: "question", value: e.value };
     case "child":
       return { type: "child", value: e.value };
+    case "task":
+      return { type: "task", value: e.value };
+    case "pr":
+      return { type: "pr", value: e.value };
   }
 }
 
@@ -91,10 +97,16 @@ function entityRef(e: Wire.EntityRef): EntityRef {
       return { type: "coordinator", id: e.id };
     case "project_repositories":
       return { type: "project-repositories", id: e.id };
+    case "project_board":
+      return { type: "project-board", id: e.id };
     case "question":
       return { type: "question", id: e.id };
     case "child":
       return { type: "child", id: e.id };
+    case "task":
+      return { type: "task", id: e.id };
+    case "pr":
+      return { type: "pr", id: e.id };
   }
 }
 
@@ -109,8 +121,11 @@ export function snapshotFromWire(s: Wire.Snapshot): Snapshot {
     ...(s.provisioned?.length ? { provisioned: s.provisioned } : {}),
     ...(s.coordinators?.length ? { coordinators: s.coordinators } : {}),
     ...(s.project_repositories?.length ? { projectRepositories: s.project_repositories } : {}),
+    ...(s.project_boards?.length ? { projectBoards: s.project_boards } : {}),
     ...(s.questions?.length ? { questions: s.questions } : {}),
     ...(s.children?.length ? { children: s.children } : {}),
+    ...(s.tasks?.length ? { tasks: s.tasks } : {}),
+    ...(s.prs?.length ? { prs: s.prs } : {}),
   };
 }
 

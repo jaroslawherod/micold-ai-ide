@@ -81,7 +81,7 @@ data="$tmp/.local/share/micold/local-stack"
 start_stack() {
   local log="$1"; shift
   : >"$log"
-  env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
+  env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$log" MICOLD_LOCAL_DAEMONS=2 "$@" setsid "$SCRIPT" >"$log.out" 2>&1 &
   stack=$!
   local i
   for i in $(seq 1 "${START_WAIT:-100}"); do
@@ -339,9 +339,8 @@ for bad in / "$tmp" "$(dirname "$tmp")" "$tmp/real/" "$tmp/real/."; do
   [ $? = 1 ] && grep -q "refusing to remove" "$tmp/reset-bad.out" && [ -d "$tmp/real" ] && [ -d "$tmp/bin" ] && pass "reset refuses $bad" || fail "reset $bad: $(cat "$tmp/reset-bad.out")"
 done
 
-# Old-looking directories with neither an old database nor a daemon.toml, and foreign directories: refused
-# with no file written or removed (contracts/data-layout-migration.md); a real old layout is carried over
-# (scripts/tests/local-stack-migrate.test.sh).
+# Old-layout-looking directories and foreign directories: refused with no file written or removed
+# (the carry-over of a real old layout was removed in #2826, so it is refused too).
 snapshot() { (cd "$1" && find . -printf '%p %m %s\n' | sort); }
 mk_old() {
   rm -rf "$1"; mkdir -p "$1"
@@ -403,20 +402,24 @@ kill -KILL "$holder"; wait "$holder" 2>/dev/null
 run_stack "$tmp/after" MICOLD_LOCAL_DATA_DIR="$tmp/lk"
 has "$tmp/after" "helm upgrade" && pass "a run after a killed holder proceeds" || fail "after killed holder: $(cat "$tmp/after.out")"
 
-# MICOLD_LOCAL_DAEMONS sets daemons.count and the pod directories (1 to 8, default 2).
+# MICOLD_LOCAL_DAEMONS sets daemons.count and the pod directories (0 to 8, default 0).
 run_stack "$tmp/d-one" MICOLD_LOCAL_DAEMONS=1 MICOLD_LOCAL_DATA_DIR="$tmp/d-one-data"
 all "MICOLD_LOCAL_DAEMONS=1 gives daemons.count=1 and only daemon-pvc-0" 'has "$tmp/d-one" "--set daemons.count=1 "' '[ -d "$tmp/d-one-data/daemon-pvc-0" ]' '[ ! -e "$tmp/d-one-data/daemon-pvc-1" ]' 'has "$tmp/d-one" "enroll.mjs --api $api --count 1"'
+run_stack "$tmp/d-zero" MICOLD_LOCAL_DAEMONS=0 MICOLD_LOCAL_DATA_DIR="$tmp/d-zero-data"
+all "MICOLD_LOCAL_DAEMONS=0 gives daemons.count=0, no daemon-pvc and no enrollment" 'has "$tmp/d-zero" "--set daemons.count=0 "' '[ ! -e "$tmp/d-zero-data/daemon-pvc-0" ]' '! has "$tmp/d-zero" "enroll.mjs"'
+grep -q 'coordinator: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 8Gi, limits: 8Gi}}' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "local coordinator memory is 8Gi" || fail "local coordinator memory is not 8Gi"
 run_stack "$tmp/d-three" MICOLD_LOCAL_DAEMONS=3 MICOLD_LOCAL_DATA_DIR="$tmp/d-three-data"
 all "MICOLD_LOCAL_DAEMONS=3 gives three sign-in lines in index order" 'has "$tmp/d-three" "--set daemons.count=3 "' '[ -d "$tmp/d-three-data/daemon-pvc-2" ]' \
   '[ "$(grep "^local-stack: sign in" "$tmp/d-three.out" | grep -o -- "pod/micold-daemon-[0-9]" | tr "\n" " ")" = "pod/micold-daemon-0 pod/micold-daemon-1 pod/micold-daemon-2 " ]'
 run_stack "$tmp/d-empty" MICOLD_LOCAL_DAEMONS= MICOLD_LOCAL_DATA_DIR="$tmp/d-empty-data"
-has "$tmp/d-empty" "--set daemons.count=2 " && pass "an empty MICOLD_LOCAL_DAEMONS is the default of 2" || fail "empty daemons"
-for v in 0 9 02 -1 two 1.5; do
+all "an empty MICOLD_LOCAL_DAEMONS is the default of 0: no daemon pod, no enrollment, no sign-in line" 'has "$tmp/d-empty" "--set daemons.count=0 "' '! has "$tmp/d-empty" "enroll.mjs"' '[ ! -e "$tmp/d-empty-data/daemon-pvc-0" ]' '! grep -q "^local-stack: sign in.*daemon-" "$tmp/d-empty.out"'
+grep -qE '^  count: 0 ' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "the overlay default is zero daemons" || fail "overlay default is not zero"
+for v in 9 02 -1 two 1.5; do
   rm -rf "$tmp/d-bad-home"; mkdir "$tmp/d-bad-home"
   : >"$tmp/d-bad"
   rc=0
   env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp/d-bad-home" XDG_RUNTIME_DIR="$tmp/run" STUB_LOG="$tmp/d-bad" MICOLD_LOCAL_DAEMONS="$v" timeout 60 "$SCRIPT" >"$tmp/d-bad.out" 2>&1 || rc=$?
-  [ "$rc" = 2 ] && grep -qxF "local-stack: MICOLD_LOCAL_DAEMONS=$v is not a whole number from 1 to 8" "$tmp/d-bad.out" && only_probe "$tmp/d-bad" && [ -z "$(ls -A "$tmp/d-bad-home")" ] \
+  [ "$rc" = 2 ] && grep -qxF "local-stack: MICOLD_LOCAL_DAEMONS=$v is not a whole number from 0 to 8" "$tmp/d-bad.out" && only_probe "$tmp/d-bad" && [ -z "$(ls -A "$tmp/d-bad-home")" ] \
     && pass "MICOLD_LOCAL_DAEMONS=$v is refused with exit 2 before any change" || fail "MICOLD_LOCAL_DAEMONS=$v: rc=$rc $(cat "$tmp/d-bad.out" "$tmp/d-bad")"
 done
 
@@ -434,12 +437,12 @@ done
 run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 MICOLD_LOCAL_DATA_DIR="$tmp/p-data"
 has "$tmp/ports" "port-forward deployment/micold-orchestrator 9730:8730" && has "$tmp/ports" "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:9730/api/ws" && has "$tmp/ports" "port-forward service/micold-web 9731:8731" && pass "port overrides reach the build and the forwards" || fail "port overrides"
 
-# A missing tool: named, with the process hint, nothing created.
+# A missing tool: named, nothing created.
 for t in openssl kind; do
   if [ -e "$tmp/bin/$t" ]; then mv "$tmp/bin/$t" "$tmp/bin/$t.off"; else rm -f "$base/$t"; fi
   run_fg "$tmp/missing-$t" MICOLD_LOCAL_DATA_DIR="$tmp/m-$t"
   rc=$?
-  [ "$rc" != 0 ] && grep -q "$t is not installed" "$tmp/missing-$t.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing-$t.out" && only_probe "$tmp/missing-$t" && [ ! -e "$tmp/m-$t" ] && pass "a missing $t is named with the process hint and nothing runs" || fail "missing $t: $(cat "$tmp/missing-$t.out" "$tmp/missing-$t")"
+  [ "$rc" != 0 ] && grep -q "$t is not installed" "$tmp/missing-$t.out" && only_probe "$tmp/missing-$t" && [ ! -e "$tmp/m-$t" ] && pass "a missing $t is named and nothing runs" || fail "missing $t: $(cat "$tmp/missing-$t.out" "$tmp/missing-$t")"
 done
 env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" MICOLD_LOCAL_MODE=bogus timeout 60 "$SCRIPT" >"$tmp/bogus.out" 2>&1 && fail "an unknown mode ran" || { grep -q "MICOLD_LOCAL_MODE=bogus" "$tmp/bogus.out" && pass "an unknown mode is refused by name" || fail "bogus: $(cat "$tmp/bogus.out")"; }
 

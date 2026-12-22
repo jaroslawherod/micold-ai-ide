@@ -73,6 +73,9 @@ pub enum TokenFailure {
     UnknownUpstream,
     /// A project's default prompt is refused (#2277, FR-016, FR-018); nothing was stored.
     Prompt(micold_core::prompt_template::ProjectPromptRefusal),
+    /// A limit or rule of a project's board is out of its range (#2814, FR-012); nothing was
+    /// stored.
+    Kanban(micold_core::orchestrator::kanban::InvalidKanban),
     /// No such coordinator (#2451).
     UnknownCoordinator,
     /// A project request refused for `reason` (#2277: `unknown_project`, `still_placed`,
@@ -101,6 +104,7 @@ impl fmt::Display for TokenFailure {
             Self::UpstreamNameTaken => f.write_str("an upstream credential of this name exists"),
             Self::UnknownUpstream => f.write_str("no such upstream credential"),
             Self::Prompt(refusal) => refusal.fmt(f),
+            Self::Kanban(refusal) => refusal.fmt(f),
             Self::ProjectRefused { reason, names } if names.is_empty() => f.write_str(reason),
             Self::ProjectRefused { reason, names } => write!(f, "{reason}: {}", names.join(" ")),
         }
@@ -115,6 +119,9 @@ impl TokenFailure {
         }
         if let Self::Prompt(refusal) = self {
             return ServerMessage::refused(id, refusal.reason(), self.to_string());
+        }
+        if let Self::Kanban(_) = self {
+            return ServerMessage::refused(id, "invalid_kanban", self.to_string());
         }
         let code = match self {
             Self::Refused(TokenRefusal::InvalidName) => ErrorCode::InvalidName,
@@ -138,6 +145,7 @@ impl TokenFailure {
             Self::ConfirmRequired(_)
             | Self::Invalid(_)
             | Self::Prompt(_)
+            | Self::Kanban(_)
             | Self::ProjectRefused { .. } => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
             Self::EnvName(refusal) => match refusal {
@@ -219,6 +227,16 @@ pub struct TokenService {
     pub(super) coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore,
     /// The coordinators' messages (#2778 M3, migration 0023), on the same store.
     pub(super) messages: Arc<super::db::messages::SqlMessageStore>,
+    /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
+    pub(super) queue: Arc<super::db::queue::SqlQueueStore>,
+    /// What a board change still has to tell (#2814).
+    pub(super) outbox: super::outbox::Outbox,
+    /// Held by the run that posts plans (#2814): one at a time in this process.
+    pub(super) posting: std::sync::Mutex<()>,
+    /// The PR monitors (#2778 M6, migration 0025), on the same store.
+    pub(super) prs: Arc<super::db::pr_monitors::SqlPrStore>,
+    /// Wakes the PR poller: a monitor was registered (#2778 M6).
+    pub(super) prs_wake: Arc<tokio::sync::Notify>,
     pub(super) files: ValueFiles,
     /// The upstream credentials of the MCP relay (#2175 M16), on the same store.
     pub upstreams: super::upstreams::UpstreamService,
@@ -265,6 +283,17 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            queue: Arc::new(super::db::queue::SqlQueueStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            )),
+            outbox: Default::default(),
+            posting: Default::default(),
+            prs: Arc::new(super::db::pr_monitors::SqlPrStore::new(
+                Arc::clone(&db),
+                tenant.clone(),
+            )),
+            prs_wake: Arc::new(tokio::sync::Notify::new()),
             coordinator_runtime: super::db::coordinator_runtime::SqlCoordinatorRuntimeStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

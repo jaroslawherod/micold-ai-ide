@@ -16,7 +16,7 @@ listener:
 daemonTemplates:          # rendered as DaemonTemplate objects; default one from these values
   default:
     image: ""             # empty: the release's daemon image
-    roles: {coordinator: {cpuMilli: 1000, memoryBytes: 2147483648}, worker: {cpuMilli: 4000, memoryBytes: 6442450944}}
+    roles: {coordinator: {cpu: {requests: "1", limits: "1"}, memory: {requests: 2Gi, limits: 2Gi}}, worker: {cpu: {requests: "4", limits: "4"}, memory: {requests: 6Gi, limits: 6Gi}}}
     storage: {size: 5Gi, className: "", retention: delete}
     allowedSecrets: []
     maxInstances: 4       # per template: each DaemonTemplate counts only its own instances

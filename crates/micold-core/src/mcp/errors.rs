@@ -186,6 +186,120 @@ pub const REFUSALS: &[Refusal] = &[
         "ask the user with escalate_question, or answer the worker",
     ),
     row(
+        "unknown_task",
+        ErrorCategory::NotFound,
+        "no such task in the coordinator's queue",
+        "call list_queue for the task ids",
+    ),
+    row(
+        "task_running",
+        ErrorCategory::Conflict,
+        "the task already started",
+        "nothing to do; its worker reports done when it finishes",
+    ),
+    row(
+        "task_finished",
+        ErrorCategory::Conflict,
+        "the task is done, failed or cancelled",
+        "enqueue a new task if more work is needed",
+    ),
+    row(
+        "task_blocked",
+        ErrorCategory::Conflict,
+        "the task is blocked: the task it waits for did not succeed, or its project left the selection",
+        "change its edge with set_task_after, ask the user to select the project again, or cancel it",
+    ),
+    row(
+        "task_waiting",
+        ErrorCategory::Conflict,
+        "the task waits for another task that has not succeeded yet",
+        "start the task it waits for, or clear the edge with set_task_after",
+    ),
+    row(
+        "dependency_cycle",
+        ErrorCategory::InvalidInput,
+        "after would make the task wait for itself",
+        "pick a task that does not wait for this one",
+    ),
+    row(
+        "empty_plan",
+        ErrorCategory::InvalidInput,
+        "the plan is blank",
+        "write your plan in plan",
+    ),
+    row(
+        "wrong_phase",
+        ErrorCategory::Conflict,
+        "the task is not in the phase this call is for",
+        "do first what the message says; nothing was stored",
+    ),
+    row(
+        "coordinator_record_plan",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator has no plan to record",
+        "let the task's worker record its plan",
+    ),
+    row(
+        "empty_brief",
+        ErrorCategory::InvalidInput,
+        "the brief is blank",
+        "write the worker's first prompt in brief",
+    ),
+    row(
+        "queue_full",
+        ErrorCategory::Conflict,
+        "the queue holds 200 unfinished tasks",
+        "cancel or finish tasks before adding more",
+    ),
+    row(
+        "worker_queue",
+        ErrorCategory::RefusedByPolicy,
+        "only a coordinator has a task queue",
+        "ask your coordinator with ask_coordinator",
+    ),
+    row(
+        "worker_pr",
+        ErrorCategory::RefusedByPolicy,
+        "only a coordinator watches or lists pull requests",
+        "report your pull request with report_pr",
+    ),
+    row(
+        "coordinator_report_pr",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator has no unit to report a pull request for",
+        "register it with watch_pr",
+    ),
+    row(
+        "invalid_pr",
+        ErrorCategory::InvalidInput,
+        "a pull request number is 1 or more",
+        "give the pull request's number",
+    ),
+    row(
+        "not_in_unit",
+        ErrorCategory::RefusedByPolicy,
+        "the pull request is for a project or repository outside this unit",
+        "report it from a worker whose task names that project, or tell the coordinator",
+    ),
+    row(
+        "pr_watched_elsewhere",
+        ErrorCategory::RefusedByPolicy,
+        "another coordinator already monitors this pull request",
+        "tell your coordinator; nothing was linked",
+    ),
+    row(
+        "unknown_repository",
+        ErrorCategory::NotFound,
+        "the project has no repository with that label",
+        "use a repository label of the project (list_projects)",
+    ),
+    row(
+        "unknown_pr",
+        ErrorCategory::NotFound,
+        "no monitored pull request has that project, repository and number",
+        "call list_prs for the monitored pull requests",
+    ),
+    row(
         "worker_create_session",
         ErrorCategory::RefusedByPolicy,
         "a worker may not create sessions",
@@ -287,6 +401,8 @@ pub struct OpError {
     pub confirmation: Option<ConfirmationFailure>,
     /// A code from [`REFUSALS`] more specific than the category's own row.
     pub code: Option<&'static str>,
+    /// What has no free place on the board (#2814), for a `no_capacity`.
+    pub full: Option<Value>,
 }
 
 impl OpError {
@@ -296,6 +412,7 @@ impl OpError {
             message: message.into(),
             confirmation: None,
             code: None,
+            full: None,
         }
     }
 
@@ -313,6 +430,7 @@ impl OpError {
                 id: Some(id),
             }),
             code: None,
+            full: None,
         }
     }
 
@@ -363,6 +481,7 @@ impl OpError {
                 id: None,
             }),
             code: None,
+            full: None,
         }
     }
 
@@ -403,6 +522,13 @@ impl OpError {
     pub fn with_code(mut self, code: &'static str) -> Self {
         debug_assert!(refusal(code).is_some(), "no refusal row for {code}");
         self.code = Some(code);
+        self
+    }
+
+    /// This failure with what has no free place on the board (#2814): the `full` of a
+    /// `no_capacity`.
+    pub fn with_full(mut self, full: Option<Value>) -> Self {
+        self.full = full;
         self
     }
 
@@ -457,6 +583,9 @@ pub fn tool_failure(error: &OpError) -> Value {
     if let Some(confirmation) = error.confirmation {
         detail["confirmation"] =
             serde_json::to_value(confirmation).expect("a confirmation always serialises");
+    }
+    if let Some(full) = &error.full {
+        detail["full"] = full.clone();
     }
     json!({
         "content": [{"type": "text", "text": error.to_string()}],

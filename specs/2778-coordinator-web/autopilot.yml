@@ -8,10 +8,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/project-thread-vj56up
+worktree_branch: claude/project-thread-92jxgq
 started: 2026-12-20
 phase: milestones
-next_step: "M4 review round 2 (prompts /tmp/scratch-2778/review-r2-*-prompt.txt), then open the M4 PR; T055 ticks when CI runs Firefox and WebKit green"
+next_step: "M5+M6 re-review round 2 (sonnet) of fix commit 0909949e9 on PR 2793; CI on the part 7 red-CI fix head (chromium stack US10, journey store race); shell suites red only on main SKILL.md line ceiling (PR 2799), merge main after it lands; then T057/T058/T067/T068/T074/T078"
 milestone_size_note: "Every milestone exceeds 10 tasks (M1 18, M2 15, M3 11, M4 11, M5 12, M6 11) because each includes its failing gate, table tests, docs and green run; no split leaves both halves observable; M2 stays whole because a workspace without its precedence layer leaves repository deny rules unenforced (FR-093) (milestones.md rule 3)"
 prs:
   - pr: 2784
@@ -60,16 +60,43 @@ milestones:
     state: running
     previous_merge_sha: b72e33fd31a8205327e83263c51ec5334a42bd7a
   - id: M5
-    tasks: TBD
+    tasks: T056-T067
     tier: full
     deliverable: "Task queue: durable, ordered (priority hint), started by the coordinator with start_task, capacity_free event without polling, queue tab"
-    state: queued
+    state: running
+    scope_note: "M5 and M6 ship in one branch and one PR (jaro: fewer CI round trips); built on M4 (PR 2789, unmerged)"
+    start_gate_note: "T056: Playwright and the process stack lower the start gate with MICOLD_LOCAL_START_GATE_PER_UNIT_MIB (local-stack.sh), seeded as [session.start_gate] per_unit_mib by seed-catalog.sh SEED_START_GATE_PER_UNIT_MIB; a value above the host's memory (10000000) gives worker_cap 1 (max(1, (limit - reserve) / per_unit)), and the orchestrator's placement room() refuses a second worker with no_capacity whatever the gate mode; kind e2e sets the same per_unit_mib per daemon"
   - id: M6
-    tasks: TBD
+    tasks: T068-T078
     tier: full
     deliverable: "PR monitors (shared poller, events, ready to close) and the full journey"
     state: queued
+    previous_merge_sha: b38e7406f
 tasks:
+  - id: T056,T059,T061
+    unit: milestone unit M5+M6
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-core --lib orchestrator::queue"
+        status: run
+        result: 8 passed
+      - gate: "scripts/tests/chart-local.test.sh"
+        status: excluded
+        reason: "needs helm and kind; the seed lines all carry SEED_START_GATE_ and are stripped from the production comparison; CI runs it"
+  - id: T060,T062
+    unit: milestone unit M5+M6
+    model: opus
+    effort: high
+    state: running
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator queue::"
+        status: run
+        result: "9 passed on SQLite (migration, enqueue, claim once, version, positions, capacity counter; service: capacity_free once per version and not doubled while unacked, none to a coordinator not running, failed task blocks dependent, blocked twice two task_blocked, boot links or requeues and starts nothing, unselected project blocks until reselected); PostgreSQL skipped locally, CI runs it"
+      - gate: "cargo clippy -p micold-daemon -p micold-core --all-targets -D warnings"
+        status: run
+        result: clean
   - id: T003,T004,T008
     unit: milestone unit M1
     model: opus
@@ -237,6 +264,79 @@ tasks:
       - gate: "kind e2e coordinator::messages"
         status: excluded
         reason: "not runnable here; CI runs it"
+  - id: "T062-wiring,T063,T064,T065,T058,M4-followup"
+    unit: "milestone unit M5+M6 2778 part 2"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator -- queue:: messages::; cargo test -p micold-core --lib client_api mcp::; cargo test -p micold-core --test main mcp_tools_catalog; cargo test -p micold-daemon --test mcp_audit_log --test mcp_binding_spawn"
+        status: run
+        result: "31 then 15 (ws) orchestrator, 105 client_api, 35 mcp, 69 catalog, 12 + 21 pass"
+      - gate: "jest protocol project; jest apps/client tests/coordinators tests/i18n; client lint, typecheck"
+        status: run
+        result: "413 protocol, 215 client pass; lint and typecheck clean"
+      - gate: "playwright pseudo, rtl, screenshots coordinator cases, chromium"
+        status: run
+        result: "4 passed"
+      - gate: "playwright stack coordinator-queue.spec.ts, coordinator-children.spec.ts (incl. the new asker-gone case), chromium"
+        status: run
+        result: "5 passed"
+      - gate: "playwright stack on firefox and webkit"
+        status: excluded
+        reason: "Firefox and WebKit are not installable in the cloud container; CI runs them"
+  - id: "T070,T071,T073,T074-server"
+    unit: "milestone unit M5+M6 2778 part 3"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-core --lib orchestrator::pr_monitor; cargo test -p micold-daemon --test orchestrator pr_monitors; cargo test -p micold-core --test main mcp_tools_catalog; cargo test -p micold-core --lib mcp::errors; cargo test -p micold-daemon --test mcp_audit_log --test mcp_binding_spawn; cargo clippy -p micold-core -p micold-daemon --all-targets -D warnings; cargo fmt"
+        status: run
+        result: "7, 6 (SQLite; PostgreSQL skipped locally, CI runs it), 69, 10, 12 + 21 pass; clippy and fmt clean"
+      - gate: "kind e2e coordinator::prs (T068), Playwright (T069)"
+        status: excluded
+        reason: "not written yet; next unit"
+  - id: "T075,T072,T068,T069-written,T076,T077"
+    unit: "milestone unit M5+M6 2778 part 4"
+    model: opus
+    effort: high
+    state: done
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator pr_monitors; cargo test -p micold-core --lib client_api; cargo test -p micold-core --test main client_api; cargo test -p micold-e2e --lib fake_github; cargo clippy -p micold-e2e --all-targets -D warnings; cargo check --workspace --all-targets; cargo fmt --check; scripts/api-types.sh"
+        status: run
+        result: "7, 105, 11, 4 pass; clippy, check, fmt clean; schema and TS regenerated"
+      - gate: "jest protocol project; jest apps/client tests/coordinators tests/i18n; client lint, typecheck"
+        status: run
+        result: "413 protocol, 225 client pass (prChip.test.tsx new); lint, tsc clean"
+      - gate: "playwright stack coordinator-prs.spec.ts, coordinator-children.spec.ts, chromium"
+        status: run
+        result: "5 passed"
+      - gate: "playwright stack coordinator-journey.spec.ts, chromium"
+        status: run
+        result: "RED: after the user answers, the queue-started worker gets no read_inbox pointer, so its @await step never resumes and report_done never runs (child stays working)"
+      - gate: "kind e2e coordinator::prs (T068)"
+        status: excluded
+        reason: "not runnable in the cloud container; written and clippy-clean, CI runs it"
+  - id: "T069-fix (journey)"
+    unit: "milestone unit M5+M6 2778 part 5"
+    model: opus
+    effort: high
+    state: done
+    note: "Cause: the pointer was delivered; the worker's read_inbox answer row named request_id reply:<question uuid> (D21's stored key), not the id it asked under, so the @await step never matched and report_done never ran. Answer rows and coordinator notices now carry the question's request_id (messages.rs asked_request_id); contract and drift-M6 updated."
+    gates:
+      - gate: "cargo test -p micold-daemon --test orchestrator messages::"
+        status: run
+        result: "red 2 (reply:<uuid> != rq-journey-1, notice r1) then 23 pass"
+      - gate: "playwright stack coordinator-journey, -children, -queue, -prs, chromium"
+        status: run
+        result: "7 passed"
+      - gate: "cargo fmt --check; cargo clippy -p micold-core -p micold-daemon -p micold-e2e --all-targets -D warnings; jest tests/coordinators tests/i18n; client lint, typecheck"
+        status: run
+        result: "clean; 223 jest pass"
+      - gate: "kind e2e (T057, T058 via T067; T068), stack on firefox and webkit (T078)"
+        status: excluded
+        reason: "kind and Firefox/WebKit are not runnable in the cloud container; CI runs them"
   - id: S
     unit: spec unit
     model: opus
@@ -248,6 +348,12 @@ tasks:
         status: run
         result: round 1 CHANGES, fixed in af6faf4; round 2 CLEAN (2 MINOR, folded in by the clarify unit)
 decisions:
+  - id: D25
+    phase: implement
+    question: "T063 asks for queue RoleRows in micold-core policy.rs; T065 for drag reorder"
+    answer: "As D21 for the message tools: the queue tools ship as Operation::Message, and the orchestrator refuses a worker with the refusal row worker_queue (errors.rs) rather than a configurable RoleRow (a queue call from a worker has nothing to warn about). Reorder is Up/Down buttons per row (keyboard and screen-reader reachable, one reorder_queue_task each) instead of drag; recorded in drift-M5.md."
+    by: agent
+    evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs serve_queue; crates/micold-core/src/mcp/errors.rs worker_queue; apps/client/src/features/coordinators/QueuePane.tsx"
   - id: D21
     phase: implement
     question: "message_state.answer_id: the answer row's id is only known after its insert, but first-answer-wins must claim before the answer is stored (else a losing answer row would be delivered)"
@@ -392,6 +498,36 @@ decisions:
     answer: "Follow spec US12 s6 (approved by jaro): a viewer sees the read-only notice and then Settings > Projects read only, each registry project's repositories group alone with the harness marked and no control (SettingsPage ViewerSettings, OrchestratorProjects ViewerProjectRepositories); jest tests/sidebar/readOnly.test.tsx."
     by: orchestrator
     evidence: "spec.md US12 s6; PR 2786 CI run 50666281107"
+  - id: D26
+    phase: implement
+    question: "First kind run of the coordinator suite (run 50786299418, job 156731261112): prs, queue and tools red"
+    answer: "prs: the poller found no repository for a project registered from a daemon's clone (no stored URL) and sent nothing; pr_watch::repository_url_of falls back to the URL the remote: identity names. queue: after a ends failed, b is blocked and c runs, so no task was startable and capacity_free (correctly) never went out; the case enqueues an independent task first and asserts the event names it. tools: earlier cases (prs, queue, messages' misses) left worker sessions running on local-0, so placement by load put all three on local-1; those cases now end their workers (tools::end_workers)."
+    by: agent
+    evidence: "pr_watch::tests::a_project_with_no_stored_url_is_read_at_the_repository_its_identity_names (compile red, then green); fake-github request log showed no /graphql; daemon-0 log: both queue tasks started, a deleted"
+  - id: D27
+    phase: implement
+    question: "Kind run 50793434521 (job 156765399518, head 9ab0bddc4): all five coordinator cases refused no_capacity at their first start"
+    answer: "Not e468bb2e2 (own_cgroup): 526388323 carried it and its kind run placed workers; the code up to each first start is unchanged since, so a reading that varies by runner refused. Placement room() refuses above the daemon's load limit whatever the gate mode, and a daemon reads the whole host's /proc/loadavg against its 4 cores, which a kind runner busy with the cluster and the previous suites exceeds. ci/e2e.yaml now seeds max_load 1000000.0 (daemons.startGateMaxLoad -> SEED_START_GATE_MAX_LOAD -> [session.start_gate] max_load), as it pins the gate mode; own_cgroup is kept for the process-stack US10 cap on GitHub runners."
+    by: agent
+    evidence: "kt logs of runs 50786299418 and 50793434521: identical chart, suites and timing; local-stack.test.sh seed check red then green; cause not observable in the job log (no daemon facts printed), so unverified until the next kind run"
+  - id: D28
+    phase: implement
+    question: "Kind run 50802896467 (job 156812154765, head f9b8dcc88): messages and prs panicked 'no worker landed on the first daemon in four starts'; queue failed at queue.rs:177 on a task_blocked event for beta"
+    answer: "messages/prs: D26's end_workers in worker_on_first_daemon ended each worker that landed on local-1 at once. The coordinator runs on local-0, so local-1 was back to the lighter daemon at every start and placement (least loaded, ties by id) put all four there. The helper now keeps those workers running until a start lands on local-0 (local-1's load ties or passes local-0's; the tie goes to local-0), reads the landing daemon from the client API instead of waiting 60 s for a binding file, ends the extras after, and names where each start landed when it fails (six starts). queue: test expectation wrong, not a runtime bug: beta's task_blocked (a failed) is still unacknowledged when epsilon's arrives, so blocked[0] is beta's. The case waits for the event naming epsilon and asserts one event each for epsilon and beta."
+    by: agent
+    evidence: "kt3 log: messages and prs each took ~4 min (4 x 60 s binding waits, no landing); placement.rs choose_daemon sorts by load then id; tools::Running::start pins DAEMONS[0]; queue panic payload lists beta's event (after_state failed) before epsilon's (after_state cancelled). Unverified until the next kind run."
+  - id: D29
+    phase: implement
+    question: "Kind run 50818741376 (job 156841754550, head e1d2ee6b0): only prs red, 'ready to close after the merge did not happen within 40s'"
+    answer: "Runtime bug: list_prs/get_pr named each linked unit by the store's unit id, while every other coordinator tool (create_worktree, start_task, close_unit) speaks the ref '<project name> / <worktree>'; the case compared the ref from create_worktree, so it could never match, and a coordinator could not close the unit the tool said was ready. The PR tools now return the ref (pr_watch::unit_ref; ProjectRepos carries the project name); the client API's ChildRow keeps the id. agent-tools.md says so."
+    by: agent
+    evidence: "pr_monitors::the_tools_refuse_by_role_and_repository red (left unit-1, right 'p / b1') then green; coordinator_calls.rs unit_ref/close_unit resolve_unit take the ref. Readiness itself (merged read, ended monitor, unit not done) unverified on kind until the next run."
+  - id: D30
+    phase: implement
+    question: "Kind run 50824609880 (job 156861756528, head 964b917a4): prs still red at the same wait after D29"
+    answer: "Runtime bug: the PR tools named a unit '<stored project name> / <worktree>', but a project registered from a daemon's clone (kind's) stores no name, so they answered ' / <worktree>' while create_worktree answers '<identity label> / <worktree>' (display_name). pr_watch::project_repos now builds the PR tools' project with display_name. The in-process repro of the kind flow (identity as project, report_pr + watch_pr, poller reads open/failing x2/merged h3, get_pr, list_prs, child row) showed everything else correct: get_pr takes the identity, the merge after failing CI is applied and ends the monitor, ready_to_close true for the running unit, one ci_failed each, one pr_merged. The kind case prints the last get_pr, list_children and list_prs on a timeout."
+    by: agent
+    evidence: "pr_monitors::the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_ready_to_close red (left ' / msg-0-1', right 'repo / msg-0-1') then green; that kind's project row has an empty name is inferred from display_name/projects.rs, not observed. Unverified on kind until the next run."
 reviews:
   - review: "Review A M1 2778 (code-review high)"
     round: 1
@@ -484,11 +620,20 @@ reviews:
     round: 2
     scope: "round-1 findings only, fix commit 00c9aecd4"
     verdict: "pending: prompt /tmp/scratch-2778/review-r2-prompt.txt"
+  - review: "Review A+B M5+M6 2778"
+    round: 1
+    scope: "origin/main...HEAD of PR 2793 (M5+M6)"
+    verdict: "CHANGES: A F1-F5 MAJOR, F6-F7 MINOR; B B1-B2 MAJOR, B3 MAJOR, B4-B5 MINOR (findings /tmp/scratch-2778/fix-findings.md); all fixed in part 6, test-first: F1 Up/Down count unfinished tasks in feed order (mock reorders as the orchestrator); F2 enqueue one past the largest position; F3 PrRecord.failed_head kept through unreadable (0025 column); F4 an edge to a failed or cancelled task blocks at once with task_blocked; F5 a new monitor seeds from the ended one's record and version; F6 capacity_free only while slot_free (placement room), slot_free in the watch fingerprint; F7 start_task links the unit id its start answered, unclaims on failure. B1 test-after exception in cycle-log and drift; B2 every plan-drift path recorded (plan-drift.sh M5 and M6 clean); B3 T067, T074, T078 stay open until CI; B4 T057 text; B5 CLAUDE.md is not in origin/main...HEAD (main merge), no action"
+  - review: "Red CI 2778 part 7 (head 70a5f7de4)"
+    round: 1
+    scope: "job 156689424784 chromium stack: coordinator-queue US10 and coordinator-journey start"
+    verdict: "Two root causes, fixed test-first: (1) CgroupSource::host() read /sys/fs/cgroup, which on a cgroup v2 host with no cgroup namespace (GitHub runner) is the root cgroup with no memory.current, so the daemon had no memory reading, no worker cap and beta's start_task started instead of no_capacity; it now reads the process's own cgroup from /proc/self/cgroup (memory::own_cgroup). (2) local-stack.sh's local-link opens the store while the orchestrator migrates; IF NOT EXISTS migrations rerun cleanly on the loser, which then fails recording the version (UNIQUE constraint failed: _sqlx_migrations.version); lost_the_race now retries that. Shell suites failure is main's SKILL.md 61 lines (#2791), fixed by PR 2799, not this PR"
 declined: []
 handover: None.
 design_artifact: https://claude.ai/artifact/9t1qrrpGDdmysRgokSeQRg
 escalation: None.
 followups:
+  - "Close-out (PR 2808): kind has no case for a stopped coordinator (runtime stays running after its session ends, no stop request: decide whether ending the session should mark it stopped) or for the unreachable-repository cause (needs a repository one daemon cannot clone)."
   - "M4: ending a worker's session from the page did not close its escalated question as asker_gone in the process stack within 60 s (exit watch, messages.rs watch_worker_exits); check that a UI-ended session reaches settle_exited, then add the asker-gone dismiss case to coordinator-children.spec.ts."
   - "M4: coordinator_failed/removed routing to the user has no stack e2e (fake CLI cannot fail a coordinator); covered by child.test.ts."
   - "M1 review A: LinkDirectory::list() now reads coordinator_views and project_repository_views on every call; cache them and refresh on their Notify (crates/micold-daemon/src/orchestrator/directory.rs)."

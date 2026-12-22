@@ -477,6 +477,39 @@ missing, unreadable or blank `url_file`, a `url_file` with another scheme (the m
 scheme) and a missing `ca_file` are errors naming the key and the path; a `url_file` readable by
 others is a warning on a host or SSH daemon and an error in a container or pod.
 
+### `[kanban]`
+
+The defaults of the boards that show a coordinator's work ([Board](coordinators.md#board)), read by
+the orchestrator (`orchestrator.kanban` in the Helm chart). A project may have its own values in its
+[settings](projects.md#the-limits-of-a-projects-board), except for `global_cap`.
+
+```toml
+[kanban]
+global_cap = 8
+
+[kanban.limits]
+plan = 3
+implement = 2
+ci = 6
+review_ship = 10
+
+[kanban.rules]
+fast_path_label = "fast-path"
+no_checks_green = false
+```
+
+| Key | Default | Meaning |
+|---|---|---|
+| `kanban.global_cap` | `8` | The most tasks in PLAN and IMPLEMENT over all projects, for new starts only. 1 to 1000. |
+| `kanban.limits.plan`, `implement`, `ci`, `review_ship` | `3`, `2`, `6`, `10` | The most tasks in each phase of one project, of all its coordinators. 1 to 100. |
+| `kanban.rules.fast_path_label` | `fast-path` | The label of a GitHub issue whose task skips PLAN. 1 to 50 characters. |
+| `kanban.rules.no_checks_green` | `false` | Whether a pull request without any check counts as green. |
+| `kanban.rules.return_overflow` | `1` | Tasks that may come back to IMPLEMENT over its limit. 0 to 10. Not used yet. |
+| `kanban.rules.max_ci_bounces` | `3` | Failed checks before a user is asked. 1 to 20. Not used yet. |
+| `kanban.rules.review_reminder_hours` | `24` | Hours in REVIEW/SHIP before a reminder. 1 to 720. Not used yet. |
+
+A value outside its range stops the start and names its key.
+
 ### `[orchestrator_link]`
 
 Makes this daemon dial the orchestrator over a local socket (#1725), so the orchestrator lists it

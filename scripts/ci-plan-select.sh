@@ -13,6 +13,11 @@
 #   ci-plan-select.sh shards            the number of test partitions: the plan's `rust.shards`; 1 (one
 #                                       job) when it is missing, below 1 or not a number, or no plan
 #   ci-plan-select.sh shard-matrix      the `test` job's shard matrix: `[1,...,shards]`
+#   ci-plan-select.sh e2e-job <name>    exit 0 when the plan selects that e2e job: images, kube-e2e, kube-prod-e2e, kube-policy,
+#                                       compose-example, sandbox (#2826); a doubt is a yes
+#   ci-plan-select.sh e2e-shard <job> <shard>   the same for one matrix leg: `kube-e2e base`, `kube-prod-e2e local-a`, ...
+#   ci-plan-select.sh browsers          the browsers of the web client e2e matrix, as a JSON array: chromium on a pull request
+#                                       (the plan's), all three when the plan is full or unusable
 #   ci-plan-select.sh summary           the plan as markdown, with the reason for each skip
 #
 # One rule, as in ci-plan.sh: every doubt selects everything. An empty, unparsable or malformed plan,
@@ -84,6 +89,29 @@ case "${1:-}" in
     q '.rust.shards | if type == "number" and . >= 1 then floor else 1 end' 2>/dev/null || echo 1 ;;
   shard-matrix)
     jq -nc --argjson n "$("$0" shards)" '[range(1; $n + 1)]' ;;
+  e2e-job | e2e-shard)
+    # A plan without the e2e object (or none) selects everything: a doubt is a yes.
+    if ! valid || ! yes '.e2e | type == "object"' || yes '.e2e.full'; then exit 0; fi
+    case "${2:-}" in
+      images) yes '.e2e.images' ;;
+      kube-e2e)
+        if [ "$1" = e2e-shard ]; then yes ".e2e.kube | index(\"${3:?shard}\") != null"; else yes '.e2e.kube | length > 0'; fi ;;
+      kube-prod-e2e)
+        if [ "$1" = e2e-shard ]; then
+          case "${3:?shard}" in
+            prod) yes '.e2e.prod' ;;
+            local-*) yes '.e2e.local' ;;
+            *) exit 0 ;;
+          esac
+        else yes '.e2e.prod or .e2e.local'; fi ;;
+      kube-policy) yes '.e2e.policy' ;;
+      compose-example) yes '.e2e.compose' ;;
+      sandbox) yes '.e2e.sandbox' ;;
+      *) exit 0 ;;
+    esac ;;
+  browsers)
+    if valid && yes '.e2e | type == "object"' && ! yes '.e2e.full'; then q '.e2e.browsers | tojson | gsub("\\s"; "")'
+    else echo '["chromium","firefox","webkit"]'; fi ;;
   summary)
     if ! valid; then echo "Plan unusable or missing: every job is selected."; exit 0; fi
     q '
@@ -101,10 +129,15 @@ case "${1:-}" in
           else "- Playwright: " + (if .client.e2e | index("*") then "every spec" else (.client.e2e | list) end) end),
          (if (.shell | length) == 0 then "- Skipped: shell suites (no script, or crate a suite names, changed)."
           else "- Shell suites: " + (.shell | length | tostring) end),
-         (if .kube then empty else "- Skipped: kube jobs (no kube path changed)." end),
-         (if .sandbox then empty else "- Skipped: sandbox and ssh-remote runtime jobs (no daemon-runtime path changed)." end)
+         (if .kube then empty else "- Skipped: the chart job (no kube path changed)." end),
+         (if .e2e.full then "- e2e: every job, every browser (main, the nightly, a dispatch or a label)."
+          else
+            "- e2e browsers: " + (.e2e.browsers | list),
+            (if .e2e.images then "- e2e images are built; kube-e2e shards: " + (.e2e.kube | list) + "; prod `\(.e2e.prod)`, policy `\(.e2e.policy)`, compose `\(.e2e.compose)`, local stack `\(.e2e.local)`." else "- Skipped: the e2e images and every kind job (no path selects one)." end),
+            (if .e2e.sandbox then "- The sandbox runtime job runs." else "- Skipped: the sandbox runtime job (no sandbox path changed)." end)
+          end)
        end)' ;;
   *)
-    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|shell-needed|shell-suites|jest-args|e2e-specs|shards|shard-matrix|summary" >&2
+    echo "usage: ci-plan-select.sh cargo-args|has-crate <name>|rust-needed|client-needed|shell-needed|shell-suites|jest-args|e2e-specs|e2e-job <name>|e2e-shard <job> <shard>|browsers|shards|shard-matrix|summary" >&2
     exit 2 ;;
 esac

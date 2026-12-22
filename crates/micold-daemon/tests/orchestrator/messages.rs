@@ -425,6 +425,27 @@ mod service {
         assert_eq!(all[0].1.answer_id, None);
     }
 
+    /// T069 journey: a worker holds its run on its question's request id, so the answer it reads
+    /// (and a late answer's notice) names that id, not the stored reply's key.
+    #[test]
+    fn an_answer_names_the_question_request_id_it_answers() {
+        let w = World::new();
+        let ask = json!({"subject": "Base?", "request_id": "rq-journey-1"});
+        w.call(&w.worker("w1"), "ask_coordinator", ask).unwrap();
+        let (_, pointers) = w
+            .call(
+                &coordinator(),
+                "answer_question",
+                json!({"request_id": "rq-journey-1", "option": "main"}),
+            )
+            .unwrap();
+        assert_eq!(pointers.len(), 1);
+        assert_eq!(pointers[0].session.as_deref(), Some("w1"));
+        let (got, _) = w.call(&w.worker("w1"), "read_inbox", json!({})).unwrap();
+        assert_eq!(got["answers"][0]["request_id"], "rq-journey-1");
+        assert_eq!(got["answers"][0]["body"], "main");
+    }
+
     #[test]
     fn an_answer_after_done_is_a_notice_for_the_coordinator() {
         let w = World::new();
@@ -451,6 +472,7 @@ mod service {
         let (coord, _) = w.call(&coordinator(), "read_inbox", json!({})).unwrap();
         assert_eq!(coord["notices"].as_array().unwrap().len(), 1);
         assert_eq!(coord["notices"][0]["answer"], "late");
+        assert_eq!(coord["notices"][0]["request_id"], "r1");
         let dones = coord["dones"].as_array().unwrap();
         assert_eq!(dones.len(), 1);
         assert_eq!(dones[0]["prs"][0]["repository"], "app");
@@ -492,7 +514,7 @@ mod service {
         use micold_core::client_api::messages::ChildState;
         let w = World::new();
         let state = |unit: &str| {
-            let rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+            let rows = child_rows(&w.env(0), &["c1".to_owned()], &Default::default()).unwrap();
             let row = rows
                 .into_iter()
                 .find(|r| r.session.as_deref() == Some(unit))
@@ -530,15 +552,17 @@ mod service {
         w.call(&coordinator(), "close_unit", json!({"session": "w2"}))
             .unwrap();
         assert_eq!(state("w2").0, ChildState::Done);
-        assert!(child_rows(&w.env(0), &["c2".to_owned()])
-            .unwrap()
-            .is_empty());
+        assert!(
+            child_rows(&w.env(0), &["c2".to_owned()], &Default::default())
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn children_page_by_unit_cursor() {
         let w = World::new();
-        let rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+        let rows = child_rows(&w.env(0), &["c1".to_owned()], &Default::default()).unwrap();
         let (page, next) = child_page(rows.clone(), None);
         assert_eq!((page.len(), next), (2, None));
         let (rest, _) = child_page(rows.clone(), Some(&rows[0].unit));
@@ -551,7 +575,7 @@ mod service {
     fn a_child_whose_session_shows_a_permission_prompt_waits_on_the_user() {
         use micold_core::client_api::messages::ChildState;
         let w = World::new();
-        let mut rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+        let mut rows = child_rows(&w.env(0), &["c1".to_owned()], &Default::default()).unwrap();
         let prompting = rows[0].session.clone().unwrap();
         mark_prompting(&mut rows, |s| s == prompting);
         assert_eq!(rows[0].state, ChildState::WaitingOnUser);
@@ -596,6 +620,35 @@ mod service {
         );
         // A second pass changes nothing.
         assert!(settle_exited(&w.env(12), &stopped).unwrap().is_empty());
+    }
+
+    #[test]
+    fn a_session_ended_from_a_window_is_gone_only_when_missing_twice_on_an_online_daemon() {
+        use micold_core::client_api::messages::{Daemon, DaemonStatus, Snapshot};
+        use micold_daemon::orchestrator::messages::gone_sessions;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let online = |status| Snapshot {
+            daemons: vec![Daemon {
+                id: "d1".into(),
+                name: "d1".into(),
+                status,
+            }],
+            ..Snapshot::default()
+        };
+        let mut missing = std::collections::BTreeSet::new();
+        // First look: both sessions missing, none gone yet (the snapshot may lag a start).
+        assert!(gone_sessions(&online(DaemonStatus::Online), &units, &mut missing).is_empty());
+        // Second look: still missing on an online daemon, so ended.
+        assert_eq!(
+            gone_sessions(&online(DaemonStatus::Online), &units, &mut missing),
+            vec!["w1".to_owned(), "w2".to_owned()]
+        );
+        // An offline daemon's sessions are unknown, never ended.
+        let mut missing = std::collections::BTreeSet::new();
+        for _ in 0..3 {
+            assert!(gone_sessions(&online(DaemonStatus::Offline), &units, &mut missing).is_empty());
+        }
     }
 
     #[test]
@@ -860,6 +913,10 @@ mod ws {
                 "DismissQuestion",
                 "dismiss_question",
                 "list_questions",
+                "ReorderQueueTask",
+                "CancelQueueTask",
+                "reorder_queue_task",
+                "cancel_queue_task",
             ] {
                 assert!(!text.contains(name), "{} names {name}", source.display());
             }

@@ -101,11 +101,27 @@ impl CgroupSource {
         Self { root: root.into() }
     }
 
-    /// The host's own cgroup, `/sys/fs/cgroup`.
+    /// This process's own cgroup: `/sys/fs/cgroup`, or, on a cgroup v2 host with no cgroup
+    /// namespace, the process's cgroup under it, since the root cgroup has no `memory.current`.
     #[must_use]
     pub fn host() -> Self {
-        Self::new("/sys/fs/cgroup")
+        let base = Path::new("/sys/fs/cgroup");
+        let proc = std::fs::read_to_string("/proc/self/cgroup").unwrap_or_default();
+        Self::new(own_cgroup(base, &proc))
     }
+}
+
+/// The cgroup v2 directory `proc` (the text of `/proc/self/cgroup`) names under `base`, when it
+/// holds `memory.current`; else `base` (a namespaced cgroup reads `0::/`, v1 has no `0::` line).
+fn own_cgroup(base: &Path, proc: &str) -> PathBuf {
+    let own = proc
+        .lines()
+        .find_map(|line| line.strip_prefix("0::"))
+        .map(|path| path.trim().trim_start_matches('/'))
+        .filter(|path| !path.is_empty() && !path.split('/').any(|part| part == ".."))
+        .map(|path| base.join(path))
+        .filter(|dir| dir.join("memory.current").is_file());
+    own.unwrap_or_else(|| base.to_path_buf())
 }
 
 impl MemorySource for CgroupSource {
@@ -419,6 +435,33 @@ mod tests {
         assert!(row["files"].get("memory.max").is_none());
         let snap = read_row(lay_out(&row).path()).unwrap();
         assert_eq!(snap.limit_mib, 4096);
+    }
+
+    /// A cgroup v2 host with no cgroup namespace (a CI runner, a bare server): `/sys/fs/cgroup` is
+    /// the root cgroup, which has no `memory.current`, so the process's own cgroup is read.
+    #[test]
+    fn on_a_v2_host_the_process_own_cgroup_is_read_not_the_root() {
+        let base = tempfile::tempdir().unwrap();
+        std::fs::write(base.path().join("memory.stat"), "inactive_file 0\n").unwrap();
+        let own = base.path().join("system.slice/runner.service");
+        std::fs::create_dir_all(&own).unwrap();
+        std::fs::write(own.join("memory.current"), "1048576\n").unwrap();
+        let proc = "0::/system.slice/runner.service\n";
+        assert_eq!(own_cgroup(base.path(), proc), own);
+    }
+
+    #[test]
+    fn a_namespaced_v1_or_unreadable_cgroup_line_keeps_the_base() {
+        let base = tempfile::tempdir().unwrap();
+        for proc in [
+            "0::/\n",
+            "4:memory:/docker/abc\n0::/\n",
+            "0::/gone.scope\n",
+            "0::/../escape\n",
+            "",
+        ] {
+            assert_eq!(own_cgroup(base.path(), proc), base.path(), "{proc:?}");
+        }
     }
 
     #[test]

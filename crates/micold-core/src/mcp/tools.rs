@@ -1179,6 +1179,175 @@ const TOOLS: &[Tool] = &[
         destructive: false,
         shipped: true,
     },
+    Tool {
+        name: "enqueue_task",
+        description: "Add a task to your queue (coordinators only): one project of your \
+            selection, a title and the brief the worker starts with. after names a task it waits \
+            for. Nothing starts: call start_task when you want it running.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "title": {"type": "string", "minLength": 1, "description": "At most 200 bytes."},
+                "brief": {"type": "string", "minLength": 1,
+                    "description": "The worker's first prompt, at most 16 KiB."},
+                "after": {"type": "string", "description": "A task of your queue it waits for."},
+                "issue": {
+                    "type": "object",
+                    "description": "The GitHub issue it works on: its plan is posted there. \
+                        repository is required when the project has several.",
+                    "properties": {
+                        "repository": {"type": "string"},
+                        "number": {"type": "integer", "minimum": 1},
+                    },
+                    "required": ["number"],
+                },
+            })
+        },
+        required: &["project", "title", "brief"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "list_queue",
+        description: "List your queue in position order (coordinators only): each task's phase, \
+            why it is blocked or waits, after, project and unit; and boards: per project the \
+            places taken and the limit of every phase. The order is a priority hint; nothing starts by itself.",
+        properties: || json!({}),
+        required: &[],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "start_task",
+        description: "Start a task of your queue (coordinators only): a worker on its project, its \
+            brief as the first prompt. It enters PLAN, or IMPLEMENT when its issue has the \
+            fast-path label. no_capacity names the full phase and leaves the task in TODO; a \
+            capacity_free event in \
+            your inbox tells you when to try again, so do not poll.",
+        properties: || json!({"task": {"type": "string", "minLength": 1}}),
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "reorder_task",
+        description: "Move a task in TODO to a position in your queue (coordinators \
+            only). Starts nothing.",
+        properties: || {
+            json!({
+                "task": {"type": "string", "minLength": 1},
+                "position": {"type": "integer", "minimum": 0},
+            })
+        },
+        required: &["task", "position"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "set_task_after",
+        description: "Set or clear the task a queued or blocked task waits for (coordinators \
+            only); omit after to clear it. A blocked task whose cause is gone returns to queued.",
+        properties: || {
+            json!({
+                "task": {"type": "string", "minLength": 1},
+                "after": {"type": "string"},
+            })
+        },
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "cancel_task",
+        description: "Cancel a queued or blocked task of your queue (coordinators only).",
+        properties: || json!({"task": {"type": "string", "minLength": 1}}),
+        required: &["task"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "report_pr",
+        description: "Report the pull request you opened (workers only): the runtime monitors \
+            it and tells you when its CI fails or changes are requested, so do not poll GitHub. \
+            repository is required when your project has several.",
+        properties: || {
+            json!({
+                "repository": {"type": "string"},
+                "number": {"type": "integer", "minimum": 1},
+            })
+        },
+        required: &["number"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "record_plan",
+        description: "Record the plan of your task (workers only) before you change code: it is \
+            shown to the user and posted on the task's issue. The answer says whether you may go \
+            on; when there is no room in IMPLEMENT, a phase_open event in your inbox tells you \
+            when. Call it again to replace the plan while you are in PLAN.",
+        properties: || {
+            json!({
+                "plan": {"type": "string", "minLength": 1,
+                    "description": "The plan in Markdown, at most 16 KiB."},
+            })
+        },
+        required: &["plan"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "watch_pr",
+        description: "Monitor a pull request of a selected project (coordinators only), linked \
+            to no unit unless task names one of yours: you get its events, and the task goes to \
+            CI. repository is required when the project has several.",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "repository": {"type": "string"},
+                "number": {"type": "integer", "minimum": 1},
+                "task": {"type": "string", "description": "The started task it belongs to."},
+            })
+        },
+        required: &["project", "number"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "list_prs",
+        description: "List your monitored pull requests (coordinators only): state, CI with the \
+            failing checks, review, head, linked units and whether each unit is ready to close. \
+            Reads the runtime's record, never GitHub.",
+        properties: || json!({}),
+        required: &[],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
+        name: "get_pr",
+        description: "Read one monitored pull request's record (coordinators only).",
+        properties: || {
+            json!({
+                "project": {"type": "string", "minLength": 1},
+                "repository": {"type": "string"},
+                "number": {"type": "integer", "minimum": 1},
+            })
+        },
+        required: &["project", "number"],
+        read_only: true,
+        destructive: false,
+        shipped: true,
+    },
 ];
 
 /// The `tools/list` result: the shipped tools.
@@ -1415,7 +1584,9 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
             delete_branch: optional_bool(args, "delete_branch")?.unwrap_or(true),
         },
         "ask_coordinator" | "report_done" | "read_inbox" | "answer_question"
-        | "escalate_question" | "close_unit" => Operation::Message {
+        | "escalate_question" | "close_unit" | "enqueue_task" | "list_queue" | "start_task"
+        | "reorder_task" | "set_task_after" | "cancel_task" | "report_pr" | "record_plan"
+        | "watch_pr" | "list_prs" | "get_pr" => Operation::Message {
             tool: tool.name,
             arguments: Value::Object(args.clone()),
         },

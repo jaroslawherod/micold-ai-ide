@@ -7,9 +7,10 @@ pub mod names;
 pub mod reconcile;
 pub mod retry;
 pub mod spec;
+pub mod workload;
 
 pub use spec::{
     settings_for, DaemonInstanceSpec, DaemonInstanceStatus, DaemonTemplateSpec,
-    DaemonTemplateStatus, ParentRef, Phase, Reason, Resources, Retention, Role, Roles, Storage,
-    TemplateEnv, TemplateRef, TemplateSecret,
+    DaemonTemplateStatus, ParentRef, Phase, Reason, ResourceQuantities, Resources, Retention, Role,
+    Roles, Storage, TemplateEnv, TemplateRef, TemplateSecret,
 };

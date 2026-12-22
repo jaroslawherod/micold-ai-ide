@@ -55,8 +55,8 @@ directory on this computer, mounted into the cluster:
 one. A kept cluster made for another directory, or before this directory existed, is refused with
 a message to delete it first.
 
-- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 1 to 8 (default 2, kind mode only). Any other
-  value is refused before the cluster is touched. Lowering it keeps the removed daemons' data
+- `MICOLD_LOCAL_DAEMONS=N` runs N daemons, a whole number from 0 to 8 (default 0: no static daemon pods; coordinators and daemons you add in the web client get their own pods; kind mode only). Any other
+  value is refused before the cluster is touched. Lowering it (an older stack ran two) keeps the removed daemons' data
   directories, and those daemons show offline.
 - `MICOLD_LOCAL_EPHEMERAL=1` deletes the cluster when the command stops (the data directory stays).
 - `MICOLD_LOCAL_KEEP` is ignored: keeping the cluster is now the default.
@@ -74,34 +74,6 @@ a message to delete it first.
   when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
   the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
   the half-restored database) and then the command again.
-
-### Carrying an older local stack over
-
-A data directory from before the daemons ran as their own pods (it has `postgres/`, `orchestrator/`
-and `daemon-<i>/` side by side) is carried over in place by the same `mise run local-stack`, with
-no extra command or answer, whether its cluster still runs, its node is stopped, or the cluster is
-gone. The command stops the old stack, copies each daemon's directory and the orchestrator's into
-the new layout, moves the database into the new one through a dump of a copy, and checks that the
-projects, sessions and daemons are the same before it says `migration: verified`. Each step is
-recorded in `migration/state` in the data directory, so an interrupted run resumes where it stopped.
-A session that was running shows as after a daemon restart and can be started again.
-
-- The old directories are never changed or removed by the carry-over. If a check fails, the command
-  exits with the failed check and what to do, deletes the new cluster, and the previous release's
-  script still starts the old stack on the same data.
-- With `MICOLD_LOCAL_DAEMONS` below the old count, the extra `daemon-<i>` directories stay where they
-  are and the summary names them; raise the count and run again to bring them over.
-- It needs free space for one copy of the data, and says how much is missing if there is not enough.
-
-Once you are satisfied, free the old directories:
-
-```sh
-mise run local-stack-remove-old-layout          # lists what it would remove
-mise run local-stack-remove-old-layout -- --yes # removes only the old-layout paths
-```
-
-It refuses, and removes nothing, unless the carry-over was verified; after it the previous release's
-script can no longer start the old stack. `local-stack`, `local-stack-down` and a rerun never run it.
 
 Remove the cluster, or the cluster and its data, with:
 
@@ -145,7 +117,7 @@ issue does, and prints what the transcript shows (it uses a little of your Claud
 the worktree).
 
 Claude Code in each daemon must be signed in once: every daemon keeps its own sign-in. The start-up
-summary prints one command per daemon; on the local stack, with two daemons, sign in to each:
+summary prints one command per daemon (the local stack runs none by default; with `MICOLD_LOCAL_DAEMONS=2`, sign in to each):
 
 ```sh
 kubectl --context kind-micold-local -n micold exec -it pod/micold-daemon-0 -c daemon -- claude auth login
@@ -163,28 +135,10 @@ stores it as the Secret `micold-signin-claude`, and each coordinator pod hands i
 `CLAUDE_CODE_OAUTH_TOKEN`. Without the file the stack says so at start, and those pods answer
 `Not logged in`.
 
-## Without Kubernetes: local processes
+## Developing the web client
 
-```sh
-MICOLD_LOCAL_MODE=process mise run local-stack
-```
-
-This starts the same three pieces as plain processes on this computer, with no docker or cluster,
-on the same addresses. The orchestrator keeps its state in a private temporary directory that is
-removed when the stack stops. `Ctrl+C` stops the orchestrator, the daemon and the web server
-together. If another copy of the stack is running, the command names the port in use and exits.
-
-### Developing the web client against it
-
-With the process stack running, start the Expo dev server in a second terminal:
-
-```sh
-mise run web
-```
-
-The dev server runs at `http://localhost:8081` and connects to the stack's orchestrator at
-`ws://127.0.0.1:8730/api/ws`. The stack allows that origin (`MICOLD_LOCAL_DEV_PORT`, default 8081),
-so the connection is not refused with `403 origin not allowed`.
+`mise run web` starts the Expo dev server against the mock API, with no cluster and no orchestrator.
+The real stack is the cluster above; the web client's browser tests also run against the mock API.
 
 ## Reading a session
 
@@ -930,7 +884,9 @@ and their state area](coordinators.md#in-the-web-client). A project's repositori
 A coordinator's row carries a badge with the number of its questions waiting for you; the status
 bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
 coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
-answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)).
+answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)), its
+[board](coordinators.md#board) and the [pull requests](coordinators.md#pull-requests) its workers
+opened, read only, each child that may be closed marked **Ready to close**.
 
 ## Settings
 
@@ -954,7 +910,7 @@ index marks the section you are looking at.
 One card per project, with its name and identity at the top; the arrow at its right hides and shows
 its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
 GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
-**Jira**, **Default prompt**, **Environment variables** and **Placements** (the daemons that may run it, with its folder
+**Jira**, **Default prompt**, **Board limits** ([what they do](projects.md#the-limits-of-a-projects-board)), **Environment variables** and **Placements** (the daemons that may run it, with its folder
 on each). Each group has its own save button and saves on its own: when a save is refused, the
 reason shows in that group, and what you typed in the other groups stays. A project no daemon has
 any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials

@@ -18,7 +18,7 @@ use serde_json::{json, Value};
 use uuid::Uuid;
 
 /// The read-only tools, shipped in milestone M1.
-const READ_TOOLS: [&str; 9] = [
+const READ_TOOLS: [&str; 12] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -28,10 +28,13 @@ const READ_TOOLS: [&str; 9] = [
     "read_session_output",
     "neighbourhood",
     "start_capacity",
+    "list_queue",
+    "list_prs",
+    "get_pr",
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 26] = [
+const SHIPPED: [&str; 37] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -58,6 +61,17 @@ const SHIPPED: [&str; 26] = [
     "answer_question",
     "escalate_question",
     "close_unit",
+    "enqueue_task",
+    "list_queue",
+    "start_task",
+    "reorder_task",
+    "set_task_after",
+    "cancel_task",
+    "report_pr",
+    "record_plan",
+    "watch_pr",
+    "list_prs",
+    "get_pr",
 ];
 
 /// The tools FR-014 classifies as destructive (U85).
@@ -1585,5 +1599,21 @@ mod structured_flag {
             request,
             CreateWorktreeRequest::Literal { start: None, .. }
         ));
+    }
+}
+
+/// #2814 FR-007, FR-012: no agent moves a task to a phase or changes a limit: no tool has an
+/// argument for either.
+#[test]
+fn no_tool_takes_a_phase_or_a_limit_of_the_board() {
+    for tool in catalog()["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let arguments = tool["inputSchema"]["properties"].as_object();
+        for argument in arguments.into_iter().flatten().map(|(key, _)| key) {
+            assert!(
+                !["phase", "kanban", "limits", "rules", "global_cap"].contains(&argument.as_str()),
+                "{name} takes {argument}"
+            );
+        }
     }
 }

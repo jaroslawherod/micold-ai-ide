@@ -194,6 +194,7 @@ fn a_hundred_failed_starts_at_every_step_leave_nothing_behind() {
                         (Some(Step::CreateVolume), "quota_exceeded")
                     }
                     Scenario::Refuse(ObjectKind::Pod) => (Some(Step::CreatePod), "rbac_denied"),
+                    Scenario::Refuse(ObjectKind::Deployment) => unreachable!("not a pod step"),
                     Scenario::LinkTimeout => (Some(Step::AwaitLink), "link_timeout"),
                     Scenario::Cancel => (None, "cancelled"),
                 };

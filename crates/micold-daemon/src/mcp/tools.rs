@@ -349,6 +349,19 @@ const MESSAGE_TOOLS: &[&str] = &[
     "answer_question",
     "escalate_question",
     "close_unit",
+    // The queue tools (#2778 M5): the orchestrator refuses a worker `worker_queue`.
+    "enqueue_task",
+    "list_queue",
+    "start_task",
+    "reorder_task",
+    "set_task_after",
+    "cancel_task",
+    // The PR tools (#2778 M6): report_pr from a worker, the others from a coordinator.
+    "report_pr",
+    "record_plan",
+    "watch_pr",
+    "list_prs",
+    "get_pr",
 ];
 
 /// A coordinator session's project-qualified tool call goes to the orchestrator as a
@@ -389,7 +402,13 @@ async fn coordinator_route(
     Some(match done {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),
-        Err(error) => Err(coordinator_failure(&error.code, error.message)),
+        Err(error) => {
+            // The full phase of a `no_capacity` (#2814); a machine without room names none.
+            let full = micold_core::orchestrator::board::Full::read(&error.message)
+                .filter(|_| error.code == "no_capacity")
+                .map(|full| full.value());
+            Err(coordinator_failure(&error.code, error.message).with_full(full))
+        }
     })
 }
 

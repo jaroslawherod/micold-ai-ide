@@ -843,6 +843,39 @@ pub enum RequestBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cursor: Option<String>,
     },
+    /// A coordinator's queue in position order (#2778 M5, FR-064); answered `queue`. Refused
+    /// `not_found` for an unknown coordinator.
+    ListQueue {
+        /// The coordinator's id.
+        coordinator: String,
+    },
+    /// Move a task in TODO to `position` (#2778 M5, FR-065); starts nothing.
+    /// Answered `task`; refused `not_found`, `task_running` or `task_finished`. A position past
+    /// the end means last.
+    ReorderQueueTask {
+        /// The task's id.
+        task: String,
+        /// Its new position, 0 first.
+        position: u32,
+    },
+    /// Cancel a task in TODO (#2778 M5, FR-065); answered `task`. Refused
+    /// `not_found`, `task_running` or `task_finished`.
+    CancelQueueTask {
+        /// The task's id.
+        task: String,
+    },
+    /// The recorded plan of a task (#2814, FR-021); answered `task_plan`. Refused `not_found` for
+    /// an unknown task and for one without a plan.
+    GetTaskPlan {
+        /// The task's id.
+        task: String,
+    },
+    /// A coordinator's PR monitors (#2778 M6, FR-071, FR-079); answered `prs`. Read only: the
+    /// client never writes to GitHub. Refused `not_found` for an unknown coordinator.
+    ListPrs {
+        /// The coordinator's id.
+        coordinator: String,
+    },
     /// Answer a question as the user (#2778 M3, FR-033): the first answer wins. Exactly one of
     /// `text` and `option`; answered `question`. Refused `not_found`, `already_answered`,
     /// `question_closed`, `too_large` or `invalid_answer`.
@@ -868,7 +901,7 @@ pub enum RequestBody {
         /// The project's identity (`project`: `id` is the request's).
         project: String,
         /// What changes; an absent field is kept.
-        patch: ProjectPatch,
+        patch: Box<ProjectPatch>,
     },
     /// Delete a registry project placed nowhere, with its mappings and the credentials only it
     /// used; answered `project_registry` (#2277, FR-003). Owner only, as `update_project`.
@@ -1819,6 +1852,11 @@ impl RequestBody {
             | Self::ListProjectWarnings { .. }
             | Self::ListQuestions { .. }
             | Self::ListChildren { .. }
+            | Self::ListQueue { .. }
+            | Self::ReorderQueueTask { .. }
+            | Self::CancelQueueTask { .. }
+            | Self::GetTaskPlan { .. }
+            | Self::ListPrs { .. }
             | Self::AnswerQuestion { .. }
             | Self::DismissQuestion { .. }
             | Self::ListInterruptedTasks
@@ -2384,6 +2422,30 @@ pub enum ServerBody {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         next: Option<String>,
     },
+    /// The answer to `list_queue` (#2778 M5), in position order.
+    Queue {
+        /// The tasks.
+        tasks: Vec<TaskRow>,
+    },
+    /// The answer to `reorder_queue_task` and `cancel_queue_task` (#2778 M5).
+    Task {
+        /// The task as stored now.
+        task: TaskRow,
+    },
+    /// The answer to `get_task_plan` (#2814).
+    TaskPlan {
+        /// The task's id.
+        task: String,
+        /// The plan, Markdown.
+        body: String,
+        /// When it was recorded, Unix seconds.
+        recorded_at: i64,
+    },
+    /// The answer to `list_prs` (#2778 M6), in registration order.
+    Prs {
+        /// The monitors.
+        prs: Vec<PrRow>,
+    },
     /// The answer to `answer_question` and `dismiss_question` (#2778 M3).
     Question {
         /// The question as stored now.
@@ -2821,6 +2883,194 @@ pub struct ChildRow {
     pub question: Option<String>,
 }
 
+/// Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "snake_case")]
+pub enum TaskPhase {
+    /// Waits for the coordinator's `start_task`.
+    Todo,
+    /// Its worker plans.
+    Plan,
+    /// Its worker implements.
+    Implement,
+    /// The checks of its pull requests run.
+    Ci,
+    /// Green; waits for a review and its merge.
+    ReviewShip,
+    /// Merged, or done without a pull request.
+    Done,
+    /// Its worker failed or stopped, or it was closed without its work being merged.
+    Failed,
+    /// Cancelled by the coordinator or the user before it started.
+    Cancelled,
+    /// Rejected in the review.
+    Rejected,
+}
+
+/// Why a task is BLOCKED (#2814 FR-036).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskBlock {
+    /// The cause.
+    pub cause: crate::orchestrator::board::BlockCause,
+    /// More on it, when there is more.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub detail: Option<String>,
+}
+
+/// The GitHub issue a task works on (#2814 FR-020).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskIssue {
+    /// The repository's label.
+    pub repository: String,
+    /// The issue's number.
+    pub number: u64,
+    /// Its page.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+}
+
+/// The recorded plan of a task (#2814 FR-021); its text is read with `get_task_plan`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskPlanRow {
+    /// When, Unix seconds.
+    pub recorded_at: i64,
+    /// Whether the latest plan is on the issue.
+    pub posted: bool,
+    /// The class of the last failed post (a reason of `PrRow.reason`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub post_error: Option<String>,
+}
+
+/// A coordinator's task as the client sees it (#2778 M5, FR-064; #2814): an item of its project's
+/// board, keyed by `id`; no brief, no daemon.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct TaskRow {
+    /// The task's id.
+    pub id: String,
+    /// The coordinator whose queue holds it.
+    pub coordinator: String,
+    /// Its title.
+    pub title: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// Its phase, or how it ended.
+    pub phase: TaskPhase,
+    /// Since when, Unix seconds.
+    pub phase_since: i64,
+    /// Whether it is counted in its phase; false while it is paused for the task it comes after.
+    pub holds_slot: bool,
+    /// Why it is BLOCKED; empty when it is not.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<TaskBlock>,
+    /// What it waits for; absent when nothing outside its worker holds it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub waiting: Option<crate::orchestrator::board::WaitCause>,
+    /// The issue it works on.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub issue: Option<TaskIssue>,
+    /// It skipped PLAN.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub fast_path: bool,
+    /// Its recorded plan.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub plan: Option<TaskPlanRow>,
+    /// The task it waits for.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub after: Option<String>,
+    /// Its place in the queue, 0 first (a priority hint).
+    pub position: u32,
+    /// The unit its start created.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unit: Option<String>,
+    /// Its worker's session.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub session: Option<String>,
+}
+
+/// The limits of the phases of a project (#2814 FR-011).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardLimits {
+    /// PLAN.
+    pub plan: u32,
+    /// IMPLEMENT.
+    pub implement: u32,
+    /// CI.
+    pub ci: u32,
+    /// REVIEW/SHIP.
+    pub review_ship: u32,
+}
+
+/// The rules of a project's board (#2814 FR-011).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct BoardRules {
+    /// Failed checks before the user is asked.
+    pub max_ci_bounces: u32,
+    /// Places above the limit of IMPLEMENT for items that come back.
+    pub return_overflow: u32,
+    /// Hours in REVIEW/SHIP before the user is reminded.
+    pub review_reminder_hours: u32,
+    /// The issue label that skips PLAN.
+    pub fast_path_label: String,
+    /// Whether a pull request without checks counts as green.
+    pub no_checks_green: bool,
+}
+
+/// The board of a registry project (#2814 FR-012, FR-054): what holds in it now. Keyed by
+/// `project`. The items are the `Task` rows; nothing here counts them.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct ProjectBoard {
+    /// The project's registry identity.
+    pub project: String,
+    /// The limits.
+    pub limits: BoardLimits,
+    /// The rules.
+    pub rules: BoardRules,
+    /// What the project sets itself; a missing value is the install's default.
+    pub own: crate::orchestrator::kanban::KanbanOverride,
+    /// The most items in PLAN and IMPLEMENT over all projects.
+    pub global_cap: u32,
+}
+
+/// A monitored pull request as the client sees it (#2778 M6, FR-071, FR-079): keyed by `key`
+/// (`<project>/<repository>#<number>`); no token, no daemon. Read only.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+pub struct PrRow {
+    /// `<project>/<repository>#<number>`.
+    pub key: String,
+    /// The coordinator that watches it.
+    pub coordinator: String,
+    /// The project's registry identity.
+    pub project: String,
+    /// The repository's label within the project.
+    pub repository: String,
+    /// The pull request number.
+    pub number: u64,
+    /// Open, merged or closed.
+    pub state: crate::orchestrator::pr_monitor::PrState,
+    /// The CI of its head.
+    pub ci: crate::orchestrator::pr_monitor::Ci,
+    /// Why `ci` is unknown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub ci_reason: Option<crate::orchestrator::pr_monitor::CiReason>,
+    /// The failing checks' names when `ci` is failing.
+    #[serde(default)]
+    pub failing_checks: Vec<String>,
+    /// The review decision.
+    pub review: crate::orchestrator::pr_monitor::Review,
+    /// The head commit, short.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub head: Option<String>,
+    /// The PR's GitHub page, once read (FR-079).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    /// The units it is linked to.
+    #[serde(default)]
+    pub units: Vec<String>,
+    /// The monitor ended (merged, closed, or its units done, FR-075).
+    #[serde(default)]
+    pub ended: bool,
+}
+
 /// A coordinator's runtime as a client sees it (#2460, contracts/coordinator-api.md): no daemon
 /// and no instance, so no answer names where the coordinator runs (SC-006).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -2976,6 +3226,11 @@ pub struct ProjectPatch {
     /// Every placement, replacing the old ones.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub placements: Option<Vec<crate::project_registry::Placement>>,
+    /// The project's own limits and rules of its board, replacing the old ones whole (#2814,
+    /// FR-012); `{}` returns to the defaults. A value out of its range is refused
+    /// `invalid_kanban` naming the field, and nothing is saved.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kanban: Option<crate::orchestrator::kanban::KanbanOverride>,
     /// The environment allowlist, replacing the old one; a reserved or malformed name is refused
     /// `env_reserved` or `env_name_invalid` and nothing is saved (#2175, FR-045).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -3043,6 +3298,15 @@ pub struct Snapshot {
     /// The coordinators' children (#2778 M4, FR-020).
     #[serde(default)]
     pub children: Vec<ChildRow>,
+    /// The coordinators' queued tasks, each queue in position order (#2778 M5, FR-064).
+    #[serde(default)]
+    pub tasks: Vec<TaskRow>,
+    /// The coordinators' PR monitors (#2778 M6, FR-071).
+    #[serde(default)]
+    pub prs: Vec<PrRow>,
+    /// The boards of the registry's projects (#2814).
+    #[serde(default)]
+    pub project_boards: Vec<ProjectBoard>,
 }
 
 /// One provisioner kind and whether this orchestrator offers it (#1957).
@@ -3720,6 +3984,12 @@ pub enum Entity {
     Question(QuestionRow),
     /// A coordinator's child (#2778 M4).
     Child(ChildRow),
+    /// A coordinator's queued task (#2778 M5).
+    Task(TaskRow),
+    /// A monitored pull request (#2778 M6).
+    Pr(PrRow),
+    /// The board of a registry project (#2814).
+    ProjectBoard(ProjectBoard),
 }
 
 /// The identity of a row of one of the snapshot's lists.
@@ -3744,6 +4014,12 @@ pub enum EntityRef {
     Question(String),
     /// A child, by unit id (#2778 M4).
     Child(String),
+    /// A queued task, by id (#2778 M5).
+    Task(String),
+    /// A monitored pull request, by `<project>/<repository>#<number>` (#2778 M6).
+    Pr(String),
+    /// The board of a registry project, by its identity (#2814).
+    ProjectBoard(String),
 }
 
 /// Who wrote a [`ContentEntry`].

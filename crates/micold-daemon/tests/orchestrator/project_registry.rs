@@ -305,6 +305,22 @@ fn the_store_follows_placements() {
     assert!(!store.drop_placement(TOOL, "d1", "/t").unwrap());
     assert_eq!(placed(TOOL).unwrap(), []);
 
+    // So does one whose only setting is its board's (#2814).
+    let limited = "remote:github.com/acme/limited";
+    store.ensure(limited, "d1", "/l").unwrap();
+    let kanban = |text: Option<&str>| RowChange {
+        kanban: Some(text.map(str::to_owned)),
+        ..RowChange::default()
+    };
+    store
+        .update(limited, &kanban(Some(r#"{"limits":{"plan":1}}"#)))
+        .unwrap();
+    assert!(!store.drop_placement(limited, "d1", "/l").unwrap());
+    assert_eq!(store.prune_empty_unplaced().unwrap(), 0);
+    assert_eq!(placed(limited).unwrap(), []);
+    store.update(limited, &kanban(None)).unwrap();
+    assert_eq!(store.prune_empty_unplaced().unwrap(), 1, "nothing is left");
+
     // Full drops what the daemon no longer lists; add-only keeps it.
     store.ensure(APP, "d1", "/a").unwrap();
     store

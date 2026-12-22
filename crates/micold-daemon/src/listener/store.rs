@@ -184,12 +184,18 @@ pub fn instances_api(client: kube::Client, namespace: &str) -> kube::Api<kube::a
     dynamic_api(client, namespace, INSTANCE_KIND, INSTANCE_PLURAL)
 }
 
+/// The `DaemonTemplate` API in `namespace`, for the watch: a template edit rolls its instances
+/// out (#2794 M2).
+pub fn templates_api(client: kube::Client, namespace: &str) -> kube::Api<kube::api::DynamicObject> {
+    dynamic_api(client, namespace, TEMPLATE_KIND, TEMPLATE_PLURAL)
+}
+
 impl KubeStore {
     /// The store over `client` in `namespace`.
     pub fn new(client: kube::Client, namespace: &str) -> Self {
         Self {
             instances: instances_api(client.clone(), namespace),
-            templates: dynamic_api(client, namespace, TEMPLATE_KIND, TEMPLATE_PLURAL),
+            templates: templates_api(client, namespace),
         }
     }
 }

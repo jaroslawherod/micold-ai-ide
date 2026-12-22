@@ -5,8 +5,8 @@
 //! session's state or a daemon's status alone is sent as the small kind.
 
 use super::messages::{
-    ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, Project,
-    ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot,
+    ChangeKind, ChildRow, CoordinatorView, Daemon, Entity, EntityRef, Location, PrRow, Project,
+    ProjectBoard, ProjectRepositories, ProvisionedSummary, QuestionRow, Session, Snapshot, TaskRow,
 };
 
 /// A row of one of the snapshot's lists.
@@ -148,6 +148,42 @@ impl Row for ChildRow {
     }
 }
 
+impl Row for PrRow {
+    fn id(&self) -> &str {
+        &self.key
+    }
+    fn entity(self) -> Entity {
+        Entity::Pr(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Pr(id)
+    }
+}
+
+impl Row for TaskRow {
+    fn id(&self) -> &str {
+        &self.id
+    }
+    fn entity(self) -> Entity {
+        Entity::Task(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::Task(id)
+    }
+}
+
+impl Row for ProjectBoard {
+    fn id(&self) -> &str {
+        &self.project
+    }
+    fn entity(self) -> Entity {
+        Entity::ProjectBoard(self)
+    }
+    fn reference(id: String) -> EntityRef {
+        EntityRef::ProjectBoard(id)
+    }
+}
+
 /// The removals and the upserts that turn `old` into `new` for one list.
 fn list<T: Row>(
     old: &[T],
@@ -231,6 +267,14 @@ pub fn diff(old: &Snapshot, new: &Snapshot) -> Vec<ChangeKind> {
     );
     list(&old.questions, &new.questions, &mut removes, &mut upserts);
     list(&old.children, &new.children, &mut removes, &mut upserts);
+    list(&old.tasks, &new.tasks, &mut removes, &mut upserts);
+    list(&old.prs, &new.prs, &mut removes, &mut upserts);
+    list(
+        &old.project_boards,
+        &new.project_boards,
+        &mut removes,
+        &mut upserts,
+    );
     removes.reverse();
     removes.extend(upserts);
     removes
@@ -276,6 +320,9 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                     }
                     Entity::Question(r) => upsert(&mut out.questions, r, after),
                     Entity::Child(r) => upsert(&mut out.children, r, after),
+                    Entity::Task(r) => upsert(&mut out.tasks, r, after),
+                    Entity::Pr(r) => upsert(&mut out.prs, r, after),
+                    Entity::ProjectBoard(r) => upsert(&mut out.project_boards, r, after),
                 }
             }
             ChangeKind::Remove { entity } => match entity {
@@ -290,6 +337,9 @@ pub fn apply(snapshot: &Snapshot, changes: &[ChangeKind]) -> Snapshot {
                 }
                 EntityRef::Question(id) => out.questions.retain(|r| r.request_id != id),
                 EntityRef::Child(id) => out.children.retain(|r| r.unit != id),
+                EntityRef::Task(id) => out.tasks.retain(|r| r.id != id),
+                EntityRef::Pr(id) => out.prs.retain(|r| r.key != id),
+                EntityRef::ProjectBoard(id) => out.project_boards.retain(|r| r.project != id),
             },
         }
     }

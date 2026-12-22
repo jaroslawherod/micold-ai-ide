@@ -1,4 +1,6 @@
 // Shared steps of the Playwright specs (#1735, M4): sign in through the mock and drive its feed.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, type Page } from "@playwright/test";
 
 /** Opens the app and signs in with the mock's first provider; lands on the home route. */
@@ -138,4 +140,33 @@ export async function seedChildren(page: Page): Promise<void> {
     },
   });
   await expect(page.getByTestId("question-rq-1")).toBeVisible();
+}
+
+/** The registry identity of the mock's seeded project, which `createCoordinator` selects. */
+export const BOARD_PROJECT = "remote:github.com/acme-org/app";
+
+/** The test id of `phase`'s column on the board of the mock's project. */
+export const boardColumn = (phase: string): string => `board-${BOARD_PROJECT}-${phase}`;
+
+/** An item of the mock's first coordinator (`coord-1`) as the feed carries it (#2814). */
+export const boardTask = (id: string, phase: string, position: number, extra: Record<string, unknown> = {}): Record<string, unknown> => ({
+  kind: "upsert",
+  entity: {
+    type: "task",
+    value: { id, coordinator: "coord-1", title: `task ${id}`, project: BOARD_PROJECT, phase, phase_since: 1_700_000_000, holds_slot: true, position, ...extra },
+  },
+});
+
+/**
+ * Gives the mock's first coordinator (`coord-1`) the board of the contract's scenario (#2814 FR-062):
+ * an item in every phase and ending, every mark and cause, and IMPLEMENT full at `1/1`. The same
+ * rows are checked against the orchestrator (`ws_board_contract.rs`).
+ */
+export async function seedBoard(page: Page): Promise<void> {
+  const scenarios = JSON.parse(readFileSync(join(__dirname, "../../../packages/protocol/tests/vectors/board-scenarios.json"), "utf8")) as { name: string; steps: { push?: Record<string, unknown>[] }[] }[];
+  const all = scenarios.find((s) => s.name.startsWith("the runtime pushes every phase"))!;
+  // The hook takes the client's own change: its row types are written with a hyphen (`wire.ts`).
+  const fill = (value: unknown): unknown => JSON.parse(JSON.stringify(value).replaceAll('"project_board"', '"project-board"').replaceAll('"$coordinator"', '"coord-1"').replaceAll('"$project"', JSON.stringify(BOARD_PROJECT)));
+  for (const change of all.steps.flatMap((s) => s.push ?? [])) await pushChange(page, fill(change) as Record<string, unknown>);
+  await expect(page.getByTestId("task-t3")).toBeVisible();
 }

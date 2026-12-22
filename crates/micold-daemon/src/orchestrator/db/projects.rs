@@ -65,6 +65,8 @@ pub struct RowChange {
     pub tracker: Option<ProjectTracker>,
     /// The default prompt; `Some(None)` clears it.
     pub default_prompt: Option<Option<String>>,
+    /// The project's own limits and rules of its board, as JSON; `Some(None)` clears them.
+    pub kanban: Option<Option<String>>,
 }
 
 /// What [`SqlProjectStore::update`] did.
@@ -340,6 +342,17 @@ impl SqlProjectStore {
                 .execute(&mut *tx)
                 .await?;
             }
+            if let Some(kanban) = &change.kanban {
+                sqlx::query(
+                    "UPDATE project_registry SET kanban = $1 \
+                     WHERE tenant_id = $2 AND identity = $3",
+                )
+                .bind(kanban.clone())
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .execute(&mut *tx)
+                .await?;
+            }
             if let Some(placements) = &change.placements {
                 sqlx::query(
                     "DELETE FROM project_placements WHERE tenant_id = $1 AND identity = $2",
@@ -388,11 +401,12 @@ pub enum RowDelete {
 
 /// The rows that hold nothing but their identity (data-model.md, *Entry is "empty"*): no token or
 /// upstream mapping, repository URL, default branch, git author, Jira settings, issue tracker, default
-/// prompt or allowlist.
+/// prompt, allowlist or board limits.
 const EMPTY: &str = "(r.repository_url IS NULL OR r.repository_url = '') \
      AND (r.default_branch IS NULL OR r.default_branch = '') \
      AND r.git_author_name IS NULL AND r.jira_settings IS NULL AND r.issue_tracker IS NULL \
      AND (r.default_prompt IS NULL OR r.default_prompt = '') \
+     AND r.kanban IS NULL \
      AND (r.env_allowlist = '[]' OR r.env_allowlist = '') \
      AND NOT EXISTS (SELECT 1 FROM project_tokens t \
        WHERE t.tenant_id = r.tenant_id AND t.project_identity = r.identity) \

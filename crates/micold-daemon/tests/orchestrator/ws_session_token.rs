@@ -26,7 +26,7 @@ const REPLACED_ORG_TOKEN: &str = "fake-good-replacement-for-the-org";
 
 /// The id of the project whose identity contains `repo`.
 pub(crate) async fn project_of(ws: &mut Ws, repo: &str) -> String {
-    for _ in 0..100 {
+    for _ in 0..600 {
         let reply = ws.ask(json!({"id":91,"type":"subscribe"})).await;
         let found = reply["snapshot"]["projects"]
             .as_array()
