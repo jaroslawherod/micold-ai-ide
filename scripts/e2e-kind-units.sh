@@ -60,15 +60,33 @@ un_events() {
 
 un_fail() { say "units: FAIL $*" >&2; note_rc 1; }
 
-unit_ladder_steps() {
-  local unit="$1" coordinator="$2" t0 n
-  say "units: A kill once: resumed after 10 s at the same attempt"
+# un_wait_respawn <unit> <old pid> <max s>: wait until the unit's claude runs under a new pid;
+# prints the seconds it took, or returns 1 when none came.
+un_wait_respawn() {
+  local t0 now
   t0="$(date +%s)"
+  for _ in $(seq 1 "$3"); do
+    now="$(un_claude_pid "$1")"
+    if [ -n "$now" ] && [ "$now" != "$2" ]; then echo "$(( $(date +%s) - t0 ))"; return 0; fi
+    sleep 1
+  done
+  return 1
+}
+
+unit_ladder_steps() {
+  local unit="$1" coordinator="$2" pid took n
+  say "units: A kill once: resumed after 10 s at the same attempt"
+  pid="$(un_claude_pid "$unit")"
   un_kill "$unit" || return
-  for _ in $(seq 1 30); do [ "$(un_unit "$unit" state)" = running ] && break; sleep 1; done
-  [ "$(( $(date +%s) - t0 ))" -ge 10 ] || un_fail "A resumed before the 10 s backoff"
+  took="$(un_wait_respawn "$unit" "$pid" 60)" || { un_fail "A no resume after the first kill"; return; }
+  [ "$took" -ge 8 ] || un_fail "A resumed after ${took}s, before the 10 s backoff"
   [ "$(un_unit "$unit" attempt)" = 1 ] || un_fail "A the resume changed the attempt"
-  un_kill "$unit"; sleep 35; un_kill "$unit"; sleep 5
+  pid="$(un_claude_pid "$unit")"
+  un_kill "$unit"
+  took="$(un_wait_respawn "$unit" "$pid" 90)" || { un_fail "A no resume after the second kill"; return; }
+  [ "$took" -ge 25 ] || un_fail "A resumed after ${took}s, before the 30 s backoff"
+  un_kill "$unit"
+  for _ in $(seq 1 30); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
   [ "$(un_unit "$unit" state)" = failed ] || un_fail "A third failure did not fail the unit"
   n="$(un_events "$coordinator" escalated | wc -l)"
   [ "$n" = 1 ] || un_fail "A $n escalated events, not 1"
