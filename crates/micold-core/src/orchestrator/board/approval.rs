@@ -8,7 +8,7 @@ fn green() -> PrFacts {
     pr("web", 1, PrState::Open, Ci::Passing)
 }
 
-fn decided(kind: DecisionKind, prs: &[PrFacts]) -> Decision {
+pub(super) fn decided(kind: DecisionKind, prs: &[PrFacts]) -> Decision {
     Decision {
         id: "d1".into(),
         kind,

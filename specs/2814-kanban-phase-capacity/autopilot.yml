@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M3: T042 to T055, engine first (T043, T048)"
+next_step: "M3: T044, T045 and T049 to T051 (service), after T046 and T042 are written"
 prs:
   - pr: 2818
     purpose: design
@@ -744,6 +744,38 @@ tasks:
       - gate: kind-e2e
         status: run
         result: "the coordinator shard of the kind job of PR #2832 concluded success"
+  - id: T043
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red 14 of 67 board tests with stubs; green with T048"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
+  - id: T048
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "micold-core --lib orchestrator:: 503 of 503; clippy of micold-core and micold-daemon clean"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
 decisions:
   - id: D1
     phase: spec
@@ -1063,6 +1095,36 @@ decisions:
     answer: "It stays in its phase, BLOCKED worker_stopped: the spec's table of superseded rules says that a unit that ends stopped without close_unit keeps its item, which ends failed only on close_unit (FR-006, FR-036). The kind test of #2778 is changed to that. It showed a gap: close_unit took only a session id, and a stopped worker's session is listed nowhere, so its item could hold its place for ever. close_unit takes the unit of list_queue too"
     by: agent-resolved
     evidence: "spec.md, Superseded, FR-063; messages.rs, close_unit; tests/orchestrator/board.rs, an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_unit"
+  - id: D54
+    phase: milestones
+    question: "Where are the merge conditions and the table of FR-049?"
+    answer: "One pure function, gate() in board/decision.rs, returns the first thing the merge waits for, or the pull request to merge next. The board row, the claim and the tests use the same one"
+    by: agent-resolved
+    evidence: "board/decision.rs, gate; board/approval.rs"
+  - id: D55
+    phase: milestones
+    question: "What cause has a return for a branch that is behind its base (FR-044)?"
+    answer: "A new cause, behind. It returns an item only when the runtime would merge it: with an open approval, or with the approval off. A known conflict or old base ends each approval once, kept in refused_merges"
+    by: agent-resolved
+    evidence: "board.rs, returning"
+  - id: D56
+    phase: milestones
+    question: "How is time spent paused left out of the reminder (FR-046)?"
+    answer: "Two columns more than data-model.md had, review_since and review_waited, for ReviewClock"
+    by: agent-resolved
+    evidence: "board/decision.rs, ReviewClock; data-model.md"
+  - id: D57
+    phase: milestones
+    question: "A user's decision and a new commit arrive together. Which goes first?"
+    answer: "The decision: a note that asks for changes, or a rejection, is not lost to a push. An approval is void at once, also while the item waits for room in CI (Observation.void)"
+    by: agent-resolved
+    evidence: "board.rs, observe"
+  - id: D58
+    phase: milestones
+    question: "An older pull request of the same repository is still open when the runtime merged the newer one?"
+    answer: "The item is DONE: the owner approved the latest ones. Without a merge by the runtime it stays open, as before"
+    by: agent-resolved
+    evidence: "board.rs, ending"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1125,7 +1187,23 @@ reviews:
     head: f26d67285
     verdict: "CLEAN: 2 MINOR; F1 recorded in the cycle log, F2 waits for the kind run of the PR"
 declined: []
-handover: None.
+handover: |
+  M3, no PR open. Done: T043 and T048, the engine. Open: every other task of T042 to T055. A continuing unit stays on this branch.
+  The rules are in crates/micold-core/src/orchestrator/board/decision.rs (Decision, DecidedPr, Gate, gate, merged_without_approval,
+  ReviewClock) and board.rs (Facts.approval_off and .decisions, Observation.void, MoveCause Behind, RejectedToTodo and Rejected).
+  Nothing in the daemon fills approval_off or decisions yet, or acts on void or gate: db/board.rs facts_in sets behind, draft and
+  rule_blocks from the monitor, and review_required = false and merged_head = None as placeholders for T049 and T051.
+  Next: migration 0028 with the columns of data-model.md, two of them new (D56), then facts_in, the void and the decision end in
+  the board transaction, then merge_gate.rs from gate(). An item sent back to TODO clears return_evidence, plan facts and reports
+  and must not see the pull requests of its first unit. Then T046, T052, T042, and the client (T047, T053), docs (T054).
+  T051 asks for a check of reviewDecision and mergeStateStatus on a real repository: not done, and there is no GraphQL here.
+  Write m3-pr-title.txt, m3-pr-body.md, m3-review-a.txt and m3-review-b.txt in /tmp/scratch-2814 at the end; the PR needs the label run-e2e.
+  Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path). Never rebase or force-push.
+  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh runs the
+  orchestrator suite. PostgreSQL start, if down: as user postgres,
+  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start.
+  Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
+  the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
 escalation: None.
 followups:
   - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"

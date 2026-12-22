@@ -741,6 +741,11 @@ impl SqlQueueStore {
                 checks_key: details.checks_key,
                 changes_review: details.changes_review.as_ref().map(|r| r.id.clone()),
                 conflict: details.mergeable == Mergeable::Conflicting,
+                behind: details.merge_state == "behind",
+                draft: details.draft,
+                review_required: false,
+                rule_blocks: details.merge_state == "blocked",
+                merged_head: None,
             };
             let open = pr.state == PrState::Open;
             let report = PrReport {

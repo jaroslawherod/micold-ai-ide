@@ -2,7 +2,7 @@
 //! what its merge still waits for (FR-043, FR-044, the table of FR-049), and how long it waits.
 
 use super::{
-    checks, latest, Board, Checks, CiReason, Ending, Facts, Item, ItemState, Limits, Phase,
+    latest, observe, Board, Checks, CiReason, Ending, Facts, Item, ItemState, Limits, Phase,
     PrFacts, PrState,
 };
 use schemars::JsonSchema;
@@ -173,15 +173,81 @@ pub enum Gate {
     },
 }
 
-/// What the merge of `item` waits for.
-pub fn gate(_board: &Board, _item: &Item, _facts: &Facts) -> Gate {
-    Gate::Closed
+/// What the merge of `item` waits for. Every pull request has to be ready before the first one is
+/// merged; they go in the order of their repositories' labels.
+pub fn gate(board: &Board, item: &Item, facts: &Facts) -> Gate {
+    let Some(open) = item.open().filter(|o| o.phase == Phase::ReviewShip) else {
+        return Gate::Closed;
+    };
+    if facts.decision().is_some_and(|d| d.merging) {
+        return Gate::Merging;
+    }
+    let Some(seen) = observe(board, item, facts) else {
+        return Gate::Closed;
+    };
+    if seen.ending.is_some() || seen.want.is_some() {
+        return Gate::Closed;
+    }
+    if !seen.blocks.is_empty() {
+        return Gate::Blocked;
+    }
+    if facts.approval().is_none() && !facts.approval_off {
+        return Gate::Decision;
+    }
+    let done = |after: &String| {
+        board
+            .item(after)
+            .is_some_and(|dep| dep.state == ItemState::Ended(Ending::Done))
+    };
+    if !open.holds_slot || !item.after.as_ref().is_none_or(done) {
+        return Gate::Dependency;
+    }
+    match seen.checks {
+        Checks::Green => {}
+        Checks::NoChecks => return Gate::NoChecks,
+        Checks::Unreadable(reason) => return Gate::Unreadable(reason),
+        Checks::NotReported | Checks::Pending | Checks::Failed => return Gate::Checks,
+    }
+    let mut prs = latest(&facts.prs);
+    prs.retain(|pr| pr.state != PrState::Merged);
+    let waits = prs.iter().find_map(|pr| rule(facts, pr));
+    let next = || {
+        prs.first().map(|pr| Gate::Merge {
+            repository: pr.repository.clone(),
+            number: pr.number,
+            head: pr.head.clone(),
+        })
+    };
+    waits.or_else(next).unwrap_or(Gate::Closed)
+}
+
+/// What GitHub or its last answer holds the merge of `pr` with.
+fn rule(facts: &Facts, pr: &PrFacts) -> Option<Gate> {
+    if pr.review_required {
+        return Some(Gate::GithubReview);
+    }
+    let refused = facts
+        .approval()
+        .and_then(|d| d.entry(pr))
+        .filter(|e| e.result == Some(PrResult::Refused))
+        .filter(|e| e.refused_facts.as_deref() == Some(pr.fingerprint().as_str()));
+    if let Some(entry) = refused {
+        return Some(Gate::Refused(entry.reason.clone().unwrap_or_default()));
+    }
+    if pr.rule_blocks || pr.conflict || pr.behind {
+        return Some(Gate::GithubRule);
+    }
+    pr.draft.then(|| Gate::Draft { pr: pr.key() })
 }
 
 /// Whether a pull request of the item was merged by anything but the runtime in a project that
 /// requires an approval (FR-047).
-pub fn merged_without_approval(_facts: &Facts) -> bool {
-    false
+pub fn merged_without_approval(facts: &Facts) -> bool {
+    !facts.approval_off
+        && !facts.decision().is_some_and(|d| d.merging)
+        && latest(&facts.prs)
+            .into_iter()
+            .any(|pr| pr.state == PrState::Merged && !facts.merged_by_runtime(pr))
 }
 
 /// How long an item was in REVIEW/SHIP with a slot in this stay (FR-046).
@@ -196,8 +262,21 @@ pub struct ReviewClock {
 impl ReviewClock {
     /// The clock of `item` at `now`: it runs in REVIEW/SHIP with a slot, stands while the item is
     /// paused for its dependency, and is cleared elsewhere.
-    pub fn tick(self, _item: &Item, _now: i64) -> Self {
-        self
+    pub fn tick(self, item: &Item, now: i64) -> Self {
+        let Some(open) = item.open().filter(|o| o.phase == Phase::ReviewShip) else {
+            return Self::default();
+        };
+        match (open.holds_slot, self.since) {
+            (true, None) => Self {
+                since: Some(now),
+                ..self
+            },
+            (false, Some(_)) => Self {
+                waited: self.seconds(now),
+                since: None,
+            },
+            _ => self,
+        }
     }
 
     /// The seconds at `now`.
@@ -206,7 +285,9 @@ impl ReviewClock {
     }
 
     /// Whether the user is reminded now: once per stay, `reminded` says it was.
-    pub fn is_due(self, _reminded: bool, _limits: &Limits, _now: i64) -> bool {
-        false
+    pub fn is_due(self, reminded: bool, limits: &Limits, now: i64) -> bool {
+        !reminded
+            && self.since.is_some()
+            && self.seconds(now) >= i64::from(limits.review_reminder_hours) * 3600
     }
 }

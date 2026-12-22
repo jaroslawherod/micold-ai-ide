@@ -165,3 +165,11 @@ that it was written first.
 - Not seen yet: K2 past the question, and the changed queue test. The next kind run shows both
 - `failed_checks_return_an_item_once_and_the_third_time_block_it` failed once here (`checks_still_failed`): the tests took
   a report's time 1 ms back, so a read just before it counted as made for it. The report's time is now after it (`report_ms`)
+
+## Milestone M3
+
+### Cycle M3-1: the approval gate as pure rules (T043, T048)
+
+- Red with the types there and the rules as stubs: 14 of 67 board tests failed, all in `board/approval.rs`. Not seen red: the move to TODO of a BLOCKED item, and the generated boards, which got approvals, items
+  sent back to TODO, required reviews and projects with the approval off together with the code
+- Green: `micold-core --lib orchestrator::` 503 of 503

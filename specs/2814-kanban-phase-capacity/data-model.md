@@ -93,7 +93,8 @@ one transaction.
   index on `(tenant_id, task_id)` where `void_at` and `finished_at` are null makes the first decision win. A user's
   decision voids an open `auto` one first, unless `merging_at` is set.
 - `queue_tasks`: `attempt` (bigint, default 1), `reject_note` (text, null), `review_reminded_at` (bigint, null),
-  `merged_without_approval` (bigint 0/1).
+  `merged_without_approval` (bigint 0/1); `review_since` (bigint, null) and `review_waited` (bigint, default 0): the clock
+  of the reminder (`ReviewClock`), which stands while the item is paused for its dependency (FR-046).
 - `project_registry.require_approval` (bigint 0/1, default 1): FR-049; not part of the `kanban` overrides, because only the
   owner may change it.
 - `pr_monitors`: `merge_methods` (text), `merged_head` (text, null: the head it was merged at), `review_required` (bigint 0/1:
@@ -108,7 +109,7 @@ ItemState   = Open { phase, holds_slot, want: Option<Want>, blocks: Set<BlockCau
 Want        = { to: Phase, cause: MoveCause, since }
 MoveCause   = Started | FastPath | Planned | Reported | Green | Merged
             | ChecksFailed | ChangesRequested | Conflict | PlanInvalid          (returns)
-            | NewHead | RejectedToTodo | ...endings
+            | NewHead | Behind | RejectedToTodo | Rejected | ...endings
 BlockCause  = Question | Dependency | ProjectUnselected | ProjectRemoved                (M1)
             | BounceLimit | WorkerFailed | WorkerStopped | WorkspaceLost | PrClosed     (M2)
 WaitCause   = Phase(Phase) | Machine | Checks | NoChecks | GithubUnreadable(CiReason) | Dependency | GithubReview

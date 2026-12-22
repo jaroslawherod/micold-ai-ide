@@ -806,6 +806,12 @@ impl Evidence {
         self.of(pr).is_some_and(|e| e.conflicts.contains(&pr.head))
     }
 
+    /// Whether the approval `decision` already ended for a conflict or an old base of `pr`.
+    fn has_refused(&self, pr: &PrFacts, decision: &str) -> bool {
+        self.of(pr)
+            .is_some_and(|e| e.refused_merges.contains(decision))
+    }
+
     fn new_head(&self, pr: &PrFacts) -> bool {
         self.of(pr)
             .and_then(|e| e.green.as_ref())
@@ -864,6 +870,21 @@ impl Facts {
     /// The decision that holds; at most one does (FR-041).
     pub fn decision(&self) -> Option<&Decision> {
         self.decisions.iter().find(|d| d.open)
+    }
+
+    /// The decision that lets the runtime merge.
+    fn approval(&self) -> Option<&Decision> {
+        self.decision().filter(|d| d.kind.merges())
+    }
+
+    /// Whether a decision, void or not, holds the merge of `pr` at the head it was merged at
+    /// (FR-047).
+    fn merged_by_runtime(&self, pr: &PrFacts) -> bool {
+        let head = pr.merged_head.as_ref().unwrap_or(&pr.head);
+        self.decisions
+            .iter()
+            .filter_map(|d| d.entry(pr))
+            .any(|e| e.result == Some(PrResult::Merged) && e.head == *head)
     }
 }
 
@@ -980,10 +1001,19 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
             .then_some((Ending::Cancelled, MoveCause::CoordinatorRemoved));
     }
     let latest = latest(&facts.prs);
+    // An older pull request still open holds the item back, unless the runtime merged the newer.
     let all_merged = latest.iter().all(|pr| pr.state == PrState::Merged)
-        && facts.prs.iter().all(|pr| pr.state != PrState::Open);
+        && (facts.prs.iter().all(|pr| pr.state != PrState::Open)
+            || latest.iter().all(|pr| facts.merged_by_runtime(pr)));
     if !latest.is_empty() && all_merged {
         return Some((Ending::Done, MoveCause::Merged));
+    }
+    if open.phase == Phase::ReviewShip
+        && facts
+            .decision()
+            .is_some_and(|d| d.kind == DecisionKind::RejectClose)
+    {
+        return Some((Ending::Rejected, MoveCause::Rejected));
     }
     if facts.coordinator_removed {
         return Some((by_outcome, MoveCause::CoordinatorRemoved));
@@ -1063,7 +1093,14 @@ fn fresh(facts: &Facts) -> Vec<&PrFacts> {
 /// are judged in CI.
 fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)> {
     let prs = fresh(facts);
-    if phase == Phase::ReviewShip && prs.iter().any(|pr| facts.evidence.new_head(pr)) {
+    let approval = facts.approval().filter(|_| phase == Phase::ReviewShip);
+    let unseen =
+        |pr: &PrFacts| approval.is_some_and(|d| d.entry(pr).is_none_or(|e| e.head != pr.head));
+    if phase == Phase::ReviewShip
+        && prs
+            .iter()
+            .any(|pr| facts.evidence.new_head(pr) || unseen(pr))
+    {
         return Some((Phase::Ci, MoveCause::NewHead, Evidence::default()));
     }
     let mut found = Evidence::default();
@@ -1082,9 +1119,21 @@ fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)
                 causes.push(MoveCause::ChangesRequested);
             }
         }
-        if pr.conflict && !facts.evidence.has_conflict(pr) {
+        // GitHub refuses the merge of either. A known one still ends each approval once (FR-044).
+        let known = approval.map_or_else(
+            || facts.evidence.has_conflict(pr),
+            |d| facts.evidence.has_refused(pr, &d.id),
+        );
+        let merges = phase == Phase::ReviewShip && (approval.is_some() || facts.approval_off);
+        let cause = if pr.conflict {
+            Some(MoveCause::Conflict)
+        } else {
+            (pr.behind && merges).then_some(MoveCause::Behind)
+        };
+        if let Some(cause) = cause.filter(|_| !known) {
             new.conflicts.insert(pr.head.clone());
-            causes.push(MoveCause::Conflict);
+            new.refused_merges.extend(approval.map(|d| d.id.clone()));
+            causes.push(cause);
         }
         if !causes.is_empty() {
             found.0.insert(pr.key(), new);
@@ -1143,7 +1192,29 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let checks = checks(facts, limits);
     let mut evidence = Evidence::default();
     let mut judged = Judged::Accepted;
+    let decided = facts
+        .decision()
+        .filter(|_| open.phase == Phase::ReviewShip)
+        .map(|d| d.kind);
+    if facts.decision().is_some_and(|d| d.merging) {
+        // Whatever arrives now is stored and applies once the result of the merge is read.
+        return Some(Observation {
+            ending: None,
+            want: None,
+            blocks: blocks(board, item, open, facts),
+            checks,
+            evidence,
+            judged,
+            void: None,
+        });
+    }
     let want = match open.phase {
+        _ if decided == Some(DecisionKind::Changes) => {
+            Some((Phase::Implement, MoveCause::ChangesRequested))
+        }
+        _ if decided == Some(DecisionKind::RejectTodo) => {
+            Some((Phase::Todo, MoveCause::RejectedToTodo))
+        }
         Phase::Plan if facts.plan && !facts.open_question => {
             Some((Phase::Implement, MoveCause::Planned))
         }
@@ -1173,7 +1244,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         checks,
         evidence,
         judged,
-        void: None,
+        void: facts.approval().and(want).map(|(_, cause)| cause),
     })
 }
 
