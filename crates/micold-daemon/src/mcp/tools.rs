@@ -333,6 +333,7 @@ async fn peer_read(
 const COORDINATOR_TOOLS: &[&str] = &[
     "create_worktree",
     "create_session",
+    "start_session",
     "get_session",
     "list_sessions",
     "read_session_output",
@@ -399,6 +400,10 @@ async fn coordinator_route(
     let done = gateway
         .coordinator_call(caller.0.to_string(), name.to_owned(), arguments.to_string())
         .await;
+    // Not a worker of the coordinator: a session of its own project, started here.
+    if name == "start_session" && done.as_ref().is_err_and(|e| e.code == "not_found") {
+        return None;
+    }
     Some(match done {
         Ok(text) => serde_json::from_str(&text)
             .map_err(|e| OpError::service_error(format!("unreadable answer: {e}"))),

@@ -20,6 +20,9 @@
 #       names P and the C5 unit and no daemon, and says the area was restored; from M5 the area is
 #       restored from C4's backup: notes/old.md and its commit are there, `state` at or after the
 #       backup head.
+#   W1  a worker of c2 on a provisioned daemon of its own (#2823): the pod and claim deleted together
+#       (before C7, checked after it: the same relink bound); the unit ends `stopped` and c2's
+#       children list shows it stopped. The daemon is removed again.
 #   C8  the orchestrator restarted while c2 runs, c2's instances counted every 2 s: never more
 #       than one; `running` again.
 #   C9  remove_coordinator c2: within 60 s no instance, pod, Secret or claim of c2; `removed`.
@@ -110,9 +113,42 @@ co_create() {
     jq -r '.coordinator.id // empty'
 }
 
+# co_worker <coordinator>: a structured session on a new provisioned daemon, its unit made the
+# coordinator's worker, as create_worktree records one (the coordinator's tools on a lost worker are
+# in crates/micold-e2e/tests/coordinator/lost.rs). Sets wd (the daemon) and
+# ws (the session).
+co_worker() {
+  local i pod snap project location repo=/var/lib/micold-daemon/e2e-worker
+  wd="$(co_call "{\"id\": 80, \"type\": \"add_provisioned_daemon\", \"name\": \"e2e-w\", \"settings\": {\"kind\": \"kubernetes\", \"image\": \"$DAEMON_IMAGE\", \"storage_size\": \"1Gi\", \"cpu_milli\": 250, \"memory_bytes\": 268435456}}" | jq -r '.row.id // empty')"
+  [ -n "$wd" ] || return 1
+  co_call "{\"id\": 81, \"type\": \"start_provisioned_daemon\", \"daemon\": \"$wd\"}" >/dev/null || return 1
+  for i in $(seq 1 60); do
+    co_call '{"id": 82, "type": "list_daemons"}' |
+      jq -e --arg d "$wd" '[.rows[]? | select(.id == $d and .status == "online")] | length == 1' >/dev/null && break
+    sleep 2
+  done
+  pod="$(cok get pods -l "micold.dev/daemon=$wd" -o name | head -n1)"
+  cok exec "$pod" -c daemon -- sh -c \
+    "git init -q $repo && git -C $repo -c user.name=e2e -c user.email=e2e@example.invalid commit -q --allow-empty -m init" || return 1
+  co_call "{\"id\": 83, \"type\": \"add_project\", \"daemon\": \"$wd\", \"path\": \"$repo\"}" >/dev/null || return 1
+  snap="$(co_call '{"id": 84, "type": "subscribe"}')"
+  project="$(jq -r '[.snapshot.projects[] | select(tostring | contains("e2e-worker"))][0].id // empty' <<<"$snap")"
+  location="$(jq -r --arg p "$project" '[.snapshot.locations[] | select(.project_id == $p and .is_default)][0].id // empty' <<<"$snap")"
+  ws="$(co_call "{\"id\": 85, \"type\": \"create_session\", \"daemon\": \"$wd\", \"project\": \"$project\", \"location\": \"$location\", \"kind\": {\"provider\": \"claude_code\"}, \"structured\": true}" | jq -r '.session // empty')"
+  [ -n "$ws" ] || return 1
+  co_psql "update units set coordinator_id = '$1', session_id = '$ws' where daemon_id = '$wd'" >/dev/null || return 1
+  [ "$(co_psql "select state || ' ' || coalesce(session_id, '') from units where daemon_id = '$wd'")" = "running $ws" ]
+}
+
+# co_child_state <coordinator> <session>: the child's state on the coordinator page.
+co_child_state() {
+  co_call "{\"id\": 86, \"type\": \"list_children\", \"coordinator\": \"$1\"}" |
+    jq -r --arg s "$2" '[.children[]? | select(.session == $s) | .state][0] // empty'
+}
+
 coordinator_steps() {
   local c2 d2 inst pod lim snap repo project location created units c3 seen name i d reply leak
-  local d7 briefing most count head backup committed note
+  local d7 briefing most count head backup committed note wd="" ws=""
 
   say "coordinator: C4 create c2 with P; its own daemon runs it"
   co_call "{\"id\": 63, \"type\": \"update_project\", \"project\": \"$co_project\", \"patch\": {\"default_branch\": \"master\"}}" >/dev/null ||
@@ -177,6 +213,14 @@ coordinator_steps() {
   [ "$units" = "$c2" ] || coord_fail "C5 the units on $d2 are '$units', not one of $c2"
   [ "$(co_instances e2e-c2 | wc -l)" = 1 ] || coord_fail "C5 a new instance of c2"
 
+  say "coordinator: W1 a worker of c2 whose pod and claim are deleted for good"
+  if co_worker "$c2"; then
+    cok delete pod,pvc -l "micold.dev/daemon=$wd" --wait=false >/dev/null || coord_fail "W1 delete the worker's pod and claim"
+  else
+    coord_fail "W1 no running worker of c2 on '$wd': $(co_psql "select state, session_id from units where daemon_id = '$wd'")"
+    ws=""
+  fi
+
   say "coordinator: C7 c2's pod and claim deleted: a new instance, briefed from the records"
   cok delete pod,pvc -l "micold.dev/daemon=$d2" --wait=false >/dev/null || coord_fail "C7 delete c2's pod and claim"
   d7=""
@@ -212,6 +256,24 @@ coordinator_steps() {
       coord_fail "C7 the restored area's state is not at or after the backup head '$backup'"
   fi
   say "coordinator: C7 done (c2 on ${d7:-none})"
+
+  # The relink bound (150 s) from the worker's delete, and two looks of the exit watch.
+  if [ -n "$ws" ]; then
+    for i in $(seq 1 60); do
+      [ "$(co_child_state "$c2" "$ws")" = stopped ] && break
+      sleep 2
+    done
+    [ "$(co_child_state "$c2" "$ws")" = stopped ] || coord_fail "W1 the lost worker shows '$(co_child_state "$c2" "$ws")', not stopped"
+    [ "$(co_psql "select state from units where daemon_id = '$wd'")" = stopped ] || coord_fail "W1 the lost worker's unit is not stopped"
+  fi
+  if [ -n "$wd" ]; then
+    # Room for C6's instances; a stop names the sessions it asks to confirm.
+    reply="$(co_call "{\"id\": 87, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm_sessions\": []}")" || reply='{}'
+    reply="$(jq -c '.sessions // empty' <<<"$reply")"
+    [ -z "$reply" ] || co_call "{\"id\": 88, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm_sessions\": $reply}" >/dev/null || true
+    co_call "{\"id\": 89, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm\": true}" >/dev/null || true
+  fi
+  say "coordinator: W1 done"
 
   say "coordinator: C8 the orchestrator restarted while c2 runs: never two instances"
   most=0

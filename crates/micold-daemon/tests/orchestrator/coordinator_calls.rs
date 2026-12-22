@@ -204,6 +204,8 @@ struct World {
     reservations: SqlReservationStore,
     warnings: WorkspaceWarnings,
     coordinator: CoordinatorId,
+    /// The sessions the exit watch found lost (#2823).
+    lost: Mutex<BTreeSet<String>>,
     _tmp: tempfile::TempDir,
 }
 
@@ -250,6 +252,7 @@ impl World {
         dir.snapshot.lock().unwrap().projects = vec![project("d1", API_ID), project("d1", WEB_ID)];
         Self {
             rt: Runtime::new().unwrap(),
+            lost: Mutex::default(),
             dir,
             coordinators,
             units: MemoryUnitStore::default(),
@@ -346,6 +349,7 @@ impl World {
             directory: &*self.dir,
             projects: &projects,
             messages: None,
+            lost: self.lost.lock().unwrap().clone(),
         };
         serve_tool(&env, &self.handle(), caller, tool, args)
     }
@@ -993,20 +997,48 @@ fn a_directory_failure_in_a_tool_reaches_the_coordinator_without_its_detail() {
     assert!(unit.is_some(), "a failed delete leaves the unit running");
 }
 
+/// #2823: a unit whose session is not there ended, or its machine does not answer now; never "no
+/// such unit" while it is listed.
 #[test]
-fn a_unit_without_a_session_in_the_directory_is_not_found_for_session_tools() {
+fn a_unit_whose_session_is_not_there_says_it_ended_or_is_unreachable() {
     let w = World::new();
     w.running_unit();
     w.dir.snapshot.lock().unwrap().sessions.clear();
-    for tool in ["read_session_output", "delete_worktree"] {
-        assert_eq!(
-            w.tool(&w.caller(), tool, r#"{"ref":"shop / feat"}"#)
-                .unwrap_err()
-                .code,
-            "not_found",
-            "{tool}"
-        );
+    let code = |tool: &str, target: &str| {
+        let args = serde_json::json!({"session": target, "text": "go", "prompt": "go"});
+        w.tool(&w.caller(), tool, &args.to_string())
+            .unwrap_err()
+            .code
+    };
+    let tools = [
+        "read_session_output",
+        "start_session",
+        "send_session_input",
+        "create_session",
+    ];
+    for tool in tools {
+        assert_eq!(code(tool, "shop / feat"), "unit_unreachable", "{tool}");
     }
+    assert_eq!(code("delete_worktree", "shop / feat"), "unit_unreachable");
+    // Lost, and kept `running` for `close_unit` (it reported done).
+    *w.lost.lock().unwrap() = ["s1".to_owned()].into();
+    for tool in tools {
+        assert_eq!(code(tool, "s1"), "unit_ended", "{tool}");
+    }
+    w.lost.lock().unwrap().clear();
+    let unit = w.units.live_unit(IDENTITY, "feat").unwrap().unwrap();
+    w.units
+        .set_state(&unit.record.id, UnitState::Stopped)
+        .unwrap();
+    for tool in tools {
+        for target in ["shop / feat", "s1"] {
+            assert_eq!(code(tool, target), "unit_ended", "{tool} {target}");
+        }
+    }
+    // A delete by ref reaches live units only.
+    assert_eq!(code("delete_worktree", "shop / feat"), "not_found");
+    let row = w.tool(&w.caller(), "get_session", r#"{"ref":"shop / feat"}"#);
+    assert_eq!(json(&row.unwrap())["state"], "stopped");
     w.units
         .start_unit(
             NewUnit::new(IDENTITY, "bare", "d1")
@@ -1014,12 +1046,22 @@ fn a_unit_without_a_session_in_the_directory_is_not_found_for_session_tools() {
                 .for_coordinator(w.coordinator.clone()),
         )
         .unwrap();
-    assert_eq!(
-        w.tool(&w.caller(), "delete_worktree", r#"{"ref":"shop / bare"}"#)
-            .unwrap_err()
-            .code,
-        "not_found"
-    );
+    assert_eq!(code("delete_worktree", "shop / bare"), "not_found");
+}
+
+#[test]
+fn starting_a_workers_session_answers_what_it_does() {
+    use micold_core::client_api::messages::SessionState;
+    let w = World::new();
+    w.running_unit();
+    let start = || w.tool(&w.caller(), "start_session", r#"{"session":"s1"}"#);
+    let set = |state| w.dir.snapshot.lock().unwrap().sessions[0].state = state;
+    assert_eq!(json(&start().unwrap())["lifecycle"], "running");
+    set(SessionState::Error);
+    assert_eq!(json(&start().unwrap())["lifecycle"], "failed");
+    // Its process exited: the exit watch is about to stop the unit.
+    set(SessionState::Stopped);
+    assert_eq!(start().unwrap_err().code, "unit_ended");
 }
 
 #[test]

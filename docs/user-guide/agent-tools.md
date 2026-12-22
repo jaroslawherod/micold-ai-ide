@@ -574,6 +574,11 @@ a *notice* rather than to the worker.
 When a worker's session ends, or its coordinator is removed, its open questions close as *asker
 gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
 
+A worker whose session or machine is gone is shown *stopped*. One whose session is no longer on its
+machine stops within a minute. One whose machine is offline stops only when the machine stays away:
+over 3 minutes for a pod, over 15 minutes for a machine of yours. Until then its session tools are
+refused `unit_unreachable`, afterwards `unit_ended`.
+
 ### Refusal codes
 
 | Code | Meaning |
@@ -584,6 +589,8 @@ gone*: an answer is refused `question_closed`, and you can dismiss the question 
 | `invalid_argument` | a required field is missing or blank (`invalid_answer` in the web client: give exactly one of a text and an option) |
 | `request_mismatch` | the `request_id` was used before with other content |
 | `not_found` | no such question, unit or coordinator |
+| `unit_ended` | the worker's session is gone; start a new worker, or `close_unit` one that reported done |
+| `unit_unreachable` | the worker's machine does not answer now; try again later |
 | `unknown_task` | no such task in the coordinator's queue |
 | `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
 | `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |

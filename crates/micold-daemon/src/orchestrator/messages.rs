@@ -505,31 +505,111 @@ const CAPACITY_WATCH: std::time::Duration = std::time::Duration::from_secs(2);
 /// Every how many [`CAPACITY_WATCH`] ticks the exit watch lists the directory, while a worker runs.
 const EXIT_EVERY: u32 = 5;
 
-/// The sessions of `running` units that `snapshot` no longer lists although their daemon is
-/// online: ended from a window (the session row is gone, not `stopped`). `missing` holds those
-/// seen missing on the previous look: a session counts only when missing twice, so a session the
-/// snapshot has not caught up with is not ended (M4 follow-up: a worker ended from the UI).
-pub fn gone_sessions(
-    snapshot: &micold_core::client_api::messages::Snapshot,
-    units: &[StoredUnit],
-    missing: &mut std::collections::BTreeSet<String>,
-) -> Vec<String> {
-    use micold_core::client_api::messages::DaemonStatus;
-    let now_missing: std::collections::BTreeSet<String> = units
+/// How long an offline daemon that no provisioner made (a user's machine) may stay away before its
+/// sessions count as lost: as long as its routes wait for it. A provisioned one, whose pod does
+/// not come back by itself, has the relink bound of a coordinator's pod (#2460).
+const AWAY_SECS: i64 = micold_core::orchestrator::resume::RESUME_WINDOW.as_secs() as i64;
+
+/// What the exit watch remembers between looks to tell a lost session from one it cannot see for
+/// a moment (#2823).
+#[derive(Debug, Default)]
+pub struct LostWatch {
+    /// The sessions missing on the previous look.
+    missing: std::collections::BTreeSet<String>,
+    /// Since when each daemon is offline, as this process watched it: a restart starts again.
+    away: std::collections::BTreeMap<String, i64>,
+    /// The provisioned daemons seen: one removed since is still held to the relink bound.
+    provisioned: std::collections::BTreeSet<String>,
+}
+
+/// The `running` units whose session `snapshot` does not hold on a reachable daemon.
+fn unseen<'a>(
+    snapshot: &'a micold_core::client_api::messages::Snapshot,
+    units: &'a [StoredUnit],
+) -> impl Iterator<Item = (&'a str, &'a str)> {
+    units
         .iter()
         .filter(|u| u.record.state == UnitState::Running)
-        .filter(|u| {
-            snapshot
-                .daemons
-                .iter()
-                .any(|d| d.id == u.daemon && d.status == DaemonStatus::Online)
-        })
-        .filter_map(|u| u.session_id.clone())
-        .filter(|s| !snapshot.sessions.iter().any(|x| &x.id == s))
-        .collect();
-    let gone = now_missing.intersection(missing).cloned().collect();
-    *missing = now_missing;
-    gone
+        .filter_map(|u| Some((u.daemon.as_str(), u.session_id.as_deref()?)))
+        .filter(|(_, s)| !snapshot.sessions.iter().any(|x| x.reachable && x.id == *s))
+}
+
+impl LostWatch {
+    /// The sessions of `running` units that are lost at `now` (#2823): missing on two looks in a
+    /// row on a daemon that answered (ended from a window, or its pod was replaced) or whose
+    /// record is gone, or on a daemon offline for over its bound (`relink` for a provisioned one,
+    /// else [`AWAY_SECS`]). A daemon in `silent` is online but did not answer: its sessions are
+    /// unknown, as those of one briefly offline or waiting for an update.
+    pub fn look(
+        &mut self,
+        snapshot: &micold_core::client_api::messages::Snapshot,
+        units: &[StoredUnit],
+        silent: &std::collections::BTreeSet<String>,
+        relink: i64,
+        now: i64,
+    ) -> std::collections::BTreeSet<String> {
+        use micold_core::client_api::messages::DaemonStatus;
+        self.provisioned
+            .extend(snapshot.provisioned.iter().map(|p| p.id.clone()));
+        let earlier = std::mem::take(&mut self.away);
+        let mut missing = std::collections::BTreeSet::new();
+        let mut lost = std::collections::BTreeSet::new();
+        for (daemon, session) in unseen(snapshot, units) {
+            let status = snapshot.daemons.iter().find(|d| d.id == daemon);
+            match status.map(|d| d.status) {
+                Some(DaemonStatus::Offline) => {
+                    let since = *earlier.get(daemon).unwrap_or(&now);
+                    self.away.insert(daemon.to_owned(), since);
+                    let bound = if self.provisioned.contains(daemon) {
+                        relink
+                    } else {
+                        AWAY_SECS
+                    };
+                    if now.saturating_sub(since) > bound {
+                        lost.insert(session.to_owned());
+                    }
+                }
+                Some(DaemonStatus::NeedsUpdate) => {}
+                Some(DaemonStatus::Online) if silent.contains(daemon) => {
+                    // Not an answer: what the last look knew stands.
+                    if self.missing.contains(session) {
+                        missing.insert(session.to_owned());
+                    }
+                }
+                Some(DaemonStatus::Online) | None => {
+                    if self.missing.contains(session) {
+                        lost.insert(session.to_owned());
+                    }
+                    missing.insert(session.to_owned());
+                }
+            }
+        }
+        self.missing = missing;
+        lost
+    }
+}
+
+/// The online daemons that hold an unseen `running` unit in `units` and do not answer now.
+async fn silent_daemons(
+    shared: &std::sync::Arc<super::Shared>,
+    snapshot: &micold_core::client_api::messages::Snapshot,
+    units: &[StoredUnit],
+) -> std::collections::BTreeSet<String> {
+    let asked: std::collections::BTreeSet<&str> =
+        unseen(snapshot, units).map(|(daemon, _)| daemon).collect();
+    let mut silent = std::collections::BTreeSet::new();
+    let records = shared.registry().list();
+    for record in records {
+        if record.health == micold_core::orchestrator::Health::Online
+            && asked.contains(record.id.as_str())
+            && super::list::session_ids(shared, &record.id, super::list::Probed::Every)
+                .await
+                .is_err()
+        {
+            silent.insert(record.id.to_string());
+        }
+    }
+    silent
 }
 
 /// What the capacity watch compares between ticks: the running coordinators, each coordinator's
@@ -554,8 +634,8 @@ fn capacity_fingerprint(
 /// FR-036), and for capacity changes (#2778 M5, research R18). Every [`CAPACITY_WATCH`] the
 /// running coordinators, selections and online daemons are compared with the last look; a change
 /// is a capacity transition. While a `running` unit has a session, every [`EXIT_EVERY`] ticks the
-/// directory is listed and the stopped or gone ones are [`settle_exited`]; their tasks settle and
-/// `capacity_free` goes out. Ends when `shared` is dropped.
+/// directory is listed and the stopped or lost ones ([`LostWatch`]) are [`settle_exited`]; their
+/// tasks settle and `capacity_free` goes out. Ends when `shared` is dropped.
 pub(crate) fn watch_worker_exits(
     shared: std::sync::Weak<super::Shared>,
     tokens: std::sync::Arc<super::tokens::TokenService>,
@@ -565,7 +645,7 @@ pub(crate) fn watch_worker_exits(
         let mut tick: u32 = 0;
         let mut last: Option<String> = None;
         let mut capacity: Option<super::db::board::Capacity> = None;
-        let mut missing = std::collections::BTreeSet::new();
+        let mut watch = LostWatch::default();
         loop {
             every.tick().await;
             tick = tick.wrapping_add(1);
@@ -634,7 +714,17 @@ pub(crate) fn watch_worker_exits(
                 tokio::task::spawn_blocking(move || store.units.units().unwrap_or_default())
                     .await
                     .unwrap_or_default();
-            stopped.extend(gone_sessions(&snapshot, &units, &mut missing));
+            let silent = silent_daemons(&strong, &snapshot, &units).await;
+            let relink = strong
+                .provisioning()
+                .and_then(|p| p.coordinator_template())
+                .map_or(super::config::DEFAULT_COORDINATOR_RELINK_SECS, |t| {
+                    t.relink_secs
+                });
+            let relink = i64::try_from(relink).unwrap_or(i64::MAX);
+            let lost = watch.look(&snapshot, &units, &silent, relink, tokens.now());
+            stopped.extend(lost.iter().cloned());
+            tokens.set_lost(lost);
             if stopped.is_empty() {
                 continue;
             }
@@ -1134,6 +1224,17 @@ pub fn mark_prompting(rows: &mut [ChildRow], prompting: impl Fn(&str) -> bool) {
     }
 }
 
+/// Marks `stopped` each row that would show `working` although its session is `lost` (#2823): a unit
+/// that reported done without a pull request stays `running` for `close_unit` (FR-026), but nothing
+/// works on it any more.
+pub fn mark_lost(rows: &mut [ChildRow], lost: impl Fn(&str) -> bool) {
+    for row in rows {
+        if row.state == ChildState::Working && row.session.as_deref().is_some_and(&lost) {
+            row.state = ChildState::Stopped;
+        }
+    }
+}
+
 /// The ids of the sessions in `projects` stopped mid-turn on a permission prompt or a question
 /// for the user (`paused_on_user`); a session merely idle after its turn is not one.
 pub fn prompting_sessions(
@@ -1291,6 +1392,27 @@ impl super::tokens::TokenService {
         question_rows(&self.message_env(0), &ids, status)
     }
 
+    /// The sessions of `running` units the exit watch found lost on its last look (#2823).
+    pub(super) fn lost(&self) -> std::collections::BTreeSet<String> {
+        self.lost
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Record the exit watch's last look; wakes the feed when it differs.
+    fn set_lost(&self, lost: std::collections::BTreeSet<String>) {
+        let mut held = self
+            .lost
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if *held != lost {
+            *held = lost;
+            drop(held);
+            self.messages_changed();
+        }
+    }
+
     /// The children of `coordinator`, or of every coordinator (#2778 M4, `list_children`, the
     /// feed's `children`). **Blocking.**
     pub fn child_views(
@@ -1307,6 +1429,8 @@ impl super::tokens::TokenService {
         let phases = self.unit_phases()?;
         let mut rows = child_rows(&self.message_env(0), &ids, &phases)?;
         self.mark_prs(&mut rows)?;
+        let lost = self.lost();
+        mark_lost(&mut rows, |s| lost.contains(s));
         Ok(rows)
     }
 
