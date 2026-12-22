@@ -46,6 +46,19 @@ tasks:
       - gate: local-gate
         status: excluded
         reason: documents only, no code to build or test
+  - id: M1
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: run
+        result: "clippy for the workspace and fmt clean; orchestrator suite 844 of 844 on both dialects; client 2315 jest, types, lint; Playwright in Chromium for the board, pseudo, rtl and screenshots specs"
+      - gate: ci
+        status: excluded
+        reason: "not run yet: kind, chart-check, Firefox and WebKit and the stack specs need the CI of the PR (T002, T010, T012, T021, T022, T024)"
 decisions:
   - id: D1
     phase: spec
