@@ -1,8 +1,8 @@
-//! #2823: a coordinator's worker whose daemon is killed with its session. The worker's daemon comes
-//! back without it (it is stateless), so within a minute the worker is shown stopped, its open
-//! work is no longer listed as running, and the coordinator's `read_session_output` and
-//! `start_session` say it ended, never that there is no such worker. A worker whose pod is deleted
-//! for good is step W1 of `scripts/e2e-kind-coordinator.sh`.
+//! #2823: a coordinator's worker whose daemon is killed with its session. The session never ran a
+//! turn, so it has no conversation and nothing resumes it when the daemon is back: within a minute
+//! the worker is shown stopped, its open work is no longer listed as running, and the coordinator's
+//! `read_session_output` and `start_session` say it ended, never that there is no such worker. A
+//! worker whose daemon is gone for good is step W1 of `scripts/e2e-kind-coordinator.sh`.
 
 use std::time::Duration;
 

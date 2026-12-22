@@ -20,9 +20,10 @@
 #       names P and the C5 unit and no daemon, and says the area was restored; from M5 the area is
 #       restored from C4's backup: notes/old.md and its commit are there, `state` at or after the
 #       backup head.
-#   W1  a worker of c2 on a provisioned daemon of its own (#2823): the pod and claim deleted together
-#       (before C7, checked after it: the same relink bound); the unit ends `stopped` and c2's
-#       children list shows it stopped. The daemon is removed again.
+#   W1  a worker of c2 on a provisioned daemon of its own (#2823), shown `working`: the pod and claim
+#       deleted together before C7. After C7, so past the relink bound, it still shows `working` while
+#       its daemon is offline (15 minutes may pass); once the daemon is removed and forgotten the
+#       unit ends `stopped` within a minute and c2's children list shows it stopped.
 #   C8  the orchestrator restarted while c2 runs, c2's instances counted every 2 s: never more
 #       than one; `running` again.
 #   C9  remove_coordinator c2: within 60 s no instance, pod, Secret or claim of c2; `removed`.
@@ -140,6 +141,12 @@ co_worker() {
   [ "$(co_psql "select state || ' ' || coalesce(session_id, '') from units where daemon_id = '$wd'")" = "running $ws" ]
 }
 
+# co_daemon_status <daemon>: its status in the daemon list, empty when it is not listed.
+co_daemon_status() {
+  co_call '{"id": 82, "type": "list_daemons"}' |
+    jq -r --arg d "$1" '[.rows[]? | select(.id == $d) | .status][0] // empty'
+}
+
 # co_child_state <coordinator> <session>: the child's state on the coordinator page.
 co_child_state() {
   co_call "{\"id\": 86, \"type\": \"list_children\", \"coordinator\": \"$1\"}" |
@@ -215,6 +222,11 @@ coordinator_steps() {
 
   say "coordinator: W1 a worker of c2 whose pod and claim are deleted for good"
   if co_worker "$c2"; then
+    # Over one period of the exit watch (10 s), so a session that ends by itself is not taken for one
+    # the delete ended.
+    sleep 25
+    [ "$(co_child_state "$c2" "$ws")" = working ] ||
+      coord_fail "W1 before the delete the worker shows '$(co_child_state "$c2" "$ws")', not working"
     cok delete pod,pvc -l "micold.dev/daemon=$wd" --wait=false >/dev/null || coord_fail "W1 delete the worker's pod and claim"
   else
     coord_fail "W1 no running worker of c2 on '$wd': $(co_psql "select state, session_id from units where daemon_id = '$wd'")"
@@ -257,14 +269,9 @@ coordinator_steps() {
   fi
   say "coordinator: C7 done (c2 on ${d7:-none})"
 
-  # The relink bound (150 s) from the worker's delete, and two looks of the exit watch.
-  if [ -n "$ws" ]; then
-    for i in $(seq 1 60); do
-      [ "$(co_child_state "$c2" "$ws")" = stopped ] && break
-      sleep 2
-    done
-    [ "$(co_child_state "$c2" "$ws")" = stopped ] || coord_fail "W1 the lost worker shows '$(co_child_state "$c2" "$ws")', not stopped"
-    [ "$(co_psql "select state from units where daemon_id = '$wd'")" = stopped ] || coord_fail "W1 the lost worker's unit is not stopped"
+  if [ -n "$ws" ] && [ "$(co_daemon_status "$wd")" = offline ]; then
+    [ "$(co_child_state "$c2" "$ws")" = working ] ||
+      coord_fail "W1 the worker of a daemon that is only offline shows '$(co_child_state "$c2" "$ws")', not working"
   fi
   if [ -n "$wd" ]; then
     # Room for C6's instances; a stop names the sessions it asks to confirm.
@@ -272,6 +279,22 @@ coordinator_steps() {
     reply="$(jq -c '.sessions // empty' <<<"$reply")"
     [ -z "$reply" ] || co_call "{\"id\": 88, \"type\": \"stop_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm_sessions\": $reply}" >/dev/null || true
     co_call "{\"id\": 89, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$wd\", \"confirm\": true}" >/dev/null || true
+    # Its record goes too, once its link counts as offline.
+    for i in $(seq 1 60); do
+      co_call "{\"id\": 90, \"type\": \"forget_daemon\", \"daemon\": \"$wd\"}" >/dev/null || true
+      [ -z "$(co_daemon_status "$wd")" ] && break
+      sleep 2
+    done
+    [ -z "$(co_daemon_status "$wd")" ] || coord_fail "W1 the daemon '$wd' is still listed '$(co_daemon_status "$wd")'"
+  fi
+  if [ -n "$ws" ]; then
+    # Two looks of the exit watch.
+    for i in $(seq 1 30); do
+      [ "$(co_child_state "$c2" "$ws")" = stopped ] && break
+      sleep 2
+    done
+    [ "$(co_child_state "$c2" "$ws")" = stopped ] || coord_fail "W1 the lost worker shows '$(co_child_state "$c2" "$ws")', not stopped"
+    [ "$(co_psql "select state from units where daemon_id = '$wd'")" = stopped ] || coord_fail "W1 the lost worker's unit is not stopped"
   fi
   say "coordinator: W1 done"
 

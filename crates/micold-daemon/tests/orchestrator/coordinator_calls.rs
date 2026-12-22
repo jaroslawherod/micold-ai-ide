@@ -43,6 +43,8 @@ struct Fake {
     asks: Mutex<Vec<WorkspaceAsk>>,
     fail: Mutex<BTreeSet<&'static str>>,
     output: Mutex<Vec<ContentEntry>>,
+    /// What `start_session` answers.
+    lifecycle: Mutex<&'static str>,
     /// `provision_workspace` answers `Ack` instead of a provisioned session.
     ack_provision: Mutex<bool>,
 }
@@ -131,6 +133,18 @@ impl LinkDirectory for Fake {
             options.prompt
         ));
         let out = self.check("create_session").map(|()| "sess-1".to_owned());
+        async move { out }.boxed()
+    }
+
+    fn start_session<'a>(
+        &'a self,
+        daemon: &'a str,
+        session: &'a str,
+    ) -> BoxFuture<'a, Result<&'static str, ApiError>> {
+        self.note(format!("start_session {daemon} {session}"));
+        let out = self
+            .check("start_session")
+            .map(|()| *self.lifecycle.lock().unwrap());
         async move { out }.boxed()
     }
 
@@ -1035,6 +1049,16 @@ fn a_unit_whose_session_is_not_there_says_it_ended_or_is_unreachable() {
             assert_eq!(code(tool, target), "unit_ended", "{tool} {target}");
         }
     }
+    // The session still listed: a unit that ended takes no prompt and no start, by ref or by id.
+    w.dir.snapshot.lock().unwrap().sessions = vec![session("s1", "loc1", None)];
+    let before = w.dir.log();
+    for tool in ["start_session", "send_session_input", "create_session"] {
+        for target in ["shop / feat", "s1"] {
+            assert_eq!(code(tool, target), "unit_ended", "{tool} {target}");
+        }
+    }
+    assert_eq!(w.dir.log(), before, "nothing reached the daemon");
+    w.dir.snapshot.lock().unwrap().sessions.clear();
     // A delete by ref reaches live units only.
     assert_eq!(code("delete_worktree", "shop / feat"), "not_found");
     let row = w.tool(&w.caller(), "get_session", r#"{"ref":"shop / feat"}"#);
@@ -1049,19 +1073,27 @@ fn a_unit_whose_session_is_not_there_says_it_ended_or_is_unreachable() {
     assert_eq!(code("delete_worktree", "shop / bare"), "not_found");
 }
 
+/// #2823: the start goes to the worker's daemon whatever the list shows of it, and the answer is
+/// what the session is afterwards, never `running` for one that is not.
 #[test]
-fn starting_a_workers_session_answers_what_it_does() {
+fn starting_a_workers_session_starts_it_on_its_daemon_and_answers_what_it_is_then() {
     use micold_core::client_api::messages::SessionState;
     let w = World::new();
     w.running_unit();
     let start = || w.tool(&w.caller(), "start_session", r#"{"session":"s1"}"#);
-    let set = |state| w.dir.snapshot.lock().unwrap().sessions[0].state = state;
-    assert_eq!(json(&start().unwrap())["lifecycle"], "running");
-    set(SessionState::Error);
-    assert_eq!(json(&start().unwrap())["lifecycle"], "failed");
-    // Its process exited: the exit watch is about to stop the unit.
-    set(SessionState::Stopped);
-    assert_eq!(start().unwrap_err().code, "unit_ended");
+    for (listed, lifecycle) in [
+        (SessionState::Idle, "running"),
+        (SessionState::Idle, "interrupted_resumable"),
+        (SessionState::Stopped, "running"),
+        (SessionState::Error, "failed"),
+    ] {
+        w.dir.snapshot.lock().unwrap().sessions[0].state = listed;
+        *w.dir.lifecycle.lock().unwrap() = lifecycle;
+        assert_eq!(json(&start().unwrap())["lifecycle"], lifecycle);
+        assert_eq!(w.dir.log().last().unwrap(), "start_session d1 s1");
+    }
+    w.dir.fail("start_session");
+    assert_eq!(start().unwrap_err().code, "internal");
 }
 
 #[test]

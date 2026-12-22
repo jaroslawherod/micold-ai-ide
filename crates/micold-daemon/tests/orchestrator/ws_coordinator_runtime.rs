@@ -465,14 +465,14 @@ async fn a_coordinator_being_removed_is_not_started() {
     assert_eq!(remove(&mut ws, 3, &c1).await["runtime"]["state"], "removed");
 }
 
-/// One tool call of `caller` as its MCP client makes it on `state`'s daemon: the refusal's code, or
-/// `ok`.
-async fn tool_code(
+/// One tool call of `caller` as its MCP client makes it on `state`'s daemon: the result, or the
+/// refusal's code.
+async fn tool_call(
     state: &Arc<DaemonState>,
     caller: SessionId,
     tool: &str,
     session: &str,
-) -> String {
+) -> Result<Value, String> {
     let (done, _) = micold_daemon::mcp::tools::call(
         Arc::clone(state),
         caller,
@@ -481,19 +481,38 @@ async fn tool_code(
         CancellationToken::new(),
     )
     .await;
-    match done {
-        Ok(_) => "ok".to_owned(),
-        Err(error) => error
+    done.map_err(|error| {
+        error
             .code
-            .map_or_else(|| format!("{error}"), ToOwned::to_owned),
+            .map_or_else(|| format!("{error}"), ToOwned::to_owned)
+    })
+}
+
+/// The refusal's code of [`tool_call`], or `ok`.
+async fn tool_code(
+    state: &Arc<DaemonState>,
+    caller: SessionId,
+    tool: &str,
+    session: &str,
+) -> String {
+    match tool_call(state, caller, tool, session).await {
+        Ok(_) => "ok".to_owned(),
+        Err(code) => code,
     }
 }
 
-/// #2823: a coordinator's workers whose daemon is gone (its record too) end `stopped`; one that
-/// reported done stays `running` for `close_unit` (FR-026) but is shown stopped. The coordinator's
-/// `read_session_output` and `start_session` say the worker ended, never that there is no such one.
-#[tokio::test(flavor = "multi_thread")]
-async fn a_worker_whose_daemon_is_gone_ends_stopped_and_its_tools_say_so() {
+/// A running coordinator on daemon `d1`: its id, its session and that daemon's state.
+struct Coordinating {
+    api: Api,
+    _d1: LinkedDaemon,
+    state: Arc<DaemonState>,
+    ws: Ws,
+    id: String,
+    session: SessionId,
+    dir: tempfile::TempDir,
+}
+
+async fn coordinating() -> Coordinating {
     crate::structured::fake_stream_cli();
     let dir = tempfile::tempdir().unwrap();
     let area = dir.path().join("daemon-data");
@@ -504,15 +523,102 @@ async fn a_worker_whose_daemon_is_gone_ends_stopped_and_its_tools_say_so() {
         .await;
     state.set_pasted_data_dir(area);
     let mut ws = api.client().await;
-    let c1 = create(&mut ws, 1, "release", &[]).await;
-    let started = start(&mut ws, 2, &c1, "d1").await;
-    let caller = SessionId::from_uuid(
-        started["runtime"]["session"]
-            .as_str()
-            .expect("a session")
-            .parse()
-            .unwrap(),
+    let id = create(&mut ws, 1, "release", &[]).await;
+    let started = start(&mut ws, 2, &id, "d1").await;
+    let session = started["runtime"]["session"].as_str().expect("a session");
+    let session = SessionId::from_uuid(session.parse().unwrap());
+    Coordinating {
+        api,
+        _d1,
+        state,
+        ws,
+        id,
+        session,
+        dir,
+    }
+}
+
+/// #2823: a worker whose daemon restarted and left its session interrupted is brought back by the
+/// coordinator's `start_session`: its process runs before the answer says so, and its unit stays.
+#[tokio::test(flavor = "multi_thread")]
+async fn starting_an_interrupted_workers_session_resumes_it() {
+    use micold_core::protocol::messages::WireLifecycle;
+    use micold_core::session::{
+        AiCli, Session, SessionKind, SessionLabel, SessionLocation, TerminalMode,
+    };
+    let _quiet = crate::support::children_quiet().await;
+    let c = coordinating().await;
+    let worker = SessionId::new();
+    let project = c.dir.path().join("project");
+    std::fs::create_dir_all(&project).unwrap();
+    crate::ws_stateless_restart::leave_running_session(
+        &c.dir.path().join("volume"),
+        &project,
+        worker.0,
     );
+    let session = Session::restored_of_kind(
+        worker,
+        SessionLocation::Default,
+        SessionLabel::Pending,
+        TerminalMode::AiCli,
+        AiCli::ClaudeCode,
+        SessionKind::Structured,
+    );
+    let (_d2, theirs) = c
+        .api
+        .daemon_and_state("d2", catalog(&project, vec![session]))
+        .await;
+    assert_eq!(theirs.present_interrupted_resumable_at_startup(), 1);
+    let lifecycle = || {
+        let snapshot = theirs.catalog_snapshot();
+        let mut sessions = snapshot.projects.into_iter().flat_map(|p| p.sessions);
+        sessions.find(|s| s.id == worker).unwrap().lifecycle
+    };
+    assert_eq!(lifecycle(), WireLifecycle::InterruptedResumable);
+    let (data, coordinator) = (c.api.orchestrator.dir.path().to_path_buf(), c.id.clone());
+    let units = tokio::task::spawn_blocking(move || {
+        let units = SqlUnitStore::new(
+            StoreHandle::open_sqlite(&data).unwrap(),
+            TenantId::default(),
+        );
+        let new = NewUnit::new(A, "feat", "d2")
+            .unwrap()
+            .for_coordinator(CoordinatorId::new(coordinator.as_str()))
+            .with_session(worker.to_string());
+        units.start_unit(new).unwrap();
+        units
+    })
+    .await
+    .unwrap();
+
+    let started = tool_call(&c.state, c.session, "start_session", &worker.to_string()).await;
+    assert_eq!(started, Ok(json!({"lifecycle": "running"})));
+    assert!(theirs.is_hosted(worker), "its process runs");
+    assert_eq!(lifecycle(), WireLifecycle::Running);
+    // One that runs is left as it is.
+    let again = tool_call(&c.state, c.session, "start_session", &worker.to_string()).await;
+    assert_eq!(again, Ok(json!({"lifecycle": "running"})));
+    let kept = tokio::task::spawn_blocking(move || units.units().unwrap()[0].record.state)
+        .await
+        .unwrap();
+    assert_eq!(kept, UnitState::Running);
+    theirs.stop_session(worker);
+}
+
+/// #2823: a coordinator's workers whose daemon is gone (its record too) end `stopped`; one that
+/// reported done stays `running` for `close_unit` (FR-026) but is shown stopped. The coordinator's
+/// `read_session_output` and `start_session` say the worker ended, never that there is no such one.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_worker_whose_daemon_is_gone_ends_stopped_and_its_tools_say_so() {
+    let Coordinating {
+        api,
+        _d1,
+        state,
+        mut ws,
+        id: c1,
+        session: caller,
+        dir: _dir,
+    } = coordinating().await;
 
     let sessions = [SessionId::new().to_string(), SessionId::new().to_string()];
     let data = api.orchestrator.dir.path().to_path_buf();

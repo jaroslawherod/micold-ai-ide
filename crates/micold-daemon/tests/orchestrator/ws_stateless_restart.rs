@@ -430,7 +430,11 @@ fn claude_home() -> &'static std::path::Path {
 
 /// What a stateless daemon that stopped with a structured session running at `project` leaves on
 /// its volume: the session's record, and its conversation in the provider's store.
-fn leave_running_session(data: &std::path::Path, project: &std::path::Path, id: uuid::Uuid) {
+pub(crate) fn leave_running_session(
+    data: &std::path::Path,
+    project: &std::path::Path,
+    id: uuid::Uuid,
+) {
     use micold_core::session::{
         AiCli, Session, SessionId, SessionKind, SessionLabel, SessionLocation, TerminalMode,
     };

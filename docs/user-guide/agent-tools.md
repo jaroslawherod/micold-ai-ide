@@ -575,9 +575,11 @@ When a worker's session ends, or its coordinator is removed, its open questions 
 gone*: an answer is refused `question_closed`, and you can dismiss the question from the inbox.
 
 A worker whose session or machine is gone is shown *stopped*. One whose session is no longer on its
-machine stops within a minute. One whose machine is offline stops only when the machine stays away:
-over 3 minutes for a pod, over 15 minutes for a machine of yours. Until then its session tools are
-refused `unit_unreachable`, afterwards `unit_ended`.
+machine stops within a minute, as does one whose machine was removed from the list of machines. One
+whose machine is offline stops only when it stays away for over 15 minutes, so a restarted pod has
+time to come back. Until then its session tools are refused `unit_unreachable`, afterwards
+`unit_ended`. When the machine is back and the worker's session was interrupted, the coordinator's
+`start_session` resumes it.
 
 ### Refusal codes
 

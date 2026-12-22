@@ -1196,6 +1196,16 @@ fn no_session(ended: bool) -> CoordinatorCallError {
     }
 }
 
+/// `unit`, refused when it ended: its session may still be listed, but nothing may prompt or start
+/// it (#2823).
+fn running(unit: StoredUnit) -> Result<StoredUnit, CoordinatorCallError> {
+    if unit.record.state == UnitState::Running {
+        Ok(unit)
+    } else {
+        Err(no_session(true))
+    }
+}
+
 fn args_of(args: &str) -> Result<serde_json::Value, CoordinatorCallError> {
     serde_json::from_str(args).map_err(|e| refusal("invalid_argument", e.to_string()))
 }
@@ -1382,27 +1392,23 @@ pub fn serve_tool(
             let from = entries.len().saturating_sub(lines);
             serde_json::json!({ "output": &entries[from..] })
         }
-        // A worker's session runs from its start: nothing to start, and one that ended is not
-        // brought back (#2823).
+        // A worker interrupted by a restart of its machine goes on in its conversation; one that
+        // runs is left as it is, and one that ended is not brought back (#2823).
         "start_session" => {
-            use micold_core::client_api::messages::SessionState;
-            let unit = ref_of(&args)?;
+            use micold_core::client_api::messages::ErrorCode;
+            let unit = running(ref_of(&args)?)?;
             let snapshot = handle.block_on(env.directory.list());
             let (session, _, _) = session_place(&snapshot, &unit, &env.lost)?;
-            let state = snapshot
-                .sessions
-                .iter()
-                .find(|s| s.id == session)
-                .map(|s| s.state);
-            match state {
-                _ if unit.record.state != UnitState::Running => return Err(no_session(true)),
-                Some(SessionState::Stopped) => return Err(no_session(true)),
-                Some(SessionState::Error) => serde_json::json!({ "lifecycle": "failed" }),
-                _ => serde_json::json!({ "lifecycle": "running" }),
-            }
+            let lifecycle = handle
+                .block_on(env.directory.start_session(&unit.daemon, &session))
+                .map_err(|error| match error.code {
+                    ErrorCode::DaemonUnreachable | ErrorCode::Timeout => no_session(false),
+                    _ => api(error),
+                })?;
+            serde_json::json!({ "lifecycle": lifecycle })
         }
         "send_session_input" | "create_session" => {
-            let unit = ref_of(&args)?;
+            let unit = running(ref_of(&args)?)?;
             let text = text_arg(
                 &args,
                 if tool == "create_session" {
