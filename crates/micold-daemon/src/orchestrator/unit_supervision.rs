@@ -243,7 +243,11 @@ impl UnitSupervisor {
                 summary.lifecycle,
                 WireLifecycle::Restarting { .. } | WireLifecycle::Failed { .. }
             ) {
-                tracing::info!(daemon, session, "unit supervision: a crashing session is no live unit's");
+                tracing::info!(
+                    daemon,
+                    session,
+                    "unit supervision: a crashing session is no live unit's"
+                );
             }
             return UnitAction::None;
         };
