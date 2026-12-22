@@ -33,14 +33,18 @@ un_pod() {
   cok get pods -l "micold.dev/daemon=$daemon" -o name | head -n1 | sed 's|^pod/||' | grep . || return 1
 }
 
-# un_kill <unit>: kill the unit's claude child in its pod (the daemon sees an unexpected exit).
-# SIGKILL, so it is a crash: SIGTERM is read as a rollout and spends nothing (#2819).
+# un_session <unit>: the daemon session id of the unit (its claude's command line carries it).
+un_session() { co_psql "select session_id from units where id = $(un_sql_quote "$1")"; }
+
+# un_kill <unit>: SIGKILL the unit's own claude child in its pod (the daemon sees an unexpected
+# exit). Only that process: the coordinator's claude on the same daemon is not the unit's, and a
+# `-f` match would also hit the daemon. SIGKILL is a crash; SIGTERM is read as a rollout (#2819).
 un_kill() {
-  local pod
+  local pod pid
   pod="$(un_pod "$1")" || { echo "un_kill: no pod for unit $1" >&2; return 1; }
-  # Only the exact name: a `-f "claude "` fallback also matches the daemon's own command line and
-  # kills the daemon (the container then restarts: "container not found").
-  cok exec "$pod" -c daemon -- sh -c 'for p in $(pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null || kill -KILL $p; done'
+  pid="$(un_claude_pid "$1")"
+  [ -n "$pid" ] || { echo "un_kill: no live claude for unit $1" >&2; return 1; }
+  cok exec "$pod" -c daemon -- kill -KILL "$pid"
 }
 
 # un_unit <unit> <field>: a field of the unit row (state, attempt).
@@ -51,11 +55,14 @@ un_unit() {
   esac
 }
 
-# un_claude_pid <unit>: the pid of the unit's claude child in its pod (empty while none runs).
-# A killed claude stays a zombie (still named claude) until the daemon reaps it, and is not running.
+# un_claude_pid <unit>: the pid of the unit's own live claude child in its pod (empty while none runs):
+# the claude whose command line names the unit's session. A killed claude stays a zombie until reaped.
 un_claude_pid() {
+  local sid
+  sid="$(un_session "$1")" || return 0
+  [ -n "$sid" ] || return 0
   cok exec "$(un_pod "$1")" -c daemon -- sh -c \
-    'for p in $(pgrep -o -x claude; pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null || { echo $p; break; }; done; true' 2>/dev/null || true
+    'for p in $(pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null && continue; tr "\0" " " </proc/$p/cmdline | grep -q -- "$0" && { echo $p; break; }; done; true' "$sid" 2>/dev/null || true
 }
 
 # un_dump <unit> <what>: into the job log, the unit's row, its pod's processes and the daemon's log.
