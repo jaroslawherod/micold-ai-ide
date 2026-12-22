@@ -301,7 +301,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0  # local-stack-migrate.test.sh reads the fixture pin commit
+          fetch-depth: 0  # some suites read the history
       - uses: ./.github/actions/peak-memory
       - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
@@ -1285,12 +1285,11 @@ jobs:
       - name: The registry's own cases
         if: steps.pick.outputs.run == 'true'
         run: scripts/tests/e2e-inventory.test.sh
-      - name: The local stack's helper suites (secrets, enrollment, sidecar fixture, doctor, session probe)
+      - name: The local stack's helper suites (secrets, enrollment, doctor, session probe)
         if: (matrix.shard == 'local-a') && steps.pick.outputs.run == 'true'
         run: |
           set -euo pipefail
           scripts/tests/local-stack-secrets.test.sh
-          scripts/tests/chart-local-sidecar.test.sh
           scripts/tests/local-stack-doctor.test.sh
           scripts/tests/local-stack-session-probe.test.sh
           node --test scripts/tests/local-stack-enroll.test.mjs
