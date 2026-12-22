@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m1-1797901938
 started: 2026-12-21
 phase: milestones
-next_step: "M1 continues at the handover: chart check of T012, T002, T011 (child_state.rs), T005 to T010, then T013 to T024"
+next_step: "M1 continues at the handover: rest of T014 (db/board.rs), T006 to T010 red, T013, then T015 to T024"
 prs:
   - pr: 2818
     purpose: design
@@ -161,6 +161,18 @@ decisions:
     answer: "Yes. not_found changed in users_task of queue.rs (the code's place, not ws.rs): ws_board_contract red, jest 2 of 2 green. The same in the mock's cancelQueueTask: jest 1 of 2 red. Both undone, both green again"
     by: agent-resolved
     evidence: "Probe run, 2026-12-22"
+  - id: D20
+    phase: milestones
+    question: "Which JSON shapes does K1 (T002) fix, where the contracts give only words?"
+    answer: "list_queue: boards[].phases.<phase> = {n, limit, paused}; no_capacity: error.full = {phase, count, limit} and count/limit in the message; feed entity project_board with value.project and value.limits.<phase>; fake GitHub: POST /__issue {repo, number, labels}, GET /__comments [{repo, number, body}]"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/coordinator/board.rs; T013, T016 and T017 must build these"
+  - id: D21
+    phase: milestones
+    question: "Does binding_files take the daemon's container (T002)?"
+    answer: "New binding_files_in and tools_in take it; binding_files and tools_of keep their meaning (first daemon), so the callers in the tokens suite do not change"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/src/mcp_tools.rs, crates/micold-e2e/tests/tokens/support.rs"
 reviews:
   - review: Spec review
     round: 1
@@ -194,16 +206,24 @@ reviews:
     verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed (F1 slotless CI item regains a slot only below the limit; F2 FR-008; F3 T001; F4 text drift). Not re-reviewed"
 declined: []
 handover: |
-  M1, first unit, stopped at the context cap; PR not opened, no review run yet.
-  Done: T001 (contract scenarios, three readers, SC-011 probe), T003 and T004 (tables, seen red: 30 failures against stubs).
-  Code done, task not ticked: T012 (config, chart, README) lacks its chart check, there is no helm in the cloud container and
-  get.helm.sh is refused by the proxy, so scripts/tests/chart-defaults.test.sh has not run on the new values; CI must show it.
-  T011: board.rs is complete and T003 green; child_state.rs does not read the phase yet, and queue.rs keeps TaskState as the shim.
+  M1, second unit, stopped at the context cap; PR not opened, no review run yet. Milestone review, gate and PR files are still to do.
+  Done: T001, T003, T004, T011 (child_state.rs reads ChildFacts.phase; messages.rs child_row passes None until T015).
+  Written, not ticked:
+  T002: K1 is in tests/coordinator/board.rs and compiles; its red run at the kanban patch needs kind and was not seen.
+  T005: the_kanban_migration_places_every_task_on_the_board, seen red, now green on both dialects. Open: its last case, an item
+  in CI moves after the first read, needs the service, so it goes with T006 and T015.
+  T012: code done; chart check needs helm, which the container lacks, so CI must show it.
+  T014: 0026_kanban.sql and fixtures v0026.sql for both dialects are done; open: db/board.rs (lock, items, moves, blocks, plans),
+  db/queue.rs on phase, facts_at in db/pr_monitors.rs. Until then queue.rs writes only state, so phase of a new task stays todo.
   OrchestratorConfig.kanban is resolved but nothing uses it before T015.
-  Next: T002 (K1; pattern in crates/micold-e2e/tests/coordinator/queue.rs, binding_files in src/mcp_tools.rs takes the
-  container), T011 rest, T005 to T010 red, T013 (wire types), T014 to T018 backend, T019 to T022 client, T023, T024.
-  T008 and T014 must change the seed of ws_board_contract.rs (raw SQL into queue_tasks) and /tmp/scratch-2814/gen.py's rows to phases.
+  Next: T006 to T010 red, T013 (wire types, D20), rest of T014, T015 to T018, then T019 to T024.
+  T008 and T014 must change the seed of ws_board_contract.rs (raw SQL into queue_tasks) and the scenario rows to phases.
   A slotless CI item whose checks stop being green stays slotless until its dependency is ready (engine follows FR-019).
+  Checked: micold-daemon --test orchestrator 831 of 831 with PostgreSQL, before this commit; clippy of core, daemon, e2e before 0026.
+  PostgreSQL for tests: as user postgres, /usr/lib/postgresql/*/bin/pg_ctl -D /tmp/scratch-2814/pg/data
+  -o "-p 55432 -k /tmp/scratch-2814/pg" -w start; then MICOLD_TEST_POSTGRES_URL=postgres://micold:micold-ci@127.0.0.1:55432/micold?sslmode=disable
+  and MICOLD_REQUIRE_POSTGRES=1. If the directory is gone: initdb, and a superuser role and database micold.
+  node_modules is absent: pnpm install before T008 to T010. Builds go to target-shared/.
   Local failures that are no regression: settings_refuses_save_over_failed_read and settings_write_is_logged in micold-core
   fail because the container runs as root.
 escalation: None.
