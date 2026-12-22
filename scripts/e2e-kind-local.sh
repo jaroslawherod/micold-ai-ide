@@ -121,6 +121,8 @@ provision() {
   done
   [ "$PROV_PHASE" = Ready ] || k -n "$NS" get daemoninstances -o yaml >&2 || true
 }
+# prov_pod: the provisioned daemon's pod (the instance micold-<id> is a Deployment's name, so the pod's name carries a suffix): the DaemonInstance's status.
+prov_pod() { k -n "$NS" get daemoninstance "micold-$PROV_ID" -o jsonpath='{.status.podName}' 2>/dev/null; }
 unprovision() {
   e2e_client_call "{\"id\": 3, \"type\": \"remove_provisioned_daemon\", \"daemon\": \"$PROV_ID\", \"confirm\": true}" >/dev/null || true
   kill "$E2E_PF_PID" 2>/dev/null || true
@@ -137,7 +139,7 @@ provisioned_ready() {
   local session=1
   if [ "$PROV_PHASE" = Ready ]; then
     node "$ROOT/scripts/e2e-provisioned-session.mjs" "$ROOT/scripts/local-stack-signin.mjs" "${MICOLD_LOCAL_API_PORT:-8730}" 180 local-prov || session=0
-    [ "$session" = 1 ] || k -n "$NS" logs "pod/micold-$PROV_ID" -c daemon --tail 60 >&2 || true
+    [ "$session" = 1 ] || k -n "$NS" logs "pod/$(prov_pod)" -c daemon --tail 60 >&2 || true
   fi
   unprovision
   [ "$PROV_PHASE" = Ready ] || { say "the provisioned daemon's instance is $PROV_PHASE, not Ready in 120 s" >&2; return 1; }
@@ -152,10 +154,10 @@ session_probe() {
   provision local-probe || return 1
   local rc=0
   if [ "$PROV_PHASE" = Ready ]; then
-    MICOLD_PROBE_POD="micold-$PROV_ID" MICOLD_PROBE_DAEMON=local-probe MICOLD_PROBE_TIMEOUT=180 \
+    MICOLD_PROBE_POD="$(prov_pod)" MICOLD_PROBE_DAEMON=local-probe MICOLD_PROBE_TIMEOUT=180 \
       MICOLD_LOCAL_CONTEXT="$CTX" MICOLD_LOCAL_NAMESPACE="$NS" \
       "$ROOT/scripts/local-stack-session-probe.sh" || rc=1
-    [ "$rc" = 0 ] || k -n "$NS" logs "pod/micold-$PROV_ID" -c daemon --tail 60 >&2 || true
+    [ "$rc" = 0 ] || k -n "$NS" logs "pod/$(prov_pod)" -c daemon --tail 60 >&2 || true
   else
     rc=1
   fi
@@ -182,7 +184,7 @@ coordinator_runs() {
   local role session
   role="$(k -n "$NS" get daemoninstance "$inst" -o jsonpath='{.spec.role}' 2>/dev/null)"
   session="$(e2e_client_call "{\"id\": 4, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c\"}" | jq -r '.runtime.session // empty')"
-  [ "$state" = running ] || { k -n "$NS" get daemoninstances -o yaml >&2 || true; [ -z "$d" ] || k -n "$NS" logs "pod/$inst" -c daemon --tail 60 >&2 || true; }
+  [ "$state" = running ] || { k -n "$NS" get daemoninstances -o yaml >&2 || true; [ -z "$d" ] || k -n "$NS" logs "pod/$(k -n "$NS" get daemoninstance "$inst" -o jsonpath='{.status.podName}')" -c daemon --tail 60 >&2 || true; }
   e2e_client_call "{\"id\": 5, \"type\": \"remove_coordinator\", \"coordinator\": \"$c\"}" >/dev/null || true
   kill "$E2E_PF_PID" 2>/dev/null || true
   # #2460 M3: removing the coordinator releases its pod.
