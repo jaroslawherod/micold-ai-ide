@@ -1186,9 +1186,9 @@ jobs:
             suites: ops
             matrix: "0"
             coordinator: "1"
-          # #2286 M9, M10: the unit restart ladder (scripts/e2e-kind-units.sh) runs on the coordinator
-          # shard's release when MICOLD_E2E_UNITS=1. Not a shard yet: it has not passed on kind (follow-up
-          # in specs/2286-coordinator/autopilot.md), so a `units` entry here would only turn CI red.
+            # #2286 M9, M10: the unit restart ladder (scripts/e2e-kind-units.sh) runs inside this
+            # shard, on its release: no shard of its own, so no extra runner.
+            units: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # #2826: a leg only runs when the plan selects it (scripts/ci-plan-select.sh e2e-shard); the others stop here, cheaply.

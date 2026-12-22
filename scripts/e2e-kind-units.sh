@@ -64,6 +64,8 @@ un_dump() {
   pod="$(un_pod "$1")" || return 0
   cok exec "$pod" -c daemon -- ps -eo pid,ppid,stat,etime,args || true
   cok logs "$pod" -c daemon --tail=80 || true
+  say "units: orchestrator log lines naming the unit"
+  k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | grep -E "$1|unit_supervision|escalat" | cut -c1-300 | tail -30 || true
 }
 
 # un_events <coordinator> <type>: the coordinator's inbox events of that type, one JSON per line.
@@ -74,40 +76,33 @@ un_events() {
 
 un_fail() { say "units: FAIL $*" >&2; note_rc 1; }
 
-# un_claude_age <unit>: "<pid> <seconds the process has run>" of the unit's live claude (empty if none).
-un_claude_age() {
-  local pid
-  pid="$(un_claude_pid "$1")"
-  [ -n "$pid" ] || return 0
-  cok exec "$(un_pod "$1")" -c daemon -- ps -o etime= -p "$pid" 2>/dev/null |
-    awk -v p="$pid" '{ n = split($1, a, /[-:]/); s = 0; for (i = 1; i <= n; i++) s = s * (i == 1 && $1 ~ /-/ ? 24 : 60) + a[i]; print p, s }' || true
-}
-
-# un_wait_respawn <unit> <max s>: after a kill, wait for a claude that started after it; prints the
-# seconds from the call to that process's start, or returns 1 when none came.
+# un_wait_respawn <unit> <max s> <old pid>: after a kill, wait for a live claude with another pid
+# than the killed one; prints the seconds from the call until it was seen, or returns 1 when none came.
 un_wait_respawn() {
-  local t0 now age pid
+  local t0 pid
   t0="$(date +%s)"
   for _ in $(seq 1 "$2"); do
-    read -r pid age <<<"$(un_claude_age "$1")"
-    now="$(( $(date +%s) - t0 ))"
-    if [ -n "${age:-}" ] && [ "$age" -le "$now" ]; then echo "$(( now - age ))"; return 0; fi
+    pid="$(un_claude_pid "$1")"
+    if [ -n "$pid" ] && [ "$pid" != "$3" ]; then echo "$(( $(date +%s) - t0 ))"; return 0; fi
     sleep 1
   done
   return 1
 }
 
 unit_ladder_steps() {
-  local unit="$1" coordinator="$2" took n
+  local unit="$1" coordinator="$2" took n old
   say "units: A kill once: resumed after 10 s at the same attempt"
   set -E; trap 'say "units: ERR line $LINENO: $BASH_COMMAND (rc $?)" >&2' ERR
+  old="$(un_claude_pid "$unit")"
   un_kill "$unit" || return
-  took="$(un_wait_respawn "$unit" 60)" || { un_fail "A no resume after the first kill"; return; }
+  took="$(un_wait_respawn "$unit" 60 "$old")" || { un_dump "$unit" "no resume after the first kill"; un_fail "A no resume after the first kill"; return; }
   [ "$took" -ge 8 ] || un_fail "A resumed after ${took}s, before the 10 s backoff"
   [ "$(un_unit "$unit" attempt)" = 1 ] || un_fail "A the resume changed the attempt"
+  old="$(un_claude_pid "$unit")"
   un_kill "$unit"
-  took="$(un_wait_respawn "$unit" 90)" || { un_dump "$unit" "no resume after the second kill"; un_fail "A no resume after the second kill"; return; }
-  [ "$took" -ge 25 ] || un_fail "A resumed after ${took}s, before the 30 s backoff"
+  took="$(un_wait_respawn "$unit" 90 "$old")" || { un_dump "$unit" "no resume after the second kill"; un_fail "A no resume after the second kill"; return; }
+  say "units: A second respawn seen after ${took}s"
+  [ "$took" -ge 25 ] || { un_dump "$unit" "early second resume"; un_fail "A resumed after ${took}s, before the 30 s backoff"; }
   un_kill "$unit"
   for _ in $(seq 1 30); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
   [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "third failure"; un_fail "A third failure did not fail the unit"; }
