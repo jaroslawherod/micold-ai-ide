@@ -334,6 +334,8 @@ else
       for t in base prod policy compose local; do e2e_target[$t]=1; done
     fi
   done
+  # #2830: the listener suite runs in two parts (shards `listener` and `listener2`); a map line names `listener` for both.
+  [ -z "${e2e_target[listener]:-}" ] || e2e_target[listener2]=1
   # A target no job has (a shard renamed or never added) would select nothing: a doubt, so everything (#2845).
   for t in "${!e2e_target[@]}"; do
     case " $KUBE_SHARDS prod policy compose local sandbox " in *" $t "*) ;; *) full_plan "unknown e2e target in ci-e2e-map.txt: $t" ;; esac

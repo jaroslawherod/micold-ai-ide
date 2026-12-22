@@ -196,29 +196,28 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 
 `mise run local-stack` (#1732 M5, #2657) installs the production chart on its own kind cluster `micold-local`
 (`deploy/kind/local.yaml`): `deploy/helm/micold/ci/prod.yaml` plus the one overlay `ci/overlays/local.yaml` (images, test
-fakes, access by port-forward, the data binding, the daemon count), no other values source. The database is CloudNativePG,
-the daemons are the StatefulSet pods `micold-daemon-<i>` (container `daemon`, an enrollment init container, registered as
-`local-<i>`, each with its own volume `daemon-pvc-<i>/` in the data directory; #2317) and the web client is
-`Dockerfile.web`. The demo project (`MICOLD_LOCAL_DEMO=1`) is seeded on daemon 0 only: its sessions have fixed ids, unique
-across the orchestrator's daemons. Every daemon container, here and in the `tokens` suite's three (`ci/tokens.yaml`), is
+fakes, access by port-forward, the data binding, the provisioner), no other values source. The database is CloudNativePG,
+the web client is `Dockerfile.web`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
+`micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689), added through the owner's client API.
+`MICOLD_LOCAL_DAEMONS` is refused. Every daemon container, here and in the `tokens` suite's three (`ci/tokens.yaml`), is
 bounded by the chart's `daemons.resources`: requests `500m` CPU and `512Mi`, limits `4` CPUs and `8Gi` by default; no other
 container gets them (#2317). `chart-local.test.sh` renders the production values with and without the overlay and fails on
 any difference outside the five allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
-the `local-a` and `local-b` shards of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`), which requires `local-0` and
-`local-1` registered and online after the first up and again after each restart, and also runs the black-box
-session probe (#2115, `scripts/local-stack-session-probe.sh`): with `MICOLD_LOCAL_FAKES=1`
+the `local-a` and `local-b` shards of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`). It adds a provisioned daemon through
+the client API (L16, L06) and also runs the black-box
+session probe (L06, #2115, `scripts/local-stack-session-probe.sh`) on it, with `MICOLD_PROBE_POD` and `MICOLD_PROBE_DAEMON`: with `MICOLD_LOCAL_FAKES=1`
 (`ci/local-fakes.yaml`) git clones `https://github.com/<owner>/<repo>` from the fake GitHub
 (`deploy/e2e/fake-github.yaml`, #2126: REST, GraphQL and git over HTTP, `octo/repo`), the orchestrator reads
-GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH`; the
-probe adds a project by that URL over `/api/ws` on `local-0` (the daemon of the pod `micold-daemon-0` it
+GitHub's API from it (`MICOLD_GITHUB_API_URL`) and a stand-in `claude` in `/tmp/fake-bin` leads the daemon's `PATH` (a provisioned pod
+gets `daemons.env` too, #2722); the
+probe adds a project by that URL over `/api/ws` on the provisioned daemon (the pod `micold-<id>` it
 execs into, #2317), waits for the clone and reads a `claude_code`
 terminal session's output. Before it writes the stand-in (#2205), it starts a structured
 `claude_code` session with a first prompt in a new worktree, as the web client's new worktree from
 an issue does, against the image's real `claude`: CI's daemon is not signed in, so the answer must
-carry `sign_in_needed`. Then it restarts daemon-0 (`kill 1` in the pod's `daemon` container) and requires the session to be gone (#2126
-M9: the daemon is stateless once migrated, FR-023; the orchestrator lists a placed project again, but this one was cloned after migration and has no placement), then adds the project again. And a `codex` session (not in the image) must show `state: error` with a
+carry `sign_in_needed`. Then it restarts the daemon (`kill 1` in the pod's `daemon` container) and requires the session to come back from its record on the volume (#2309), then adds the project again. And a `codex` session (not in the image) must show `state: error` with a
 `start_failure` naming Codex. `mise run doctor` (`scripts/local-stack-doctor.sh`) diagnoses a running
 stack in plain words. User guide:
 [the web client and the local stack](../user-guide/web-client.md).
@@ -324,7 +323,7 @@ scripts call, so every unit test passed and the preflight stopped the first sess
 `session` rows (`<binary> daemon session`) are those tools: `image-smoke.sh` smokes them like every
 `daemon` row, `scripts/tests/session-tool-list.test.sh` fails when a script uses a tool of its fixed set
 that is no `session` row (or a row no script uses), and the probe's `kx uptime`, `kx jq --version`
-and `kx mise --version` prove them in daemon-0. arm64 is checked at release only.
+and `kx mise --version` prove them in the provisioned daemon. arm64 is checked at release only.
 
 ## The `tokens` suite, sub-epic B (#2126 M7, T058 to T060, FR-015, FR-021, FR-025, SC-012)
 

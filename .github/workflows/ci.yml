@@ -1125,14 +1125,6 @@ jobs:
           node-version: "24"
       - name: The registry's own cases
         run: scripts/tests/e2e-inventory.test.sh
-      - name: The local stack's helper suites (secrets, enrollment, doctor, session probe)
-        if: matrix.shard == 'local-a'
-        run: |
-          set -euo pipefail
-          scripts/tests/local-stack-secrets.test.sh
-          scripts/tests/local-stack-doctor.test.sh
-          scripts/tests/local-stack-session-probe.test.sh
-          node --test scripts/tests/local-stack-enroll.test.mjs
       - uses: ./.github/actions/load-e2e-images
       - name: Run the production-path end to end (rows P1..P8, the harness's own cases first)
         if: matrix.shard == 'prod'

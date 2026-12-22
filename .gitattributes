@@ -195,7 +195,6 @@ scripts/local-stack-probe.sh          micold-kube
 scripts/local-stack-session-probe.sh  micold-kube
 scripts/e2e-kind-local.sh            micold-kube
 scripts/e2e-inventory.txt            micold-kube
-scripts/e2e-daemons-online.mjs       micold-kube
 scripts/tests/e2e-inventory.test.sh  micold-kube
 scripts/tests/chart-local.test.sh     micold-kube
 scripts/tests/local-stack-kind.test.sh micold-kube

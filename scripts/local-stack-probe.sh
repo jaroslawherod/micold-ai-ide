@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Probe a running local stack (#1732 M5, SC-008, US5.1): the demo seed's session
-# 6f1c2a54-0000-4000-8000-000000000001 (MICOLD_LOCAL_DEMO=1) is listed over ws://127.0.0.1:<api>/api/ws, and the web root
+# Probe a running local stack (#1732 M5, SC-008, US5.1): the sign-in link is redeemed and list_sessions is answered over
+# ws://127.0.0.1:<api>/api/ws (#2838: the stack has no demo seed any more, so the list may be empty), and the web root
 # http://127.0.0.1:<web>/ answers 200. Retries until MICOLD_PROBE_TIMEOUT seconds (120) pass, then
 # fails naming what is missing. CI's kube-prod-e2e local shard runs it; so can you, beside a stack.
 #
@@ -16,7 +16,6 @@ SIGNIN="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/local-stack-signin.mjs"
 exec node - "$SIGNIN" "${MICOLD_LOCAL_API_PORT:-8730}" "${MICOLD_LOCAL_WEB_PORT:-8731}" "${MICOLD_PROBE_TIMEOUT:-120}" <<'JS'
 const [signin, api, web, timeout] = process.argv.slice(2);
 const { signIn, authFrame } = await import(signin);
-const SEEDED = "6f1c2a54-0000-4000-8000-000000000001";
 const deadline = Date.now() + Number(timeout) * 1000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -38,7 +37,7 @@ async function listed() {
       if (msg.type === "error") { clearTimeout(timer); return done(`list_sessions refused: ${msg.code}: ${msg.message}`); }
       if (msg.type !== "sessions") return;
       clearTimeout(timer);
-      done(msg.rows.some((r) => r.id === SEEDED) ? true : `seeded session ${SEEDED} not listed`);
+      done(true);
     };
   });
 }
@@ -53,7 +52,7 @@ let last = "";
 while (Date.now() < deadline) {
   const a = await listed();
   const w = await webOk();
-  if (a === true && w === true) { console.log(`local-stack-probe: ok: ${SEEDED} listed, web root 200`); process.exit(0); }
+  if (a === true && w === true) { console.log("local-stack-probe: ok: sessions listed, web root 200"); process.exit(0); }
   last = [a, w].filter((x) => x !== true).join("; ");
   await sleep(1000);
 }
