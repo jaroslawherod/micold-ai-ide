@@ -2,7 +2,7 @@
 #
 # One rule per line: `<glob>|<target>[,<target>...]`. The glob is a bash pattern matched against the repo-relative path, and
 # `*` also matches `/`. A path takes the union of every line it matches. Targets:
-#   kube-e2e shards  base auth auth2 tokens pod provisioner listener coordinator
+#   kube-e2e shards  base auth auth2 tokens pod provisioner listener coordinator (`listener` also selects its second part, shard listener2)
 #                    (the matrix of the `kube-e2e` job; scripts/tests/e2e-images.test.sh checks the names)
 #   other jobs       prod policy compose local sandbox
 # A path no line matches gets a floor from its attributes: a daemon-runtime path selects `base`; a kube path (chart, image,

@@ -65,8 +65,8 @@ event="${EVENT:-${GITHUB_EVENT_NAME:-pull_request}}"
 crates_json='["*"]'
 # The kube-e2e shards (the matrix of that job in ci.yml; scripts/tests/e2e-images.test.sh keeps the two in step) and the e2e
 # plan of everything: the fallback of every failure path, and what main, the nightly and a dispatch run.
-KUBE_SHARDS="base auth auth2 tokens pod provisioner listener coordinator"
-E2E_ALL='{"full":true,"images":true,"kube":["base","auth","auth2","tokens","pod","provisioner","listener","coordinator"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}'
+KUBE_SHARDS="base auth auth2 tokens pod provisioner listener listener2 coordinator"
+E2E_ALL='{"full":true,"images":true,"kube":["base","auth","auth2","tokens","pod","provisioner","listener","listener2","coordinator"],"prod":true,"policy":true,"compose":true,"local":true,"sandbox":true,"browsers":["chromium","firefox","webkit"]}'
 E2E_NONE='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
 case "${CI_PLAN_SHARDS:-4}" in '' | *[!0-9]*) shards_large=4 ;; *) shards_large="$((10#${CI_PLAN_SHARDS:-4}))" ;; esac
 [ "$shards_large" -ge 1 ] || shards_large=1
@@ -340,6 +340,8 @@ else
       for t in base prod policy compose local; do e2e_target[$t]=1; done
     fi
   done
+  # #2830: the listener suite runs in two parts (shards `listener` and `listener2`); a map line names `listener` for both.
+  [ -z "${e2e_target[listener]:-}" ] || e2e_target[listener2]=1
   kube_json="$(for t in $KUBE_SHARDS; do if [ -n "${e2e_target[$t]:-}" ]; then echo "$t"; fi; done | jq -R . | jq -sc .)" || fail "cannot list the kube shards"
   flag() { if [ -n "${e2e_target[$1]:-}" ]; then echo true; else echo false; fi; }
   e2e_plan="$(jq -nc --argjson kube "$kube_json" --argjson prod "$(flag prod)" --argjson policy "$(flag policy)" \

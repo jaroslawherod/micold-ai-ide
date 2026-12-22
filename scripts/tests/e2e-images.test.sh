@@ -225,6 +225,8 @@ check "client-e2e is one job per browser, the browsers taken from the plan" \
   'b="$(job_block client-e2e)"; grep -q "needs.classify.outputs.browsers" <<<"$b" && grep -q -- "--project=\${{ matrix.browser }}" <<<"$b" && grep -q "name: client-e2e-\${{ matrix.browser }}" <<<"$b"'
 check "the kind jobs skip a leg the plan does not select, step by step" \
   'for j in kube-e2e kube-prod-e2e; do b="$(job_block $j)"; grep -q "ci-plan-select.sh e2e-shard $j" <<<"$b" && grep -q "steps.pick.outputs.run" <<<"$b" || exit 1; done'
+check "every kube-e2e matrix shard is one the plan can select (KUBE_SHARDS in ci-plan.sh), and the reverse (#2830)" \
+  'm="$(job_block kube-e2e | sed -n "s/^          - shard: //p" | sort | tr "\n" " ")"; p="$(sed -n "s/^KUBE_SHARDS=\"\(.*\)\"$/\1/p" "$ROOT/scripts/ci-plan.sh" | tr " " "\n" | sort | tr "\n" " ")"; [ -n "$m" ] && [ "$m" = "$p" ]'
 check "no job runs the real-stack web e2e, the sshd remote daemon or the musl bundle any more" \
   '! grep -qE "^  (client-e2e-stack|ssh-remote|linux-daemons):" "$ROOT/.github/workflows/ci.yml"'
 
