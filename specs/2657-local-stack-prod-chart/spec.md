@@ -459,7 +459,8 @@ projects and sessions, run the new `up`, and compare.
   stack never writes into old data, the previous script never finds new state, and the two are told
   apart by their paths; the plan names the new directories. After a stop and rerun, a stopped node, and a deleted cluster,
   the same projects, worktrees, sessions and enrolled daemons MUST be back, and no daemon MUST need a
-  new token. The PVCs MUST be the chart's own claims (production's `volumeClaimTemplates` and CNPG
+  new token. This includes the volumes of listener-made instances (coordinators and their workers, added
+  daemons), kept under `instance-pvc/`; their sessions MUST be resumable (BUG-2829). The PVCs MUST be the chart's own claims (production's `volumeClaimTemplates` and CNPG
   storage), bound to the host directories by the overlay. The database MUST
   come back when CloudNativePG creates a new cluster: by a logical dump written into the host data
   directory at `down` (and on a stop when cheap) and by a CronJob of the local overlay every 10

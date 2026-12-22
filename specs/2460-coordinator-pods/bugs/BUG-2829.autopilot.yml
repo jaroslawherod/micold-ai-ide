@@ -1,0 +1,58 @@
+flow: bugfix
+issue: 2829
+slug: local-stack-restart-state
+input: "Bugfix 2829: Keep coordinator and worker state across a local-stack restart"
+labels:
+  - "flow:bugfix"
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-18o65b
+started: 2026-12-22
+phase: bugfix
+next_step: speckit-bugfix-verify and the bug.md review of the patch, then T049
+prs: []
+milestones:
+  - id: M1
+    tasks: T049-T056
+    tier: full
+    deliverable: a local-stack restart keeps logins, volumes, units and sessions
+    state: queued
+tasks:
+  - id: T049-T056
+    unit: Bugfix 2829
+    model: opus
+    effort: high
+    executes: unit
+    state: queued
+    gates:
+      - gate: scoped-gate
+        status: run
+        result: not run yet
+      - gate: kind e2e
+        status: excluded
+        reason: no container runtime here, CI runs it with run-e2e
+decisions:
+  - id: D1
+    phase: bugfix
+    question: retention, chart value, or a change in retire_lost
+    answer: chart value provisioner.crd.onUnlinked, default replace, keep on the local stack; plus reinstating missing instances on start
+    by: agent-resolved
+    evidence: "specs/2460-coordinator-pods/bugs/BUG-2829.md#Decision"
+reviews: []
+declined: []
+handover: |
+  Done: causes checked by reading code, BUG-2829.md with the design, FR-008 and 2657 FR-006 patched, tasks added. No code
+  changed, no test run. The patch has not had speckit-bugfix-verify or the rubrics/bug.md review: do both first
+  (prompt to /tmp/scratch-2829/review-prompt.txt, return REVIEW-NEEDED).
+  Pointers: seen() coordinator_hooks.rs ~824 maps row states; Bounds built in DedicatedPods::install ~137; restore()
+  supervisor.rs ~465, spawned in orchestrator/mod.rs ~1489; CrdProvisioner::ensure crd.rs ~351 already creates or takes
+  over; relist_placed directory.rs ~2584, carried_locations ~2484; look() messages.rs ~543, called ~731; relink env
+  config.rs ~140-187, passed in mod.rs ~723; tests/orchestrator/coordinator_pods.rs has a relinking stack.
+  Shard wiring: e2e-inventory.txt, ci.yml ~1345 matrix, scripts/tests/e2e-inventory.test.sh, the spec 2657 inventory.
+  local-stack-kind.sh install() needs a test-only way to set relinkSeconds, like MICOLD_LOCAL_HELM_TIMEOUT.
+  Not proven: hostPath through the node symlink; only CI can show it.
+  Still to write: /tmp/scratch-2829/pr-title and pr-section.md.
+escalation: None.
+followups:
+  - "crd.rs start_instance deletes the instance, and so its volume, on an enrol timeout, also for a stopped daemon started again; outside #2829's acceptance, not checked further"
