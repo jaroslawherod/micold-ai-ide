@@ -4,7 +4,7 @@
 //! is seen within the 5 s Settings polls at. Then the daemon is restarted (a stateless one comes
 //! back with an empty catalog): its placement survives, and a project forgotten before the restart
 //! stays forgotten. The restart case lives here rather than in the `restart` suite: only this suite
-//! installs the orchestrator's store and a daemon sidecar to restart.
+//! installs the orchestrator's store and daemons to restart.
 
 use std::time::Duration;
 

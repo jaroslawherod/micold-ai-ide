@@ -52,6 +52,7 @@ deploy/e2e/gateway.yaml|prod
 /Dockerfile.orchestrator|base,prod,local
 Dockerfile.orchestrator|base,prod,local
 scripts/e2e-kind.sh|base
+scripts/e2e-kind-daemons.sh|tokens,pod
 scripts/e2e-kind-prod.sh|prod
 scripts/e2e-kind-policy.sh|policy
 scripts/e2e-kind-listener.sh|listener,listener2

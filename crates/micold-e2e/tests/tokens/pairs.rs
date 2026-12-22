@@ -1,5 +1,5 @@
 //! Daemons of another release against this orchestrator (#2126 M7, T060, FR-015, FR-025, SC-012).
-//! `local-2` is a real daemon (the chart's third sidecar) that announces only `sessions`
+//! `OLDER` is a real provisioned daemon that announces only `sessions`
 //! (`MICOLD_LINK_CAPABILITIES`), so the orchestrator meets a daemon without work orders or task
 //! tokens and must drive it the old way. The link stubs below announce other releases' versions.
 //! The test daemon announces a protocol version and capability set of its own (`register

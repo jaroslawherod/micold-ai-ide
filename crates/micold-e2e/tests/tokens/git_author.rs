@@ -19,7 +19,7 @@ const NAME: &str = "Ada Lovelace";
 const EMAIL: &str = "ada@example.org";
 const URL: &str = "https://github.com/octo/repo";
 
-/// Ends what the test started, passed or not: `tokens` tests share `daemon-0` and this project, so
+/// Ends what the test started, passed or not: `tokens` tests share the first daemon and this project, so
 /// its author is cleared and its sessions are ended (shape of `mcp_structured.rs`'s `Ending`).
 struct Cleanup<'a> {
     api: &'a Api,

@@ -91,7 +91,7 @@ pub(crate) fn start_session(ws: &mut Ws, daemon: &str, project: &str, location: 
         .to_owned()
 }
 
-/// Ends the sessions a test started, passed or not: `tokens` tests share `daemon-0` and count its
+/// Ends the sessions a test started, passed or not: `tokens` tests share the first daemon and count its
 /// AI CLIs, so a session left running makes the next test see two (shape of `git_author.rs`'s
 /// `Cleanup`). A session a daemon restart resumed has the id it started with.
 pub(crate) struct Ending<'a> {

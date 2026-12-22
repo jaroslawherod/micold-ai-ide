@@ -3,7 +3,7 @@
 //! reports `jira_token_saved` true without the value; another project is unchanged; the token value
 //! appears nowhere in the orchestrator's log (`secret_scan`); deleting the project must name the
 //! "Jira API token" credential, and then the token file under the orchestrator's data directory is
-//! gone (counted in `jira-tokens/`, one file per saved token, through daemon-0: the orchestrator's
+//! gone (counted in `jira-tokens/`, one file per saved token, beside its data volume: the orchestrator's
 //! distroless image has no shell, and the daemons mount the same data volume).
 //!
 //! #2341 M2 T016 (SC-001, FR-009, FR-010, FR-011): three projects on one daemon, one per tracker, each
@@ -30,10 +30,8 @@ const OTHER: &str = "remote:github.com/olden/tracker-other";
 const TOKEN_VALUE: &str = "jira-e2e-token-4f9a1c7d2b";
 /// The credential name a delete must echo (`jira_tokens::CREDENTIAL_NAME`).
 const CREDENTIAL: &str = "Jira API token";
-/// The orchestrator's data directory as the daemon containers see it: the persistent data volume
-/// (`ci/tokens.yaml`) is mounted at `/var/lib/micold` in the orchestrator, which has no shell to
-/// list it, and at `/var/lib/micold-daemons` in each daemon (`micold.daemonMount`).
-const ORCHESTRATOR_DATA: &str = "/var/lib/micold-daemons";
+/// The orchestrator's data directory, as its own container and `orchestrator-files` mount it.
+const ORCHESTRATOR_DATA: &str = "/var/lib/micold";
 
 fn row_of(reply: &Value, identity: &str) -> Value {
     reply["projects"]
@@ -55,8 +53,8 @@ fn registry_row(api: &Api, ws: &mut Ws, identity: &str) -> Value {
 /// Counted rather than named: the suite does not hash the identity itself.
 fn token_files(cluster: &Cluster) -> usize {
     let script = format!("ls -A '{ORCHESTRATOR_DATA}/jira-tokens' 2>/dev/null | wc -l");
-    let out = micold_e2e::daemons::exec(cluster, DAEMONS[0], &["sh", "-c", &script])
-        .expect("exec in the first daemon");
+    let out = micold_e2e::daemons::orchestrator_files(cluster, &["sh", "-c", &script])
+        .expect("exec beside the orchestrator's data volume");
     let stdout = String::from_utf8_lossy(&out.stdout);
     stdout.trim().parse().unwrap_or_else(|e| {
         panic!(

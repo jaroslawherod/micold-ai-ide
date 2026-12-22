@@ -12,7 +12,7 @@ use serde_json::{json, Value};
 
 use crate::support::{cloned_project, forget_tokens_of, ready, restart_daemon, Api, DAEMONS};
 
-/// #2626 restarts daemon-0, so it runs here with the other restart cases (the tokens shard's
+/// #2626 restarts the first daemon, so it runs here with the other restart cases (the tokens shard's
 /// `stateless::` filter): among the other tests its restart, on top of theirs, put the container
 /// in kubelet's crash backoff while their sockets were open.
 #[path = "mcp_resume.rs"]
@@ -116,7 +116,7 @@ fn a_daemon_killed_with_a_running_task_lists_it_and_restart_hands_a_fresh_token(
     assert!(interrupted(&api).is_empty());
 }
 
-/// #2299: a project cloned after the daemon went stateless is listed again once daemon-0 restarts
+/// #2299: a project cloned after the daemon went stateless is listed again once the first daemon restarts
 /// and the orchestrator container restarts (what `local-stack-down` then `local-stack` does): the
 /// orchestrator's registry places it, and lists it to the restarted daemon, which keeps no catalog.
 #[test]

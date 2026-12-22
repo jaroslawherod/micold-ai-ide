@@ -1,9 +1,9 @@
 //! #2309 M1 (US5, FR-013, FR-014, SC-001 to SC-006): a dropped pod comes back intact. On the stack
-//! with real daemon sidecars (`ci/tokens.yaml`: postgres, `local-0`, the fake GitHub), the test
+//! with provisioned daemons (`ci/tokens.yaml`: postgres, the fake GitHub), the test
 //! makes what a developer makes: a project, a Claude Code conversation recorded on the daemon's
 //! volume, a project setting, a Claude sign-in file and a task handed to the daemon. Then it
-//! deletes the orchestrator pod, restarts the orchestrator container alone and restarts the
-//! daemon container alone, and after each asserts all of it is back: the conversation is a
+//! deletes the orchestrator pod (and restarts the daemon), restarts the orchestrator container alone and restarts the
+//! daemon alone, and after each asserts all of it is back: the conversation is a
 //! structured Auto session (never a terminal one), the setting and the sign-in are there, the task
 //! is running or interrupted, and the token's value is in no file of the orchestrator's state.
 //! The recovered session shows its earlier messages and a prompt sent to it continues the recorded
@@ -608,10 +608,13 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     assert!(held(&api) >= 1, "the task is held before any deletion");
     drop((ws, api));
 
-    // 1. The pod is deleted: the orchestrator and every sidecar are replaced.
+    // 1. The orchestrator pod is deleted, and the daemon restarts too: its own pod outlives the
+    // orchestrator's, and what follows is what a replaced pair gives back.
     cluster
         .delete_orchestrator_pod()
         .expect("delete the orchestrator pod");
+    ready(&cluster);
+    restart_daemon(&Api::open(&cluster), DAEMONS[0]);
     assert_back(
         &cluster,
         &project,

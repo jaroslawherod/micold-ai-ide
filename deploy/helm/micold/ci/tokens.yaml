@@ -1,8 +1,11 @@
-# Added to ci/e2e.yaml by scripts/e2e-kind.sh for the `tokens` suite (#2126 M3, US7): an orchestrator
-# with the GitHub token store (postgres), the client API a port-forward reaches, three daemon sidecars (local-0, local-1, and local-2 announcing an older capability set)
-# in the daemon image (git, gh) and the fake GitHub (deploy/e2e/fake-github.yaml, Service fake-github:8080)
-# that the orchestrator reads through MICOLD_GITHUB_API_URL and the daemon clones from over HTTP.
-# #2175 M17: the daemon's environment holds SECRET_PROBE, a variable no session may see unless it is
+# Added to ci/e2e.yaml, ci/auth.yaml and ci/listener.yaml by scripts/e2e-kind.sh for the `tokens`
+# suite (#2126 M3, US7): an orchestrator with the GitHub token store (postgres), the client API a
+# port-forward reaches, three provisioned daemons (scripts/e2e-kind-daemons.sh adds them and makes the
+# third announce an older capability set) in the daemon image (git, gh) and the fake GitHub
+# (deploy/e2e/fake-github.yaml, Service fake-github:8080, with an ExternalName of that name in the
+# sessions namespace) that the orchestrator reads through MICOLD_GITHUB_API_URL and the daemons clone
+# from over HTTP.
+# #2175 M17: the daemons' environment holds SECRET_PROBE, a variable no session may see unless it is
 # allowlisted (crates/micold-e2e/tests/tokens/relay.rs); the fake GitHub also serves the fake upstream
 # MCP server under /mcp/<name>.
 # The images are built locally and `kind load`ed, so never pulled.
@@ -29,10 +32,10 @@ orchestrator:
     # #1733: a list replaces ci/e2e.yaml's, so the hook is named here too.
     - name: MICOLD_AUTH_TEST_CONTROL
       value: 127.0.0.1:9199
+listener:
+  replicas: 1
+# The template's env is daemons.env (the template sets none of its own).
 daemons:
-  mode: sidecar
-  count: 3
-  image: micold-daemon:e2e
   env:
     - name: MICOLD_GITHUB_GIT_URL
       value: http://fake-github:8080
@@ -40,8 +43,11 @@ daemons:
       value: probe-value
     - name: LANG
       value: C.UTF-8
-  # local-2 announces only `sessions`: a daemon of an older release (SC-012, tests/tokens/pairs.rs).
-  envByIndex:
-    "2":
-      - name: MICOLD_LINK_CAPABILITIES
-        value: sessions
+# The suites run many sessions on one daemon: room above ci/listener.yaml's, requests small enough
+# for three pods beside the release on one node.
+daemonTemplates:
+  default:
+    roles:
+      coordinator: {cpu: {requests: 100m, limits: "2"}, memory: {requests: 256Mi, limits: 2Gi}}
+      worker: {cpu: {requests: 100m, limits: "2"}, memory: {requests: 256Mi, limits: 2Gi}}
+    maxInstances: 4
