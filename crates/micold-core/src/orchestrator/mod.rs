@@ -39,6 +39,7 @@ pub mod signin;
 pub mod store;
 pub mod token;
 pub mod unit;
+pub mod unit_ladder;
 pub mod users;
 pub mod workspace;
 
