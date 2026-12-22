@@ -318,6 +318,12 @@ serviceMonitor:
 cloudnativepg:
   enabled: false
   instances: 1
+  # #2824: the one Postgres image of the database server AND of the dump client (hostData.dump runs pg_dump
+  # from it), so the two always have the same major version. Without it the operator picks its own default,
+  # which moves to a new major while a separately pinned dump client stays behind and pg_dump refuses to run.
+  # Change the tag and digest together (ghcr.io/cloudnative-pg/postgresql); a major upgrade of existing data
+  # is the operator's, not a tag change.
+  imageName: ghcr.io/cloudnative-pg/postgresql:19.0-202612210809-standard-trixie@sha256:3cf030e4f55fe5cc8f1ca8b8cd8ae0de8f6a3e532500a6d6e4c13131e99f559c
   storage:
     size: 1Gi
     storageClass: ""
