@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-18o65b
 started: 2026-12-22
 phase: bugfix
-next_step: "review A and the bug rubric (REVIEW-NEEDED), then the PR and CI with run-e2e: local-c has never run"
+next_step: "review A round 2 of the diff since 256b3f663 (REVIEW-NEEDED), then the PR and CI with run-e2e: local-c has never run"
 prs: []
 milestones:
   - id: M1
@@ -60,6 +60,28 @@ tasks:
       - gate: kind e2e
         status: excluded
         reason: no container runtime here, CI runs it with run-e2e
+  - id: review-r1-fixes
+    unit: Bugfix 2829 part 4
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: red first
+        status: run
+        result: "the tests of F1, F2, F5, F8 fail with the fix's line taken out; the shell cases of F3, F4, F6, F7 fail on the scripts of 256b3f663"
+      - gate: clippy and fmt of micold-core and micold-daemon
+        status: run
+        result: green
+      - gate: targeted tests
+        status: run
+        result: "green: micold-daemon lib, orchestrator, main, provisioning_supervisor, crd_provisioner, listener_reconcile, listener_enrollment; micold-core lib and main but for two settings tests that fail when run as root, as here"
+      - gate: shell suites
+        status: run
+        result: "green: local-stack-kind, local-stack-migrate, e2e-kind-common, e2e-inventory, chart-local, local-stack-docs, documentation-set"
+      - gate: kind e2e
+        status: excluded
+        reason: no container runtime here, CI runs it with run-e2e
 decisions:
   - id: D1
     phase: bugfix
@@ -67,10 +89,17 @@ decisions:
     answer: chart value provisioner.crd.onUnlinked, default replace, keep on the local stack; plus reinstating missing instances on start
     by: agent-resolved
     evidence: "specs/2460-coordinator-pods/bugs/BUG-2829.md#Decision"
-reviews: []
+reviews:
+  - review: Review A
+    round: 1
+    scope: commits after 5593b495c
+    snapshot: "4ccf9bb198a692587f8c17780348195816102fcf:256b3f663d165ae87a238a3a525dd466d97e1294"
+    head: 256b3f663d165ae87a238a3a525dd466d97e1294
+    verdict: "CHANGES: 5 MAJOR, 3 MINOR"
 declined: []
 handover: None.
 escalation: None.
 followups:
-  - "under keep, a DaemonInstance deleted by hand while the orchestrator runs is noticed only at its next start; its claim is gone then, so the daemon cannot link and waits for its owner"
+  - "under keep, an added (not a coordinator's) daemon whose DaemonInstance is deleted by hand keeps its row Running, so its units stay running until its owner stops or removes it"
+  - "coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance failed once in about 20 runs (two rows after a restart mid-recovery); not reproduced, cause not established: suspected is a stop between inserting a provisioned row and recording it"
   - "crd.rs start_instance deletes the instance, and so its volume, on an enrol timeout, also for a stopped daemon started again; outside #2829's acceptance, not checked further"

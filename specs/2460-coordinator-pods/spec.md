@@ -423,7 +423,8 @@ new area with its commit, and the briefing says the area was restored.
   research R9). Recovery MUST NOT depend on any data on the lost pod or its volume.
   With `provisioner.crd.onUnlinked: keep` (default `replace`; the local stack sets `keep`) a daemon whose
   instance exists MUST NOT be treated as lost for being unlinked, however long, and its units MUST stay
-  `running`. On start the orchestrator MUST create again, under the same identity, the missing instance of a
+  `running`; past the 180 s bound it is lost when its instance is found gone, or when its volume holds no
+  certificate of the daemon, so that it can never relink. A daemon without an instance is not kept. On start the orchestrator MUST create again, under the same identity, the missing instance of a
   daemon it records as running (BUG-2829).
 - **FR-009**: On a loss, the orchestrator MUST set the coordinator `recovering`, delete the old
   instance, retire the old daemon's identity (a returning old daemon is refused at link), create a
