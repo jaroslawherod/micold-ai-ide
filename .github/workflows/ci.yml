@@ -174,10 +174,12 @@ jobs:
             echo "prod_matrix=$(scripts/ci-plan-select.sh e2e-matrix kube-prod-e2e)"
           } >> "$GITHUB_OUTPUT"
           # #2845: the e2e images take their binaries from a compile outside the Dockerfile, so its own compile stage runs when a
-          # file that shapes it changed, on the nightly and a dispatch, and when the diff cannot be read.
+          # file that shapes it changed (the Dockerfile, its context, the manifests, lockfile, build scripts, cargo config), on
+          # the nightly and a dispatch, and when the diff cannot be read. scripts/tests/e2e-images.test.sh keeps the code from
+          # reading a dockerignored directory.
           cold=true
           case "${{ github.event_name }}" in
-            pull_request | push) git diff --quiet "$BASE...HEAD" -- Dockerfile.orchestrator .dockerignore 2>/dev/null && cold=false ;;
+            pull_request | push) git diff --quiet "$BASE...HEAD" -- Dockerfile.orchestrator .dockerignore Cargo.lock ':(glob)**/Cargo.toml' ':(glob)**/build.rs' .cargo 2>/dev/null && cold=false ;;
           esac
           echo "image_cold=$cold" >> "$GITHUB_OUTPUT"
           if scripts/ci-plan-select.sh rust-needed; then echo "plan_rust=true"; else echo "plan_rust=false"; fi >> "$GITHUB_OUTPUT"

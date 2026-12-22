@@ -128,7 +128,7 @@ that switch `e2e-kind.sh`, `e2e-kind-prod.sh`, `e2e-kind-policy.sh`, `e2e-compos
 `local-stack-kind.sh` tag the loaded image under the name they use, run the prebuilt suites and build nothing (unset, they build as
 before; an image or a test binary that is missing fails the run naming it). `e2e-images` also runs the chart job's image
 check (`chart-check.sh --image`) on its image; the chart job builds one of its own, compiling inside the Dockerfile as a
-release does, only when there is none, when `Dockerfile.orchestrator` or `.dockerignore` changed, and on the nightly. The web image of the local stack is still
+release does, only when there is none, when `Dockerfile.orchestrator`, `.dockerignore`, a `Cargo.toml`, `Cargo.lock`, a `build.rs` or `.cargo/` changed, and on the nightly. The web image of the local stack is still
 built there.
 
 The shards (`scripts/ci-kube-shards.json`, about 4 to 15 minutes each) can split a

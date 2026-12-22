@@ -280,6 +280,15 @@ check "no job runs the real-stack web e2e, the sshd remote daemon or the musl bu
 
 check "the harness reads MICOLD_E2E_ARGS_<suite> for a suite's extra libtest arguments" 'grep -q "MICOLD_E2E_ARGS_" "$ROOT/scripts/e2e-kind.sh"'
 
+# The e2e images take prebuilt binaries, so only the Dockerfile's own compile stage sees .dockerignore. What keeps a
+# pull request from breaking it unseen: it runs for the files below, and no crate reads a directory the context drops.
+check "the cold image build runs when the manifests, lockfile, build scripts or cargo config change" \
+  'grep -qF -- "Dockerfile.orchestrator .dockerignore Cargo.lock '\'':(glob)**/Cargo.toml'\'' '\'':(glob)**/build.rs'\'' .cargo" "$ROOT/.github/workflows/ci.yml"'
+ignored="$(grep -xE '[a-z]+' "$ROOT/.dockerignore" | paste -sd'|')"
+reads="$(git -C "$ROOT" grep -nE "(include_str|include_bytes|include_dir)!\([^)]*\.\./($ignored)/|\"(\.\./)+($ignored)/" -- 'crates/*/src/*.rs' 'crates/*/build.rs' || true)"
+check "no crate source or build script reads a dockerignored directory ($ignored)" '[ -n "$ignored" ] && [ -z "$reads" ]'
+[ -z "$reads" ] || echo "$reads"
+
 echo
 if [ "$failures" -ne 0 ]; then
   echo "e2e-images: $failures of $cases case(s) failed"
