@@ -86,7 +86,7 @@ one transaction.
 - `task_decisions (tenant_id, id, task_id, kind, by_user, by_name, note, heads, decided_at, void_at, void_cause,
   merging_at, merging_pr, finished_at, error)`: `kind` is `approve`, `auto`, `changes`, `reject_close` or `reject_todo`;
   `auto` is the runtime's own under FR-049 and has no `by_user`; `heads` is JSON, one `{repository, number, head, result?,
-  result_at?, reason?, refused_facts?, ready?}` per PR shown (`ready` is `done`, `already` or `failed` with its reason: FR-056), where `result` is `merged`, `refused` or `closed` and stays when the
+  result_at?, reason?, refused_facts?, ready?, tries?}` per PR shown (`ready` is `due`, `done`, `already` or `failed` with its reason: FR-056; `tries` is `{count, at}` of the requests that failed in a row, for the wait before the next), where `result` is `merged`, `refused` or `closed` and stays when the
   decision is voided; `refused_facts` are the PR facts of a refusal, so the request is sent again only when they change.
   `merging_at` and `merging_pr` are the claim and the hold of one merge request. `finished_at` is set when the last PR is
   merged, or with the move of any other kind; a PR of a rejected item is closed until its entry says `closed`. A unique

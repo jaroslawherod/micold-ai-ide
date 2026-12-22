@@ -194,4 +194,27 @@ that it was written first.
 
 ## M3, T042: K3
 
-- Compiles; the fake GitHub's merge, close and ready answers have a unit test. Neither a red nor a green run on kind was seen.
+- Not a cycle: written after the code it tests. Compiles; the fake GitHub's merge, close and ready answers have a unit test. Neither a red nor a green run on kind was seen.
+
+## M3: what was test-first and what was not
+
+- Test-first: the rules of T043 (stubs, then code), except the two named there; the fixes below.
+- Not test-first: T042, T044, T045 and most of T046. The tests of these passed at their first run, so they prove what the code
+  does, not that they can fail. The review found ten faults that they did not show.
+
+## M3: the fixes of review A
+
+- Tests first, commit 4033ace73: 14 new tests in `merge_gate.rs`, four rows in `board/approval.rs`, the audit row in
+  `ws_viewer.rs`; two waits and one wait in existing tests changed, as a failed request is repeated later now.
+- Red on the unfixed code: 13 of the new tests, the audit row and `each_condition_holds_the_merge_with_the_setting_on_and_off`.
+  Causes as reviewed: a merge sent at `UNKNOWN`, a claim cleared without a read, a claim that never ends, a request every
+  2 s, a draft never ready, `heads_changed` without an open pull request, `prs` empty for `behind`, `client:owner` in the audit log,
+  and event text that is no JSON. `a_note_is_not_told_again_with_a_later_review` was split off after that run and seen red
+  before its fix. The mock's three cases failed before its fix.
+- Not seen red: the state `DRAFT` of a pull request that is no draft any more, and the core test of the waits (`Tries` was new).
+- The red run found two faults of the fix itself: the count of failures of a draft was reset by each failure, and a missing token
+  was noted on a rejected item.
+- Green: orchestrator suite 923 of 923 on both dialects, before the `DRAFT` state; after it merge_gate, board, ws_viewer and
+  pr_monitors 112 of 112; `micold-core --lib orchestrator::` 504 of 504; protocol jest 425 of 425; clippy of the three crates clean.
+- `ws_board_contract` failed in 2 of 12 runs under load, one of them read: `remove_task_dependency` (M2) writes the edge and the
+  mark in two steps and the feed can see the row between them. Not of these fixes.

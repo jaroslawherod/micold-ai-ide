@@ -13,7 +13,7 @@ Requests extend `RequestBody`, answers `ServerBody`, in `crates/micold-core/src/
 | `RetryMerge { task }` | `task` | Write | `not_found`, `not_approved` | M3 |
 
 `decision` is `approve`, `request_changes`, `reject_close` or `reject_todo`. `heads` is `[{ repository, number, head }]`,
-exactly the PRs and full commits the dialog showed. A note is at most 16 KiB and required for all but `approve`.
+exactly the PRs and full commits the dialog showed; it is empty when none is open, which only `approve` refuses. A note is at most 16 KiB and required for all but `approve`.
 `patch.kanban` replaces the project's overrides whole; `{}` returns to the defaults. `Write` is owner and operator; a
 viewer is refused `forbidden`. A patch with `require_approval` from an operator changes nothing at all. `ReorderQueueTask`
 and `CancelQueueTask` keep their contract for items in TODO.

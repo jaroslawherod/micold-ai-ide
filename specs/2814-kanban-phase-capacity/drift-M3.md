@@ -18,7 +18,7 @@ As in [drift-M2.md](drift-M2.md): one row for each changed file that the script 
 | `crates/micold-daemon/migrations/postgres/0028_kanban_decisions.sql` | T049 | named in a brace list |
 | `crates/micold-daemon/migrations/sqlite/0028_kanban_decisions.sql` | T049 | named in a brace list |
 | `crates/micold-daemon/src/orchestrator/board.rs` | T050 | the events of M3 |
-| `crates/micold-daemon/src/orchestrator/coordinator_calls.rs` | T050 | the branch and first prompt of a later attempt; planned in start_flow.rs |
+| `crates/micold-daemon/src/orchestrator/coordinator_calls.rs` | T050 | the branch and first prompt of a later attempt |
 | `crates/micold-daemon/src/orchestrator/db/decisions.rs` | T049 | the decisions, a new file beside db/board.rs |
 | `crates/micold-daemon/src/orchestrator/db/mod.rs` | T049 | names the new module |
 | `crates/micold-daemon/src/orchestrator/db/queue.rs` | T049 | the new columns of a task |
@@ -50,5 +50,4 @@ Planned and not touched:
 | Path | Reason |
 |---|---|
 | `feed.rs` | the rows it sends are built in `queue.rs` and `pr_watch.rs`; it needed no change |
-| `start_flow.rs` | the branch of an attempt is chosen where `start_task` starts, in `coordinator_calls.rs` |
 | `web-client.md` | moved to M4 with the web client's part (T056) |

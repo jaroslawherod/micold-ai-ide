@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M3: reviews A and B, then the PR with the label run-e2e; T055 is its kind run. After its merge M4 UI: T047, T053, T056"
+next_step: "M3: re-review of the fixes (/tmp/scratch-2814/m3-rereview-prompt.txt), the kind run of PR #2847 with the label run-e2e ticks T042 and T055. After its merge M4 UI: T047, T053, T056"
 prs:
   - pr: 2818
     purpose: design
@@ -27,6 +27,9 @@ prs:
     purpose: M2
     state: merged
     sha: 03244fbdf
+  - pr: 2847
+    purpose: M3
+    state: open
 milestones:
   - id: M1
     tasks: T001-T024
@@ -1344,6 +1347,24 @@ decisions:
     answer: "They do now: board() read items and decisions in separate statements, and the feed once showed a rejected item in REVIEW/SHIP"
     by: agent-resolved
     evidence: "db/board.rs, board"
+  - id: D69
+    phase: milestones
+    question: "What merge states let a merge go out (review A F1, F5)?"
+    answer: "clean, unstable and has_hooks. unknown, empty and any new word hold it as github_rule until the poller reads another. A draft is judged before blocked, as GitHub calls every draft blocked"
+    by: agent-resolved
+    evidence: "db/board.rs, rules_unknown; board/decision.rs, rule"
+  - id: D70
+    phase: milestones
+    question: "What is read to end a claim (review A F2, F3)?"
+    answer: "The claimed pull request itself, by its name, whether or not a monitor polls it or a newer one took its place. A merge that was never sent is read by nobody: a person who merged meanwhile is not taken for the runtime"
+    by: agent-resolved
+    evidence: "merge_gate.rs, read_claimed, record"
+  - id: D71
+    phase: milestones
+    question: "How often is a failed request repeated (review A F6, F9)?"
+    answer: "After 10 s, then doubled up to an hour, per pull request of a decision, kept in heads.tries over a restart. RetryMerge clears it. It covers the ready mark, the merge, the read of a held claim and the close; 401, 403 and 404 of a close count as failed, of a merge as refused. So that the wait of a draft without approval can be kept, the auto decision is made before the ready mark"
+    by: agent-resolved
+    evidence: "board/decision.rs, Tries; github_writes.rs, close"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1405,10 +1426,22 @@ reviews:
     snapshot: "f26d67285"
     head: f26d67285
     verdict: "CLEAN: 2 MINOR; F1 recorded in the cycle log, F2 waits for the kind run of the PR"
+  - review: Review A M3
+    round: 1
+    scope: M3
+    snapshot: "3bb40919a"
+    head: 3bb40919a
+    verdict: "CHANGES: 10 findings and 4 smaller points, all fixed (tests 4033ace73, then the fixes)"
+  - review: Review B M3
+    round: 1
+    scope: M3
+    snapshot: "3bb40919a"
+    head: 3bb40919a
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR: T042 unticked and K3 named unobserved in the constitution check; the T050 line corrected"
 declined: []
 handover: |
-  M3, no PR open; the branch is pushed and waits for reviews A and B (/tmp/scratch-2814/m3-review-a.txt and m3-review-b.txt; the PR's texts are
-  m3-pr-title.txt and m3-pr-body.md there). The PR needs the label run-e2e: K3 has never run.
+  M3, PR #2847 open; the findings of reviews A and B are fixed and wait for the re-review (/tmp/scratch-2814/m3-rereview-prompt.txt; the PR's body is
+  m3-pr-body.md there). The PR needs the label run-e2e: K3 has never run. T042 and T055 are ticked once it is green on kind.
   M4 UI starts from what is there: decideTask, retryMerge and requireApproval in packages/protocol, the mock with setReviewRequired, the texts of the
   refusals and of the new causes in en and pl; TaskRow.decision, review_overdue, merged_without_approval, PrRow.head_full, ProjectBoard.require_approval.
   Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh [filters] runs the
@@ -1419,6 +1452,7 @@ handover: |
   the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
 escalation: None.
 followups:
+  - "Flaky, M2 code: ws_board_contract sees the row between the two writes of remove_dependency (queue.rs: set_after, then advance), in about 1 of 7 runs under load. One board transaction for both fixes it; close-out unit"
   - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; close-out unit"
   - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; close-out unit"
   - "Flaky, not of this feature: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance fails at coordinator_pods.rs:933 (two instances) in 5 of 24 runs alone at f26d67285, before the M2 review fixes, and in 3 of 12 after them. Not checked on main; no issue filed yet"
