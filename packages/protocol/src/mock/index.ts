@@ -1491,13 +1491,17 @@ export function createMockApi(): { api: Api; control: MockControl } {
         if (row.state === "running") throw new ApiError("refused", "task_running");
         if (row.state !== "queued" && row.state !== "blocked") throw new ApiError("refused", "task_finished");
         // As the orchestrator: `position` counts the queue's unfinished tasks only, in position order
-        // (ties in feed order); each changed row is upserted in place.
+        // (ties in feed order); the feed lists a queue in position order, so the first
+        // changed row stays where it is and the others are placed again after it.
         const unfinished = (t: TaskRow) => t.state === "queued" || t.state === "blocked" || t.state === "running";
         const queue = (snap.tasks ?? []).filter((t) => t.coordinator === row.coordinator && unfinished(t)).sort((a, b) => a.position - b.position);
         const rest = queue.filter((t) => t.id !== task);
         rest.splice(Math.min(position, rest.length), 0, row);
         const changed: TaskRow[] = rest.map((t, at) => ({ ...t, position: at })).filter((t, at) => queue[at]?.id !== t.id || queue.find((q) => q.id === t.id)?.position !== at);
-        pushBatch(changed.map((t) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t } })));
+        pushBatch([
+          ...changed.slice(1).map((t) => ({ kind: "remove" as const, entity: { type: "task" as const, id: t.id } })),
+          ...changed.map((t, at) => ({ kind: "upsert" as const, entity: { type: "task" as const, value: t }, ...(at === 0 ? {} : { afterKey: changed[at - 1]!.id }) })),
+        ]);
         return structuredClone({ ...row, position: Math.min(position, rest.length - 1) });
       },
       async cancelQueueTask(task) {

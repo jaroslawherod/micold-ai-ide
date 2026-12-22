@@ -1,0 +1,119 @@
+// The board contract against the client's fake backend (#2814 FR-062, research R12): seeded with the
+// rows of a scenario, the mock answers every request as `vectors/board-scenarios.json` says and its
+// changes lead to the same rows in the same order, and the real client decodes the orchestrator's frames of that file to
+// what the mock gives the app. `ws_board_contract.rs` checks the same file against the orchestrator.
+import { ApiError, applyChanges, changeFromWire, type Api, type Change } from "../src";
+import type { Change as WireChange, TaskRow } from "../src/generated/client-api";
+import { createMockApi } from "../src/mock";
+import { RealOrchestratorApi } from "../src/real/RealOrchestratorApi";
+import { FakeClock, FakeTransport } from "./fakes";
+import scenarios from "./vectors/board-scenarios.json";
+
+type Json = Record<string, unknown>;
+interface Step {
+  role: "owner" | "operator" | "viewer";
+  send: Json;
+  answer: Json;
+  changes: Json[];
+}
+interface Push {
+  push: Json[];
+}
+interface Scenario {
+  name: string;
+  seed: { tasks: Json[] };
+  steps: (Step | Push)[];
+}
+
+/** The API call that sends `send`: how the app reaches this request. */
+function call(api: Api["orchestrator"], send: Json): Promise<unknown> {
+  switch (send.type) {
+    case "reorder_queue_task":
+      return api.reorderQueueTask(send.task as string, send.position as number);
+    case "cancel_queue_task":
+      return api.cancelQueueTask(send.task as string);
+    default:
+      throw new Error(`no call for ${String(send.type)}: add it here with the scenario`);
+  }
+}
+
+/** What the app gets of an answer: the row or the refusal, without the frame around it. */
+const outcome = async (pending: Promise<unknown>): Promise<unknown> => {
+  try {
+    return { value: await pending };
+  } catch (error) {
+    if (!(error instanceof ApiError)) throw error;
+    return { code: error.code, ...(error.reason === undefined ? {} : { reason: error.reason }) };
+  }
+};
+
+/** `value` with the bound `"$name"` placeholders filled; an error's `"$message"` is free text. */
+function fill<T>(value: T, bound: Record<string, unknown>): T {
+  if (typeof value === "string" && value.startsWith("$")) {
+    if (value === "$message") return "for people" as T;
+    if (!(value in bound)) throw new Error(`${value} is not bound`);
+    return bound[value] as T;
+  }
+  if (Array.isArray(value)) return value.map((v) => fill(v, bound)) as T;
+  if (value !== null && typeof value === "object") return Object.fromEntries(Object.entries(value).map(([k, v]) => [k, fill(v, bound)])) as T;
+  return value;
+}
+
+/** The board's rows in order after `changes`: what the app shows. The orchestrator's feed also says where each row goes. */
+const rowsAfter = (rows: TaskRow[], changes: Change[]): TaskRow[] => applyChanges({ seq: 0, daemons: [], projects: [], locations: [], sessions: [], tasks: rows }, changes).tasks ?? [];
+
+const decoded = (changes: Json[]) => changes.map((c, at) => changeFromWire({ seq: at + 1, ...c } as unknown as WireChange));
+
+async function seededMock(scenario: Scenario) {
+  const { api, control } = createMockApi();
+  const project = (await api.orchestrator.listProjectRegistry())[0]!.identity;
+  const coordinator = (await api.orchestrator.createCoordinator("api", [project])).id;
+  const bound = { $project: project, $coordinator: coordinator };
+  const rows = fill(scenario.seed.tasks, bound) as unknown as TaskRow[];
+  control.pushBatch(rows.map((value) => ({ kind: "upsert", entity: { type: "task", value } })));
+  const seen: Change[] = [];
+  api.orchestrator.subscribe(0, (changes) => seen.push(...changes));
+  seen.length = 0;
+  return { api, control, bound, seen, rows };
+}
+
+async function connectedClient() {
+  const transport = new FakeTransport();
+  const api = new RealOrchestratorApi(transport, new FakeClock(), { random: () => 1 });
+  const snap = api.getSnapshot();
+  transport.accept();
+  transport.deliver({ id: 1, type: "subscribed", epoch: 7, seq: 1, snapshot: { epoch: 7, seq: 1, daemons: [], projects: [], locations: [], sessions: [] } });
+  await snap;
+  return { transport, api };
+}
+
+describe("the fake backend keeps the board contract (#2814 FR-062)", () => {
+  it.each((scenarios as unknown as Scenario[]).map((s) => [s.name, s] as const))("%s", async (_name, scenario) => {
+    const { api, control, bound, seen, rows: seeded } = await seededMock(scenario);
+    let rows = seeded;
+    const real = await connectedClient();
+    for (const step of scenario.steps) {
+      if ("push" in step) {
+        const pushed = decoded(fill(step.push, bound));
+        control.pushBatch(pushed.map(({ seq: _seq, ...change }) => change));
+        rows = rowsAfter(rows, pushed);
+        seen.length = 0;
+        continue;
+      }
+      const send = fill(step.send, bound);
+      const answer = fill(step.answer, bound);
+      // The real client sends this very request and decodes the orchestrator's answer to it.
+      const pending = outcome(call(real.api as unknown as Api["orchestrator"], send));
+      const { id, ...asked } = real.transport.sent.at(-1)!;
+      expect(asked).toEqual(send);
+      real.transport.deliver({ id, ...answer });
+      const expected = await pending;
+      // The mock gives the app the same.
+      control.setOwner(step.role === "owner");
+      expect(await outcome(call(api.orchestrator, send))).toEqual(expected);
+      const next = rowsAfter(rows, decoded(fill(step.changes, bound)));
+      expect(rowsAfter(rows, seen.splice(0))).toEqual(next);
+      rows = next;
+    }
+  });
+});

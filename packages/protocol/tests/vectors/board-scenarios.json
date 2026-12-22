@@ -1,0 +1,331 @@
+[
+ {
+  "name": "the user reorders waiting tasks",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "state": "queued",
+     "position": 0
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "state": "queued",
+     "position": 1
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "state": "queued",
+     "position": 2
+    },
+    {
+     "id": "t4",
+     "coordinator": "$coordinator",
+     "title": "task t4",
+     "project": "$project",
+     "state": "running",
+     "position": 3,
+     "unit": "u4"
+    },
+    {
+     "id": "t5",
+     "coordinator": "$coordinator",
+     "title": "task t5",
+     "project": "$project",
+     "state": "done",
+     "position": 4,
+     "unit": "u5"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t3",
+     "position": 0
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t3",
+      "coordinator": "$coordinator",
+      "title": "task t3",
+      "project": "$project",
+      "state": "queued",
+      "position": 0
+     }
+    },
+    "changes": [
+     {
+      "kind": "remove",
+      "entity": {
+       "type": "task",
+       "id": "t1"
+      }
+     },
+     {
+      "kind": "remove",
+      "entity": {
+       "type": "task",
+       "id": "t2"
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t3",
+        "coordinator": "$coordinator",
+        "title": "task t3",
+        "project": "$project",
+        "state": "queued",
+        "position": 0
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "state": "queued",
+        "position": 1
+       }
+      },
+      "after_key": "t3"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "state": "queued",
+        "position": 2
+       }
+      },
+      "after_key": "t1"
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t4",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_running",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t5",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "none",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t1",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ },
+ {
+  "name": "the user cancels a waiting task and its dependent is blocked",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "state": "queued",
+     "position": 0
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "state": "queued",
+     "after": "t1",
+     "position": 1
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "state": "running",
+     "position": 2,
+     "unit": "u3"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "state": "cancelled",
+      "position": 0
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "state": "cancelled",
+        "position": 0
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "state": "blocked",
+        "cause": "dependency",
+        "after": "t1",
+        "position": 1
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t3"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_running",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "none"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t2"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ }
+]

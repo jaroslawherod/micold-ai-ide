@@ -293,3 +293,70 @@ fn an_upsert_after_a_gone_row_lands_last() {
     assert_eq!(after.sessions.last(), Some(&new));
     assert_eq!(after.sessions.len(), start.sessions.len() + 1);
 }
+
+/// The board's contract scenarios (#2814 FR-062): every frame is written as its Rust type prints it.
+/// `ws_board_contract.rs` plays them against the orchestrator, `mockBoardContract.test.ts` against
+/// the client's fake backend.
+mod board_scenarios {
+    use micold_core::client_api::messages::{ClientRequest, ServerMessage};
+    use serde::{de::DeserializeOwned, Serialize};
+    use serde_json::{json, Value};
+
+    const SCENARIOS: &str = "../../packages/protocol/tests/vectors/board-scenarios.json";
+
+    fn scenarios() -> Vec<Value> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/");
+        let text = std::fs::read_to_string(format!("{path}{SCENARIOS}")).expect("the scenarios");
+        serde_json::from_str(&text).expect("the scenarios are a JSON list")
+    }
+
+    /// Parses `frame` as `T` and checks that it prints back unchanged. A field the type does not
+    /// know, or a default it leaves out, makes the two differ.
+    fn round_trips<T: DeserializeOwned + Serialize>(at: &str, frame: &Value) {
+        let parsed: T = serde_json::from_value(frame.clone())
+            .unwrap_or_else(|error| panic!("{at}: {error}: {frame}"));
+        assert_eq!(&serde_json::to_value(&parsed).unwrap(), frame, "{at}");
+    }
+
+    /// `body` with `id`, as it goes over the socket.
+    fn framed(body: &Value) -> Value {
+        let mut frame = body.clone();
+        frame["id"] = json!(1);
+        frame
+    }
+
+    /// The `changes` message that carries `changes`, each with a `seq`.
+    fn changes_frame(changes: &Value) -> Value {
+        let mut changes = changes.clone();
+        for (change, seq) in changes
+            .as_array_mut()
+            .expect("a list")
+            .iter_mut()
+            .zip(1u64..)
+        {
+            change["seq"] = json!(seq);
+        }
+        json!({"type": "changes", "epoch": 1, "changes": changes})
+    }
+
+    #[test]
+    fn every_frame_of_the_board_scenarios_prints_back_as_written() {
+        let scenarios = scenarios();
+        assert!(!scenarios.is_empty());
+        for scenario in &scenarios {
+            let name = scenario["name"].as_str().expect("a name");
+            for task in scenario["seed"]["tasks"].as_array().expect("tasks") {
+                round_trips::<micold_core::client_api::messages::TaskRow>(name, task);
+            }
+            for step in scenario["steps"].as_array().expect("steps") {
+                if let Some(push) = step.get("push") {
+                    round_trips::<ServerMessage>(name, &changes_frame(push));
+                    continue;
+                }
+                round_trips::<ClientRequest>(name, &framed(&step["send"]));
+                round_trips::<ServerMessage>(name, &framed(&step["answer"]));
+                round_trips::<ServerMessage>(name, &changes_frame(&step["changes"]));
+            }
+        }
+    }
+}

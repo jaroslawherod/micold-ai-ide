@@ -57,6 +57,7 @@ mod version_mismatch;
 mod ws_admin;
 mod ws_admission;
 mod ws_auth;
+mod ws_board_contract;
 mod ws_changes;
 mod ws_clone_token;
 mod ws_confirmations;
