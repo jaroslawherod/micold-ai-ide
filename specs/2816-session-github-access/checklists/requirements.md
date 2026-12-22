@@ -32,5 +32,5 @@
 ## Notes
 
 - The three markers (FR-004, FR-006, FR-017) are answered in *Clarifications*; the owner has still to confirm those answers.
-- Secrecy, audit and isolation between projects have their scenarios in User Story 5 (added after review round 1).
+- Secrecy, audit and isolation between projects have their scenarios in User Story 5 (added after review round 1). Author placement (FR-022) and GitHub's answer about a token (FR-012) have theirs in User Story 2, scenarios 8 to 10 (added after round 2).
 - *Background* names functions on purpose: the owner asked for what is already built and the exact gap. Tool names (`start_task`, `start_capacity`, `gh`) are the interface the issue is about. That is why the *non-technical stakeholders* and *implementation details* items stay open.

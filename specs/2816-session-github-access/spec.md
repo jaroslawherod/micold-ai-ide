@@ -49,7 +49,7 @@ A coordinator starts a task on a project that has a GitHub token and a git autho
 1. **Given** a project with a token and an author, **When** `start_task` starts a worker, **Then** in that session `gh auth status` succeeds, a commit carries the project's author as author and committer, and pushing the task's branch succeeds.
 2. **Given** the same worker and a moved base branch, **When** it merges that branch, **Then** the merge commit is made with the project's author.
 3. **Given** a project with several repositories, **When** `start_task` starts its worker, **Then** scenario 1 holds in each repository's worktree, each with the credential of its own repository.
-4. **Given** a project with a token and no author, on a daemon that has an author of its own, **When** `start_task` starts a worker, **Then** the start is not refused and its commits carry the daemon's author.
+4. **Given** a project with a token and no author, and a daemon able to take the task that has an author of its own, **When** `start_task` starts a worker, **Then** the start is not refused and its commits carry that daemon's author.
 
 ---
 
@@ -59,17 +59,20 @@ A coordinator that starts a task on a project with no usable GitHub access or no
 
 **Why this priority**: The silent start is what made the failure expensive: the worker planned, passed into IMPLEMENT, then stopped.
 
-**Independent Test**: Remove the project's token, call `start_task`, and check the refusal names the token, no worktree or session exists, and the task is still in the queue. Repeat with only the author removed.
+**Independent Test**: Remove the project's token, call `start_task`, and check the refusal names the token, no worktree or session exists, and the task is still in the queue. Repeat with only the author removed, on daemons with no author of their own.
 
 **Acceptance Scenarios**:
 
 1. **Given** a GitHub project with no usable token, **When** `start_task` is called, **Then** it is refused with a reason naming the project and the missing token, no worktree, branch or session is made, and the task stays queued.
-2. **Given** a project with a token and no author, and no daemon with an author of its own, **When** `start_task` is called, **Then** it is refused in the same way, naming the author.
+2. **Given** a project with a token and no author, and no daemon able to take the task that has an author of its own, **When** `start_task` is called, **Then** it is refused in the same way, naming the author.
 3. **Given** both missing, **When** `start_task` is called, **Then** one refusal names both.
 4. **Given** any of these projects, **When** the coordinator calls `start_capacity` for that project, **Then** the answer says a start would be refused, with the same reason, and starts nothing.
 5. **Given** the missing setting is then saved, **When** `start_task` is called again, **Then** the worker starts, with no restart of the daemon or orchestrator.
 6. **Given** a task refused for this reason, **When** a user opens the coordinator's page, **Then** the task shows the reason in the user's language and where to fix it.
 7. **Given** a coordinator calling `create_worktree` on a project with the token or author missing, **When** the call is made, **Then** it is refused with the same reason and creates nothing.
+8. **Given** a project with a token and no author, and two daemons able to take the task, only one with an author of its own, **When** `start_task` is called, repeatedly and also when the other daemon has more room, **Then** every worker starts on the daemon with the author and commits as that author. **When** that daemon has no room left, **Then** the refusal is `no_capacity`, not a missing author.
+9. **Given** a project whose saved token GitHub reports as invalid, or as unable to push to the repository, **When** `start_task` is called, **Then** it is refused as in scenario 1, naming the token by its name and never its value.
+10. **Given** a project with a token and an author while GitHub cannot be reached, **When** `start_capacity` is called for it, **Then** the token is reported as not verified, and **When** `start_task` is called, **Then** it is not refused for the token.
 
 ---
 
@@ -129,7 +132,8 @@ A user gives the orchestrator a token for one project. No record the system keep
 
 - **Empty**: no token stored at all; a project with no repository address; an author with only a name or only an email counts as missing, for the project's and for the daemon's author.
 - **Not on GitHub**: a project whose repository is not on GitHub is not refused for a missing token. An author is still required (FR-004).
-- **Author only on some daemons**: with no project author, the worker is started only on a daemon that has its own. When no daemon that could take the task has one, the start is refused for the missing author.
+- **Author only on some daemons**: with no project author, the worker is started only on a daemon that has its own (FR-022, User Story 2 scenario 8).
+- **Daemon that does not report whether it has an author** (an older version): it counts as having none.
 - **Ambiguous token**: two tokens match the owner and none is mapped. The start is refused and the reason says to choose one.
 - **Rejected token**: GitHub answers that the token is invalid or cannot push to the repository. The start is refused, naming the token by its name only.
 - **GitHub unreachable or rate limited** during the check: the start is not refused for that; `start_capacity` reports the access as not verified.
@@ -156,11 +160,16 @@ A user gives the orchestrator a token for one project. No record the system keep
 
 **Preflight**
 
-- **FR-008**: `start_task`, and a coordinator's `create_worktree`, MUST refuse before creating a worktree, branch or session when the project has no usable token (for a GitHub repository) or its author is missing under FR-004. There is no way to bypass this check.
-- **FR-009**: The refusal MUST have a code of its own, distinct from `no_capacity`, MUST name the project or repository and every missing item, MUST say where to set it, and MUST NOT name a daemon or contain a credential.
+- **FR-008**: `start_task`, and a coordinator's `create_worktree`, MUST refuse before creating a worktree, branch or session when the project has no usable token (for a GitHub repository) or its author is missing under FR-004 and FR-022. There is no way to bypass this check.
+- **FR-009**: The refusal MUST have a code of its own, distinct from `no_capacity`, MUST name the project or repository and every missing item, MUST say where to set each, and MUST NOT name a daemon or contain a credential. For a missing author it MUST name both places: the project's author setting, and the daemon configuration's git author with its user-guide page. Saying "the daemon configuration" in general does not name a daemon.
 - **FR-010**: A refused task MUST stay queued, take no capacity, and be startable as soon as the setting is saved.
-- **FR-011**: `start_capacity` MUST let a coordinator ask about a named project and MUST then report whether each item is present, missing or not verified, using the same decision as `start_task`. Called without a project it MUST answer as it does today.
+- **FR-011**: `start_capacity` MUST let a coordinator ask about a named project and MUST then report whether each item is present, missing or not verified, using the same decision as `start_task`. The author is missing when the project has none and every eligible daemon (FR-022) has none; when only some have one it is present. Called without a project it MUST answer as it does today.
 - **FR-012**: A token that GitHub reports as invalid, or as unable to push to the repository, MUST count as missing. A failure to reach GitHub MUST NOT.
+- **FR-022**: When the project has no author, `start_task` and a coordinator's `create_worktree` MUST place the work only on a daemon that has an author of its own. A daemon is *eligible* when it passes every placement check of today (healthy, connected, current version, able to reach every repository of the work) except room.
+  - When there are eligible daemons and none has an author, the start MUST be refused for the missing author (FR-008, FR-009).
+  - When an eligible daemon has an author but none of those has room, the refusal MUST be `no_capacity`, as today, because no setting is missing.
+  - When no daemon is eligible, the refusal MUST be the one given today.
+  - The orchestrator MUST know this before the start from what each daemon reports about its startup configuration every time it connects: only whether it has a complete author. It MUST NOT infer it from an author remembered from an earlier order.
 
 **Durability**
 
@@ -175,14 +184,14 @@ A user gives the orchestrator a token for one project. No record the system keep
 
 **Client, documentation and tests**
 
-- **FR-018**: A task refused under FR-008 MUST show its reason on the coordinator's page, with a way to the project's settings. All new text a user reads MUST come from the web client's translation catalog in every shipped language.
+- **FR-018**: A task refused under FR-008 MUST show its reason on the coordinator's page, with a link to the project's settings. For a missing author it MUST also name the daemon configuration as the other place, with a link to its user-guide page. All new text a user reads MUST come from the web client's translation catalog in every shipped language.
 - **FR-019**: The user guide MUST state which sessions get GitHub access and an author, where both are set, what a refusal means, and the residual risk of FR-017.
-- **FR-020**: Every milestone MUST ship an end-to-end test on the kind stack that fails without that milestone's change; the failing run on the code before the change is recorded. Together they MUST cover: a worker's `gh`, commit and push; the same with the token missing and with the author missing; several repositories; a recreated daemon; two projects' workers on one daemon, neither obtaining the other's token; a coordinator's issue read and filing; and a search of the transcript, ledger, audit log and logs for the test token's value, including after a worker printed it. As a negative control, the worker's checks MUST also run in a session a user starts on a project with no token and no author, on a daemon with no author, and be seen to fail there. That start is allowed today and stays allowed, so the control needs no bypass.
+- **FR-020**: Every milestone MUST ship an end-to-end test on the kind stack that fails without that milestone's change; the failing run on the code before the change is recorded. Together they MUST cover: a worker's `gh`, commit and push; the same with the token missing and with the author missing; a project with no author and two daemons, one with an author; several repositories; a recreated daemon; two projects' workers on one daemon, neither obtaining the other's token; a coordinator's issue read and filing; and a search of the transcript, ledger, audit log and logs for the test token's value, including after a worker printed it. As a negative control, the worker's checks MUST also run in a session a user starts on a project with no token and no author, on a daemon with no author, and be seen to fail there. That start is allowed today and stays allowed, so the control needs no bypass.
 - **FR-021**: The feature's close MUST say plainly whether the observed bug (a worker with no `gh` login, push or git identity) is covered by an end-to-end test, naming the test.
 
 ### Key Entities
 
-- **Project access**: for one repository of a project, whether a usable token and an author exist: each present, missing or not verified. Derived from the orchestrator's records and, for the author only, from whether a daemon has its own.
+- **Project access**: for one repository of a project, whether a usable token and an author exist: each present, missing or not verified. Derived from the orchestrator's records and, for the author only, from whether an eligible daemon reports one of its own (FR-022).
 - **GitHub token**: a named credential the orchestrator keeps (#2126). Only its name is ever shown.
 - **Git author**: a name and email belonging to a project, or to a daemon's startup configuration as the fallback (#2248).
 - **Start refusal**: the code, the missing items and where to set them; kept with the queued task.
@@ -210,9 +219,10 @@ The orchestrator chose the recommended option for the first three on the owner's
 - Q: How does a coordinator reach GitHub issues? → A: Through tools the orchestrator serves; no token in the coordinator's session (FR-006).
 - Q: What happens to a credential the agent prints itself? → A: It is masked in transcripts, ledger and audit log, best effort, and the residual risk is documented (FR-017).
 
-Chosen by the spec unit while fixing the review, also **to be confirmed by the owner**, because the issue asks for a configured author for coordinators too:
+Chosen by the spec unit while fixing the review, also **to be confirmed by the owner** (the first because the issue asks for a configured author for coordinators too):
 
 - Q: Which author do a coordinator's own commits use? → A: The runtime's fixed author. The state area is the coordinator's own record and not project work, and a coordinator may have no project or several with different authors (FR-005).
+- Q: What if only some daemons have an author and the project has none? → A: The work goes only to those; if they are full the answer is `no_capacity` (FR-022).
 
 ## Delivery Constraints
 
@@ -230,6 +240,8 @@ Chosen by the spec unit while fixing the review, also **to be confirmed by the o
 
 ## Assumptions
 
+- No daemon reports today whether it has an author of its own; the report FR-022 needs is new. How it is carried is for the plan.
+- The daemon's author is the one in `[git] config_file` only. On a host or SSH daemon a session can also commit as the machine user's own git configuration; under FR-004 that does not count, so a project without an author is refused there unless that daemon's `config_file` is set. The plan must check that such a daemon's sessions then use that author.
 - Not checked: whether sessions on one daemon, which may run as the same system user, can reach each other's hand-over channel on purpose. The plan must settle this for FR-003 and User Story 5 scenario 2.
 - The kind stack's fake GitHub can accept an authenticated push and answer `gh auth status`; if it cannot, extending it is part of the first milestone.
 - "Usable" means chosen by #2126's rules, with a saved value, and not rejected by GitHub.
