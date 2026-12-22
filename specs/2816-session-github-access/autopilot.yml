@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: T015 to T028 locally; read the access job of the T013 and T014 commit as the red run before the code is pushed; then T029"
+next_step: "M1: read the access job of run 51094717890 as the red run; T017 daemon test, T019, T026 to T028; push; T029"
 prs:
   - pr: 2833
     purpose: design
@@ -94,6 +94,12 @@ tasks:
       - gate: red-run-T003
         status: run
         result: "none on unchanged code: run 51079263373 was cancelled by a red cheap check (the Firefox axe smoke flake, fixed on main) before the access job ran. The CI run of the commit that adds T013 and T014 holds the decision, the fact and the wire types, which no start path reads yet, so its access job is the red run of T003, T013 and T014"
+      - gate: phase-3-red
+        status: run
+        result: "local, with the gate, the author filter and with_tokens taken out of the finished code (not written before it): 4 of 8 access tests fail by assertion or timeout (access_gate 3, access_start 1). The GitHub answers of T016 were not seen red"
+      - gate: phase-3-green
+        status: run
+        result: "clippy -D warnings on core and daemon clean; daemon orchestrator suite 794 passed, 1 failed for the missing v0027 fixture, added after; daemon mcp suite 343 passed; core mcp tests green"
       - gate: kind-access
         status: excluded
         reason: "no kind in a cloud sandbox: the PR's `access` shard (label run-e2e) is the gate and gives the red run of T003"
@@ -209,6 +215,12 @@ decisions:
     answer: "With the directory and the environment of the worker's AI CLI, read from /proc, as tests/tokens/resume.rs does. M2's peer check (R7) will deny such a process, so M2 has to change this helper (tests/access/session.rs run_in)"
     by: agent-resolved
     evidence: "crates/micold-e2e/tests/access/session.rs"
+  - id: D19
+    phase: milestones
+    question: "R12: is the hand-over to a coordinator's worker sound on unchanged code?"
+    answer: "No. The start flow's directory had no token store, so it sent no location order: a worker got no token and no author. T004 is needed; the refusal alone would not have fixed the issue"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/coordinator_calls.rs start_worktree, InProcess::new without with_tokens; directory.rs hold_location returns None then; tests/orchestrator/access_start.rs fails with that line taken out"
 reviews:
   - review: Spec review
     round: 1
@@ -258,36 +270,29 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  Done: T001, T002, T005 to T012. T003, T013 and T014 are written and pushed; none was seen to run yet, so none is
-  ticked. The CI run of the commit "the access suite's refusal and restart tests" is their red run: do NOT push the
-  code of T020 to T027 until its job "orchestrator end to end on kind (linux, access)" has finished.
+  Part 3 wrote the backend of T004, T015 to T018 and T020 to T025 in LOCAL commits of this worktree
+  (/home/user/micold-ai-ide), on top of this ledger commit. They are NOT pushed: CI run 51094717890 (commit
+  d6c31a1a9) was still building, and a push of code cancels it. If the container is gone, that work is lost.
+  THE DEFECT (research R12 answered, D19): coordinator_calls.rs built the start's InProcess without with_tokens, so
+  hold_location returned None and a worker got no token and no author. Fixed; the test is access_start.rs.
   Next, in order:
-  1. T015 to T018 (red locally), T020 to T025, then T019 and T027, T026, T028, committed locally meanwhile.
-  2. Read the access job of that run and record here which test failed on what. Expected: worker (US1) fails only on
-     the audit actor, unless the hand-over is broken (then T004 fixes it); refusal_missing, refusal_token,
-     refusal_several and refusal_placement fail because the start goes through; restart fails on the actor;
-     refusal_control passes. A failure of the harness (gh.rs, session.rs, seed in restart.rs) is not a red run.
-  3. Push the code, read the CI, T029.
-  Facts for the code to come: hold_location in orchestrator/directory.rs passes a fixed actor to location_order
-  (T025); start_worktree and serve_queue in coordinator_calls.rs build Candidate with git_author false (T023 has to
-  read it from the link's last facts); placement::with_author filters the candidates and AuthorAccess::of decides
-  the author; queue.rs task_row sets start_refusal None (T020); mcp/tools.rs already passes error.access on; no row
-  of several_repositories is used yet. All daemons of the kind release run in the orchestrator's pod, and
-  daemon.toml is written anew by every new pod. [git] config_file is read only when a daemon starts.
-  Design notes from reading the start path (coordinator_calls.rs, no code written yet):
-  - serve_queue calls queue::claim before start_worktree, so the access decision has to run before the claim: judge
-    selection and the queue's rules without a write first (start_check over the loaded board), then the project's
-    access, then claim, which judges the rules again. A no_capacity of the board's places comes after access_missing.
-  - start_worktree builds the candidates inline, and start_capacity (T024) needs the same ones: extract that, with
-    git_author from the facts of the current link, stale or not (fresh_facts drops stale ones, R3 wants them kept).
-  - create_worktree_unit authorizes before it places: the gate goes between the two for a coordinator's own
-    create_worktree; several_repositories goes before the access check in both.
-  - github_writes::reason already maps statuses the way T016 wants (401, 403/404/410, 429, rate-limited 403); it is
-    private and answers CiReason, so reuse it for the REST check.
-  - The kind tests expect: error.access.project "repo" and items in the order token, author; project "repo" is the
-    display name; start_capacity's access.author "present" once the daemon's author is known.
-  - The red run belongs to commit d6c31a1a9. This ledger commit carries [skip ci] so it does not cancel that run;
-    the next push of code starts CI as usual.
+  1. Wait for the job "orchestrator end to end on kind (linux, access)" of run 51094717890, read its log, and record
+     the red evidence of T003, T013 and T014 here. Expected with the defect: worker (US1) and restart fail on
+     gh auth status, not only on the actor; refusal_missing, refusal_token, refusal_several and refusal_placement
+     fail because the start goes through; refusal_control passes. A harness failure (gh.rs, session.rs, the seed in
+     restart.rs) is not a red run. Then tick T003, T004, T013, T014. If a red cheap check cancelled it, say so, push.
+  2. A test of the daemon side of T017: a worker's start_capacity with a project is refused worker_queue, a
+     coordinator's goes to the orchestrator (tests/mcp/mcp_start_capacity.rs). Then tick T017.
+     T018 lacks its first case: an older daemon gets no order and no token, and the refusal is placement's own.
+  3. T019 and T027 (board reason), T026 (token and author in the existing kind and Playwright start tests), T028
+     (guide), committed locally until step 1 is done.
+  4. Push, merge main when behind, T029, read the CI.
+  Facts: TaskRow.start_refusal is filled now. The access check is queue::admit (before claim) for start_task and
+  CallEnv.access for create_worktree; both use orchestrator/project_access.rs. start_capacity with a project answers
+  admit, reason (the code), message, access. token_changes moved from InProcess to Shared, so every directory of the
+  orchestrator waits for the same token change. Plan, research R12 and the spec's Background still say the hand-over
+  is sound: correct those lines when step 1 confirms it on kind. Running the orchestrator suite leaves *-record
+  files in crates/micold-daemon: delete them, never commit them.
   No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.
 followups: []
