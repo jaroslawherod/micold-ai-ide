@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m3-1797953893
 started: 2026-12-21
 phase: milestones
-next_step: "M3: T044, T045, T049 to T051 (migration 0028, decisions, merge_gate.rs); then T046, T052, T042, T047, T053, T054, T055"
+next_step: "M3: T044, T045 (tests), T050, T051 (merge_gate.rs); then T046, T052, T042, T047, T053, T054, T055"
 prs:
   - pr: 2818
     purpose: design
@@ -776,6 +776,22 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "covered by K3 (T042, T055), not by this task"
+  - id: T049
+    unit: Milestone M3 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects 887 of 888, the one a missing fixture; after it store_, merge_gate and board 331 of 331; micold-core --lib orchestrator:: 503 of 503; clippy of both crates clean. The tests were written after the code"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K3 (T042, T055), not by this task"
 decisions:
   - id: D1
     phase: spec
@@ -1125,6 +1141,18 @@ decisions:
     answer: "The item is DONE: the owner approved the latest ones. Without a merge by the runtime it stays open, as before"
     by: agent-resolved
     evidence: "board.rs, ending"
+  - id: D59
+    phase: milestones
+    question: "Does migration 0028 need merge_methods and merged_head in pr_monitors?"
+    answer: "No, left out: the methods are read when a merge is sent, and the head of a merged pull request does not change after the merge (from knowledge of the API, to check with T051)"
+    by: agent-resolved
+    evidence: "db/board.rs, facts_in; board.rs, merged_by_runtime"
+  - id: D60
+    phase: milestones
+    question: "Does an item sent back to TODO keep its plan?"
+    answer: "Its text yes, for the next worker; the rules count a plan only when it was recorded since the current start, from attempt 2 on"
+    by: agent-resolved
+    evidence: "db/board.rs, facts_in; tests/orchestrator/merge_gate.rs"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1188,20 +1216,26 @@ reviews:
     verdict: "CLEAN: 2 MINOR; F1 recorded in the cycle log, F2 waits for the kind run of the PR"
 declined: []
 handover: |
-  M3, no PR open. Done: T043 and T048, the engine; the daemon compiles with it, its test suite was not run after it. Open: every other task of T042 to T055. A continuing unit stays on this branch.
-  The rules are in crates/micold-core/src/orchestrator/board/decision.rs (Decision, DecidedPr, Gate, gate, merged_without_approval,
-  ReviewClock) and board.rs (Facts.approval_off and .decisions, Observation.void, MoveCause Behind, RejectedToTodo and Rejected).
-  Nothing in the daemon fills approval_off or decisions yet, or acts on void or gate: db/board.rs facts_in sets behind, draft and
-  rule_blocks from the monitor, and review_required = false and merged_head = None as placeholders for T049 and T051.
-  Next: migration 0028 with the columns of data-model.md, two of them new (D56), then facts_in, the void and the decision end in
-  the board transaction, then merge_gate.rs from gate(). An item sent back to TODO clears return_evidence, plan facts and reports
-  and must not see the pull requests of its first unit. Then T046, T052, T042, and the client (T047, T053), docs (T054).
-  T051 asks for a check of reviewDecision and mergeStateStatus on a real repository: not done, and there is no GraphQL here.
+  M3, no PR open. Done: T043, T048, T049. Open: T044, T045, T050, T051, then T046, T052, T042, T047, T053, T054, T055. Stay on this branch.
+  In place: db/decisions.rs (StoredDecision, NewDecision, Loaded::decide, edit_decision, decision, decisions; void and left_review run in
+  the board's step) and migration 0028. facts_in fills approval_off, decisions and review_required. SqlQueueStore::change returns
+  Advanced.overdue and Advanced.unapproved; nobody tells them yet. tests/orchestrator/merge_gate.rs has 7 storage tests and helpers (in_review,
+  change, decide) on World of board.rs: the first part of T044.
+  Next, T044 and T045 as failing tests, then merge_gate.rs. Take the shape of plan_comment.rs (claim, 20 s send limit, GhRest) and of
+  pr_watch.rs (read_batch with a GhRunner, poll_once, source_in, cycle; queue.rs near line 818 shows where a tick runs such work). gate() in
+  board/decision.rs says what is next. The claim is edit_decision setting merging inside change(), after gate() again on the stored fresh read;
+  the merge, close, mark_ready and repository read go into github_writes.rs. The unit of a rejected item is not closed yet (left_review only
+  drops the link for TODO), task_branch does not use attempt yet, and nothing tells review_waiting, item_decided, merged_without_approval or
+  writes the audit entries. The switch of require_approval must finish open auto decisions without a claim. gate() is not public to readers of
+  Loaded: facts is pub(super), so add a method there.
+  Open check, not done: what reviewDecision and mergeStateStatus (REST: mergeable_state, and GET /branches/{b}/protection or rulesets) say on a
+  real repository with a required review (R14). No GraphQL here; the fake GitHub in CI does not answer it either.
+  jaro: PRs merge on green without his explicit approval when the project setting allows it.
   Write m3-pr-title.txt, m3-pr-body.md, m3-review-a.txt and m3-review-b.txt in /tmp/scratch-2814 at the end; the PR needs the label run-e2e.
   Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path). Never rebase or force-push.
-  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh runs the
-  orchestrator suite. PostgreSQL start, if down: as user postgres,
-  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start.
+  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh [filters] runs the
+  orchestrator suite (3 minutes). PostgreSQL start, if down: as user postgres,
+  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" -l /tmp/pg2814.log start
   Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
   the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
 escalation: None.

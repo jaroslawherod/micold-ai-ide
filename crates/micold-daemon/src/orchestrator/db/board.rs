@@ -7,8 +7,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use micold_core::orchestrator::board::{
-    absorb, observe, settle, wants_session, BlockCause, Board, Change, Checks, Ending, Evidence,
-    Facts, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts, Want, Worker,
+    absorb, merged_without_approval, observe, settle, wants_session, BlockCause, Board, Change,
+    Checks, Ending, Evidence, Facts, Item, ItemState, Judged, MoveCause, Open, Phase, PrFacts,
+    ReviewClock, Want, Worker,
 };
 use micold_core::orchestrator::kanban::{KanbanDefaults, KanbanOverride, NO_CHECKS_AFTER_SECS};
 use micold_core::orchestrator::message::Outcome;
@@ -18,6 +19,7 @@ use sqlx::any::AnyRow;
 use sqlx::{AnyConnection, Row};
 
 use super::super::messages::BOUNCE_QUESTION;
+use super::decisions::StoredDecision;
 use super::queue::{Failure, SqlQueueStore, StoredTask, COLUMNS};
 
 /// What a board run knows from outside the queue's tables.
@@ -106,7 +108,9 @@ pub struct Loaded {
     pub plans: BTreeMap<String, PlanInfo>,
     /// The projects with a limit or rule of their own.
     pub overrides: BTreeMap<String, KanbanOverride>,
-    facts: BTreeMap<String, Facts>,
+    pub(super) facts: BTreeMap<String, Facts>,
+    /// What was decided, void and finished ones too.
+    pub(super) decisions: Vec<StoredDecision>,
     moves: Vec<Change>,
     plan_write: Option<(String, String)>,
     /// How the last report of each item stands.
@@ -295,6 +299,9 @@ impl Loaded {
                         keep(BlockCause::ProjectRemoved);
                     }
                 }
+                if let Some(cause) = seen.void {
+                    self.void(id, cause, reads.now);
+                }
                 self.checks.insert(id.clone(), seen.checks);
                 self.judged.insert(id.clone(), seen.judged);
                 evidence.insert(id.clone(), seen.evidence.clone());
@@ -311,6 +318,11 @@ impl Loaded {
             }
         }
         changes.extend(settled);
+        for change in &changes {
+            if let Change::Moved { item, cause, .. } | Change::Ended { item, cause, .. } = change {
+                self.left_review(item, *cause, reads.now);
+            }
+        }
         changes
     }
 
@@ -324,9 +336,18 @@ impl Loaded {
             .item(id)
             .and_then(|i| self.board.limits.get(&i.project))
             .map_or(0, |l| usize::try_from(l.max_ci_bounces).unwrap_or(0));
+        let note = self.decision(id).and_then(|d| d.note.clone());
         let Some(t) = self.tasks.iter_mut().find(|t| t.task.id == id) else {
             return;
         };
+        if cause == MoveCause::RejectedToTodo {
+            // The next start has a branch, a unit and pull requests of its own (research R8).
+            t.evidence = Evidence::default();
+            (t.reported_at, t.unit) = (None, None);
+            t.attempt += 1;
+            t.reject_note = note;
+            return;
+        }
         t.evidence.add(evidence);
         if cause == MoveCause::ChecksFailed {
             t.failure_log.extend(failing);
@@ -352,9 +373,21 @@ impl Loaded {
                     t.place = item.state.clone();
                 }
                 t.bounces = item.bounces;
+                t.review = t.review.tick(item, now);
+                if t.review == ReviewClock::default() {
+                    t.review_reminded_at = None;
+                }
                 if t.bounces == 0 {
                     t.failure_log.clear();
                 }
+            }
+            let limits = self.board.limits.get(&t.task.project);
+            let reminded = t.review_reminded_at.is_some();
+            if limits.is_some_and(|l| t.review.is_due(reminded, l, now)) {
+                t.review_reminded_at = Some(now);
+            }
+            if old.is_open() && self.facts.get(&id).is_some_and(merged_without_approval) {
+                t.merged_without_approval = true;
             }
             let in_ci = t.place_in(Phase::Ci);
             if in_ci && self.checks.get(&id) == Some(&Checks::NoChecks) {
@@ -412,6 +445,10 @@ pub struct Advanced {
     pub let_go: Vec<String>,
     /// The items whose missing checks are to be told now (FR-018).
     pub no_checks: Vec<String>,
+    /// The items that wait in REVIEW/SHIP longer than their project allows (FR-046).
+    pub overdue: Vec<String>,
+    /// The items a pull request of which was merged past the approval (FR-047).
+    pub unapproved: Vec<String>,
     /// Whether anything was stored.
     pub changed: bool,
 }
@@ -582,7 +619,13 @@ impl SqlQueueStore {
                 },
             );
         }
-        let (facts, reports) = self.facts_in(&mut *conn, &tasks, &plans, reads).await?;
+        let (mut facts, reports) = self.facts_in(&mut *conn, &tasks, &plans, reads).await?;
+        let decisions = self.decisions_in(&mut *conn).await?;
+        for d in &decisions {
+            if let Some(f) = facts.get_mut(&d.task) {
+                f.decisions.push(d.decision.clone());
+            }
+        }
         let marked = |(task, cause): &(String, BlockCause)| {
             (*cause == BlockCause::BounceLimit).then(|| task.clone())
         };
@@ -612,6 +655,7 @@ impl SqlQueueStore {
             overrides,
             facts,
             reports,
+            decisions,
             ..Loaded::default()
         })
     }
@@ -715,7 +759,7 @@ impl SqlQueueStore {
         for row in &sqlx::query(
             "SELECT u.unit_id, m.repository, m.number, m.state, m.ci, m.ci_reason, m.facts_at, \
              m.head_sha, m.check_details, m.checks_at, m.changes_review, m.mergeable, \
-             m.merge_state, m.draft \
+             m.merge_state, m.draft, m.review_required \
              FROM pr_monitor_units u JOIN pr_monitors m \
              ON m.tenant_id = u.tenant_id AND m.id = u.monitor_id \
              WHERE u.tenant_id = $1 ORDER BY m.created_at, m.version",
@@ -743,7 +787,7 @@ impl SqlQueueStore {
                 conflict: details.mergeable == Mergeable::Conflicting,
                 behind: details.merge_state == "behind",
                 draft: details.draft,
-                review_required: false,
+                review_required: details.review_required,
                 rule_blocks: details.merge_state == "blocked",
                 merged_head: None,
             };
@@ -769,11 +813,16 @@ impl SqlQueueStore {
                 .or_default()
                 .insert((pr.repository.clone(), pr.number), pr);
         }
+        let approval_off = self.approval_off_in(&mut *conn).await?;
         let (mut facts, mut of_task) = (BTreeMap::new(), BTreeMap::new());
         for t in tasks.iter().filter(|t| t.is_open()) {
             let selection = reads.selections.get(&t.task.coordinator);
             let mut f = Facts {
-                plan: plans.contains_key(&t.task.id),
+                // A plan of an earlier start is kept for the worker of the next one, who records its own.
+                plan: plans.get(&t.task.id).is_some_and(|p| {
+                    t.attempt == 1 || t.started_at.is_some_and(|at| p.recorded_at >= at)
+                }),
+                approval_off: approval_off.contains(&t.task.project),
                 reported_at: t.reported_at,
                 evidence: t.evidence.clone(),
                 plan_invalid: t.plan_invalid.is_some(),
@@ -857,12 +906,10 @@ impl SqlQueueStore {
         let still = self.db.run(async {
             let mut conn = self.db.pool().acquire().await?;
             let mut loaded = self.load(&mut conn, reads).await?;
-            let before = loaded.tasks.clone();
+            let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             loaded.step(reads);
-            Ok(loaded
-                .write_back(&before, reads.now)
-                .is_empty()
-                .then_some(loaded))
+            let still = loaded.write_back(&before, reads.now).is_empty();
+            Ok((still && loaded.decisions == decided).then_some(loaded))
         })?;
         match still {
             Some(after) => Ok(Advanced {
@@ -884,12 +931,12 @@ impl SqlQueueStore {
             let mut tx = self.db.begin_write().await?;
             self.lock_board(&mut tx).await?;
             let mut loaded = self.load(&mut tx, reads).await?;
-            let before = loaded.tasks.clone();
+            let (before, decided) = (loaded.tasks.clone(), loaded.decisions.clone());
             let out = f(&mut loaded);
             let changes = loaded.step(reads);
             let ids = loaded.write_back(&before, reads.now);
             let plan = loaded.plan_write.take();
-            if ids.is_empty() && plan.is_none() {
+            if ids.is_empty() && plan.is_none() && loaded.decisions == decided {
                 return Ok((
                     out,
                     Advanced {
@@ -916,10 +963,18 @@ impl SqlQueueStore {
                 if limited(old) && !limited(t) && t.is_open() {
                     done.let_go.push(t.task.id.clone());
                 }
+                if t.review_reminded_at.is_some() && old.review_reminded_at.is_none() {
+                    done.overdue.push(t.task.id.clone());
+                }
+                if t.merged_without_approval && !old.merged_without_approval {
+                    done.unapproved.push(t.task.id.clone());
+                }
                 if t.no_checks_told.is_some() && old.no_checks_told.is_none() {
                     done.no_checks.push(t.task.id.clone());
                 }
             }
+            self.store_decisions(&mut tx, &decided, &loaded.decisions)
+                .await?;
             for task in loaded.plan_dropped.drain(..) {
                 // The comment stays on the issue: the next plan finds it by its marker.
                 sqlx::query("DELETE FROM task_plans WHERE tenant_id = $1 AND task_id = $2")
@@ -1082,7 +1137,10 @@ impl SqlQueueStore {
              want_since = $7, holds_slot = $8, fast_path = $9, reported_at = $10, \
              no_checks_since = $11, no_checks_told = $12, state = $13, cause = $14, \
              version = $15, updated_at = $16, started_at = $17, bounces = $18, failure_log = $19, \
-             return_evidence = $20, plan_invalid = $21 \
+             return_evidence = $20, plan_invalid = $21, attempt = $22, reject_note = $23, \
+             review_reminded_at = $24, review_since = $25, review_waited = $26, \
+             merged_without_approval = $27, \
+             unit_id = CASE WHEN $28 = 1 THEN NULL ELSE unit_id END \
              WHERE tenant_id = $1 AND id = $2",
         )
         .bind(self.tenant())
@@ -1106,6 +1164,13 @@ impl SqlQueueStore {
         .bind(json_text(&t.failure_log, t.failure_log.is_empty())?)
         .bind(json_text(&t.evidence, t.evidence.0.is_empty())?)
         .bind(t.plan_invalid.clone())
+        .bind(i64::from(t.attempt))
+        .bind(t.reject_note.clone())
+        .bind(t.review_reminded_at)
+        .bind(t.review.since)
+        .bind(t.review.waited)
+        .bind(i64::from(t.merged_without_approval))
+        .bind(i64::from(t.attempt != old.attempt))
         .execute(&mut *conn)
         .await?;
         for gone in old.blocks().difference(&t.blocks()) {

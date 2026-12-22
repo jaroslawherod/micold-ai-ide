@@ -906,7 +906,7 @@ pub enum Checks {
 }
 
 /// The latest pull request of every repository that has one (FR-018).
-fn latest(prs: &[PrFacts]) -> Vec<&PrFacts> {
+pub fn latest(prs: &[PrFacts]) -> Vec<&PrFacts> {
     let mut latest: BTreeMap<&str, &PrFacts> = BTreeMap::new();
     for pr in prs {
         let newest = latest.entry(&pr.repository).or_insert(pr);

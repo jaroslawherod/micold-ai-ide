@@ -5,7 +5,9 @@
 use std::collections::BTreeSet;
 use std::sync::{Arc, RwLock};
 
-use micold_core::orchestrator::board::{BlockCause, Ending, Evidence, ItemState, Phase};
+use micold_core::orchestrator::board::{
+    BlockCause, Ending, Evidence, ItemState, Phase, ReviewClock,
+};
 use micold_core::orchestrator::kanban::KanbanDefaults;
 use micold_core::orchestrator::pr_monitor::CheckLink;
 use micold_core::orchestrator::queue::{
@@ -24,7 +26,8 @@ pub(super) const COLUMNS: &str =
      version, unit_id, created_at, updated_at, started_at, phase, phase_since, want, want_cause, \
      want_since, holds_slot, issue_repository, issue_number, fast_path, reported_at, \
      no_checks_since, no_checks_told, bounces, failure_log, return_evidence, plan_invalid, \
-     machine_wait";
+     machine_wait, attempt, reject_note, review_reminded_at, review_since, review_waited, \
+     merged_without_approval";
 
 /// One pull request whose failed checks brought its item back.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -76,6 +79,16 @@ pub struct StoredTask {
     pub plan_invalid: Option<String>,
     /// Its worker waits for room on its machine to go on.
     pub machine_wait: bool,
+    /// Which start of it this is: one more after each rejection to TODO.
+    pub attempt: u32,
+    /// What the user wrote when it was sent back to TODO.
+    pub reject_note: Option<String>,
+    /// How long it is in REVIEW/SHIP, and when the user was reminded in this stay (FR-046).
+    pub review: ReviewClock,
+    /// See `review`.
+    pub review_reminded_at: Option<i64>,
+    /// A pull request of it was merged past the approval its project requires (FR-047).
+    pub merged_without_approval: bool,
 }
 
 impl StoredTask {
@@ -198,6 +211,14 @@ impl SqlQueueStore {
             evidence: json_of(row, "return_evidence")?,
             plan_invalid: row.try_get("plan_invalid")?,
             machine_wait: row.try_get::<i64, _>("machine_wait")? != 0,
+            attempt: u32::try_from(row.try_get::<i64, _>("attempt")?).unwrap_or(1),
+            reject_note: row.try_get("reject_note")?,
+            review: ReviewClock {
+                waited: row.try_get("review_waited")?,
+                since: row.try_get("review_since")?,
+            },
+            review_reminded_at: row.try_get("review_reminded_at")?,
+            merged_without_approval: row.try_get::<i64, _>("merged_without_approval")? != 0,
         };
         stored.derive_state();
         Ok(stored)

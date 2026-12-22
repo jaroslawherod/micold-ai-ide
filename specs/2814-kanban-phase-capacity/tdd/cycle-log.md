@@ -173,3 +173,10 @@ that it was written first.
 - Red with the types there and the rules as stubs: 14 of 67 board tests failed, all in `board/approval.rs`. Not seen red: the move to TODO of a BLOCKED item, and the generated boards, which got approvals, items
   sent back to TODO, required reviews and projects with the approval off together with the code
 - Green: `micold-core --lib orchestrator::` 503 of 503
+
+## M3, T049: decisions in the store (first part of T044)
+
+- Tests: `tests/orchestrator/merge_gate.rs`, 7 tests of the decisions, the void, the hold, the reminder and the mark, and the v0028 fixtures.
+- Red: not test-first. They were written after `db/decisions.rs`; their first run failed only for a column missing in the board's
+  query, which is no red of the behaviour.
+- Green: orchestrator suite 887 of 888 (the missing fixture), then store_, merge_gate and board 331 of 331, on both dialects.

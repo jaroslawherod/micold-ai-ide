@@ -158,6 +158,8 @@ pub struct PrDetails {
     pub merge_state: String,
     /// It is a draft.
     pub draft: bool,
+    /// GitHub waits for a review that a rule of the repository requires.
+    pub review_required: bool,
 }
 
 /// What the runtime keeps of a monitored PR (FR-071).
@@ -542,6 +544,7 @@ pub fn parse_read(data: &Value, i: usize) -> PrRead {
                 .unwrap_or_default()
                 .to_lowercase(),
             draft: pr["isDraft"].as_bool().unwrap_or(false),
+            review_required: pr["reviewDecision"].as_str() == Some("REVIEW_REQUIRED"),
         }),
     }
 }
