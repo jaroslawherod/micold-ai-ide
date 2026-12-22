@@ -2,9 +2,6 @@
 //! lowered to one worker each for one test, and the orchestrator container restarted.
 
 use std::panic::{catch_unwind, AssertUnwindSafe};
-use std::time::Duration;
-
-use micold_e2e::cluster::Cluster;
 
 use crate::support::{restart_daemon, Api, DAEMONS};
 
@@ -76,29 +73,10 @@ impl Drop for GateOfOne<'_> {
     }
 }
 
-const RESTARTS: &str = r#"{.status.containerStatuses[?(@.name=="orchestrator")].restartCount}"#;
-
-fn restarts(cluster: &Cluster) -> u32 {
-    cluster
-        .pod_value(RESTARTS)
-        .ok()
-        .and_then(|v| v.trim().parse().ok())
-        .unwrap_or(0)
-}
-
 /// Stops the orchestrator container (SIGTERM from the kind node) and waits until kubelet has
 /// restarted it and the pod is Ready again.
 pub(crate) fn restart_orchestrator(api: &Api) {
-    let before = restarts(&api.cluster);
     api.cluster
-        .signal_orchestrator("TERM")
-        .unwrap_or_else(|e| panic!("the orchestrator was not signalled: {e}"));
-    api.until(
-        "the orchestrator container to restart",
-        Duration::from_secs(330),
-        || (restarts(&api.cluster) > before).then_some(()),
-    );
-    api.cluster
-        .wait_ready(Duration::from_secs(180))
-        .expect("the orchestrator pod is Ready again");
+        .restart_orchestrator()
+        .unwrap_or_else(|e| panic!("the orchestrator was not restarted: {e}"));
 }

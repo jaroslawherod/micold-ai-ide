@@ -62,12 +62,17 @@ const CLAUDE_HOME: &str = "$HOME/.claude";
 const SIGN_IN_FILE: &str = "$HOME/.claude/.credentials.json";
 const ORCHESTRATOR_DATA: &str = "/var/lib/micold";
 
-fn in_orchestrator(cluster: &Cluster, script: &str) -> String {
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let out = cluster
-        .exec(&pod, "orchestrator", &["sh", "-c", script])
-        .expect("kubectl exec into the orchestrator");
+/// `script`'s output beside the orchestrator's data volume; panics when it fails.
+fn beside_orchestrator(cluster: &Cluster, script: &str) -> String {
+    let out = daemons::orchestrator_files(cluster, &["sh", "-ec", script])
+        .expect("exec beside the orchestrator's data volume");
     String::from_utf8_lossy(&out.stdout).into_owned()
+}
+
+fn restart_orchestrator(cluster: &Cluster) {
+    cluster
+        .restart_orchestrator()
+        .expect("restart the orchestrator container");
 }
 
 /// The path the project is placed at on the daemon.
@@ -369,10 +374,12 @@ fn assert_back(
         .secret("project token", TOKEN)
         .secret("replaced token", REPLACED_TOKEN)
         .secret("second replaced token", REPLACED_AGAIN);
-    let found = in_orchestrator(
+    // grep exits 1 for no match and 2 for a file it could not read, which fails the test; so does
+    // an empty directory, which has nothing to scan.
+    let found = beside_orchestrator(
         cluster,
         &format!(
-            "grep -rla -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' -e '{REPLACED_AGAIN}' {ORCHESTRATOR_DATA} --exclude-dir=github-tokens 2>/dev/null; true"
+            "test -n \"$(find {ORCHESTRATOR_DATA} -type f | head -1)\"; s=0; grep -rla -D skip -F -e '{TOKEN}' -e '{REPLACED_TOKEN}' -e '{REPLACED_AGAIN}' --exclude-dir=github-tokens {ORCHESTRATOR_DATA} || s=$?; test $s -le 1"
         ),
     );
     // SC-006: nor in the daemon's volume, its session records included. The scan is only worth
@@ -629,8 +636,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     let holder = hold_terminal(&cluster, &project, &format!("{project}#"));
 
     // 2. The orchestrator container alone restarts.
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    restart_orchestrator(&cluster);
     assert_back(
         &cluster,
         &project,
@@ -653,8 +659,7 @@ fn a_deleted_pod_a_restarted_orchestrator_and_a_restarted_daemon_lose_nothing() 
     // FR-013, FR-015: a note made after that restart survives the next one. A terminal at the
     // worktree holds a task whose note is written now; the orchestrator stops again.
     let late_holder = hold_terminal(&cluster, &project, &worktree);
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    restart_orchestrator(&cluster);
     assert_back(
         &cluster,
         &project,

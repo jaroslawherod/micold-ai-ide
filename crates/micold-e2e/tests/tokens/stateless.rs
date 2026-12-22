@@ -145,8 +145,9 @@ fn a_project_cloned_after_migration_is_listed_again_when_the_daemon_restarts() {
     // #2299 is the whole stack: the daemon restarts (until the new process answers), then the
     // orchestrator container, which forgets the daemon's earlier boot.
     restart_daemon(&api, daemon);
-    let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
-    let _ = cluster.exec(&pod, "orchestrator", &["sh", "-c", "kill -TERM 1"]);
+    cluster
+        .restart_orchestrator()
+        .expect("restart the orchestrator container");
     ready(&cluster);
     let api = Api::open(&cluster);
     api.wait_online(daemon, Duration::from_secs(180));

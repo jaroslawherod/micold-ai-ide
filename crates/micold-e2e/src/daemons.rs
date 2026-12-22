@@ -49,9 +49,18 @@ fn deployment(daemon: &str) -> String {
 }
 
 /// Runs `command` beside the orchestrator's data volume (`/var/lib/micold`), in the harness's
-/// `orchestrator-files` pod: the orchestrator's own image has no shell.
+/// `orchestrator-files` pod: the orchestrator's own image has no shell. A command that fails is an
+/// error, so a scan that did not run is never an empty one.
 pub fn orchestrator_files(cluster: &Cluster, command: &[&str]) -> std::io::Result<Output> {
-    cluster.exec("pod/orchestrator-files", "files", command)
+    let out = cluster.exec("pod/orchestrator-files", "files", command)?;
+    if out.status.success() {
+        return Ok(out);
+    }
+    Err(std::io::Error::other(format!(
+        "{command:?} beside the orchestrator's data volume: {}: {}",
+        out.status,
+        String::from_utf8_lossy(&out.stderr)
+    )))
 }
 
 /// Runs `command` where `daemon` runs.
