@@ -19,12 +19,14 @@
 #
 # Sharding and fail fast (#2382 M4b): `test-build` (the nextest archive) is a Rust job when $SHARDS > 1
 # and may only be skipped otherwise. The core alone, doctests and budgets run in the last `test` leg (#2619).
-# `real-runtime-build` (#2623) archives the tests `sandbox-runtime` and `ssh-remote` run; when it
-# fails they are skipped, so its own failure is what blocks.
-# E2E jobs (#2475, #2633): `client-e2e-stack`, `e2e-images` (#2473, the images the next five load), `kube-e2e`, `kube-prod-e2e`, `kube-policy` and `compose-example` run on every pull request that is
-# not documentation-only (RUN_E2E=true; the `run-e2e` label still forces it). Skipped is fine on a
-# documentation-only change, and on a pull request whose RUN_E2E is not true, and the verdict names the skipped ones. A skip on any other event (main, nightly, dispatch) is BLOCKED:
-# main and the nightly must run them. Unset RUN_E2E reads as "not asked for" on a pull request.
+# `real-runtime-build` (#2623) archives the tests `sandbox-runtime` runs; when it fails that job is
+# skipped, so its own failure is what blocks.
+# E2E jobs (#2826): `e2e-images` (the images the kind jobs load), `kube-e2e`, `kube-prod-e2e`, `kube-policy`,
+# `compose-example` and `sandbox-runtime` run when the plan selects them (scripts/ci-plan.sh, scripts/ci-e2e-map.txt):
+# a pull request runs the ones its changed paths map to, a push to main, the nightly, a dispatch and the
+# `run-e2e` label run all of them. A skip of a job the plan selects is BLOCKED, and so is any skip when the plan
+# is missing or unusable (a doubt selects everything). A skip of a job the plan does not select is fine, and the
+# verdict names those; so is a documentation-only change.
 # `fail-fast` (it cancels the run after a red cheap check) is shown for information and never blocks:
 # the red check itself does.
 set -uo pipefail
@@ -108,17 +110,18 @@ rust_check() { # <name> <result> [allow-proven]
   check "$1" "$2"
 }
 
-# #2475: an e2e job. Collects the skipped ones for the summary.
+# #2826: an e2e job. Skipped is fine when the plan does not select it (documentation-only changes select none).
+# Collects the skipped ones for the summary.
 e2e_skipped=()
-e2e_check() { # <name> <result>
+e2e_check() { # <name> <result> [<plan job name>]
   if [ "$2" = "skipped" ]; then
     if [ "${DOCS_ONLY:-}" = "true" ]; then
       printf 'ok       %-18s skipped (documentation-only change)\n' "$1"
-    elif [ "${EVENT:-}" = "pull_request" ] && [ "${RUN_E2E:-}" != "true" ]; then
-      printf 'ok       %-18s skipped (e2e not asked for on this pull request: label it run-e2e to run them)\n' "$1"
+    elif ! "$here/ci-plan-select.sh" e2e-job "${3:-$1}"; then
+      printf 'ok       %-18s skipped (the build plan does not select it)\n' "$1"
       e2e_skipped+=("$1")
     else
-      printf 'BLOCKED  %-18s skipped, but e2e was asked for (event=%s)\n' "$1" "${EVENT:-unset}"
+      printf 'BLOCKED  %-18s skipped, but the build plan needs it (event=%s)\n' "$1" "${EVENT:-unset}"
       status=1
     fi
     return
@@ -131,18 +134,15 @@ rust_check lint "${LINT:-}" proven
 shell_check "shell suites" "${SHELLSUITES:-}"
 client_check client "${CLIENT:-}"
 client_check client-e2e "${CLIENTE2E:-}"
-e2e_check client-e2e-stack "${CLIENTE2ESTACK:-}"
 rust_check test "${TEST:-}"
 # #2633: the uninstrumented extras (core, build, timed and doc tests, release checks), a job of their own.
 rust_check test-extras "${TESTEXTRAS:-}"
 if [ "${SHARDS:-1}" -gt 1 ] 2>/dev/null; then rust_check test-build "${TESTBUILD:-}"; else check test-build "${TESTBUILD:-}"; fi
 printf 'info     %-18s %s\n' fail-fast "${FAILFAST:-}"
-rust_check linux-daemons "${LINUXDAEMONS:-}"
 check real-runtime-build "${REALRUNTIMEBUILD:-}"
-check sandbox "${SANDBOX:-}"
-check ssh-remote "${SSHREMOTE:-}"
+e2e_check sandbox-runtime "${SANDBOX:-}" sandbox
 check kube-chart "${KUBECHART:-}"
-e2e_check e2e-images "${E2EIMAGES:-}"
+e2e_check e2e-images "${E2EIMAGES:-}" images
 e2e_check kube-e2e "${KUBEE2E:-}"
 e2e_check kube-prod-e2e "${KUBEPRODE2E:-}"
 e2e_check kube-policy "${KUBEPOLICY:-}"
@@ -166,8 +166,8 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| job | result | gated |"
     echo "| --- | --- | --- |"
     for row in "classify:${CLASSIFY:-}" "lint:${LINT:-}" "shell suites:${SHELLSUITES:-}" "client:${CLIENT:-}" "client-e2e:${CLIENTE2E:-}" \
-      "client-e2e-stack:${CLIENTE2ESTACK:-}" "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" "test-build:${TESTBUILD:-}" "linux-daemons:${LINUXDAEMONS:-}" \
-      "real-runtime-build:${REALRUNTIMEBUILD:-}" "sandbox-runtime:${SANDBOX:-}" "ssh-remote:${SSHREMOTE:-}" "kube-chart:${KUBECHART:-}" \
+      "test:${TEST:-}" "test-extras:${TESTEXTRAS:-}" "test-build:${TESTBUILD:-}" \
+      "real-runtime-build:${REALRUNTIMEBUILD:-}" "sandbox-runtime:${SANDBOX:-}" "kube-chart:${KUBECHART:-}" \
       "e2e-images:${E2EIMAGES:-}" "kube-e2e:${KUBEE2E:-}" "kube-prod-e2e:${KUBEPRODE2E:-}" "kube-policy:${KUBEPOLICY:-}" "compose-example:${COMPOSEEXAMPLE:-}" "docs:${DOCS:-}" \
       "assertions:${ASSERTIONS:-}"; do
       echo "| ${row%%:*} | \`${row#*:}\` | yes |"
@@ -177,7 +177,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     echo "| mutants | \`${MUTANTS:-}\` | ${GUARDRAIL_MUTANTS_BLOCK:-false} |"
     if [ "${#e2e_skipped[@]}" -gt 0 ]; then
       echo
-      echo "**e2e jobs skipped (not asked for, counted as passing):** ${e2e_skipped[*]}. Label the pull request \`run-e2e\` (or run ci.yml on the branch) to run them; main, the nightly and a release always do."
+      echo "**e2e jobs the plan did not select (counted as passing):** ${e2e_skipped[*]}. Label the pull request \`run-e2e\` (or run ci.yml on the branch) to run them all; main, the nightly and a release always do."
     fi
   } >> "$GITHUB_STEP_SUMMARY"
 fi

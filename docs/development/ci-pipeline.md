@@ -25,11 +25,10 @@ shapes:
 | `static Linux daemons (musl)` | runs; skipped on a pull request or main push with no Rust-affecting path | **skipped** |
 | `mutants on the diff` | [on demand](#mutants-on-demand) only (#2568): a pull request labeled `run-mutants`, a dispatch, or the nightly, and only with a Rust-affecting path | **skipped** |
 | `assertion freeze (advisory)` | runs; skipped on a proven main push | **skipped** |
-| `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` or `remote daemon over a real sshd` does (#2623) | **skipped** |
-| `sandbox against a real runtime (linux)` | [on demand](#e2e-on-every-code-pull-request) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
-| `remote daemon over a real sshd (linux)` | runs on main pushes and nightly; on a pull request only with [daemon-runtime paths](#path-gated-jobs) or `full-ci` | **skipped** |
+| `build the real-runtime test archive` | runs whenever `sandbox against a real runtime` does (#2623) | **skipped** |
+| `sandbox against a real runtime (linux)` | [planned by path](#e2e-by-changed-path) on a pull request (#2527: ~19 min); main pushes, nightly and dispatch always | **skipped** |
 | `web client` | runs on the nightly; on a pull request or main push only with [web client paths](#path-gated-jobs) or when the plan needs it | **skipped** |
-| `e2e images, built once`, `orchestrator end to end on kind` (4 shards), `production path`, `network policy` and `compose example` (they load its images), `local stack on kind`, `web client e2e on the real stack` | [on demand](#e2e-on-every-code-pull-request) on a pull request; main pushes, nightly and dispatch always | **skipped** |
+| `e2e images, built once`, `orchestrator end to end on kind` (8 shards), `production path` and `local stack on kind` (3 legs), `network policy` and `compose example` (they load its images) | [planned by path](#e2e-by-changed-path): a pull request runs the ones its changed paths map to; main pushes, nightly and dispatch always | **skipped** |
 | `docs check` | runs | **runs** |
 | `ci complete` | runs | runs |
 
@@ -62,10 +61,7 @@ container and one daemon. The 489 suite below runs on the shared provisioning. L
 The `container daemon end to end` job (#1281) drove the desktop client's container bring-up; it was
 retired with the desktop app (#1959).
 
-`remote daemon over a real sshd` (feature 489) installs `openssh-server` and runs the `ssh_real_*`
-tests (from the [real-runtime archive](#real-runtime-tests-run-from-one-archive)) (`mise run test-ssh` locally): a rootless `sshd` on loopback that logs in as the runner's own
-user, the client's own build copied to a private `$HOME` and started through the bridge. They are
-off by default (`ssh-real-runtime`) and skip with a printed reason on a machine with no `sshd`.
+The remote-daemon-over-sshd job (feature 489) is gone (#2826): containers are the supported runtime. The `ssh_real_*` tests stay in the tree, off by default (`ssh-real-runtime`), and nothing in CI runs them.
 
 `docs check` is deliberately unconditional: it is the one gate a documentation-only change can
 actually break, so skipping the build must not skip it. Delete a required document and the run
@@ -164,12 +160,7 @@ The other, `daemon_runtime`, is true when **any** touched path is declared `mico
 `Cargo.lock`, the toolchain pins (`rust-toolchain.toml`, `.cargo/config.toml`),
 `packaging/sandbox/**` and `packaging/basic/**` (the two images the sandbox job builds),
 `scripts/basic-image-hash.sh`, and **`ci.yml` itself**.
-It gates `remote daemon over a real sshd` (about 5 minutes; `sandbox against a real runtime`, 15–20 minutes, moved to [on demand](#e2e-on-every-code-pull-request) in #2527): always on
-`main` pushes and the nightly, on a pull request only when `daemon_runtime` is true, which `full-ci`
-forces. One attribute serves all three jobs: they test the same crates, the sandbox jobs only add
-the image directories, and the sshd job is never the critical path, so a second attribute would
-save a few minutes on the rarest change (`packaging/**` alone) at the price of a second output to
-keep in step. Every failure path lands
+It selects the daemon-runtime floor of the [e2e plan](#e2e-by-changed-path) (the `base` kind shard) on a pull request and, with the sandbox map lines, `sandbox against a real runtime` (15–20 minutes); `main` pushes and the nightly run both always. Every failure path lands
 on `daemon_runtime=true`.
 
 A third, `client` (#1735), is true when **any** touched path is declared `micold-client`:
@@ -297,8 +288,7 @@ unavailable" and select everything.
   plan, a path the plan cannot place, any error.
 - **Full by event:** the nightly schedule, a `workflow_dispatch` and the release dispatch have no
   base; their plan is full, so they run every job. `ci:full` / `full-ci` still force it on a pull request.
-- **Unchanged:** the e2e jobs (kube, local stack, client e2e on the real stack), the sandbox and sshd
-  gates keep running on every main push that is not documentation-only; `pr-proven.sh` still skips
+- **Unchanged:** the e2e jobs (kube, local stack, sandbox) keep running on every main push that is not documentation-only; `pr-proven.sh` still skips
   what a merged pull request proved (a measured 4 of 24 recent main pushes, 17%, were proven).
 - **`ci complete`:** it blocks a job the plan needs that was skipped on a push too, and lets a skip the
   plan allows pass (`planned_event` in `ci-complete-verdict.sh`). The nightly's skips are still
@@ -385,7 +375,7 @@ output. The Rust jobs and `mutants` (when asked for, #2568) run when the plan ne
 unusable plan needs them. `shell suites` runs `scripts/ci-plan-select.sh shell-suites`: the suite of
 a changed script, the suites that name a selected crate (its name or directory), or every suite for
 a shared helper, a whole-workspace change, a full plan or an unusable one. Not touched here: the
-`kube`, `sandbox` and `ssh-remote` jobs, which keep their attribute gates. Caching: [Caches and superseded runs](#caches-and-superseded-runs).
+e2e jobs, which the plan's `e2e` object selects ([E2E by changed path](#e2e-by-changed-path)). Caching: [Caches and superseded runs](#caches-and-superseded-runs).
 
 **Safety.** An error or an unparsable plan is empty, and every consumer reads an empty plan as
 everything: the whole workspace, the whole Jest suite, every spec, both job groups needed. The nightly,
@@ -393,7 +383,7 @@ dispatch and release runs are `full`. `ci-plan.test.sh` and `ci-plan-select.test
 before `ci.yml` changes.
 
 **`ci complete` compares the plan with what ran.** On top of the `rust=false` check, a Rust job or a
-client job (`client`, `client-e2e`, `client-e2e-stack`) that the plan needs and that was skipped
+client job (`client`, `client-e2e`) or e2e job (see [E2E by changed path](#e2e-by-changed-path)) that the plan needs and that was skipped
 is BLOCKED, as is every such job when the plan is missing or unparsable. A job the plan selected that
 did not run at all (no result, cancelled) is already blocked. A documentation-only change needs neither.
 `scripts/tests/ci-complete-verdict.test.sh` pins it.
@@ -424,7 +414,7 @@ did not run at all (no result, cancelled) is already blocked. A documentation-on
   once main's entry stays resident.
 - **No cache shared between jobs.** `lint` builds clippy metadata, `test-build` (or `test` with one
   shard) an instrumented (`llvm-cov`) build, the last `test` leg also a plain debug and release build,
-  `linux-daemons` musl targets: no two produce the same artifacts, so each job keeps its own cache.
+  the sandbox archive's `real-runtime` profile: no two produce the same artifacts, so each job keeps its own cache.
   A sharded `test` leg restores no cache: it compiles nothing, except the last, which restores the
   `test` entry for its plain builds and is the only leg that saves it.
 - **nextest.** The core suite, the workspace suite (under `cargo llvm-cov nextest`), the timed
@@ -605,11 +595,9 @@ with one `mod <former file name>;` per file:
 
 ## Real-runtime tests run from one archive
 
-Since #2623 neither `sandbox against a real runtime (linux)` nor `remote daemon over a real sshd
-(linux)` compiles anything of the workspace. `build the real-runtime test archive`
-(`real-runtime-build`) builds the `sandbox_real_*` targets of both crates and the daemon's
-`ssh_real` binary once, with `sandbox-real-runtime` and `ssh-real-runtime` on, into a nextest
-archive; both jobs download it and run their name filter from it with
+Since #2623 `sandbox against a real runtime (linux)` compiles nothing of the workspace. `build the real-runtime test archive`
+(`real-runtime-build`) builds the `sandbox_real_*` targets of both crates once, with `sandbox-real-runtime` on, into a nextest
+archive; the job downloads it and runs its name filter from it with
 `scripts/ci-real-runtime-tests.sh` (one test at a time, no fail-fast, as `--test-threads=1` and
 `--no-fail-fast` did). Before, each job compiled the workspace crates itself, which rust-cache never
 caches: on main run 49654359833, 1m45 (core, debug) and 10m15 (daemon, release) of the sandbox job's
@@ -662,8 +650,8 @@ its peak memory.
 
 - **Critical path**: from the job that finished last, step back along its `needs:` in ci.yml to the
   needed job that finished last. A long *Queued* figure on a path job is runner wait, not work.
-- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test, linux-daemons,
-  mutants, sandbox, ssh, kube) start `.github/actions/peak-memory` right after checkout. It samples
+- **Peak memory**: the heavy jobs (lint, client, e2e, test-build, test,
+  mutants, sandbox, kube) start `.github/actions/peak-memory` right after checkout. It samples
   the VM's used memory (MemTotal minus MemAvailable, containers included) every 2 s with
   `scripts/ci-peak-memory.sh`, and its post step, which runs even when the job fails, posts the peak
   as a `peak memory` annotation. A job without the action shows `-`. These figures size the daemon's
@@ -684,33 +672,37 @@ plan) prints the reason and files nothing.
 A green `ci complete` on a documentation-only run means **nothing needed building** — not that the
 build passed. The skipped jobs are shown as skipped precisely so the two are never confused.
 
-## E2E on every code pull request
+## E2E by changed path
 
-The e2e jobs (#2475) are `e2e images, built once` (#2473: it compiles and builds every image the
-others use, see [kube-e2e.md](kube-e2e.md)), `orchestrator end to end on kind` (shards `base`, `auth`, `auth2`, `tokens`,
-`pod`), `local stack on kind` and `web client e2e on the real stack`. They took 13 to 35 minutes each before
-the images were built once, so from #2475 a
-pull request ran them only on demand. #2633 drops that gate: classify's `run_e2e` output is true on every
-pull request that is not documentation-only (a docs-only one skips them, not fails), so every code
-pull request runs the full e2e within 10 to 20 minutes: the daemon and fakes compile under the
-`real-runtime` profile instead of `--release`, the web client e2e on the real stack is one job per browser,
-the kind `auth` suite is split in two shards (`auth`: `signin::`, `auth2`: the rest) and the uninstrumented
-test extras are a job of their own. `sandbox against a real runtime` (#2527) follows `run_e2e` as well, and
-always runs on main, the nightly and a dispatch.
+A pull request runs the cheap checks and the e2e that its changed paths need, in Chromium only. Main,
+the nightly, a dispatch and the release run all of it (#2826; it was every e2e job on every code pull
+request from #2633, about 210 runner-minutes).
 
-- **On a pull request**: nothing to do. The `run-e2e` label (and `full-ci`/`ci:full`) still force them
-  and are harmless; `gh workflow run ci.yml --ref <branch>` runs them on a branch. They run whatever
-  paths changed. A documentation-only change never runs them.
-- **`ci complete`** counts a skipped e2e job as passing on a documentation-only pull request and lists
-  the skipped ones in its summary. On a code pull request it waits for them. On main, the nightly and a dispatch a skipped
-  e2e job is **blocked** (a documentation-only change excepted), as is a red one.
-- **After the merge** every push to main and the nightly run them, and a red run reports through
+The plan (`scripts/ci-plan.sh`) carries an `e2e` object: which kind shards (`base`, `auth`, `auth2`,
+`tokens`, `pod`, `provisioner`, `listener`, `coordinator`), `prod`, `policy`, `compose`, `local` and
+`sandbox` to run, whether `e2e images, built once` is needed (any kind job), and the web client
+browsers. `scripts/ci-e2e-map.txt` maps path globs to targets (`crates/micold-e2e/tests/auth/*|auth,auth2`).
+A path no line names gets a floor: a daemon-runtime path runs the `base` shard, any other kube path
+runs `base`, `prod`, `policy`, `compose` and `local`. A doubt, a full plan, a push to main and the
+`run-e2e` label select everything, in all three browsers.
+
+- **How a job skips.** A job whose family the plan does not select is skipped at job level. The
+  `kube-e2e` and `kube-prod-e2e` matrices are static (the e2e tests read them as text), so a leg the
+  plan does not select starts, runs a `pick` step (`ci-plan-select.sh e2e-shard`) and skips the rest.
+- **Adding an e2e.** Put its path in `scripts/ci-e2e-map.txt` with the shard that runs it. A shard
+  name the `kube-e2e` matrix does not have selects nothing, so add a new shard to the matrix and the map together.
+- **`ci complete`** counts a skipped e2e job the plan did not select as passing and lists it in its
+  summary; a skip of a job the plan selects, or of any job when the plan is missing, is **blocked**.
+- **Not run any more (#2826):** the web client against the real stack (the UI tests run against the
+  mock backend only), the process-mode local stack, the local-stack carry-over from an earlier layout
+  (`upgrade-a/b/c`), the remote daemon over a real sshd and the static musl daemons job. The kind
+  jobs cover the real stack.
+- **After the merge** every push to main and the nightly run everything, and a red run reports through
   [the failure notice](#red-on-main-is-reported) (an issue, or a comment on the merged PR).
 - **Release**: `publish` in `release.yml` runs `scripts/release-e2e-gate.sh` first. It reuses a
   green run of the release commit (the push to main, the nightly or a dispatch); without one it
   dispatches `ci.yml` on the tag and waits. A red or missing e2e run keeps the release a draft.
-- `web client e2e (chromium)`, `(firefox)` and `(webkit)` (the mock backend, one parallel job per browser, #2618; `ci complete` reads their aggregate `needs.client-e2e.result`) and `sandbox against a real runtime` keep their path gates:
-  they are not on the 13 minute critical path and the plan already skips them.
+- `gh workflow run ci.yml --ref <branch>` runs everything on a branch.
 
 ## Forcing the full pipeline
 

@@ -84,7 +84,7 @@ pnpm --filter @micold/client start:mock
 """
 
 [tasks.local-stack]
-description = "Run the production chart (ci/prod.yaml plus the local overlay: CloudNativePG database, the orchestrator, daemons as enrolled pods micold-daemon-<i> (MICOLD_LOCAL_DAEMONS, 1 to 8) and the web client) in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same projects; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit; local-stack-down and local-stack-reset remove it (#2071). MICOLD_LOCAL_MODE=process runs them as local processes instead (#1732) [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
+description = "Run the production chart (ci/prod.yaml plus the local overlay: CloudNativePG database, the orchestrator, daemons as enrolled pods micold-daemon-<i> (MICOLD_LOCAL_DAEMONS, 1 to 8) and the web client) in a kind cluster micold-local, forwarded to 127.0.0.1:8730/8731; Ctrl+C keeps it, and all state stays in MICOLD_LOCAL_DATA_DIR (~/.local/share/micold/local-stack), so a rerun shows the same projects; MICOLD_LOCAL_EPHEMERAL=1 deletes the cluster at exit; local-stack-down and local-stack-reset remove it (#2071). [needs docker or podman (MICOLD_CONTAINER_RUNTIME picks); mise fetches kind, kubectl, helm]"
 dir = "{{config_root}}"
 run = "scripts/local-stack.sh"
 # kind mode's tools, task-scoped so `mise run local-stack` on a fresh checkout fetches them and no
@@ -94,7 +94,7 @@ run = "scripts/local-stack.sh"
 tools = { kind = "0.33.0", kubectl = "1.37.2", helm = "4.3.2" }
 
 [tasks.local-stack-link]
-description = "Print a fresh one-time sign-in URL (valid ten minutes, single use) for the running local stack: kind mode by default, MICOLD_LOCAL_MODE=process with MICOLD_LOCAL_DIR for the process stack, which prints the whole command (#2270)"
+description = "Print a fresh one-time sign-in URL (valid ten minutes, single use) for the running local stack"
 dir = "{{config_root}}"
 run = "scripts/local-stack-link.sh --url"
 tools = { kubectl = "1.37.2" }
@@ -111,12 +111,6 @@ dir = "{{config_root}}"
 run = "scripts/local-stack-doctor.sh"
 tools = { kubectl = "1.37.2" }
 
-[tasks.local-stack-remove-old-layout]
-description = "After a verified carry-over of a sidecar-layout local stack (#2657 M2), list the old-layout paths of MICOLD_LOCAL_DATA_DIR (postgres/, postgres-password, orchestrator/, daemon-<i>/); with -- --yes remove only them. Refuses, removing nothing, when the migration is not verified; the previous script cannot start the old stack afterwards"
-dir = "{{config_root}}"
-run = "scripts/local-stack.sh remove-old-layout"
-tools = { kind = "0.33.0" }
-
 [tasks.local-stack-reset]
 description = "Delete the kind cluster micold-local and its data directory (MICOLD_LOCAL_DATA_DIR), without sudo: files the pods wrote are removed through docker or podman (MICOLD_CONTAINER_RUNTIME picks). Exit 0 when nothing is there (#2071)"
 dir = "{{config_root}}"
@@ -131,22 +125,6 @@ pnpm install --frozen-lockfile
 pnpm --filter @micold/client web:export:mock
 pnpm --filter @micold/client exec playwright install chromium firefox webkit
 pnpm --filter @micold/client e2e
-"""
-
-[tasks.client-e2e-stack]
-description = "Web client: Playwright in Chromium, Firefox and WebKit against the real stack (scripts/local-stack.sh, process mode: orchestrator, daemon with the demo seed, web export) on 127.0.0.1:8730/8731 (#1732, T039)"
-dir = "{{config_root}}"
-run = """
-set -euo pipefail
-pnpm install --frozen-lockfile
-EXPO_PUBLIC_E2E=1 EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:8730/api/ws pnpm --filter @micold/client web:export
-scripts/build-lock.sh cargo build -p micold-daemon --features auth-test-control
-scripts/build-lock.sh cargo build -p micold-e2e --bin micold-fake-idp
-export MICOLD_LOCAL_DAEMON_BIN="$(scripts/build-lock.sh --print-target-dir)/debug/micold-daemon"
-export MICOLD_LOCAL_FAKE_IDP_BIN="$(scripts/build-lock.sh --print-target-dir)/debug/micold-fake-idp"
-export MICOLD_LOCAL_WEB_DIR="$PWD/apps/client/dist"
-pnpm --filter @micold/client exec playwright install chromium firefox webkit
-pnpm --filter @micold/client e2e:stack
 """
 
 [tasks.autopilot-tokens]

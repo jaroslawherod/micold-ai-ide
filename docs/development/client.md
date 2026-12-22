@@ -28,7 +28,6 @@ lives beside the Rust workspace as a pnpm workspace (`package.json`, `pnpm-works
 | `mise run client-test` | install, lint, typecheck, Jest with coverage |
 | `mise run client-web` | the production web export into `apps/client/dist` |
 | `mise run client-e2e` | the mock export into `apps/client/dist-mock`, then Playwright in Chromium, Firefox and WebKit |
-| `mise run client-e2e-stack` | the real export and the daemon, then Playwright in the three browsers against `scripts/local-stack.sh` in process mode on `127.0.0.1:8730`/`8731` (`apps/client/e2e/stack/`); it stops and restarts the stack to check the reconnect; `signin.spec.ts` starts it with `MICOLD_LOCAL_IDP_PORT` (the fake identity provider and the orchestrator's invite hook, so the daemon is built with `--features auth-test-control`) and signs in through GitHub and Google (#1733) |
 
 `mise run client-e2e` installs the browsers without their system libraries. On a fresh Linux
 machine, run `pnpm --filter @micold/client exec playwright install --with-deps chromium firefox
@@ -60,10 +59,8 @@ connection). Any other value (the default) selects the real client over `/api/ws
 `__MICOLD_MOCK__` sentinel. The pseudo-locale is offered only in mock and dev builds.
 
 `EXPO_PUBLIC_E2E=1` keeps the terminal's `.xterm` test hook in the bundle; production builds leave
-it out. `mise run client-e2e-stack` sets it itself. To run the stack e2e by hand against a build of
-your own, export it with `pnpm --filter @micold/client web:export:e2e` (real mode, into
-`apps/client/dist-e2e`) and point `MICOLD_LOCAL_WEB_DIR` at that folder. `web:export` stays the
-production build.
+it out (`pnpm --filter @micold/client web:export:e2e`). `web:export` stays the production build. The
+browser tests run against the mock API only (#2826); the kind jobs cover the real stack.
 
 ## The protocol package stand-in
 

@@ -96,6 +96,35 @@ expect "shell-needed: a suite" "" 0 "$one" "$stub" shell-needed
 expect "shell-needed: no suite" "" 1 "$none" "$stub" shell-needed
 expect "shell-needed: no plan" "" 0 "" "$stub" shell-needed
 
+# #2826: the e2e jobs, their matrix legs and the browsers come from the plan's `e2e` object; a doubt is a yes.
+e2e_plan() { # <e2e-json>
+  printf '{"full":false,"rust":{"crates":[]},"client":{"jest":[],"e2e":[]},"shell":[],"e2e":%s}' "$1"
+}
+e2e_none='{"full":false,"images":false,"kube":[],"prod":false,"policy":false,"compose":false,"local":false,"sandbox":false,"browsers":["chromium"]}'
+e2e_some='{"full":false,"images":true,"kube":["auth","auth2"],"prod":false,"policy":false,"compose":false,"local":true,"sandbox":false,"browsers":["chromium"]}'
+p_none="$(e2e_plan "$e2e_none")"; p_some="$(e2e_plan "$e2e_some")"; p_full="$(e2e_plan "${e2e_some/\"full\":false/\"full\":true}")"
+for job in images kube-e2e kube-prod-e2e kube-policy compose-example sandbox; do
+  expect "e2e-job $job: nothing selected" "" 1 "$p_none" "$stub" e2e-job "$job"
+  expect "e2e-job $job: a full e2e plan" "" 0 "$p_full" "$stub" e2e-job "$job"
+  expect "e2e-job $job: no plan" "" 0 "" "$stub" e2e-job "$job"
+  expect "e2e-job $job: a plan without the e2e object" "" 0 "$one" "$stub" e2e-job "$job"
+done
+expect "e2e-job images: selected" "" 0 "$p_some" "$stub" e2e-job images
+expect "e2e-job kube-e2e: selected" "" 0 "$p_some" "$stub" e2e-job kube-e2e
+expect "e2e-job kube-prod-e2e: the local stack alone selects it" "" 0 "$p_some" "$stub" e2e-job kube-prod-e2e
+expect "e2e-job kube-policy: not selected" "" 1 "$p_some" "$stub" e2e-job kube-policy
+expect "e2e-job sandbox: not selected" "" 1 "$p_some" "$stub" e2e-job sandbox
+expect "e2e-shard kube-e2e auth: selected" "" 0 "$p_some" "$stub" e2e-shard kube-e2e auth
+expect "e2e-shard kube-e2e base: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-e2e base
+expect "e2e-shard kube-e2e base: no plan" "" 0 "" "$stub" e2e-shard kube-e2e base
+expect "e2e-shard kube-prod-e2e prod: not selected" "" 1 "$p_some" "$stub" e2e-shard kube-prod-e2e prod
+expect "e2e-shard kube-prod-e2e local-a: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-a
+expect "e2e-shard kube-prod-e2e local-b: selected" "" 0 "$p_some" "$stub" e2e-shard kube-prod-e2e local-b
+expect "browsers: a pull request's plan" '["chromium"]' 0 "$p_some" "$stub" browsers
+expect "browsers: a full e2e plan" '["chromium","firefox","webkit"]' 0 "$p_full" "$stub" browsers
+expect "browsers: no plan" '["chromium","firefox","webkit"]' 0 "" "$stub" browsers
+expect "browsers: a plan without the e2e object" '["chromium","firefox","webkit"]' 0 "$one" "$stub" browsers
+
 out="$(PLAN="$leaf" "$S" summary)"
 cases=$((cases + 1))
 if grep -q 'micold' <<<"$out" || grep -q 'Skipped: Jest' <<<"$out"; then echo "ok   summary names the skips"
