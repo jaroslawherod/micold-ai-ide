@@ -1,0 +1,177 @@
+flow: feature
+issue: 2814
+slug: kanban-phase-capacity
+input: "Issue #2814: Workers manage work as a kanban with phase capacity (WIP limits). Spec answers the open questions with recommendations and marks which need jaro's decision; web board with n/limit and i18n; every milestone ships a kind e2e; 2-3 larger milestones; builds on #2286 and #2778; no overlap with PR #2812; no Antigravity changes."
+labels:
+  - enhancement
+  - "flow:feature"
+  - "area:coordinator"
+  - in-progress
+effort: high
+model: opus
+supervised: false
+worktree_branch: claude/project-thread-yfjizu
+started: 2026-12-21
+phase: tasks
+next_step: "Dispatch the review (sonnet) of the amendments A to D with /tmp/scratch-2814/amend-review-prompt.txt, act on it, record the verdict (Amendment review round 1, design; snapshot in the prompt); then merge the design PR #2818 and dispatch M1"
+prs:
+  - pr: 2818
+    purpose: design
+    state: open
+milestones:
+  - id: M1
+    tasks: T001-T024
+    tier: full
+    deliverable: "A board with n/limit per phase, starts into a full phase refused by name, the plan as a comment on the issue"
+    state: queued
+  - id: M2
+    tasks: T025-T041
+    tier: full
+    deliverable: "Failed checks bring an item back to its parked worker; the third time the user gets one question. Needs PR #2812 merged"
+    state: queued
+  - id: M3
+    tasks: T042-T055
+    tier: full
+    deliverable: "The owner approves on the board and the runtime merges exactly the approved commits once; a project can switch the approval off"
+    state: queued
+tasks:
+  - id: SPEC
+    unit: Spec 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: in-review
+    gates:
+      - gate: local-gate
+        status: excluded
+        reason: documents only, no code to build or test
+decisions:
+  - id: D1
+    phase: spec
+    question: "Open questions Q1 to Q7 of the spec"
+    answer: "Spec written with the recommendations applied; jaro accepted all seven later (D10)"
+    by: agent-resolved
+    evidence: "spec.md, Decisions on the issue's open questions"
+  - id: D2
+    phase: spec
+    question: "How does a dependency get past a REVIEW/SHIP full of approved items that wait for it?"
+    answer: "No phase limit or global cap holds such a needed item (FR-019); a deliberate exception to flow rule 3 of the issue, open to jaro's objection. Superseded by jaro's change A, see D11 and D6"
+    by: agent-resolved
+    evidence: "Spec review round 1, F1; spec.md FR-019 and Assumptions"
+  - id: D3
+    phase: clarify
+    question: "Clarify: may the plan start before jaro answers Q1 to Q7 of the spec?"
+    answer: "CLEAN with a note: Q1 to Q7 are working assumptions as recommended. jaro was asked on a card and has not answered; an answer that differs amends spec.md and plan.md"
+    by: agent-resolved
+    evidence: "Instruction of the orchestrating session, 2026-12-21; spec.md, Decisions on the issue's open questions"
+  - id: D4
+    phase: tasks
+    question: "Three milestones although each has more than 10 tasks and more than 800 changed lines?"
+    answer: "Kept at three: the user asked for few large PRs, and each has its own kind end-to-end test"
+    by: agent-resolved
+    evidence: "Ledger input; plan.md, Complexity Tracking"
+  - id: D5
+    phase: tasks
+    question: "What did speckit-analyze find?"
+    answer: "3 HIGH, 5 MEDIUM and 7 LOW, all fixed; SC-002 now covers phase and global-cap refusals only, as FR-013 says"
+    by: agent-resolved
+    evidence: "speckit-analyze run, 2026-12-21; tasks.md, plan.md, spec.md SC-002"
+  - id: D6
+    phase: tasks
+    question: "How is the after-dependency lock-up (spec review round 1, F1) avoided without passing a limit?"
+    answer: "An item enters REVIEW/SHIP only when its dependency is DONE or holds a slot there; a dependent whose own work is done gives up its slot until then"
+    by: agent-resolved
+    evidence: "spec.md FR-019, US4 scenarios 13, 15, 16; plan.md, The engine; research.md R13"
+  - id: D7
+    phase: tasks
+    question: "Does the split of UI and API tests risk regressions?"
+    answer: "Yes, in behaviour the types do not show. One set of contract scenarios is run by the orchestrator and the fake backend, and the two existing queue stack specs are adapted, not deleted"
+    by: agent-resolved
+    evidence: "research.md R12; spec.md FR-062"
+  - id: D8
+    phase: tasks
+    question: "Who is the owner that approves?"
+    answer: "The role owner. Operators can ask for changes, reject and retry; the setting is owner only and has no install-wide default"
+    by: agent-resolved
+    evidence: "jaro's note C; spec.md FR-040, FR-041, FR-049; Assumptions"
+  - id: D9
+    phase: tasks
+    question: "What of a GitHub rule that an administrator token could pass?"
+    answer: The runtime reads the review decision and merge state first and sends no merge while GitHub waits for a review
+    by: agent-resolved
+    evidence: "spec.md FR-044; research.md R14, to check in T051"
+  - id: D10
+    phase: tasks
+    question: "Accept the recommended answers to Q1 to Q7?"
+    answer: All seven accepted
+    by: user
+    evidence: "Decision card, 2026-12-21"
+  - id: D11
+    phase: tasks
+    question: "Change A: may an item pass a full phase because others wait for it?"
+    answer: "No. Items over the capacity of a phase are paused and wait for a free slot; only return_overflow goes over a limit"
+    by: user
+    evidence: "Design approval of jaro, 2026-12-21 20:28; spec.md FR-019"
+  - id: D12
+    phase: tasks
+    question: "Change B: how are the milestones tested end to end?"
+    answer: "Kind tests drive the backend API without a browser; the web client is tested in parallel against a fake backend with the contract preserved; suggest another approach if it risks regressions"
+    by: user
+    evidence: "Design approval of jaro, 2026-12-21 20:28; spec.md FR-060, FR-062"
+  - id: D13
+    phase: tasks
+    question: "Change C: may an item merge without an explicit approval?"
+    answer: "A setting per project, approval required by default. The owner approves in the Micold app; a second person's approval is enforced by GitHub rules"
+    by: user
+    evidence: "Design approval of jaro, 2026-12-21 20:28; spec.md FR-040, FR-044, FR-049"
+  - id: D14
+    phase: tasks
+    question: "Change D: where are the issue's four open questions answered?"
+    answer: Plainly in the decision section of the spec
+    by: user
+    evidence: "Design approval of jaro, 2026-12-21 20:28; spec.md, Decisions on the issue's open questions"
+  - id: D15
+    phase: tasks
+    question: "Does the owner's first approval make draft PRs ready for review?"
+    answer: "Yes. The runtime does it through GitHub; a ready PR is left alone; a failure is shown on the item and never blocks the approval record"
+    by: user
+    evidence: "jaro, 2026-12-21 20:29; spec.md FR-056, US4 scenario 21, Changes at approval E"
+  - id: D16
+    phase: tasks
+    question: "What happens when the project's human approval in Micold is off or auto-approve?"
+    answer: "The item follows GitHub's rules: waits for a review GitHub requires and shows why; merges once CI is green when GitHub requires none. One table, setting x GitHub rule"
+    by: user
+    evidence: "jaro, 2026-12-21 20:30; spec.md FR-049 table, US4 scenarios 17, 18, 22, Changes at approval F"
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "7c799f13aa862d81ff73aad81d819ad4b717997d:9c59c64247ad77a886ff1b8b8dd7d4f90edee192"
+    head: 14b5a3ca49e5d17213f1d07681c75ee273cfc2a2
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR, all fixed"
+  - review: Spec review
+    round: 2
+    scope: design
+    snapshot: "079c708b7c65320346a3ba88f8d2e8ef9d545559:14b5a3ca49e5d17213f1d07681c75ee273cfc2a2"
+    head: ccd718f4488214e18aa669cdfdf60b1f6f7b807d
+    verdict: "CLEAN: 2 MINOR, both fixed"
+  - review: Plan review
+    round: 1
+    scope: design
+    snapshot: "bd0ab3743158accd4d0008baf52093ef56e452f8:b1ab6b20178f36417f667ce8f5679e397394b998"
+    head: d9de25cebb56edda072ce3117507f8c2d134819a
+    verdict: "CHANGES: 6 MAJOR, 2 MINOR, all fixed"
+  - review: Tasks review
+    round: 1
+    scope: design
+    snapshot: "7ff740bf282dab2690a1539d9eab1585d0f00732:2e7c3326c27ca2e88c325f2a0eb10f6b76530b89"
+    head: 6237afdab0ab017cead877f8d3b70d68e9e17992
+    verdict: "CHANGES: 2 MAJOR, 3 MINOR, all fixed"
+  - review: Amendment review
+    round: 1
+    scope: design
+    verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed (F1 slotless CI item regains a slot only below the limit; F2 FR-008; F3 T001; F4 text drift). Not re-reviewed"
+declined: []
+handover: None.
+escalation: None.
+followups: []
