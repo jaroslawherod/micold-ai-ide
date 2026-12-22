@@ -242,7 +242,7 @@ When a chip has the pull request's GitHub page, it opens it in a new tab; nothin
 changes the pull request. **Pull requests** lists every pull request the coordinator watches, with
 its failing checks and whether a reviewer asked for changes. A child whose latest pull request in
 each repository merged shows **Ready to close**; it becomes *done* when the coordinator closes it. The runtime closes the
-child of a task that it merged itself.
+child of a task that it merged itself, and stops its session once its turn is over.
 
 ### Needs you
 

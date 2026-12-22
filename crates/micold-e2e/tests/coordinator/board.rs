@@ -565,7 +565,6 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
 struct Reviewed {
     task: String,
     pr: u64,
-    unit: String,
 }
 
 /// Takes a new fast path item with `issue` to REVIEW/SHIP: its worker reports pull request
@@ -585,13 +584,13 @@ fn reviewed(
     let task = enqueue(coordinator, title, issue);
     let pr = issue + 1;
     script_green(api, pr, "h1", &json!({ "draft": draft }));
-    let (unit, worker, _forward) = start(cluster, api, coordinator, &task);
+    let (_, worker, _forward) = start(cluster, api, coordinator, &task);
     worker.call("report_pr", json!({"number": pr}));
     api.until("the item passed its checks", PARKED_OR_BACK_WITHIN, || {
         let phase = board(coordinator, &task).0["phase"].clone();
         (phase == "review_ship" || phase == "done").then_some(())
     });
-    Reviewed { task, pr, unit }
+    Reviewed { task, pr }
 }
 
 /// Sets pull request `number` open and green at `head`, with `more` of its script.
@@ -693,6 +692,14 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         assert_eq!(merges(api, item.pr), 1, "one merge request");
     };
 
+    let quiet = |when: &str| {
+        api.until(
+            &format!("no worker runs {when}"),
+            PARKED_OR_BACK_WITHIN,
+            || (bindings(&cluster) == others).then_some(()),
+        );
+    };
+
     // Nothing merges before the approval, nor for other commits; then the draft is made ready and
     // merged once, and no worker runs for it.
     let first = reviewed(&cluster, &api, &coordinator, ("draft", issue), true);
@@ -707,10 +714,12 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         "{approved}"
     );
     merged(&api, &first);
-    assert_eq!(bindings(&cluster), others, "no worker was started");
+    // It was approved before its worker was parked: that one is stopped all the same (FR-030).
+    quiet("after the merge");
 
-    // Requested changes bring the worker back with the note.
+    // Requested changes bring the parked worker back with the note.
     let second = reviewed(&cluster, &api, &coordinator, ("changes", issue + 2), false);
+    quiet("in review");
     ok(
         decide(&api, &second, "request_changes", "h1"),
         "decide_task",
@@ -745,11 +754,13 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
         },
     );
     assert_eq!(merges(&api, third.pr), 0);
+    quiet("after the rejection");
 
     // Without the approval a green item merges by itself.
     require_approval(&api, false);
     let fourth = reviewed(&cluster, &api, &coordinator, ("alone", issue + 6), false);
     merged(&api, &fourth);
+    quiet("after the automatic merge");
     let done = row(&api, &coordinator.made.id, &fourth.task);
     assert_eq!(done["decision"]["kind"], "auto", "{done}");
     require_approval(&api, true);
@@ -758,7 +769,12 @@ fn an_approved_item_merges_once_and_a_project_can_do_without_the_approval() {
     let held = ok(decide(&api, &second, "approve", "h2"), "decide_task");
     assert_eq!(held["task"]["waiting"]["cause"], "github_review", "{held}");
     let coordinator_id = coordinator.made.id.clone();
-    end_workers(&coordinator, &[first.unit, third.unit, fourth.unit]);
+    // A closed unit is named by its session: its `project / worktree` names a live one only.
+    let sessions = [&first, &third, &fourth].map(|item| {
+        let row = row(&api, &coordinator_id, &item.task);
+        row["session"].as_str().expect("a session").to_owned()
+    });
+    end_workers(&coordinator, &sessions);
     // Its port-forward ends with the pod: the coordinator is removed over a new one below.
     std::mem::forget(coordinator.made);
     cluster

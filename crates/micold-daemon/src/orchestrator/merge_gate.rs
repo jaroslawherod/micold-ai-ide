@@ -12,13 +12,14 @@ use micold_core::orchestrator::board::{
     DecidedPr, DecisionKind, Ending, Gate, ItemState, Phase, PrFacts, PrResult, Ready,
 };
 use micold_core::orchestrator::pr_monitor::{CiReason, PrRead, PrState};
-use micold_core::orchestrator::{UnitId, UnitState};
+use micold_core::orchestrator::{StoredUnit, UnitId, UnitState};
 use micold_core::protocol::messages::CoordinatorCallError;
 
 use super::board::{change, wall_ms, Projects};
 use super::db::board::Loaded;
-use super::db::decisions::{DecideRefusal, NewDecision};
+use super::db::decisions::{DecideRefusal, NewDecision, StoredDecision};
 use super::db::pr_monitors::{Monitor, SqlPrStore};
+use super::db::queue::StoredTask;
 use super::github_writes::{close, mark_ready, merge, merge_method, read_pull, GhRest, Sent};
 use super::pr_watch::{apply_read_since, PrEnv};
 use super::queue::{attempt_branch, internal, refusal, QueueEnv};
@@ -606,13 +607,17 @@ fn record(
     Ok(step)
 }
 
-/// Closes what a decision left behind: the pull requests of a rejected item (FR-045), and the unit
-/// of an item that is over by a decision (FR-043). Each is tried, ever less often, until GitHub
-/// answers.
-fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
-    let board = env.board()?;
-    let units = env.queue.units.units().map_err(internal)?;
-    let mut any = false;
+/// A decision that was carried out and ended the work of a unit, with its item and that unit.
+pub(super) struct CarriedOut<'a> {
+    decision: &'a StoredDecision,
+    task: &'a StoredTask,
+    /// None when it is known no more.
+    pub(super) unit: Option<&'a StoredUnit>,
+}
+
+/// The decisions that ended their item, or sent it back to TODO (FR-043, FR-045).
+pub(super) fn carried_out<'a>(board: &'a Loaded, units: &'a [StoredUnit]) -> Vec<CarriedOut<'a>> {
+    let mut found = Vec::new();
     // How often each item was sent back: the attempt a decision was about.
     let mut attempts: BTreeMap<&str, u32> = BTreeMap::new();
     for d in board.all_decisions() {
@@ -640,10 +645,28 @@ fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
                     task.unit.as_deref() == Some(u.record.id.as_str())
                 }
         });
-        if let Some(unit) = unit.filter(|u| u.record.state != UnitState::Done) {
+        found.push(CarriedOut {
+            decision: d,
+            task,
+            unit,
+        });
+    }
+    found
+}
+
+/// Closes what a decision left behind: the pull requests of a rejected item (FR-045), and the unit
+/// of an item that is over by a decision (FR-043). Each is tried, ever less often, until GitHub
+/// answers. The session of the unit is stopped by [`super::board_sessions`].
+fn clear_away(env: &GateEnv<'_>) -> Result<bool, CoordinatorCallError> {
+    let board = env.board()?;
+    let units = env.queue.units.units().map_err(internal)?;
+    let mut any = false;
+    for over in carried_out(&board, &units) {
+        let (d, task) = (over.decision, over.task);
+        if let Some(unit) = over.unit.filter(|u| u.record.state != UnitState::Done) {
             any |= close_unit(env, &unit.record.id);
         }
-        if kind.merges() {
+        if d.decision.kind.merges() {
             continue;
         }
         for (at, entry) in d.decision.heads.iter().enumerate() {
