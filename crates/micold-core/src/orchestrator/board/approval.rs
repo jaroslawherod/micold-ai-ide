@@ -238,6 +238,20 @@ fn each_condition_holds_the_merge_with_the_setting_on_and_off() {
             Gate::Unreadable(CiReason::RateLimited),
         ),
         (with(&|p| p.rule_blocks = true), Gate::GithubRule),
+        (with(&|p| p.rules_unknown = true), Gate::GithubRule),
+        (
+            with(&|p| (p.draft, p.rules_unknown) = (true, true)),
+            Gate::GithubRule,
+        ),
+        // GitHub calls every draft blocked.
+        (
+            with(&|p| (p.draft, p.rule_blocks) = (true, true)),
+            Gate::Draft { pr: "web#1".into() },
+        ),
+        (
+            with(&|p| (p.draft, p.review_required) = (true, true)),
+            Gate::GithubReview,
+        ),
         (
             with(&|p| p.draft = true),
             Gate::Draft { pr: "web#1".into() },

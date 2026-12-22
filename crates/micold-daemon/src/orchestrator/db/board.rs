@@ -799,6 +799,7 @@ impl SqlQueueStore {
                 draft: details.draft,
                 review_required: details.review_required,
                 rule_blocks: details.merge_state == "blocked",
+                rules_unknown: false,
                 merged_head: None,
             };
             let open = pr.state == PrState::Open;

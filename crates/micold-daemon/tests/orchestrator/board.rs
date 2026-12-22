@@ -187,6 +187,7 @@ impl World {
             details: Box::new(PrDetails {
                 checks,
                 checks_key: started.to_owned(),
+                merge_state: "clean".to_owned(),
                 ..PrDetails::default()
             }),
         };

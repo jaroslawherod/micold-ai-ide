@@ -704,6 +704,8 @@ pub struct PrFacts {
     pub review_required: bool,
     /// Another rule of GitHub blocks its merge.
     pub rule_blocks: bool,
+    /// GitHub has not said whether a rule blocks its merge.
+    pub rules_unknown: bool,
     /// The head it was merged at.
     pub merged_head: Option<String>,
 }

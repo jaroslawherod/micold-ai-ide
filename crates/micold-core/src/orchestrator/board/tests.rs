@@ -110,6 +110,7 @@ pub(super) fn pr(repository: &str, number: u64, state: PrState, ci: Ci) -> PrFac
         draft: false,
         review_required: false,
         rule_blocks: false,
+        rules_unknown: false,
         merged_head: None,
     }
 }

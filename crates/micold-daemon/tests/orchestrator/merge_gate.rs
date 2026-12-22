@@ -8,7 +8,7 @@ use micold_core::github::GithubRepo;
 use micold_core::orchestrator::board::{
     DecidedPr, DecisionKind, MoveCause, Phase, PrResult, Ready,
 };
-use micold_core::orchestrator::pr_monitor::{Ci, PrDetails, PrState};
+use micold_core::orchestrator::pr_monitor::{Ci, PrDetails, PrState, ReviewLink};
 use micold_daemon::orchestrator::board::Projects;
 use micold_daemon::orchestrator::db::board::{Advanced, Loaded, Reads};
 use micold_daemon::orchestrator::db::decisions::{DecideRefusal, NewDecision, StoredDecision};
@@ -19,7 +19,10 @@ use micold_daemon::orchestrator::board::reported;
 use micold_daemon::orchestrator::db::pr_monitors::Registered;
 use micold_daemon::orchestrator::db::projects::RowChange;
 use micold_daemon::orchestrator::github_writes::{GhRest, NoAnswer};
-use micold_daemon::orchestrator::merge_gate::{self, retry, run, Asked, GateEnv, Target};
+use micold_daemon::orchestrator::merge_gate::{
+    self, retry, run, Asked, GateEnv, Target, MAX_NOTE_BYTES,
+};
+use micold_daemon::orchestrator::pr_watch::{end_done, PrEnv};
 use micold_daemon::orchestrator::queue::attempt_branch;
 use serde_json::{json, Value};
 
@@ -283,6 +286,8 @@ struct Hub {
     merge: Mutex<Option<Answer>>,
     unreadable: AtomicBool,
     ready_fails: AtomicBool,
+    /// Every request with this REST method is answered with this status.
+    fails: Mutex<Option<(&'static str, u16)>>,
     settings: Mutex<Value>,
 }
 
@@ -331,7 +336,9 @@ impl Hub {
                 return Ok((200, json!({"errors": [{"message": "not allowed"}]})));
             }
             let (repository, number) = id.split_once('#').unwrap();
-            self.set(repository, number.parse().unwrap(), |p| p.draft = false);
+            self.set(repository, number.parse().unwrap(), |p| {
+                (p.draft, p.merge_state) = (false, "CLEAN");
+            });
             return Ok((200, json!({"data": {}})));
         }
         self.sent.lock().unwrap().push("READ".to_owned());
@@ -378,6 +385,10 @@ impl GhRest for Sender<'_> {
             line.push_str(&format!(" {} {}", body["sha"], body["merge_method"]).replace('"', ""));
         }
         self.hub.sent.lock().unwrap().push(line);
+        let fails = *self.hub.fails.lock().unwrap();
+        if let Some((_, status)) = fails.filter(|(failing, _)| *failing == method) {
+            return Ok((status, json!({"message": "Not Found"})));
+        }
         let mut parts = path.split('/').skip(2);
         let repository = parts.next().unwrap();
         let number: Option<u64> = parts.nth(1).and_then(|n| n.parse().ok());
@@ -427,7 +438,36 @@ impl World {
     }
 
     fn gate(&self, hub: &Arc<Hub>) -> Vec<String> {
-        self.gate_at(hub, &AtomicI64::new(self.now), &|_, _| ())
+        self.gate_after(hub, 0)
+    }
+
+    /// One run of the gate `seconds` from now.
+    fn gate_after(&self, hub: &Arc<Hub>, seconds: i64) -> Vec<String> {
+        self.gate_at(hub, &AtomicI64::new(self.now + seconds), &|_, _| ())
+    }
+
+    fn pr_env(&self) -> PrEnv<'_> {
+        PrEnv {
+            prs: &self.prs,
+            messages: &self.messages,
+            units: &*self.units,
+            now: self.now,
+        }
+    }
+
+    /// The bodies of the `returned` events, oldest first.
+    fn returns(&self) -> Vec<Value> {
+        let all = self.messages.list("c1").unwrap();
+        all.iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some("returned"))
+            .map(|(m, _)| serde_json::from_str(&m.message.body).unwrap())
+            .collect()
+    }
+
+    /// Reads the open pull request `monitor` at `head` with these details.
+    fn read_with(&self, monitor: &str, head: &str, details: PrDetails) {
+        self.store_read(monitor, details, head, Ci::Passing);
+        self.advance();
     }
 }
 
@@ -715,7 +755,7 @@ fn a_request_older_than_twenty_seconds_is_not_sent_and_the_next_run_starts_again
         });
         assert_eq!(hub.merges(), 0);
         assert_eq!(w.decisions(&task)[0].merging, None);
-        w.gate(&hub);
+        w.gate_after(&hub, 60);
         assert_eq!(hub.merges(), 1);
     });
 }
@@ -841,7 +881,7 @@ fn a_lost_answer_is_settled_by_the_read_and_a_moved_base_is_tried_again() {
             w.asks(&task, DecisionKind::Approve, "h1").unwrap();
             *hub.merge.lock().unwrap() = Some(answer.clone());
             w.gate(&hub);
-            w.gate(&hub);
+            w.gate_after(&hub, 10);
             assert_eq!(hub.merges(), merges);
             assert_eq!(w.phase(&task), "done");
         });
@@ -918,7 +958,7 @@ fn the_first_approval_makes_each_draft_ready_once_and_no_draft_is_merged() {
         assert_eq!(hub.writes(), ["READY repo#12"], "no merge of a draft");
         hub.ready_fails.store(false, Ordering::SeqCst);
         assert_eq!(
-            w.gate(&hub),
+            w.gate_after(&hub, 10),
             [
                 "ann item.made_ready repo#12",
                 "ann item.merged repo#12@h1 approved"
@@ -972,5 +1012,332 @@ fn a_merge_by_a_person_and_a_long_wait_are_told_once() {
         w.now += 60;
         w.advance();
         assert_eq!(w.events("review_waiting").len(), 1);
+    });
+}
+
+// What the first review of the gate found.
+
+fn draft() -> PrDetails {
+    PrDetails {
+        draft: true,
+        merge_state: "draft".to_owned(),
+        ..PrDetails::default()
+    }
+}
+
+#[test]
+fn nothing_merges_while_github_has_not_said_whether_a_rule_holds() {
+    for state in ["UNKNOWN", "", "SOMETHING_NEW"] {
+        each(|w| {
+            let hub = Hub::with(&[("repo", 12)]);
+            let (task, monitor) = w.in_review();
+            w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+            hub.set("repo", 12, |p| p.merge_state = state);
+            w.gate(&hub);
+            w.gate(&hub);
+            assert_eq!(hub.merges(), 0, "{state:?}");
+            assert!(w.decisions(&task)[0].decision.open, "the approval stays");
+            hub.set("repo", 12, |p| p.merge_state = "CLEAN");
+            w.read_at(&monitor, "h1", "", PrState::Open, Ci::Passing);
+            w.gate(&hub);
+            assert_eq!(hub.merges(), 1);
+        });
+    }
+}
+
+#[test]
+fn a_claim_is_settled_by_a_read_though_its_unit_was_closed_meanwhile() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        let unit = w.queue.get(&task).unwrap().unwrap().unit.unwrap();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        // The merge got through, its answer was lost.
+        let claim = Some((w.now, "repo#12".to_owned()));
+        w.change(|b| b.edit_decision(&task, |d| d.merging = claim));
+        hub.set("repo", 12, |p| p.state = "MERGED");
+        let id = micold_core::orchestrator::UnitId::new(&unit);
+        w.units.set_state(&id, UnitState::Done).unwrap();
+        assert!(end_done(&w.pr_env()).unwrap(), "nobody polls it any more");
+        hub.unreadable.store(true, Ordering::SeqCst);
+        w.gate_after(&hub, 60);
+        assert!(w.decisions(&task)[0].merging.is_some(), "not read: held");
+        hub.unreadable.store(false, Ordering::SeqCst);
+        assert_eq!(
+            w.gate_after(&hub, 120),
+            ["ann item.merged repo#12@h1 approved"]
+        );
+        assert_eq!(w.phase(&task), "done");
+        assert_eq!(hub.merges(), 0);
+    });
+}
+
+#[test]
+fn a_claim_ends_though_a_newer_pull_request_of_its_repository_was_reported() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12), ("repo", 13)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        w.gate_at(&hub, &AtomicI64::new(w.now), &|method, _| {
+            if method == "PUT" {
+                w.report(&task, 13);
+            }
+        });
+        let held = &w.decisions(&task)[0];
+        assert_eq!(held.merging, None);
+        assert_eq!(held.decision.heads[0].result, Some(PrResult::Merged));
+        assert_eq!(hub.merges(), 1);
+    });
+}
+
+#[test]
+fn a_later_approval_makes_the_draft_ready_that_the_first_one_could_not() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        hub.set("repo", 12, |p| p.draft = true);
+        hub.ready_fails.store(true, Ordering::SeqCst);
+        let (task, monitor) = w.in_review();
+        w.read_with(&monitor, "h1", draft());
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        w.gate(&hub);
+        hub.set("repo", 12, |p| p.head = "h2");
+        w.read_with(&monitor, "h2", draft());
+        w.advance();
+        assert_eq!(w.phase(&task), "review_ship");
+        assert!(w.decisions(&task)[0].void.is_some());
+        hub.ready_fails.store(false, Ordering::SeqCst);
+        w.asks(&task, DecisionKind::Approve, "h2").unwrap();
+        assert_eq!(
+            w.gate(&hub),
+            [
+                "ann item.made_ready repo#12",
+                "ann item.merged repo#12@h2 approved"
+            ]
+        );
+    });
+}
+
+#[test]
+fn without_approval_a_draft_that_github_calls_blocked_is_made_ready_and_merged() {
+    each(|w| {
+        w.require(false);
+        let hub = Hub::with(&[("repo", 12)]);
+        hub.set("repo", 12, |p| {
+            (p.draft, p.merge_state) = (true, "BLOCKED");
+        });
+        let (task, _) = w.in_review();
+        w.gate(&hub);
+        assert_eq!(hub.writes(), ["READY repo#12", MERGED]);
+        assert_eq!(w.phase(&task), "done");
+    });
+}
+
+/// The seconds after the first one at which a failing request goes out, of the first 200.
+const TRIES: [i64; 5] = [0, 10, 30, 70, 150];
+
+/// Runs the gate every other second for 200 s; when a request that starts with `what` went out.
+fn tries(w: &World, hub: &Arc<Hub>, what: &str) -> Vec<i64> {
+    let count = || {
+        let sent = hub.sent.lock().unwrap();
+        sent.iter().filter(|s| s.starts_with(what)).count()
+    };
+    let mut at = Vec::new();
+    for second in (0..200).step_by(2) {
+        let before = count();
+        w.gate_after(hub, second);
+        at.extend(std::iter::repeat_n(second, count() - before));
+    }
+    at
+}
+
+#[test]
+fn a_merge_that_could_not_be_sent_waits_longer_each_time_and_says_why() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        // As for a repository that was renamed.
+        *hub.fails.lock().unwrap() = Some(("GET", 301));
+        assert_eq!(tries(&w, &hub, "GET"), TRIES);
+        let held = &w.decisions(&task)[0];
+        assert!(held.merging.is_none() && held.decision.open);
+        assert_eq!(held.error.as_deref(), Some("unavailable"));
+        // A user does not wait for the next try.
+        *hub.fails.lock().unwrap() = None;
+        retry(&w.env(), &task).unwrap();
+        w.gate_after(&hub, 200);
+        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.decisions(&task)[0].error, None);
+    });
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        *hub.fails.lock().unwrap() = Some(("PUT", 502));
+        assert_eq!(tries(&w, &hub, "PUT"), TRIES);
+        assert!(w.decisions(&task)[0].error.is_some());
+    });
+}
+
+#[test]
+fn a_draft_that_cannot_be_made_ready_is_tried_ever_less_often() {
+    for required in [true, false] {
+        each(|w| {
+            w.require(required);
+            let hub = Hub::with(&[("repo", 12)]);
+            hub.set("repo", 12, |p| p.draft = true);
+            hub.ready_fails.store(true, Ordering::SeqCst);
+            let (task, monitor) = w.in_review();
+            w.read_with(&monitor, "h1", draft());
+            if required {
+                w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+            }
+            assert_eq!(tries(&w, &hub, "READY"), TRIES, "required={required}");
+            let ready = w.decisions(&task)[0].decision.heads[0].ready.clone();
+            assert_eq!(ready, Some(Ready::Failed("not allowed".to_owned())));
+        });
+    }
+}
+
+#[test]
+fn a_held_claim_is_read_ever_less_often_while_github_cannot_be_read() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let claim = Some((w.now - 60, "repo#12".to_owned()));
+        w.change(|b| b.edit_decision(&task, |d| d.merging = claim));
+        hub.unreadable.store(true, Ordering::SeqCst);
+        assert_eq!(tries(&w, &hub, "READ"), TRIES);
+        assert!(w.decisions(&task)[0].merging.is_some());
+    });
+}
+
+#[test]
+fn a_close_that_the_token_may_not_do_is_tried_again() {
+    for status in [401, 403, 404] {
+        each(|w| {
+            let hub = Hub::with(&[("repo", 12)]);
+            let (task, _) = w.in_review();
+            w.asks(&task, DecisionKind::RejectClose, "h1").unwrap();
+            *hub.fails.lock().unwrap() = Some(("PATCH", status));
+            assert_eq!(tries(&w, &hub, "PATCH"), TRIES);
+            let entry = &w.decisions(&task)[0].decision.heads[0];
+            assert_eq!(entry.result, None);
+            assert_eq!(entry.reason.as_deref(), Some("Not Found"));
+            *hub.fails.lock().unwrap() = None;
+            assert_eq!(w.gate_after(&hub, 400), ["ann item.pr_closed repo#12"]);
+            let entry = &w.decisions(&task)[0].decision.heads[0];
+            assert_eq!(entry.result, Some(PrResult::Closed));
+            assert_eq!(entry.reason, None);
+        });
+    }
+}
+
+#[test]
+fn a_worker_whose_branch_is_behind_reads_which_one_and_what_to_do() {
+    each(|w| {
+        let (task, monitor) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        let behind = PrDetails {
+            merge_state: "behind".to_owned(),
+            ..PrDetails::default()
+        };
+        w.read_with(&monitor, "h1", behind);
+        assert_eq!(w.phase(&task), "implement");
+        let told = &w.returns()[0];
+        assert_eq!(told["cause"], "behind");
+        assert_eq!(told["prs"][0]["pr"], "repo#12");
+        assert_eq!(told["prs"][0]["behind"], true);
+        assert!(told["next"].as_str().unwrap().contains("up to date"));
+    });
+}
+
+#[test]
+fn an_item_whose_pull_request_was_closed_can_be_sent_back_and_rejected() {
+    for (kind, phase) in [
+        (DecisionKind::Changes, "implement"),
+        (DecisionKind::RejectTodo, "todo"),
+        (DecisionKind::RejectClose, "rejected"),
+    ] {
+        each(|w| {
+            let (task, monitor) = w.in_review();
+            w.read_at(&monitor, "h1", "", PrState::Closed, Ci::Passing);
+            let none = |kind| NewDecision {
+                heads: vec![],
+                ..by(kind, "ann", "h1")
+            };
+            let approved = w.decide(&task, none(DecisionKind::Approve));
+            assert_eq!(approved, Err(DecideRefusal::HeadsChanged));
+            // One that the user saw open is another state than this one.
+            let seen = w.decide(&task, by(kind, "ann", "h1"));
+            assert_eq!(seen, Err(DecideRefusal::HeadsChanged));
+            w.decide(&task, none(kind)).unwrap();
+            assert_eq!(w.phase(&task), phase);
+        });
+    }
+}
+
+#[test]
+fn a_long_note_leaves_the_event_readable() {
+    each(|w| {
+        let (task, _) = w.in_review();
+        let long = Asked {
+            kind: DecisionKind::Changes,
+            by: ("ann".to_owned(), "Ann".to_owned()),
+            note: Some("\"é".repeat(MAX_NOTE_BYTES / 3)),
+            heads: vec![("repo".to_owned(), 12, "h1".to_owned())],
+        };
+        merge_gate::decide(&w.env(), &|_, _, _, _| (), &task, long).unwrap();
+        let told = w.returns();
+        assert!(told[0]["note"].as_str().unwrap().starts_with("\"é"));
+        assert_eq!(told[0]["bounces"], 0, "nothing after the note is lost");
+    });
+}
+
+#[test]
+fn a_note_is_not_told_again_with_a_later_review() {
+    each(|w| {
+        let (task, monitor) = w.in_review();
+        w.asks(&task, DecisionKind::Changes, "h1").unwrap();
+        assert_eq!(w.returns()[0]["note"], "do it over");
+        w.report(&task, 12);
+        w.read_at(&monitor, "h2", "", PrState::Open, Ci::Passing);
+        w.advance();
+        assert_eq!(w.phase(&task), "review_ship");
+        let review = PrDetails {
+            merge_state: "clean".to_owned(),
+            changes_review: Some(ReviewLink {
+                id: "r1".to_owned(),
+                url: None,
+            }),
+            ..PrDetails::default()
+        };
+        w.read_with(&monitor, "h2", review);
+        assert_eq!(w.phase(&task), "implement");
+        let told = w.returns();
+        let told = told.last().unwrap();
+        assert_eq!(told["cause"], "changes_requested");
+        assert_eq!(told["note"], Value::Null, "that was about another commit");
+    });
+}
+
+#[test]
+fn a_merge_forgets_the_refusal_before_it() {
+    each(|w| {
+        let hub = Hub::with(&[("repo", 12)]);
+        let (task, _) = w.in_review();
+        w.asks(&task, DecisionKind::Approve, "h1").unwrap();
+        *hub.fails.lock().unwrap() = Some(("PUT", 403));
+        w.gate(&hub);
+        assert!(w.decisions(&task)[0].decision.heads[0].reason.is_some());
+        *hub.fails.lock().unwrap() = None;
+        // Somebody merged it on GitHub at the approved commit while the claim of a new try is held.
+        let claim = Some((w.now, "repo#12".to_owned()));
+        w.change(|b| b.edit_decision(&task, |d| d.merging = claim));
+        hub.set("repo", 12, |p| p.state = "MERGED");
+        w.gate_after(&hub, 60);
+        assert_eq!(w.phase(&task), "done");
+        assert_eq!(w.decisions(&task)[0].decision.heads[0].reason, None);
     });
 }

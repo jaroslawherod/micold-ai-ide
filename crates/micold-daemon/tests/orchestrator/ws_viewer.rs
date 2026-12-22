@@ -269,6 +269,12 @@ async fn an_operator_may_decide_but_not_approve_or_switch_the_approval() {
     assert_eq!(ask(decide("approve")).await["reason"], "not_found");
     let saved = ask(switch).await;
     assert!(saved.to_string().contains("trunk"), "{saved}");
+    // FR-048: the change is recorded with the user, not with the role.
+    let audit = crate::ws_upstreams::audit_rows(api.orchestrator.dir.path());
+    let row = audit
+        .iter()
+        .find(|r| r.detail.contains("require_approval=off"));
+    assert_eq!(row.expect("the switch is audited").actor, "test-user");
     let snapshot = ask(json!({"type":"subscribe"})).await;
     let boards = snapshot["snapshot"]["project_boards"].as_array().unwrap();
     let board = boards.iter().find(|b| b["project"] == project).unwrap();
