@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m1-1797901938
 started: 2026-12-21
 phase: milestones
-next_step: "M1 continues at the handover: rest of T014 (db/board.rs), T006 to T010 red, T013, then T015 to T024"
+next_step: "M1: run the two reviews, fix, open the PR; then tick T002, T010, T012, T021, T022 and T024 from its CI"
 prs:
   - pr: 2818
     purpose: design
@@ -173,6 +173,54 @@ decisions:
     answer: "New binding_files_in and tools_in take it; binding_files and tools_of keep their meaning (first daemon), so the callers in the tokens suite do not change"
     by: agent-resolved
     evidence: "crates/micold-e2e/src/mcp_tools.rs, crates/micold-e2e/tests/tokens/support.rs"
+  - id: D22
+    phase: milestones
+    question: "T015 says TaskState leaves queue.rs. Does it?"
+    answer: "The type stays as a value derived from the phase and the blocks; nothing decides by it any more. The shim start_check, its refusals and the transitions are gone, and the state column is only written for a downgrade"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/orchestrator/queue.rs; derive_state in db/queue.rs"
+  - id: D23
+    phase: milestones
+    question: "How does no_capacity carry `full` over the daemon link, whose postcard frames take no new field?"
+    answer: "The refusal's text names the phase, count and limit in one fixed form (Full::text); the daemon reads it back (Full::read) into error.full. A test holds the two together"
+    by: agent-resolved
+    evidence: "board.rs, impl Full; what_is_full_is_read_back_from_the_refusals_text"
+  - id: D24
+    phase: milestones
+    question: "When do state and cause leave TaskRow (T013 keeps them until T022)?"
+    answer: "In T013: no commit of this PR ships both, and the client moves to phases in the same PR"
+    by: agent-resolved
+    evidence: "crates/micold-core/src/client_api/messages.rs, TaskRow"
+  - id: D25
+    phase: milestones
+    question: "Units live outside the board's transaction. Can a stale read move an item wrongly?"
+    answer: "They are read just before it. The states the board uses are final (failed, stopped, done), so an old read only delays a move to the next tick"
+    by: agent-resolved
+    evidence: "crates/micold-daemon/src/orchestrator/board.rs, advance"
+  - id: D26
+    phase: milestones
+    question: "Does a merged item close its unit in M1 (spec.md, table of superseded rules)?"
+    answer: "Not yet: the item is DONE and frees its place, the child shows Ready to close and the coordinator calls close_unit as today. The runtime closes it with its own merge in M3 (FR-044)"
+    by: agent-resolved
+    evidence: "docs/user-guide/coordinators.md; T050"
+  - id: D27
+    phase: milestones
+    question: "Which target does capacity_free name for an item whose issue has the fast-path label?"
+    answer: "PLAN: the label is read when the item is started, not at each free place, so no GitHub read is added per event"
+    by: agent-resolved
+    evidence: "capacity_free_for; FR-024"
+  - id: D28
+    phase: milestones
+    question: "return_overflow, max_ci_bounces and review_reminder_hours have no effect before M2 and M3. Are they offered?"
+    answer: "Yes, as FR-012 asks; the user guide says that they are stored and not used yet"
+    by: agent-resolved
+    evidence: "docs/user-guide/projects.md, The limits of a project's board"
+  - id: D29
+    phase: milestones
+    question: "May a user move or cancel an item of another coordinator on this coordinator's board?"
+    answer: "Not from this page: it names the coordinator, whose own page has the actions. The server does allow it"
+    by: agent-resolved
+    evidence: "apps/client/src/features/coordinators/BoardItem.tsx"
 reviews:
   - review: Spec review
     round: 1
@@ -206,25 +254,16 @@ reviews:
     verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed (F1 slotless CI item regains a slot only below the limit; F2 FR-008; F3 T001; F4 text drift). Not re-reviewed"
 declined: []
 handover: |
-  M1, second unit, stopped at the context cap; PR not opened, no review run yet. Milestone review, gate and PR files are still to do.
-  Done: T001, T003, T004, T011 (child_state.rs reads ChildFacts.phase; messages.rs child_row passes None until T015).
-  Written, not ticked:
-  T002: K1 is in tests/coordinator/board.rs and compiles; its red run at the kanban patch needs kind and was not seen.
-  T005: the_kanban_migration_places_every_task_on_the_board, seen red, now green on both dialects. Open: its last case, an item
-  in CI moves after the first read, needs the service, so it goes with T006 and T015.
-  T012: code done; chart check needs helm, which the container lacks, so CI must show it.
-  T014: 0026_kanban.sql and fixtures v0026.sql for both dialects are done; open: db/board.rs (lock, items, moves, blocks, plans),
-  db/queue.rs on phase, facts_at in db/pr_monitors.rs. Until then queue.rs writes only state, so phase of a new task stays todo.
-  OrchestratorConfig.kanban is resolved but nothing uses it before T015.
-  Next: T006 to T010 red, T013 (wire types, D20), rest of T014, T015 to T018, then T019 to T024.
-  T008 and T014 must change the seed of ws_board_contract.rs (raw SQL into queue_tasks) and the scenario rows to phases.
-  A slotless CI item whose checks stop being green stays slotless until its dependency is ready (engine follows FR-019).
-  Checked: micold-daemon --test orchestrator 831 of 831 with PostgreSQL, before this commit; clippy of core, daemon, e2e before 0026.
-  PostgreSQL for tests: as user postgres, /usr/lib/postgresql/*/bin/pg_ctl -D /tmp/scratch-2814/pg/data
-  -o "-p 55432 -k /tmp/scratch-2814/pg" -w start; then MICOLD_TEST_POSTGRES_URL=postgres://micold:micold-ci@127.0.0.1:55432/micold?sslmode=disable
-  and MICOLD_REQUIRE_POSTGRES=1. If the directory is gone: initdb, and a superuser role and database micold.
-  node_modules is absent: pnpm install before T008 to T010. Builds go to target-shared/.
-  Local failures that are no regression: settings_refuses_save_over_failed_read and settings_write_is_logged in micold-core
-  fail because the container runs as root.
+  M1, third unit. All code of M1 is written and pushed; the PR is not opened. Next: the reviews (prompts in
+  /tmp/scratch-2814/m1-review-a.txt and m1-review-b.txt), their fixes, then the PR with m1-pr-title.txt and m1-pr-body.md.
+  Not ticked, because their Verify can only run in CI (no helm, no kind, only Chromium in this container):
+  T002 K1 (its red run was not seen), T010 and T021 (Firefox and WebKit; Chromium is green), T012 (chart-check),
+  T022 (kind suite coordinator, the two stack specs), T024 (K1 green, suite time). Tick them from the PR's CI.
+  Checked here: see the PR body.
+  Local failures that are no regression, all from running as root: settings_refuses_save_over_failed_read,
+  settings_write_is_logged, the_leftover_report_is_capped and a_directory_that_cannot_be_emptied_names_what_survived.
+  PostgreSQL for tests: as user postgres, /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start;
+  MICOLD_TEST_POSTGRES_URL=postgres://micold:micold-ci@127.0.0.1:55432/micold?sslmode=disable, MICOLD_REQUIRE_POSTGRES=1.
+  Playwright here: PLAYWRIGHT_BROWSERS_PATH=/tmp/scratch-2814/browsers (links to the installed Chromium), after pnpm web:export:mock.
 escalation: None.
 followups: []
