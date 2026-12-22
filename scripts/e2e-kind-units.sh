@@ -62,12 +62,12 @@ un_claude_pid() {
 un_dump() {
   local pod
   say "units: dump ($2) of $1"
-  co_psql "select state, attempt from units where id = $(un_sql_quote "$1")" || true
+  co_psql "select state, attempt, daemon_id, session_id from units where id = $(un_sql_quote "$1")" || true
   pod="$(un_pod "$1")" || return 0
   cok exec "$pod" -c daemon -- ps -eo pid,ppid,stat,etime,args || true
   cok logs "$pod" -c daemon --tail=400 | grep -vE "client attached|client disconnected" | tail -60 || true
   say "units: orchestrator log lines naming the unit"
-  k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | grep -E "$1|unit_supervision|escalat" | cut -c1-300 | tail -30 || true
+  k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | grep -E "$1|unit supervision|unit_supervision|escalat" | cut -c1-300 | tail -30 || true
 }
 
 # un_events <coordinator> <type>: the coordinator's inbox events of that type, one JSON per line.

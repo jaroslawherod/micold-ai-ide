@@ -239,9 +239,21 @@ impl UnitSupervisor {
         };
         let session = summary.id.0.to_string();
         let Some(unit) = units.iter().find(|u| is_live_unit_of(u, daemon, &session)) else {
+            if matches!(
+                summary.lifecycle,
+                WireLifecycle::Restarting { .. } | WireLifecycle::Failed { .. }
+            ) {
+                tracing::info!(daemon, session, "unit supervision: a crashing session is no live unit's");
+            }
             return UnitAction::None;
         };
         let key = unit.record.id.to_string();
+        if matches!(
+            summary.lifecycle,
+            WireLifecycle::Restarting { .. } | WireLifecycle::Failed { .. }
+        ) {
+            tracing::info!(unit = %key, session, lifecycle = ?summary.lifecycle, "unit supervision: observed");
+        }
         // The row is the truth: a boot starts with no unit parked here (#2814 FR-031).
         self.set_parked(&key, unit.is_parked(), env.now);
         if unit.is_parked() {
