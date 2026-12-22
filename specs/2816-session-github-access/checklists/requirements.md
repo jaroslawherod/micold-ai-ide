@@ -8,13 +8,13 @@
 
 - [ ] No implementation details (languages, frameworks, APIs)
 - [x] Focused on user value and business needs
-- [x] Written for non-technical stakeholders
+- [ ] Written for non-technical stakeholders
 - [x] All mandatory sections completed
 
 ## Requirement Completeness
 
-- [ ] No [NEEDS CLARIFICATION] markers remain
-- [ ] Requirements are testable and unambiguous
+- [x] No [NEEDS CLARIFICATION] markers remain
+- [x] Requirements are testable and unambiguous
 - [x] Success criteria are measurable
 - [x] Success criteria are technology-agnostic (no implementation details)
 - [x] All acceptance scenarios are defined
@@ -24,12 +24,13 @@
 
 ## Feature Readiness
 
-- [ ] All functional requirements have clear acceptance criteria
+- [x] All functional requirements have clear acceptance criteria
 - [x] User scenarios cover primary flows
 - [x] Feature meets measurable outcomes defined in Success Criteria
 - [ ] No implementation details leak into specification
 
 ## Notes
 
-- Three markers are open for the clarify unit: FR-004 (missing author), FR-006 (how a coordinator reaches GitHub), FR-017 (a credential an agent prints). FR-004, FR-006 and FR-017 are not testable until answered.
-- *Background* names functions on purpose: the owner asked for what is already built and the exact gap. Tool names (`start_task`, `start_capacity`, `gh`) are the interface the issue is about.
+- The three markers (FR-004, FR-006, FR-017) are answered in *Clarifications*; the owner has still to confirm those answers.
+- Secrecy, audit and isolation between projects have their scenarios in User Story 5 (added after review round 1).
+- *Background* names functions on purpose: the owner asked for what is already built and the exact gap. Tool names (`start_task`, `start_capacity`, `gh`) are the interface the issue is about. That is why the *non-technical stakeholders* and *implementation details* items stay open.
