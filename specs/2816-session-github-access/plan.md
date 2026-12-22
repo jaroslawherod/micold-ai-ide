@@ -70,7 +70,7 @@ The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 6. `get_issue`, `create_issue`, the `Issue` confirmation in daemon and client, the audit entries.
 7. The guide for the issue tools. The closing statement of FR-021 is the close unit's.
 
-*Cut by the tasks unit*: the owner asked for two milestones where possible, so the coordinator issue tools that the plan first cut as an M3 are part of M2. They need nothing from the rest of M2, and its tasks are the last block of M2 (T039 to T048), so a split into three PRs stays cheap if the owner prefers it.
+*Cut by the tasks unit*: the owner asked for two milestones where possible, so the coordinator issue tools that the plan first cut as an M3 are part of M2. They need nothing from the rest of M2, and its tasks are the last block of M2 (T047 to T056), so a split into three PRs stays cheap if the owner prefers it.
 
 ### Requirements to design
 
@@ -190,4 +190,4 @@ docs/user-guide/{coordinators,daemon-configuration,projects}.md
 
 | Violation | Why Needed | Simpler Alternative Rejected Because |
 |---|---|---|
-| Task-size gate: a milestone is more than one working day | The owner asked for fewer, larger milestones: one milestone is one PR and one CI run | Day-sized milestones would be about eight PRs. The tasks inside each stay day-sized and are committed one by one, with state in the ledger |
+| Task-size gate and the feature flow's cap of 15 tasks or 800 changed lines per milestone: M1 has 29 tasks, M2 27, and each is more than one working day | The owner asked for fewer, larger milestones: one milestone is one PR and one CI run | Day-sized milestones would be about eight PRs. The tasks inside each stay day-sized and are committed one by one, with state in the ledger |
