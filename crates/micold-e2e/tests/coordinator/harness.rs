@@ -15,7 +15,8 @@ const HUGE_PER_UNIT_MIB: &str = "per_unit_mib = 100000000";
 const CONFIG_PATH: &str =
     "f=$(tr '\\0' '\\n' </proc/1/cmdline | grep -x -A1 -e '--config' | tail -n1); test -f \"$f\"";
 
-fn edit_config(api: &Api, daemon: &str, change: &str) {
+/// Runs the shell line `change` with `$f` naming `daemon`'s config file.
+pub(crate) fn edit_config(api: &Api, daemon: &str, change: &str) {
     let pod = api
         .cluster
         .orchestrator_pod()

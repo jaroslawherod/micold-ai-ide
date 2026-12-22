@@ -1,0 +1,165 @@
+//! US3 (T014): a worker's access outlives its daemon. The pod is deleted under a running worker, and
+//! the worker the new pod resumes passes every check of `worker`; then the pod goes with the daemons'
+//! volumes, and a worker started from the orchestrator's records alone passes them too.
+
+use std::time::Duration;
+
+use micold_e2e::cluster::Cluster;
+use micold_e2e::env::cluster_or_skip;
+use micold_e2e::mcp_tools::in_container;
+use serde_json::json;
+
+use crate::gh;
+use crate::rig::{bindings, clone_on_both, end_workers, start_worker, Running, Worker};
+use crate::session::{enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
+use crate::support::{claude_sessions_lock, container_of, ready, Api, DAEMONS, IDENTITY};
+use crate::worker::missing_access;
+
+/// Leaves the conversation the worker's CLI would have recorded, once its daemon has recorded the
+/// session as running: a real CLI writes none before its first prompt is answered, and a session with
+/// no conversation is not resumed (`tests/tokens/resume.rs`). The CLI's arguments name its id.
+const SEED: &str = r#"
+for p in /proc/[0-9]*; do
+  args=$(tr '\0' '\n' <$p/cmdline 2>/dev/null)
+  printf '%s\n' "$args" | grep -qxF -- "$BINDING" || continue
+  id=$(printf '%s\n' "$args" | grep -x -A1 -e '--session-id' | tail -n1)
+  key=$(readlink $p/cwd | sed 's/[^A-Za-z0-9]/-/g')
+  grep -l '"was_running": *true' "$DATA"/sessions/*.json 2>/dev/null | xargs grep -l "$id" >/dev/null || exit
+  dir="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/$key"
+  mkdir -p "$dir"
+  printf '%s\n' '{"type":"user","message":{"role":"user","content":"hello"}}' >"$dir/$id.jsonl"
+  echo seeded
+  exit
+done
+"#;
+
+fn seed(api: &Api, worker: &Worker) {
+    let index = worker.container.trim_start_matches("daemon-");
+    let script = format!(
+        "BINDING='{}'; DATA=/var/lib/micold-daemons/daemon-{index}/daemon\n{SEED}",
+        worker.binding
+    );
+    api.until(
+        "the worker's session to be recorded as running",
+        Duration::from_secs(60),
+        || {
+            (in_container(&api.cluster, &worker.container, &script).trim() == "seeded")
+                .then_some(())
+        },
+    );
+}
+
+/// Deletes the pod the orchestrator and the daemons run in and reaches the new one.
+fn replace_the_pod(cluster: &Cluster) -> Api {
+    cluster
+        .delete_orchestrator_pod()
+        .expect("delete the orchestrator pod");
+    ready(cluster);
+    let api = Api::open(cluster);
+    for daemon in DAEMONS {
+        api.wait_online(daemon, Duration::from_secs(180));
+    }
+    gh::reaches_the_fake(cluster);
+    api
+}
+
+/// A coordinator whose session went with its pod: its rig's port-forward is dead, so it is removed
+/// over the new one.
+fn forget(coordinator: Running<'_>, api: &Api) {
+    let id = coordinator.made.id.clone();
+    std::mem::forget(coordinator);
+    let removed = api
+        .connect()
+        .ask(json!({"type":"remove_coordinator","coordinator":id}))
+        .expect("remove_coordinator");
+    assert_ne!(removed["type"], "error", "remove_coordinator: {removed}");
+}
+
+#[test]
+fn a_workers_access_outlives_its_daemons_pod_and_volume() {
+    let Some(cluster) = cluster_or_skip("access::restart") else {
+        return;
+    };
+    let _alone = claude_sessions_lock();
+    ready(&cluster);
+    let first = Api::open(&cluster);
+    clone_on_both(&first);
+    let stamp = stamp();
+    let (name, value) = (
+        format!("restart-{stamp}"),
+        format!("fake-good-restart-{stamp}"),
+    );
+    set_token(&first, &name, &value);
+    set_author(&first, Some(AUTHOR));
+    let coordinator = Running::start(&cluster, &first, &format!("restart-{stamp}"), &[IDENTITY]);
+    let task = enqueue(&coordinator, &format!("restart {stamp}"));
+    let worker = start_worker(&cluster, &first, &coordinator, &task);
+    let (_, worktree) = run_in(&cluster, &worker, "pwd -P");
+    seed(&first, &worker);
+
+    // 1. The pod is deleted: the new one resumes the worker, and its access with it.
+    let api = replace_the_pod(&cluster);
+    let resumed = api.until_explained(
+        "the worker to be resumed in the new pod",
+        Duration::from_secs(180),
+        || api.diagnostics(),
+        || {
+            bindings(&cluster)
+                .into_iter()
+                .find_map(|(container, binding)| {
+                    let found = Worker {
+                        unit: worker.unit.clone(),
+                        container,
+                        binding,
+                    };
+                    (run_in(&cluster, &found, "pwd -P").1 == worktree).then_some(found)
+                })
+        },
+    );
+    assert_eq!(resumed.container, worker.container);
+    let mut failed: Vec<String> = missing_access(&api, &cluster, &resumed, &value)
+        .into_iter()
+        .map(|f| format!("resumed worker: {f}"))
+        .collect();
+    forget(coordinator, &api);
+
+    // 2. The daemons' volumes go too: what is left is what the orchestrator recorded.
+    for daemon in DAEMONS {
+        let container = container_of(daemon);
+        in_container(
+            &cluster,
+            &container,
+            &format!("find /var/lib/micold-daemons/{container} -mindepth 1 -delete"),
+        );
+    }
+    let api = replace_the_pod(&cluster);
+    clone_on_both(&api);
+    let before = handed(&cluster).len();
+    let coordinator = Running::start(&cluster, &api, &format!("anew-{stamp}"), &[IDENTITY]);
+    let task = enqueue(&coordinator, &format!("anew {stamp}"));
+    let worker = start_worker(&cluster, &api, &coordinator, &task);
+    failed.extend(
+        missing_access(&api, &cluster, &worker, &value)
+            .into_iter()
+            .map(|f| format!("new worker: {f}")),
+    );
+    let expected = (
+        format!("coordinator:{}", coordinator.made.id),
+        name,
+        IDENTITY.to_owned(),
+    );
+    let entries = handed(&cluster).split_off(before);
+    if !entries.contains(&expected) {
+        failed.push(format!(
+            "the audit log has no hand-over {expected:?}: {entries:?}"
+        ));
+    }
+    end_workers(&coordinator, &[worker.unit]);
+    assert!(
+        failed.is_empty(),
+        "{} checks failed:\n{}\n{}",
+        failed.len(),
+        failed.join("\n"),
+        api.diagnostics()
+    );
+}

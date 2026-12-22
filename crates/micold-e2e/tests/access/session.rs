@@ -5,7 +5,7 @@ use micold_e2e::cluster::Cluster;
 use micold_e2e::mcp_tools::in_container;
 use serde_json::{json, Value};
 
-use crate::rig::Worker;
+use crate::rig::{Running, Worker};
 use crate::support::{forget_tokens_of, map_project, ok, token_id, Api, IDENTITY};
 
 /// The project's git author in these tests.
@@ -42,6 +42,36 @@ pub(crate) fn set_token(api: &Api, name: &str, value: &str) {
         "list_github_tokens",
     );
     map_project(&mut ws, IDENTITY, &token_id(&listed, name));
+}
+
+/// Leaves the project with no token: none of its owner, none mapped.
+pub(crate) fn clear_token(api: &Api) {
+    let mut ws = api.connect();
+    forget_tokens_of(api, &mut ws, "octo");
+    ok(
+        ws.ask(json!({"type":"update_project","project":IDENTITY,"patch":{"token":null}}))
+            .expect("update_project"),
+        "no token",
+    );
+}
+
+/// Seconds since the epoch: what makes this run's names its own.
+pub(crate) fn stamp() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .expect("a clock past 1970")
+        .as_secs()
+}
+
+/// A task of the project `repo` in `coordinator`'s queue: its id.
+pub(crate) fn enqueue(coordinator: &Running<'_>, title: &str) -> String {
+    coordinator.tools.call(
+        "enqueue_task",
+        json!({"project":"repo","title":title,"brief":"say hello"}),
+    )["id"]
+        .as_str()
+        .expect("a task id")
+        .to_owned()
 }
 
 /// Runs the shell line in `$LINE` in the directory and with the environment of the AI CLI that was

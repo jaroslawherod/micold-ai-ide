@@ -5,7 +5,7 @@
 //!
 //! Every check runs before any is judged, so one run says which part of the access works.
 
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::Duration;
 
 use micold_e2e::cluster::Cluster;
 use micold_e2e::env::cluster_or_skip;
@@ -14,7 +14,7 @@ use serde_json::json;
 
 use crate::gh;
 use crate::rig::{clone_on_both, end_workers, start_worker, Running, Worker};
-use crate::session::{handed, run_in, set_author, set_token, AUTHOR};
+use crate::session::{enqueue, handed, run_in, set_author, set_token, stamp, AUTHOR};
 use crate::support::{claude_sessions_lock, Api, IDENTITY};
 
 /// Moves the base branch as another contributor would: a commit pushed to the fake's `main`.
@@ -31,11 +31,13 @@ fn move_the_base(cluster: &Cluster, container: &str, stamp: u64) {
 }
 
 /// What of the worker's access does not work, one line each; empty when all of it does.
-fn missing_access(api: &Api, cluster: &Cluster, worker: &Worker, token: &str) -> Vec<String> {
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
+pub(crate) fn missing_access(
+    api: &Api,
+    cluster: &Cluster,
+    worker: &Worker,
+    token: &str,
+) -> Vec<String> {
+    let stamp = stamp();
     let mut failed = Vec::new();
     let mut check = |what: &str, line: &str, expected: &dyn Fn(&str) -> bool| {
         let (succeeded, printed) = run_in(cluster, worker, line);
@@ -102,10 +104,7 @@ fn a_worker_commits_merges_pushes_and_uses_gh_with_no_setup() {
         .expect("the orchestrator pod is Ready");
     gh::reaches_the_fake(&cluster);
     clone_on_both(&api);
-    let stamp = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs();
+    let stamp = stamp();
     let (name, value) = (
         format!("access-{stamp}"),
         format!("fake-good-access-{stamp}"),
@@ -114,13 +113,7 @@ fn a_worker_commits_merges_pushes_and_uses_gh_with_no_setup() {
     set_author(&api, Some(AUTHOR));
 
     let coordinator = Running::start(&cluster, &api, &format!("access-{stamp}"), &[IDENTITY]);
-    let task = coordinator.tools.call(
-        "enqueue_task",
-        json!({"project":"repo","title":format!("access {stamp}"),"brief":"say hello"}),
-    )["id"]
-        .as_str()
-        .expect("a task id")
-        .to_owned();
+    let task = enqueue(&coordinator, &format!("access {stamp}"));
     let before = handed(&cluster).len();
     let worker = start_worker(&cluster, &api, &coordinator, &task);
 

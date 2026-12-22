@@ -1,9 +1,13 @@
 //! The `access` suite (#2816): a worker started by a coordinator has its project's GitHub access and
 //! git author, end to end on kind. It runs on the tokens release (two daemons, the client API, the
 //! fake GitHub) on a CI shard of its own. `worker` (US1) proves `gh`, a commit, a merge and a push
-//! from inside the worker's session.
+//! from inside the worker's session, `refusal` (US2) that a start that could not work creates nothing,
+//! `restart` (US3) that the access outlives the daemon's pod and its volume.
 
 // The tokens suite's helpers and the coordinator suite's rig (a coordinator and its workers).
+#[allow(dead_code)]
+#[path = "../coordinator/harness.rs"]
+mod harness;
 #[allow(dead_code)]
 #[path = "../coordinator/rig.rs"]
 mod rig;
@@ -12,5 +16,7 @@ mod rig;
 mod support;
 
 mod gh;
+mod refusal;
+mod restart;
 mod session;
 mod worker;
