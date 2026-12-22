@@ -369,4 +369,54 @@ mod board_scenarios {
             }
         }
     }
+
+    /// Every phase, ending, cause of a block and cause of a wait is in a scenario, so the orchestrator
+    /// and the fake backend are both held to each. The matches fail to compile for a new one.
+    #[test]
+    fn the_board_scenarios_hold_every_phase_and_cause() {
+        use micold_core::client_api::messages::{TaskPhase, TaskRow};
+        use micold_core::orchestrator::board::{BlockCause, WaitCause};
+        use std::collections::BTreeSet;
+
+        let (mut phases, mut blocks, mut waits) =
+            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let scenarios = scenarios();
+        let pushed = scenarios
+            .iter()
+            .flat_map(|s| s["steps"].as_array().expect("steps"))
+            .flat_map(|step| step["push"].as_array().into_iter().flatten())
+            .filter(|change| change["entity"]["type"] == "task")
+            .map(|change| &change["entity"]["value"]);
+        for row in pushed {
+            let row: TaskRow = serde_json::from_value(row.clone()).expect("a task row");
+            phases.insert(match row.phase {
+                TaskPhase::Todo => 0,
+                TaskPhase::Plan => 1,
+                TaskPhase::Implement => 2,
+                TaskPhase::Ci => 3,
+                TaskPhase::ReviewShip => 4,
+                TaskPhase::Done => 5,
+                TaskPhase::Failed => 6,
+                TaskPhase::Cancelled => 7,
+                TaskPhase::Rejected => 8,
+            });
+            blocks.extend(row.blocks.iter().map(|b| match b.cause {
+                BlockCause::Question => 0,
+                BlockCause::Dependency => 1,
+                BlockCause::ProjectUnselected => 2,
+                BlockCause::ProjectRemoved => 3,
+            }));
+            waits.extend(row.waiting.map(|w| match w {
+                WaitCause::Phase { .. } => 0,
+                WaitCause::Checks => 1,
+                WaitCause::NoChecks => 2,
+                WaitCause::ChecksFailed => 3,
+                WaitCause::GithubUnreadable { .. } => 4,
+                WaitCause::Dependency => 5,
+            }));
+        }
+        assert_eq!(phases, (0..=8).collect(), "phases");
+        assert_eq!(blocks, (0..=3).collect(), "causes of a block");
+        assert_eq!(waits, (0..=5).collect(), "causes of a wait");
+    }
 }

@@ -18,7 +18,7 @@ use micold_core::orchestrator::{
 use micold_daemon::orchestrator::board::{
     advance, check_report, record_plan, reported, wall_ms, Projects,
 };
-use micold_daemon::orchestrator::db::board::DuePlan;
+use micold_daemon::orchestrator::db::board::{DuePlan, Reads};
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
@@ -375,6 +375,36 @@ fn an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_lat
         // A boot tells what is not told, and nothing twice.
         boot(&w.env()).unwrap();
         assert_eq!(w.events("phase_open").len(), 2, "unit {waiting}");
+    });
+}
+
+/// The process ends after a move is stored and before it is told: the next boot tells it, once.
+#[test]
+fn a_move_that_was_stored_and_not_told_is_told_at_the_next_boot() {
+    each(|w| {
+        w.queue.set_kanban(limits(3, 1, 6, 10));
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+        let unit = w.planned(&first);
+        w.planned(&second);
+        let told = w.events("phase_open").len();
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .unwrap();
+        let units = w.units.units().unwrap();
+        let reads = Reads {
+            units: &units,
+            selections: &Default::default(),
+            registry: None,
+            removed: None,
+            now: w.now,
+        };
+        w.queue.advance(reads).unwrap();
+        assert_eq!(w.phase(&second), "implement");
+        assert_eq!(w.events("phase_open").len(), told, "nothing told yet");
+        for _ in 0..2 {
+            boot(&w.env()).unwrap();
+            assert_eq!(w.events("phase_open").len(), told + 1);
+        }
     });
 }
 

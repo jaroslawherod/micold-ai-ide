@@ -1601,3 +1601,19 @@ mod structured_flag {
         ));
     }
 }
+
+/// #2814 FR-007, FR-012: no agent moves a task to a phase or changes a limit: no tool has an
+/// argument for either.
+#[test]
+fn no_tool_takes_a_phase_or_a_limit_of_the_board() {
+    for tool in catalog()["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let arguments = tool["inputSchema"]["properties"].as_object();
+        for argument in arguments.into_iter().flatten().map(|(key, _)| key) {
+            assert!(
+                !["phase", "kanban", "limits", "rules", "global_cap"].contains(&argument.as_str()),
+                "{name} takes {argument}"
+            );
+        }
+    }
+}

@@ -1,0 +1,2 @@
+PATH=/home/user/micold-ai-ide/target-shared/tmp/stand-in-bf2747da5ec2c3f3:/root/.cargo/bin:/root/.local/share/mise/shims:/root/.claude/rm-guard/a4c8a19189f13be2217ea33b1118688a/refuse:/root/.claude/rm-guard/4583097372f391fb4588ca35ea66aeda:/nix/var/nix/profiles/default/bin:/root/.local/bin:/root/.cargo/bin:/usr/local/go/bin:/opt/node22/bin:/opt/maven/bin:/opt/gradle/bin:/opt/rbenv/bin:/root/.bun/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+TERM=linux
