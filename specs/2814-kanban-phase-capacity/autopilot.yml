@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m1-1797901938
 started: 2026-12-21
 phase: milestones
-next_step: "M1: run the two reviews, fix, open the PR; then tick T002, T010, T012, T021, T022 and T024 from its CI"
+next_step: "M1: re-review the fixes of review A and B (sonnet), then open the PR; then tick T002, T010, T012, T021, T022 and T024 from its CI"
 prs:
   - pr: 2818
     purpose: design
@@ -59,6 +59,402 @@ tasks:
       - gate: ci
         status: excluded
         reason: "not run yet: kind, chart-check, Firefox and WebKit and the stack specs need the CI of the PR (T002, T010, T012, T021, T022, T024)"
+  - id: T001
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855; micold-core --test main at a51c06961: 2145 passed, 2 failed, both known to fail as root"
+      - gate: client
+        status: run
+        result: "mockBoardContract.test.ts in: client and protocol jest at a51c06961: 2315 of 2316; daemons.test.tsx timed out once under load and passes alone, 3 of 3"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T002
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: rust
+        status: run
+        result: "compiles; clippy for the workspace clean at 616a1ec0a"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+  - id: T003
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red at d99afb5ae (26 tests); micold-core --lib at a51c06961: 2545 passed"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T004
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red at d99afb5ae (4 tests); micold-core --lib at a51c06961: 2545 passed"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T005
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "test alone at 8deba698c, its output not kept; orchestrator suite on both dialects at a51c06961: 855 of 855"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T006
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855; no red run was kept, see tdd/cycle-log.md cycle 5"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T007
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855; no red run was kept, see tdd/cycle-log.md cycle 6"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T008
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855; micold-core --test main at a51c06961: 2145 passed, 2 failed, both known to fail as root"
+      - gate: client
+        status: run
+        result: "client and protocol jest at a51c06961: 2315 of 2316; daemons.test.tsx timed out once under load and passes alone, 3 of 3"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T009
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "board and projectKanbanGroup tests: 32 of 32; no red run was kept, see tdd/cycle-log.md cycle 8"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T010
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: playwright-chromium
+        status: run
+        result: "board, pseudo, rtl and screenshots specs green at 616a1ec0a"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR's CI runs them"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T011
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "micold-core --lib at a51c06961: 2545 passed"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T012
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: rust
+        status: run
+        result: "micold-core --lib at a51c06961: 2545 passed"
+      - gate: chart-check
+        status: excluded
+        reason: "no helm here; the PR's CI runs it"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T013
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "micold-core --test main at a51c06961: 2145 passed, 2 failed, both known to fail as root"
+      - gate: client
+        status: run
+        result: "client and protocol jest at a51c06961: 2315 of 2316; daemons.test.tsx timed out once under load and passes alone, 3 of 3; types and lint clean"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T014
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T015
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T016
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855; micold-core --test main at a51c06961: 2145 passed, 2 failed, both known to fail as root"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T017
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at a51c06961: 855 of 855"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T018
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "ws_board_contract in: orchestrator suite on both dialects at a51c06961: 855 of 855"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T019
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "client and protocol jest at a51c06961: 2315 of 2316; daemons.test.tsx timed out once under load and passes alone, 3 of 3; types and lint clean"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T020
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "client and protocol jest at a51c06961: 2315 of 2316; daemons.test.tsx timed out once under load and passes alone, 3 of 3; types and lint clean"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T021
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: playwright-chromium
+        status: run
+        result: "the matrix specs green at 616a1ec0a"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR's CI runs them"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K1 (T002, T024), not by this task"
+  - id: T022
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: rust
+        status: run
+        result: "compiles; clippy for the workspace clean at 616a1ec0a"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind cluster here; the PR's CI runs it"
+      - gate: client-e2e-stack
+        status: excluded
+        reason: "needs the real stack; the PR's CI runs it"
+  - id: T023
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: docs
+        status: run
+        result: "check-doc-set-complete.sh: complete"
+      - gate: user-guide
+        status: excluded
+        reason: "check-user-guide-updated.sh needs the PR's title; the PR's CI runs it"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+  - id: T024
+    unit: Milestone M1 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind cluster here; the PR's CI runs it"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR's CI runs them"
+      - gate: shard-time
+        status: excluded
+        reason: "measured in the PR's CI"
 decisions:
   - id: D1
     phase: spec
@@ -219,9 +615,9 @@ decisions:
   - id: D27
     phase: milestones
     question: "Which target does capacity_free name for an item whose issue has the fast-path label?"
-    answer: "PLAN: the label is read when the item is started, not at each free place, so no GitHub read is added per event"
+    answer: "PLAN until its first start: the label is read there, so no GitHub read is added per event. From then on the phase that start asked for, also when it was refused (changed after review A, F5)"
     by: agent-resolved
-    evidence: "capacity_free_for; FR-024"
+    evidence: "queue.rs, claim; capacity_free_for; FR-016, FR-024"
   - id: D28
     phase: milestones
     question: "return_overflow, max_ci_bounces and review_reminder_hours have no effect before M2 and M3. Are they offered?"
@@ -234,6 +630,24 @@ decisions:
     answer: "Not from this page: it names the coordinator, whose own page has the actions. The server does allow it"
     by: agent-resolved
     evidence: "apps/client/src/features/coordinators/BoardItem.tsx"
+  - id: D30
+    phase: milestones
+    question: "Must a board change fail when its event cannot be stored?"
+    answer: "No. The change is stored, so the call answers as if told; the tick of the capacity watch tells it again by its key. Pointers whose caller has no use for them wait in the same outbox, at most ten minutes"
+    by: agent-resolved
+    evidence: "outbox.rs; board.rs, tell_missed; review A F1, F2"
+  - id: D31
+    phase: milestones
+    question: "How is the coordinator whose start failed left out of the capacity_free of its own place?"
+    answer: "Each failed start raises the version by one, and each coordinator counts the version without its own failures. A place freed by another item at the same time is still news to it"
+    by: agent-resolved
+    evidence: "db/board.rs, Capacity; review A F4"
+  - id: D32
+    phase: milestones
+    question: "Two plan runs in one process, or a slow GitHub?"
+    answer: "One run at a time, beside the watch; each plan is claimed at its own time and sends nothing once the claim is older than 20 s"
+    by: agent-resolved
+    evidence: "plan_comment.rs; plan.md, Claims; review A F3"
 reviews:
   - review: Spec review
     round: 1
@@ -265,10 +679,25 @@ reviews:
     snapshot: "d3536fef8596335ffbdbf40a72cc49edd677f082:8f70f1704828312c8eaebc4ac06cd97221765f52"
     head: 25a8788c0a1c8f079895d6a6072bc61a76b2b570
     verdict: "CHANGES: 1 MAJOR, 3 MINOR, all fixed (F1 slotless CI item regains a slot only below the limit; F2 FR-008; F3 T001; F4 text drift). Not re-reviewed"
+  - review: Review A M1
+    round: 1
+    scope: M1
+    snapshot: "39ec0f98e8d893d6b2f71de6e88dabadda45bb26:616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239"
+    head: 616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239
+    verdict: "CHANGES: 8 MAJOR, fixed in fe0d39f98 and a51c06961, not re-reviewed yet"
+  - review: Review B M1
+    round: 1
+    scope: M1
+    snapshot: "39ec0f98e8d893d6b2f71de6e88dabadda45bb26:616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239"
+    head: 616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixed in the documents, not re-reviewed yet"
 declined: []
 handover: |
-  M1, third unit. All code of M1 is written and pushed; the PR is not opened. Next: the reviews (prompts in
-  /tmp/scratch-2814/m1-review-a.txt and m1-review-b.txt), their fixes, then the PR with m1-pr-title.txt and m1-pr-body.md.
+  M1, fourth part. The findings of review A (F1 to F8) and B (F1 to F3) are fixed and pushed; the PR is not opened. Next: the
+  re-review with /tmp/scratch-2814/m1-rereview-prompt.txt, then the PR with m1-pr-title.txt and m1-pr-body.md (its test
+  numbers are old: take them from the tasks rows here).
+  Seen once and green when repeated: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance
+  (one of two full runs, then 4 of 4 alone) and the client's daemons.test.tsx, reconnect.
   Not ticked, because their Verify can only run in CI (no helm, no kind, only Chromium in this container):
   T002 K1 (its red run was not seen), T010 and T021 (Firefox and WebKit; Chromium is green), T012 (chart-check),
   T022 (kind suite coordinator, the two stack specs), T024 (K1 green, suite time). Tick them from the PR's CI.
