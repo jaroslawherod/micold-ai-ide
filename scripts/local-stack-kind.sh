@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The local stack in a kind cluster (#1732 M5, #2657): `mise run local-stack` runs this
-# (scripts/local-stack.sh, MICOLD_LOCAL_MODE=kind, the default). The production chart, installed over
+# (scripts/local-stack.sh). The production chart, installed over
 # ci/prod.yaml and ci/overlays/local.yaml: a CloudNativePG database, the orchestrator Deployment and one
 # daemon pod (micold-daemon-<i>) per daemon, each enrolled with a token minted here
 # (scripts/local-stack-enroll.mjs). Creates or reuses the kind cluster micold-local
@@ -72,14 +72,14 @@ flock -n 9 || { say "another local-stack is running; stop it first" >&2; exit 1;
 # shellcheck source=lib/e2e-prebuilt.sh
 . "$ROOT/scripts/lib/e2e-prebuilt.sh"
 detect_container_runtime || {
-  say "kind mode needs docker or podman, kind, kubectl, helm, openssl and node. MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
+  say "kind mode needs docker or podman, kind, kubectl, helm, openssl and node." >&2
   exit 1
 }
 tools="kind kubectl helm openssl node"
 [ "$CMD" = up ] || tools=kind
 for tool in $tools; do
   command -v "$tool" >/dev/null 2>&1 || {
-    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl, helm, openssl and node; mise run local-stack fetches kind, kubectl and helm; scripts/install-kube-tools.sh installs them too). MICOLD_LOCAL_MODE=process runs the stack as local processes instead." >&2
+    say "$tool is not installed (kind mode needs docker or podman, kind, kubectl, helm, openssl and node; mise run local-stack fetches kind, kubectl and helm; scripts/install-kube-tools.sh installs them too)." >&2
     exit 1
   }
 done

@@ -437,12 +437,12 @@ done
 run_stack "$tmp/ports" MICOLD_LOCAL_API_PORT=9730 MICOLD_LOCAL_WEB_PORT=9731 MICOLD_LOCAL_DATA_DIR="$tmp/p-data"
 has "$tmp/ports" "port-forward deployment/micold-orchestrator 9730:8730" && has "$tmp/ports" "EXPO_PUBLIC_ORCHESTRATOR_URL=ws://127.0.0.1:9730/api/ws" && has "$tmp/ports" "port-forward service/micold-web 9731:8731" && pass "port overrides reach the build and the forwards" || fail "port overrides"
 
-# A missing tool: named, with the process hint, nothing created.
+# A missing tool: named, nothing created.
 for t in openssl kind; do
   if [ -e "$tmp/bin/$t" ]; then mv "$tmp/bin/$t" "$tmp/bin/$t.off"; else rm -f "$base/$t"; fi
   run_fg "$tmp/missing-$t" MICOLD_LOCAL_DATA_DIR="$tmp/m-$t"
   rc=$?
-  [ "$rc" != 0 ] && grep -q "$t is not installed" "$tmp/missing-$t.out" && grep -q "MICOLD_LOCAL_MODE=process" "$tmp/missing-$t.out" && only_probe "$tmp/missing-$t" && [ ! -e "$tmp/m-$t" ] && pass "a missing $t is named with the process hint and nothing runs" || fail "missing $t: $(cat "$tmp/missing-$t.out" "$tmp/missing-$t")"
+  [ "$rc" != 0 ] && grep -q "$t is not installed" "$tmp/missing-$t.out" && only_probe "$tmp/missing-$t" && [ ! -e "$tmp/m-$t" ] && pass "a missing $t is named and nothing runs" || fail "missing $t: $(cat "$tmp/missing-$t.out" "$tmp/missing-$t")"
 done
 env -i "${ports[@]}" PATH="$tmp/bin:$base" HOME="$tmp" MICOLD_LOCAL_MODE=bogus timeout 60 "$SCRIPT" >"$tmp/bogus.out" 2>&1 && fail "an unknown mode ran" || { grep -q "MICOLD_LOCAL_MODE=bogus" "$tmp/bogus.out" && pass "an unknown mode is refused by name" || fail "bogus: $(cat "$tmp/bogus.out")"; }
 
