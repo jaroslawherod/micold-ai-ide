@@ -107,6 +107,7 @@ fn executor(
         namespace: "sessions".into(),
         advertise_url: "https://orch-link:7000".into(),
         helper_image: "alpine/git".into(),
+        volumes_persist: false,
         wall_secs: || 1_700_000_000,
     }
 }
@@ -395,6 +396,43 @@ async fn an_enrolled_daemons_replaced_volume_makes_no_pod_that_cannot_enrol() {
         w.phase(&name),
         Some((Phase::Pending, Some(Reason::EnrollmentTokenUnavailable)))
     );
+}
+
+/// BUG-2829: where claims keep their directory (the local stack), an enrolled daemon's claim made again
+/// is not reported as an emptied volume: the pod is made without a token and its identity init
+/// container decides.
+#[tokio::test]
+async fn where_volumes_persist_a_claim_made_again_is_no_replaced_volume() {
+    let w = world(Retention::Delete);
+    let exec = Executor {
+        volumes_persist: true,
+        ..executor(&w.store, &w.cluster, &w.tokens)
+    };
+    let name = w.store.create(coordinator("d1"));
+    for _ in 0..2 {
+        exec.reconcile_all().await.unwrap();
+    }
+    assert!(w.tokens.on_new_volume.lock().unwrap().is_empty());
+    *w.tokens.enrolled.lock().unwrap() = true;
+    let old_pods = w.pods_of("micold-d1");
+    w.cluster
+        .delete(ObjectKind::Pod, &old_pods[0], None)
+        .await
+        .unwrap();
+    w.cluster
+        .delete(ObjectKind::Pvc, "micold-d1-data", None)
+        .await
+        .unwrap();
+    for _ in 0..4 {
+        exec.reconcile_all().await.unwrap();
+    }
+    assert!(w.tokens.on_new_volume.lock().unwrap().is_empty());
+    assert!(
+        w.has(ObjectKind::Pvc, "micold-d1-data"),
+        "the claim is made again"
+    );
+    assert!(w.has(ObjectKind::Deployment, "micold-d1"));
+    assert_eq!(w.phase(&name), Some((Phase::Ready, None)));
 }
 
 /// A claim gone while its Deployment stays (the pod could never start again): made again empty.
@@ -686,6 +724,19 @@ fn listener_config_defaults_the_lease_name() {
     .unwrap();
     assert_eq!(config.lease, "micold-listener");
     assert_eq!(config.ca_file, None);
+    assert!(!config.volumes_persist);
+    let config = ListenerConfig::from_env(&|k| {
+        Some(
+            if k == "MICOLD_LISTENER_VOLUMES_PERSIST" {
+                "true"
+            } else {
+                "x"
+            }
+            .to_owned(),
+        )
+    })
+    .unwrap();
+    assert!(config.volumes_persist);
 }
 
 /// A store whose finalizer write fails for one instance.

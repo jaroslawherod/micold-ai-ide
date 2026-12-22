@@ -66,6 +66,8 @@ provisioner:
 listener:
   enabled: true
   replicas: 1
+  # BUG-2829: the claims of coordinator pods keep their directory (class micold-instances).
+  volumesPersist: true
 daemonTemplates:
   default:
     image: micold-daemon:local

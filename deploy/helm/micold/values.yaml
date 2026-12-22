@@ -83,6 +83,9 @@ listener:
   # A Secret with key `ca.crt`: the orchestrator CA the listener trusts on the enroll Service;
   # empty trusts the system roots only.
   caSecret: ""
+  # true: a claim made again finds its old directory (the local stack's `micold-instances` class,
+  # BUG-2829), so the listener does not take it for an emptied volume; the pod's identity check does.
+  volumesPersist: false
 
 # DaemonTemplate objects, one per entry (backend crd). Empty image: the release's daemon image.
 daemonTemplates:

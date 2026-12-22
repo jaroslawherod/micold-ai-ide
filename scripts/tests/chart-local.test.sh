@@ -182,6 +182,8 @@ assert sc["parameters"] == {"pathPattern": "{{ .PVC.Namespace }}/{{ .PVC.Name }}
 assert get(b, "DaemonTemplate", "default")["spec"]["storage"]["className"] == sc["metadata"]["name"]
 oenv = get(b, "Deployment", "micold-orchestrator")["spec"]["template"]["spec"]["containers"][0]["env"]
 assert {"name": "MICOLD_COORDINATOR_ON_UNLINKED", "value": "keep"} in oenv, oenv
+lenv = get(b, "Deployment", "micold-listener")["spec"]["template"]["spec"]["containers"][0]["env"]
+assert {"name": "MICOLD_LISTENER_VOLUMES_PERSIST", "value": "true"} in lenv, lenv
 web = get(b, "Deployment", "micold-web")
 assert web["spec"]["template"]["spec"]["containers"][0]["image"] == "micold-web:local"
 assert any(p.get("containerPort") == 8731 for p in web["spec"]["template"]["spec"]["containers"][0]["ports"])

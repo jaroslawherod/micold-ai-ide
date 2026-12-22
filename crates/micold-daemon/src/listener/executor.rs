@@ -42,6 +42,10 @@ pub struct Executor {
     pub advertise_url: String,
     /// The image of the init containers.
     pub helper_image: String,
+    /// The claims keep their directory when they are made again (the local stack, BUG-2829): a new
+    /// claim is not told to the orchestrator as an emptied volume; the pod's `identity` init
+    /// container finds out.
+    pub volumes_persist: bool,
     /// Unix seconds now, for `lastTransitionTime`.
     pub wall_secs: fn() -> u64,
 }
@@ -394,8 +398,10 @@ impl Executor {
     ) -> Result<(), Reason> {
         // A claim made now is empty: an enrolled daemon has lost its certificate with the old one,
         // and a pod built without enrolment would crash for ever. The orchestrator is told, and
-        // replaces the daemon; this instance is removed with it.
-        let new_volume = matches!(target, Target::Create { pvc: true, .. });
+        // replaces the daemon; this instance is removed with it. Not where claims keep their
+        // directory (`volumes_persist`): the pod's identity check says what the volume holds.
+        let new_volume =
+            !self.volumes_persist && matches!(target, Target::Create { pvc: true, .. });
         let answer = if new_volume {
             self.tokens
                 .enrollment_on_new_volume(&instance.spec.daemon_id)

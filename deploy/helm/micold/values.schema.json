@@ -1103,6 +1103,9 @@
         "caSecret": {
           "type": "string"
         },
+        "volumesPersist": {
+          "type": "boolean"
+        },
         "credential": {
           "type": "object",
           "additionalProperties": false,
