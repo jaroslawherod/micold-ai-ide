@@ -1442,6 +1442,8 @@ declined: []
 handover: |
   M3, PR #2847 open; the findings of reviews A and B are fixed and wait for the re-review (/tmp/scratch-2814/m3-rereview-prompt.txt; the PR's body is
   m3-pr-body.md there). The PR needs the label run-e2e: K3 has never run. T042 and T055 are ticked once it is green on kind.
+  Red CI round 1 (run 51141845443, web client e2e): coordinator-board.spec.ts still counted 2 items in REVIEW/SHIP; the shared scenario has 8 since
+  0a898278b. The spec now counts 8 and reads the five new waits; its chromium run is green here, Firefox and WebKit are left to CI.
   M4 UI starts from what is there: decideTask, retryMerge and requireApproval in packages/protocol, the mock with setReviewRequired, the texts of the
   refusals and of the new causes in en and pl; TaskRow.decision, review_overdue, merged_without_approval, PrRow.head_full, ProjectBoard.require_approval.
   Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh [filters] runs the
