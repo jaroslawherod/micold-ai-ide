@@ -1,6 +1,7 @@
 // One item of a board (#2814 FR-051, FR-053): its title, issue, pull requests, time in the phase and
 // marks, each an icon with words; its plan on demand and a way to its worker's transcript. An item in
-// TODO can be moved and cancelled by who may change things; no item is moved between columns by hand.
+// TODO can be moved and cancelled by who may change things, and one that its dependency blocks can be
+// freed of it; no item is moved between columns by hand.
 import React, { useState } from "react";
 import { Linking, ScrollView, View } from "react-native";
 import { Button, Dialog, Text, useTheme } from "react-native-paper";
@@ -63,11 +64,15 @@ export function BoardItem({ task, coordinator, onOpenChild }: BoardItemProps) {
           title: after,
           phase: waiting.cause === "phase" ? t(PHASE_KEY[waiting.phase]) : "",
         });
+  const bounces = task.bounces ?? 0;
+  const maxBounces = snapshot?.projectBoards?.find((b) => b.project === task.project)?.rules.max_ci_bounces;
+  const bounceCount = maxBounces === undefined ? t("board.count", { count: bounces }) : t("board.countOfLimit", { count: bounces, limit: maxBounces });
+  const blockedByDependency = (task.blocks ?? []).some((b) => b.cause === "dependency");
   const issue = task.issue ?? undefined;
   const issueText = issue ? t("board.issue", { repository: issue.repository, number: issue.number }) : "";
   const moves = movesOf(snapshot, task);
   const move = (position: number | undefined) => position !== undefined && run(() => orchestrator.reorderQueueTask(id, position), () => {});
-  const action = (name: "up" | "down" | "cancel", label: MessageId, full: MessageId, disabled: boolean, onPress: () => void) => (
+  const action = (name: "up" | "down" | "cancel" | "dependency", label: MessageId, full: MessageId, disabled: boolean, onPress: () => void) => (
     <Button mode="outlined" compact disabled={busy || disabled} testID={`task-${name}-${id}`} accessibilityLabel={t(full, { title: task.title })} onPress={onPress}>
       {t(label)}
     </Button>
@@ -111,7 +116,10 @@ export function BoardItem({ task, coordinator, onOpenChild }: BoardItemProps) {
           text={t("board.blocked", { cause: t(BLOCK_KEY[b.cause]) })}
         />
       ))}
+      {bounces > 0 ? <Mark testID={`task-bounces-${id}`} icon="undo-variant" text={t("board.bounces", { count: bounceCount })} /> : null}
+      {task.returning ? <Mark testID={`task-returning-${id}`} icon="arrow-u-left-top" text={t("board.returning")} /> : null}
       {wait ? <Mark testID={`task-wait-${id}`} icon="timer-sand" text={wait} /> : null}
+      {task.parked ? <Mark testID={`task-parked-${id}`} icon="sleep" text={t("board.parked")} /> : null}
       {task.fast_path ? <Mark testID={`task-fast-path-${id}`} icon="fast-forward" text={t("board.fastPath")} /> : null}
       {task.plan?.post_error ? <Mark testID={`task-plan-unposted-${id}`} icon="comment-alert-outline" text={t("board.planNotPosted")} /> : null}
       {prs.map((p) => (
@@ -129,11 +137,18 @@ export function BoardItem({ task, coordinator, onOpenChild }: BoardItemProps) {
           </Button>
         ) : null}
       </View>
-      {mayChange && own && task.phase === "todo" ? (
+      {mayChange && own && (task.phase === "todo" || blockedByDependency) ? (
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: spacing.xs }}>
-          {action("up", "board.up", "board.moveUp", moves.up === undefined, () => move(moves.up))}
-          {action("down", "board.down", "board.moveDown", moves.down === undefined, () => move(moves.down))}
-          {action("cancel", "board.cancelShort", "board.cancel", false, () => run(() => orchestrator.cancelQueueTask(id), () => {}))}
+          {task.phase === "todo" ? (
+            <>
+              {action("up", "board.up", "board.moveUp", moves.up === undefined, () => move(moves.up))}
+              {action("down", "board.down", "board.moveDown", moves.down === undefined, () => move(moves.down))}
+              {action("cancel", "board.cancelShort", "board.cancel", false, () => run(() => orchestrator.cancelQueueTask(id), () => {}))}
+            </>
+          ) : null}
+          {blockedByDependency
+            ? action("dependency", "board.removeDependencyShort", "board.removeDependency", false, () => run(() => orchestrator.removeTaskDependency(id), () => {}))
+            : null}
         </View>
       ) : null}
       {failure ? (

@@ -190,6 +190,7 @@ fn failing(head: &str) -> PrRead {
         review: Review::None,
         head: Some(head.into()),
         url: Some("https://github.com/o/p/pull/12".into()),
+        details: Default::default(),
     }
 }
 
@@ -344,6 +345,7 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
             review: Review::None,
             head: None,
             url: None,
+            details: Default::default(),
         },
     )
     .unwrap();
@@ -376,6 +378,7 @@ fn merge_ends_the_monitor_and_readiness_counts_the_latest_pr_per_repository() {
             review: Review::Approved,
             head: None,
             url: None,
+            details: Default::default(),
         },
     )
     .unwrap();
@@ -400,6 +403,7 @@ fn a_pr_registered_again_after_its_monitor_ended_is_not_reported_merged_twice() 
         review: Review::Approved,
         head: Some("h1".into()),
         url: None,
+        details: Default::default(),
     };
     call(
         &w,
@@ -471,6 +475,7 @@ fn the_client_row_and_the_child_carry_the_pr_and_ready_to_close() {
             review: Review::Approved,
             head: Some("0123456789abcdef".into()),
             url: Some("https://github.com/octo/one/pull/12".into()),
+            details: Default::default(),
         },
     )
     .unwrap();

@@ -1178,6 +1178,13 @@ export type ClientRequest1 =
        * The task's id.
        */
       task: string;
+      type: "remove_task_dependency";
+    }
+  | {
+      /**
+       * The task's id.
+       */
+      task: string;
       type: "get_task_plan";
     }
   | {
@@ -2650,7 +2657,16 @@ export type PrState = "open" | "merged" | "closed";
 /**
  * Why an item is BLOCKED (FR-036). A mark, never a phase: the item keeps its phase and its slot.
  */
-export type BlockCause = "question" | "dependency" | "project_unselected" | "project_removed";
+export type BlockCause =
+  | "question"
+  | "dependency"
+  | "project_unselected"
+  | "project_removed"
+  | "bounce_limit"
+  | "worker_failed"
+  | "worker_stopped"
+  | "workspace_lost"
+  | "pr_closed";
 /**
  * Where a task is on its project's board (#2814 FR-001): a phase, or how it ended.
  */
@@ -2692,6 +2708,9 @@ export type WaitCause =
        * The phase it waits to enter.
        */
       phase: Phase;
+    }
+  | {
+      cause: "machine";
     }
   | {
       cause: "checks";
@@ -4379,6 +4398,10 @@ export interface Project {
  */
 export interface PrRow {
   /**
+   * The same checks with their pages.
+   */
+  checks?: FailingCheck[];
+  /**
    * The CI of its head.
    */
   ci: CiState;
@@ -4432,6 +4455,19 @@ export interface PrRow {
   units?: string[];
   /**
    * The PR's GitHub page, once read (FR-079).
+   */
+  url?: string | null;
+}
+/**
+ * A failing check of a pull request (#2814).
+ */
+export interface FailingCheck {
+  /**
+   * Its name.
+   */
+  name: string;
+  /**
+   * Its page, when GitHub gives one.
    */
   url?: string | null;
 }
@@ -4516,6 +4552,10 @@ export interface TaskRow {
    */
   blocks?: TaskBlock[];
   /**
+   * How often its checks sent it back since the user last answered.
+   */
+  bounces?: number;
+  /**
    * The coordinator whose queue holds it.
    */
   coordinator: string;
@@ -4536,6 +4576,10 @@ export interface TaskRow {
    */
   issue?: TaskIssue | null;
   /**
+   * Its worker is stopped until the item needs it again.
+   */
+  parked?: boolean;
+  /**
    * Its phase, or how it ended.
    */
   phase: TaskPhase;
@@ -4555,6 +4599,10 @@ export interface TaskRow {
    * The project's registry identity.
    */
   project: string;
+  /**
+   * It comes back to an earlier phase and waits for room there.
+   */
+  returning?: boolean;
   /**
    * Its worker's session.
    */

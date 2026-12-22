@@ -1220,12 +1220,12 @@ mod tests {
 
     #[test]
     fn a_signalled_child_is_named_by_its_signal() {
-        let s = PtySession::spawn(SessionId::new(), sh("kill -TERM $$"), 100, None).unwrap();
+        let s = PtySession::spawn(SessionId::new(), sh("kill -KILL $$"), 100, None).unwrap();
         let ExitOutcome::Crashed { how } = wait_for_exit(&s) else {
             panic!("a signalled child is not a clean exit");
         };
-        // `portable_pty` gives the signal's *description*, not its `SIG…` name — a `kill -TERM`
-        // reads `killed by Terminated`. Asserting the prefix rather than that exact word keeps
+        // `portable_pty` gives the signal's *description*, not its `SIG…` name — a `kill -KILL`
+        // reads `killed by Killed`. Asserting the prefix rather than that exact word keeps
         // this from depending on libc's wording, while still failing if the signal is reduced to
         // the code 1 the same child also reports (which is what `exit status 1` would say).
         assert!(

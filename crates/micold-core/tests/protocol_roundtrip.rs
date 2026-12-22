@@ -714,6 +714,8 @@ fn sample_summary() -> SessionSummary {
         binding_notice: None,
         // `true` on purpose, as above (#2383).
         lost_to_oom: true,
+        context_tokens: None,
+        last_activity_at: None,
         title: SessionLabel::Named("Fix login".into()),
         lifecycle: WireLifecycle::Failed {
             reason: "crash loop".into(),
@@ -3140,6 +3142,8 @@ fn the_main_marker_and_set_main_round_trip() {
         env_received: Vec::new(),
         binding_notice: None,
         lost_to_oom: false,
+        context_tokens: None,
+        last_activity_at: None,
         input_serial: 0,
         live_shells: Vec::new(),
         attention_seq: 0,

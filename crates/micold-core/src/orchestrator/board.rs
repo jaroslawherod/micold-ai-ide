@@ -135,11 +135,21 @@ pub enum MoveCause {
     Cancelled,
     /// Its coordinator was removed.
     CoordinatorRemoved,
+    /// A check failed: a bounce (FR-035).
+    ChecksFailed,
+    /// A reviewer asked for changes.
+    ChangesRequested,
+    /// A pull request conflicts with its base.
+    Conflict,
+    /// Its plan proved wrong.
+    PlanInvalid,
+    /// A pull request in REVIEW/SHIP got a new commit.
+    NewHead,
 }
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 17] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
@@ -152,7 +162,24 @@ impl MoveCause {
         Self::SessionEnded,
         Self::Cancelled,
         Self::CoordinatorRemoved,
+        Self::ChecksFailed,
+        Self::ChangesRequested,
+        Self::Conflict,
+        Self::PlanInvalid,
+        Self::NewHead,
     ];
+
+    /// Whether the move it causes goes back: it goes first and may use the overflow (FR-014).
+    pub fn is_return(self) -> bool {
+        matches!(
+            self,
+            Self::ChecksFailed
+                | Self::ChangesRequested
+                | Self::Conflict
+                | Self::PlanInvalid
+                | Self::NewHead
+        )
+    }
 
     /// The stored text.
     pub fn as_str(self) -> &'static str {
@@ -169,6 +196,11 @@ impl MoveCause {
             Self::SessionEnded => "session_ended",
             Self::Cancelled => "cancelled",
             Self::CoordinatorRemoved => "coordinator_removed",
+            Self::ChecksFailed => "checks_failed",
+            Self::ChangesRequested => "changes_requested",
+            Self::Conflict => "conflict",
+            Self::PlanInvalid => "plan_invalid",
+            Self::NewHead => "new_head",
         }
     }
 
@@ -192,15 +224,30 @@ pub enum BlockCause {
     ProjectUnselected,
     /// Its project left the registry (TODO only).
     ProjectRemoved,
+    /// Its checks failed as often as the project allows; a user answers (FR-035).
+    BounceLimit,
+    /// Its worker failed.
+    WorkerFailed,
+    /// Its worker was stopped.
+    WorkerStopped,
+    /// Its workspace is gone.
+    WorkspaceLost,
+    /// A pull request of it was closed unmerged.
+    PrClosed,
 }
 
 impl BlockCause {
     /// Every cause.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 9] = [
         Self::Question,
         Self::Dependency,
         Self::ProjectUnselected,
         Self::ProjectRemoved,
+        Self::BounceLimit,
+        Self::WorkerFailed,
+        Self::WorkerStopped,
+        Self::WorkspaceLost,
+        Self::PrClosed,
     ];
 
     /// The stored text.
@@ -210,6 +257,11 @@ impl BlockCause {
             Self::Dependency => "dependency",
             Self::ProjectUnselected => "project_unselected",
             Self::ProjectRemoved => "project_removed",
+            Self::BounceLimit => "bounce_limit",
+            Self::WorkerFailed => "worker_failed",
+            Self::WorkerStopped => "worker_stopped",
+            Self::WorkspaceLost => "workspace_lost",
+            Self::PrClosed => "pr_closed",
         }
     }
 
@@ -228,6 +280,8 @@ pub enum WaitCause {
         /// The phase it waits to enter.
         phase: Phase,
     },
+    /// Room on its machine for its worker to go on.
+    Machine,
     /// Its checks run, or were not read since its report.
     Checks,
     /// Its pull request has no check.
@@ -291,6 +345,8 @@ pub struct Item {
     pub after: Option<String>,
     /// Its place in its queue, 0 first.
     pub position: u32,
+    /// How often failed checks returned it since it was last green or a user answered (FR-035).
+    pub bounces: u32,
     /// Its state.
     pub state: ItemState,
 }
@@ -355,10 +411,17 @@ impl Board {
         }
     }
 
-    /// Whether `phase` of `project` has room below its limit.
-    fn has_room(&self, project: &str, phase: Phase) -> bool {
-        self.limit(project, phase)
-            .is_none_or(|limit| Occupancy::of(self).count(project, phase) < limit)
+    /// Whether `phase` of `project` has room: below its limit, or for `returning` items below its
+    /// bound (FR-014).
+    fn has_room(&self, project: &str, phase: Phase, returning: bool) -> bool {
+        let built_in = Limits::default();
+        let limits = self.limits.get(project).unwrap_or(&built_in);
+        let most = if returning {
+            limits.bound(phase)
+        } else {
+            limits.of(phase)
+        };
+        most.is_none_or(|most| Occupancy::of(self).count(project, phase) < most)
     }
 }
 
@@ -601,6 +664,106 @@ pub struct PrFacts {
     pub reason: Option<CiReason>,
     /// When the read of these facts started, Unix milliseconds; 0 before the first.
     pub facts_at: i64,
+    /// Its head commit.
+    pub head: String,
+    /// The start of its newest failed check, in a form that sorts by time; empty when none failed.
+    pub checks_key: String,
+    /// The latest review that asks for changes and still stands.
+    pub changes_review: Option<String>,
+    /// GitHub says that it conflicts with its base.
+    pub conflict: bool,
+}
+
+impl PrFacts {
+    /// How [`Evidence`] names it.
+    pub fn key(&self) -> String {
+        format!("{}#{}", self.repository, self.number)
+    }
+}
+
+/// What already returned an item, for one pull request, kept per kind (FR-018).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrEvidence {
+    /// The newest start of a failed check, per head.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub checks: BTreeMap<String, String>,
+    /// The reviews that asked for changes.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub reviews: BTreeSet<String>,
+    /// The heads that conflicted.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub conflicts: BTreeSet<String>,
+    /// The head it last entered REVIEW/SHIP with: another one is a new commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub green: Option<String>,
+    /// The head it was last reported with, when a read of it judged the report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported: Option<String>,
+}
+
+/// The `return_evidence` of an item, by [`PrFacts::key`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Evidence(pub BTreeMap<String, PrEvidence>);
+
+impl Evidence {
+    /// Adds `other`: an entry never replaces one of another kind; only `green` and `reported`
+    /// are overwritten.
+    pub fn add(&mut self, other: Self) {
+        for (pr, new) in other.0 {
+            let held = self.0.entry(pr).or_default();
+            held.checks.extend(new.checks);
+            held.reviews.extend(new.reviews);
+            held.conflicts.extend(new.conflicts);
+            if new.green.is_some() {
+                held.green = new.green;
+            }
+            if new.reported.is_some() {
+                held.reported = new.reported;
+            }
+        }
+    }
+
+    /// Whether something in it returned the item: `green` and `reported` did not.
+    pub fn returned(&self) -> bool {
+        self.0
+            .values()
+            .any(|e| !(e.checks.is_empty() && e.reviews.is_empty() && e.conflicts.is_empty()))
+    }
+
+    fn of(&self, pr: &PrFacts) -> Option<&PrEvidence> {
+        self.0.get(&pr.key())
+    }
+
+    /// Whether these failed checks of `pr` already returned the item: same head, no newer run.
+    fn has_checks(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.checks.get(&pr.head))
+            .is_some_and(|held| pr.checks_key <= *held)
+    }
+
+    /// Whether the head of `pr` changed since the report: failed checks of it that are known are of
+    /// a commit the branch went back to, and no report was refused for them.
+    fn reset_since_report(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.reported.as_ref())
+            .is_some_and(|reported| *reported != pr.head)
+    }
+
+    fn has_review(&self, pr: &PrFacts, review: &str) -> bool {
+        self.of(pr).is_some_and(|e| e.reviews.contains(review))
+    }
+
+    fn has_conflict(&self, pr: &PrFacts) -> bool {
+        self.of(pr).is_some_and(|e| e.conflicts.contains(&pr.head))
+    }
+
+    fn new_head(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.green.as_ref())
+            .is_some_and(|green| *green != pr.head)
+    }
 }
 
 /// Where the worker of an item is.
@@ -609,8 +772,12 @@ pub enum Worker {
     /// The item has none yet, or it runs.
     #[default]
     Running,
-    /// Its session ended without a report that keeps the unit.
-    SessionEnded,
+    /// It failed.
+    Failed,
+    /// Its session was stopped, and not by the board, which parks it.
+    Stopped,
+    /// Its workspace is gone.
+    WorkspaceLost,
     /// The coordinator closed its unit.
     Closed,
 }
@@ -630,6 +797,10 @@ pub struct Facts {
     pub worker: Worker,
     /// The outcome of its worker's latest `done`.
     pub done: Option<Outcome>,
+    /// Its plan was reported as wrong since it entered IMPLEMENT.
+    pub plan_invalid: bool,
+    /// What already returned it.
+    pub evidence: Evidence,
     /// Its coordinator is gone.
     pub coordinator_removed: bool,
     /// Its project is outside its coordinator's selection.
@@ -715,6 +886,23 @@ pub struct Observation {
     pub blocks: BTreeSet<BlockCause>,
     /// What its checks say.
     pub checks: Checks,
+    /// What `want` rests on; the caller adds it to [`Facts::evidence`] when the item moves.
+    pub evidence: Evidence,
+    /// Its pull requests are reported again, but the read that judges them is missing or shows the
+    /// failure that returned it. The worker is told, or waits; the item does not move.
+    pub judged: Judged,
+}
+
+/// How a report of an item that returned stands (FR-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Judged {
+    /// Nothing to judge, or something is new.
+    #[default]
+    Accepted,
+    /// No read since the report.
+    Unread,
+    /// Checks that already returned the item still fail.
+    StillFailed,
 }
 
 /// How a started item ends, if it does (the endings of FR-006). A pull request counts as unmerged
@@ -744,16 +932,11 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
         // An unmerged pull request makes a closed unit a failure, whatever its worker reported.
         Worker::Closed if !latest.is_empty() => Some((Ending::Failed, MoveCause::Closed)),
         Worker::Closed => Some((by_outcome, MoveCause::Closed)),
-        // Until workers are parked (M2), an item whose session ended is over, as before the board.
-        Worker::SessionEnded => Some((Ending::Failed, MoveCause::SessionEnded)),
-        Worker::Running
-            if succeeded
-                && latest.is_empty()
-                && matches!(open.phase, Phase::Plan | Phase::Implement) =>
-        {
-            Some((Ending::Done, MoveCause::DoneWithoutPr))
+        // A worker that failed or was stopped is a mark, no end; its success before that counts.
+        Worker::Running | Worker::Failed | Worker::Stopped | Worker::WorkspaceLost => {
+            (succeeded && latest.is_empty() && matches!(open.phase, Phase::Plan | Phase::Implement))
+                .then_some((Ending::Done, MoveCause::DoneWithoutPr))
         }
-        Worker::Running => None,
     }
 }
 
@@ -776,10 +959,119 @@ fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<Bl
             !started && facts.project_unselected && !facts.project_removed,
             BlockCause::ProjectUnselected,
         ),
+        // Set by the return that reaches the limit; it holds until the count is reset.
+        (
+            item.bounces > 0 && open.blocks.contains(&BlockCause::BounceLimit),
+            BlockCause::BounceLimit,
+        ),
+        (
+            started && facts.worker == Worker::Failed,
+            BlockCause::WorkerFailed,
+        ),
+        (
+            started && facts.worker == Worker::Stopped,
+            BlockCause::WorkerStopped,
+        ),
+        (
+            started && facts.worker == Worker::WorkspaceLost,
+            BlockCause::WorkspaceLost,
+        ),
+        (
+            started
+                && latest(&facts.prs)
+                    .iter()
+                    .any(|pr| pr.state == PrState::Closed),
+            BlockCause::PrClosed,
+        ),
     ]
     .into_iter()
     .filter_map(|(holds, cause)| holds.then_some(cause))
     .collect()
+}
+
+/// The latest pull requests of `facts` that are open and were read since the report.
+fn fresh(facts: &Facts) -> Vec<&PrFacts> {
+    let since = facts.reported_at.unwrap_or(0);
+    latest(&facts.prs)
+        .into_iter()
+        .filter(|pr| pr.state == PrState::Open && pr.facts_at >= since)
+        .collect()
+}
+
+/// The return of an item in CI or REVIEW/SHIP, with everything it rests on, so that nothing of it
+/// returns the item again (FR-018). A new commit in REVIEW/SHIP goes first: its checks and reviews
+/// are judged in CI.
+fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)> {
+    let prs = fresh(facts);
+    if phase == Phase::ReviewShip && prs.iter().any(|pr| facts.evidence.new_head(pr)) {
+        return Some((Phase::Ci, MoveCause::NewHead, Evidence::default()));
+    }
+    let mut found = Evidence::default();
+    let mut first: Option<MoveCause> = None;
+    for pr in prs {
+        let mut new = PrEvidence::default();
+        let mut causes = Vec::new();
+        let known = facts.evidence.has_checks(pr) && !facts.evidence.reset_since_report(pr);
+        if pr.ci == Ci::Failing && !known {
+            new.checks.insert(pr.head.clone(), pr.checks_key.clone());
+            causes.push(MoveCause::ChecksFailed);
+        }
+        if let Some(review) = &pr.changes_review {
+            if !facts.evidence.has_review(pr, review) {
+                new.reviews.insert(review.clone());
+                causes.push(MoveCause::ChangesRequested);
+            }
+        }
+        if pr.conflict && !facts.evidence.has_conflict(pr) {
+            new.conflicts.insert(pr.head.clone());
+            causes.push(MoveCause::Conflict);
+        }
+        if !causes.is_empty() {
+            found.0.insert(pr.key(), new);
+        }
+        // `MoveCause` lists them in this order: failed checks count as a bounce, so they win.
+        first = first.into_iter().chain(causes).min();
+    }
+    first.map(|cause| (Phase::Implement, cause, found))
+}
+
+/// How the report of an item in IMPLEMENT stands. Only one that returned before is judged; the
+/// first report goes to CI unread.
+fn judge(facts: &Facts) -> Judged {
+    let Some(reported_at) = facts.reported_at.filter(|_| facts.evidence.returned()) else {
+        return Judged::Accepted;
+    };
+    let unread = |pr: &&PrFacts| pr.state == PrState::Open && pr.facts_at < reported_at;
+    if latest(&facts.prs).iter().any(unread) {
+        return Judged::Unread;
+    }
+    let still = |pr: &&PrFacts| pr.ci == Ci::Failing && facts.evidence.has_checks(pr);
+    if fresh(facts).iter().any(still) {
+        return Judged::StillFailed;
+    }
+    Judged::Accepted
+}
+
+/// The heads of the fresh pull requests of `facts`, each as `entry` keeps it.
+fn heads(facts: &Facts, entry: impl Fn(String) -> PrEvidence) -> Evidence {
+    let prs = fresh(facts).into_iter();
+    Evidence(prs.map(|pr| (pr.key(), entry(pr.head.clone()))).collect())
+}
+
+/// The heads an item enters REVIEW/SHIP with.
+fn green_heads(facts: &Facts) -> Evidence {
+    heads(facts, |head| PrEvidence {
+        green: Some(head),
+        ..PrEvidence::default()
+    })
+}
+
+/// The heads an item enters CI with.
+fn reported_heads(facts: &Facts) -> Evidence {
+    heads(facts, |head| PrEvidence {
+        reported: Some(head),
+        ..PrEvidence::default()
+    })
 }
 
 /// What `facts` mean for `item` of `board` (FR-006, FR-018, FR-036); none for an ended item. It
@@ -789,14 +1081,29 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let built_in = Limits::default();
     let limits = board.limits.get(&item.project).unwrap_or(&built_in);
     let checks = checks(facts, limits);
+    let mut evidence = Evidence::default();
+    let mut judged = Judged::Accepted;
     let want = match open.phase {
         Phase::Plan if facts.plan && !facts.open_question => {
             Some((Phase::Implement, MoveCause::Planned))
         }
+        Phase::Implement if facts.plan_invalid => Some((Phase::Plan, MoveCause::PlanInvalid)),
         Phase::Implement if facts.reported_at.is_some() && !facts.prs.is_empty() => {
-            Some((Phase::Ci, MoveCause::Reported))
+            judged = judge(facts);
+            evidence = reported_heads(facts);
+            (judged == Judged::Accepted).then_some((Phase::Ci, MoveCause::Reported))
         }
-        Phase::Ci if checks == Checks::Green => Some((Phase::ReviewShip, MoveCause::Green)),
+        phase @ (Phase::Ci | Phase::ReviewShip) => {
+            if let Some((to, cause, found)) = returning(phase, facts) {
+                evidence = found;
+                Some((to, cause))
+            } else if phase == Phase::Ci && checks == Checks::Green {
+                evidence = green_heads(facts);
+                Some((Phase::ReviewShip, MoveCause::Green))
+            } else {
+                None
+            }
+        }
         _ => None,
     };
     Some(Observation {
@@ -804,6 +1111,8 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         want,
         blocks: blocks(board, item, open, facts),
         checks,
+        evidence,
+        judged,
     })
 }
 
@@ -845,6 +1154,9 @@ pub enum Change {
 /// when it waits is kept while it waits for the same phase.
 pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
     let item = board.items.iter_mut().find(|i| i.id == id)?;
+    if seen.checks == Checks::Green && matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip)) {
+        item.bounces = 0;
+    }
     let open = item.open_mut()?;
     if let Some((ending, cause)) = seen.ending {
         let from = open.phase;
@@ -857,13 +1169,10 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
         });
     }
     open.blocks.clone_from(&seen.blocks);
-    open.want = seen.want.map(|(to, cause)| match open.want {
-        Some(held) if held.to == to => held,
-        _ => Want {
-            to,
-            cause,
-            since: now,
-        },
+    open.want = seen.want.map(|(to, cause)| Want {
+        to,
+        cause,
+        since: open.want.filter(|w| w.to == to).map_or(now, |w| w.since),
     });
     None
 }
@@ -923,43 +1232,45 @@ fn first(waiting: Vec<Waiting>) -> Option<usize> {
         .map(|w| w.at)
 }
 
-/// Every item of `board` that `since` says waits, grouped by the project and phase it waits for.
-fn waiting(
+/// Every item of `board` that `key` says waits, grouped by what it waits for.
+fn waiting<K: Ord>(
     board: &Board,
-    since: impl Fn(&Item, &Open) -> Option<(Phase, i64)>,
-) -> BTreeMap<(String, Phase), Vec<Waiting>> {
-    let mut groups: BTreeMap<_, Vec<Waiting>> = BTreeMap::new();
+    key: impl Fn(&Item, &Open) -> Option<(K, i64)>,
+) -> BTreeMap<K, Vec<Waiting>> {
+    let mut groups: BTreeMap<K, Vec<Waiting>> = BTreeMap::new();
     for (at, item) in board.items.iter().enumerate() {
-        let Some((phase, since)) = item.open().and_then(|open| since(item, open)) else {
+        let Some((group, since)) = item.open().and_then(|open| key(item, open)) else {
             continue;
         };
-        groups
-            .entry((item.project.clone(), phase))
-            .or_default()
-            .push(Waiting {
-                at,
-                coordinator: item.coordinator.clone(),
-                position: item.position,
-                since,
-            });
+        groups.entry(group).or_default().push(Waiting {
+            at,
+            coordinator: item.coordinator.clone(),
+            position: item.position,
+            since,
+        });
     }
     groups
 }
 
 /// The first waiting item of the first group with room.
-fn admitted(board: &Board, groups: BTreeMap<(String, Phase), Vec<Waiting>>) -> Option<usize> {
+fn admitted(
+    board: &Board,
+    groups: BTreeMap<(String, Phase), Vec<Waiting>>,
+    returning: bool,
+) -> Option<usize> {
     groups
         .into_iter()
-        .filter(|((project, phase), _)| board.has_room(project, *phase))
+        .filter(|((project, phase), _)| board.has_room(project, *phase, returning))
         .find_map(|(_, group)| first(group))
 }
 
 /// Gives one slot back to an item whose dependency became ready, below the limit of its phase.
 fn give_slot(board: &mut Board, changes: &mut Vec<Change>) -> bool {
     let groups = waiting(board, |item, open| {
-        (!open.holds_slot && ready(board, item)).then_some((open.phase, open.since))
+        (!open.holds_slot && ready(board, item))
+            .then(|| ((item.project.clone(), open.phase), open.since))
     });
-    let Some(at) = admitted(board, groups) else {
+    let Some(at) = admitted(board, groups, false) else {
         return false;
     };
     let id = board.items[at].id.clone();
@@ -973,39 +1284,120 @@ fn give_slot(board: &mut Board, changes: &mut Vec<Change>) -> bool {
     true
 }
 
-/// Makes the first pending move its target admits. A BLOCKED item is passed over, and nothing
-/// enters REVIEW/SHIP before its dependency is ready.
-fn move_one(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
-    let groups = waiting(board, |item, open| {
-        open.want
-            .filter(|_| open.blocks.is_empty() && !paused(board, item))
-            .map(|w| (w.to, w.since))
-    });
-    let Some(at) = admitted(board, groups) else {
-        return false;
-    };
+/// The pending move of `item` when nothing but room holds it. A return passes a BLOCKED mark and a
+/// pause; a forward move does not, so nothing enters REVIEW/SHIP before its dependency is ready.
+fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
+    open.want
+        .filter(|w| w.cause.is_return() || (open.blocks.is_empty() && !paused(board, item)))
+}
+
+/// Applies the pending move of the item at `at`. The failed checks that reach the project's limit
+/// mark it BLOCKED (FR-035).
+fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
+    let built_in = Limits::default();
     let item = &mut board.items[at];
+    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
     let Some((from, want)) = item.open().and_then(|o| Some((o.phase, o.want?))) else {
-        return false;
+        return;
     };
     item.enter(want.to, now);
+    if want.cause == MoveCause::ChecksFailed {
+        item.bounces += 1;
+        if item.bounces >= limits.max_ci_bounces {
+            if let Some(open) = item.open_mut() {
+                open.blocks.insert(BlockCause::BounceLimit);
+            }
+        }
+    }
     changes.push(Change::Moved {
         item: item.id.clone(),
         from,
         to: want.to,
         cause: want.cause,
     });
+}
+
+/// Makes the first pending move its target admits, of the returns or of the others.
+fn move_one(board: &mut Board, returning: bool, now: i64, changes: &mut Vec<Change>) -> bool {
+    let groups = waiting(board, |item, open| {
+        movable(board, item, open)
+            .filter(|w| w.cause.is_return() == returning)
+            .map(|w| ((item.project.clone(), w.to), w.since))
+    });
+    let Some(at) = admitted(board, groups, returning) else {
+        return false;
+    };
+    apply(board, at, now, changes);
     true
 }
 
-/// Applies the pending moves until none is admissible and says what changed, in order. A phase
-/// never gets an item at or over its limit, for any reason (FR-010, FR-019). It ends: each round
-/// gives one slot back or makes one move, and a move clears its want.
+/// Extends `path` over `edges` (from, to) until it is closed.
+fn close_path(edges: &BTreeMap<(Phase, Phase), usize>, path: &mut Vec<Phase>) -> bool {
+    let (Some(&start), Some(&last)) = (path.first(), path.last()) else {
+        return false;
+    };
+    for &(_, to) in edges.keys().filter(|(from, _)| *from == last) {
+        if to == start {
+            return true;
+        }
+        if !path.contains(&to) {
+            path.push(to);
+            if close_path(edges, path) {
+                return true;
+            }
+            path.pop();
+        }
+    }
+    false
+}
+
+/// Moves together the slot holders of one project that wait only for each other (FR-009). Every
+/// phase keeps its count, so its bound does not matter.
+fn exchange(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
+    let waits = waiting(board, |item, open| {
+        movable(board, item, open)
+            .filter(|_| open.holds_slot)
+            .map(|w| ((item.project.clone(), open.phase, w.to), w.since))
+    });
+    let mut projects: BTreeMap<String, BTreeMap<(Phase, Phase), usize>> = BTreeMap::new();
+    for ((project, from, to), group) in waits {
+        if let Some(at) = first(group) {
+            projects.entry(project).or_default().insert((from, to), at);
+        }
+    }
+    for edges in projects.values() {
+        for start in Phase::ALL {
+            let mut path = vec![start];
+            if close_path(edges, &mut path) {
+                let next = path.iter().cycle().skip(1);
+                let chain: Vec<usize> = path
+                    .iter()
+                    .zip(next)
+                    .filter_map(|(from, to)| edges.get(&(*from, *to)).copied())
+                    .collect();
+                for at in chain {
+                    apply(board, at, now, changes);
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Applies the pending moves until none is admissible and says what changed, in order: returns
+/// first, then slots given back, then forward moves (FR-008), and when no phase has room the
+/// circles (FR-009). A forward move never puts a phase over its limit, a return never over its
+/// bound. It ends: each round gives one slot back or makes moves, and a move clears its want.
 pub fn settle(board: &mut Board, now: i64) -> Vec<Change> {
     let mut changes = Vec::new();
     loop {
         take_slots(board, &mut changes);
-        if !give_slot(board, &mut changes) && !move_one(board, now, &mut changes) {
+        if !move_one(board, true, now, &mut changes)
+            && !give_slot(board, &mut changes)
+            && !move_one(board, false, now, &mut changes)
+            && !exchange(board, now, &mut changes)
+        {
             return changes;
         }
     }
@@ -1017,6 +1409,9 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
     let open = item.open()?;
     if !open.blocks.is_empty() {
         return None;
+    }
+    if let Some(want) = open.want.filter(|w| w.cause.is_return()) {
+        return Some(WaitCause::Phase { phase: want.to });
     }
     if paused(board, item) || (!open.holds_slot && !ready(board, item)) {
         return Some(WaitCause::Dependency);
@@ -1033,16 +1428,37 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
             .as_ref()
             .is_some_and(|after| !startable_after(board, after))
             .then_some(WaitCause::Dependency),
-        Phase::Ci => match checks {
+        // In IMPLEMENT only an item that returned and is reported again waits for its checks.
+        Phase::Ci | Phase::Implement => match checks {
             Checks::Pending => Some(WaitCause::Checks),
             Checks::NoChecks => Some(WaitCause::NoChecks),
             Checks::Failed => Some(WaitCause::ChecksFailed),
             Checks::Unreadable(reason) => Some(WaitCause::GithubUnreadable { reason }),
             Checks::Green | Checks::NotReported => None,
         },
-        Phase::Plan | Phase::Implement | Phase::ReviewShip => None,
+        Phase::Plan | Phase::ReviewShip => None,
     }
 }
 
+/// Whether `item` needs a live worker session (FR-030): in PLAN and IMPLEMENT, unless its work
+/// there is done or judged, a user is asked about its failed checks, or its worker is lost.
+/// `judged` is what the last [`observe`] said of its report.
+pub fn wants_session(item: &Item, judged: Judged) -> bool {
+    let lost = [
+        BlockCause::BounceLimit,
+        BlockCause::WorkerFailed,
+        BlockCause::WorkerStopped,
+        BlockCause::WorkspaceLost,
+    ];
+    item.open().is_some_and(|open| {
+        matches!(open.phase, Phase::Plan | Phase::Implement)
+            && open.want.is_none()
+            && judged != Judged::Unread
+            && !lost.iter().any(|cause| open.blocks.contains(cause))
+    })
+}
+
+#[cfg(test)]
+mod returns;
 #[cfg(test)]
 mod tests;

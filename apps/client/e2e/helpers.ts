@@ -159,7 +159,7 @@ export const boardTask = (id: string, phase: string, position: number, extra: Re
 
 /**
  * Gives the mock's first coordinator (`coord-1`) the board of the contract's scenario (#2814 FR-062):
- * an item in every phase and ending, every mark and cause, and IMPLEMENT full at `1/1`. The same
+ * an item in every phase and ending, every mark and cause, IMPLEMENT over its limit and CI full. The same
  * rows are checked against the orchestrator (`ws_board_contract.rs`).
  */
 export async function seedBoard(page: Page): Promise<void> {

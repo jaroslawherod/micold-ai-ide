@@ -190,6 +190,37 @@ impl<'a> Terminal<'a> {
     /// `run`, with a timeout of your own — a probe that is *expected* to be killed by a limit needs
     /// longer than one that is expected to answer at once.
     pub async fn run_within(&mut self, cmd: &str, budget: Duration) -> String {
+        match self.try_run_within(cmd, budget).await {
+            Some(out) => out,
+            None => panic!(
+                "{cmd:?} did not finish within {budget:?}.\n--- screen ---\n{}\n{}",
+                self.screen.all(),
+                self.stuck_evidence()
+            ),
+        }
+    }
+
+    /// The container's processes, the daemon's log and the memory evidence, for a command that did
+    /// not answer.
+    fn stuck_evidence(&self) -> String {
+        format!(
+            "--- container processes ---\n{}\n--- daemon log ---\n{}\n{}",
+            String::from_utf8_lossy(
+                &runtime_cmd(dialect().program)
+                    .args(["exec", &self.container, "ps", "-ef"])
+                    .output()
+                    .map(|o| o.stdout)
+                    .unwrap_or_default()
+            ),
+            std::fs::read_to_string(&self.log).unwrap_or_else(|e| format!("<unreadable: {e}>")),
+            memory_kill_evidence(&self.container),
+        )
+    }
+
+    /// [`Terminal::run_within`] that returns `None` when the command did not finish in `budget`,
+    /// instead of panicking: for a probe whose shell may be killed along with the process the limit
+    /// stopped (#2834).
+    pub async fn try_run_within(&mut self, cmd: &str, budget: Duration) -> Option<String> {
         let nth = SENTINEL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed) + 1;
         let sentinel = format!("{SENTINEL_STEM}E{nth}");
         // `echo ""` between the command and the sentinel guarantees the sentinel starts a line of
@@ -217,7 +248,7 @@ impl<'a> Terminal<'a> {
         let deadline = Instant::now() + budget;
         loop {
             if let Some(at) = self.screen.sentinel_line(&sentinel) {
-                return self.screen.output(&baseline, at);
+                return Some(self.screen.output(&baseline, at));
             }
             let remaining = deadline.saturating_duration_since(Instant::now());
             match tokio::time::timeout(remaining, self.conn.next()).await {
@@ -230,20 +261,7 @@ impl<'a> Terminal<'a> {
                     "the daemon closed the connection while running {cmd:?}\n{}",
                     memory_kill_evidence(&self.container)
                 ),
-                Err(_) => panic!(
-                    "{cmd:?} did not finish within {budget:?}.\n--- typed ---\n{typed:?}\n\
-                     --- screen ---\n{}\n--- container processes ---\n{}\n--- daemon log ---\n{}",
-                    self.screen.all(),
-                    String::from_utf8_lossy(
-                        &runtime_cmd(dialect().program)
-                            .args(["exec", &self.container, "ps", "-ef"])
-                            .output()
-                            .map(|o| o.stdout)
-                            .unwrap_or_default()
-                    ),
-                    std::fs::read_to_string(&self.log)
-                        .unwrap_or_else(|e| format!("<unreadable: {e}>")),
-                ),
+                Err(_) => return None,
             }
         }
     }
@@ -311,11 +329,39 @@ pub fn memory_kill_evidence(container: &str) -> String {
         "cat",
         "/sys/fs/cgroup/memory.events",
     ]));
+    // Where the container's memory stood, and what held it: a limit that leaves the daemon no room
+    // shows as `current` at `max` with the bytes in `file` or `shmem`, which is not reclaimed.
+    let usage = run(runtime_cmd(dialect().program).args([
+        "exec",
+        container,
+        "sh",
+        "-c",
+        "echo current=$(cat /sys/fs/cgroup/memory.current) max=$(cat /sys/fs/cgroup/memory.max); \
+         grep -E '^(anon|file|shmem|file_dirty|file_writeback) ' /sys/fs/cgroup/memory.stat",
+    ]));
     let kernel = run(Command::new("sh").args([
         "-c",
         "sudo -n dmesg 2>/dev/null | grep -iE 'oom|killed process' | tail -n 20",
     ]));
-    format!("--- {container} memory.events ---\n{events}\n--- kernel OOM lines ---\n{kernel}")
+    format!(
+        "--- {container} memory.events ---\n{events}\n--- memory usage ---\n{usage}\n\
+         --- kernel OOM lines ---\n{kernel}"
+    )
+}
+
+/// How many processes the kernel has killed in the container's memory cgroup (`oom_kill` of its
+/// `memory.events`), or 0 when it cannot be read.
+pub fn oom_kills(container: &str) -> u64 {
+    runtime_cmd(dialect().program)
+        .args(["exec", container, "cat", "/sys/fs/cgroup/memory.events"])
+        .output()
+        .ok()
+        .and_then(|o| {
+            String::from_utf8_lossy(&o.stdout)
+                .lines()
+                .find_map(|l| l.strip_prefix("oom_kill ")?.trim().parse().ok())
+        })
+        .unwrap_or(0)
 }
 
 pub fn runtime_cmd(program: &str) -> Command {

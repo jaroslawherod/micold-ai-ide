@@ -88,6 +88,11 @@ export const BLOCK_KEY: Record<BlockCause, MessageId> = {
   dependency: "board.block.dependency",
   project_unselected: "board.block.projectUnselected",
   project_removed: "board.block.projectRemoved",
+  bounce_limit: "board.block.bounceLimit",
+  worker_failed: "board.block.workerFailed",
+  worker_stopped: "board.block.workerStopped",
+  workspace_lost: "board.block.workspaceLost",
+  pr_closed: "board.block.prClosed",
 };
 
 /** The message of what an item waits for. `github_unreadable` reads the reason's own text (`ciReasonKey`). */
@@ -97,4 +102,5 @@ export const WAIT_KEY: Record<Exclude<WaitCause["cause"], "github_unreadable">, 
   no_checks: "board.wait.noChecks",
   checks_failed: "board.wait.checksFailed",
   dependency: "board.wait.dependency",
+  machine: "board.wait.machine",
 };

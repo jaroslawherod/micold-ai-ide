@@ -71,6 +71,15 @@ impl Limits {
             Phase::ReviewShip => Some(self.review_ship),
         }
     }
+
+    /// The bound of `phase` for a returning item: only IMPLEMENT has an overflow (FR-014).
+    pub fn bound(&self, phase: Phase) -> Option<u32> {
+        let limit = self.of(phase)?;
+        Some(match phase {
+            Phase::Implement => limit.saturating_add(self.return_overflow),
+            _ => limit,
+        })
+    }
 }
 
 /// The install's defaults: what holds in a project without overrides, and the global cap.
