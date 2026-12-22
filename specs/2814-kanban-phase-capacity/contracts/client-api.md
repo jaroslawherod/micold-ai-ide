@@ -40,6 +40,9 @@ daemon link protocol nor as an agent tool; the enumeration test covers them.
 | `decision` | `{ kind, by?, at, merging, error? }`; kind `auto` has no `by` | M3 |
 | `review_overdue`, `merged_without_approval` | | M3 |
 
+`WaitCause` gains in M3 `decision`, `github_review`, `github_rule`, `merge_refused` and `draft`: the first thing the merge
+of an item in REVIEW/SHIP needs.
+
 `ProjectBoard` (new entity, keyed by project; snapshot list `project_boards`): the effective limits and rules, which of
 them are the project's own, `global_cap`, and from M3 `require_approval`. Upserted when a value changes. Counts are not in
 it: the client counts the `Task` rows, all of which are in the snapshot.

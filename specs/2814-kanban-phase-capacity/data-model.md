@@ -112,8 +112,8 @@ MoveCause   = Started | FastPath | Planned | Reported | Green | Merged
             | NewHead | Behind | RejectedToTodo | Rejected | ...endings
 BlockCause  = Question | Dependency | ProjectUnselected | ProjectRemoved                (M1)
             | BounceLimit | WorkerFailed | WorkerStopped | WorkspaceLost | PrClosed     (M2)
-WaitCause   = Phase(Phase) | Machine | Checks | NoChecks | GithubUnreadable(CiReason) | Dependency | GithubReview
-            | GithubRule | MergeRefused
+WaitCause   = Phase(Phase) | Machine | Checks | NoChecks | GithubUnreadable(CiReason) | Dependency | Decision
+            | GithubReview | GithubRule | MergeRefused | Draft
 Limits      = { plan, implement, ci, review_ship, max_ci_bounces, return_overflow,
                 review_reminder_hours, fast_path_label, no_checks_green }
 ```

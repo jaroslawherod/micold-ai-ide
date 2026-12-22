@@ -180,3 +180,18 @@ that it was written first.
 - Red: not test-first. They were written after `db/decisions.rs`; their first run failed only for a column missing in the board's
   query, which is no red of the behaviour.
 - Green: orchestrator suite 887 of 888 (the missing fixture), then store_, merge_gate and board 331 of 331, on both dialects.
+
+## M3, T044 to T046, T050 to T052: the merge gate and the client API
+
+- Tests: 21 more in `tests/orchestrator/merge_gate.rs` over a fake GitHub that can act between two steps, `ws_viewer.rs`
+  (an operator), one scenario of 18 steps and a push of the new causes in `board-scenarios.json`, the enumeration test.
+- Red: not test-first. `merge_gate.rs` and its tests were written together, the code first; every test of the run passed at its
+  first run. Reds seen: the scenario, `unknown_type` for `decide_task` before `classify.rs` knew it, and then a real fault: the feed
+  read an item and its decision at two moments, so a client saw a rejected item still in REVIEW/SHIP. `board()` reads in one
+  transaction now. `a_users_decision_takes_the_place_of_an_automatic_one_without_a_claim` failed once the runtime's own decision
+  ended with the setting on; it switches the approval off now, as that decision exists only there.
+- Green: orchestrator suite 909 of 909 on both dialects; client and protocol jest green; clippy for the workspace clean.
+
+## M3, T042: K3
+
+- Compiles; the fake GitHub's merge, close and ready answers have a unit test. Neither a red nor a green run on kind was seen.
