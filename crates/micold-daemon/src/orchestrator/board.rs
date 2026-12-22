@@ -9,6 +9,7 @@ use micold_core::orchestrator::board::{
     BlockCause, Change, DecidedPr, DecisionKind, Gate, ItemState, Judged, MoveCause, Phase,
     PrFacts, PrResult,
 };
+use micold_core::orchestrator::message::MAX_BODY_BYTES;
 use micold_core::orchestrator::pr_monitor::PrState;
 use micold_core::orchestrator::CoordinatorStore;
 use micold_core::protocol::messages::CoordinatorCallError;
@@ -16,7 +17,7 @@ use serde_json::{json, Value};
 
 use super::db::board::{bounce_request, Advanced, Loaded, Reads};
 use super::db::queue::{Failure, StoredTask};
-use super::messages::{ask_bounces, store_event, store_event_for, Pointer};
+use super::messages::{ask_bounces, clipped, store_event, store_event_for, Pointer};
 use super::queue::{internal, refusal, task_value, QueueEnv};
 
 /// The longest plan, in bytes (FR-021, `too_large`).
@@ -262,7 +263,9 @@ fn tell_returned(
     let failed = matches!(cause, "checks_failed" | "checks_still_failed");
     let reports = board.reports(&task.task.id).iter();
     let prs: Vec<Value> = reports
-        .filter(|r| r.failing && failed || r.review.is_some() || r.conflict)
+        .filter(|r| {
+            r.failing && failed || r.review.is_some() || r.conflict || r.behind && cause == "behind"
+        })
         .map(|r| {
             json!({
                 "pr": r.failure.pr,
@@ -270,13 +273,15 @@ fn tell_returned(
                 "checks": if r.failing { json!(r.failure.checks) } else { json!([]) },
                 "review": r.review.as_ref().and_then(|v| v.url.clone()),
                 "conflict": r.conflict,
+                "behind": r.behind,
             })
         })
         .collect();
     let note = Some(cause)
         .filter(|c| *c == "changes_requested")
         .and_then(|_| board.decisions(&task.task.id).last())
-        .filter(|d| d.decision.kind == DecisionKind::Changes)
+        // The one that brought it back now: an older note was about another commit.
+        .filter(|d| d.decision.kind == DecisionKind::Changes && d.finished_at == Some(task.since))
         .and_then(|d| d.note.clone());
     let next = match cause {
         "changes_requested" if note.is_some() => {
@@ -287,7 +292,9 @@ fn tell_returned(
             "fix what failed, push, then call report_pr again; a check without a name here is on \
              the pull request's page"
         }
-        "conflict" => "bring the branch up to date with its base, push, then call report_pr again",
+        "conflict" | "behind" => {
+            "bring the branch up to date with its base, push, then call report_pr again"
+        }
         _ => "do what the review asks, push, then call report_pr again",
     };
     let body = json!({
@@ -309,9 +316,28 @@ fn tell_returned(
         key,
         RETURNED_EVENT,
         &format!("your item is back: {}", cause.replace('_', " ")),
-        &body.to_string(),
+        &with_note(body),
     )?;
     Ok(pointer)
+}
+
+/// `body` as text, its `note` cut where the whole is too long for a message: cutting the text would
+/// leave no JSON.
+fn with_note(mut body: Value) -> String {
+    loop {
+        let text = body.to_string();
+        let over = text.len().saturating_sub(MAX_BODY_BYTES);
+        let note = match body["note"].as_str() {
+            Some(note) if over > 0 => note,
+            _ => return text,
+        };
+        let kept = clipped(note, note.len().saturating_sub(over + 3));
+        body["note"] = if kept.is_empty() {
+            Value::Null
+        } else {
+            json!(format!("{}…", kept.trim_end_matches('…')))
+        };
+    }
 }
 
 /// The unit of `task` and its session; none for a unit without one.
@@ -469,7 +495,11 @@ fn tell_overdue(
         "project": task.task.project,
         "seconds": task.review.seconds(env.now),
         "waits_for": if on_github { "github" } else { "decision" },
-        "next": "the user sees it under Needs you: nothing to do for you",
+        "next": if on_github {
+            "tell the user: the pull request waits for a review or another rule on GitHub"
+        } else {
+            "tell the user: the owner has to decide about it in Micold"
+        },
     });
     store_event(
         &env.message_env(),
@@ -545,7 +575,7 @@ fn tell_decided(
         &format!("{ITEM_DECIDED_EVENT}:{id}"),
         ITEM_DECIDED_EVENT,
         &format!("decided: {}: {}", d.decision.kind.as_str(), task.task.title),
-        &body.to_string(),
+        &with_note(body),
     )
 }
 

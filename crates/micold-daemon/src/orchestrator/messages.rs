@@ -844,7 +844,7 @@ pub fn record_parent_input(
 
 /// `text` cut to at most `max` bytes on a character boundary: the record keeps the start of a
 /// longer input.
-fn clipped(text: &str, max: usize) -> &str {
+pub(super) fn clipped(text: &str, max: usize) -> &str {
     let mut end = text.len().min(max);
     while !text.is_char_boundary(end) {
         end -= 1;

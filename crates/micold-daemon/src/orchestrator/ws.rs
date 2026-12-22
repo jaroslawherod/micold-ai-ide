@@ -1864,7 +1864,11 @@ impl Connection {
                     let why = "only the owner changes whether a merge needs an approval";
                     self.may_approve(id, why)?;
                 }
-                let actor = self.actor();
+                // The switch of the approval is recorded with the user (#2814 FR-048).
+                let actor = match patch.require_approval {
+                    Some(_) => self.decider().0,
+                    None => self.actor(),
+                };
                 let changed = project.trim().to_owned();
                 // What a running session's order carries: the token, the git author, the
                 // environment names. Placements, prompts and the like leave it alone (#2614).
