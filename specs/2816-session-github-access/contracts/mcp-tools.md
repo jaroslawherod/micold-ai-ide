@@ -62,6 +62,6 @@ Arguments: `project`, `title`, `body`, `repository` as above, and `confirmation_
 | `access_missing` | no usable token |
 | `github_unavailable` | a read got no answer, or GitHub limited the rate |
 
-`invalid_argument` and `unknown_repository` come from `repository_of` in `pr_watch.rs`, whose messages gain the list. New rows in `crates/micold-core/src/mcp/errors.rs`: `access_missing` (M1), `several_repositories` (M1 only, above), `github_unavailable` and `issue_unknown` (M3).
+`invalid_argument` and `unknown_repository` come from `repository_of` in `pr_watch.rs`, whose messages gain the list. New rows in `crates/micold-core/src/mcp/errors.rs`: `access_missing` (M1), `several_repositories` (M1 only, above), `github_unavailable` and `issue_unknown` (M2).
 
 All but `github_unavailable` come before any request for the issue reaches GitHub, and before any prompt. A worker is refused both tools; it has `gh`.

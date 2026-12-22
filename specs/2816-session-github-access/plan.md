@@ -26,7 +26,7 @@ A start that cannot commit or push is refused before anything is created, with e
 
 **Constraints**: orchestrator state must survive, daemon state may be lost; no credential in a transcript, ledger, audit log, log or answer
 
-**Scale/Scope**: 3 milestones, each one PR with its own kind test
+**Scale/Scope**: 2 milestones, each one PR with its own kind test
 
 ## Constitution Check
 
@@ -47,7 +47,7 @@ One deviation, the size of milestones, is in Complexity Tracking.
 
 ### Milestones
 
-The tasks unit cuts the tasks. The order is fixed: M2 and M3 use M1's decision.
+The tasks unit cuts the tasks. The order is fixed: M2 uses M1's decision.
 
 **M1. One-repository workers work, or are refused with the reason** (US1.1, 1.2, 1.4; US2; US3.1, 3.2)
 
@@ -60,20 +60,17 @@ The tasks unit cuts the tasks. The order is fixed: M2 and M3 use M1's decision.
 
 *Until M2 merges*, a worker over several repositories would pass this check and still get no token: `provision_workspace_of` sends no order. M1 therefore refuses every start on a project with several repositories, with the code `several_repositories` ([contract](contracts/mcp-tools.md)). Such starts work today, without GitHub access, so this takes them away between the two merges. The guide says so, and M2 removes the refusal.
 
-**M2. Several repositories, separation and secrecy** (US1.3, US3.3 for workers, US5.1 to 5.3)
+**M2. Several repositories, separation, secrecy and coordinator issues** (US1.3, US3.3, US4, US5.1 to 5.4)
 
 1. The access project of an order (R5); `WorkspaceAccess`, `WorkspaceHold`; the socket request with a repository; `several_repositories` removed.
 2. The socket's peer check, and the new `session-exec` wrapper at both session spawn sites (R7).
 3. `SecretMask` at the four places of R10, subagent transcripts included.
 4. The guide's list of sessions with access, and the remaining risks.
+5. The fixed author for a session in a state area (R8).
+6. `get_issue`, `create_issue`, the `Issue` confirmation in daemon and client, the audit entries.
+7. The guide for the issue tools. The closing statement of FR-021 is the close unit's.
 
-**M3. Coordinators read and file issues** (US4, US3.3 for coordinators, US5.4)
-
-1. The fixed author for a session in a state area (R8).
-2. `get_issue`, `create_issue`, the `Issue` confirmation in daemon and client, the audit entries.
-3. The guide; the closing statement of FR-021.
-
-M3 needs nothing from M2. If two PRs are preferred, M3 can join M2.
+*Cut by the tasks unit*: the owner asked for two milestones where possible, so the coordinator issue tools that the plan first cut as an M3 are part of M2. They need nothing from the rest of M2, and its tasks are the last block of M2 (T039 to T048), so a split into three PRs stays cheap if the owner prefers it.
 
 ### Requirements to design
 
@@ -82,20 +79,20 @@ M3 needs nothing from M2. If two PRs are preferred, M3 can join M2.
 | FR-001, FR-004 | existing hand-over, proven by the M1 test; [data-model](data-model.md) `AuthorAccess` | M1 |
 | FR-002 | R5, R6; [link contract](contracts/link-and-socket.md) | M2 |
 | FR-003 | R7; socket peer rule | M2 |
-| FR-005 | R8 | M3 |
-| FR-006, FR-007, FR-023 | R9; [tools contract](contracts/mcp-tools.md) | M3 |
+| FR-005 | R8 | M2 |
+| FR-006, FR-007, FR-023 | R9; [tools contract](contracts/mcp-tools.md) | M2 |
 | FR-008, FR-009, FR-010 | R1; `access_missing`; stored refusal | M1; several repositories refused as such until M2 |
 | FR-011 | R1; `start_capacity` | M1 |
 | FR-012 | R2 | M1 |
 | FR-022 | R3, R4 | M1 |
-| FR-013, FR-014 | units-derived access project; hold before resume | M1 one repository, M2 several, M3 coordinators |
+| FR-013, FR-014 | units-derived access project; hold before resume | M1 one repository, M2 several and coordinators |
 | FR-015 | names only in every new type | all |
-| FR-016 | audit table in data-model | M1 hand-over actor, M3 filing |
+| FR-016 | audit table in data-model | M1 hand-over actor, M2 filing |
 | FR-017 | R10 | M2 |
 | FR-018 | `TaskRow.start_refusal`, `BoardItem.tsx`, `en.json`, `pl.json`, `platform/docs.ts` | M1 |
 | FR-019 | `docs/user-guide/coordinators.md`, `daemon-configuration.md`, `projects.md` | all |
 | FR-020 | *Test strategy* | all |
-| FR-021 | closing statement naming the M1 test | M3 |
+| FR-021 | closing statement naming the M1 test | close unit |
 
 ### Test strategy
 
@@ -121,8 +118,8 @@ Kind tests:
 | M2 | two projects on one daemon: each uses its own token, and the other's socket is denied | fails: the socket answers |
 | M2 | search of transcript, ledger, audit log and logs after the token was put in a prompt and in a worker's `report_done`, and after the worker's shell printed it with `gh auth token` | fails: found in the first two |
 | M2 | recorded tool-output lines holding the token, written to the session's transcript and to a subagent's file beside it; the daemon restarts and both are masked | fails: found in both |
-| M3 | read an issue; file with allow, decline and no answer; an unselected project; the commit author in the state area; the audit log has `issue.created` with the coordinator as actor | fails: no such tool |
-| M3 | the coordinator's daemon restarts: its next commit in the state area has the fixed author, and it reads and files an issue again | fails: no such tool |
+| M2 | read an issue; file with allow, decline and no answer; an unselected project; the commit author in the state area; the audit log has `issue.created` with the coordinator as actor | fails: no such tool |
+| M2 | the coordinator's daemon restarts: its next commit in the state area has the fixed author, and it reads and files an issue again | fails: no such tool |
 
 The secrecy test puts the token in a prompt because CI cannot sign Claude in: the real CLI records a prompt in its transcript without a model call. A model running a tool that prints the token cannot be shown on kind for the same reason. The shell row meets FR-020's words but proves no masking, because a shell's output is not stored (R10). The recorded lines prove the scrub before a resume, and daemon tests with recorded CLI events and hooks prove the rest. This is a deviation from FR-020, risk 6.
 
@@ -182,7 +179,7 @@ docs/user-guide/{coordinators,daemon-configuration,projects}.md
 
 ## Risks and open points
 
-1. **Owner decisions pending**: D1 to D5 and D10 to D14 in the ledger. D1, D5 and D13 shape M1, D3, D10, D11 and D14 M2, and D2 and D4 M3.
+1. **Owner decisions pending**: D1 to D5 and D10 to D14 in the ledger. D1, D5 and D13 shape M1, and D2, D3, D4, D10, D11 and D14 M2.
 2. **FR-003 against a hostile agent on the same daemon** is not fully met (R7). The owner should accept the documented risk or ask for a user or pod per session, which is separate work.
 3. **FR-017 "before it is stored"** is not met for the CLI's own transcript file: the plain value is there until the turn ends. It stays after the turn when the daemon stops in the middle of one: until the resume, or for good if the session never resumes or the token was replaced meanwhile. Only Claude Code's files are scrubbed; those of Codex, Copilot, Pi and OpenCode are not (R10). The guide states each case.
 4. **`gh` against the fake GitHub** is unproven (R11). It is M1's first task because every kind test needs it.

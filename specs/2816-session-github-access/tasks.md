@@ -1,0 +1,189 @@
+---
+description: "Task list for #2816: GitHub access and git identity for workers and coordinators"
+---
+
+# Tasks: GitHub access and git identity for workers and coordinators
+
+**Input**: `specs/2816-session-github-access/` (spec.md, plan.md, research.md, data-model.md, contracts/, quickstart.md)
+
+**Prerequisites**: plan.md, spec.md
+
+**Tests**: Constitution I: every behaviour has a failing test written before its implementation. Each test task says what it fails on. Each milestone has its own kind test that fails without the milestone's change (FR-020); the failing run is recorded in the ledger before the change is built.
+
+**Documentation**: Constitution VII: each milestone updates the user guide in its own PR.
+
+**Platform**: Linux pods and the web client on Chromium, Firefox and Safari. New text is plain text and links.
+
+**i18n**: Every new text a user reads goes into `apps/client/src/i18n/en.json` and `pl.json` under dotted keys (`coordinator.board.refusal.token`), never inline.
+
+**Credentials**: No task may write a token value into a transcript, ledger, audit log, log, refusal or answer. Tests use the fake GitHub's `fake-good*` tokens, and compare by name.
+
+**Organization**: by phase. A phase holds the tasks of one milestone (see *Milestones*). `[US<n>]` is the user story of spec.md.
+
+## Format: `[ID] [P?] [Story] Description`
+
+- **[P]**: can run in parallel (different files, no dependency on an unfinished task)
+- Paths are from the repository root. "Seen red" means the test was run before the code it covers and failed for the reason the task names; the output goes into the ledger's `gates`.
+
+---
+
+## Phase 1: Setup, the observed bug on unchanged code (M1)
+
+**Purpose**: Record what the code does today, before any change. Its result decides whether the hand-over needs a fix (research R12).
+
+- [ ] T001 [US1] Write the User Story 1 kind test and run it on unchanged daemon and orchestrator code, recording the result. Creates the `access` suite: `crates/micold-e2e/tests/access/main.rs` and `crates/micold-e2e/tests/access/worker.rs`, laid out like `crates/micold-e2e/tests/tokens/main.rs`; the `[[test]] access` entry in `crates/micold-e2e/Cargo.toml` (`autotests` is off); `access` in `KNOWN_SUITES` and in the `case` that sets `want_tokens` in `scripts/e2e-kind.sh`; an `access` shard in `.github/workflows/ci.yml` (the `tokens` shard is near its time limit, research R11). It adds only the support the test needs: `GET /repos/{owner}/{name}` answering `permissions` per token in `crates/micold-e2e/src/fake_github.rs`, and `gh` reaching the fake (R11: a TLS listener with a test CA, `api.github.com` pointed at it in the daemon pods, the CA trusted there, in `deploy/helm/micold/ci/tokens.yaml`; fallback `gh`'s `http_unix_socket`). The test: a project with a token and an author; `start_task`; in the worker's own session shell `gh auth status`, a commit with `git log -1 --format='%an %cn'` equal to the project's author, `git merge origin/main` after the base moved, and `git push` of the task's branch recorded by `pushes()`; the audit log has `token.handed` with actor `coordinator:<id>`. Run it with `MICOLD_E2E_SUITES=access scripts/e2e-kind.sh`; with no kind in the sandbox, push this commit alone with the `run-e2e` label so the PR's `access` shard runs it. Record in the ledger which assertions failed and why (the actor assertion is expected to fail; a failure of `gh`, the commit, the merge or the push means the hand-over is broken)
+- [ ] T002 [US1] Only if T001's `gh auth status`, commit, merge or push assertion failed: fix the defect it found, in `crates/micold-daemon/src/task_tokens.rs`, `crates/micold-daemon/src/gh_shim.rs`, `crates/micold-daemon/src/credential_config.rs` or `crates/micold-daemon/src/git_credential.rs`, with a unit test that fails first; then T001 passes except for the actor. Otherwise tick it with the note "not needed: the gap is G1 (spec Background), the refusal is the fix" and write that in the ledger
+
+---
+
+## Phase 2: Foundational, the decision and its inputs (M1)
+
+**Purpose**: The pure decision, the daemon's author fact and the wire types every later task uses. Nothing here is observable alone; it ships with Phase 3.
+
+### Tests first
+
+- [ ] T003 [P] [US2] Core unit tests, seen red: every row of the decision in `crates/micold-core/src/orchestrator/access.rs` (`#[cfg(test)] mod`; this task also adds the `pub mod access;` line in `crates/micold-core/src/orchestrator/mod.rs` and an empty `access.rs`, so the tests compile and fail by assertion): `decide` refuses on any `Missing` and never on `NotVerified`; one refusal holds every gap; `AccessRefusal.missing` is never empty; "An author needs a non-empty name and email" (name only and email only are missing); a repository not on github.com is `Present` with no gap; `TokenGap` carries names and never a value. In `crates/micold-core/src/mcp/errors.rs` tests: the `access_missing` example of `contracts/mcp-tools.md` round-trips, and its message names no daemon
+- [ ] T004 [P] [US2] Core unit tests, seen red: in `crates/micold-core/src/orchestrator/placement.rs` `placement::author` over candidates that pass every check but room, answering `Present`, `Missing` or `NoneEligible` for full, ineligible and mixed daemons; with no project author only candidates with `git_author` are offered; in `crates/micold-core/src/orchestrator/facts.rs` a `DaemonFacts` without the field reads `git_author` false, and a change of it changes `StructuralKey`
+- [ ] T005 [P] [US2] Daemon test, seen red: `crates/micold-daemon/tests/orchestrator/git_author_fact.rs` (a new module of that suite): the fact is true only when `[git] config_file` has non-empty `user.name` and `user.email`, false for a machine user's own git configuration, and a config change is reported at once (`config_watch.rs`); only the boolean is sent
+
+### Implementation
+
+- [ ] T006 [US2] Implement in `crates/micold-core/src/orchestrator/access.rs` the types and `decide` of `data-model.md` (`ItemState`, `TokenGap`, `RepositoryAccess`, `AuthorAccess`, `ProjectAccess`, `AccessRefusal`, `MissingItem`), filling the file T003 created. T003 passes
+- [ ] T007 [US2] Add `git_author: bool` (`#[serde(default)]`, default false) to `DaemonFacts` and `StructuralKey` in `crates/micold-core/src/orchestrator/facts.rs`, `Candidate.git_author` and `placement::author` in `crates/micold-core/src/orchestrator/placement.rs`; raise `PROTOCOL_VERSION` in `crates/micold-core/src/protocol/version.rs`. T004 passes
+- [ ] T008 [US2] Compute and report the fact from `[git] config_file` alone (`git config --file`, both keys non-empty; false for any runtime kind other than container and Kubernetes) in `crates/micold-daemon/src/facts_readings.rs` and `crates/micold-daemon/src/git_identity.rs`; keep `git_identity::missing_for` as it is. T005 passes
+- [ ] T009 [US2] Wire types: rows `access_missing` and `several_repositories` in `crates/micold-core/src/mcp/errors.rs`; optional `access: AccessRefusal` on `CoordinatorCallError`; optional `start_refusal: AccessRefusal` on `TaskRow` in `crates/micold-core/src/client_api/messages.rs`; regenerate the client API types with `scripts/api-types.sh` and commit the result
+
+**Checkpoint**: the decision, the fact and the types exist and are unit tested.
+
+---
+
+## Phase 3: User Stories 2, 1 and 3 for one repository (Priority: P1) 🎯 MVP (M1)
+
+**Goal**: A worker over one repository can commit, push and use `gh`; a start that cannot work is refused before anything is created, with the reason, on the board and in `start_capacity`; access survives a lost daemon.
+
+**Independent test**: `MICOLD_E2E_SUITES=access scripts/e2e-kind.sh`: the User Story 1, 2 and 3 tests pass; before this phase's code the refusal tests fail.
+
+### Tests first
+
+- [ ] T010 [US2] Kind tests in `crates/micold-e2e/tests/access/refusal.rs`, run on the code of T006 to T009 only; (a) to (d) are recorded red, (e) is a control that passes by design: (a) token missing, author missing and both: refused `access_missing` naming every item, no worktree, branch or session, the task still queued; the setting saved, the next `start_task` starts with no restart; (b) a project with no author and two daemons, one with an author: every worker lands on that daemon and commits as that daemon's author, repeatedly and also when the other daemon has more room, and with it full the refusal is `no_capacity`; (c) a token GitHub rejects, and GitHub not answering (the start is not refused for it); (d) a project with several repositories is refused `several_repositories` and nothing is created (M2 replaces this test); (e) negative control: a user's session on a project with no token and no author on a daemon with no author starts, and the same checks fail in it
+- [ ] T011 [US3] Kind tests in `crates/micold-e2e/tests/access/restart.rs`, recorded red where they can fail: T001's checks again in a resumed worker after the daemon's pod is deleted, and in a new worker after the pod and its volume are deleted (the orchestrator's records alone); the audit log has `token.handed` with the coordinator as actor
+- [ ] T012 [US2] Daemon and orchestrator tests in `crates/micold-daemon/tests/orchestrator/access_gate.rs`, seen red: the refusal comes before any `StartOps` call and before `queue::claim`; the refusal order is selection and queue rules, `access_missing`, then `no_capacity`; GitHub's answers map to states (push true is present; 401 rejected; push false, 404, 410 and a 403 without a rate-limit message cannot push; no answer in 30 s, 429, a rate-limited 403 and 5xx are not verified; repositories asked in parallel under one 30 s limit; no cache); the stored refusal is kept for a refused start and cleared on start, cancel or a refusal for another reason, on both SQL stores; a coordinator's `create_worktree` on a project with the token or author missing is refused `access_missing` and creates nothing; `ChosenToken::Unsaved` and `Ambiguous` (two tokens match the owner, none mapped) are missing and the reason says to choose one; an older daemon that cannot take a per-task token is not eligible for placement, gets no order and no token, and the refusal is placement's own; the `token.handed` actor is `coordinator:<id>` for a start; `start_capacity` with a project answers the shape of `contracts/mcp-tools.md` (a project outside the selection is `project_not_assigned`, a worker is refused) and without a project answers as today; a contract test pins that `create_worktree` takes `project` and `branch` and no daemon; `several_repositories` is refused before the access check
+- [ ] T013 [US2] Client tests, seen red: a Jest test `apps/client/src/features/coordinators/BoardItem.test.tsx` of the refusal reason for each missing item with its links (the project's settings; for the author also the daemon configuration's user-guide page); a catalog test that every new dotted key exists in both `en.json` and `pl.json`; a Playwright spec `apps/client/e2e/stack/coordinator-start-refusal.spec.ts` of the refused board item
+
+### Implementation
+
+- [ ] T014 [US2] Migration `0027_start_refusal.sql` in `crates/micold-daemon/migrations/sqlite` and `crates/micold-daemon/migrations/postgres`: `queue_tasks.start_refusal`, nullable JSON of `AccessRefusal`; set, read and clear it in `crates/micold-daemon/src/orchestrator/db/queue.rs` as `data-model.md` says (a record of the last attempt: a saved setting does not clear it, the next `start_task` does)
+- [ ] T015 [US2] `crates/micold-daemon/src/orchestrator/project_access.rs`: the token check per repository on github.com (`TokenService::resolve_for_repository`, then `GET /repos/{owner}/{name}` through `GhRest`, one 30 s limit with `github_writes::TIMEOUT`, no cache) producing a `ProjectAccess`; `ChosenToken::None`, `Unsaved` and `Ambiguous` are missing
+- [ ] T016 [US2] The gate: in `crates/micold-daemon/src/orchestrator/coordinator_calls.rs` (`start_worktree`, the one path of `start_task`, `serve_queue` and `create_worktree`) and `crates/micold-daemon/src/orchestrator/queue.rs`, refuse with `access_missing` before anything is created and before `queue::claim`, store the refusal on the task, and refuse every project with several repositories with `several_repositories` first (`contracts/mcp-tools.md`). T012 passes for these parts
+- [ ] T017 [US2] Placement by author (FR-022): when the project has no author, `crates/micold-daemon/src/orchestrator/start_flow.rs` and `crates/micold-daemon/src/orchestrator/link_start.rs` hand `start_unit` only candidates with `git_author`, so its order, room and next-candidate loop stay unchanged and `no_capacity` keeps its meaning; an older daemon counts as having none
+- [ ] T018 [US2] `start_capacity` with an optional `project` argument: the tool definition in `crates/micold-core/src/mcp/tools.rs`, the call routed to the orchestrator in `crates/micold-daemon/src/mcp/tools.rs`; `admit` is the verdict of the same decision `start_task` takes; with no eligible daemon the author is `not_verified` and `reason` is the placement's
+- [ ] T019 [US5] The hand-over's audit actor (FR-016): `token.handed` names the token, the project and the actor `coordinator:<id>` for a start (`orchestrator` for a re-hold), in `crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/projects.rs` and `crates/micold-daemon/src/orchestrator/link_start.rs`; no value in the entry. T001 and T011's actor assertions pass
+- [ ] T020 [US2] Configure a token and an author in the existing tests that start workers (plan risk 5), so the refusal does not break them: `crates/micold-e2e/tests/coordinator/harness.rs` and the `crates/micold-e2e/tests/coordinator` suite, and `apps/client/e2e/stack/coordinator-*.spec.ts` (`coordinator-children`, `coordinator-harness`, `coordinator-journey`, `coordinator-prs`, `coordinator-queue`, `coordinator-worker`) with `apps/client/e2e/stack/coordinatorSteps.ts`
+- [ ] T021 [US2] The board's reason (FR-018): `apps/client/src/features/coordinators/BoardItem.tsx` shows `TaskRow.start_refusal` in the user's language with a link to the project's settings, and for a missing author also the daemon configuration's user-guide page (`apps/client/src/platform/docs.ts`); new dotted keys in `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`; no inline text. T013 passes
+- [ ] T022 [US2] User guide for M1 (FR-019, Constitution VII): `docs/user-guide/coordinators.md` (which sessions get GitHub access and an author, what an `access_missing` refusal means, `start_capacity` with a project, and that until M2 merges a project with several repositories is refused `several_repositories`, which takes away starts that work today without access), `docs/user-guide/daemon-configuration.md` (the daemon's author and that placement prefers daemons that have one) and `docs/user-guide/projects.md` (token and author settings, and that a fine-grained token's `permissions` can describe the user's role and not the token's scope, so a read-only one may pass the check). No new page, so `docs/SUMMARY.md` is unchanged
+- [ ] T023 [US1] Close the milestone: run the cheap checks (`scripts/gate.sh`, `scripts/autopilot/scoped-gate.sh`), confirm the `access` kind suite is green with T001, T010 and T011, label the PR `run-e2e`, and confirm the `access` shard and the `tokens` shard (the `coordinator` suite is affected by T020) are green in CI; record the red runs of T001, T010 and T011 and the green run in the ledger. Quickstart §B steps 1 to 4 and the visual pass of the refused board item (light and dark, English and Polish, three browsers) are the close unit's, with the Playwright spec of T013 standing in on each PR
+
+**Checkpoint**: M1 is on `main`: one-repository workers have access or are refused with the reason.
+
+---
+
+## Phase 4: User Stories 1, 3 and 5, several repositories, separation and secrecy (Priority: P1) (M2)
+
+**Goal**: A worker over several repositories gets each repository's own token; no session can use another project's token; no record shows a token's value.
+
+**Independent test**: `MICOLD_E2E_SUITES=access scripts/e2e-kind.sh`: the several-repository, separation and secrecy tests pass; they fail on the code of M1.
+
+### Tests first
+
+- [ ] T024 [P] [US5] Core unit tests, seen red, in `crates/micold-core/src/secret_mask.rs` (a `#[cfg(test)] mod`; this task also adds `pub mod secret_mask;` in `crates/micold-core/src/lib.rs` and an empty file, so the tests compile and fail by assertion): overlapping values, values of the same length, a replaced value kept while the session is listed, matches overwritten with the same number of `*` so offsets stay valid
+- [ ] T025 [US1] Kind tests in `crates/micold-e2e/tests/access/repos.rs`, recorded red on M1's code: a project with two repositories, each push with its own token and `gh` with that repository's; again after a restart of the daemon; the M1 test that refuses several repositories (T010 d) is replaced by this one
+- [ ] T026 [US5] Kind tests in `crates/micold-e2e/tests/access/secrecy.rs`, recorded red: two projects on one daemon, each using its own token and the other's socket denied; a search of transcript, ledger, audit log and logs for the token after it was put in a prompt, in a worker's `report_done`, and after the worker's shell printed it with `gh auth token`; recorded tool-output lines holding the token written to the session's transcript and to a subagent's file beside it, the daemon restarted, both masked. Plan risk 6 says what this does not prove for a tool the model runs
+- [ ] T027 [US1] Daemon tests in `crates/micold-daemon/tests/orchestrator/workspace_access.rs`, seen red: the access project of an order (R5) during a start and derived from the stored unit afterwards, `rehold_locations` and `rehold_project` using it; `WorkspaceProvision.access` and `WorkspaceHold` (a hold for a unit the daemon does not have is `NotFound` and holds nothing; the restart order is location orders, workspace holds, then the project list); socket requests (`get` with one grant, `get host/owner/name` with several, a bare `get` with several refused naming the repository, the host compared without case, a trailing `.git` ignored); peers (a descendant of a bound session, a registered git child, any other peer gets `error this session has no access to that task`); a double-forked `git` and `gh` get their own session's token, once in a terminal session and once in a structured one; a missing CLI still gives today's spawn error; a project with several repositories where one has no usable token is refused `access_missing` naming that repository; a token replaced or removed while a worker runs reaches the workspace's grants by token name; the hooks' deny plan is rebuilt from `WorkspaceHold`'s worktrees; a re-hold writes `token.handed` with actor `orchestrator`
+- [ ] T028 [US5] Daemon tests in `crates/micold-daemon/tests/secret_mask.rs`, seen red: the in-place scrub of the transcript under a concurrent append; of a subagent's file on `SubagentStop`; at turn end and before a resume; never of a path outside the CLI's configuration directory (a reported path is used only when it resolves to a regular file inside it); structured events masked before they enter the stream and so before they are saved; the saved terminal history snapshot masked; the arguments of every `CoordinatorCall` and every audit detail masked against all stored token values; the audit entry `token.handed` names token and project and holds no value
+
+### Implementation
+
+- [ ] T029 [US5] Trial of the `PostToolUse` hook that replaces a tool's output (R10, first task of that work): a throwaway probe against the installed CLI, not committed as code. Write the result into `specs/2816-session-github-access/research.md` R10 and its Unverified list. If the CLI supports it for every tool and writes the replaced text, add a failing case for it to `crates/micold-daemon/tests/secret_mask.rs` first, then implement the hook in `crates/micold-daemon/src/hooks.rs` as part of T036; if not, no code and no test
+- [ ] T030 [US1] Link types: `WorkspaceAccess` (`task_id`, `git_identity`, `grants`) and `RepositoryGrant` (`repository` as `host/owner/name`, `token: Option<HandedToken>`, `Debug` redacted through `SecretToken`) in `crates/micold-core/src/work_order.rs`; optional `access` on `ClientMsg::WorkspaceProvision` and the new `ClientMsg::WorkspaceHold` (`req`, `unit`, `session`, `worktrees`, `harness`, `access`) in `crates/micold-core/src/protocol/messages.rs` and `crates/micold-core/src/protocol/routing.rs`; the capability `workspace-access/1`; raise `PROTOCOL_VERSION` in `crates/micold-core/src/protocol/version.rs`
+- [ ] T031 [US1] The access project of an order (R5): derive it from the stored unit (`UnitRecord`'s project, `UnitWorkspace.sources`, the unit's daemon and session) in `crates/micold-daemon/src/orchestrator/directory.rs`, `crates/micold-daemon/src/orchestrator/projects.rs` and `crates/micold-daemon/src/orchestrator/link.rs`; `provision_workspace_of` sends the order; `rehold_locations` and `rehold_project` use the derivation; send `WorkspaceHold` after a restart. Remove the `several_repositories` refusal, its row and the assertions on it in T010 (d) and T012 (T025 replaces them). Remove it from `crates/micold-daemon/src/orchestrator/coordinator_calls.rs`, `crates/micold-daemon/src/orchestrator/queue.rs`, `crates/micold-core/src/mcp/errors.rs` and `start_capacity`; `access_missing` now names the repository without access
+- [ ] T032 [US1] Daemon side of the grants: hold them before the session is created or resumed, handle `WorkspaceHold` (rebuild the directory arguments and the hooks' workspace deny plan from its worktrees) in `crates/micold-daemon/src/state.rs` and `crates/micold-daemon/src/server.rs`; a token change or removal reaches a workspace's grants by token name, as it reaches a location's today (`crates/micold-daemon/src/task_tokens.rs`). If T025's restart case shows that a session at a workspace root does not resume by itself after a daemon restart (research, Unverified), make it resume here
+- [ ] T033 [US1] The task socket's repository request: `get <host>/<owner>/<name>` in `crates/micold-daemon/src/task_tokens.rs`; the credential helper sends git's `path` (`crates/micold-daemon/src/credential_config.rs`, `crates/micold-daemon/src/git_credential.rs`, `credential.<base>.useHttpPath=true`); the `gh` shim sends the origin of `$PWD` (`crates/micold-daemon/src/gh_shim.rs`); a task with several grants refuses a bare `get` and says to run in a repository's directory; the author variables are the project's
+- [ ] T034 [US5] The peer check (FR-003, R7): `SO_PEERCRED` pid, walk `/proc/<pid>/stat` parents to a registered session root, answer only when that session is bound to the task; register the daemon's own git children by pid; deny anything else naming no token; in `crates/micold-daemon/src/task_tokens.rs` (`serve`) and `crates/micold-daemon/src/state.rs`
+- [ ] T035 [US5] The `session-exec` wrapper (R7): `crates/micold-daemon/src/session_exec.rs` sets `PR_SET_CHILD_SUBREAPER` and execs the command; dispatched in `crates/micold-daemon/src/main.rs` like `git-credential`; both spawn sites start the session through it (`PtySession::spawn_answering` in `crates/micold-daemon/src/supervisor.rs`, `StructuredSession::spawn` in `crates/micold-daemon/src/structured.rs`), resolving the command in the session's `PATH` before the spawn so a missing CLI still gives today's error; the wrapper's path is a setting of the state, as `relay_exe` is. Check with Claude Code that the adopted children are collected; if zombies pile up the wrapper stays as the parent and collects them. T027 passes
+- [ ] T036 [US5] `SecretMask` in `crates/micold-core/src/secret_mask.rs` (T024 passes) and its use at the daemon's three places: structured events before the stream (`crates/micold-daemon/src/state.rs`, `crates/micold-daemon/src/structured.rs`), the terminal history snapshot before it is written (`crates/micold-daemon/src/history.rs`), and every file Claude Code stores for the session scrubbed in place (`crates/micold-daemon/src/hooks.rs`: on `SubagentStop`, after each turn, at session end and before a resume); the daemon keeps each handed value, replaced ones included, in memory while the session is listed
+- [ ] T037 [US5] The orchestrator's place of the mask: the arguments of every `CoordinatorCall` (messages, plans, task briefs, issue drafts) and every audit detail masked against all stored token values, in `crates/micold-daemon/src/orchestrator/coordinator_calls.rs` and the audit writer. T028 passes
+- [ ] T038 [US5] User guide for secrecy and separation (FR-019, FR-017, Constitution VII): `docs/user-guide/coordinators.md` and `docs/user-guide/daemon-configuration.md` list the sessions with access and drop the `several_repositories` note; the remaining risks stated in the guide: a hostile process of the same user can read another's memory or environment and `gh`'s `GH_TOKEN` while it runs (R7); the CLI's own transcript holds the plain value until the turn ends and after it when the daemon stops mid-turn, for good if the session never resumes or the token was replaced; Codex, Copilot, Pi and OpenCode stores are not scrubbed; a value the agent encodes, splits or writes to a file is not caught
+
+---
+
+## Phase 5: User Story 4, coordinators read and file issues (Priority: P2) (M2)
+
+**Goal**: A coordinator reads an issue by number and files one after the user confirms, with no token in its session; its own commits have the runtime's fixed author.
+
+**Independent test**: the `issues` tests of the `access` suite; they fail on the code before this phase.
+
+### Tests first
+
+- [ ] T039 [US4] Kind tests in `crates/micold-e2e/tests/access/issues.rs`, recorded red: read an issue; file with allow, decline and no answer; an unselected project; the commit author in the state area is the runtime's fixed author whatever the projects' authors; the audit log has `issue.created` with the coordinator as actor; the coordinator's daemon restarts, its next commit has the fixed author and it reads and files an issue again
+- [ ] T040 [US4] Daemon tests in `crates/micold-daemon/tests/orchestrator/issues.rs`, seen red: `get_issue` and `create_issue` for each outcome of `contracts/mcp-tools.md`; the refusals (`project_not_assigned`, `invalid_argument` and `unknown_repository` listing the project's repositories, `access_missing`) come before any request to GitHub and before any prompt; `github_unavailable` for a read with no answer; no request reaches GitHub before an allow; a changed draft asks again and one allow files once; a pull request's number is `not_found`; GitHub with no answer after an allow gives `issue_unknown` and is not repeated; the audit entries `issue.created` and `issue.unknown` name token, project, repository and number and hold no value; sessions in a state area get `GIT_AUTHOR_*` and `GIT_COMMITTER_*` from `state_area::AUTHOR` on every spawn
+- [ ] T041 [US4] Client tests, seen red: a Jest test of the issue confirmation showing repository, title and body; a viewer cannot answer it; every new dotted key exists in `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`
+
+### Implementation
+
+- [ ] T042 [US4] The fixed author for a session in a state area (R8, FR-005): set `GIT_AUTHOR_*` and `GIT_COMMITTER_*` from `state_area::AUTHOR` on every spawn in `crates/micold-daemon/src/state_area.rs` and the spawn path it uses; no order is involved, no project's author reaches it, and a missing project author never stops a coordinator from starting
+- [ ] T043 [US4] The tools in the core: `get_issue` and `create_issue` in `crates/micold-core/src/mcp/tools.rs` (`create_issue` joins `CONFIRMING_TOOLS`, which adds `confirmation_id`); rows `github_unavailable` and `issue_unknown` in `crates/micold-core/src/mcp/errors.rs`; the messages of `repository_of` in `crates/micold-daemon/src/orchestrator/pr_watch.rs` gain the list of the project's repositories
+- [ ] T044 [US4] `crates/micold-daemon/src/orchestrator/issues.rs`: authorize a coordinator for its selected projects only, resolve the repository, read an issue, check a draft, file it with the project's token, and write the audit entries; a worker is refused both tools
+- [ ] T045 [US4] The confirmation: `ConfirmTarget::Issue { repository, title, body }` in `crates/micold-daemon/src/mcp/confirm.rs` and `crates/micold-daemon/src/mcp/tools.rs` (the daemon asks the orchestrator to check the draft, opens the existing confirmation, and on an allow sends the confirmed draft), its client message in `crates/micold-core/src/client_api/messages.rs`, the 60 s and 10 minute rules and the viewer rule of #2349 unchanged; raise `PROTOCOL_VERSION` if the link changes; regenerate the client API types with `scripts/api-types.sh`
+- [ ] T046 [US4] The issue confirmation in the web client: the existing confirmation dialog shows an `Issue` target (repository, title, body) with new dotted keys in `apps/client/src/i18n/en.json` and `apps/client/src/i18n/pl.json`; no new widget. T041 passes
+- [ ] T047 [US4] User guide for issues (FR-019, Constitution VII): `docs/user-guide/coordinators.md` documents `get_issue`, `create_issue`, the confirmation and its outcomes, that a coordinator has no token and commits in its state area as the runtime's fixed author; `docs/user-guide/projects.md` says which setting each tool needs
+- [ ] T048 [US4] Close the milestone: run the cheap checks (`scripts/gate.sh`, `scripts/autopilot/scoped-gate.sh`), confirm the `access` suite is green, label the PR `run-e2e`, confirm the `access` shard is green in CI, and record the red runs of T025, T026 and T039 and the green run in the ledger. Quickstart §B steps 5 to 8 are the close unit's
+
+**Checkpoint**: M2 is on `main`: all five user stories hold.
+
+---
+
+## Phase 6: Polish and close (no milestone)
+
+Changes no code, so the close unit does it in the close PR ([milestones rule 4](../../.claude/skills/speckit-autopilot/tasks/milestones.md)):
+
+- Quickstart §A and §B results: §B steps 1 to 4 and the visual pass for M1, steps 5 to 8 for M2, and step 6 for SC-006 (a coordinator turns "add issue N to the queue" into a task with a matching title; it needs a model, so CI cannot show it).
+- FR-021 (the close unit owns it): say plainly whether the observed bug (a worker with no `gh` login, push or git identity) is covered by an end-to-end test, naming the test (T001 and T010).
+- Tick the tasks; record the owner's confirmation of D1 to D5 and D10 to D14 if given.
+
+---
+
+## Dependencies and order
+
+- Phase 1 first. T002 depends on T001's result.
+- Phase 2 before Phase 3. Within it, T003 to T005 (tests, disjoint files) first, then T006 to T009.
+- Phase 3: tests T010 to T013 first, then T014 to T022; T015 needs T006, T014 needs T009, T016 needs T014 and T015, T017 needs T007 and T008, T018 needs T015, T021 needs T009 and T014, T023 last.
+- M2 depends on M1: T031 removes M1's `several_repositories`, T025 replaces T010 (d).
+- Phase 4: tests T024 to T028 first; T030 before T031 to T033; T034 and T035 need T027; T036 needs T024; T037 needs T028; T038 last of the phase.
+- Phase 5 depends on Phase 4 only for the shared `PROTOCOL_VERSION` and mask (T036, T037): T042 to T047 touch none of Phase 4's behaviour, so if the owner prefers three PRs, T039 to T047 form a third milestone and T048 is split into two close tasks.
+- Parallel: T003, T004, T005 (disjoint files); T024 beside the other Phase 4 tests that name other files.
+
+## Implementation strategy
+
+M1 first: T001 shows the failing run, the decision and the refusal give the board, `start_capacity` and placement, and the one-repository worker is proven by the kind suite. M2 then widens it to several repositories, separates sessions, masks, and adds the issue tools. Tasks inside a milestone are committed one by one with state in the ledger.
+
+## Milestones
+
+Each milestone merges to `main` on its own, through one PR (speckit-autopilot). Two milestones, not three: the owner asked for fewer, larger milestones (milestones.md rules 9 and 11), and one milestone is one PR and one CI run. Both exceed the feature flow's cap of about 15 tasks or 800 changed lines on purpose; the plan's Complexity Tracking records the deviation. Each PR carries the `run-e2e` label.
+
+### M1 — One-repository workers have access, or are refused with the reason 🎯 MVP
+
+- **Tasks**: T001–T023
+- **Deliverable**: a worker started by `start_task` over one repository passes `gh auth status`, commits as the project's author, merges and pushes; a start on a project with no usable token or author is refused `access_missing` before anything is created, naming every missing item, shown on the board in English and Polish and answered by `start_capacity` with a project; a project with no author is placed only on a daemon that has one; access survives a lost daemon; a project with several repositories is refused `several_repositories` until M2
+- **Satisfies**: US1 acceptance scenarios 1, 2, 4; US2 acceptance scenarios 1–10; US3 acceptance scenarios 1, 2; US5 acceptance scenario 1 (audit actor); FR-001, FR-004, FR-008–FR-016, FR-018, FR-019, FR-022; SC-001–SC-004
+- **Verify**: `MICOLD_E2E_SUITES=access scripts/e2e-kind.sh` (or the PR's `access` shard) passes; T001, T010 and T011 were recorded red in the ledger before the code; `scripts/build-lock.sh cargo test -p micold-core` (the new access, placement and facts tests); quickstart §B steps 1–4 in the close PR
+- **Depends on**: —
+- **Tier**: full
+
+### M2 — Several repositories, separation, secrecy and coordinator issues
+
+- **Tasks**: T024–T048
+- **Deliverable**: a worker over several repositories pushes to each with that repository's own token, also after a restart; a session cannot obtain another project's token; no transcript, ledger, audit log or log holds a token's value, also after a worker printed it (with the documented residual risks); a coordinator reads an issue by number and files one after the user's confirmation, with no token in its session, and commits in its state area as the runtime's fixed author
+- **Satisfies**: US1 acceptance scenario 3; US3 acceptance scenario 3; US4 acceptance scenarios 1–6; US5 acceptance scenarios 2–4; FR-002, FR-003, FR-005, FR-006, FR-007, FR-014, FR-015, FR-016, FR-017, FR-019, FR-020, FR-023; SC-005, SC-007
+- **Verify**: `MICOLD_E2E_SUITES=access scripts/e2e-kind.sh` (or the PR's `access` shard) passes; T025, T026 and T039 were recorded red in the ledger before the code; `scripts/build-lock.sh cargo test -p micold-daemon secret_mask`; quickstart §B steps 5–8 in the close PR
+- **Depends on**: M1
+- **Tier**: full

@@ -13,10 +13,20 @@ model: opus
 supervised: false
 worktree_branch: claude/project-thread-v4dqo7
 started: 2026-12-22
-phase: plan
-next_step: "Plan review round 2 (sonnet, the fix diff from round 1's snapshot), dispatched by the orchestrator; when clean, the tasks unit. The owner has still to confirm D1 to D5 and D10 to D14"
+phase: tasks
+next_step: "Tasks review round 1 (opus, rubrics/tasks.md) by the orchestrator, then the design PR (spec, plan, research, contracts, tasks). Three unchecked items in checklists/requirements.md are left for that review. The owner has still to confirm D1 to D5 and D10 to D14"
 prs: []
-milestones: []
+milestones:
+  - id: M1
+    tasks: T001-T023
+    tier: full
+    deliverable: "One-repository workers pass gh auth status, commit, merge and push; a start without a usable token or author is refused access_missing before anything is created (board, start_capacity, placement by author); several repositories refused until M2"
+    state: queued
+  - id: M2
+    tasks: T024-T048
+    tier: full
+    deliverable: "Several repositories each with their own token, sessions separated by a peer check, token values masked in transcripts, ledger and audit log, coordinators read and file issues with a confirmation"
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2816
@@ -33,11 +43,27 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: running
+    state: done
     gates:
       - gate: plan-artifacts
         status: run
-        result: "plan, research, data-model, 2 contracts, quickstart written; named paths checked; plan review round 1 (opus) CHANGES, all fixed; round 2 pending"
+        result: "plan, research, data-model, 2 contracts, quickstart written; named paths checked; plan review round 1 (opus) CHANGES, all fixed; round 2 (sonnet) CLEAN, 1 MINOR fixed"
+  - id: TASKS
+    unit: Tasks 2816
+    model: sonnet
+    effort: medium
+    executes: unit
+    state: done
+    gates:
+      - gate: speckit-analyze
+        status: run
+        result: "1 CRITICAL, 5 HIGH, 8 MEDIUM, 4 LOW; all CRITICAL and HIGH fixed except F1 (spec wording of FR-003, FR-017, FR-020 against the plan's risks 2, 3, 6: for the owner, before M2)"
+      - gate: tasks-fresh-review
+        status: excluded
+        reason: "a cloud unit has no Agent tool; the orchestrator runs tasks review round 1 (opus, rubrics/tasks.md)"
+      - gate: doc-set-complete
+        status: run
+        result: "scripts/check-doc-set-complete.sh origin/main HEAD: complete"
 decisions:
   - id: D1
     phase: clarify
@@ -108,7 +134,7 @@ decisions:
   - id: D12
     phase: plan
     question: "How many milestones, against the constitution's task-size gate?"
-    answer: "3 (M1 one repository and refusal, M2 several repositories and secrecy, M3 coordinator issues); M3 may join M2. Deviation recorded in Complexity Tracking. To be confirmed by the owner"
+    answer: "2 after the tasks unit (M1 one repository and refusal, M2 several repositories, secrecy and coordinator issues; the plan first cut M3 for the issues and let it join M2, the owner asked for as few as possible). Deviation recorded in Complexity Tracking. To be confirmed by the owner"
     by: agent-resolved
     evidence: "owner requirement: fewer, larger milestones; plan.md Milestones"
   - id: D13
@@ -123,6 +149,18 @@ decisions:
     answer: "Not for a tool the model runs: CI has no Claude sign-in. Kind scrubs recorded tool-output lines in a transcript and a subagent file, daemon tests cover the rest. To be confirmed by the owner"
     by: agent-resolved
     evidence: "plan review round 1 F3; crates/micold-daemon/src/state.rs covered: a shell's output is never saved; plan.md risk 6"
+  - id: D15
+    phase: tasks
+    question: "How many milestones, after the owner's request for as few as possible?"
+    answer: "2: M1 T001-T023 (one repository, refusal, start_capacity, placement), M2 T024-T048 (several repositories, separation, masking and the coordinator issue tools). The plan's M3 joined M2; plan.md, contracts/mcp-tools.md and D12 corrected, not extended. Both exceed the feature cap of about 15 tasks or 800 lines, recorded in Complexity Tracking. The issue tasks are the contiguous block T039-T047, so a split into three PRs stays cheap. To be confirmed by the owner"
+    by: agent-resolved
+    evidence: "owner requirement: fewer, larger milestones (milestones.md rules 9 and 11); plan.md Milestones, which allowed M3 to join M2"
+  - id: D16
+    phase: tasks
+    question: "How does the first task of M1 run the User Story 1 test on unchanged code when the kind support does not exist yet?"
+    answer: "T001 writes the test and only the support it needs (fake GitHub repos endpoint, gh route, suite wiring), no daemon or orchestrator change, and records its result as red or green; T002 fixes the hand-over only if its access assertions failed"
+    by: agent-resolved
+    evidence: "owner requirement; research R11 and R12"
 reviews:
   - review: Spec review
     round: 1
@@ -148,6 +186,12 @@ reviews:
     snapshot: "8febf90ac412ef6bd28d5d946998982e81332087:27fbcdfca3ef3e5964b8111bf2fe78c61aafee3f"
     head: 5213e01ce6684f1522c72747e17e4b49b3b0c9cb
     verdict: "CHANGES: 3 MAJOR, 3 MINOR; all fixed, one suggested option of F3(c) declined"
+  - review: Plan review
+    round: 2
+    scope: design
+    snapshot: "3c90eea32900c5fa7ceb23b05107c42cb9ca652c:bb48359feac5d991398bca2697c0e8f5c9b983d9"
+    head: 593c73930125a9d9091a19c27a5fa78e77b230cd
+    verdict: "CLEAN: 1 MINOR (contracts/mcp-tools.md pointer below -> above); fixed, no new round"
 declined:
   - milestone: design
     review: Plan review
