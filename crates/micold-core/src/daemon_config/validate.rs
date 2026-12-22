@@ -532,6 +532,7 @@ impl Checker<'_, '_> {
         self.orchestrator_link();
         self.link_listener();
         self.database();
+        self.kanban();
     }
 
     fn at(&mut self, rule: &'static str, path: &str, message: String) {

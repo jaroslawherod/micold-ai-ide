@@ -990,6 +990,7 @@ pub(crate) fn configured(
         auth: config.auth,
         provisioning: config.provisioning,
         limits: config.limits,
+        kanban: config.kanban,
     })
 }
 
@@ -1002,6 +1003,7 @@ pub(crate) struct FileSettings {
     auth: Option<micold_core::daemon_config::Auth>,
     provisioning: Option<micold_core::daemon_config::ProvisioningConfig>,
     limits: Option<micold_core::daemon_config::Limits>,
+    kanban: Option<micold_core::orchestrator::kanban::KanbanFile>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
@@ -1165,6 +1167,7 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     args.auth_file = file.auth;
     args.provisioning_file = file.provisioning;
     args.limits_file = file.limits;
+    args.kanban_file = file.kanban;
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,

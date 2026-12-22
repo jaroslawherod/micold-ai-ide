@@ -63,7 +63,13 @@ impl Default for Limits {
 impl Limits {
     /// The limit of `phase`; TODO has none.
     pub fn of(&self, phase: Phase) -> Option<u32> {
-        unimplemented!("T012")
+        match phase {
+            Phase::Todo => None,
+            Phase::Plan => Some(self.plan),
+            Phase::Implement => Some(self.implement),
+            Phase::Ci => Some(self.ci),
+            Phase::ReviewShip => Some(self.review_ship),
+        }
     }
 }
 
@@ -186,7 +192,7 @@ fn set(
 impl KanbanOverride {
     /// The values that hold in a project with these overrides, or the first field out of range.
     pub fn resolve(&self, defaults: &Limits) -> Result<Limits, InvalidKanban> {
-        unimplemented!("T012")
+        apply(defaults, &self.limits, &self.rules)
     }
 }
 
