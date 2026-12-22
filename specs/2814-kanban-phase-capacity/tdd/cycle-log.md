@@ -205,7 +205,7 @@ that it was written first.
 ## M3: the fixes of review A
 
 - Tests first, commit 4033ace73: 14 new tests in `merge_gate.rs`, four rows in `board/approval.rs`, the audit row in
-  `ws_viewer.rs`; two waits and one wait in existing tests changed, as a failed request is repeated later now.
+  `ws_viewer.rs`; the clock of three existing tests changed, as a failed request is repeated later now.
 - Red on the unfixed code: 13 of the new tests, the audit row and `each_condition_holds_the_merge_with_the_setting_on_and_off`.
   Causes as reviewed: a merge sent at `UNKNOWN`, a claim cleared without a read, a claim that never ends, a request every
   2 s, a draft never ready, `heads_changed` without an open pull request, `prs` empty for `behind`, `client:owner` in the audit log,
@@ -216,5 +216,5 @@ that it was written first.
   was noted on a rejected item.
 - Green: orchestrator suite 923 of 923 on both dialects, before the `DRAFT` state; after it merge_gate, board, ws_viewer and
   pr_monitors 112 of 112; `micold-core --lib orchestrator::` 504 of 504; protocol jest 425 of 425; clippy of the three crates clean.
-- `ws_board_contract` failed in 2 of 12 runs under load, one of them read: `remove_task_dependency` (M2) writes the edge and the
+- `ws_board_contract` failed in 2 of 11 runs under load, one of them read: `remove_task_dependency` (M2) writes the edge and the
   mark in two steps and the feed can see the row between them. Not of these fixes.

@@ -50,7 +50,7 @@ milestones:
     tasks: T047, T053, T056
     tier: full
     deliverable: "M4 UI: the same decisions and the setting in the web client; the coordinator skill stops self-merges"
-    state: pending
+    state: queued
 tasks:
   - id: SPEC
     unit: Spec 2814
@@ -1303,7 +1303,7 @@ decisions:
     phase: milestones
     question: "Does M3 ship the web client's part?"
     answer: "No: T047, T053 and the coordinator skill of T054 are M4 UI, because the milestone was too long for its units. It is safe without them: nothing merges without the owner's approval unless a project switches it off, both over the client API, and merging on GitHub works as before"
-    by: orchestrator
+    by: supervisor
     evidence: "Order of the orchestrating session; tasks.md, Phase 4"
   - id: D62
     phase: milestones
