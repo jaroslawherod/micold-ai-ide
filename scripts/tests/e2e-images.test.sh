@@ -150,10 +150,10 @@ if len(matrix_shards) != 1:
 for name, kv in shards:
     for s in kv["suites"].split(","):
         args = kv.get(s + "_args", "")
-        # By design a shard beside a suite's own: the pod, provisioner, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040), and
+        # By design a shard beside a suite's own: the provisioner, listener and coordinator shards run `ops` again on their own release (#2492 M3, #1957 T040), and
         # the tokens shard runs `restart` whole (~35 s) because its pod-recovery case needs the tokens release (#2309)
         # and must follow the tokens `stateless::` tests on the same cluster (#2473, bug #2621).
-        if not args and ((kv.get("pod_mode") == "1" or kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops" or name == "tokens" and s == "restart"):
+        if not args and ((kv.get("provisioner") == "1" or kv.get("listener") == "1" or kv.get("coordinator") == "1") and s == "ops" or name == "tokens" and s == "restart"):
             suite_args.setdefault(s, [])
             continue
         suite_args.setdefault(s, []).append((name, args))
@@ -192,7 +192,7 @@ PY
 )"
 check "every suite and the matrix run in exactly one kube-e2e shard (a split suite has a filter and its --skip complement)" \
   '[ "$(grep -v "^shards=" <<<"$shards")" = "" ]'
-check "kube-e2e has at least the base, auth, tokens and pod shards" '[ "$(sed -n "s/^shards=//p" <<<"$shards")" -ge 4 ]'
+check "kube-e2e has at least the base, auth and tokens shards" '[ "$(sed -n "s/^shards=//p" <<<"$shards")" -ge 3 ]'
 # #2633: no kind shard's suite step runs past ~10 min: `auth` (25 tests, ~528 s on its own release) is split in two
 # by module, one libtest filter and its `--skip` complement (the guard above proves they cover the whole suite).
 check "the auth suite is split over two kube-e2e shards" \

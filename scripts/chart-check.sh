@@ -2,7 +2,7 @@
 # Check the Helm chart deploy/helm/micold with no cluster (#1981, FR-005, SC-004).
 #
 #   chart-check.sh            helm lint and kubeconform with every ci/*.yaml (ci/default.yaml is
-#                             the defaults), then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults,daemon-pods,provisioner,listener}.test.sh
+#                             the defaults), then the render tests: scripts/tests/chart-{conformance,secrets,exposure,defaults,provisioner,listener}.test.sh
 #   chart-check.sh --image    build Dockerfile.orchestrator and smoke-run it as UID 65532 on a
 #                             read-only root (FR-001); needs docker
 #
@@ -127,13 +127,12 @@ done
 for f in "$CHART"/ci/overlays/*.yaml; do
   [ -e "$f" ] && sets+=("ci/overlays/$(basename "$f")")
 done
-overlay_digest=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
 
 failed=0
 for set in "${sets[@]}"; do
   args=(-f "$CHART/$set")
   case "$set" in
-    ci/overlays/*) args=(-f "$CHART/ci/prod.yaml" -f "$CHART/$set" --set daemons.count=2 --set "daemons.enroll.caSha256=$overlay_digest") ;;
+    ci/overlays/*) args=(-f "$CHART/ci/prod.yaml" -f "$CHART/$set") ;;
   esac
   echo "== $set"
   if ! helm lint --strict "$CHART" "${args[@]}"; then
@@ -155,9 +154,9 @@ for set in "${sets[@]}"; do
   [ "$set" = "$emptydir_exception" ] && continue
   while IFS= read -r volume; do
     case "$volume" in
-      run | tmp | tmp-daemon-[0-9]*) ;;
+      run | tmp) ;;
       *)
-        echo "chart-check: the volume '$volume' is an emptyDir with $set: state must be on a volume (emptyDir is for run, tmp and tmp-daemon-*)" >&2
+        echo "chart-check: the volume '$volume' is an emptyDir with $set: state must be on a volume (emptyDir is for run and tmp)" >&2
         failed=1
         ;;
     esac
@@ -168,7 +167,7 @@ done
 if [ "${CHART_CHECK_CONFORMANCE:-1}" != 0 ]; then
   echo "== conformance"
   # The render tests (#1740): secrets as files, the Services, the default-values invariant.
-  for t in conformance secrets exposure defaults daemon-pods provisioner listener; do
+  for t in conformance secrets exposure defaults provisioner listener; do
     MICOLD_CHART_REQUIRED=1 CHART="$CHART" "$ROOT/scripts/tests/chart-$t.test.sh" || exit 1
   done
 fi

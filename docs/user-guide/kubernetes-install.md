@@ -82,12 +82,13 @@ enrollment reply carries no link address.
 
 ### Daemons in pods of their own
 
-`daemons.mode=pod` (the default) runs the daemons as a StatefulSet `<release>-daemon` instead of sidecars: each pod
-has its own volume, the name `local-<ordinal>`, and dials `<release>-orchestrator-link` over mTLS.
-It needs `link.enabled`, `orchestrator.enroll.enabled`, `daemons.image` and a Secret
-(`daemons.enroll.tokenSecret`) with one enrollment token per pod, keys `token-0`, `token-1`, and the
-CA fingerprint in `daemons.enroll.caSha256`. The pod enrolls on its first start only. Deleting a
-pod leaves the others and the orchestrator running. `pod` is the default; `daemons.mode=sidecar` still selects the sidecars, until a later release removes them.
+The chart runs no fixed daemons. Each daemon is a pod the orchestrator provisions when you add it
+(see [Daemon templates](daemon-templates.md) and [Kubernetes daemons](kubernetes-daemons.md)): it
+has its own volume and dials `<release>-orchestrator-link` over mTLS. Provisioning needs
+`link.enabled`, `orchestrator.enroll.enabled` and `daemons.image` (a shell and git), or an `image`
+on every template. The values `daemons.mode`, `count`, `storage`, `enroll`, `demo`, `resources`,
+`seedImage`, `startGateMode`, `startGateMaxLoad` and `envByIndex` are gone; an upgrade that still
+sets one fails the values check.
 
 ### Daemons you run yourself
 

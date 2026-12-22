@@ -192,7 +192,6 @@ rm -f "$probe"
 # The CA and the link certificate: made once, kept (FR-004), so a recreated cluster trusts the same CA.
 SECRETS="$DATA/secrets"
 secrets_init "$SECRETS" || unwritable "cannot make the generated secrets (is openssl working?)"
-CA_SHA="$(secrets_ca_sha256 "$SECRETS")"
 NODE_DATA=/var/micold-local
 
 # The CloudNativePG manifest: fetched through the pinned installer if missing, before any change to a
@@ -335,8 +334,7 @@ diagnose() {
   "${KC[@]}" -n "$NS" describe pods | tail -n 80 || true
   "${KC[@]}" -n "$NS" logs --all-containers --prefix --tail 40 -l app.kubernetes.io/instance="$RELEASE" || true
 }
-# install [stopped]: the production chart with the local overlay (FR-002). MICOLD_LOCAL_START_GATE
-# (`warn` or `block`, #2449) sets daemons.startGateMode; unset keeps the chart default (the daemon's `warn`, `block` from M5 of #2286).
+# install [stopped]: the production chart with the local overlay (FR-002).
 install() {
   local stopped=()
   # #2657 M4: no orchestrator on the new, empty database before its restore: at start it deletes
@@ -344,7 +342,7 @@ install() {
   [ "${1:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
   if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
     -f "$CHART/ci/prod.yaml" -f "$CHART/ci/overlays/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} \
-    --set "daemons.enroll.caSha256=$CA_SHA" ${MICOLD_LOCAL_START_GATE:+--set "daemons.startGateMode=$MICOLD_LOCAL_START_GATE"} --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
+    --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
     diagnose
     exit 1
   fi

@@ -2,7 +2,7 @@
 
 The orchestrator's end-to-end suites run against the real image and the real Helm chart on a
 throwaway [kind](https://kind.sigs.k8s.io/) cluster. `scripts/e2e-kind.sh` does the whole run, and
-CI's `kube-e2e` job (five shards: `base`, `auth`, `auth2`, `tokens`, `pod`, #2427, #2473, #2633) runs the same script on every change to a `micold-kube` path
+CI's `kube-e2e` job (a shard matrix: `base`, `auth`, `auth2`, `tokens` and others, #2427, #2473, #2633) runs the same script on every change to a `micold-kube` path
 (`.gitattributes`).
 
 ## Run it locally
@@ -28,7 +28,8 @@ The script:
    `gh`) and the fake GitHub (`--target fake-github`), runs `scripts/image-smoke.sh` on the daemon
    image (it fails naming a program of `scripts/image-binaries.list` that the image lacks), loads
    both, applies `deploy/e2e/fake-github.yaml` and upgrades the release with `ci/tokens.yaml` (postgres token
-   store, the client API, three daemon sidecars `local-0`, `local-1` and `local-2`, which announces `sessions` only). The suite (`--test-threads=1`, in
+   store, the client API, the daemon listener) and adds three provisioned daemons through the client API
+   (`scripts/e2e-kind-daemons.sh`; the third announces `sessions` only). The suite (`--test-threads=1`, in
    this order) adds tokens, maps a project, reads the
    issue list, review status and a pull request's files through `/api/ws`, and checks from the
    fake's request log which token each read used and from the logs and the daemon's `/proc` argv and
@@ -196,10 +197,9 @@ Reach the ops port with `kubectl port-forward svc/micold-orchestrator 9090` and
 fakes, access by port-forward, the data binding, the provisioner), no other values source. The database is CloudNativePG,
 the web client is `Dockerfile.web`, and there are **no fixed daemons** (#2838): every daemon is a provisioned pod
 `micold-<id>` (container `daemon`, from a `DaemonInstance` the listener makes, #2689), added through the owner's client API.
-`MICOLD_LOCAL_DAEMONS` is refused. Every daemon container, here and in the `tokens` suite's three (`ci/tokens.yaml`), is
-bounded by the chart's `daemons.resources`: requests `500m` CPU and `512Mi`, limits `4` CPUs and `8Gi` by default; no other
-container gets them (#2317). `chart-local.test.sh` renders the production values with and without the overlay and fails on
-any difference outside the five allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
+`MICOLD_LOCAL_DAEMONS` is refused. A daemon's requests and limits come from its `DaemonTemplate`
+(`daemonTemplates.<name>.roles` in the chart). `chart-local.test.sh` renders the production values with and without the overlay
+and fails on any difference outside the allowed groups; the `local` shard asserts the running pods. The local stack's script tests run with stub
 binaries and need no cluster (`scripts/tests/local-stack-kind.test.sh`,
 `scripts/tests/chart-local.test.sh`, `scripts/tests/local-stack-probe.test.sh`); the live run is
 the `local-a` and `local-b` shards of `kube-prod-e2e` (`scripts/e2e-kind-local.sh`). It adds a provisioned daemon through
@@ -324,14 +324,16 @@ and `kx mise --version` prove them in the provisioned daemon. arm64 is checked a
 
 ## The `tokens` suite, sub-epic B (#2126 M7, T058 to T060, FR-015, FR-021, FR-025, SC-012)
 
-`ci/tokens.yaml` runs three daemon sidecars (`local-0`, `local-1`, `local-2`; containers `daemon-0` to `daemon-2`; `local-2` announces only `sessions` through `MICOLD_LINK_CAPABILITIES`, set per daemon by the chart's `daemons.envByIndex`, so the orchestrator meets a daemon of an older release;
-data dir `/var/lib/micold-daemons/daemon-<i>`, each with its own `/tmp`) in the real daemon image. The suite never starts a fake `claude`:
+The release runs three provisioned daemons (`scripts/e2e-kind-daemons.sh` adds them through the client API, in the
+sessions namespace, each the Deployment `micold-<id>` with its data directory `/var/lib/micold-daemon` on its own volume) in the
+real daemon image; the third announces only `sessions` through `MICOLD_LINK_CAPABILITIES`, set on its Deployment, so the
+orchestrator meets a daemon of an older release. The suite never starts a fake `claude`:
 sessions are terminals, started through `create_session`, so only GitHub is faked. The fake takes
 `--seed owner/repo` (public) and `--seed-private owner/repo` (git answers only a `fake-good*` token;
 `deploy/e2e/fake-github.yaml` seeds `acme/lib`, `globex/app`, `initech/core`, `octo/recovery`; `octo/repo` is public, git serves it without asking the credential helper, so a test that counts tokens needs a private one), and the suite reads
 which token each git request carried from `GET /__requests` (`micold_e2e::fake_github::git_token`).
 
-- `tests/tokens/flow.rs` (A, M3): tokens, mapping, reads through the orchestrator, on `local-0`.
+- `tests/tokens/flow.rs` (A, M3): tokens, mapping, reads through the orchestrator, on the first daemon.
 - `tests/tokens/b_flow.rs` (T058): `acme-token` and `globex-token` by owner; clone, fetch (a terminal
   of the project runs `git fetch origin` with its task's token; the fake's count for the repository
   grows and every new request carries that token; forgetting a project and adding it again finds the
@@ -341,17 +343,17 @@ which token each git request carried from `GET /__requests` (`micold_e2e::fake_g
   no value; no reply, log, argv or environment holds a value (SC-003); ending the sessions empties
   the list and leaves no `micold-tasks-*` directory (SC-004).
 - `tests/tokens/migration.rs` (T059): the same private repository on both daemons; each daemon's
-  `github/token` is seeded by `exec` and the daemon restarted (`kill -TERM 1`; the emptyDir
-  survives), then the suite waits for the token file to go. The token list grows by `daemon-local-N`,
+  `github/token` is seeded by `exec` and the daemon restarted (`kill -TERM 1`; the volume
+  survives), then the suite waits for the token file to go. The token list grows by `daemon-<id>`,
   the registry keeps one row with two placements, and a retry (confirmation deleted, token and
-  marker restored with the same id) changes neither. A terminal on `local-1` survives `local-0`'s
+  marker restored with the same id) changes neither. A terminal on the second daemon survives the first one's
   migrations. A daemon's own sessions end with its process: that is not tested.
-- `tests/tokens/pairs.rs` (T060): `local-2`, a real daemon announcing `sessions` only, clones a
+- `tests/tokens/pairs.rs` (T060): the third daemon, a real daemon announcing `sessions` only, clones a
   public repository (`olden/repo`) and starts a terminal the old way: no error, no token on the fake's
   log, and `get_held_tokens` for it is refused `unsupported` (the client's "needs a newer daemon").
   `Cluster::hold_announcing` links a test daemon that announces another
   protocol version and capability set. Protocol 97 with no capability is online, listed with what it
-  announced, and `get_held_tokens` for it is refused `unsupported` while `local-0` answers; 97 with
+  announced, and `get_held_tokens` for it is refused `unsupported` while the first daemon answers; 97 with
   `work-order/1` lists exactly that; 96 is `needs_update`, never online.
 
 **Daemon git base.** `MICOLD_GITHUB_GIT_URL` (daemon environment; unset in production) points the

@@ -35,7 +35,6 @@ stub kind 'exit 0'
 # STUB_HELM_RC says; the cargo stub fails while a breakage is in force with STUB_BREAK_CARGO_RC
 # (default 1: the suites catch it), else with STUB_CARGO_RC.
 stub helm 'case "$*" in
-  *ci/pod-mode.yaml*) exit "${STUB_HELM_POD_RC:-0}" ;;
   uninstall*) : >"'"$work"'/breakage" ;;
   *"testing.breakage="*) sed -E "s/.*testing.breakage=([A-Za-z]+).*/\1/" <<<"$*" >"'"$work"'/breakage" ;;
 esac
@@ -178,13 +177,7 @@ check "an unknown suite is refused before cluster work" '[ "$rc" -eq 2 ] && grep
 run MICOLD_E2E_SUITES=ops
 check "without tokens selected no extra image is built and ci/tokens.yaml is not installed" '! grep -q "ci/tokens.yaml\|--target daemon\|--target fake-github\|^docker run" "$calls"'
 
-run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1
-check "pod mode (#2492 M3): the daemon image is built and loaded, the release installed with ci/pod-mode.yaml and the StatefulSet awaited" \
-  '[ "$rc" -eq 0 ] && grep -q "^docker build -f .*--target daemon -t micold-daemon:e2e" "$calls" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q -- "--wait" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q "daemons.enroll.caSha256=[0-9a-f]\{64\}" && grep "^helm upgrade .*ci/pod-mode.yaml" "$calls" | grep -q -- "daemons.count=0" && ! grep -q "ci/tokens.yaml\|--target fake-github" "$calls"'
-run MICOLD_E2E_SUITES=ops MICOLD_E2E_POD_MODE=1 STUB_HELM_POD_RC=1
-check "a pod-mode release that does not become ready fails the run, after the shared-pod suites ran" '[ "$rc" -ne 0 ] && grep -q "^cargo test -p micold-e2e --test ops " "$calls" && grep -q "pod-mode release did not become ready" <<<"$out"'
 run MICOLD_E2E_SUITES=ops
-check "pod mode is off by default: no pod-mode install" '! grep -q "ci/pod-mode.yaml" "$calls"'
 check "the provisioner block is skipped visibly without MICOLD_E2E_PROVISIONER (#1957 T040)" \
   'grep -q "provisioner e2e skipped (MICOLD_E2E_PROVISIONER not set)" <<<"$out" && ! grep -q "ci/provisioner.yaml" "$calls"'
 check "the provisioner mode makes the CA and link Secrets ci/provisioner.yaml names (static)" \

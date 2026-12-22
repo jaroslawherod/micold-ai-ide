@@ -26,11 +26,6 @@ secrets_init() {
   chmod 600 "$d"/*.key "$d"/*.crt
 }
 
-# secrets_ca_sha256 <dir>: the public fingerprint daemons pin (lower-case hex).
-secrets_ca_sha256() {
-  openssl x509 -in "$1/ca.crt" -outform DER 2>/dev/null | openssl dgst -sha256 | sed 's/^.*= *//'
-}
-
 # secrets_apply <dir> <kubectl args...>: apply micold-ca and micold-link-tls from the files, through a pipe.
 secrets_apply() {
   local d="$1"; shift

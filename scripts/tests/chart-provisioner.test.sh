@@ -80,18 +80,4 @@ rejects "provisioner.enabled without the enrollment listener is refused" noenrol
 rejects "provisioner.enabled without the link listener is refused" nolink 'provisioner\.enabled needs link\.enabled' \
   "${PG[@]}" --set orchestrator.enroll.enabled=true --set provisioner.enabled=true
 
-if render pods "${PG[@]}" --set provisioner.enabled=true --set daemons.mode=pod --set daemons.count=1 \
-  --set link.enabled=true --set link.tls.secret=lt --set orchestrator.ca.secret=ca \
-  --set orchestrator.enroll.enabled=true --set daemons.image=example/daemon:1 \
-  --set daemons.enroll.tokenSecret=tok \
-  --set daemons.enroll.caSha256=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef; then
-  sts="$work/sts.yaml"
-  awk '/^kind: StatefulSet$/{p=1} p&&/^---$/{p=0} p' "$work/pods.yaml" >"$sts"
-  check "the example StatefulSet renders" "$sts" '^kind: StatefulSet$'
-  refute "FR-019: the StatefulSet has no ServiceAccount" "$sts" 'serviceAccountName'
-  refute "FR-019: the StatefulSet mounts no token" "$sts" 'automountServiceAccountToken: true'
-else
-  fail "provisioner with pod daemons renders ($(cat "$work/pods.err"))"
-fi
-
 finish chart-provisioner

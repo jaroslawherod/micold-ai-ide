@@ -136,7 +136,7 @@ fn toml_string(text: &str) -> String {
     format!("\"{}\"", text.replace('\\', "\\\\").replace('"', "\\\""))
 }
 
-/// The daemon's `daemon.toml`: the same keys `seed-catalog.sh` writes for a kubernetes daemon.
+/// The daemon's `daemon.toml`.
 pub fn config_toml(inputs: &PodInputs<'_>) -> String {
     let mut text = format!(
         "schema = 1\n\n[daemon]\nname = {name}\nid = {id}\nkind = \"kubernetes\"\ndata_dir = \"{DATA_DIR}/daemon\"\n\n\

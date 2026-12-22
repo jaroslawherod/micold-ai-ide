@@ -155,11 +155,10 @@ all "CloudNativePG is applied from the pinned manifest and awaited before helm" 
   'has "$l" "wait deployment/cnpg-controller-manager"' \
   '[ "$(grep -n "cnpg-controller-manager" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "$l" | head -1 | cut -d: -f1)" ]'
 # Install, one step on a new cluster with no dump, the values sources of FR-002.
-sha="$(openssl x509 -in "$data/secrets/ca.crt" -outform DER | openssl dgst -sha256 | sed 's/^.*= *//')"
 [ "$(grep -c '^helm upgrade --install' "$l")" = 1 ] && pass "a new cluster installs in one step" || fail "helm calls: $(grep helm "$l")"
 vals="-f $CHART/ci/prod.yaml -f $CHART/ci/overlays/local.yaml"
-all "the install layers prod.yaml and the local overlay over the chart, pins the CA, runs the capability checks, sets no daemon count" \
-  'has "$l" "helm upgrade --install micold $CHART --kube-context kind-micold-local --namespace micold --create-namespace $vals --set daemons.enroll.caSha256=$sha --set capabilityChecks=true --wait --timeout 10m"' \
+all "the install layers prod.yaml and the local overlay over the chart, runs the capability checks, sets no daemon count" \
+  'has "$l" "helm upgrade --install micold $CHART --kube-context kind-micold-local --namespace micold --create-namespace $vals --set capabilityChecks=true --wait --timeout 10m"' \
   '! has "$l" "daemons.count"' '! has "$l" "enroll.mjs"' \
   '! has "$l" "ci/local.yaml"' '! has "$l" "postgres.password"'
 all "the Secrets are made from files by dry-run and apply, never from a value" \
@@ -244,7 +243,7 @@ all "a new cluster restores the newest dump between the installs" \
   '[ "$(grep -n "^helm upgrade" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "scale deployment.*replicas=0" "$l" | cut -d: -f1)" ]'
 # #2657 M4: the first install starts no orchestrator on the empty database: it would delete the
 # carried token value files whose rows the restore brings back.
-has "$l" "--set daemons.enroll.caSha256=$sha --set capabilityChecks=true --set orchestrator.replicas=0 --wait" \
+has "$l" "--set capabilityChecks=true --set orchestrator.replicas=0 --wait" \
   && pass "a restoring first install starts no orchestrator" || fail "restore helm: $(grep '^helm' "$l")"
 rm -f "$data"/dumps/app-*.dump
 
@@ -397,7 +396,7 @@ has "$tmp/after" "helm upgrade" && pass "a run after a killed holder proceeds" |
 # #2838: fixed daemons are gone. The coordinator's local memory stays 8Gi; MICOLD_LOCAL_DAEMONS is refused for `up` whatever its
 # value, before any change; `down` and `reset` do not read it.
 grep -q 'coordinator: {cpu: {requests: 500m, limits: 500m}, memory: {requests: 8Gi, limits: 8Gi}}' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "local coordinator memory is 8Gi" || fail "local coordinator memory is not 8Gi"
-grep -qE '^  count: 0 ' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && pass "the overlay runs no fixed daemon" || fail "the overlay does not pin daemons.count to 0"
+grep -qE '^  (count|mode|storage|enroll):' "$ROOT/deploy/helm/micold/ci/overlays/local.yaml" && fail "the overlay names a fixed-daemon value" || pass "the overlay runs no fixed daemon"
 for v in 0 1 3 9 02 -1 two 1.5; do
   rm -rf "$tmp/d-bad-home"; mkdir "$tmp/d-bad-home"
   : >"$tmp/d-bad"

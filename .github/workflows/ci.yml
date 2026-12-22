@@ -1110,16 +1110,14 @@ jobs:
     # #2475/#2633: on every code pull request (not a documentation-only one), main and the nightly.
     # #2427: one serial run took ~34 min (builds 8.5, suites 24.6), then three shards of 14, 18 and 21 min, each
     # compiling the images cold (5 to 9 min). #2473 rebalanced the shards by the job times of run 49666620125
-    # (pod 5, base 10, auth 14, tokens 19 min). Each shard pays ~4.5 min before its first test (runner setup, the
+    # (base 10, auth 14, tokens 19 min). Each shard pays ~4.5 min before its first test (runner setup, the
     # image load, the cluster, the chart, compiling micold-e2e), so the work is moved, not split into more shards:
     #   base    ops restart link refusal + the matrix (the placeholders network, ui are listed)   ~10 min
     #   auth    auth, one release: `signin::` and the four `ops::a…` tests (#2633: the suite took 528 s whole)  ~8 min
     #   auth2   auth, one release: the rest (`fresh::`, the other `ops::`, `refresh::`, `sockets::`)          ~8 min
-    #   tokens  restart, then tokens `stateless::` only (453 s, two daemon restarts), then restart's pod-recovery
-    #           case on the tokens release. Pod-recovery passes only after `stateless::` ran on the same cluster
-    #           (without it: "a task was forgotten", run 49658472644, bug #2621), so the two stay together. ~14 min
-    #   pod     ops on the shared-pod release, the other 16 tokens tests (`--skip stateless::`, ~250 s), then
-    #           #2492 M3: the release with daemons.mode=pod (ci/pod-mode.yaml)                    ~11 min
+    #   tokens  restart, then tokens (all of them), coordinator and restart's pod-recovery case on the tokens
+    #           release. Pod-recovery passes only after `stateless::` ran on the same cluster (without it: "a task
+    #           was forgotten", run 49658472644, bug #2621), so the two stay together. ~18 min
     # Each shard has its own cluster and they run in parallel. Every suite and the seeded-breakage matrix still run,
     # in exactly one shard (scripts/tests/e2e-images.test.sh checks it from this matrix).
     needs: [classify, e2e-images]
@@ -1152,14 +1150,6 @@ jobs:
           - shard: tokens
             suites: restart,tokens,coordinator
             matrix: "0"
-            tokens_args: "stateless::"
-          # #2492 M3 (FR-019): the daemons in pods of their own, beside the shared-pod shards; #2473: the tokens
-          # tests other than `stateless::` run here first, on the tokens release, before the pod-mode upgrade.
-          - shard: pod
-            suites: ops,tokens
-            matrix: "0"
-            pod_mode: "1"
-            tokens_args: "--skip stateless::"
           # #1957 T040: the provisioner (ci/provisioner.yaml): a pod daemon added, started, stopped and removed over
           # the client API, and the kube-system refusal with the provisioner token. `ops` runs on the shared release first.
           - shard: provisioner
@@ -1222,7 +1212,6 @@ jobs:
           MICOLD_NO_BUILD_LOCK: "1"
           MICOLD_E2E_SUITES: ${{ matrix.suites }}
           MICOLD_E2E_MATRIX: ${{ matrix.matrix }}
-          MICOLD_E2E_POD_MODE: ${{ matrix.pod_mode || '0' }}
           MICOLD_E2E_PROVISIONER: ${{ matrix.provisioner || '0' }}
           MICOLD_E2E_LISTENER: ${{ matrix.listener || '0' }}
           MICOLD_E2E_LISTENER_PART: ${{ matrix.listener_part }}
