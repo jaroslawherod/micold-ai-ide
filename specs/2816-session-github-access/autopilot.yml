@@ -14,7 +14,7 @@ supervised: false
 worktree_branch: claude/project-thread-r8u166
 started: 2026-12-22
 phase: milestones
-next_step: "M1: T029. Read the CI run of the pushed implementation (access, coordinator, tokens); then tick T003, T004, T013, T014, T029 as the evidence allows; then review A and B"
+next_step: "M1: Review A (code-review high) and Review B (conformance) on PR 2841, then merge; then M2 (T030 onwards)"
 prs:
   - pr: 2833
     purpose: design
@@ -109,6 +109,9 @@ tasks:
       - gate: ci-first-green
         status: run
         result: "run 51146641650 (91641594f, first kind run of the implementation): tokens and coordinator green; access job 157974627251 5 passed, 2 failed. The 5 refusal tests pass, and worker and restart pass on commit, merge, push, author, audit actor, resume and new worker; only the two gh checks failed. Cause: the stack's clones have the origin fake-github, the shim sets GH_HOST to it, and gh does not read GH_TOKEN for a host other than github.com or *.ghe.com (reproduced with the local gh). The checks now name GH_HOST=github.com; the token still comes from the shim"
+      - gate: ci-T029
+        status: run
+        result: "run 51159145137 (f2b9d999e) success, whole run: access 7 passed (job 158021277268), coordinator (T026) and tokens green. PR 2841 mergeable, not behind main"
       - gate: phase-3-tests-2
         status: run
         result: "T017: 2 daemon tests of start_capacity with a project, green (written after the code, not seen red). T018: an older daemon gets no work, no token; seen red with the version check of candidates_for taken out. T019: board and catalog tests seen red before the component (the texts themselves were already in the catalogs)"
@@ -303,19 +306,14 @@ declined:
     finding: "F3(c), first option only: print the token from the worker's shell and search the saved terminal history"
     why: "Proves nothing: only an AI CLI's own terminal is saved, never a shell (crates/micold-daemon/src/state.rs covered). Took the second option, the FR-020 deviation as risk 6, plus a kind test on recorded tool output"
 handover: |
-  Everything of part 4 is pushed: implementation, T017 to T019, T026 to T028, and the fixed lookup of octo/second.
-  Next: T029. Read the CI run of the head commit: the access, coordinator (T026) and tokens shards must be green.
-  This is the FIRST kind run of the implementation, and the first in which worker, restart and placement by author run
-  on a one-repository project. A red there is to be read from its log, not assumed to be the harness.
-  Red evidence in kind is missing for T003, T013 (b) and (d), and T014: see gate red-run-kind-2. Getting it needs a run
-  of the tests without the implementation; the orchestrator decides whether the local red evidence is enough.
-  Seen red without this branch's code being involved: sandbox_real_limits (memory limit, runner), and production path
-  local-a (the cnpg webhook did not answer).
+  M1's tasks T001 to T029 are done and pushed; CI run 51159145137 is green. No review has run.
+  For the reviews: the kind tests for US1 (T003), placement by author and several repositories (T013 b, d) and restart
+  (T014) were never seen red in kind for the right reason, see gate red-run-kind-2. The daemon tests stand in for all but
+  restart, which has no red evidence.
   Facts: this branch has protocol 124 and migration 0028. Running the orchestrator suite leaves *-record files in
   crates/micold-daemon and one busy /bin/sh in a deleted /tmp/.tmp* directory (on main too): delete the files, and kill
   the shells by pid. Playwright's own browsers are not installed: use launchOptions.executablePath
   /opt/pw-browsers/chromium in a temporary config.
-  No review has run. Review A (code-review high) and Review B (conformance) are the orchestrator's, after T029.
 escalation: None.
 followups:
   - "gh in a session of a project on GitHub Enterprise Server is not signed in: the shim sets GH_TOKEN, which gh does not read for such a host (GH_ENTERPRISE_TOKEN); older than #2816: not filed"
