@@ -666,7 +666,7 @@ pub struct PrFacts {
     pub facts_at: i64,
     /// Its head commit.
     pub head: String,
-    /// The start of its newest check run, in a form that sorts by time; empty when it has none.
+    /// The start of its newest failed check, in a form that sorts by time; empty when none failed.
     pub checks_key: String,
     /// The latest review that asks for changes and still stands.
     pub changes_review: Option<String>,
@@ -685,7 +685,7 @@ impl PrFacts {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct PrEvidence {
-    /// The newest check start per head whose checks failed.
+    /// The newest start of a failed check, per head.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub checks: BTreeMap<String, String>,
     /// The reviews that asked for changes.
@@ -697,6 +697,9 @@ pub struct PrEvidence {
     /// The head it last entered REVIEW/SHIP with: another one is a new commit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub green: Option<String>,
+    /// The head it was last reported with, when a read of it judged the report.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reported: Option<String>,
 }
 
 /// The `return_evidence` of an item, by [`PrFacts::key`].
@@ -705,7 +708,8 @@ pub struct PrEvidence {
 pub struct Evidence(pub BTreeMap<String, PrEvidence>);
 
 impl Evidence {
-    /// Adds `other`: an entry never replaces one of another kind; only `green` is overwritten.
+    /// Adds `other`: an entry never replaces one of another kind; only `green` and `reported`
+    /// are overwritten.
     pub fn add(&mut self, other: Self) {
         for (pr, new) in other.0 {
             let held = self.0.entry(pr).or_default();
@@ -715,10 +719,13 @@ impl Evidence {
             if new.green.is_some() {
                 held.green = new.green;
             }
+            if new.reported.is_some() {
+                held.reported = new.reported;
+            }
         }
     }
 
-    /// Whether something in it returned the item: `green` did not.
+    /// Whether something in it returned the item: `green` and `reported` did not.
     pub fn returned(&self) -> bool {
         self.0
             .values()
@@ -734,6 +741,14 @@ impl Evidence {
         self.of(pr)
             .and_then(|e| e.checks.get(&pr.head))
             .is_some_and(|held| pr.checks_key <= *held)
+    }
+
+    /// Whether the head of `pr` changed since the report: failed checks of it that are known are of
+    /// a commit the branch went back to, and no report was refused for them.
+    fn reset_since_report(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.reported.as_ref())
+            .is_some_and(|reported| *reported != pr.head)
     }
 
     fn has_review(&self, pr: &PrFacts, review: &str) -> bool {
@@ -996,7 +1011,8 @@ fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)
     for pr in prs {
         let mut new = PrEvidence::default();
         let mut causes = Vec::new();
-        if pr.ci == Ci::Failing && !facts.evidence.has_checks(pr) {
+        let known = facts.evidence.has_checks(pr) && !facts.evidence.reset_since_report(pr);
+        if pr.ci == Ci::Failing && !known {
             new.checks.insert(pr.head.clone(), pr.checks_key.clone());
             causes.push(MoveCause::ChecksFailed);
         }
@@ -1036,20 +1052,26 @@ fn judge(facts: &Facts) -> Judged {
     Judged::Accepted
 }
 
+/// The heads of the fresh pull requests of `facts`, each as `entry` keeps it.
+fn heads(facts: &Facts, entry: impl Fn(String) -> PrEvidence) -> Evidence {
+    let prs = fresh(facts).into_iter();
+    Evidence(prs.map(|pr| (pr.key(), entry(pr.head.clone()))).collect())
+}
+
 /// The heads an item enters REVIEW/SHIP with.
 fn green_heads(facts: &Facts) -> Evidence {
-    Evidence(
-        fresh(facts)
-            .into_iter()
-            .map(|pr| {
-                let green = PrEvidence {
-                    green: Some(pr.head.clone()),
-                    ..PrEvidence::default()
-                };
-                (pr.key(), green)
-            })
-            .collect(),
-    )
+    heads(facts, |head| PrEvidence {
+        green: Some(head),
+        ..PrEvidence::default()
+    })
+}
+
+/// The heads an item enters CI with.
+fn reported_heads(facts: &Facts) -> Evidence {
+    heads(facts, |head| PrEvidence {
+        reported: Some(head),
+        ..PrEvidence::default()
+    })
 }
 
 /// What `facts` mean for `item` of `board` (FR-006, FR-018, FR-036); none for an ended item. It
@@ -1068,6 +1090,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         Phase::Implement if facts.plan_invalid => Some((Phase::Plan, MoveCause::PlanInvalid)),
         Phase::Implement if facts.reported_at.is_some() && !facts.prs.is_empty() => {
             judged = judge(facts);
+            evidence = reported_heads(facts);
             (judged == Judged::Accepted).then_some((Phase::Ci, MoveCause::Reported))
         }
         phase @ (Phase::Ci | Phase::ReviewShip) => {

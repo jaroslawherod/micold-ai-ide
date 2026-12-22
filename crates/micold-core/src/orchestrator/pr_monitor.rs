@@ -147,7 +147,8 @@ texts!(Mergeable { Unknown => "unknown", Mergeable => "mergeable", Conflicting =
 pub struct PrDetails {
     /// The failing checks with their pages.
     pub checks: Vec<CheckLink>,
-    /// The start of the newest check run (RFC 3339 in UTC, so it sorts by time); empty without one.
+    /// The start of the newest failed check (RFC 3339 in UTC, so it sorts by time); empty when none
+    /// failed. The newest of all checks when the failed one is not among those read.
     pub checks_key: String,
     /// The newest review that still asks for changes.
     pub changes_review: Option<ReviewLink>,
@@ -403,7 +404,7 @@ pub fn read_query(targets: &[PrTarget]) -> String {
         doc.push_str(&format!(
             " pr{i}: repository(owner: {}, name: {}) {{ pullRequest(number: {}) {{ state merged \
              url headRefOid reviewDecision isDraft mergeable mergeStateStatus \
-             latestOpinionatedReviews(first: 20) {{ nodes {{ id state submittedAt url }} }} \
+             latestOpinionatedReviews(first: 20, writersOnly: true) {{ nodes {{ id state submittedAt url }} }} \
              commits(last: 1) {{ nodes {{ commit {{ \
              statusCheckRollup {{ state contexts(first: 100) {{ totalCount nodes {{ __typename \
              ... on CheckRun {{ name status conclusion detailsUrl startedAt }} \
@@ -430,7 +431,7 @@ fn text_of(value: &Value) -> Option<String> {
     value.as_str().map(str::to_owned)
 }
 
-/// The CI, the failing checks and the newest start of a `statusCheckRollup`. With more checks than
+/// The CI, the failing checks and the newest start of these of a `statusCheckRollup`. With more checks than
 /// the page holds, GitHub's overall state speaks for the rest, so a failure among them is no green.
 fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
     let nodes = rollup["contexts"]["nodes"].as_array();
@@ -438,19 +439,16 @@ fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
     if nodes.is_empty() {
         return (Ci::None, vec![], String::new());
     }
-    let newest = nodes
-        .iter()
-        .filter_map(|n| n["startedAt"].as_str().or(n["createdAt"].as_str()))
-        .max()
-        .unwrap_or_default()
-        .to_owned();
+    let start = |n: &Value| text_of(&n["startedAt"]).or_else(|| text_of(&n["createdAt"]));
     let more = rollup["contexts"]["totalCount"]
         .as_u64()
         .is_some_and(|total| total > nodes.len() as u64);
     let rest = rollup["state"].as_str().filter(|_| more);
     let mut failing = Vec::new();
+    let mut failed_at = None;
     let mut unfinished = false;
     for node in nodes {
+        let known = failing.len();
         if let Some(name) = node["name"].as_str() {
             let conclusion = node["conclusion"].as_str().unwrap_or_default();
             if FAILED_RUNS.contains(&conclusion) {
@@ -471,6 +469,9 @@ fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
                 _ => unfinished = true,
             }
         }
+        if failing.len() > known {
+            failed_at = failed_at.max(start(node));
+        }
     }
     let ci = if !failing.is_empty() || matches!(rest, Some("FAILURE" | "ERROR")) {
         Ci::Failing
@@ -479,7 +480,11 @@ fn checks_of(rollup: &Value) -> (Ci, Vec<CheckLink>, String) {
     } else {
         Ci::Passing
     };
-    (ci, failing, newest)
+    let key = match ci {
+        Ci::Failing => failed_at.or_else(|| nodes.iter().filter_map(start).max()),
+        _ => None,
+    };
+    (ci, failing, key.unwrap_or_default())
 }
 
 /// The newest review that asks for changes, of the latest opinion of each reviewer.
