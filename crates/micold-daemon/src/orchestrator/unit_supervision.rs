@@ -65,6 +65,12 @@ struct Row {
     stuck_sent_at: Option<i64>,
     context_full_sent: bool,
     generation: u64,
+    /// Idle on purpose (waiting on CI): not laddered, not stuck.
+    parked: bool,
+    /// The process exited while parked; laddered on unpark.
+    exited_while_parked: bool,
+    /// Unix seconds of the last unpark; activity before it does not count as silence.
+    unparked_at: Option<i64>,
 }
 
 /// The ladder rows of the units this orchestrator supervises.
@@ -103,6 +109,10 @@ impl UnitSupervisor {
     pub fn on_exit(&self, unit: &str, cause: LadderCause, now: i64) -> UnitAction {
         let mut rows = self.rows();
         let row = rows.entry(unit.to_owned()).or_default();
+        if row.parked {
+            row.exited_while_parked |= cause.counts();
+            return UnitAction::None;
+        }
         let (next, step) = ladder_step(row.ladder, cause, now, self.breaker);
         row.ladder = next;
         row.stuck_sent_at = None;
@@ -111,6 +121,40 @@ impl UnitSupervisor {
             LadderStep::Ignore => UnitAction::None,
             LadderStep::Fail => UnitAction::Fail(escalated(unit, &next)),
         }
+    }
+
+    /// Park or unpark `unit` (see [`Self::park`], [`Self::unpark`]).
+    pub fn set_parked(&self, unit: &str, parked: bool, now: i64) -> UnitAction {
+        let pending = {
+            let mut rows = self.rows();
+            let row = rows.entry(unit.to_owned()).or_default();
+            if row.parked == parked {
+                return UnitAction::None;
+            }
+            row.parked = parked;
+            row.stuck_sent_at = None;
+            if parked {
+                return UnitAction::None;
+            }
+            row.unparked_at = Some(now);
+            std::mem::take(&mut row.exited_while_parked)
+        };
+        if pending {
+            self.on_exit(unit, LadderCause::Exited, now)
+        } else {
+            UnitAction::None
+        }
+    }
+
+    /// Park `unit`: an exit is recorded but not laddered, and stuck detection skips it.
+    pub fn park(&self, unit: &str) {
+        self.set_parked(unit, true, 0);
+    }
+
+    /// Unpark `unit` at `now`: the idle clock restarts, and an exit seen while parked is laddered
+    /// now (the returned action).
+    pub fn unpark(&self, unit: &str, now: i64) -> UnitAction {
+        self.set_parked(unit, false, now)
     }
 
     /// The unit stayed up for the stability window: its counter clears.
@@ -125,13 +169,18 @@ impl UnitSupervisor {
         let verdict = {
             let mut rows = self.rows();
             let row = rows.entry(unit.to_owned()).or_default();
+            let mut report = *report;
+            report.parked |= row.parked;
+            report.last_activity_at = report
+                .last_activity_at
+                .max(row.unparked_at.unwrap_or(i64::MIN));
             if now.saturating_sub(report.last_activity_at) <= self.stuck_after {
                 row.stuck_sent_at = None;
             }
-            assess(report, now, self.stuck_after, row.stuck_sent_at)
+            assess(&report, now, self.stuck_after, row.stuck_sent_at)
         };
         match verdict {
-            ActivityVerdict::Healthy => UnitAction::None,
+            ActivityVerdict::Healthy | ActivityVerdict::Parked => UnitAction::None,
             ActivityVerdict::Stuck => {
                 self.rows()
                     .entry(unit.to_owned())
@@ -204,6 +253,7 @@ impl UnitSupervisor {
                         last_activity_at,
                         open_question: summary.paused_on_user
                             || summary.activity == ActivitySignal::AwaitingInput,
+                        parked: false,
                     };
                     self.on_report(&key, &report, env.now)
                 }
@@ -298,7 +348,40 @@ mod tests {
             context_window: 200_000,
             last_activity_at: last,
             open_question: false,
+            parked: false,
         }
+    }
+
+    #[test]
+    fn parked_silence_is_never_stuck_and_an_exit_spends_nothing() {
+        let s = UnitSupervisor::new(BREAKER, 60);
+        s.park("u");
+        assert_eq!(s.on_report("u", &report(0), 15 * 60 + 1), UnitAction::None);
+        assert_eq!(s.on_report("u", &report(0), 99_999), UnitAction::None);
+        for _ in 0..5 {
+            assert_eq!(s.on_exit("u", LadderCause::Exited, 5), UnitAction::None);
+        }
+        assert_eq!(s.ladder("u").failures, 0);
+    }
+
+    #[test]
+    fn unpark_resets_the_idle_clock_and_ladders_a_parked_exit() {
+        let s = UnitSupervisor::new(BREAKER, 60);
+        s.park("u");
+        s.on_exit("u", LadderCause::Exited, 5);
+        assert_eq!(s.unpark("u", 1000), UnitAction::Resume { at: 1010 });
+        assert_eq!(s.ladder("u").failures, 1);
+        assert_eq!(s.on_report("u", &report(0), 1030), UnitAction::None);
+        assert!(matches!(
+            s.on_report("u", &report(0), 1061),
+            UnitAction::Emit(_)
+        ));
+    }
+
+    #[test]
+    fn a_never_parked_unit_unparks_to_nothing() {
+        let s = UnitSupervisor::default();
+        assert_eq!(s.unpark("u", 9), UnitAction::None);
     }
 
     #[test]

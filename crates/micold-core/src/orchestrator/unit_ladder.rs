@@ -131,6 +131,8 @@ pub struct ActivityReport {
     pub last_activity_at: i64,
     /// Whether a question from this unit is open.
     pub open_question: bool,
+    /// The unit is parked: idle on purpose (waiting on CI), neither exited nor stuck.
+    pub parked: bool,
 }
 
 /// What the orchestrator does with a report.
@@ -138,6 +140,8 @@ pub struct ActivityReport {
 pub enum ActivityVerdict {
     /// Nothing to do.
     Healthy,
+    /// The unit is parked: no stuck, no restart, no context check.
+    Parked,
     /// Send the coordinator a `stuck` event.
     Stuck,
     /// Silent for a second window since `stuck`: count a failure, kill, then resume.
@@ -154,6 +158,9 @@ pub fn assess(
     stuck_after: i64,
     stuck_sent_at: Option<i64>,
 ) -> ActivityVerdict {
+    if report.parked {
+        return ActivityVerdict::Parked;
+    }
     let silent = now.saturating_sub(report.last_activity_at);
     if !report.open_question && silent > stuck_after {
         return match stuck_sent_at {
@@ -321,7 +328,19 @@ mod tests {
             context_window: 200_000,
             last_activity_at: last,
             open_question: question,
+            parked: false,
         }
+    }
+
+    #[test]
+    fn a_parked_unit_is_never_stuck_restarted_or_context_full() {
+        let mut r = report(0, Some(199_000), false);
+        r.parked = true;
+        for stuck_sent in [None, Some(1)] {
+            assert_eq!(assess(&r, 99_999, 900, stuck_sent), ActivityVerdict::Parked);
+        }
+        r.parked = false;
+        assert_eq!(assess(&r, 99_999, 900, None), ActivityVerdict::Stuck);
     }
 
     #[test]
