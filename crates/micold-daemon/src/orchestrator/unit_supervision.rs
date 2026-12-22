@@ -455,6 +455,28 @@ mod tests {
             }
         }
 
+        /// The real path: the daemon pushes each restart and the give-up as a catalog row, one
+        /// summary after another, never a `Failed` that skips the ladder.
+        #[test]
+        fn restarts_then_a_give_up_fail_the_unit_with_one_escalated_naming_the_cause() {
+            let r = rig();
+            r.observe("d1", WireLifecycle::Restarting { attempts: 1 }, None, 100);
+            r.observe("d1", WireLifecycle::Restarting { attempts: 2 }, None, 130);
+            assert_eq!(r.state(), UnitState::Running);
+            let failed = WireLifecycle::Failed {
+                reason: "crash loop".into(),
+                attempts: 3,
+            };
+            assert!(matches!(
+                r.observe("d1", failed, None, 200),
+                UnitAction::Fail(_)
+            ));
+            assert_eq!(r.state(), UnitState::Failed);
+            let events = r.messages.list_all().unwrap();
+            assert_eq!(events.len(), 1);
+            assert!(format!("{events:?}").contains("unit.exited"), "{events:?}");
+        }
+
         #[test]
         fn a_give_up_fails_the_unit_with_one_escalated() {
             let r = rig();

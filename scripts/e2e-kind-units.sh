@@ -73,6 +73,15 @@ un_wait_respawn() {
   return 1
 }
 
+# un_dump <unit> <why>: the unit row, the daemon container's log tail and the orchestrator's lines
+# for the unit, on a failed step.
+un_dump() {
+  local pod
+  say "units: DIAG $2: unit row: $(co_psql "select row_to_json(u) from units u where id = $(un_sql_quote "$1")" 2>&1 | cut -c1-500)" >&2
+  pod="$(un_pod "$1" 2>/dev/null)" && say "units: DIAG daemon log ($pod): $(cok logs "$pod" -c daemon --tail=60 2>&1 | cut -c1-400 | tr '\n' '|')" >&2
+  say "units: DIAG orchestrator log for $1: $(k -n "${co_ns:-}" logs deployment/micold-orchestrator --tail=400 2>&1 | grep -F "$1" | tail -40 | cut -c1-400 | tr '\n' '|')" >&2
+}
+
 unit_ladder_steps() {
   local unit="$1" coordinator="$2" pid took n
   say "units: A kill once: resumed after 10 s at the same attempt"
@@ -87,9 +96,9 @@ unit_ladder_steps() {
   [ "$took" -ge 25 ] || un_fail "A resumed after ${took}s, before the 30 s backoff"
   un_kill "$unit"
   for _ in $(seq 1 30); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
-  [ "$(un_unit "$unit" state)" = failed ] || un_fail "A third failure did not fail the unit"
+  [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "third failure"; un_fail "A third failure did not fail the unit"; }
   n="$(un_events "$coordinator" escalated | wc -l)"
-  [ "$n" = 1 ] || un_fail "A $n escalated events, not 1"
+  [ "$n" = 1 ] || { un_dump "$unit" "escalated count"; un_fail "A $n escalated events, not 1"; }
   un_events "$coordinator" escalated | jq -e '.body | contains("unit.exited")' >/dev/null ||
     un_fail "A escalated lost its cause"
 }
