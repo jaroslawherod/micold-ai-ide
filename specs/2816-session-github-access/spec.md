@@ -32,7 +32,7 @@ Found by reading the code at `56f3262dc`; to be confirmed by the first failing e
 | G4 | `start_capacity` answers for memory and load only; it takes no project and says nothing about GitHub access. | `start_capacity` in `mcp/tools.rs` |
 | G5 | No end-to-end test starts a worker with `start_task` and then commits, pushes and runs `gh`. | `crates/micold-e2e/tests/coordinator` |
 
-**Not established:** which gap the observed worker (task b5f534bb) hit. Its symptoms match G1, a project with no usable token and no author on a daemon with no author of its own, but the deployment's settings were not inspected, so G2 or a fault in the hand-over is not ruled out. The plan must not assume the hand-over itself is sound: User Story 1's test decides that.
+**Not established:** which gap the observed worker (task b5f534bb) hit. Its symptoms match G1, a project with no usable token and no author on a daemon with no author of its own, but the deployment's settings were not inspected, so G2 or a fault in the hand-over is not ruled out. The hand-over itself was not sound: no coordinator's worker got a token or an author from its project (research R12), so every such worker lacked them, whatever G1 says of a configured project. M1 fixes it.
 
 ## User Scenarios & Testing *(mandatory)*
 
