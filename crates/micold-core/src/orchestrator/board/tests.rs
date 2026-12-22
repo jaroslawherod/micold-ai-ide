@@ -802,3 +802,25 @@ fn what_an_item_in_ci_waits_for_is_its_checks() {
     let got = wait_cause(&board, &board.items[0], Checks::NotReported);
     assert_eq!(got, Some(WaitCause::Dependency));
 }
+
+#[test]
+fn what_is_full_is_read_back_from_the_refusals_text() {
+    for full in [
+        Full::Phase {
+            phase: Phase::Plan,
+            count: 1,
+            limit: 1,
+        },
+        Full::Phase {
+            phase: Phase::ReviewShip,
+            count: 11,
+            limit: 10,
+        },
+        Full::GlobalCap { count: 8, limit: 8 },
+    ] {
+        let message = format!("{}: wait (now)", full.text());
+        assert_eq!(Full::read(&message), Some(full), "{message}");
+    }
+    assert_eq!(Full::read("every daemon is full (2/2)"), None);
+    assert_eq!(Full::read("no daemon has room"), None);
+}

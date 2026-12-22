@@ -30,6 +30,7 @@ pub mod auth_cli;
 pub mod auth_http;
 pub mod authn;
 pub mod authz;
+pub mod board;
 pub mod ca_files;
 pub mod client;
 pub mod config;
@@ -47,6 +48,7 @@ pub mod enroll_http;
 pub mod facts;
 pub mod feed;
 pub mod github_api;
+pub mod github_writes;
 pub mod handovers;
 pub mod http_min;
 pub mod hub;
@@ -62,6 +64,7 @@ pub mod messages;
 pub mod migrate_daemon;
 pub mod ops;
 pub mod peer;
+pub mod plan_comment;
 pub mod pr_watch;
 pub mod projects;
 pub mod provisioning;
@@ -519,13 +522,17 @@ pub async fn run(
     // read (#2309, FR-015, research D3): a replacement waits here, not ready, for the process it
     // replaces to be gone.
     let data_dir = config.data_dir;
+    let kanban = config.kanban;
     let opened = async move {
         let lock_path = data_dir.join(DATA_LOCK_FILE);
         let lock =
             tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&lock_path))
                 .await
                 .map_err(io::Error::other)??;
-        open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await
+        let opened = open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await?;
+        // The board's defaults (#2814, FR-011), before anything reads a limit.
+        opened.tokens.queue.set_kanban(kanban);
+        Ok(opened)
     };
     if let Some(ops) = &ops {
         shutdown.report_to(Arc::clone(&ops.readiness), Arc::clone(&metrics));

@@ -318,16 +318,26 @@ mod board_scenarios {
         assert_eq!(&serde_json::to_value(&parsed).unwrap(), frame, "{at}");
     }
 
+    /// `value` with a number for each `"$…_at"`, a time the backend makes up.
+    fn timed(value: &Value) -> Value {
+        match value {
+            Value::String(s) if s.starts_with('$') && s.ends_with("_at") => json!(9),
+            Value::Array(items) => items.iter().map(timed).collect(),
+            Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), timed(v))).collect(),
+            other => other.clone(),
+        }
+    }
+
     /// `body` with `id`, as it goes over the socket.
     fn framed(body: &Value) -> Value {
-        let mut frame = body.clone();
+        let mut frame = timed(body);
         frame["id"] = json!(1);
         frame
     }
 
     /// The `changes` message that carries `changes`, each with a `seq`.
     fn changes_frame(changes: &Value) -> Value {
-        let mut changes = changes.clone();
+        let mut changes = timed(changes);
         for (change, seq) in changes
             .as_array_mut()
             .expect("a list")

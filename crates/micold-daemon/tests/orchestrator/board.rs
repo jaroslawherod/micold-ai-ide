@@ -1,0 +1,681 @@
+//! The board service over the stores (#2814 M1, T006, T007): starts and their refusals, moves by
+//! plan, report and checks, marks, endings, what is told and told once, the plan's comment, on both
+//! dialects where the store decides.
+
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Mutex};
+
+use micold_core::github::GithubRepo;
+use micold_core::orchestrator::board::{Full, Phase};
+use micold_core::orchestrator::kanban::KanbanDefaults;
+use micold_core::orchestrator::message::{
+    MessageKind, MessageStore, NewMessage, Outcome, PrRef, StatePatch,
+};
+use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrRead, PrState, Review};
+use micold_core::orchestrator::{
+    CoordinatorId, MemoryUnitStore, NewUnit, TenantId, UnitId, UnitState, UnitStore,
+};
+use micold_daemon::orchestrator::board::{
+    advance, check_report, record_plan, reported, wall_ms, Projects,
+};
+use micold_daemon::orchestrator::db::board::DuePlan;
+use micold_daemon::orchestrator::db::messages::SqlMessageStore;
+use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
+use micold_daemon::orchestrator::db::queue::SqlQueueStore;
+use micold_daemon::orchestrator::db::StoreHandle;
+use micold_daemon::orchestrator::github_writes::{labels, GhRest};
+use micold_daemon::orchestrator::plan_comment::{marker, post_due, Target};
+use micold_daemon::orchestrator::pr_watch::{apply_read, PrEnv};
+use micold_daemon::orchestrator::queue::{
+    boot, claim, close_coordinator, emit_capacity_free, serve, settle, task_branch, QueueEnv,
+};
+use serde_json::{json, Value};
+
+use super::store_support::dialect_handles;
+
+struct World {
+    queue: SqlQueueStore,
+    messages: SqlMessageStore,
+    prs: SqlPrStore,
+    units: Arc<MemoryUnitStore>,
+    now: i64,
+}
+
+fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
+    World {
+        queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
+        messages: SqlMessageStore::new(handle.clone(), TenantId::default()),
+        prs: SqlPrStore::new(handle.clone(), TenantId::default()),
+        units,
+        now: 1_000,
+    }
+}
+
+/// Runs `case` in an empty world on each dialect.
+fn each(case: impl Fn(World)) {
+    for (_, handle, _keep) in dialect_handles() {
+        case(on(&handle, Arc::default()));
+    }
+}
+
+fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefaults {
+    let mut d = KanbanDefaults::default();
+    (d.limits.plan, d.limits.implement) = (plan, implement);
+    (d.limits.ci, d.limits.review_ship) = (ci, review_ship);
+    d
+}
+
+impl World {
+    fn env(&self) -> QueueEnv<'_> {
+        QueueEnv {
+            queue: &self.queue,
+            messages: &self.messages,
+            units: &*self.units,
+            now: self.now,
+        }
+    }
+
+    fn call(&self, coordinator: &str, tool: &str, args: Value) -> Result<Value, String> {
+        serve(
+            &self.env(),
+            coordinator,
+            &["a".to_owned(), "b".to_owned()],
+            &|p| Some(p.to_owned()),
+            &|_| vec!["repo".to_owned()],
+            tool,
+            &args.to_string(),
+        )
+        .map(|(v, _)| v)
+        .map_err(|e| e.code)
+    }
+
+    fn add(&self, project: &str, title: &str, after: Option<&str>) -> String {
+        let args = json!({"project": project, "title": title, "brief": "go", "after": after,
+            "issue": {"number": 7}});
+        let made = self.call("c1", "enqueue_task", args).unwrap();
+        made["id"].as_str().unwrap().to_owned()
+    }
+
+    /// Starts `task` with its unit; the unit's id.
+    fn start(&self, task: &str) -> String {
+        let t = self.queue.get(task).unwrap().unwrap().task;
+        claim(
+            &self.env(),
+            &t.coordinator,
+            std::slice::from_ref(&t.project),
+            task,
+            false,
+        )
+        .unwrap();
+        let unit = NewUnit::new(&t.project, task_branch(task), "d1")
+            .unwrap()
+            .for_coordinator(CoordinatorId::new(&t.coordinator))
+            .with_session(format!("s-{task}"));
+        let unit = self.units.start_unit(unit).unwrap();
+        self.queue.link_unit(task, unit.record.id.as_str()).unwrap();
+        unit.record.id.as_str().to_owned()
+    }
+
+    fn planned(&self, task: &str) -> String {
+        let unit = self.start(task);
+        record_plan(&self.env(), &unit, "first this, then that").unwrap();
+        unit
+    }
+
+    /// Reports pull request `number` of the worker of `task`.
+    fn report(&self, task: &str, number: u64) -> String {
+        let t = self.queue.get(task).unwrap().unwrap();
+        let unit = t.unit.unwrap();
+        let registered = self
+            .prs
+            .register("c1", &t.task.project, "repo", number, Some(&unit), self.now)
+            .unwrap();
+        let Registered::Monitor(m) = registered else {
+            panic!("watched elsewhere");
+        };
+        reported(&self.env(), &unit, wall_ms() - 1).unwrap();
+        m.id
+    }
+
+    fn read(&self, monitor: &str, state: PrState, ci: Ci) {
+        let m = self.prs.get(monitor).unwrap().unwrap();
+        let read = PrRead::Read {
+            state,
+            ci,
+            failing_checks: vec![],
+            review: Review::None,
+            head: Some("h1".to_owned()),
+            url: None,
+        };
+        let env = PrEnv {
+            prs: &self.prs,
+            messages: &self.messages,
+            units: &*self.units,
+            now: self.now,
+        };
+        apply_read(&env, &m, &read).unwrap();
+        self.advance();
+    }
+
+    fn advance(&self) {
+        advance(&self.env(), &Projects::default()).unwrap();
+    }
+
+    fn row(&self, task: &str) -> Value {
+        let listed = self.call("c1", "list_queue", json!({})).unwrap();
+        let rows = listed["tasks"].as_array().unwrap();
+        rows.iter().find(|t| t["id"] == *task).unwrap().clone()
+    }
+
+    fn phase(&self, task: &str) -> String {
+        self.queue
+            .get(task)
+            .unwrap()
+            .unwrap()
+            .phase_text()
+            .to_owned()
+    }
+
+    fn events(&self, kind: &str) -> Vec<(Option<String>, String)> {
+        let all = self.messages.list("c1").unwrap();
+        all.into_iter()
+            .filter(|(m, _)| m.message.event_type.as_deref() == Some(kind))
+            .map(|(m, _)| (m.message.to_session, m.message.request_id))
+            .collect()
+    }
+
+    fn message(&self, kind: MessageKind, unit: &str, outcome: Option<Outcome>, prs: Vec<PrRef>) {
+        let message = NewMessage {
+            coordinator: "c1".to_owned(),
+            kind,
+            from_session: "s".to_owned(),
+            to_session: None,
+            unit: Some(unit.to_owned()),
+            request_id: uuid::Uuid::new_v4().to_string(),
+            reply_to: None,
+            subject: "s".to_owned(),
+            body: "b".to_owned(),
+            options: vec![],
+            outcome,
+            prs,
+            event_type: None,
+        };
+        self.messages.insert(message, self.now).unwrap();
+    }
+}
+
+#[test]
+fn a_start_into_a_full_phase_names_it_and_the_item_stays_in_todo() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+        w.start(&first);
+        let selection = ["a".to_owned()];
+        let refused = claim(&w.env(), "c1", &selection, &second, false).unwrap_err();
+        assert_eq!(refused.code, "no_capacity");
+        let full = Full::Phase {
+            phase: Phase::Plan,
+            count: 1,
+            limit: 1,
+        };
+        assert_eq!(Full::read(&refused.message), Some(full));
+        assert_eq!(w.phase(&second), "todo");
+        // Another project, and a fast-path item of this one, have room.
+        let other = w.add("b", "other", None);
+        w.start(&other);
+        claim(&w.env(), "c1", &selection, &second, true).unwrap();
+        assert_eq!(w.phase(&second), "implement");
+        assert_eq!(w.row(&second)["fast_path"], true);
+    });
+}
+
+#[test]
+fn the_global_cap_holds_over_projects() {
+    each(|w| {
+        w.queue.set_kanban(KanbanDefaults {
+            global_cap: 1,
+            ..Default::default()
+        });
+        let (first, second) = (w.add("a", "one", None), w.add("b", "two", None));
+        w.start(&first);
+        let refused = claim(&w.env(), "c1", &["b".to_owned()], &second, false).unwrap_err();
+        let full = Full::GlobalCap { count: 1, limit: 1 };
+        assert_eq!(Full::read(&refused.message), Some(full));
+    });
+}
+
+#[test]
+fn two_starts_at_once_for_the_last_place_give_one_start_and_one_refusal() {
+    for (dialect, handle, _keep) in dialect_handles() {
+        let w = on(&handle, Arc::default());
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let tasks = [w.add("a", "one", None), w.add("a", "two", None)];
+        let gate = std::sync::Barrier::new(2);
+        let won: Vec<bool> = std::thread::scope(|s| {
+            let runs: Vec<_> = tasks
+                .iter()
+                .map(|task| {
+                    let (gate, w) = (&gate, on(&handle, w.units.clone()));
+                    s.spawn(move || {
+                        w.queue.set_kanban(limits(1, 2, 6, 10));
+                        gate.wait();
+                        claim(&w.env(), "c1", &["a".to_owned()], task, false).is_ok()
+                    })
+                })
+                .collect();
+            runs.into_iter().map(|r| r.join().unwrap()).collect()
+        });
+        assert_eq!(won.iter().filter(|w| **w).count(), 1, "{dialect}: {won:?}");
+    }
+}
+
+#[test]
+fn an_item_goes_through_every_phase_to_done_and_each_move_is_kept() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.start(&task);
+        assert_eq!(w.phase(&task), "plan");
+        assert_eq!(
+            check_report(&w.env(), &unit).unwrap_err().code,
+            "wrong_phase"
+        );
+        let (answer, _) = record_plan(&w.env(), &unit, "first this, then that").unwrap();
+        assert_eq!(answer["phase"], "implement");
+        check_report(&w.env(), &unit).unwrap();
+        assert_eq!(
+            record_plan(&w.env(), &unit, "again").unwrap_err().code,
+            "wrong_phase"
+        );
+        let monitor = w.report(&task, 12);
+        assert_eq!(w.phase(&task), "ci");
+        assert_eq!(w.row(&task)["waiting"]["cause"], "checks");
+        w.read(&monitor, PrState::Open, Ci::Failing);
+        assert_eq!(w.phase(&task), "ci", "M1 keeps it there with a mark");
+        assert_eq!(w.row(&task)["waiting"]["cause"], "checks_failed");
+        w.read(&monitor, PrState::Open, Ci::Passing);
+        assert_eq!(w.phase(&task), "review_ship");
+        w.read(&monitor, PrState::Merged, Ci::Passing);
+        assert_eq!(w.phase(&task), "done");
+        for (phase, entered) in [(Phase::Implement, 0), (Phase::ReviewShip, 0)] {
+            assert_eq!(w.queue.entered(phase).unwrap().len(), entered, "it left");
+        }
+        let version = w.queue.get(&task).unwrap().unwrap().task.version;
+        w.advance();
+        assert_eq!(
+            w.queue.get(&task).unwrap().unwrap().task.version,
+            version,
+            "the same facts again change nothing"
+        );
+    });
+}
+
+#[test]
+fn a_result_read_before_the_report_moves_nothing() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let monitor = w.report(&task, 12);
+        w.read(&monitor, PrState::Open, Ci::Pending);
+        // New work is reported after the last read, which said green.
+        w.prs
+            .save(
+                &monitor,
+                w.prs.get(&monitor).unwrap().unwrap().version,
+                &{
+                    let mut r = w.prs.get(&monitor).unwrap().unwrap().record;
+                    r.ci = Ci::Passing;
+                    r
+                },
+                true,
+                w.now,
+                None,
+            )
+            .unwrap();
+        reported(&w.env(), &unit, wall_ms() + 60_000).unwrap();
+        w.advance();
+        assert_eq!(w.phase(&task), "ci");
+    });
+}
+
+#[test]
+fn an_open_question_holds_a_planned_item_and_full_implement_tells_the_worker_later() {
+    each(|w| {
+        w.queue.set_kanban(limits(3, 1, 6, 10));
+        let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+        let unit = w.start(&first);
+        w.message(MessageKind::Question, &unit, None, vec![]);
+        let (answer, _) = record_plan(&w.env(), &unit, "plan").unwrap();
+        assert_eq!(answer["phase"], "plan", "the question is not answered");
+        assert_eq!(w.row(&first)["blocks"], json!(["question"]));
+        let (question, _) = w.messages.list("c1").unwrap().remove(0);
+        let dismissed = StatePatch {
+            dismissed_at: Some(1),
+            ..Default::default()
+        };
+        w.messages.patch(&question.id, &dismissed).unwrap();
+        w.advance();
+        assert_eq!(w.phase(&first), "implement");
+        assert_eq!(w.events("phase_open").len(), 1);
+        let waiting = w.planned(&second);
+        assert_eq!(w.phase(&second), "plan");
+        assert_eq!(
+            w.row(&second)["waiting"],
+            json!({"cause": "phase", "phase": "implement"})
+        );
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .unwrap();
+        settle(&w.env()).unwrap();
+        assert_eq!(
+            (w.phase(&first), w.phase(&second)),
+            ("failed".into(), "implement".into())
+        );
+        let told = w.events("phase_open");
+        assert_eq!(told[1].0.as_deref(), Some(format!("s-{second}").as_str()));
+        // A boot tells what is not told, and nothing twice.
+        boot(&w.env()).unwrap();
+        assert_eq!(w.events("phase_open").len(), 2, "unit {waiting}");
+    });
+}
+
+#[test]
+fn a_dependent_waits_without_a_place_until_its_dependency_is_in_review() {
+    each(|w| {
+        w.queue.set_kanban(limits(3, 3, 6, 1));
+        let first = w.add("a", "one", None);
+        let second = w.add("a", "two", Some(&first));
+        w.planned(&first);
+        let selection = ["a".to_owned()];
+        assert_eq!(
+            claim(&w.env(), "c1", &selection, &second, false)
+                .unwrap_err()
+                .code,
+            "task_waiting",
+            "it starts when the first is in CI"
+        );
+        let one = w.report(&first, 12);
+        w.planned(&second);
+        let two = w.report(&second, 13);
+        w.read(&two, PrState::Open, Ci::Passing);
+        let row = w.row(&second);
+        assert_eq!(
+            (&row["phase"], &row["holds_slot"]),
+            (&json!("ci"), &json!(false))
+        );
+        assert_eq!(row["waiting"]["cause"], "dependency");
+        let listed = w.call("c1", "list_queue", json!({})).unwrap();
+        assert_eq!(
+            listed["boards"][0]["phases"]["ci"],
+            json!({"n": 1, "limit": 6, "paused": 1})
+        );
+        w.read(&one, PrState::Open, Ci::Passing);
+        assert_eq!(
+            w.phase(&first),
+            "review_ship",
+            "its dependent does not hold it up"
+        );
+        assert_eq!(w.phase(&second), "ci", "REVIEW/SHIP is full");
+        w.read(&one, PrState::Merged, Ci::Passing);
+        assert_eq!(
+            (w.phase(&first), w.phase(&second)),
+            ("done".into(), "review_ship".into())
+        );
+    });
+}
+
+#[test]
+fn an_item_ends_by_its_workers_done_its_unit_and_its_coordinator() {
+    each(|w| {
+        let ids: Vec<String> = ["done", "linking", "closed", "removed", "waits"]
+            .iter()
+            .map(|t| w.add(if *t == "done" { "b" } else { "a" }, t, None))
+            .collect();
+        let done = w.start(&ids[0]);
+        w.message(MessageKind::Done, &done, Some(Outcome::Succeeded), vec![]);
+        w.advance();
+        assert_eq!(w.phase(&ids[0]), "done", "no pull request to wait for");
+        let linking = w.start(&ids[1]);
+        let pr = PrRef {
+            project: "a".to_owned(),
+            repository: "repo".to_owned(),
+            number: 5,
+        };
+        w.message(
+            MessageKind::Done,
+            &linking,
+            Some(Outcome::Succeeded),
+            vec![pr],
+        );
+        w.advance();
+        assert_eq!(w.phase(&ids[1]), "plan", "its links are not stored yet");
+        let closed = w.planned(&ids[2]);
+        w.report(&ids[2], 9);
+        w.message(MessageKind::Done, &closed, Some(Outcome::Succeeded), vec![]);
+        w.units
+            .set_state(&UnitId::new(closed), UnitState::Done)
+            .unwrap();
+        w.advance();
+        assert_eq!(
+            w.phase(&ids[2]),
+            "failed",
+            "closed with an open pull request"
+        );
+        w.start(&ids[3]);
+        close_coordinator(&w.env(), "c1").unwrap();
+        assert_eq!(w.phase(&ids[3]), "failed");
+        assert_eq!(w.phase(&ids[4]), "cancelled");
+    });
+}
+
+#[test]
+fn missing_checks_are_told_once_after_ten_minutes() {
+    each(|mut w| {
+        let task = w.add("a", "one", None);
+        w.planned(&task);
+        let monitor = w.report(&task, 12);
+        w.read(&monitor, PrState::Open, Ci::None);
+        assert_eq!(w.row(&task)["waiting"]["cause"], "no_checks");
+        w.now += 599;
+        w.advance();
+        assert!(w.events("no_checks").is_empty());
+        w.now += 1;
+        w.advance();
+        w.now += 900;
+        w.advance();
+        assert_eq!(w.events("no_checks").len(), 1);
+    });
+}
+
+#[test]
+fn capacity_free_names_the_phase_and_comes_once_per_free_place() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let (first, _) = (w.add("a", "one", None), w.add("a", "two", None));
+        let unit = w.start(&first);
+        let running = ["c1".to_owned()];
+        emit_capacity_free(&w.env(), &running, true).unwrap();
+        assert!(w.events("capacity_free").is_empty(), "PLAN is full");
+        record_plan(&w.env(), &unit, "plan").unwrap();
+        emit_capacity_free(&w.env(), &running, true).unwrap();
+        emit_capacity_free(&w.env(), &running, true).unwrap();
+        assert_eq!(w.events("capacity_free").len(), 1);
+        let all = w.messages.list("c1").unwrap();
+        let free = all
+            .iter()
+            .find(|(m, _)| m.message.event_type.as_deref() == Some("capacity_free"))
+            .unwrap();
+        let body: Value = serde_json::from_str(&free.0.message.body).unwrap();
+        assert_eq!(body["tasks"][0]["target"], "plan", "{body}");
+    });
+}
+
+#[test]
+fn a_plan_is_checked_and_an_issue_needs_a_known_repository() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        assert_eq!(
+            w.row(&task)["issue"],
+            json!({"repository": "repo", "number": 7})
+        );
+        let unit = w.start(&task);
+        let refused = |plan: &str| record_plan(&w.env(), &unit, plan).unwrap_err().code;
+        assert_eq!(refused("  "), "empty_plan");
+        assert_eq!(refused(&"x".repeat(16 * 1024 + 1)), "too_large");
+        for (issue, code) in [
+            (
+                json!({"number": 1, "repository": "nope"}),
+                "unknown_repository",
+            ),
+            (json!({"number": 0}), "invalid_argument"),
+        ] {
+            let args = json!({"project": "a", "title": "t", "brief": "b", "issue": issue});
+            assert_eq!(w.call("c1", "enqueue_task", args).unwrap_err(), code);
+        }
+    });
+}
+
+/// GitHub's issue comments: a scripted answer first, then the real behaviour.
+#[derive(Default)]
+struct FakeIssue {
+    comments: Mutex<BTreeMap<u64, String>>,
+    script: Mutex<VecDeque<(&'static str, Result<(u16, Value), ()>)>>,
+    sent: Mutex<Vec<String>>,
+}
+
+/// The issue, shared with its test.
+struct Shared(Arc<FakeIssue>);
+
+impl GhRest for Shared {
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), ()> {
+        self.0.send(method, path, body)
+    }
+}
+
+impl GhRest for FakeIssue {
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), ()> {
+        self.sent.lock().unwrap().push(format!("{method} {path}"));
+        let mut comments = self.comments.lock().unwrap();
+        let text = || body.unwrap()["body"].as_str().unwrap().to_owned();
+        let mut script = self.script.lock().unwrap();
+        let scripted = script
+            .front()
+            .is_some_and(|(m, _)| *m == method)
+            .then(|| script.pop_front().unwrap().1);
+        if let Some(Err(())) = scripted {
+            // The request arrived; its answer is lost.
+            comments.insert(100, text());
+        }
+        if let Some(answer) = scripted {
+            return answer;
+        }
+        Ok(match method {
+            "POST" => {
+                let id = comments.len() as u64 + 1;
+                comments.insert(id, text());
+                (201, json!({"id": id}))
+            }
+            "PATCH" => {
+                let id = path.rsplit('/').next().unwrap().parse().unwrap();
+                match comments.get_mut(&id) {
+                    Some(c) => {
+                        *c = text();
+                        (200, json!({"id": id}))
+                    }
+                    None => (404, json!({})),
+                }
+            }
+            _ => {
+                let all = comments.iter().map(|(id, b)| json!({"id": id, "body": b}));
+                (200, all.collect())
+            }
+        })
+    }
+}
+
+#[test]
+fn a_plan_is_one_comment_edited_later_and_found_again_after_a_lost_answer() {
+    each(|w| {
+        w.queue.set_kanban(limits(3, 1, 6, 10));
+        // IMPLEMENT is taken, so the plan can be recorded again.
+        w.planned(&w.add("b", "other", None));
+        claim(
+            &w.env(),
+            "c1",
+            &["a".to_owned()],
+            &w.add("a", "f", None),
+            true,
+        )
+        .unwrap();
+        let task = w.add("a", "one", None);
+        let unit = w.start(&task);
+        record_plan(&w.env(), &unit, "version one").unwrap();
+        let issue = Arc::new(FakeIssue::default());
+        let to = |due: &DuePlan| {
+            if due.project == "b" {
+                return Err(CiReason::NoToken);
+            }
+            Ok(Target {
+                repo: GithubRepo::from_remote_url("https://github.com/octo/repo").unwrap(),
+                gh: Box::new(Shared(issue.clone())),
+            })
+        };
+        issue.script.lock().unwrap().push_back(("POST", Err(())));
+        assert!(post_due(&w.queue, w.now, &to).unwrap());
+        let plan = || w.queue.board(&[]).unwrap().plans[&task].clone();
+        assert_eq!(plan().post_error.as_deref(), Some("unavailable"));
+        assert_eq!(w.phase(&task), "plan", "only IMPLEMENT holds it");
+        assert!(!post_due(&w.queue, w.now + 59, &to).unwrap(), "not yet");
+        post_due(&w.queue, w.now + 60, &to).unwrap();
+        assert!(plan().posted && plan().post_error.is_none());
+        assert_eq!(
+            issue.comments.lock().unwrap().len(),
+            1,
+            "found by its marker"
+        );
+        record_plan(&w.env(), &unit, "version two").unwrap();
+        assert!(!plan().posted);
+        // Two runs at once: one holds the plan.
+        let due = w.queue.due_plans(w.now + 61).unwrap();
+        let mine = due.iter().find(|d| d.task == task).unwrap();
+        assert!(w.queue.claim_plan(mine, w.now + 61).unwrap());
+        assert!(!w.queue.claim_plan(mine, w.now + 61).unwrap());
+        post_due(&w.queue, w.now + 121, &to).unwrap();
+        let comments = issue.comments.lock().unwrap().clone();
+        assert_eq!(comments.len(), 1);
+        let body = comments.values().next().unwrap();
+        assert!(
+            body.contains("version two") && body.contains(&marker(&task)),
+            "{body}"
+        );
+        let other = w.queue.board(&[]).unwrap();
+        let failed = other
+            .plans
+            .values()
+            .filter(|p| p.post_error.as_deref() == Some("no_token"));
+        assert_eq!(failed.count(), 1);
+    });
+}
+
+#[test]
+fn the_labels_of_an_issue_are_read_and_a_refusal_names_its_class() {
+    let repo = GithubRepo::from_remote_url("https://github.com/octo/repo").unwrap();
+    let issue = Arc::new(FakeIssue::default());
+    let mut answers = issue.script.lock().unwrap();
+    answers.push_back((
+        "GET",
+        Ok((200, json!({"labels": [{"name": "fast-path"}, "bug"]}))),
+    ));
+    answers.push_back(("GET", Ok((401, json!({})))));
+    answers.push_back((
+        "GET",
+        Ok((403, json!({"message": "API rate limit exceeded"}))),
+    ));
+    drop(answers);
+    assert_eq!(labels(&*issue, &repo, 7).unwrap(), ["fast-path", "bug"]);
+    assert_eq!(labels(&*issue, &repo, 7), Err(CiReason::TokenRefused));
+    assert_eq!(labels(&*issue, &repo, 7), Err(CiReason::RateLimited));
+    assert_eq!(
+        issue.sent.lock().unwrap()[0],
+        "GET repos/octo/repo/issues/7"
+    );
+}

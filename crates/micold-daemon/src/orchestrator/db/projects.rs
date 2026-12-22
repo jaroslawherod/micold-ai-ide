@@ -65,6 +65,8 @@ pub struct RowChange {
     pub tracker: Option<ProjectTracker>,
     /// The default prompt; `Some(None)` clears it.
     pub default_prompt: Option<Option<String>>,
+    /// The project's own limits and rules of its board, as JSON; `Some(None)` clears them.
+    pub kanban: Option<Option<String>>,
 }
 
 /// What [`SqlProjectStore::update`] did.
@@ -335,6 +337,17 @@ impl SqlProjectStore {
                      WHERE tenant_id = $2 AND identity = $3",
                 )
                 .bind(prompt.clone())
+                .bind(tenant.clone())
+                .bind(identity.clone())
+                .execute(&mut *tx)
+                .await?;
+            }
+            if let Some(kanban) = &change.kanban {
+                sqlx::query(
+                    "UPDATE project_registry SET kanban = $1 \
+                     WHERE tenant_id = $2 AND identity = $3",
+                )
+                .bind(kanban.clone())
                 .bind(tenant.clone())
                 .bind(identity.clone())
                 .execute(&mut *tx)

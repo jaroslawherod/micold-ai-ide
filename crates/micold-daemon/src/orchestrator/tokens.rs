@@ -73,6 +73,9 @@ pub enum TokenFailure {
     UnknownUpstream,
     /// A project's default prompt is refused (#2277, FR-016, FR-018); nothing was stored.
     Prompt(micold_core::prompt_template::ProjectPromptRefusal),
+    /// A limit or rule of a project's board is out of its range (#2814, FR-012); nothing was
+    /// stored.
+    Kanban(micold_core::orchestrator::kanban::InvalidKanban),
     /// No such coordinator (#2451).
     UnknownCoordinator,
     /// A project request refused for `reason` (#2277: `unknown_project`, `still_placed`,
@@ -101,6 +104,7 @@ impl fmt::Display for TokenFailure {
             Self::UpstreamNameTaken => f.write_str("an upstream credential of this name exists"),
             Self::UnknownUpstream => f.write_str("no such upstream credential"),
             Self::Prompt(refusal) => refusal.fmt(f),
+            Self::Kanban(refusal) => refusal.fmt(f),
             Self::ProjectRefused { reason, names } if names.is_empty() => f.write_str(reason),
             Self::ProjectRefused { reason, names } => write!(f, "{reason}: {}", names.join(" ")),
         }
@@ -115,6 +119,9 @@ impl TokenFailure {
         }
         if let Self::Prompt(refusal) = self {
             return ServerMessage::refused(id, refusal.reason(), self.to_string());
+        }
+        if let Self::Kanban(_) = self {
+            return ServerMessage::refused(id, "invalid_kanban", self.to_string());
         }
         let code = match self {
             Self::Refused(TokenRefusal::InvalidName) => ErrorCode::InvalidName,
@@ -138,6 +145,7 @@ impl TokenFailure {
             Self::ConfirmRequired(_)
             | Self::Invalid(_)
             | Self::Prompt(_)
+            | Self::Kanban(_)
             | Self::ProjectRefused { .. } => ErrorCode::Refused,
             Self::Store(_) => ErrorCode::Internal,
             Self::EnvName(refusal) => match refusal {

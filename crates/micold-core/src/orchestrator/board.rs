@@ -419,6 +419,57 @@ pub enum Full {
     },
 }
 
+impl Full {
+    /// What a refusal says first: `PLAN is full (1/1)`. [`Full::read`] reads it back.
+    pub fn text(&self) -> String {
+        match self {
+            Self::Phase {
+                phase,
+                count,
+                limit,
+            } => format!("{} is full ({count}/{limit})", phase.label()),
+            Self::GlobalCap { count, limit } => {
+                format!("{ALL_PROJECTS} is full ({count}/{limit})")
+            }
+        }
+    }
+
+    /// What the refusal `message` starts with, if it is one of [`Full::text`]. The daemon answers
+    /// an agent with it: a refusal reaches the daemon as a code and a text, and a third field would
+    /// be unreadable for a daemon of another version.
+    pub fn read(message: &str) -> Option<Self> {
+        let (what, rest) = message.split_once(" is full (")?;
+        let (count, limit) = rest.split_once(')')?.0.split_once('/')?;
+        let (count, limit) = (count.parse().ok()?, limit.parse().ok()?);
+        if what == ALL_PROJECTS {
+            return Some(Self::GlobalCap { count, limit });
+        }
+        let phase = Phase::ALL.into_iter().find(|p| p.label() == what)?;
+        Some(Self::Phase {
+            phase,
+            count,
+            limit,
+        })
+    }
+
+    /// The `full` of a `no_capacity` for an agent (contracts/mcp-tools.md).
+    pub fn value(&self) -> serde_json::Value {
+        match self {
+            Self::Phase {
+                phase,
+                count,
+                limit,
+            } => serde_json::json!({ "phase": phase.as_str(), "count": count, "limit": limit }),
+            Self::GlobalCap { count, limit } => {
+                serde_json::json!({ "global_cap": true, "count": count, "limit": limit })
+            }
+        }
+    }
+}
+
+/// How a refusal names the global cap.
+const ALL_PROJECTS: &str = "The global cap over PLAN and IMPLEMENT of all projects";
+
 /// Why `start_task` refuses (FR-013, FR-017).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum StartRefusal {

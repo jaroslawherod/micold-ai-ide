@@ -388,6 +388,45 @@ impl HttpGh {
     }
 }
 
+impl super::github_writes::GhRest for HttpGh {
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&serde_json::Value>,
+    ) -> Result<(u16, serde_json::Value), ()> {
+        let agent = ureq::Agent::config_builder()
+            .timeout_global(Some(super::github_writes::TIMEOUT))
+            .max_redirects(0)
+            .http_status_as_error(false)
+            .build()
+            .new_agent();
+        let url = format!("{}/{path}", self.base);
+        let bearer = format!("Bearer {}", self.token.expose());
+        let sent = match (method, body) {
+            ("GET", _) => agent
+                .get(&url)
+                .header("Authorization", &bearer)
+                .header("Accept", "application/vnd.github+json")
+                .header("User-Agent", "micold-ai-ide")
+                .call(),
+            (_, body) => match method {
+                "PATCH" => agent.patch(&url),
+                _ => agent.post(&url),
+            }
+            .header("Authorization", &bearer)
+            .header("Accept", "application/vnd.github+json")
+            .header("User-Agent", "micold-ai-ide")
+            .header("Content-Type", "application/json")
+            .send(body.map(ToString::to_string).unwrap_or_default()),
+        };
+        let mut response = sent.map_err(|_| ())?;
+        let status = response.status().as_u16();
+        let bytes = response.body_mut().read_to_vec().map_err(|_| ())?;
+        Ok((status, serde_json::from_slice(&bytes).unwrap_or_default()))
+    }
+}
+
 impl GhRunner for HttpGh {
     fn run(&self, args: Vec<String>, timeout: Duration) -> RunOutcome {
         let Some(request) = GhRequest::parse(&args) else {

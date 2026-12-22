@@ -442,10 +442,13 @@ pub async fn answer(
     }
     if super::pr_watch::PR_TOOLS.contains(&tool.as_str()) {
         let now = i64::try_from(shared.wall_secs()).unwrap_or(i64::MAX);
-        return serve_prs(tokens, caller, session, rows, tool, args, now).await;
+        return serve_prs(tokens, directory, caller, session, rows, tool, args, now).await;
     }
     if super::queue::QUEUE_TOOLS.contains(&tool.as_str()) {
         return serve_queue(shared, tokens, directory, caller, rows, tool, args).await;
+    }
+    if tool == "record_plan" {
+        return serve_plan(tokens, directory, caller, session, args).await;
     }
     if tool != "create_worktree" {
         let projects: Vec<ProjectFacts> = rows
@@ -673,6 +676,7 @@ async fn serve_queue(
     let blocking_tokens = std::sync::Arc::clone(&tokens);
     let blocking_directory = std::sync::Arc::clone(&directory);
     let (tool_name, call_args) = (tool.clone(), args.clone());
+    let repository_rows = rows.clone();
     // The rules and the claim; `Some(task)` when a start must follow.
     let first = tokio::task::spawn_blocking(move || {
         let tokens = blocking_tokens;
@@ -699,7 +703,9 @@ async fn serve_queue(
                 .and_then(|v| v.get("task").and_then(|t| t.as_str().map(str::to_owned)))
                 .filter(|t| !t.trim().is_empty())
                 .ok_or_else(|| refusal("invalid_argument", "task must be one non-empty string"))?;
-            let claimed = claim(&env, coordinator, &selection, &task);
+            // Read before the claim: it decides the phase whose place is taken (FR-024).
+            let fast_path = super::queue::reads_fast_path(&tokens, &task);
+            let claimed = claim(&env, coordinator, &selection, &task, fast_path);
             tokens.messages_changed();
             return claimed.map(|t| (None, Some(t)));
         }
@@ -708,6 +714,10 @@ async fn serve_queue(
             coordinator,
             &selection,
             &identity_of,
+            &|identity| {
+                super::pr_watch::project_repos(&repository_rows, identity)
+                    .map_or_else(Vec::new, |p| p.labels)
+            },
             &tool_name,
             &call_args,
         );
@@ -770,7 +780,7 @@ async fn serve_queue(
             if let Err(error) = handle.block_on(directory.send_prompt(
                 &unit.daemon,
                 &session,
-                &task.brief,
+                &first_prompt(&task),
                 Vec::new(),
             )) {
                 tracing::warn!(task = id, error = %error.message, "queue: the brief was not typed");
@@ -789,6 +799,19 @@ async fn serve_queue(
     })
     .await
     .map_err(internal)?
+}
+
+/// The first prompt of a task's worker: the brief, and what its phase asks of it (#2814).
+fn first_prompt(task: &super::db::queue::StoredTask) -> String {
+    if !task.place_in(micold_core::orchestrator::board::Phase::Plan) {
+        return task.brief.clone();
+    }
+    format!(
+        "{}\n\n(Your task is in PLAN: read and explore, then call the MCP tool `record_plan` with \
+         your plan before you change code. It answers whether you may go on; a `phase_open` event \
+         in your inbox tells you when you had to wait.)",
+        task.brief
+    )
 }
 
 /// Serve a messaging tool (#2778 M3) for `session`: a coordinator by its runtime row, a worker
@@ -811,6 +834,13 @@ async fn serve_messages(
             units: &*tokens.units,
             now,
         };
+        if let (Caller::Worker { unit, .. }, "report_done") = (&who, tool.as_str()) {
+            let names_pr = args_of(&args)
+                .is_ok_and(|a| a["prs"].as_array().is_some_and(|prs| !prs.is_empty()));
+            if names_pr {
+                super::board::check_report(&tokens.queue_env(), unit.record.id.as_str())?;
+            }
+        }
         let served = serve(&env, &who, &tool, &args);
         tokens.messages_changed();
         let (mut value, pointers) = served?;
@@ -838,9 +868,18 @@ async fn serve_messages(
                 };
                 value["prs"] =
                     serde_json::Value::Array(super::pr_watch::link_done(&env, unit, &prs));
+                let told = super::board::reported(
+                    &tokens.queue_env(),
+                    unit.record.id.as_str(),
+                    super::board::wall_ms(),
+                )?;
+                deliver_pointers(&tokens, &*directory, &handle, &told);
                 tokens.prs_wake.notify_one();
                 tokens.messages_changed();
             }
+        }
+        if matches!(tool.as_str(), "report_done" | "answer_question") {
+            super::queue::board_changed(&tokens, &*directory, &handle);
         }
         Ok(value.to_string())
     })
@@ -884,8 +923,10 @@ fn caller_of(
 
 /// Serve a PR tool (#2778 M6, contracts/mcp-tools.md *PR tools*): `report_pr` from a worker, the
 /// rest from a coordinator. A registration wakes the poller.
+#[allow(clippy::too_many_arguments)]
 async fn serve_prs(
     tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
     caller: CallerRole,
     session: String,
     rows: Vec<super::db::projects::ProjectRow>,
@@ -894,6 +935,7 @@ async fn serve_prs(
     now: i64,
 ) -> Result<String, CoordinatorCallError> {
     use super::pr_watch::{serve, PrEnv, ProjectRepos};
+    let handle = tokio::runtime::Handle::current();
     tokio::task::spawn_blocking(move || {
         let who = caller_of(&tokens, caller, session)?;
         let project_of =
@@ -916,7 +958,39 @@ async fn serve_prs(
             units: &*tokens.units,
             now,
         };
+        let queue = tokens.queue_env();
+        // The item the pull request belongs to: the worker's own, or the one `watch_pr` names.
+        let unit = match (&who, tool.as_str()) {
+            (super::messages::Caller::Worker { unit, .. }, "report_pr") => {
+                super::board::check_report(&queue, unit.record.id.as_str())?;
+                Some(unit.record.id.as_str().to_owned())
+            }
+            (super::messages::Caller::Coordinator { id, .. }, "watch_pr") => {
+                watched_unit(&queue, id, &args)?
+            }
+            _ => None,
+        };
         let (value, registered) = serve(&env, &who, &selection, &project_of, &tool, &args)?;
+        if let (Some(unit), super::messages::Caller::Coordinator { id, .. }, true) =
+            (&unit, &who, registered)
+        {
+            let of = |name: &str| value[name].as_str().unwrap_or_default().to_owned();
+            let number = value["number"].as_u64().unwrap_or_default();
+            env.prs
+                .register(
+                    id,
+                    &of("project"),
+                    &of("repository"),
+                    number,
+                    Some(unit),
+                    now,
+                )
+                .map_err(internal)?;
+        }
+        if let (Some(unit), true) = (&unit, registered) {
+            let pointers = super::board::reported(&queue, unit, super::board::wall_ms())?;
+            deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        }
         if registered {
             tokens.prs_wake.notify_one();
             tokens.messages_changed();
@@ -925,6 +999,72 @@ async fn serve_prs(
     })
     .await
     .map_err(internal)?
+}
+
+/// The unit of the item `watch_pr`'s `task` names (#2814): one of the coordinator's, past PLAN.
+fn watched_unit(
+    queue: &super::queue::QueueEnv<'_>,
+    coordinator: &str,
+    args: &str,
+) -> Result<Option<String>, CoordinatorCallError> {
+    let args = args_of(args)?;
+    let Some(task) = args.get("task").and_then(serde_json::Value::as_str) else {
+        return Ok(None);
+    };
+    let task = queue
+        .queue
+        .get(task)
+        .map_err(internal)?
+        .filter(|t| t.task.coordinator == coordinator)
+        .ok_or_else(|| refusal("unknown_task", "no such task in your queue"))?;
+    let unit = task
+        .unit
+        .clone()
+        .filter(|_| task.is_open())
+        .ok_or_else(|| {
+            refusal(
+                "wrong_phase",
+                "the task has no worker: start it with start_task first",
+            )
+        })?;
+    super::board::check_report(queue, &unit)?;
+    Ok(Some(unit))
+}
+
+/// Serve `record_plan` (#2814 FR-021) of a worker: the plan is stored, the item moves when it may,
+/// and its comment is posted off the caller's path.
+async fn serve_plan(
+    tokens: std::sync::Arc<super::tokens::TokenService>,
+    directory: std::sync::Arc<dyn super::directory::LinkDirectory>,
+    caller: CallerRole,
+    session: String,
+    args: String,
+) -> Result<String, CoordinatorCallError> {
+    let handle = tokio::runtime::Handle::current();
+    let posting = std::sync::Arc::clone(&tokens);
+    let answer = tokio::task::spawn_blocking(move || {
+        let super::messages::Caller::Worker { unit, .. } = caller_of(&tokens, caller, session)?
+        else {
+            return Err(refusal(
+                "coordinator_record_plan",
+                "a coordinator has no plan to record; its workers do",
+            ));
+        };
+        let args = args_of(&args)?;
+        let plan = args
+            .get("plan")
+            .and_then(serde_json::Value::as_str)
+            .unwrap_or_default();
+        let (value, pointers) =
+            super::board::record_plan(&tokens.queue_env(), unit.record.id.as_str(), plan)?;
+        tokens.messages_changed();
+        deliver_pointers(&tokens, &*directory, &handle, &pointers);
+        Ok(value.to_string())
+    })
+    .await
+    .map_err(internal)??;
+    tokio::task::spawn_blocking(move || super::queue::post_plans(&posting));
+    Ok(answer)
 }
 
 /// Type each pointer into its reader's session (data-model.md, *Pointer rule*): a worker's

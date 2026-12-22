@@ -65,8 +65,8 @@ impl Bindings {
     }
 }
 
-/// Writes the seed's task rows as the store keeps them, ids included.
-fn seed_tasks(dir: &std::path::Path, tasks: &Value) {
+/// Writes the seed's task rows and plans as the store keeps them, ids included.
+fn seed_tasks(dir: &std::path::Path, tasks: &Value, plans: &Value) {
     let handle = StoreHandle::open_sqlite(dir).unwrap();
     for row in tasks.as_array().expect("the seed's tasks") {
         let text = |key: &str| row[key].as_str().map(str::to_owned);
@@ -75,19 +75,51 @@ fn seed_tasks(dir: &std::path::Path, tasks: &Value) {
             .block_on(async {
                 sqlx::query(
                     "INSERT INTO queue_tasks (tenant_id, id, coordinator_id, project, title, brief, \
-                     state, cause, after_task, position, version, unit_id, created_at, updated_at, started_at) \
-                     VALUES ('default', $1, $2, $3, $4, 'do it', $5, $6, $7, $8, 1, $9, 5, 5, $10)",
+                     state, phase, phase_since, after_task, position, version, unit_id, created_at, \
+                     updated_at, started_at) \
+                     VALUES ('default', $1, $2, $3, $4, 'do it', 'queued', $5, $6, $7, $8, 1, $9, 5, 5, $10)",
                 )
                 .bind(text("id"))
                 .bind(text("coordinator"))
                 .bind(text("project"))
                 .bind(text("title"))
-                .bind(text("state"))
-                .bind(text("cause"))
+                .bind(text("phase"))
+                .bind(row["phase_since"].as_i64())
                 .bind(text("after"))
                 .bind(row["position"].as_i64())
                 .bind(text("unit"))
                 .bind(started)
+                .execute(handle.pool())
+                .await
+            })
+            .unwrap()
+            .unwrap();
+        for block in row["blocks"].as_array().into_iter().flatten() {
+            handle
+                .block_on(async {
+                    sqlx::query(
+                        "INSERT INTO task_blocks (tenant_id, task_id, cause, since) \
+                         VALUES ('default', $1, $2, 5)",
+                    )
+                    .bind(text("id"))
+                    .bind(block["cause"].as_str().map(str::to_owned))
+                    .execute(handle.pool())
+                    .await
+                })
+                .unwrap()
+                .unwrap();
+        }
+    }
+    for plan in plans.as_array().into_iter().flatten() {
+        handle
+            .block_on(async {
+                sqlx::query(
+                    "INSERT INTO task_plans (tenant_id, task_id, body, recorded_at) \
+                     VALUES ('default', $1, $2, $3)",
+                )
+                .bind(plan["task"].as_str().map(str::to_owned))
+                .bind(plan["body"].as_str().map(str::to_owned))
+                .bind(plan["recorded_at"].as_i64())
                 .execute(handle.pool())
                 .await
             })
@@ -162,9 +194,10 @@ async fn run(scenario: &Value) {
     bound
         .0
         .insert("$coordinator".into(), made["coordinator"]["id"].clone());
+    let plans = scenario["seed"]["plans"].clone();
     let dir = api.orchestrator.dir.path().to_path_buf();
     let tasks = bound.fill(&scenario["seed"]["tasks"]);
-    tokio::task::spawn_blocking(move || seed_tasks(&dir, &tasks))
+    tokio::task::spawn_blocking(move || seed_tasks(&dir, &tasks, &plans))
         .await
         .unwrap();
     // A connection of its own: it sees no change of the set-up.

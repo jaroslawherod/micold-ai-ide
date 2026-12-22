@@ -1191,6 +1191,16 @@ const TOOLS: &[Tool] = &[
                 "brief": {"type": "string", "minLength": 1,
                     "description": "The worker's first prompt, at most 16 KiB."},
                 "after": {"type": "string", "description": "A task of your queue it waits for."},
+                "issue": {
+                    "type": "object",
+                    "description": "The GitHub issue it works on: its plan is posted there. \
+                        repository is required when the project has several.",
+                    "properties": {
+                        "repository": {"type": "string"},
+                        "number": {"type": "integer", "minimum": 1},
+                    },
+                    "required": ["number"],
+                },
             })
         },
         required: &["project", "title", "brief"],
@@ -1200,8 +1210,9 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "list_queue",
-        description: "List your queue in position order (coordinators only): each task's state, \
-            cause, after, project and unit. The order is a priority hint; nothing starts by itself.",
+        description: "List your queue in position order (coordinators only): each task's phase, \
+            why it is blocked or waits, after, project and unit; and boards: per project the \
+            places taken and the limit of every phase. The order is a priority hint; nothing starts by itself.",
         properties: || json!({}),
         required: &[],
         read_only: true,
@@ -1210,8 +1221,10 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "start_task",
-        description: "Start a queued task (coordinators only): a worker on its project, its \
-            brief as the first prompt. no_capacity leaves it queued; a capacity_free event in \
+        description: "Start a task of your queue (coordinators only): a worker on its project, its \
+            brief as the first prompt. It enters PLAN, or IMPLEMENT when its issue has the \
+            fast-path label. no_capacity names the full phase and leaves the task in TODO; a \
+            capacity_free event in \
             your inbox tells you when to try again, so do not poll.",
         properties: || json!({"task": {"type": "string", "minLength": 1}}),
         required: &["task"],
@@ -1221,7 +1234,7 @@ const TOOLS: &[Tool] = &[
     },
     Tool {
         name: "reorder_task",
-        description: "Move a queued or blocked task to a position in your queue (coordinators \
+        description: "Move a task in TODO to a position in your queue (coordinators \
             only). Starts nothing.",
         properties: || {
             json!({
@@ -1275,14 +1288,33 @@ const TOOLS: &[Tool] = &[
         shipped: true,
     },
     Tool {
+        name: "record_plan",
+        description: "Record the plan of your task (workers only) before you change code: it is \
+            shown to the user and posted on the task's issue. The answer says whether you may go \
+            on; when there is no room in IMPLEMENT, a phase_open event in your inbox tells you \
+            when. Call it again to replace the plan while you are in PLAN.",
+        properties: || {
+            json!({
+                "plan": {"type": "string", "minLength": 1,
+                    "description": "The plan in Markdown, at most 16 KiB."},
+            })
+        },
+        required: &["plan"],
+        read_only: false,
+        destructive: false,
+        shipped: true,
+    },
+    Tool {
         name: "watch_pr",
         description: "Monitor a pull request of a selected project (coordinators only), linked \
-            to no unit: you get its events. repository is required when the project has several.",
+            to no unit unless task names one of yours: you get its events, and the task goes to \
+            CI. repository is required when the project has several.",
         properties: || {
             json!({
                 "project": {"type": "string", "minLength": 1},
                 "repository": {"type": "string"},
                 "number": {"type": "integer", "minimum": 1},
+                "task": {"type": "string", "description": "The started task it belongs to."},
             })
         },
         required: &["project", "number"],
@@ -1553,8 +1585,8 @@ pub fn parse_operation(name: &str, arguments: &Value) -> Result<Operation, OpErr
         },
         "ask_coordinator" | "report_done" | "read_inbox" | "answer_question"
         | "escalate_question" | "close_unit" | "enqueue_task" | "list_queue" | "start_task"
-        | "reorder_task" | "set_task_after" | "cancel_task" | "report_pr" | "watch_pr"
-        | "list_prs" | "get_pr" => Operation::Message {
+        | "reorder_task" | "set_task_after" | "cancel_task" | "report_pr" | "record_plan"
+        | "watch_pr" | "list_prs" | "get_pr" => Operation::Message {
             tool: tool.name,
             arguments: Value::Object(args.clone()),
         },
