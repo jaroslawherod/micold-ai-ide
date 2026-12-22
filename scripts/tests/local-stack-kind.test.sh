@@ -339,9 +339,8 @@ for bad in / "$tmp" "$(dirname "$tmp")" "$tmp/real/" "$tmp/real/."; do
   [ $? = 1 ] && grep -q "refusing to remove" "$tmp/reset-bad.out" && [ -d "$tmp/real" ] && [ -d "$tmp/bin" ] && pass "reset refuses $bad" || fail "reset $bad: $(cat "$tmp/reset-bad.out")"
 done
 
-# Old-looking directories with neither an old database nor a daemon.toml, and foreign directories: refused
-# with no file written or removed (contracts/data-layout-migration.md); a real old layout is carried over
-# (scripts/tests/local-stack-migrate.test.sh).
+# Old-layout-looking directories and foreign directories: refused with no file written or removed
+# (the carry-over of a real old layout was removed in #2826, so it is refused too).
 snapshot() { (cd "$1" && find . -printf '%p %m %s\n' | sort); }
 mk_old() {
   rm -rf "$1"; mkdir -p "$1"
