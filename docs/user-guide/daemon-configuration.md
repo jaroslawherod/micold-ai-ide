@@ -139,6 +139,13 @@ A session commits as the first identity that resolves:
 2. The `[git] config_file` shared copy (container and pod sessions).
 3. On a host or SSH daemon, the user's own git configuration.
 
+A worker that a [coordinator](coordinators.md#what-a-worker-needs) starts needs an author. When its
+project has none, it is placed only on a container or pod daemon whose `config_file` has both a
+`user.name` and a `user.email`. The daemon reports only whether it has them, not the values, and
+reports a change of the file at once. A daemon too old to report it counts as having none. When no
+daemon that could take the work has an author, the start is refused `access_missing`; when those
+that have one are full, it is refused `no_capacity`.
+
 Sessions the daemon isolates (container, pod, and every work-order task) also get
 `user.useConfigOnly=true`, so git never invents an author from the user and host. When none
 resolves, the session environment holds `MICOLD_GIT_IDENTITY_MISSING` with a message naming where
