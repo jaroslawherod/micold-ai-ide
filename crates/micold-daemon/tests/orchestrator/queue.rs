@@ -177,10 +177,13 @@ mod service {
         boot, claim, emit_capacity_free, link_start, serve, settle, task_branch, QueueEnv,
     };
 
+    use micold_daemon::orchestrator::outbox::Outbox;
+
     struct World {
         queue: SqlQueueStore,
         messages: SqlMessageStore,
         units: MemoryUnitStore,
+        outbox: Outbox,
         _dir: tempfile::TempDir,
     }
 
@@ -191,6 +194,7 @@ mod service {
             queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
             messages: SqlMessageStore::new(handle, TenantId::default()),
             units: MemoryUnitStore::default(),
+            outbox: Outbox::default(),
             _dir: dir,
         }
     }
@@ -200,6 +204,7 @@ mod service {
             queue: &w.queue,
             messages: &w.messages,
             units: &w.units,
+            outbox: &w.outbox,
             now: 100,
         }
     }

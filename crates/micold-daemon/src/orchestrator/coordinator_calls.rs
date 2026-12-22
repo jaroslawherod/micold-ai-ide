@@ -691,10 +691,8 @@ async fn serve_queue(
             .map(|entry| identity_of(entry).unwrap_or_else(|| entry.clone()))
             .collect();
         let env = QueueEnv {
-            queue: &tokens.queue,
-            messages: &*tokens.messages,
-            units: &*tokens.units,
             now,
+            ..tokens.queue_env()
         };
         let coordinator = id.as_str();
         if tool_name == "start_task" {
@@ -749,10 +747,8 @@ async fn serve_queue(
     tokio::task::spawn_blocking(move || {
         let id = task.task.id.as_str();
         let env = QueueEnv {
-            queue: &tokens.queue,
-            messages: &*tokens.messages,
-            units: &*tokens.units,
             now,
+            ..tokens.queue_env()
         };
         // FR-062: a refused start, or one whose unit cannot be linked, leaves the task `queued`;
         // the cause names no daemon.

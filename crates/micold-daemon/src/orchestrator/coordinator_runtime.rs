@@ -474,12 +474,7 @@ pub async fn remove(
         }
         // Its queued and blocked tasks are cancelled (FR-068); its running ones settle as their
         // units did, on the capacity watch's next look.
-        let queue = super::queue::QueueEnv {
-            queue: &tokens.queue,
-            messages: &*tokens.messages,
-            units: &*tokens.units,
-            now: tokens.now(),
-        };
+        let queue = tokens.queue_env();
         if let Err(error) = super::queue::close_coordinator(&queue, &coordinator)
             .and_then(|()| super::queue::settle(&queue).map(|_| ()))
         {

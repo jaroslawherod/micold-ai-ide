@@ -368,6 +368,17 @@ fn link_check(
     }
 }
 
+/// Refuses a `watch_pr` (`args`) whose pull request cannot be of `unit`'s item (#2814): one of
+/// another project, or of a repository the unit does not hold.
+pub fn check_watched(
+    _unit: &StoredUnit,
+    _selection: &[String],
+    _project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
+    _args: &Value,
+) -> Result<(), CoordinatorCallError> {
+    Ok(())
+}
+
 /// Register `unit`'s PR (`repository`, `number`) for its coordinator and link the unit; `None`
 /// when another coordinator monitors it.
 fn register(

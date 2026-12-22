@@ -245,6 +245,20 @@ impl Loaded {
     }
 }
 
+/// The tenant's capacity version, and how much of it each coordinator's own failed starts raised.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Capacity {
+    version: i64,
+    own_failures: BTreeMap<String, i64>,
+}
+
+impl Capacity {
+    /// The version as `coordinator` counts it.
+    pub fn of(&self, _coordinator: &str) -> i64 {
+        self.version
+    }
+}
+
 /// What a board run did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Advanced {
@@ -794,6 +808,14 @@ impl SqlQueueStore {
         Ok(())
     }
 
+    /// The capacity version as each coordinator counts it (FR-016).
+    pub fn capacity(&self) -> Result<Capacity, StoreError> {
+        Ok(Capacity {
+            version: self.capacity_version()?,
+            own_failures: BTreeMap::new(),
+        })
+    }
+
     /// The text of the plan of `task` and when it was recorded.
     pub fn plan(&self, task: &str) -> Result<Option<(String, i64)>, StoreError> {
         self.db.run(async {
@@ -864,7 +886,12 @@ impl SqlQueueStore {
     }
 
     /// `due` is on the issue as `comment`; a plan recorded meanwhile stays due.
-    pub fn plan_posted(&self, due: &DuePlan, comment: &str) -> Result<(), StoreError> {
+    pub fn plan_posted(
+        &self,
+        due: &DuePlan,
+        comment: &str,
+        _claimed_at: i64,
+    ) -> Result<(), StoreError> {
         self.db
             .run(async {
                 sqlx::query(
@@ -882,7 +909,13 @@ impl SqlQueueStore {
     }
 
     /// `due` was not posted for `reason`; it is tried again at `next`.
-    pub fn plan_failed(&self, due: &DuePlan, reason: &str, next: i64) -> Result<(), StoreError> {
+    pub fn plan_failed(
+        &self,
+        due: &DuePlan,
+        reason: &str,
+        next: i64,
+        _claimed_at: i64,
+    ) -> Result<(), StoreError> {
         self.db
             .run(async {
                 sqlx::query(

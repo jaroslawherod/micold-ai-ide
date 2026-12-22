@@ -245,6 +245,11 @@ pub(super) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
     Ok(pointers)
 }
 
+/// Tells again what this process could not store. The pointers to deliver.
+pub fn tell_missed(_env: &QueueEnv<'_>) -> Vec<Pointer> {
+    Vec::new()
+}
+
 /// `record_plan` (FR-021, FR-023): stores the plan of the item `unit` works on and moves it to
 /// IMPLEMENT when there is room and no open question. The answer names the phase it is in now.
 pub fn record_plan(

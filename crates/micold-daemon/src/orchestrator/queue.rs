@@ -38,6 +38,7 @@ pub struct QueueEnv<'a> {
     pub queue: &'a SqlQueueStore,
     pub messages: &'a dyn MessageStore,
     pub units: &'a dyn UnitStore,
+    pub outbox: &'a super::outbox::Outbox,
     pub now: i64,
 }
 
@@ -569,12 +570,7 @@ pub(super) fn capacity_changed(
     bump: bool,
     slot_free: bool,
 ) {
-    let env = QueueEnv {
-        queue: &tokens.queue,
-        messages: &*tokens.messages,
-        units: &*tokens.units,
-        now: tokens.now(),
-    };
+    let env = tokens.queue_env();
     let run = || -> Result<Vec<Pointer>, CoordinatorCallError> {
         if bump {
             env.queue.bump_capacity().map_err(internal)?;
@@ -651,7 +647,12 @@ pub(super) fn post_plans(tokens: &super::tokens::TokenService) {
             _ => Err(CiReason::NoToken),
         }
     };
-    match super::plan_comment::post_due(&tokens.queue, tokens.now(), &target_of) {
+    match super::plan_comment::post_due(
+        &tokens.queue,
+        &tokens.posting,
+        &|| tokens.now(),
+        &target_of,
+    ) {
         Ok(true) => tokens.messages_changed(),
         Ok(false) => {}
         Err(error) => tracing::warn!(%error, "board: plans not posted"),
@@ -756,6 +757,7 @@ impl super::tokens::TokenService {
             queue: &self.queue,
             messages: &*self.messages,
             units: &*self.units,
+            outbox: &self.outbox,
             now: self.now(),
         }
     }

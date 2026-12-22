@@ -229,6 +229,10 @@ pub struct TokenService {
     pub(super) messages: Arc<super::db::messages::SqlMessageStore>,
     /// The coordinators' task queues (#2778 M5, migration 0024), on the same store.
     pub(super) queue: Arc<super::db::queue::SqlQueueStore>,
+    /// What a board change still has to tell (#2814).
+    pub(super) outbox: super::outbox::Outbox,
+    /// Held by the run that posts plans (#2814): one at a time in this process.
+    pub(super) posting: std::sync::Mutex<()>,
     /// The PR monitors (#2778 M6, migration 0025), on the same store.
     pub(super) prs: Arc<super::db::pr_monitors::SqlPrStore>,
     /// Wakes the PR poller: a monitor was registered (#2778 M6).
@@ -283,6 +287,8 @@ impl TokenService {
                 Arc::clone(&db),
                 tenant.clone(),
             )),
+            outbox: Default::default(),
+            posting: Default::default(),
             prs: Arc::new(super::db::pr_monitors::SqlPrStore::new(
                 Arc::clone(&db),
                 tenant.clone(),

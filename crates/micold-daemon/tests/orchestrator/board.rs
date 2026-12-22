@@ -3,20 +3,23 @@
 //! dialects where the store decides.
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use micold_core::github::GithubRepo;
 use micold_core::orchestrator::board::{Full, Phase};
 use micold_core::orchestrator::kanban::KanbanDefaults;
 use micold_core::orchestrator::message::{
-    MessageKind, MessageStore, NewMessage, Outcome, PrRef, StatePatch,
+    AnsweredBy, Insert, MessageKind, MessageState, MessageStore, NewMessage, Outcome, PrRef,
+    StatePatch, StoredMessage,
 };
 use micold_core::orchestrator::pr_monitor::{Ci, CiReason, PrRead, PrState, Review};
 use micold_core::orchestrator::{
-    CoordinatorId, MemoryUnitStore, NewUnit, TenantId, UnitId, UnitState, UnitStore,
+    CoordinatorId, MemoryUnitStore, NewUnit, StoreError, TenantId, UnitId, UnitState, UnitStore,
 };
+use micold_core::protocol::messages::CoordinatorCallError;
 use micold_daemon::orchestrator::board::{
-    advance, check_report, record_plan, reported, wall_ms, Projects,
+    advance, check_report, record_plan, reported, tell_missed, wall_ms, Projects,
 };
 use micold_daemon::orchestrator::db::board::{DuePlan, Reads};
 use micold_daemon::orchestrator::db::messages::SqlMessageStore;
@@ -24,10 +27,12 @@ use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::db::StoreHandle;
 use micold_daemon::orchestrator::github_writes::{labels, GhRest, NoAnswer};
+use micold_daemon::orchestrator::outbox::Outbox;
 use micold_daemon::orchestrator::plan_comment::{marker, post_due, Target};
-use micold_daemon::orchestrator::pr_watch::{apply_read, PrEnv};
+use micold_daemon::orchestrator::pr_watch::{apply_read, check_watched, PrEnv, ProjectRepos};
 use micold_daemon::orchestrator::queue::{
-    boot, claim, close_coordinator, emit_capacity_free, serve, settle, task_branch, QueueEnv,
+    boot, cancel, claim, close_coordinator, emit_capacity_free, link_start, serve, settle,
+    task_branch, QueueEnv,
 };
 use serde_json::{json, Value};
 
@@ -38,6 +43,8 @@ struct World {
     messages: SqlMessageStore,
     prs: SqlPrStore,
     units: Arc<MemoryUnitStore>,
+    outbox: Outbox,
+    posting: Mutex<()>,
     now: i64,
 }
 
@@ -47,6 +54,8 @@ fn on(handle: &Arc<StoreHandle>, units: Arc<MemoryUnitStore>) -> World {
         messages: SqlMessageStore::new(handle.clone(), TenantId::default()),
         prs: SqlPrStore::new(handle.clone(), TenantId::default()),
         units,
+        outbox: Outbox::default(),
+        posting: Mutex::default(),
         now: 1_000,
     }
 }
@@ -71,6 +80,7 @@ impl World {
             queue: &self.queue,
             messages: &self.messages,
             units: &*self.units,
+            outbox: &self.outbox,
             now: self.now,
         }
     }
@@ -657,12 +667,15 @@ fn a_plan_is_one_comment_edited_later_and_found_again_after_a_lost_answer() {
             .lock()
             .unwrap()
             .push_back(("POST", Err(NoAnswer)));
-        assert!(post_due(&w.queue, w.now, &to).unwrap());
+        assert!(post_due(&w.queue, &w.posting, &|| w.now, &to).unwrap());
         let plan = || w.queue.board(&[]).unwrap().plans[&task].clone();
         assert_eq!(plan().post_error.as_deref(), Some("unavailable"));
         assert_eq!(w.phase(&task), "plan", "only IMPLEMENT holds it");
-        assert!(!post_due(&w.queue, w.now + 59, &to).unwrap(), "not yet");
-        post_due(&w.queue, w.now + 60, &to).unwrap();
+        assert!(
+            !post_due(&w.queue, &w.posting, &|| w.now + 59, &to).unwrap(),
+            "not yet"
+        );
+        post_due(&w.queue, &w.posting, &|| w.now + 60, &to).unwrap();
         assert!(plan().posted && plan().post_error.is_none());
         assert_eq!(
             issue.comments.lock().unwrap().len(),
@@ -676,7 +689,7 @@ fn a_plan_is_one_comment_edited_later_and_found_again_after_a_lost_answer() {
         let mine = due.iter().find(|d| d.task == task).unwrap();
         assert!(w.queue.claim_plan(mine, w.now + 61).unwrap());
         assert!(!w.queue.claim_plan(mine, w.now + 61).unwrap());
-        post_due(&w.queue, w.now + 121, &to).unwrap();
+        post_due(&w.queue, &w.posting, &|| w.now + 121, &to).unwrap();
         let comments = issue.comments.lock().unwrap().clone();
         assert_eq!(comments.len(), 1);
         let body = comments.values().next().unwrap();
@@ -715,4 +728,390 @@ fn the_labels_of_an_issue_are_read_and_a_refusal_names_its_class() {
         issue.sent.lock().unwrap()[0],
         "GET repos/octo/repo/issues/7"
     );
+}
+
+/// A message store whose inserts fail while `down`.
+struct Flaky<'a> {
+    inner: &'a SqlMessageStore,
+    down: AtomicBool,
+}
+
+impl MessageStore for Flaky<'_> {
+    fn insert(&self, message: NewMessage, now: i64) -> Result<Insert, StoreError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err(StoreError::Corrupt {
+                path: "messages".into(),
+                reason: "down".to_owned(),
+            });
+        }
+        self.inner.insert(message, now)
+    }
+    fn list(&self, coordinator: &str) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+        self.inner.list(coordinator)
+    }
+    fn list_all(&self) -> Result<Vec<(StoredMessage, MessageState)>, StoreError> {
+        self.inner.list_all()
+    }
+    fn patch(&self, id: &str, patch: &StatePatch) -> Result<bool, StoreError> {
+        self.inner.patch(id, patch)
+    }
+    fn claim_answer(&self, id: &str, by: &AnsweredBy, answer: &str) -> Result<bool, StoreError> {
+        self.inner.claim_answer(id, by, answer)
+    }
+    fn release_answer(&self, id: &str, answer: &str) -> Result<bool, StoreError> {
+        self.inner.release_answer(id, answer)
+    }
+}
+
+/// IMPLEMENT (1) is held by a worker that just failed, and a planned item waits for it: the next
+/// board run moves that item and has to tell its worker. The waiting item, and one of "b" in TODO.
+fn one_waits_for_a_place_that_is_free(w: &World) -> (String, String) {
+    w.queue.set_kanban(limits(3, 1, 6, 10));
+    let (first, second) = (w.add("a", "one", None), w.add("a", "two", None));
+    let unit = w.planned(&first);
+    w.planned(&second);
+    let third = w.add("b", "three", None);
+    w.units
+        .set_state(&UnitId::new(unit), UnitState::Failed)
+        .unwrap();
+    (second, third)
+}
+
+/// The sessions whose pointer is parked, each once.
+fn parked(w: &World) -> Vec<Option<String>> {
+    let taken = w.outbox.take_parked(&w.messages, w.now);
+    taken.into_iter().map(|(_, p)| p.session).collect()
+}
+
+#[test]
+fn an_event_that_cannot_be_stored_fails_no_start_and_is_told_by_a_later_tick() {
+    each(|w| {
+        let (second, third) = one_waits_for_a_place_that_is_free(&w);
+        let flaky = Flaky {
+            inner: &w.messages,
+            down: true.into(),
+        };
+        let env = QueueEnv {
+            messages: &flaky,
+            ..w.env()
+        };
+        claim(&env, "c1", &["b".to_owned()], &third, false).expect("the start is stored");
+        assert_eq!(w.phase(&second), "implement");
+        assert!(tell_missed(&env).is_empty(), "still down");
+        assert!(w
+            .events("phase_open")
+            .iter()
+            .all(|e| { e.0.as_deref() != Some(format!("s-{second}").as_str()) }));
+        flaky.down.store(false, Ordering::SeqCst);
+        let told = tell_missed(&env);
+        let session = Some(format!("s-{second}"));
+        assert_eq!(told.len(), 1, "{told:?}");
+        assert_eq!(told[0].session, session);
+        assert!(tell_missed(&env).is_empty(), "told once");
+    });
+}
+
+#[test]
+fn a_move_inside_another_call_leaves_its_pointer_to_type() {
+    type Op = fn(&World, &str);
+    let ops: [(&str, Op); 6] = [
+        ("a start", |w, third| {
+            claim(&w.env(), "c1", &["b".to_owned()], third, false).unwrap();
+        }),
+        ("a refused start", |w, third| {
+            claim(&w.env(), "c1", &[], third, false).unwrap_err();
+        }),
+        ("a refused cancel", |w, _| {
+            cancel(&w.env(), "c1", "no-such-task").unwrap_err();
+        }),
+        ("a removed coordinator", |w, _| {
+            close_coordinator(&w.env(), "c2").unwrap();
+        }),
+        ("a failed start", |w, third| {
+            // Claimed while nothing could move, so only the undo moves the waiting item.
+            let units = Arc::new(MemoryUnitStore::default());
+            let still = QueueEnv {
+                units: &*units,
+                ..w.env()
+            };
+            claim(&still, "c1", &["b".to_owned()], third, false).unwrap();
+            assert!(parked(w).is_empty());
+            let refused = CoordinatorCallError {
+                code: "no_capacity".to_owned(),
+                message: "no daemon has room".to_owned(),
+            };
+            link_start(&w.env(), third, Err(refused)).unwrap_err();
+        }),
+        ("a boot", |w, _| {
+            let units = w.units.units().unwrap();
+            let reads = Reads {
+                units: &units,
+                selections: &Default::default(),
+                registry: None,
+                removed: None,
+                now: w.now,
+            };
+            w.queue.advance(reads).unwrap();
+            boot(&w.env()).unwrap();
+        }),
+    ];
+    for (what, op) in ops {
+        each(|w| {
+            let (second, third) = one_waits_for_a_place_that_is_free(&w);
+            op(&w, &third);
+            assert_eq!(w.phase(&second), "implement", "{what}");
+            assert_eq!(parked(&w), [Some(format!("s-{second}"))], "{what}");
+        });
+    }
+}
+
+#[test]
+fn a_parked_pointer_waits_ten_minutes_and_not_after_its_message_is_read() {
+    each(|w| {
+        let (second, _) = one_waits_for_a_place_that_is_free(&w);
+        let pointers = settle(&w.env()).unwrap();
+        w.outbox.park(w.now, pointers.clone());
+        w.outbox.park(w.now + 5, pointers.clone());
+        let taken = w.outbox.take_parked(&w.messages, w.now + 599);
+        assert_eq!(taken.len(), 1, "one per reader");
+        w.outbox.park(w.now, pointers.clone());
+        assert!(w.outbox.take_parked(&w.messages, w.now + 600).is_empty());
+        w.outbox.park(w.now, pointers);
+        let session = Some(format!("s-{second}"));
+        for (m, _) in w.messages.list("c1").unwrap() {
+            if m.message.to_session == session {
+                let read = StatePatch {
+                    acked_at: Some(1),
+                    ..Default::default()
+                };
+                w.messages.patch(&m.id, &read).unwrap();
+            }
+        }
+        assert!(parked(&w).is_empty(), "it was read");
+    });
+}
+
+/// The world with a planned item in "a" and one in "b", both with a plan to post.
+fn two_plans(w: &World) {
+    w.planned(&w.add("a", "one", None));
+    w.planned(&w.add("b", "two", None));
+}
+
+fn octo(gh: Box<dyn GhRest>) -> Target {
+    Target {
+        repo: GithubRepo::from_remote_url("https://github.com/octo/repo").unwrap(),
+        gh,
+    }
+}
+
+/// GitHub that takes `takes` seconds of the shared clock for every request.
+struct Slow<'a> {
+    issue: &'a FakeIssue,
+    clock: &'a AtomicI64,
+    takes: i64,
+}
+
+impl GhRest for Slow<'_> {
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Answer {
+        self.clock.fetch_add(self.takes, Ordering::SeqCst);
+        self.issue.send(method, path, body)
+    }
+}
+
+#[test]
+fn every_plan_is_claimed_at_its_own_time() {
+    each(|w| {
+        two_plans(&w);
+        let clock: &'static AtomicI64 = Box::leak(Box::new(AtomicI64::new(w.now)));
+        let now = || clock.load(Ordering::SeqCst);
+        let rivals = Mutex::new(Vec::new());
+        let to = |due: &DuePlan| {
+            rivals
+                .lock()
+                .unwrap()
+                .push(w.queue.claim_plan(due, now()).unwrap());
+            clock.fetch_add(61, Ordering::SeqCst);
+            Err(CiReason::NoToken)
+        };
+        post_due(&w.queue, &w.posting, &now, &to).unwrap();
+        assert_eq!(*rivals.lock().unwrap(), [false, false], "each is held");
+    });
+}
+
+#[test]
+fn no_request_is_sent_once_its_claim_is_older_than_twenty_seconds() {
+    for (takes, sent) in [(20, 2), (21, 1)] {
+        each(|w| {
+            w.planned(&w.add("a", "one", None));
+            let clock: &'static AtomicI64 = Box::leak(Box::new(AtomicI64::new(w.now)));
+            let issue: &'static FakeIssue = Box::leak(Box::default());
+            let to = |_: &DuePlan| {
+                Ok(octo(Box::new(Slow {
+                    issue,
+                    clock,
+                    takes,
+                })))
+            };
+            let now = || clock.load(Ordering::SeqCst);
+            post_due(&w.queue, &w.posting, &now, &to).unwrap();
+            assert_eq!(issue.sent.lock().unwrap().len(), sent, "{takes} s each");
+        });
+    }
+}
+
+#[test]
+fn a_run_whose_claim_was_taken_over_stores_nothing() {
+    each(|w| {
+        w.planned(&w.add("a", "one", None));
+        let due = w.queue.due_plans(w.now).unwrap().remove(0);
+        assert!(w.queue.claim_plan(&due, w.now).unwrap());
+        assert!(w.queue.claim_plan(&due, w.now + 60).unwrap(), "taken over");
+        w.queue.plan_posted(&due, "1", w.now).unwrap();
+        assert!(!w.queue.board(&[]).unwrap().plans[&due.task].posted);
+        w.queue
+            .plan_failed(&due, "unavailable", w.now + 1, w.now)
+            .unwrap();
+        let plan = w.queue.board(&[]).unwrap().plans[&due.task].clone();
+        assert_eq!(plan.post_error, None);
+        assert!(!w.queue.claim_plan(&due, w.now + 61).unwrap(), "still held");
+        w.queue.plan_posted(&due, "1", w.now + 60).unwrap();
+        assert!(w.queue.board(&[]).unwrap().plans[&due.task].posted);
+    });
+}
+
+#[test]
+fn a_second_run_in_the_process_posts_nothing_while_one_runs() {
+    each(|w| {
+        two_plans(&w);
+        let asked = Mutex::new(0);
+        let to = |_: &DuePlan| {
+            *asked.lock().unwrap() += 1;
+            Err(CiReason::NoToken)
+        };
+        let run = w.posting.lock().unwrap();
+        assert!(!post_due(&w.queue, &w.posting, &|| w.now, &to).unwrap());
+        assert_eq!(*asked.lock().unwrap(), 0);
+        drop(run);
+        assert!(post_due(&w.queue, &w.posting, &|| w.now, &to).unwrap());
+        assert_eq!(*asked.lock().unwrap(), 2);
+    });
+}
+
+#[test]
+fn a_failed_start_tells_the_others_that_its_place_is_free_and_not_its_own_coordinator() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 2, 6, 10));
+        let mine = w.add("a", "mine", None);
+        let args = json!({"project": "a", "title": "theirs", "brief": "go"});
+        let theirs = w.call("c2", "enqueue_task", args).unwrap();
+        let theirs = theirs["id"].as_str().unwrap();
+        let (selection, running) = (["a".to_owned()], ["c1".to_owned(), "c2".to_owned()]);
+        claim(&w.env(), "c1", &selection, &mine, false).unwrap();
+        claim(&w.env(), "c2", &selection, theirs, false).unwrap_err();
+        let before = w.queue.capacity().unwrap();
+        let refused = CoordinatorCallError {
+            code: "no_capacity".to_owned(),
+            message: "no daemon has room".to_owned(),
+        };
+        link_start(&w.env(), &mine, Err(refused)).unwrap_err();
+        let after = w.queue.capacity().unwrap();
+        assert_eq!(
+            after.of("c1"),
+            before.of("c1"),
+            "its own failure is no news"
+        );
+        assert_eq!(after.of("c2"), before.of("c2") + 1, "a place is free");
+        let told: Vec<String> = running
+            .into_iter()
+            .filter(|c| after.of(c) != before.of(c))
+            .collect();
+        emit_capacity_free(&w.env(), &told, true).unwrap();
+        let free = |c: &str| {
+            let all = w.messages.list(c).unwrap();
+            all.iter()
+                .filter(|(m, _)| m.message.event_type.as_deref() == Some("capacity_free"))
+                .count()
+        };
+        assert_eq!((free("c1"), free("c2")), (0, 1));
+    });
+}
+
+#[test]
+fn a_refused_fast_path_start_hears_of_a_place_in_implement() {
+    each(|w| {
+        w.queue.set_kanban(limits(1, 1, 6, 10));
+        let holds = w.add("a", "holds implement", None);
+        let unit = w.planned(&holds);
+        w.start(&w.add("a", "holds plan", None));
+        let fast = w.add("a", "fast", None);
+        let refused = claim(&w.env(), "c1", &["a".to_owned()], &fast, true).unwrap_err();
+        assert_eq!(refused.code, "no_capacity");
+        let running = ["c1".to_owned()];
+        emit_capacity_free(&w.env(), &running, true).unwrap();
+        assert!(w.events("capacity_free").is_empty(), "both are full");
+        w.units
+            .set_state(&UnitId::new(unit), UnitState::Failed)
+            .unwrap();
+        settle(&w.env()).unwrap();
+        emit_capacity_free(&w.env(), &running, true).unwrap();
+        let all = w.messages.list("c1").unwrap();
+        let free = all
+            .iter()
+            .find(|(m, _)| m.message.event_type.as_deref() == Some("capacity_free"))
+            .expect("IMPLEMENT is free");
+        let body: Value = serde_json::from_str(&free.0.message.body).unwrap();
+        assert_eq!(body["tasks"][0]["target"], "implement", "{body}");
+        // Another coordinator's start marks nothing.
+        let other = w.add("a", "other", None);
+        claim(&w.env(), "c2", &["a".to_owned()], &other, true).unwrap_err();
+        assert_eq!(w.row(&other)["fast_path"], false);
+    });
+}
+
+#[test]
+fn a_watched_pull_request_is_of_the_units_project_and_repositories() {
+    let w = on(&dialect_handles().remove(0).1, Arc::default());
+    let unit = NewUnit::new("a", "task-1", "d1").unwrap();
+    let mut unit = w.units.start_unit(unit).unwrap();
+    unit.workspace = Some(micold_core::orchestrator::UnitWorkspace {
+        repositories: vec!["repo".to_owned()],
+        harness: None,
+        sources: vec![],
+    });
+    let project_of = |named: &str| {
+        ["a", "b"].contains(&named).then(|| ProjectRepos {
+            identity: named.to_owned(),
+            name: named.to_owned(),
+            labels: vec!["repo".to_owned(), "other".to_owned()],
+        })
+    };
+    let selection = ["a".to_owned(), "b".to_owned()];
+    let check = |project: &str, repository: &str| {
+        let args = json!({"project": project, "repository": repository, "number": 5});
+        check_watched(&unit, &selection, &project_of, &args).map_err(|e| e.code)
+    };
+    assert_eq!(check("a", "repo"), Ok(()));
+    assert_eq!(check("b", "repo"), Err("not_in_unit".to_owned()));
+    assert_eq!(check("a", "other"), Err("not_in_unit".to_owned()));
+    assert_eq!(check("a", "nope"), Err("unknown_repository".to_owned()));
+}
+
+#[test]
+fn a_done_whose_pull_request_was_not_linked_ends_the_item() {
+    each(|w| {
+        let task = w.add("a", "one", None);
+        let unit = w.planned(&task);
+        let pr = PrRef {
+            project: "a".to_owned(),
+            repository: "repo".to_owned(),
+            number: 5,
+        };
+        w.message(MessageKind::Done, &unit, Some(Outcome::Succeeded), vec![pr]);
+        w.advance();
+        assert_eq!(w.phase(&task), "implement", "its links are not stored yet");
+        // Linking ran, and another coordinator watches that pull request.
+        reported(&w.env(), &unit, wall_ms()).unwrap();
+        w.advance();
+        assert_eq!(w.phase(&task), "done");
+    });
 }

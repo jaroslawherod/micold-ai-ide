@@ -63,6 +63,7 @@ pub mod listener_api;
 pub mod messages;
 pub mod migrate_daemon;
 pub mod ops;
+pub mod outbox;
 pub mod peer;
 pub mod plan_comment;
 pub mod pr_watch;
@@ -1502,17 +1503,9 @@ async fn serve_all(
         // The queue's boot (#2778 M5): a task left `running` without a unit is linked or requeued;
         // nothing starts.
         let queue_tokens = Arc::clone(tokens);
-        let booted = tokio::task::spawn_blocking(move || {
-            let env = queue::QueueEnv {
-                queue: &queue_tokens.queue,
-                messages: &*queue_tokens.messages,
-                units: &*queue_tokens.units,
-                now: queue_tokens.now(),
-            };
-            queue::boot(&env)
-        })
-        .await
-        .map_err(io::Error::other)?;
+        let booted = tokio::task::spawn_blocking(move || queue::boot(&queue_tokens.queue_env()))
+            .await
+            .map_err(io::Error::other)?;
         if let Err(error) = booted {
             tracing::warn!(error = %error.message, "queue boot failed");
         }

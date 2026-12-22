@@ -35,9 +35,11 @@ fn retry_after(waited: i64) -> i64 {
 /// row changed.
 pub fn post_due(
     queue: &SqlQueueStore,
-    now: i64,
+    _posting: &std::sync::Mutex<()>,
+    clock: &dyn Fn() -> i64,
     target_of: &dyn Fn(&DuePlan) -> Result<Target, CiReason>,
 ) -> Result<bool, micold_core::orchestrator::StoreError> {
+    let now = clock();
     let mut any = false;
     for due in queue.due_plans(now)? {
         if !queue.claim_plan(&due, now)? {
@@ -57,11 +59,11 @@ pub fn post_due(
             )
         });
         match sent {
-            Ok(comment) => queue.plan_posted(&due, &comment)?,
+            Ok(comment) => queue.plan_posted(&due, &comment, now)?,
             Err(reason) => {
                 tracing::info!(task = %due.task, reason = reason.as_str(), "plan not posted");
                 let next = now + retry_after(now - due.recorded_at);
-                queue.plan_failed(&due, reason.as_str(), next)?;
+                queue.plan_failed(&due, reason.as_str(), next, now)?;
             }
         }
     }
