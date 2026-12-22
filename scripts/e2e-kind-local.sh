@@ -515,6 +515,9 @@ c_baseline() {
   location="$(jq -r --arg p "$project" '[.snapshot.locations[] | select(.project_id == $p and .is_default)][0].id // empty' <<<"$snap")"
   co_worker="$(e2e_client_call "{\"id\": 6, \"type\": \"create_session\", \"daemon\": \"$co_daemon\", \"project\": \"$project\", \"location\": \"$location\", \"kind\": {\"provider\": \"claude_code\"}, \"structured\": true}" | jq -r '.session // empty')"
   [ -n "$co_worker" ] || { say "no worker session on $co_daemon" >&2; co_diagnose; return 1; }
+  # A session made through the client API leaves a running unit row on the coordinator's daemon with no session id (as in the
+  # coordinator shard's C5/W1): the row a coordinator's create_worktree would have made, with its session.
+  psql "update units set coordinator_id = '$co_id', session_id = '$co_worker' where daemon_id = '$co_daemon'" >/dev/null || return 1
   # Over two looks of the exit watch, so a session that ends by itself is not taken for one a restart lost.
   sleep 25
   state_kept baseline
