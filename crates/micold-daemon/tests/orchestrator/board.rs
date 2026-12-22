@@ -80,6 +80,12 @@ fn limits(plan: u32, implement: u32, ci: u32, review_ship: u32) -> KanbanDefault
     d
 }
 
+/// The time of a report made now: later than any read before it, which would count as made for it.
+fn report_ms() -> i64 {
+    std::thread::sleep(std::time::Duration::from_millis(2));
+    wall_ms()
+}
+
 impl World {
     fn env(&self) -> QueueEnv<'_> {
         QueueEnv {
@@ -149,7 +155,7 @@ impl World {
         let Registered::Monitor(m) = registered else {
             panic!("watched elsewhere");
         };
-        reported(&self.env(), &unit, wall_ms() - 1).unwrap();
+        reported(&self.env(), &unit, report_ms()).unwrap();
         m.id
     }
 
@@ -1353,7 +1359,7 @@ impl World {
     /// Takes the report of `task` back to now, so that the next read is after it.
     fn prs_read_later(&self, task: &str) {
         let unit = self.queue.get(task).unwrap().unwrap().unit.unwrap();
-        reported(&self.env(), &unit, wall_ms() - 1).unwrap();
+        reported(&self.env(), &unit, report_ms()).unwrap();
     }
 }
 
@@ -1382,7 +1388,7 @@ fn the_worker_reads_one_message_with_what_brought_its_item_back() {
         );
         assert_eq!(w.bodies("ci_failed", None).len(), 1);
         // A review comes with its link, a conflict with its commit.
-        reported(&w.env(), &unit, wall_ms() - 1).unwrap();
+        reported(&w.env(), &unit, report_ms()).unwrap();
         let review = PrDetails {
             changes_review: Some(ReviewLink {
                 id: "r1".to_owned(),
@@ -1399,7 +1405,7 @@ fn the_worker_reads_one_message_with_what_brought_its_item_back() {
         let told = w.bodies("returned", Some(&session));
         assert_eq!(told[1]["cause"], "changes_requested");
         assert_eq!(told[1]["prs"][0]["review"], "https://gh/r1");
-        reported(&w.env(), &unit, wall_ms() - 1).unwrap();
+        reported(&w.env(), &unit, report_ms()).unwrap();
         w.store_read(&monitor, PrDetails::default(), "h3", Ci::Pending);
         w.advance();
         let conflict = PrDetails {
@@ -1492,7 +1498,7 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         let task = w.add("a", "one", None);
         let (unit, monitor) = w.bounced(&task, "h1");
         for head in ["h2", "h3"] {
-            reported(&w.env(), &unit, wall_ms() - 1).unwrap();
+            reported(&w.env(), &unit, report_ms()).unwrap();
             w.read_at(&monitor, head, "t1", PrState::Open, Ci::Pending);
             w.read_at(&monitor, head, "t1", PrState::Open, Ci::Failing);
         }
@@ -1510,6 +1516,11 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
             panic!("one question: {questions:?}");
         };
         assert!(state.escalated_at.is_some());
+        assert_eq!(
+            question.message.unit.as_ref(),
+            Some(&unit),
+            "the unit that `list_queue` names"
+        );
         for head in ["h1", "h2", "h3"] {
             assert!(question.message.body.contains(head), "{question:?}");
         }
@@ -1540,11 +1551,54 @@ fn the_third_failure_asks_the_user_once_and_the_answer_starts_the_count_anew() {
         assert_eq!(told.len(), 3, "now the worker goes on: {told:?}");
         assert_eq!(told[2]["prs"][0]["head"], "h3");
         // The next failure counts from the start.
-        reported(&w.env(), &unit, wall_ms() - 1).unwrap();
+        reported(&w.env(), &unit, report_ms()).unwrap();
         w.read_at(&monitor, "h4", "t1", PrState::Open, Ci::Pending);
         w.read_at(&monitor, "h4", "t1", PrState::Open, Ci::Failing);
         assert_eq!(w.queue.get(&task).unwrap().unwrap().bounces, 1);
         assert_eq!(w.blocks(&task), Vec::<&str>::new());
+    });
+}
+
+/// `delete_worktree` leaves a unit `stopped`: the item keeps its phase and its place (FR-036), and what
+/// `list_queue` and the event name as its `unit` is enough to close it, as its session is listed no
+/// more.
+#[test]
+fn an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_unit() {
+    each(|w| {
+        let first = w.add("a", "one", None);
+        let next = w.add("a", "two", Some(&first));
+        let unit = w.start(&first);
+        w.units
+            .set_state(&UnitId::new(unit.clone()), UnitState::Stopped)
+            .unwrap();
+        w.advance();
+        assert_eq!(w.phase(&first), "plan");
+        assert_eq!(w.blocks(&first), ["worker_stopped"]);
+        assert_eq!(w.blocks(&next), Vec::<&str>::new(), "it only waits");
+        let told = w.bodies("item_blocked", None);
+        assert_eq!(told[0]["task"]["unit"], json!(unit), "{told:?}");
+        let before = w.queue.capacity().unwrap().of("c1");
+
+        let env = w.env();
+        let menv = MessageEnv {
+            messages: env.messages,
+            units: env.units,
+            now: w.now,
+        };
+        let close = |id: &str| {
+            let coordinator = Caller::Coordinator {
+                id: id.to_owned(),
+                session: "cs".to_owned(),
+            };
+            let args = json!({ "session": unit }).to_string();
+            serve_message(&menv, &coordinator, "close_unit", &args)
+        };
+        assert_eq!(close("c2").unwrap_err().code, "not_found");
+        close("c1").unwrap();
+        w.advance();
+        assert_eq!(w.phase(&first), "failed");
+        assert_eq!(w.blocks(&next), ["dependency"]);
+        assert_eq!(w.queue.capacity().unwrap().of("c1"), before + 1);
     });
 }
 

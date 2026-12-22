@@ -1172,7 +1172,7 @@ const TOOLS: &[Tool] = &[
     Tool {
         name: "close_unit",
         description: "Move one of your workers' units to done (coordinators only), by its \
-            session.",
+            session or by the unit that list_queue names.",
         properties: session_property,
         required: &["session"],
         read_only: false,

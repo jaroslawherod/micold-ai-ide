@@ -1,9 +1,10 @@
 //! #2778 M5 (T057, US10, FR-060 to FR-069): a coordinator's task queue through its MCP tools on
 //! kind. It enqueues in order with an edge; `start_task` starts a worker at most once, also for two
 //! calls at once, and refuses by the queue's rules; the order is only a hint (a reorder starts
-//! nothing); a task whose unit ends settles and the coordinator gets one `capacity_free` (not
-//! doubled while unacknowledged) naming the startable tasks and no daemon; a cancelled task blocks
-//! its dependent with an `item_blocked` event. The gate-N and restart cases run on the SQL store in
+//! nothing); a task whose worker is stopped is BLOCKED where it is, and ends when its unit is closed:
+//! the coordinator gets one `capacity_free` (not doubled while unacknowledged) naming the startable
+//! tasks and no daemon; a cancelled task blocks its dependent with an `item_blocked` event. The
+//! gate-N and restart cases run on the SQL store in
 //! `crates/micold-daemon/tests/orchestrator/queue.rs` and in the stack spec
 //! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker). The cases below the first
 //! test are the gate of N and the orchestrator restart (`harness.rs`).
@@ -138,11 +139,21 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
         }
     }
 
-    // FR-063, FR-066: the unit of `a` ends; `a` settles and one capacity_free arrives, naming the
-    // startable tasks and no daemon; nothing more while it is unacknowledged. `a` ends failed, so
-    // `b` (after it) is blocked and `c` runs: `zeta` is the task left to start, since an event goes
-    // out only to a coordinator with a startable task (FR-062).
+    // #2814 FR-036: the worktree of `a` is deleted, so its worker is stopped: `a` keeps its phase and
+    // is BLOCKED, and `b` (after it) still waits.
     let zeta = enqueue(&coordinator, "zeta", None);
+    coordinator
+        .tools
+        .call("delete_worktree", json!({"ref":unit}));
+    let stopped = row(&coordinator, &a);
+    assert_eq!(stopped["phase"], "plan", "{stopped}");
+    assert_eq!(stopped["blocks"], json!(["worker_stopped"]), "{stopped}");
+    assert_eq!(row(&coordinator, &b)["blocks"], json!([]));
+
+    // FR-063, FR-066: the unit of `a` is closed; `a` ends and one capacity_free arrives, naming the
+    // startable tasks and no daemon; nothing more while it is unacknowledged. `a` ends failed, so `b`
+    // is blocked and `c` runs: `zeta` is the task left to start, since an event goes out only to a
+    // coordinator with a startable task (FR-062). What was told before the close is acknowledged.
     let inbox = coordinator.tools.call("read_inbox", json!({}));
     let seen: Vec<Value> = events(&inbox, "capacity_free");
     if !seen.is_empty() {
@@ -151,9 +162,9 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     }
     coordinator
         .tools
-        .call("delete_worktree", json!({"ref":unit}));
+        .call("close_unit", json!({"session": stopped["unit"]}));
     let free = api.until(
-        "a capacity_free event after the unit ended",
+        "a capacity_free event after the unit was closed",
         Duration::from_secs(30),
         || {
             let inbox = coordinator.tools.call("read_inbox", json!({}));

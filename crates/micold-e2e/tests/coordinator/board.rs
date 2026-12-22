@@ -433,6 +433,9 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
         .find(|b| !others.contains(b))
         .expect("the worker's process");
     let worktree = worktree_of(&cluster, &binding);
+    // `start_task` answers the unit's ref; its id, which a question names, is in the row.
+    let unit_id = board(&coordinator, &item).0["unit"].clone();
+    assert!(unit_id.is_string(), "{unit_id}");
     script_check(&api, pr, "h1", "build", None);
     report_and_park(
         &cluster,
@@ -507,13 +510,13 @@ fn failed_checks_resume_the_parked_worker_and_the_third_time_asks_the_user() {
     );
     let mut ws = api.connect();
     let mut asked = || -> Vec<Value> {
-        ws.ask(json!({"type":"list_questions"}))
-            .expect("list_questions")["questions"]
+        let listed = ws.ask(json!({"type":"list_questions"}));
+        ok(listed.expect("list_questions"), "list_questions")["questions"]
             .as_array()
             .cloned()
             .unwrap_or_default()
             .into_iter()
-            .filter(|q| q["asker_unit"] == json!(unit) && q["status"] == "pending")
+            .filter(|q| q["asker_unit"] == unit_id && q["status"] == "pending")
             .collect()
     };
     let questions = api.until("the question", Duration::from_secs(30), || {

@@ -155,3 +155,13 @@ that it was written first.
   after the merge of origin/main 879, see the flaky test in the ledger's follow-ups
 - `report_done` that is refused after its `done` was stored now wakes the pull request poller: no test, `serve_messages`
   has no fixture (as M1 re-review F4)
+
+### Cycle M2-9: the first kind run of K2 (run 51036460029, head fe7dc8cc1)
+
+- K2 and `the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees` failed, both on the test's side (D52, D53).
+  SC-005: parked after 4.1 s, 4.2 s, 19.7 s and 17.2 s; SC-003: back after 1.0 s, 1.0 s and 3.0 s
+- `close_unit` by the unit of `list_queue`: red, `not_found`, in
+  `an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_unit`; green with the change of `messages.rs`
+- Not seen yet: K2 past the question, and the changed queue test. The next kind run shows both
+- `failed_checks_return_an_item_once_and_the_third_time_block_it` failed once here (`checks_still_failed`): the tests took
+  a report's time 1 ms back, so a read just before it counted as made for it. The report's time is now after it (`report_ms`)

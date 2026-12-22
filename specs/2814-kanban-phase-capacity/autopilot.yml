@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m2-1797921133
 started: 2026-12-21
 phase: milestones
-next_step: "M2: re-review of the fixes (m2-rereview-prompt.txt), then CI of PR #2832; #2812 merges first"
+next_step: "M2: the kind run of PR #2832 after the fixes of D52 and D53; #2812 merges first"
 prs:
   - pr: 2818
     purpose: design
@@ -1050,6 +1050,18 @@ decisions:
     answer: "Yes. The evidence keeps the head of the last judged report; a known failure of another head returns the item, and counts"
     by: agent-resolved
     evidence: "board.rs, reset_since_report"
+  - id: D52
+    phase: milestones
+    question: "K2's first run: the bounce question did not happen within 30s. Is the test or the code wrong?"
+    answer: "The test. Its log shows three parks and returns, and the service test finds the question. It looked for the question by what start_task answers, the unit's ref (`repo / task-…`), but asker_unit is the unit's id, the one list_queue names. The test reads the id there now, and an error of list_questions fails it"
+    by: agent-resolved
+    evidence: "coordinator_calls.rs, start of serve_queue's answer; messages.rs, question_row; run 51036460029"
+  - id: D53
+    phase: milestones
+    question: "A coordinator deletes the worktree of a started item. Is the item failed (test of #2778) or does it stay (code)?"
+    answer: "It stays in its phase, BLOCKED worker_stopped: the spec's table of superseded rules says that a unit that ends stopped without close_unit keeps its item, which ends failed only on close_unit (FR-006, FR-036). The kind test of #2778 is changed to that. It showed a gap: close_unit took only a session id, and a stopped worker's session is listed nowhere, so its item could hold its place for ever. close_unit takes the unit of list_queue too"
+    by: agent-resolved
+    evidence: "spec.md, Superseded, FR-063; messages.rs, close_unit; tests/orchestrator/board.rs, an_item_whose_worker_was_stopped_ends_when_its_coordinator_closes_the_listed_unit"
 reviews:
   - review: Re-review M1
     round: 2
@@ -1114,10 +1126,10 @@ reviews:
 declined: []
 handover: |
   M2, PR #2832. Every task is written; T026 and T041 wait for the kind run of the PR's CI, so they are unticked.
-  Review A and B are done and fixed. Next: the re-review (/tmp/scratch-2814/m2-rereview-prompt.txt), its fixes, the CI of the
-  PR, then the ticks of T026 and T041 with the times of SC-003 and SC-005. The body is m2-pr-body.md. PR #2812 is still open and its commits are in this branch: it has to merge first; then merge origin/main in.
+  Review A and B are done and fixed; the re-review was MINOR-ONLY (/tmp/scratch-2814/m2-rereview-findings.md, 7 MINOR, not fixed).
+  The first kind run failed two tests, fixed (D52, D53). Next: the CI of the PR, then the ticks of T026 and T041 with the times of SC-003 and SC-005. The body is m2-pr-body.md. PR #2812 is still open and its commits are in this branch: it has to merge first; then merge origin/main in.
   Never rebase or force-push.
-  Watch in CI: K2 (its first run ever), Firefox and WebKit, and the stack specs in those browsers.
+  Watch in CI: K2 from the question on, the queue test after delete_worktree (neither was seen green), Firefox and WebKit, and the stack specs in those browsers.
   Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path).
   Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh runs the
   orchestrator suite, m2/stack.sh the stack specs in Chromium. PostgreSQL start, if down: as user postgres,

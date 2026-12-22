@@ -1035,6 +1035,8 @@ pub fn serve(
             Ok((json!({ "escalated": true }), vec![]))
         }
         ("close_unit", Caller::Coordinator { id, .. }) => {
+            // The unit's id is all that `list_queue` and `item_blocked` name of a worker that stopped,
+            // and closing it is how its item ends (#2814 FR-036).
             let session = required(&args, "session")?;
             let unit = env
                 .units
@@ -1042,7 +1044,9 @@ pub fn serve(
                 .map_err(internal)?
                 .into_iter()
                 .find(|u| {
-                    u.record.coordinator.as_str() == id && u.session_id.as_deref() == Some(session)
+                    u.record.coordinator.as_str() == id
+                        && (u.session_id.as_deref() == Some(session)
+                            || u.record.id.as_str() == session)
                 })
                 .ok_or_else(|| not_found("unit of this coordinator"))?;
             env.units

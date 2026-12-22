@@ -298,7 +298,9 @@ impl World {
         let Registered::Monitor(m) = made else {
             panic!("watched elsewhere");
         };
-        reported(&self.env(), unit, wall_ms() - 1).unwrap();
+        // Later than any read before it, which would count as made for it.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        reported(&self.env(), unit, wall_ms()).unwrap();
         m.id
     }
 
