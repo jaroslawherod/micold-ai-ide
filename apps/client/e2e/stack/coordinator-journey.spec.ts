@@ -1,8 +1,8 @@
 // #2778 M6 (T069; FR-051, SC-001): the whole coordinator journey against the real stack. The user
 // creates and starts a coordinator and gives it a goal; the coordinator (its fake CLI) enqueues a
 // task and starts it with `start_task`; the child appears; the worker (its fake CLI, from the task's
-// brief) reports a PR and asks; the coordinator escalates; the user answers on the page; the worker
-// reports done, the coordinator reads that, and the child keeps its PR. The user's own steps take under
+// brief) plans and asks; the coordinator escalates; the user answers on the page; the worker reports a
+// PR and done, the coordinator reads that, the child keeps its PR and the worker is parked (#2814 M2). The user's own steps take under
 // 60 s; waiting on the agents is not counted. Chromium, Firefox and WebKit
 // (playwright.stack.config.ts).
 import { join } from "node:path";
@@ -42,9 +42,9 @@ test("FR-051: create, goal, task, start_task, child, PR, question, answer, done"
   const ask = { subject: "Which base?", body: "main or next", options: ["main", "next"], request_id: "rq-journey-1" };
   const brief = `@tools ${JSON.stringify([
     ["record_plan", { plan: "Read the login form, then fix it." }],
-    ["report_pr", { number: 7 }],
     ["ask_coordinator", ask],
     ["@await", ask.request_id],
+    ["report_pr", { number: 7 }],
     ["report_done", { outcome: "succeeded", body: "fixed", prs: [{ number: 7 }] }],
   ])}`;
   const made = await say(page, `@tool enqueue_task ${JSON.stringify({ project, title: "Fix login", brief })}`, "tool enqueue_task =>");
@@ -52,12 +52,12 @@ test("FR-051: create, goal, task, start_task, child, PR, question, answer, done"
   expect(task, made).toBeTruthy();
   await say(page, `@tool start_task ${JSON.stringify({ task })}`, "tool start_task =>");
 
-  // The child appears with its PR, then waits on the user once the coordinator escalates.
+  // The child appears, then waits on the user once the coordinator escalates.
   const list = page.getByTestId("children-list");
   await expect(list.locator('[data-testid^="child-row-"]')).toHaveCount(1, { timeout: 30_000 });
-  await expect(list.locator('[data-testid^="child-pr-"]').first()).toContainText("#7", { timeout: 60_000 });
-  // Planned, so past PLAN and IMPLEMENT; its pull request cannot be read here, so it stays in CI (#2814).
-  await expect(page.getByTestId("coordinator-board").locator('[data-testid^="board-"][data-testid$="-ci"]')).toContainText("Fix login");
+  const column = (phase: string) => page.getByTestId("coordinator-board").locator(`[data-testid^="board-"][data-testid$="-${phase}"]`);
+  // Planned, so past PLAN (#2814).
+  await expect(column("implement")).toContainText("Blocked: its worker waits for an answer", { timeout: 60_000 });
   await say(page, `@tool escalate_question ${JSON.stringify({ request_id: ask.request_id })}`, "tool escalate_question");
   await expect(list).toContainText("waiting on you", { timeout: 30_000 });
 
@@ -73,6 +73,9 @@ test("FR-051: create, goal, task, start_task, child, PR, question, answer, done"
   // once its item is in REVIEW/SHIP (#2814, FR-025 as changed).
   await expect(list).toContainText("working");
   await expect(list.locator('[data-testid^="child-pr-"]').first()).toContainText("#7");
+  // Its pull request cannot be read here, so it stays in CI, where it needs no worker (#2814, FR-030).
+  await expect(column("ci")).toContainText("Fix login");
+  await expect(column("ci")).toContainText("Its worker is parked until the task needs it", { timeout: 60_000 });
 
   expect(userMs, `the user's own steps took ${userMs} ms`).toBeLessThan(60_000);
 });

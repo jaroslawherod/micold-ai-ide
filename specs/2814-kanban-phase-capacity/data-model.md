@@ -55,7 +55,7 @@ unreadable cycle leaves it. A stored result moves an item on only when `facts_at
   `units.resume_failures` (bigint, default 0): resumes that were not live in time; at 3 the session is replaced.
 - `queue_tasks`: `bounces` (bigint, default 0); `failure_log` (text, JSON: the summaries since the last reset, at most
   `max_ci_bounces`); `return_evidence` (text, JSON, null: below); `machine_wait` (bigint 0/1);
-  `plan_invalid` (text, null: why the plan does not hold, until the item is in PLAN).
+  `plan_invalid` (text, null: why the plan does not hold, until the next plan is recorded).
 - `pr_monitors`: `check_details` (text, JSON: name, link), `checks_at` (text: newest check start), `changes_review` (text,
   JSON: id, link), `mergeable` (text), `merge_state` (text), `draft` (bigint 0/1).
 

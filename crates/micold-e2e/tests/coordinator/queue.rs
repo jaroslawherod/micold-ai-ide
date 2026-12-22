@@ -3,7 +3,7 @@
 //! calls at once, and refuses by the queue's rules; the order is only a hint (a reorder starts
 //! nothing); a task whose unit ends settles and the coordinator gets one `capacity_free` (not
 //! doubled while unacknowledged) naming the startable tasks and no daemon; a cancelled task blocks
-//! its dependent with a `task_blocked` event. The gate-N and restart cases run on the SQL store in
+//! its dependent with an `item_blocked` event. The gate-N and restart cases run on the SQL store in
 //! `crates/micold-daemon/tests/orchestrator/queue.rs` and in the stack spec
 //! `apps/client/e2e/stack/coordinator-queue.spec.ts` (gate of one worker). The cases below the first
 //! test are the gate of N and the orchestrator restart (`harness.rs`).

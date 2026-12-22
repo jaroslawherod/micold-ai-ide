@@ -13,7 +13,7 @@ supervised: false
 worktree_branch: claude/kanban-m2-1797921133
 started: 2026-12-21
 phase: milestones
-next_step: "M2: T030, T031, T032 red, then T036"
+next_step: "M2: review A and B, then the PR"
 prs:
   - pr: 2818
     purpose: design
@@ -555,6 +555,191 @@ tasks:
       - gate: kind-e2e
         status: excluded
         reason: "covered by K2 (T026, T041), not by this task"
+  - id: T026
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: rust
+        status: run
+        result: "compiles; clippy for the workspace clean"
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind cluster here; the PR's CI runs it. Neither its red nor its green run was seen"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+  - id: T030
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red at 30a127927 (8 tests of board_sessions.rs); orchestrator suite on both dialects at 1539f5c36: 874 of 874; clippy for the workspace clean"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T031
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red at 30a127927, in tests/orchestrator/board.rs (D40); orchestrator suite on both dialects at 1539f5c36: 874 of 874; clippy for the workspace clean"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T032
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red at 30a127927 (7 tests of board.rs with T031); the scenarios red in two readers before T038; orchestrator suite on both dialects at 1539f5c36: 874 of 874; clippy for the workspace clean"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T033
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "board.test.tsx: 5 of 30 red at c75f62983; 2321 of 2321 jest after T039"
+      - gate: playwright-chromium
+        status: run
+        result: "coordinator-ci-loop, coordinator-board, pseudo and rtl: 36 of 36; screenshots green one build earlier. The new spec's red run was not made"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR's CI runs them"
+      - gate: rust
+        status: run
+        result: "a_viewer_lists_the_queue_and_is_forbidden_to_reorder_or_cancel, in queue.rs"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T036
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at 1539f5c36: 874 of 874; clippy for the workspace clean"
+      - gate: client-e2e-stack
+        status: run
+        result: "Chromium: coordinator-journey shows the worker parked in CI"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T037
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "orchestrator suite on both dialects at 1539f5c36: 874 of 874; clippy for the workspace clean; micold-core --test main mcp: 140 passed"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T038
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "the scenarios in ws_board_contract and client_api_vectors green; orchestrator suite on both dialects at 1539f5c36: 874 of 874; clippy for the workspace clean"
+      - gate: client
+        status: run
+        result: "mockBoardContract green; protocol jest 421 of 421; types clean; api-types written by the script"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T039
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: client
+        status: run
+        result: "2321 of 2321 jest, types and lint clean; daemons.test.tsx timed out under load in two runs, passes alone and in the last full run"
+      - gate: playwright-chromium
+        status: run
+        result: "as T033"
+      - gate: playwright-firefox-webkit
+        status: excluded
+        reason: "not installed here; the PR's CI runs them"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T040
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: docs
+        status: run
+        result: "texts written; no link target is new"
+      - gate: user-guide
+        status: excluded
+        reason: "check-user-guide-updated.sh needs the PR's title; the PR's CI runs it"
+      - gate: rust
+        status: excluded
+        reason: "no Rust in this task"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+  - id: T041
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: ci
+    gates:
+      - gate: kind-e2e
+        status: excluded
+        reason: "no kind cluster here; the PR's CI runs K1 and K2 and shows the times"
 decisions:
   - id: D1
     phase: spec
@@ -790,6 +975,48 @@ decisions:
     answer: "The coordinator closes the unit: the item then ends. The M1 tests that used a failed unit to free a place now close it"
     by: agent-resolved
     evidence: "tests/orchestrator/{board,queue}.rs; board.rs, ending"
+  - id: D40
+    phase: milestones
+    question: "Where are the tests of T031 and T033 that name pr_monitors.rs and ws_viewer.rs?"
+    answer: "In board.rs (reports) and queue.rs (the viewer): the fixtures they need are there"
+    by: agent-resolved
+    evidence: "tests/orchestrator/{board,queue}.rs"
+  - id: D41
+    phase: milestones
+    question: "How long does plan_invalid stay?"
+    answer: "Until the next plan is recorded, not only until the item is in PLAN: the returned event of a resumed worker still needs the reason"
+    by: agent-resolved
+    evidence: "db/queue.rs; data-model.md"
+  - id: D42
+    phase: milestones
+    question: "How does the runtime know that a workspace is lost?"
+    answer: "From the daemons it looks at: an online daemon that does not list the unit's location. A daemon that is offline says nothing"
+    by: agent-resolved
+    evidence: "board_sessions.rs, Looks"
+  - id: D43
+    phase: milestones
+    question: "Where does a replacement session start in a workspace of several repositories?"
+    answer: "At the location of the old session. The other repositories of the workspace are not added again: a limit"
+    by: agent-resolved
+    evidence: "board_sessions.rs, replace"
+  - id: D44
+    phase: milestones
+    question: "A worker asks a question and then reports its pull request. Who reads the answer?"
+    answer: "The worker when its item comes back: FR-030 keeps no session in CI. The guide says to ask first, and the journey spec does so"
+    by: agent-resolved
+    evidence: "docs/user-guide/agent-tools.md; coordinator-journey.spec.ts"
+  - id: D45
+    phase: milestones
+    question: "T026: how does a claude that is not signed in behave on resume (research R9)?"
+    answer: "Not known: no kind and no such claude here. K2 accepts a resumed or a replaced session; its first run in CI answers it"
+    by: agent-resolved
+    evidence: "crates/micold-e2e/tests/coordinator/board.rs"
+  - id: D46
+    phase: milestones
+    question: "Where is a dropped pointer after ten minutes, and one a restart lost (M1 re-review F3)?"
+    answer: "A dropped one is no longer outstanding, so the next message types a new one; boot parks one for each coordinator and running worker with one outstanding. A reader that did get it reads its inbox once more"
+    by: agent-resolved
+    evidence: "outbox.rs; queue.rs, untyped"
 reviews:
   - review: Re-review M1
     round: 2
@@ -841,31 +1068,18 @@ reviews:
     verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixed in the documents"
 declined: []
 handover: |
-  M2, second part. Done: T025, T027, T028, T029, T034, T035. #2812 is merged in at 9967a394c (parked units).
-  Next, in order: T030, T031, T032 red; T036, T037, T038; T026 (K2, kind test over the API, compiles only here); T033, T039, T040;
-  the five MINOR findings of the M1 re-review (/tmp/scratch-2814/m1-rereview-findings.md), each test first; T041 is CI only.
-  Then the review prompts /tmp/scratch-2814/m2-review-a.txt and m2-review-b.txt, m2-pr-title.txt, m2-pr-body.md: none is written.
-  The branch is not mergeable yet: failed checks return an item and count bounces, but nothing parks or resumes its worker, sends
-  `returned`, or stores the bounce question, so an item at the bounce limit cannot be let go on.
-  What the store does now (db/board.rs): Loaded::moved adds the evidence, keeps failure_log (at most max_ci_bounces, cleared at
-  bounces 0), nulls reported_at on a return, drops the plan and plan_invalid on a move to PLAN. The marks stay in task_blocks.
-  T036: parked check (D33) = UnitSupervisor::park, unpark(unit, now) or set_parked(unit, bool, now) of #2812; its unit rows are in
-  memory, so set it again from units.parked_at at boot. Also settle_exited and gone_sessions (messages.rs) and apply_room
-  (coordinator_calls.rs). units.parked_at, resume_started_at, resume_failures and queue_tasks.machine_wait exist and nothing reads
-  or writes them; WaitCause::Machine is to add. wants_session(item, judged) is what board_sessions.rs compares.
-  T037: judge reports with Observation.judged: Unread waits, StillFailed is checks_still_failed or, after an unreadable GitHub, a
-  resume with the failing checks. The links are in StoredTask.failure_log and Monitor.record.details (checks, changes_review); checks
-  is empty when the failure is past the first 100, so the text needs a fallback. The answer of the user sets bounces to 0.
-  report_plan_invalid sets StoredTask.plan_invalid and the fact plan_invalid. ci_failed and review_changes still go to every worker.
-  The new MoveCause and BlockCause values reach the generated TypeScript, the vectors and the i18n keys in T038 and T039
-  (client_api_vectors.rs is red on purpose until a vector names the five new block causes; api-types --check was not run).
-  The fake GitHub scripts take reviews, mergeable, merge_state, draft, and url and started per check.
-  Red commit and green commit are apart. checkpoint.sh finds no transcript in this environment; estimate the context.
-  When #2812 lands merge origin/main in; never rebase or force-push.
-  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables. PostgreSQL start, if down: as
-  user postgres, /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start.
-  Playwright here: PLAYWRIGHT_BROWSERS_PATH=/tmp/scratch-2814/browsers (links to the installed Chromium), after pnpm web:export:mock.
+  M2, third part. Every task is written; T026 and T041 wait for the kind run of the PR's CI, so they are unticked.
+  Next: review A (/tmp/scratch-2814/m2-review-a.txt) and review B (m2-review-b.txt), fixes, then the PR with m2-pr-title.txt and
+  m2-pr-body.md. PR #2812 is still open and its commits are in this branch: it has to merge first; then merge origin/main in.
+  Never rebase or force-push.
+  Watch in CI: K2 (its first run ever), Firefox and WebKit, and the stack specs in those browsers.
+  Test runs write *-record files into crates/micold-daemon/: do not commit them (git add by path).
+  Environment: `. /tmp/scratch-2814/m2/env.sh` sets PATH, CARGO_INCREMENTAL and the PostgreSQL variables; m2/ot.sh runs the
+  orchestrator suite, m2/stack.sh the stack specs in Chromium. PostgreSQL start, if down: as user postgres,
+  /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start.
   Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
   the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
 escalation: None.
-followups: []
+followups:
+  - "M1 re-review F1 (MINOR): two coordinators whose starts keep failing for a cause other than capacity wake each other with capacity_free. Needs a stored mark of who was refused for capacity; do it in M3"
+  - "M1 re-review F4 (MINOR): no test that watch_pr calls check_watched, nor that cancel_as_user and the removal of a coordinator park their pointers. Needs a TokenService fixture; do it in M3"

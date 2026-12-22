@@ -518,7 +518,8 @@ A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. I
 records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
 when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
 green checks move it to REVIEW/SHIP. While a task is in CI or REVIEW/SHIP its worker's session is
-stopped, so end the turn after `report_pr`. When checks fail, changes are requested or the pull
+stopped, so end the turn after `report_pr`. Ask your questions before it: an answer reaches a stopped
+worker only when its task comes back. When checks fail, changes are requested or the pull
 request conflicts, the task goes back to IMPLEMENT, the session resumes, and one `returned` event
 gives the cause, each pull request with its failing checks and their links or the review, and the
 count of failed attempts; fix it, push, and call `report_pr` again. The runtime reads the pull

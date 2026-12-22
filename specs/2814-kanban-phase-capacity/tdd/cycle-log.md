@@ -106,3 +106,40 @@ that it was written first.
 - green: the engine commit after it; `orchestrator::` in micold-core green
 - checked: without the exchange of FR-009 the five chain and generated-board tests fail, so they do find a lock-up
 - changed on purpose: the M1 rows "failed checks move nothing" and "a worker's end is the item's" are gone, as plan.md says
+
+### Cycle M2-2: the PR read (T029), then T035
+
+- red: `afca01fc1`, 6 of 13 failed. `d3156d011`, the two new board tests failed
+- green: `8ab665d49`; orchestrator suite 857 of 857
+
+### Cycle M2-3: parked sessions, reports, blocked items (T030, T031, T032), then T036 and T037
+
+- red: `30a127927`, `cargo test -p micold-daemon --test orchestrator -- board`: 29 passed, 15 failed, the 15 new ones. The
+  signatures were there as stubs
+- green: `00fc42d28`. The agent tools (`eae2768bd`) came after it: their catalog tests were changed with the code, no red kept
+
+### Cycle M2-4: the client contract (T032, T038)
+
+- red: before the code `every_frame_of_the_board_scenarios_prints_back_as_written` failed with
+  ``unknown variant `remove_task_dependency` ``. The jest reader was not run red
+- green: `c75f62983`
+
+### Cycle M2-5: the board (T033), then T039
+
+- red: at `c75f62983` `board.test.tsx`: 5 failed, 25 passed. The Playwright spec was not run before the code
+- green: `0885728f9`; 2321 jest, Chromium 36 of 36
+- found by a spec: the new button pushed Cancel to a second line, so `rtl.spec.ts` failed; the button is last now
+
+### Cycle M2-6: end-to-end (T026, T041)
+
+- K2: red not seen and green not seen: no kind here
+- `coordinator-journey.spec.ts` had to change: its worker asked after `report_pr`, and a worker in CI is parked now (D44). Green
+  in Chromium with the worker shown as parked; the coordinator stack specs: 8 of 8
+
+### Cycle M2-7: M1 re-review F2, F3, F5
+
+- F2: covered by the test of T032 that a cause is told once
+- F3: red, `a_restart_types_the_pointers_that_are_outstanding_once_for_each_reader` and
+  `a_parked_pointer_waits_ten_minutes_and_is_then_no_longer_outstanding`; green at `1539f5c36`, suite 874 of 874
+- F5: no test, one read of the directory in place of one per pointer
+- F1 and F4: not done, follow-ups in the ledger
