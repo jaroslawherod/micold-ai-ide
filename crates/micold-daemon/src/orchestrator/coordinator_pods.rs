@@ -354,11 +354,64 @@ pub fn watched(state: PodState) -> bool {
     )
 }
 
+/// Whether an orchestrator that starts gives a coordinator in `state` the whole relink bound again
+/// (review A2 M3 F4). Not where unlinked daemons are kept: no bound runs there, and the clock is what
+/// tells a session that ended with its daemon's restart from any other (BUG-2829).
+pub fn resets_relink_clock(bounds: &Bounds, state: PodState) -> bool {
+    !bounds.keep_unlinked && watched(state)
+}
+
+/// Uncounted restarts of a kept coordinator's session that make a crash loop: more than this many...
+const RESTART_LOOP: usize = 3;
+/// ...within this many seconds.
+const RESTART_LOOP_WINDOW: i64 = 600;
+
+/// The restarts of a kept coordinator's session that counted no attempt (BUG-2829), so that a pod
+/// that crash-loops is seen: it is never retired there (FR-008), the log says so.
+#[derive(Default)]
+struct RestartWatch {
+    last: Option<PodRecord>,
+    at: Vec<i64>,
+}
+
+impl RestartWatch {
+    /// Note `record`, the one just stored or kept; warn when restarts repeat.
+    fn see(&mut self, coordinator: &str, record: &PodRecord, bounds: &Bounds) {
+        let before = self.last.replace(record.clone());
+        let Some(before) = before else { return };
+        let restarted = bounds.keep_unlinked
+            && before.state == PodState::Running
+            && record.state == PodState::Running
+            && before.session.is_some()
+            && before.session != record.session
+            && record.attempts <= before.attempts;
+        if !restarted {
+            return;
+        }
+        let now = record.updated_at;
+        self.at
+            .retain(|at| now.saturating_sub(*at) < RESTART_LOOP_WINDOW);
+        self.at.push(now);
+        if self.at.len() > RESTART_LOOP {
+            tracing::warn!(
+                coordinator,
+                restarts = self.at.len(),
+                "coordinator pod: its session keeps restarting and no attempt is counted where \
+                 unlinked daemons are kept; stop or remove the coordinator if its pod crash-loops"
+            );
+        }
+    }
+}
+
 /// Tick `coordinator` every `poll` while it starts, recovers or runs; a record a tick could not
 /// store is stored first, every `poll`, before the next tick.
 pub async fn run(ports: &dyn PodPorts, coordinator: &str, bounds: &Bounds, poll: Duration) {
+    let mut restarts = RestartWatch::default();
     let mut ticked = tick(ports, coordinator, bounds).await;
     loop {
+        if let Ticked::Stored(record) | Ticked::Unsaved(record, _) = &ticked {
+            restarts.see(coordinator, record, bounds);
+        }
         match ticked {
             Ticked::Ended => return,
             Ticked::Stored(record) if !watched(record.state) => return,
@@ -901,5 +954,46 @@ mod tests {
             ["inst-1"],
             "the loss is seen"
         );
+    }
+
+    /// BUG-2829: where unlinked daemons are kept, a start of the orchestrator leaves the relink clock set.
+    #[test]
+    fn a_start_resets_the_relink_clock_only_where_unlinked_daemons_are_replaced() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        assert!(resets_relink_clock(&Bounds::default(), PodState::Running));
+        assert!(!resets_relink_clock(&keep, PodState::Running));
+        assert!(!resets_relink_clock(&Bounds::default(), PodState::Failed));
+    }
+
+    /// FR-008: a kept coordinator is never retired for restarting, so a crash loop is logged instead:
+    /// more than three uncounted restarts in ten minutes.
+    #[test]
+    fn restarts_that_count_no_attempt_repeat_only_past_three_in_ten_minutes() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        let at = |n: i64, now: i64| PodRecord {
+            state: PodState::Running,
+            session: Some(format!("s{n}")),
+            updated_at: now,
+            ..PodRecord::dedicated(C, 100)
+        };
+        let mut watch = RestartWatch::default();
+        for n in 0..6 {
+            watch.see(C, &at(n, 1_000 + 60 * n), &keep);
+        }
+        // The first look is no restart; five followed it, all within the window.
+        assert_eq!(watch.at.len(), 5);
+        watch.see(C, &at(9, 2_000), &keep);
+        assert_eq!(watch.at, vec![2_000], "the window moved on");
+        let mut replaced = RestartWatch::default();
+        for n in 0..6 {
+            replaced.see(C, &at(n, 1_000 + 60 * n), &Bounds::default());
+        }
+        assert!(replaced.at.is_empty(), "counted restarts are not watched");
     }
 }

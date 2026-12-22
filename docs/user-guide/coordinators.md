@@ -67,7 +67,7 @@ The orchestrator watches a running coordinator's daemon. Its pod counts as lost 
 
 With `provisioner.crd.onUnlinked: keep`, which the [local stack](web-client.md) sets, a pod that is only
 stopped or unreachable is never replaced and its workers are not ended while it is away: when it is back, those with a conversation are
-resumed, and one that never ran a turn ends `stopped`. However often its pod restarts, that counts as no failure of the coordinator. A pod that never comes back
+resumed, and one that never ran a turn ends `stopped`. However often its pod restarts, that counts as no failure of the coordinator, and the time it ran before still counts as stable. One gap remains: a restart that the orchestrator did not see while the pod was away (the daemon is already linked at the orchestrator's first look at it, 2 s after it starts) is counted as one failed attempt. For the same reason a pod that crash-loops is never ended automatically: the orchestrator logs a warning when its session restarts more than three times in ten minutes, and you stop or remove the coordinator. A pod that never comes back
 then waits for you: delete it, so that Kubernetes starts it again on the same volume, or remove the coordinator.
 It is still replaced, once it is unlinked longer than the relink bound, when its `DaemonInstance` was deleted or its volume was emptied
 (the instance's reason is then `IdentityMissing`: the pod finds no certificate and does not start the daemon). Workers on a daemon

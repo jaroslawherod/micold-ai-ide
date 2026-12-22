@@ -514,7 +514,12 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
         Some(SessionAnswer::Started(session))
             if bounds.keep_unlinked && record.unlinked_since.is_some() =>
         {
-            (running_on(record, session, now), Vec::new())
+            // The credit of the time it ran stays: a restart is neither a failure nor a fresh start.
+            let kept = PodRecord {
+                running_since: record.running_since,
+                ..running_on(record, session, now)
+            };
+            (kept, Vec::new())
         }
         // The new session is the restart: counted by the series rule (FR-005, FR-009).
         Some(SessionAnswer::Started(session)) => {
@@ -998,6 +1003,32 @@ mod tests {
         assert_eq!(step(&record, &ended, &keep).0.attempts, 1);
         let (replaced, _) = restart(&running(0), NOW + 60, &Bounds::default());
         assert_eq!(replaced.attempts, 1);
+    }
+
+    /// A restart under `keep` keeps the stability credit: a coordinator that ran for hours with two attempts
+    /// in its series, restarted with the stack, is not retired by one session end three minutes later.
+    #[test]
+    fn a_kept_restart_keeps_the_stability_credit_of_a_long_running_coordinator() {
+        let keep = Bounds {
+            keep_unlinked: true,
+            ..Bounds::default()
+        };
+        let hours = NOW + 5 * 3600;
+        let long = running(2);
+        let (unlinked, _) = step(&long, &down(hours), &keep);
+        let (back, _) = step(&unlinked, &up(None, None, hours + 5), &keep);
+        let started = SessionAnswer::Started("s2".into());
+        let (kept, effects) = step(&back, &up(Some(false), Some(started), hours + 10), &keep);
+        assert!(effects.is_empty(), "{effects:?}");
+        assert_eq!((kept.state, kept.attempts), (PodState::Running, 2));
+        let ended = up(
+            Some(false),
+            Some(SessionAnswer::Started("s3".into())),
+            hours + 190,
+        );
+        let (next, effects) = step(&kept, &ended, &keep);
+        assert!(effects.is_empty(), "no retire: {effects:?}");
+        assert_eq!((next.state, next.attempts), (PodState::Running, 1));
     }
 
     #[test]

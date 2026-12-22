@@ -166,14 +166,17 @@ impl DedicatedPods {
     /// look (an interrupted start of the same row is started again, uncounted).
     fn reconcile_on_start(self: &Arc<Self>, tokens: Arc<TokenService>) {
         let hooks = Arc::clone(self);
+        let bounds = self.bounds;
         self.runtime.spawn(async move {
             let rows = tokio::task::spawn_blocking(move || {
                 let rows = tokens.coordinator_runtime.dedicated_live()?;
                 // The relink bound counts only time this orchestrator watched (review A2 M3 F4):
                 // a link last seen down before the restart gets the whole bound again. Only that
                 // column is written (review A3 F1), and a failed clear leaves the others driven.
+                // Where unlinked daemons are kept the clock stays: it tells a session that ended with
+                // its daemon's restart from any other, and no bound runs on it (BUG-2829).
                 for row in rows.iter().filter(|row| row.unlinked_since.is_some()) {
-                    if !coordinator_pods::watched(row.state) {
+                    if !coordinator_pods::resets_relink_clock(&bounds, row.state) {
                         continue;
                     }
                     let store = &tokens.coordinator_runtime;
