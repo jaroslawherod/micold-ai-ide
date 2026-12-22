@@ -135,11 +135,21 @@ pub enum MoveCause {
     Cancelled,
     /// Its coordinator was removed.
     CoordinatorRemoved,
+    /// A check failed: a bounce (FR-035).
+    ChecksFailed,
+    /// A reviewer asked for changes.
+    ChangesRequested,
+    /// A pull request conflicts with its base.
+    Conflict,
+    /// Its plan proved wrong.
+    PlanInvalid,
+    /// A pull request in REVIEW/SHIP got a new commit.
+    NewHead,
 }
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 17] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
@@ -152,7 +162,24 @@ impl MoveCause {
         Self::SessionEnded,
         Self::Cancelled,
         Self::CoordinatorRemoved,
+        Self::ChecksFailed,
+        Self::ChangesRequested,
+        Self::Conflict,
+        Self::PlanInvalid,
+        Self::NewHead,
     ];
+
+    /// Whether the move it causes goes back: it goes first and may use the overflow (FR-014).
+    pub fn is_return(self) -> bool {
+        matches!(
+            self,
+            Self::ChecksFailed
+                | Self::ChangesRequested
+                | Self::Conflict
+                | Self::PlanInvalid
+                | Self::NewHead
+        )
+    }
 
     /// The stored text.
     pub fn as_str(self) -> &'static str {
@@ -169,6 +196,11 @@ impl MoveCause {
             Self::SessionEnded => "session_ended",
             Self::Cancelled => "cancelled",
             Self::CoordinatorRemoved => "coordinator_removed",
+            Self::ChecksFailed => "checks_failed",
+            Self::ChangesRequested => "changes_requested",
+            Self::Conflict => "conflict",
+            Self::PlanInvalid => "plan_invalid",
+            Self::NewHead => "new_head",
         }
     }
 
@@ -192,15 +224,30 @@ pub enum BlockCause {
     ProjectUnselected,
     /// Its project left the registry (TODO only).
     ProjectRemoved,
+    /// Its checks failed as often as the project allows; a user answers (FR-035).
+    BounceLimit,
+    /// Its worker failed.
+    WorkerFailed,
+    /// Its worker was stopped.
+    WorkerStopped,
+    /// Its workspace is gone.
+    WorkspaceLost,
+    /// A pull request of it was closed unmerged.
+    PrClosed,
 }
 
 impl BlockCause {
     /// Every cause.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 9] = [
         Self::Question,
         Self::Dependency,
         Self::ProjectUnselected,
         Self::ProjectRemoved,
+        Self::BounceLimit,
+        Self::WorkerFailed,
+        Self::WorkerStopped,
+        Self::WorkspaceLost,
+        Self::PrClosed,
     ];
 
     /// The stored text.
@@ -210,6 +257,11 @@ impl BlockCause {
             Self::Dependency => "dependency",
             Self::ProjectUnselected => "project_unselected",
             Self::ProjectRemoved => "project_removed",
+            Self::BounceLimit => "bounce_limit",
+            Self::WorkerFailed => "worker_failed",
+            Self::WorkerStopped => "worker_stopped",
+            Self::WorkspaceLost => "workspace_lost",
+            Self::PrClosed => "pr_closed",
         }
     }
 
@@ -291,6 +343,8 @@ pub struct Item {
     pub after: Option<String>,
     /// Its place in its queue, 0 first.
     pub position: u32,
+    /// How often failed checks returned it since it was last green or a user answered (FR-035).
+    pub bounces: u32,
     /// Its state.
     pub state: ItemState,
 }
@@ -601,6 +655,84 @@ pub struct PrFacts {
     pub reason: Option<CiReason>,
     /// When the read of these facts started, Unix milliseconds; 0 before the first.
     pub facts_at: i64,
+    /// Its head commit.
+    pub head: String,
+    /// The start of its newest check run, in a form that sorts by time; empty when it has none.
+    pub checks_key: String,
+    /// The latest review that asks for changes and still stands.
+    pub changes_review: Option<String>,
+    /// GitHub says that it conflicts with its base.
+    pub conflict: bool,
+}
+
+impl PrFacts {
+    /// How [`Evidence`] names it.
+    pub fn key(&self) -> String {
+        format!("{}#{}", self.repository, self.number)
+    }
+}
+
+/// What already returned an item, for one pull request, kept per kind (FR-018).
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PrEvidence {
+    /// The newest check start per head whose checks failed.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub checks: BTreeMap<String, String>,
+    /// The reviews that asked for changes.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub reviews: BTreeSet<String>,
+    /// The heads that conflicted.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub conflicts: BTreeSet<String>,
+    /// The head it last entered REVIEW/SHIP with: another one is a new commit.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub green: Option<String>,
+}
+
+/// The `return_evidence` of an item, by [`PrFacts::key`].
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Evidence(pub BTreeMap<String, PrEvidence>);
+
+impl Evidence {
+    /// Adds `other`: an entry never replaces one of another kind; only `green` is overwritten.
+    pub fn add(&mut self, other: Self) {
+        for (pr, new) in other.0 {
+            let held = self.0.entry(pr).or_default();
+            held.checks.extend(new.checks);
+            held.reviews.extend(new.reviews);
+            held.conflicts.extend(new.conflicts);
+            if new.green.is_some() {
+                held.green = new.green;
+            }
+        }
+    }
+
+    fn of(&self, pr: &PrFacts) -> Option<&PrEvidence> {
+        self.0.get(&pr.key())
+    }
+
+    /// Whether these failed checks of `pr` already returned the item: same head, no newer run.
+    fn has_checks(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.checks.get(&pr.head))
+            .is_some_and(|held| pr.checks_key <= *held)
+    }
+
+    fn has_review(&self, pr: &PrFacts, review: &str) -> bool {
+        self.of(pr).is_some_and(|e| e.reviews.contains(review))
+    }
+
+    fn has_conflict(&self, pr: &PrFacts) -> bool {
+        self.of(pr).is_some_and(|e| e.conflicts.contains(&pr.head))
+    }
+
+    fn new_head(&self, pr: &PrFacts) -> bool {
+        self.of(pr)
+            .and_then(|e| e.green.as_ref())
+            .is_some_and(|green| *green != pr.head)
+    }
 }
 
 /// Where the worker of an item is.
@@ -609,8 +741,12 @@ pub enum Worker {
     /// The item has none yet, or it runs.
     #[default]
     Running,
-    /// Its session ended without a report that keeps the unit.
-    SessionEnded,
+    /// It failed.
+    Failed,
+    /// Its session was stopped, and not by the board, which parks it.
+    Stopped,
+    /// Its workspace is gone.
+    WorkspaceLost,
     /// The coordinator closed its unit.
     Closed,
 }
@@ -630,6 +766,10 @@ pub struct Facts {
     pub worker: Worker,
     /// The outcome of its worker's latest `done`.
     pub done: Option<Outcome>,
+    /// Its plan was reported as wrong since it entered IMPLEMENT.
+    pub plan_invalid: bool,
+    /// What already returned it.
+    pub evidence: Evidence,
     /// Its coordinator is gone.
     pub coordinator_removed: bool,
     /// Its project is outside its coordinator's selection.
@@ -715,6 +855,23 @@ pub struct Observation {
     pub blocks: BTreeSet<BlockCause>,
     /// What its checks say.
     pub checks: Checks,
+    /// What `want` rests on; the caller adds it to [`Facts::evidence`] when the item moves.
+    pub evidence: Evidence,
+    /// Its pull requests are reported again, but the read that judges them is missing or shows the
+    /// failure that returned it. The worker is told, or waits; the item does not move.
+    pub judged: Judged,
+}
+
+/// How a report of an item that returned stands (FR-018).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Judged {
+    /// Nothing to judge, or something is new.
+    #[default]
+    Accepted,
+    /// No read since the report.
+    Unread,
+    /// Checks that already returned the item still fail.
+    StillFailed,
 }
 
 /// How a started item ends, if it does (the endings of FR-006). A pull request counts as unmerged
@@ -745,7 +902,9 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
         Worker::Closed if !latest.is_empty() => Some((Ending::Failed, MoveCause::Closed)),
         Worker::Closed => Some((by_outcome, MoveCause::Closed)),
         // Until workers are parked (M2), an item whose session ended is over, as before the board.
-        Worker::SessionEnded => Some((Ending::Failed, MoveCause::SessionEnded)),
+        Worker::Failed | Worker::Stopped | Worker::WorkspaceLost => {
+            Some((Ending::Failed, MoveCause::SessionEnded))
+        }
         Worker::Running
             if succeeded
                 && latest.is_empty()
@@ -804,6 +963,8 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         want,
         blocks: blocks(board, item, open, facts),
         checks,
+        evidence: Evidence::default(),
+        judged: Judged::Accepted,
     })
 }
 
@@ -1044,5 +1205,12 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
     }
 }
 
+/// Whether `item` needs a live worker session (FR-030).
+pub fn wants_session(_item: &Item, _judged: Judged) -> bool {
+    true
+}
+
+#[cfg(test)]
+mod returns;
 #[cfg(test)]
 mod tests;

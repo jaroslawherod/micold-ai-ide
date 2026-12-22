@@ -397,6 +397,8 @@ impl SqlQueueStore {
                         coordinator: t.task.coordinator.clone(),
                         project: t.task.project.clone(),
                         after: t.task.after.clone(),
+                        // TODO(T035): `queue_tasks.bounces`.
+                        bounces: 0,
                         position: t.task.position,
                         state: t.place.clone(),
                     })
@@ -524,6 +526,11 @@ impl SqlQueueStore {
                 ci: known(Ci::parse(&ci), "check state")?,
                 reason: reason.as_deref().and_then(CiReason::parse),
                 facts_at: row.try_get("facts_at")?,
+                // TODO(T035): the columns of migration 0027.
+                head: String::new(),
+                checks_key: String::new(),
+                changes_review: None,
+                conflict: false,
             };
             prs.entry(row.try_get("unit_id")?)
                 .or_default()
@@ -556,7 +563,8 @@ impl SqlQueueStore {
                 {
                     None | Some(UnitState::Running) => Worker::Running,
                     Some(UnitState::Done) => Worker::Closed,
-                    Some(_) => Worker::SessionEnded,
+                    Some(UnitState::Stopped) => Worker::Stopped,
+                    Some(UnitState::Failed) => Worker::Failed,
                 };
                 if let Some((outcome, named, at)) = done.get(unit) {
                     // A `done` with pull requests whose links are not stored yet is not one

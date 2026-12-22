@@ -2,32 +2,33 @@
 
 use super::*;
 
-const A: &str = "remote:github.com/acme/a";
-const B: &str = "remote:github.com/acme/b";
-const NOW: i64 = 1_000;
+pub(super) const A: &str = "remote:github.com/acme/a";
+pub(super) const B: &str = "remote:github.com/acme/b";
+pub(super) const NOW: i64 = 1_000;
 
 /// An open item `id` of coordinator `c1` in `phase` of project [`A`].
-fn item(id: &str, phase: Phase) -> Item {
+pub(super) fn item(id: &str, phase: Phase) -> Item {
     let mut item = Item {
         id: id.into(),
         coordinator: "c1".into(),
         project: A.into(),
         after: None,
         position: 0,
+        bounces: 0,
         state: ItemState::Ended(Ending::Done),
     };
     item.enter(phase, 1);
     item
 }
 
-fn ended(id: &str, ending: Ending) -> Item {
+pub(super) fn ended(id: &str, ending: Ending) -> Item {
     Item {
         state: ItemState::Ended(ending),
         ..item(id, Phase::Todo)
     }
 }
 
-trait With: Sized {
+pub(super) trait With: Sized {
     fn of(self, coordinator: &str, project: &str) -> Self;
     fn at(self, position: u32) -> Self;
     fn after(self, id: &str) -> Self;
@@ -66,7 +67,7 @@ impl With for Item {
 }
 
 /// A board of `items` where every phase of both projects has the limit 1 and the cap is `cap`.
-fn tight(items: Vec<Item>, cap: u32) -> Board {
+pub(super) fn tight(items: Vec<Item>, cap: u32) -> Board {
     let one = Limits {
         plan: 1,
         implement: 1,
@@ -93,7 +94,7 @@ fn phases(board: &Board) -> Vec<(&str, Phase, bool)> {
         .collect()
 }
 
-fn pr(repository: &str, number: u64, state: PrState, ci: Ci) -> PrFacts {
+pub(super) fn pr(repository: &str, number: u64, state: PrState, ci: Ci) -> PrFacts {
     PrFacts {
         repository: repository.into(),
         number,
@@ -101,11 +102,15 @@ fn pr(repository: &str, number: u64, state: PrState, ci: Ci) -> PrFacts {
         ci,
         reason: None,
         facts_at: 20,
+        head: "h1".into(),
+        checks_key: "t1".into(),
+        changes_review: None,
+        conflict: false,
     }
 }
 
 /// Facts of an item whose pull requests `prs` were reported at 10 ms.
-fn reported(prs: Vec<PrFacts>) -> Facts {
+pub(super) fn reported(prs: Vec<PrFacts>) -> Facts {
     Facts {
         reported_at: Some(10),
         prs,
@@ -378,7 +383,6 @@ fn the_endings_are_those_of_the_table() {
         ..f
     };
     let run = Worker::Running;
-    let gone = Some((Ending::Failed, MoveCause::SessionEnded));
     let closed = |e| Some((e, MoveCause::Closed));
     let left = |e| Some((e, MoveCause::CoordinatorRemoved));
     let all_merged = Some((Ending::Done, MoveCause::Merged));
@@ -430,12 +434,8 @@ fn the_endings_are_those_of_the_table() {
             facts(Worker::Closed, succeeded, merged()),
             all_merged,
         ),
-        // Until M2 a worker's end is the item's.
-        (
-            Phase::Implement,
-            facts(Worker::SessionEnded, None, vec![]),
-            gone,
-        ),
+        // A worker that failed is a mark, no end (FR-036).
+        (Phase::Implement, facts(Worker::Failed, None, vec![]), None),
         // The coordinator is removed.
         (
             Phase::Todo,

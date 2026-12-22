@@ -364,6 +364,7 @@ mod tests {
             other,
         ];
         let item = |t: &Task| Item {
+            bounces: 0,
             id: t.id.clone(),
             coordinator: t.coordinator.clone(),
             project: t.project.clone(),
