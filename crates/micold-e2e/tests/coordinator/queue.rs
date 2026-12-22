@@ -173,18 +173,18 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
         "not doubled: {inbox}"
     );
 
-    // FR-061: a cancelled task blocks the task that waits for it, with a task_blocked event.
+    // FR-061: a cancelled task blocks the task that waits for it, with an item_blocked event.
     let d = enqueue(&coordinator, "delta", None);
     let e = enqueue(&coordinator, "epsilon", Some(&d));
     coordinator.tools.call("cancel_task", json!({"task":d}));
     assert_eq!(row(&coordinator, &e)["blocks"], json!(["dependency"]));
     // The inbox also lists `beta`'s event, unacknowledged since `a` failed: wait for epsilon's.
     let blocked = api.until(
-        "a task_blocked event naming epsilon",
+        "an item_blocked event naming epsilon",
         Duration::from_secs(30),
         || {
             let inbox = coordinator.tools.call("read_inbox", json!({}));
-            let blocked = events(&inbox, "task_blocked");
+            let blocked = events(&inbox, "item_blocked");
             blocked
                 .iter()
                 .any(|ev| ev.to_string().contains(&e))

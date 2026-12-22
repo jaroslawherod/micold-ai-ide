@@ -364,7 +364,7 @@ fn replace(
                 &h.unit.daemon,
                 &location.project_id,
                 &location.id,
-                &NewSessionKind::Provider(provider.into()),
+                &NewSessionKind::Provider(provider),
                 CreateOptions::default(),
             ));
             match made {
