@@ -74,6 +74,11 @@ a message to delete it first.
   when the cluster holds a database it cannot dump (a stopped node, no database pod). If restoring
   the dump fails, the orchestrator is left stopped; run `mise run local-stack-down` (it does not dump
   the half-restored database) and then the command again.
+- [Coordinators](coordinators.md) keep their pods' volumes too, each in `instance-pvc/<claim>/volume` in the data directory: the Claude
+  Code sign-in, clones, worktrees, conversations and sessions of a coordinator and its workers are back after the command runs again,
+  after a reboot, and after `local-stack-down`. A cluster made before this version still holds those
+  volumes inside its node. `local-stack-down` copies them into the data directory first, and refuses, deleting nothing, when it
+  cannot; delete such a cluster in another way and they are lost.
 
 ### Carrying an older local stack over
 

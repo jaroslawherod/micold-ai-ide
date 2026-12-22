@@ -10,7 +10,7 @@ supervised: false
 worktree_branch: claude/project-thread-18o65b
 started: 2026-12-22
 phase: bugfix
-next_step: T054, then T055, T056, then speckit-bugfix-verify and the reviews (REVIEW-NEEDED)
+next_step: "review A and the bug rubric (REVIEW-NEEDED), then the PR and CI with run-e2e: local-c has never run"
 prs: []
 milestones:
   - id: M1
@@ -46,11 +46,17 @@ tasks:
     model: opus
     effort: high
     executes: unit
-    state: queued
+    state: done
     gates:
+      - gate: red first
+        status: run
+        result: the new down cases of local-stack-kind.test.sh failed on the script before T054
       - gate: scoped-gate
         status: run
-        result: not run yet
+        result: "green: local-stack-kind, local-stack-migrate, e2e-inventory, chart-local, local-stack-docs, documentation-set, check-doc-set-complete, local-stack-secrets; part c's baseline and assertions against stubs; no Rust changed"
+      - gate: speckit-bugfix-verify
+        status: run
+        result: consistent, inline; it added the plan note, the Patched date and the reproduction steps
       - gate: kind e2e
         status: excluded
         reason: no container runtime here, CI runs it with run-e2e
@@ -63,24 +69,7 @@ decisions:
     evidence: "specs/2460-coordinator-pods/bugs/BUG-2829.md#Decision"
 reviews: []
 declined: []
-handover: |
-  Done and committed: T049-T053. Confirmed by a failing test: cause 2 (a listed state area stops the relist) and cause 1.
-  Next T054 (D5) in local-stack-kind.sh, the `CMD != up` block: after dump_db succeeds and before `kind delete`,
-  scale deployment/micold-listener and the orchestrator to 0, delete the instances' pods and wait (bounded), list the
-  claims whose class is not micold-instances or micold-hostdata and that belong to instances (label or name of the
-  listener's claims, not CNPG's), take each bound PV's hostPath, copy with docker exec
-  `cp -a` to /var/micold-local/instance-pvc/<claim>/volume (temp name, then mv; never over an existing one), refuse
-  `down` with nothing deleted when one fails. `down` needs only kind in `tools`, so handle a missing kubectl and a
-  stopped node as dump_db does. An existing cluster keeps its old claims in use (StorageDrift, phase Ready).
-  Then T055: scripts/e2e-kind-local.sh part c (header, PART case, `all` loop, row c ...), rows in e2e-inventory.txt, ci.yml
-  matrix `local-c` and its comments, scripts/tests/e2e-inventory.test.sh, spec 2657's inventory; install() needs a
-  test-only MICOLD_LOCAL_RELINK_SECS (--set provisioner.crd.relinkSeconds), like MICOLD_LOCAL_HELM_TIMEOUT. L17's
-  coordinator_runs() and stopped_node() and recreate() have the parts to reuse. T056 docs after it.
-  Tools: helm v4.3.2 built with `go install` in /tmp/scratch-2829/bin (get.helm.sh is refused here).
-  /tmp/scratch-2829/kind-suite.sh <suite> runs a stub-tool suite: the rm guard first on PATH here finds no rm behind it
-  in the suites' own PATH, so the plain suite fails here (also on the commit before), not in CI.
-  Not proven: hostPath through the node symlink; L16 to L18 of local-a use the class, so CI shows part of it.
-  Still to write: /tmp/scratch-2829/pr-title, pr-section.md and review-prompt.txt.
+handover: None.
 escalation: None.
 followups:
   - "under keep, a DaemonInstance deleted by hand while the orchestrator runs is noticed only at its next start; its claim is gone then, so the daemon cannot link and waits for its owner"

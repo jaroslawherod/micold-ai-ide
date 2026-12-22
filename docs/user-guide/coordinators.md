@@ -61,8 +61,14 @@ own.
 The orchestrator watches a running coordinator's daemon. Its pod counts as lost when:
 
 - its `DaemonInstance` is gone or failed (the pod and its claim were deleted, the node went away);
-- its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s);
+- its daemon stays unlinked longer than the relink bound, `provisioner.crd.relinkSeconds` (180 s),
+  unless `provisioner.crd.onUnlinked` is `keep`;
 - its daemon comes back without the state area: its volume is new.
+
+With `provisioner.crd.onUnlinked: keep`, which the [local stack](web-client.md) sets, a pod that is only
+stopped or unreachable is never replaced and its workers are not ended: when it is back, they go on. A pod that never comes back
+then waits for you: delete it, so that Kubernetes starts it again on the same volume, or remove the coordinator.
+In both modes an orchestrator that starts makes a missing `DaemonInstance` of a running daemon again, on the volume it had.
 
 A lost pod is retired: its daemon is removed from the provisioned daemons and its id revoked, so it
 is refused if it ever links again, and the coordinator's units that were running on it read

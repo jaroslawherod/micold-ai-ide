@@ -49,6 +49,7 @@ settings.
 | `provisioner.crd.template` | `default` | the `DaemonTemplate` the orchestrator's daemons use |
 | `provisioner.crd.enrolSeconds` | `120` | seconds from an instance's first status until its daemon must be online |
 | `provisioner.crd.relinkSeconds` | `180` | seconds a coordinator's daemon may stay unlinked before its pod counts as lost ([Coordinators](coordinators.md#when-its-pod-is-lost)) |
+| `provisioner.crd.onUnlinked` | `replace` | what follows `relinkSeconds`: `replace` makes the coordinator a new pod, `keep` waits for the same one however long it takes (the local stack sets `keep`) |
 | `listener.enabled` | `true` | the daemon listener Deployment; `crd` needs it |
 | `listener.replicas` | `2` | a Lease picks the one replica that reconciles |
 | `listener.caSecret` | `""` | Secret with `ca.crt`; empty uses `orchestrator.ca.secret` |
