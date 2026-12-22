@@ -189,6 +189,11 @@ coordinator_steps() {
     if [ $((i % 10)) = 1 ]; then
       say "coordinator: C7 trace $i: runtime $(co_call "{\"id\": 60, \"type\": \"get_coordinator_runtime\", \"coordinator\": \"$c2\"}" | jq -c '.runtime|{state,cause,attempts}') instances $(cok get daemoninstances -o json | jq -c '[.items[]|{n:.metadata.name,p:.status.phase,r:.status.reason}]') pods $(cok get pods,pvc --no-headers 2>&1 | awk '{print $1":"$2$3}' | tr '\n' ' ')" >&2
     fi
+    if [ $((i % 10)) = 5 ]; then
+      for pod in $(cok get pods -l "micold.dev/daemon=$d2" -o name 2>/dev/null); do
+        say "coordinator: C7 trace $i: $pod $(cok get "$pod" -o json | jq -c '[.status.phase,(.status.containerStatuses[]?|{n:.name,s:.state,l:.lastState})]') log: $(cok logs "$pod" -c daemon --tail=15 2>&1 | cut -c1-240 | tr '\n' '|')" >&2
+      done
+    fi
     sleep 2
   done
   if [ -z "$d7" ]; then
