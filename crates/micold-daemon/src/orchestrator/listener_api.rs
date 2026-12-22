@@ -36,6 +36,13 @@ pub enum DaemonStanding {
 pub trait DaemonLookup: Send + Sync {
     /// The standing of `daemon_id`.
     fn standing<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, DaemonStanding>;
+
+    /// The listener asked to enrol `daemon_id` on a volume it just made new, while the daemon holds
+    /// a certificate: its certificate and area were on the old volume, so the daemon is lost.
+    /// Records it where its owner looks (a coordinator replaces it at once). Nothing by default.
+    fn volume_replaced<'a>(&'a self, _daemon_id: &'a str) -> BoxFuture<'a, ()> {
+        Box::pin(async {})
+    }
 }
 
 /// [`DaemonLookup`] over the `provisioned_daemons` rows and the enrolment store.
@@ -82,6 +89,31 @@ impl DaemonLookup for StoreLookup {
             .unwrap_or(DaemonStanding::Unknown)
         })
     }
+
+    fn volume_replaced<'a>(&'a self, daemon_id: &'a str) -> BoxFuture<'a, ()> {
+        use micold_core::orchestrator::provisioning::{FailureRecord, ProvisionState, Step};
+        let (rows, id) = (Arc::clone(&self.rows), daemon_id.to_owned());
+        Box::pin(async move {
+            let _ = tokio::task::spawn_blocking(move || {
+                let state = ProvisionState::Failed {
+                    failure: FailureRecord {
+                        step: Step::AwaitPod,
+                        cause: "volume_replaced".to_owned(),
+                        reason: "the daemon's volume was replaced and it cannot enrol again"
+                            .to_owned(),
+                        elapsed_ms: 0,
+                    },
+                };
+                let now = std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .map_or(0, |d| d.as_secs());
+                if let Err(error) = rows.set_state(&id, &state, None, now) {
+                    tracing::warn!(daemon = %id, %error, "listener endpoint: the lost volume was not recorded");
+                }
+            })
+            .await;
+        })
+    }
 }
 
 /// The endpoint's state.
@@ -96,6 +128,9 @@ pub struct ListenerApi {
 #[serde(rename_all = "camelCase")]
 struct EnrollmentRequest {
     daemon_id: String,
+    /// The listener made the daemon's volume just now: an enrolled daemon has lost its certificate.
+    #[serde(default)]
+    new_volume: bool,
 }
 
 impl ListenerApi {
@@ -174,7 +209,13 @@ impl ListenerApi {
         }
         match self.lookup.standing(&id).await {
             DaemonStanding::Unknown => return (404, http_min::error_body("unknown_daemon")),
-            DaemonStanding::Enrolled => return (409, http_min::error_body("already_enrolled")),
+            DaemonStanding::Enrolled => {
+                if request.new_volume {
+                    tracing::warn!(daemon = %id, "listener endpoint: an enrolled daemon's volume was replaced");
+                    self.lookup.volume_replaced(&id).await;
+                }
+                return (409, http_min::error_body("already_enrolled"));
+            }
             DaemonStanding::Starting => {}
         }
         match self.minter.mint(&id).await {
