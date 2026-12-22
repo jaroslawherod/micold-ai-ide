@@ -571,7 +571,7 @@ tasks:
         result: "compiles; clippy for the workspace clean"
       - gate: kind-e2e
         status: run
-        result: "green in the kind job of PR #2832 (K2 and the queue test), as the orchestrating session reports"
+        result: "the coordinator shard of the kind job of PR #2832 concluded success"
       - gate: client
         status: excluded
         reason: "no client code in this task"
@@ -743,7 +743,7 @@ tasks:
     gates:
       - gate: kind-e2e
         status: run
-        result: "green in the kind job of PR #2832 (K2 and the queue test), as the orchestrating session reports"
+        result: "the coordinator shard of the kind job of PR #2832 concluded success"
 decisions:
   - id: D1
     phase: spec

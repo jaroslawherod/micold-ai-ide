@@ -145,11 +145,17 @@ pub enum MoveCause {
     PlanInvalid,
     /// A pull request in REVIEW/SHIP got a new commit.
     NewHead,
+    /// A pull request is behind its base, and the repository requires it up to date.
+    Behind,
+    /// A user rejected it and sent it back to TODO.
+    RejectedToTodo,
+    /// A user rejected it.
+    Rejected,
 }
 
 impl MoveCause {
     /// Every cause.
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 20] = [
         Self::Started,
         Self::FastPath,
         Self::StartFailed,
@@ -167,6 +173,9 @@ impl MoveCause {
         Self::Conflict,
         Self::PlanInvalid,
         Self::NewHead,
+        Self::Behind,
+        Self::RejectedToTodo,
+        Self::Rejected,
     ];
 
     /// Whether the move it causes goes back: it goes first and may use the overflow (FR-014).
@@ -178,6 +187,8 @@ impl MoveCause {
                 | Self::Conflict
                 | Self::PlanInvalid
                 | Self::NewHead
+                | Self::Behind
+                | Self::RejectedToTodo
         )
     }
 
@@ -201,6 +212,9 @@ impl MoveCause {
             Self::Conflict => "conflict",
             Self::PlanInvalid => "plan_invalid",
             Self::NewHead => "new_head",
+            Self::Behind => "behind",
+            Self::RejectedToTodo => "rejected_to_todo",
+            Self::Rejected => "rejected",
         }
     }
 
@@ -672,12 +686,38 @@ pub struct PrFacts {
     pub changes_review: Option<String>,
     /// GitHub says that it conflicts with its base.
     pub conflict: bool,
+    /// GitHub says that it is behind a base it has to be up to date with.
+    pub behind: bool,
+    /// It is a draft.
+    pub draft: bool,
+    /// GitHub waits for a review.
+    pub review_required: bool,
+    /// Another rule of GitHub blocks its merge.
+    pub rule_blocks: bool,
+    /// The head it was merged at.
+    pub merged_head: Option<String>,
 }
 
 impl PrFacts {
     /// How [`Evidence`] names it.
     pub fn key(&self) -> String {
         format!("{}#{}", self.repository, self.number)
+    }
+
+    /// Everything GitHub's answer to a merge can depend on: a refused request is sent again only
+    /// when this changed (FR-044).
+    pub fn fingerprint(&self) -> String {
+        format!(
+            "{} {:?} {} conflict={} behind={} draft={} review={} rule={}",
+            self.head,
+            self.ci,
+            self.checks_key,
+            self.conflict,
+            self.behind,
+            self.draft,
+            self.review_required,
+            self.rule_blocks
+        )
     }
 }
 
@@ -694,6 +734,9 @@ pub struct PrEvidence {
     /// The heads that conflicted.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub conflicts: BTreeSet<String>,
+    /// The approvals whose merge a conflict or an old base refused.
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    pub refused_merges: BTreeSet<String>,
     /// The head it last entered REVIEW/SHIP with: another one is a new commit.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub green: Option<String>,
@@ -716,6 +759,7 @@ impl Evidence {
             held.checks.extend(new.checks);
             held.reviews.extend(new.reviews);
             held.conflicts.extend(new.conflicts);
+            held.refused_merges.extend(new.refused_merges);
             if new.green.is_some() {
                 held.green = new.green;
             }
@@ -727,9 +771,12 @@ impl Evidence {
 
     /// Whether something in it returned the item: `green` and `reported` did not.
     pub fn returned(&self) -> bool {
-        self.0
-            .values()
-            .any(|e| !(e.checks.is_empty() && e.reviews.is_empty() && e.conflicts.is_empty()))
+        self.0.values().any(|e| {
+            !(e.checks.is_empty()
+                && e.reviews.is_empty()
+                && e.conflicts.is_empty()
+                && e.refused_merges.is_empty())
+        })
     }
 
     fn of(&self, pr: &PrFacts) -> Option<&PrEvidence> {
@@ -807,6 +854,17 @@ pub struct Facts {
     pub project_unselected: bool,
     /// Its project is gone from the registry.
     pub project_removed: bool,
+    /// Its project merges without an approval of the owner (FR-049).
+    pub approval_off: bool,
+    /// What was decided about it, void and finished decisions too.
+    pub decisions: Vec<Decision>,
+}
+
+impl Facts {
+    /// The decision that holds; at most one does (FR-041).
+    pub fn decision(&self) -> Option<&Decision> {
+        self.decisions.iter().find(|d| d.open)
+    }
 }
 
 /// What the checks of an item's pull requests say together (FR-018).
@@ -891,6 +949,8 @@ pub struct Observation {
     /// Its pull requests are reported again, but the read that judges them is missing or shows the
     /// failure that returned it. The worker is told, or waits; the item does not move.
     pub judged: Judged,
+    /// The open approval is void: the item leaves REVIEW/SHIP, now or when there is room (FR-042).
+    pub void: Option<MoveCause>,
 }
 
 /// How a report of an item that returned stands (FR-018).
@@ -1113,6 +1173,7 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         checks,
         evidence,
         judged,
+        void: None,
     })
 }
 
@@ -1458,6 +1519,14 @@ pub fn wants_session(item: &Item, judged: Judged) -> bool {
     })
 }
 
+mod decision;
+pub use decision::{
+    gate, merged_without_approval, DecidedPr, Decision, DecisionKind, Gate, PrResult, Ready,
+    ReviewClock,
+};
+
+#[cfg(test)]
+mod approval;
 #[cfg(test)]
 mod returns;
 #[cfg(test)]

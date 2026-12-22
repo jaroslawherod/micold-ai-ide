@@ -106,6 +106,11 @@ pub(super) fn pr(repository: &str, number: u64, state: PrState, ci: Ci) -> PrFac
         checks_key: "t1".into(),
         changes_review: None,
         conflict: false,
+        behind: false,
+        draft: false,
+        review_required: false,
+        rule_blocks: false,
+        merged_head: None,
     }
 }
 
