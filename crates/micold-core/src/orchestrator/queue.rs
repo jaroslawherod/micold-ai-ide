@@ -5,7 +5,8 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::message::Outcome;
+pub use super::board::StartRefusal;
+use super::board::{start_check, Board, Phase};
 
 /// The most unfinished tasks a queue holds (FR-060); the next enqueue is `queue_full`.
 pub const MAX_UNFINISHED_TASKS: usize = 200;
@@ -124,56 +125,6 @@ pub struct Task {
     pub version: u64,
 }
 
-impl Task {
-    /// Moves the task to `state` with `cause`; bumps `version` when either changed and says so.
-    pub fn transition(&mut self, state: TaskState, cause: Option<BlockedCause>) -> bool {
-        if self.state == state && self.cause == cause {
-            return false;
-        }
-        self.state = state;
-        self.cause = cause;
-        self.version += 1;
-        true
-    }
-}
-
-/// Why `start_task` refuses (FR-061, FR-062).
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum StartRefusal {
-    /// No such task in this queue.
-    UnknownTask,
-    /// It already started.
-    TaskRunning,
-    /// It is `done`, `failed` or `cancelled`.
-    TaskFinished,
-    /// It is `blocked`.
-    TaskBlocked,
-    /// It waits for the named task, which is not `done`.
-    TaskWaiting {
-        /// The task it waits for.
-        after: String,
-    },
-    /// Its project is outside the selection; the task becomes `blocked(project_unselected)`.
-    ProjectNotAssigned {
-        /// The project.
-        project: String,
-    },
-}
-
-impl StartRefusal {
-    /// The typed refusal code.
-    pub fn code(&self) -> &'static str {
-        match self {
-            Self::UnknownTask => "unknown_task",
-            Self::TaskRunning => "task_running",
-            Self::TaskFinished => "task_finished",
-            Self::TaskBlocked => "task_blocked",
-            Self::TaskWaiting { .. } => "task_waiting",
-            Self::ProjectNotAssigned { .. } => "project_not_assigned",
-        }
-    }
-}
-
 /// The refusal of a task in a state an edit does not apply to (`set_task_after`, cancel).
 pub fn state_refusal(state: TaskState) -> Option<StartRefusal> {
     match state {
@@ -181,38 +132,6 @@ pub fn state_refusal(state: TaskState) -> Option<StartRefusal> {
         s if s.is_finished() => Some(StartRefusal::TaskFinished),
         _ => None,
     }
-}
-
-/// Whether `task` waits for a task that is not `done`; that task's id.
-pub fn waiting_for<'a>(task: &'a Task, tasks: &[Task]) -> Option<&'a str> {
-    let after = task.after.as_deref()?;
-    let done = tasks
-        .iter()
-        .any(|t| t.id == after && t.state == TaskState::Done);
-    (!done).then_some(after)
-}
-
-/// Whether `task` of `tasks` (its queue) may start now, judged against `selection` (FR-062).
-pub fn start_check(task: &str, tasks: &[Task], selection: &[String]) -> Result<(), StartRefusal> {
-    let Some(t) = tasks.iter().find(|t| t.id == task) else {
-        return Err(StartRefusal::UnknownTask);
-    };
-    match t.state {
-        TaskState::Queued => {}
-        TaskState::Blocked => return Err(StartRefusal::TaskBlocked),
-        other => return Err(state_refusal(other).unwrap_or(StartRefusal::TaskFinished)),
-    }
-    if let Some(after) = waiting_for(t, tasks) {
-        return Err(StartRefusal::TaskWaiting {
-            after: after.to_owned(),
-        });
-    }
-    if !selection.iter().any(|p| p == &t.project) {
-        return Err(StartRefusal::ProjectNotAssigned {
-            project: t.project.clone(),
-        });
-    }
-    Ok(())
 }
 
 /// Why an `after` edge is refused (FR-061).
@@ -331,96 +250,51 @@ pub struct TaskSummary {
     pub title: String,
     /// The project's registry identity.
     pub project: String,
+    /// The phase it would enter.
+    pub target: Phase,
 }
 
-/// The tasks of each `running` coordinator it could start now (FR-062, FR-068): `queued`, not
-/// waiting for another task, in queue order. Coordinators with none are left out.
+/// The tasks of each `running` coordinator it could start now (#2814 FR-016), in queue order, each
+/// with the phase it would enter: those [`start_check`] admits on `board`. The board does not know
+/// a selection that was not read yet; such a task is refused at its start. Coordinators with none
+/// are left out.
 pub fn capacity_free_for(
     running_coordinators: &[String],
-    tasks: &[Task],
+    board: &Board,
+    tasks: &[(&Task, bool)],
 ) -> Vec<(String, Vec<TaskSummary>)> {
     running_coordinators
         .iter()
         .filter_map(|c| {
-            let queue: Vec<Task> = tasks
+            let mut startable: Vec<(u32, TaskSummary)> = tasks
                 .iter()
-                .filter(|t| &t.coordinator == c)
-                .cloned()
-                .collect();
-            let mut startable: Vec<&Task> = queue
-                .iter()
-                .filter(|t| t.state == TaskState::Queued && waiting_for(t, &queue).is_none())
-                .collect();
-            if startable.is_empty() {
-                return None;
-            }
-            startable.sort_by_key(|t| t.position);
-            let list = startable
-                .into_iter()
-                .map(|t| TaskSummary {
-                    id: t.id.clone(),
-                    title: t.title.clone(),
-                    project: t.project.clone(),
+                .filter(|(t, _)| &t.coordinator == c)
+                .filter_map(|(t, fast_path)| {
+                    let target = start_phase(*fast_path);
+                    let selection = std::slice::from_ref(&t.project);
+                    let target = start_check(board, c, &t.id, selection, target).ok()?;
+                    let summary = TaskSummary {
+                        id: t.id.clone(),
+                        title: t.title.clone(),
+                        project: t.project.clone(),
+                        target,
+                    };
+                    Some((t.position, summary))
                 })
                 .collect();
-            Some((c.clone(), list))
+            startable.sort_by_key(|(position, _)| *position);
+            let list: Vec<TaskSummary> = startable.into_iter().map(|(_, t)| t).collect();
+            (!list.is_empty()).then(|| (c.clone(), list))
         })
         .collect()
 }
 
-/// How a task's unit ended (FR-063).
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum UnitEnd {
-    /// The coordinator called `close_unit`.
-    Closed,
-    /// The coordinator was removed and its units ended `done` (FR-068).
-    CoordinatorRemoved,
-    /// The unit ended `failed` without `close_unit`.
-    Failed,
-    /// The unit ended `stopped` without `close_unit`.
-    Stopped,
-}
-
-/// The final state of a running task whose unit ended `end`, `latest_done` its latest `done`
-/// outcome (FR-063).
-pub fn task_final_state(end: UnitEnd, latest_done: Option<Outcome>) -> TaskState {
-    match end {
-        UnitEnd::Closed | UnitEnd::CoordinatorRemoved
-            if latest_done == Some(Outcome::Succeeded) =>
-        {
-            TaskState::Done
-        }
-        _ => TaskState::Failed,
-    }
-}
-
-/// The dependents a task that just ended `state` blocks (FR-061): the `queued` tasks waiting for it
-/// when it ended `failed` or `cancelled`.
-pub fn blocked_by(tasks: &[Task], finished: &str, state: TaskState) -> Vec<String> {
-    if !matches!(state, TaskState::Failed | TaskState::Cancelled) {
-        return Vec::new();
-    }
-    tasks
-        .iter()
-        .filter(|t| t.state == TaskState::Queued && t.after.as_deref() == Some(finished))
-        .map(|t| t.id.clone())
-        .collect()
-}
-
-/// Whether a `blocked` task's cause is gone, given its edge and its project's place in `selection`:
-/// the state it goes back to (FR-061, FR-062, FR-064).
-pub fn unblocked(task: &Task, tasks: &[Task], selection: &[String]) -> bool {
-    if task.state != TaskState::Blocked {
-        return false;
-    }
-    match task.cause {
-        Some(BlockedCause::Dependency) => !task.after.as_deref().is_some_and(|a| {
-            tasks
-                .iter()
-                .any(|t| t.id == a && matches!(t.state, TaskState::Failed | TaskState::Cancelled))
-        }),
-        Some(BlockedCause::ProjectUnselected) => selection.iter().any(|p| p == &task.project),
-        Some(BlockedCause::ProjectRemoved) | None => false,
+/// The phase a task starts in: a fast-path one skips PLAN (FR-024).
+pub fn start_phase(fast_path: bool) -> Phase {
+    if fast_path {
+        Phase::Implement
+    } else {
+        Phase::Plan
     }
 }
 
@@ -478,69 +352,56 @@ mod tests {
     }
 
     #[test]
-    fn start_check_refuses_each_case() {
-        let tasks = vec![
-            task("q", TaskState::Queued),
-            task("r", TaskState::Running),
-            task("d", TaskState::Done),
-            task("f", TaskState::Failed),
-            task("x", TaskState::Cancelled),
-            task("b", TaskState::Blocked),
-            after(task("w", TaskState::Queued), "q"),
-            after(task("ok", TaskState::Queued), "d"),
-        ];
-        let a = sel(&["a"]);
-        let cases: &[(&str, Result<(), &str>)] = &[
-            ("q", Ok(())),
-            ("ok", Ok(())),
-            ("missing", Err("unknown_task")),
-            ("r", Err("task_running")),
-            ("d", Err("task_finished")),
-            ("f", Err("task_finished")),
-            ("x", Err("task_finished")),
-            ("b", Err("task_blocked")),
-            ("w", Err("task_waiting")),
-        ];
-        for (id, want) in cases {
-            let got = start_check(id, &tasks, &a).map_err(|e| e.code());
-            assert_eq!(&got, want, "{id}");
-        }
-        assert_eq!(
-            start_check("w", &tasks, &a),
-            Err(StartRefusal::TaskWaiting {
-                after: "q".to_owned()
-            })
-        );
-        assert_eq!(
-            start_check("q", &tasks, &sel(&["b"])),
-            Err(StartRefusal::ProjectNotAssigned {
-                project: "a".to_owned()
-            })
-        );
-    }
-
-    #[test]
-    fn capacity_free_for_only_running_coordinators_startable_tasks_in_queue_order() {
+    fn capacity_free_for_only_running_coordinators_tasks_with_room_in_queue_order() {
+        use crate::orchestrator::board::{Item, ItemState, Limits, Open};
         let mut other = at(task("o", TaskState::Queued), 0);
         other.coordinator = "c2".to_owned();
-        let tasks = vec![
+        let tasks = [
             at(task("third", TaskState::Queued), 2),
             at(task("first", TaskState::Queued), 0),
             at(after(task("waits", TaskState::Queued), "first"), 1),
             at(task("run", TaskState::Running), 3),
-            at(task("blk", TaskState::Blocked), 4),
             other,
         ];
-        let got = capacity_free_for(&sel(&["c1"]), &tasks);
+        let item = |t: &Task| Item {
+            id: t.id.clone(),
+            coordinator: t.coordinator.clone(),
+            project: t.project.clone(),
+            after: t.after.clone(),
+            position: t.position,
+            state: ItemState::Open(Open {
+                phase: match t.state {
+                    TaskState::Running => Phase::Plan,
+                    _ => Phase::Todo,
+                },
+                since: 0,
+                holds_slot: true,
+                want: None,
+                blocks: Default::default(),
+            }),
+        };
+        let mut board = Board {
+            items: tasks.iter().map(item).collect(),
+            limits: Default::default(),
+            global_cap: 8,
+        };
+        let named = |fast: bool| tasks.iter().map(move |t| (t, fast)).collect::<Vec<_>>();
+        let got = capacity_free_for(&sel(&["c1"]), &board, &named(false));
         assert_eq!(got.len(), 1, "c2 is not running");
-        let ids: Vec<&str> = got[0].1.iter().map(|t| t.id.as_str()).collect();
-        assert_eq!(ids, ["first", "third"]);
-        assert!(capacity_free_for(&[], &tasks).is_empty());
-        let none = vec![task("run", TaskState::Running)];
+        let ids: Vec<_> = got[0].1.iter().map(|t| (t.id.as_str(), t.target)).collect();
+        assert_eq!(ids, [("first", Phase::Plan), ("third", Phase::Plan)]);
+        assert!(capacity_free_for(&[], &board, &named(false)).is_empty());
+        let full = Limits {
+            plan: 1,
+            ..Limits::default()
+        };
+        board.limits.insert("a".to_owned(), full);
         assert!(
-            capacity_free_for(&sel(&["c1"]), &none).is_empty(),
-            "no startable task: no event"
+            capacity_free_for(&sel(&["c1"]), &board, &named(false)).is_empty(),
+            "PLAN is full: no event"
         );
+        let fast = capacity_free_for(&sel(&["c1"]), &board, &named(true));
+        assert_eq!(fast[0].1[0].target, Phase::Implement, "it skips PLAN");
     }
 
     #[test]
@@ -564,58 +425,6 @@ mod tests {
             Err(EdgeRefusal::DependencyCycle)
         );
         assert_eq!(edge_check(&tasks, Some("c"), "a"), Ok(()));
-    }
-
-    #[test]
-    fn task_final_state_follows_the_latest_done() {
-        use Outcome::{Failed, Succeeded};
-        let cases = [
-            (UnitEnd::Closed, Some(Succeeded), TaskState::Done),
-            (UnitEnd::Closed, Some(Failed), TaskState::Failed),
-            (UnitEnd::Closed, None, TaskState::Failed),
-            (
-                UnitEnd::CoordinatorRemoved,
-                Some(Succeeded),
-                TaskState::Done,
-            ),
-            (UnitEnd::CoordinatorRemoved, None, TaskState::Failed),
-            (UnitEnd::Failed, Some(Succeeded), TaskState::Failed),
-            (UnitEnd::Stopped, None, TaskState::Failed),
-        ];
-        for (end, done, want) in cases {
-            assert_eq!(task_final_state(end, done), want, "{end:?} {done:?}");
-        }
-    }
-
-    #[test]
-    fn version_bumps_once_per_transition() {
-        let mut t = task("a", TaskState::Queued);
-        assert!(!t.transition(TaskState::Queued, None));
-        assert_eq!(t.version, 1);
-        assert!(t.transition(TaskState::Blocked, Some(BlockedCause::Dependency)));
-        assert!(t.transition(TaskState::Blocked, Some(BlockedCause::ProjectUnselected)));
-        assert!(t.transition(TaskState::Queued, None));
-        assert_eq!(t.version, 4);
-    }
-
-    #[test]
-    fn blocked_by_and_unblocked() {
-        let tasks = vec![
-            task("a", TaskState::Failed),
-            after(task("b", TaskState::Queued), "a"),
-            after(task("c", TaskState::Running), "a"),
-        ];
-        assert_eq!(blocked_by(&tasks, "a", TaskState::Failed), ["b"]);
-        assert!(blocked_by(&tasks, "a", TaskState::Done).is_empty());
-        let mut b = tasks[1].clone();
-        b.transition(TaskState::Blocked, Some(BlockedCause::Dependency));
-        assert!(!unblocked(&b, &tasks, &sel(&["a"])));
-        b.after = None;
-        assert!(unblocked(&b, &tasks, &sel(&["a"])));
-        let mut p = task("p", TaskState::Queued);
-        p.transition(TaskState::Blocked, Some(BlockedCause::ProjectUnselected));
-        assert!(!unblocked(&p, &tasks, &sel(&["z"])));
-        assert!(unblocked(&p, &tasks, &sel(&["a"])));
     }
 
     #[test]

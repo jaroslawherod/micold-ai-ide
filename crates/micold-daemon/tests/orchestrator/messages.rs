@@ -514,7 +514,7 @@ mod service {
         use micold_core::client_api::messages::ChildState;
         let w = World::new();
         let state = |unit: &str| {
-            let rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+            let rows = child_rows(&w.env(0), &["c1".to_owned()], &Default::default()).unwrap();
             let row = rows
                 .into_iter()
                 .find(|r| r.session.as_deref() == Some(unit))
@@ -552,15 +552,17 @@ mod service {
         w.call(&coordinator(), "close_unit", json!({"session": "w2"}))
             .unwrap();
         assert_eq!(state("w2").0, ChildState::Done);
-        assert!(child_rows(&w.env(0), &["c2".to_owned()])
-            .unwrap()
-            .is_empty());
+        assert!(
+            child_rows(&w.env(0), &["c2".to_owned()], &Default::default())
+                .unwrap()
+                .is_empty()
+        );
     }
 
     #[test]
     fn children_page_by_unit_cursor() {
         let w = World::new();
-        let rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+        let rows = child_rows(&w.env(0), &["c1".to_owned()], &Default::default()).unwrap();
         let (page, next) = child_page(rows.clone(), None);
         assert_eq!((page.len(), next), (2, None));
         let (rest, _) = child_page(rows.clone(), Some(&rows[0].unit));
@@ -573,7 +575,7 @@ mod service {
     fn a_child_whose_session_shows_a_permission_prompt_waits_on_the_user() {
         use micold_core::client_api::messages::ChildState;
         let w = World::new();
-        let mut rows = child_rows(&w.env(0), &["c1".to_owned()]).unwrap();
+        let mut rows = child_rows(&w.env(0), &["c1".to_owned()], &Default::default()).unwrap();
         let prompting = rows[0].session.clone().unwrap();
         mark_prompting(&mut rows, |s| s == prompting);
         assert_eq!(rows[0].state, ChildState::WaitingOnUser);

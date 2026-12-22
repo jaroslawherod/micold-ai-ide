@@ -83,6 +83,9 @@ pub struct DaemonConfig {
     /// The orchestrator's rate limits and caps (#1742, FR-006); defaults when absent.
     #[serde(default)]
     pub limits: Option<Limits>,
+    /// The board's default limits and rules (#2814, FR-011); built-in values when absent.
+    #[serde(default)]
+    pub kanban: Option<crate::orchestrator::kanban::KanbanFile>,
 }
 
 /// `[provisioning]` (#1957): where provisioned daemons reach the orchestrator, the pod namespace

@@ -500,23 +500,35 @@ A worker that calls a coordinator's tool, or a coordinator that calls `ask_coord
 ### The coordinator's task queue
 
 A coordinator keeps a queue of tasks, each for one of its projects. The runtime never starts a task
-by itself: the coordinator calls `start_task` when it wants one running.
+by itself: the coordinator calls `start_task` when it wants one running. A started task moves through
+the phases of its project's [board](coordinators.md#board) by what happens to it; no tool moves it.
 
-| Tool | What it does |
-|---|---|
-| `enqueue_task` | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it waits for. |
-| `list_queue` | Lists the queue top first, each task with its state, cause, `after`, project and unit. |
-| `start_task` | Starts a worker for a queued `task` with its brief as the first prompt; returns its `unit`. |
-| `reorder_task` | Moves a queued or blocked `task` to `position`; starts nothing. |
-| `set_task_after` | Sets or clears the task a queued or blocked `task` waits for. |
-| `cancel_task` | Cancels a queued or blocked `task`. |
+| Tool | Who calls it | What it does |
+|---|---|---|
+| `enqueue_task` | the coordinator | Adds a task: `project`, `title`, and the `brief` the worker starts with; `after` names a task it comes after; `issue` (`number`, optional `repository`) the GitHub issue it works on. |
+| `list_queue` | the coordinator | Lists the queue top first, each task with its `phase`, `blocks`, what it is `waiting` for, `after`, project and unit; `boards` gives each project's count and limit per phase, its rules and the global cap. |
+| `start_task` | the coordinator | Starts a worker for a `task` in TODO with its brief as the first prompt; returns its `unit`. |
+| `reorder_task` | the coordinator | Moves a `task` in TODO to `position`; starts nothing. |
+| `set_task_after` | the coordinator | Sets or clears the task a `task` in TODO comes after. |
+| `cancel_task` | the coordinator | Cancels a `task` in TODO. |
+| `record_plan` | the worker of a task | Stores its `plan` (at most 16 KiB) and answers the `phase` the task is in now: `implement`, or still `plan` when that phase is full or a question is open. |
+
+A task starts in PLAN, or in IMPLEMENT when its issue has the fast-path label. In PLAN the worker
+records its plan before it changes code. The task then goes to IMPLEMENT when that phase has room;
+when it had to wait, a `phase_open` event tells the worker to go on. `report_pr` moves it to CI, and
+green checks move it to REVIEW/SHIP. It is done when its pull requests merged, or when its worker
+reports `succeeded` without a pull request.
 
 `start_task` is refused `unknown_task`, `task_running`, `task_finished`, `task_blocked`,
-`task_waiting` (naming the task it waits for), `project_not_assigned` (the task becomes blocked
-until the project is selected again) or `no_capacity` (the task stays queued). After a
-`no_capacity`, wait: when a slot frees, a `capacity_free` event arrives in `read_inbox` naming the
-tasks that could start. A task whose prerequisite fails or is cancelled becomes blocked and a
-`task_blocked` event says so. A worker has none of these tools (`worker_queue`).
+`task_waiting` (naming the task it comes after, which is not in CI yet), `project_not_assigned` (the
+task becomes blocked until the project is selected again) or `no_capacity` (the task stays in TODO).
+A `no_capacity` for a full phase says which one in `full`: `phase`, `count` and `limit`, or
+`global_cap` for the limit over all projects; without `full`, no machine has room. After a
+`no_capacity`, wait: when a place frees, a `capacity_free` event arrives in `read_inbox` naming the
+tasks that could start and the phase each would enter. A task that comes after one that fails or is
+cancelled becomes blocked and a `task_blocked` event says so. When a pull request still has no check
+after 10 minutes, one `no_checks` event says so. A worker has none of the coordinator's tools
+(`worker_queue`), and a coordinator records no plan (`coordinator_record_plan`).
 
 ### Pull requests the runtime watches
 
@@ -526,7 +538,7 @@ changes; no agent reads GitHub for it.
 | Tool | Who calls it | What it does |
 |---|---|---|
 | `report_pr` | a worker | Links the worker's pull request `number` to its unit; `repository` names the repository when the project has several. |
-| `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported. |
+| `watch_pr` | the coordinator | Watches a pull request of a selected `project` (`number`, optional `repository`) that no unit reported; `task` links it to a started task, as its worker's report would. |
 | `list_prs` | the coordinator | Lists its watched pull requests: state, CI, the failing checks, review, page and each linked unit (by its ref, the one `close_unit` takes) with `ready_to_close`. |
 | `get_pr` | the coordinator | The same for one `project`, `number` and optional `repository`. |
 
@@ -539,9 +551,11 @@ pull request in each repository merged is *ready to close*; it is done only when
 calls `close_unit`. `report_done` may list pull requests in `prs`; each is linked the same way.
 
 Refusals: `invalid_pr` (a number below 1), `unknown_repository` (the project has no such
-repository), `not_in_unit` (a repository of the project that the worker's unit does not hold),
+repository), `not_in_unit` (a repository of the project that the worker's unit does not hold, or, for
+`watch_pr` with a `task`, a pull request of another project),
 `pr_watched_elsewhere` (another coordinator watches it), `unknown_pr` (`get_pr` of one not
-watched), `coordinator_report_pr` and `worker_pr` (the other role's tool).
+watched), `wrong_phase` (the task is in PLAN: `record_plan` comes first), `coordinator_report_pr`
+and `worker_pr` (the other role's tool).
 
 ### Being told a message is waiting
 
@@ -572,7 +586,8 @@ gone*: an answer is refused `question_closed`, and you can dismiss the question 
 | `not_found` | no such question, unit or coordinator |
 | `unknown_task` | no such task in the coordinator's queue |
 | `task_running`, `task_finished` | the task already started, or is done, failed or cancelled |
-| `task_blocked`, `task_waiting` | the task is blocked, or waits for a task that has not succeeded |
+| `task_blocked`, `task_waiting` | the task is blocked, or comes after a task that is not in CI yet |
+| `empty_plan`, `wrong_phase` | a blank plan; the task is not in the phase this call belongs to |
 | `dependency_cycle` | `after` would make the task wait for itself |
 | `empty_brief`, `queue_full` | a blank brief; the queue already holds 200 unfinished tasks |
 | `worker_queue` | a worker called a queue tool |

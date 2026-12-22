@@ -63,16 +63,16 @@ fn migration_0025_and_one_monitor_per_pr_on_each_dialect() {
         // Saved only from the version it was read at; a bump keys the next events.
         let mut record = PrRecord::new();
         record.ci = Ci::Failing;
-        assert!(s.save(&a.id, 1, &record, true, 20).unwrap());
+        assert!(s.save(&a.id, 1, &record, true, 20, None).unwrap());
         assert!(
-            !s.save(&a.id, 1, &record, true, 21).unwrap(),
+            !s.save(&a.id, 1, &record, true, 21, None).unwrap(),
             "{dialect}: stale save"
         );
         let got = s.get(&a.id).unwrap().unwrap();
         assert_eq!((got.version, got.record.ci), (2, Ci::Failing), "{dialect}");
         let mut failed = got.record.clone();
         failed.failed_head = Some("h1".into());
-        assert!(s.save(&a.id, 2, &failed, false, 22).unwrap());
+        assert!(s.save(&a.id, 2, &failed, false, 22, None).unwrap());
         assert_eq!(
             s.get(&a.id).unwrap().unwrap().record.failed_head.as_deref(),
             Some("h1"),
@@ -448,7 +448,7 @@ fn the_client_row_and_the_child_carry_the_pr_and_ready_to_close() {
         let units = w.units.units().unwrap();
         let all = w.messages.list("c1").unwrap();
         let mut rows = vec![micold_daemon::orchestrator::messages::child_row(
-            &all, &units[0],
+            &all, &units[0], None,
         )];
         mark_children(
             &mut rows,
@@ -697,6 +697,7 @@ fn the_kind_prs_flow_names_the_unit_by_its_create_worktree_ref_and_a_merge_is_re
     let mut children = vec![micold_daemon::orchestrator::messages::child_row(
         &w.messages.list("c1").unwrap(),
         &units[0],
+        None,
     )];
     mark_children(
         &mut children,

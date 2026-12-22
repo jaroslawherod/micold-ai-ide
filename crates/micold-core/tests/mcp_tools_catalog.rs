@@ -34,7 +34,7 @@ const READ_TOOLS: [&str; 12] = [
 ];
 
 /// The tools whose handlers ship by milestone M6, in catalog order.
-const SHIPPED: [&str; 36] = [
+const SHIPPED: [&str; 37] = [
     "whoami",
     "list_worktrees",
     "list_branches",
@@ -68,6 +68,7 @@ const SHIPPED: [&str; 36] = [
     "set_task_after",
     "cancel_task",
     "report_pr",
+    "record_plan",
     "watch_pr",
     "list_prs",
     "get_pr",
@@ -1598,5 +1599,21 @@ mod structured_flag {
             request,
             CreateWorktreeRequest::Literal { start: None, .. }
         ));
+    }
+}
+
+/// #2814 FR-007, FR-012: no agent moves a task to a phase or changes a limit: no tool has an
+/// argument for either.
+#[test]
+fn no_tool_takes_a_phase_or_a_limit_of_the_board() {
+    for tool in catalog()["tools"].as_array().unwrap() {
+        let name = tool["name"].as_str().unwrap();
+        let arguments = tool["inputSchema"]["properties"].as_object();
+        for argument in arguments.into_iter().flatten().map(|(key, _)| key) {
+            assert!(
+                !["phase", "kanban", "limits", "rules", "global_cap"].contains(&argument.as_str()),
+                "{name} takes {argument}"
+            );
+        }
     }
 }

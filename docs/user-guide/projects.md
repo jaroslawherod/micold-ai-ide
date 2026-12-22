@@ -60,3 +60,28 @@ repository list are read once when the worker starts: changing the harness later
 next worker only, and a running worker keeps the one it began with.
 
 A viewer sees the list and no control that changes it.
+
+## The limits of a project's board
+
+**Board limits** in a project's settings card sets how many tasks each phase of its
+[board](coordinators.md#board) may hold, and a few rules. An empty field uses the default of your
+installation; the text under the field says which value holds now, and **Use the default** empties
+it. Save with the group's own button: the new values hold at once, in every open window.
+
+| Field | Default | Range |
+|---|---|---|
+| Items in Plan, Implement, CI, Review and ship | 3, 2, 6, 10 | 1 to 100 |
+| Issue label that skips Plan | `fast-path` | at most 50 characters |
+| A pull request without checks | waits | *Counts as green* or *Waits* |
+| Returning items over the limit of Implement | 1 | 0 to 10 |
+| Failed checks before you are asked | 3 | 1 to 20 |
+| Hours in review before a reminder | 24 | 1 to 720 |
+
+The last three are stored and not used yet: today a task whose checks fail stays in **CI**, and its
+worker gets the message about the failed checks there.
+
+A limit below what a phase holds stops nothing: the phase shows **Over the limit** and takes no new
+task until there is room. A value outside its range is refused and nothing is saved. A viewer cannot
+change the limits, and no agent has a tool for it. The operator sets the installation's defaults and
+the limit over all projects in the
+[configuration file](daemon-configuration.md#kanban).

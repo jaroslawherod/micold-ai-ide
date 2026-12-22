@@ -550,45 +550,6 @@ fn capacity_fingerprint(
     Some(format!("{running:?}|{selections:?}|{online:?}|{slot_free}"))
 }
 
-/// A selection or a running coordinator may have changed: tasks blocked for an unselected project
-/// that is selected again go back to `queued` (US10 s11). **Blocking.**
-fn reselect_all(tokens: &super::tokens::TokenService) {
-    let Ok(coordinators) = tokens.coordinators.list() else {
-        return;
-    };
-    let identities: Vec<(String, String)> = tokens
-        .projects
-        .list()
-        .map(|rows| rows.into_iter().map(|r| (r.identity, r.name)).collect())
-        .unwrap_or_default();
-    let env = super::queue::QueueEnv {
-        queue: &tokens.queue,
-        messages: &*tokens.messages,
-        units: &*tokens.units,
-        now: tokens.now(),
-    };
-    for c in coordinators {
-        let selection: Vec<String> = c
-            .projects
-            .iter()
-            .map(|entry| {
-                identities
-                    .iter()
-                    .find(|(identity, name)| {
-                        identity == entry
-                            || name == entry
-                            || micold_core::orchestrator::repository::identity_label(identity)
-                                == *entry
-                    })
-                    .map_or_else(|| entry.clone(), |(identity, _)| identity.clone())
-            })
-            .collect();
-        if let Err(error) = super::queue::reselect(&env, c.id.as_str(), &selection) {
-            tracing::warn!(code = %error.code, "queue: reselect failed: {}", error.message);
-        }
-    }
-}
-
 /// Watch for workers whose session exited by itself or was ended from a window (#2778 M3,
 /// FR-036), and for capacity changes (#2778 M5, research R18). Every [`CAPACITY_WATCH`] the
 /// running coordinators, selections and online daemons are compared with the last look; a change
@@ -603,6 +564,7 @@ pub(crate) fn watch_worker_exits(
         let mut every = tokio::time::interval(CAPACITY_WATCH);
         let mut tick: u32 = 0;
         let mut last: Option<String> = None;
+        let mut capacity: Option<super::db::board::Capacity> = None;
         let mut missing = std::collections::BTreeSet::new();
         loop {
             every.tick().await;
@@ -646,11 +608,22 @@ pub(crate) fn watch_worker_exits(
                 last = print;
                 let store = std::sync::Arc::clone(&tokens);
                 let _ = tokio::task::spawn_blocking(move || {
-                    reselect_all(&store);
                     super::queue::capacity_changed(&store, &*dir, &handle, true, free);
                 })
                 .await;
             }
+            // The board (#2814): an answer, a changed limit or selection, and what is due by time.
+            let store = std::sync::Arc::clone(&tokens);
+            let (dir, handle) = (
+                std::sync::Arc::clone(&directory),
+                tokio::runtime::Handle::current(),
+            );
+            let seen = capacity.clone();
+            capacity = tokio::task::spawn_blocking(move || {
+                super::queue::board_tick(&store, &*dir, &handle, seen, free)
+            })
+            .await
+            .unwrap_or(capacity);
             if !any || !tick.is_multiple_of(EXIT_EVERY) {
                 continue;
             }
@@ -1046,7 +1019,11 @@ pub fn question_rows(
 
 /// `unit` as the coordinator page shows it (#2778 M4, FR-020, FR-025), from the messages of its
 /// coordinator, `all`.
-pub fn child_row(all: &[(StoredMessage, MessageState)], unit: &StoredUnit) -> ChildRow {
+pub fn child_row(
+    all: &[(StoredMessage, MessageState)],
+    unit: &StoredUnit,
+    phase: Option<micold_core::orchestrator::board::Phase>,
+) -> ChildRow {
     let id = unit.record.id.as_str();
     let mine: Vec<&(StoredMessage, MessageState)> = all
         .iter()
@@ -1078,6 +1055,7 @@ pub fn child_row(all: &[(StoredMessage, MessageState)], unit: &StoredUnit) -> Ch
                 has_pr: !d.prs.is_empty(),
             })
         }),
+        phase,
     });
     let mut prs: Vec<ChildPr> = latest_done
         .map(|d| {
@@ -1124,10 +1102,12 @@ fn workspace_labels(unit: &StoredUnit) -> Vec<String> {
     }
 }
 
-/// The children of each of `coordinators`, in the unit store's order.
+/// The children of each of `coordinators`, in the unit store's order. `phases` holds the phase of
+/// each unit's open item (#2814).
 pub fn child_rows(
     env: &MessageEnv<'_>,
     coordinators: &[String],
+    phases: &std::collections::BTreeMap<String, micold_core::orchestrator::board::Phase>,
 ) -> Result<Vec<ChildRow>, CoordinatorCallError> {
     let units = env.units.units().map_err(internal)?;
     let mut out = Vec::new();
@@ -1137,7 +1117,7 @@ pub fn child_rows(
             units
                 .iter()
                 .filter(|u| u.record.coordinator.as_str() == coordinator)
-                .map(|u| child_row(&all, u)),
+                .map(|u| child_row(&all, u, phases.get(u.record.id.as_str()).copied())),
         );
     }
     Ok(out)
@@ -1324,7 +1304,8 @@ impl super::tokens::TokenService {
             }
             ids = vec![only.to_owned()];
         }
-        let mut rows = child_rows(&self.message_env(0), &ids)?;
+        let phases = self.unit_phases()?;
+        let mut rows = child_rows(&self.message_env(0), &ids, &phases)?;
         self.mark_prs(&mut rows)?;
         Ok(rows)
     }

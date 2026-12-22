@@ -185,15 +185,19 @@ capabilities:
 {{/*
 Whether the orchestrator gets a daemon.toml (`--config`): for state.mode=postgres ([database]), an
 [auth] table (#1733 M2, or a signing key file, #1740), the link listener (#1740 [link_listener]) or
-a [limits] value other than the built-in default (#1742; the defaults need no file). Non-empty text
-means yes.
+a [limits] (#1742) or [kanban] (#2814) value other than the built-in default (the defaults need no
+file). Non-empty text means yes.
 */}}
 {{- define "micold.orchestratorConfig" -}}
 {{- $rate := dig "limits" "sessionRequestsPerSecond" 20 .Values.orchestrator | toString -}}
 {{- $burst := dig "limits" "sessionRequestBurst" 100 .Values.orchestrator | toString -}}
 {{- $upgrades := dig "limits" "upgradesPerMinute" 60 .Values.orchestrator | toString -}}
 {{- $linkBytes := dig "limits" "linkBytesPerSecond" 33554432 .Values.orchestrator | int64 | toString -}}
-{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") (ne $upgrades "60") (ne $linkBytes "33554432") -}}yes{{- end -}}
+{{- $k := .Values.orchestrator.kanban | default dict -}}
+{{- $l := $k.limits | default dict -}}
+{{- $r := $k.rules | default dict -}}
+{{- $kanban := printf "%d %d %d %d %d %d %d %d %s %t" (dig "globalCap" 8 $k | int) (dig "plan" 3 $l | int) (dig "implement" 2 $l | int) (dig "ci" 6 $l | int) (dig "reviewShip" 10 $l | int) (dig "maxCiBounces" 3 $r | int) (dig "returnOverflow" 1 $r | int) (dig "reviewReminderHours" 24 $r | int) (dig "fastPathLabel" "fast-path" $r) (dig "noChecksGreen" false $r) -}}
+{{- if or (eq .Values.state.mode "postgres") .Values.orchestrator.auth.config .Values.orchestrator.signingKey.secret .Values.link.enabled (ne $rate "20") (ne $burst "100") (ne $upgrades "60") (ne $linkBytes "33554432") (ne $kanban "8 3 2 6 10 3 1 24 fast-path false") -}}yes{{- end -}}
 {{- end }}
 
 {{/*

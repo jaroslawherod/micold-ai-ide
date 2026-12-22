@@ -293,3 +293,130 @@ fn an_upsert_after_a_gone_row_lands_last() {
     assert_eq!(after.sessions.last(), Some(&new));
     assert_eq!(after.sessions.len(), start.sessions.len() + 1);
 }
+
+/// The board's contract scenarios (#2814 FR-062): every frame is written as its Rust type prints it.
+/// `ws_board_contract.rs` plays them against the orchestrator, `mockBoardContract.test.ts` against
+/// the client's fake backend.
+mod board_scenarios {
+    use micold_core::client_api::messages::{ClientRequest, ServerMessage};
+    use serde::{de::DeserializeOwned, Serialize};
+    use serde_json::{json, Value};
+
+    const SCENARIOS: &str = "../../packages/protocol/tests/vectors/board-scenarios.json";
+
+    fn scenarios() -> Vec<Value> {
+        let path = concat!(env!("CARGO_MANIFEST_DIR"), "/");
+        let text = std::fs::read_to_string(format!("{path}{SCENARIOS}")).expect("the scenarios");
+        serde_json::from_str(&text).expect("the scenarios are a JSON list")
+    }
+
+    /// Parses `frame` as `T` and checks that it prints back unchanged. A field the type does not
+    /// know, or a default it leaves out, makes the two differ.
+    fn round_trips<T: DeserializeOwned + Serialize>(at: &str, frame: &Value) {
+        let parsed: T = serde_json::from_value(frame.clone())
+            .unwrap_or_else(|error| panic!("{at}: {error}: {frame}"));
+        assert_eq!(&serde_json::to_value(&parsed).unwrap(), frame, "{at}");
+    }
+
+    /// `value` with a number for each `"$…_at"`, a time the backend makes up.
+    fn timed(value: &Value) -> Value {
+        match value {
+            Value::String(s) if s.starts_with('$') && s.ends_with("_at") => json!(9),
+            Value::Array(items) => items.iter().map(timed).collect(),
+            Value::Object(map) => map.iter().map(|(k, v)| (k.clone(), timed(v))).collect(),
+            other => other.clone(),
+        }
+    }
+
+    /// `body` with `id`, as it goes over the socket.
+    fn framed(body: &Value) -> Value {
+        let mut frame = timed(body);
+        frame["id"] = json!(1);
+        frame
+    }
+
+    /// The `changes` message that carries `changes`, each with a `seq`.
+    fn changes_frame(changes: &Value) -> Value {
+        let mut changes = timed(changes);
+        for (change, seq) in changes
+            .as_array_mut()
+            .expect("a list")
+            .iter_mut()
+            .zip(1u64..)
+        {
+            change["seq"] = json!(seq);
+        }
+        json!({"type": "changes", "epoch": 1, "changes": changes})
+    }
+
+    #[test]
+    fn every_frame_of_the_board_scenarios_prints_back_as_written() {
+        let scenarios = scenarios();
+        assert!(!scenarios.is_empty());
+        for scenario in &scenarios {
+            let name = scenario["name"].as_str().expect("a name");
+            for task in scenario["seed"]["tasks"].as_array().expect("tasks") {
+                round_trips::<micold_core::client_api::messages::TaskRow>(name, task);
+            }
+            for step in scenario["steps"].as_array().expect("steps") {
+                if let Some(push) = step.get("push") {
+                    round_trips::<ServerMessage>(name, &changes_frame(push));
+                    continue;
+                }
+                round_trips::<ClientRequest>(name, &framed(&step["send"]));
+                round_trips::<ServerMessage>(name, &framed(&step["answer"]));
+                round_trips::<ServerMessage>(name, &changes_frame(&step["changes"]));
+            }
+        }
+    }
+
+    /// Every phase, ending, cause of a block and cause of a wait is in a scenario, so the orchestrator
+    /// and the fake backend are both held to each. The matches fail to compile for a new one.
+    #[test]
+    fn the_board_scenarios_hold_every_phase_and_cause() {
+        use micold_core::client_api::messages::{TaskPhase, TaskRow};
+        use micold_core::orchestrator::board::{BlockCause, WaitCause};
+        use std::collections::BTreeSet;
+
+        let (mut phases, mut blocks, mut waits) =
+            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+        let scenarios = scenarios();
+        let pushed = scenarios
+            .iter()
+            .flat_map(|s| s["steps"].as_array().expect("steps"))
+            .flat_map(|step| step["push"].as_array().into_iter().flatten())
+            .filter(|change| change["entity"]["type"] == "task")
+            .map(|change| &change["entity"]["value"]);
+        for row in pushed {
+            let row: TaskRow = serde_json::from_value(row.clone()).expect("a task row");
+            phases.insert(match row.phase {
+                TaskPhase::Todo => 0,
+                TaskPhase::Plan => 1,
+                TaskPhase::Implement => 2,
+                TaskPhase::Ci => 3,
+                TaskPhase::ReviewShip => 4,
+                TaskPhase::Done => 5,
+                TaskPhase::Failed => 6,
+                TaskPhase::Cancelled => 7,
+                TaskPhase::Rejected => 8,
+            });
+            blocks.extend(row.blocks.iter().map(|b| match b.cause {
+                BlockCause::Question => 0,
+                BlockCause::Dependency => 1,
+                BlockCause::ProjectUnselected => 2,
+                BlockCause::ProjectRemoved => 3,
+            }));
+            waits.extend(row.waiting.map(|w| match w {
+                WaitCause::Phase { .. } => 0,
+                WaitCause::Checks => 1,
+                WaitCause::NoChecks => 2,
+                WaitCause::ChecksFailed => 3,
+                WaitCause::GithubUnreadable { .. } => 4,
+                WaitCause::Dependency => 5,
+            }));
+        }
+        assert_eq!(phases, (0..=8).collect(), "phases");
+        assert_eq!(blocks, (0..=3).collect(), "causes of a block");
+        assert_eq!(waits, (0..=5).collect(), "causes of a wait");
+    }
+}

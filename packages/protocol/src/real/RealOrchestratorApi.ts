@@ -9,6 +9,7 @@ import {
   type ApiErrorCode,
   type BranchRow,
   type ChildRow,
+  type TaskPlan,
   type TaskRow,
   type PrRow,
   type CoordinatorRow,
@@ -1040,6 +1041,7 @@ export class RealOrchestratorApi implements OrchestratorApi {
     if (patch.jira !== undefined) wire.jira = jiraToWire(patch.jira);
     if (patch.defaultPrompt !== undefined) wire.default_prompt = patch.defaultPrompt;
     if (patch.tracker !== undefined) wire.tracker = patch.tracker;
+    if (patch.kanban !== undefined) wire.kanban = patch.kanban;
     return this.registry({ type: "update_project", project, patch: wire });
   }
 
@@ -1124,6 +1126,12 @@ export class RealOrchestratorApi implements OrchestratorApi {
     const reply = await this.request({ type: "list_prs", coordinator });
     if (reply.type !== "prs") throw new ApiError("internal");
     return reply.prs;
+  }
+
+  async getTaskPlan(task: string): Promise<TaskPlan> {
+    const reply = await this.request({ type: "get_task_plan", task });
+    if (reply.type !== "task_plan") throw new ApiError("internal");
+    return { body: reply.body, recordedAt: reply.recorded_at };
   }
 
   async reorderQueueTask(task: string, position: number): Promise<TaskRow> {

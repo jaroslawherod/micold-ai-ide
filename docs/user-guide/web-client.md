@@ -931,7 +931,7 @@ A coordinator's row carries a badge with the number of its questions waiting for
 bar shows **Questions: N** and the Overview a **Questions for you** group, each line opening its
 coordinator. The page lists the coordinator's children and its **Needs you** inbox, where you
 answer ([Children](coordinators.md#children), [Needs you](coordinators.md#needs-you)), its
-[queue](coordinators.md#queue) and the [pull requests](coordinators.md#pull-requests) its workers
+[board](coordinators.md#board) and the [pull requests](coordinators.md#pull-requests) its workers
 opened, read only, each child that may be closed marked **Ready to close**.
 
 ## Settings
@@ -956,7 +956,7 @@ index marks the section you are looking at.
 One card per project, with its name and identity at the top; the arrow at its right hides and shows
 its groups. The groups are **Repository and branch**, **Token it uses** (map it to one of your named
 GitHub tokens, or **None** to fall back to the token of the repository's owner), **Git author**,
-**Jira**, **Default prompt**, **Environment variables** and **Placements** (the daemons that may run it, with its folder
+**Jira**, **Default prompt**, **Board limits** ([what they do](projects.md#the-limits-of-a-projects-board)), **Environment variables** and **Placements** (the daemons that may run it, with its folder
 on each). Each group has its own save button and saves on its own: when a save is refused, the
 reason shows in that group, and what you typed in the other groups stays. A project no daemon has
 any more says **Placed nowhere** and offers to delete it, after a confirmation naming the credentials

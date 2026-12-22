@@ -166,6 +166,28 @@ orchestrator:
     # Bytes a second one daemon link carries, each direction on its own (default 32 MiB): a
     # positive integer, or "off". Traffic over it is slowed, never refused.
     linkBytesPerSecond: 33554432
+  # The [kanban] table of the orchestrator's daemon.toml (#2814): the limits and rules of a
+  # coordinator's board in every project that has no own value in its project settings.
+  kanban:
+    # The most tasks in PLAN and IMPLEMENT over all projects; new starts only. 1 to 1000.
+    globalCap: 8
+    # The most tasks in each phase of one project's board, of all coordinators. 1 to 100.
+    limits:
+      plan: 3
+      implement: 2
+      ci: 6
+      reviewShip: 10
+    rules:
+      # How often failed checks send a task back to its worker before a user is asked. 1 to 20.
+      maxCiBounces: 3
+      # How far tasks that come back may pass the limit of IMPLEMENT. 0 to 10.
+      returnOverflow: 1
+      # Hours in REVIEW/SHIP before the user is reminded. 1 to 720.
+      reviewReminderHours: 24
+      # The label of a GitHub issue whose task skips PLAN. 1 to 50 characters.
+      fastPathLabel: fast-path
+      # Whether a pull request without any check counts as green.
+      noChecksGreen: false
 
 link:
   # true: the daemon-link listener `[link_listener]` on `port` (mTLS, terminated by the
