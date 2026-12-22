@@ -10,10 +10,10 @@ labels:
 effort: high
 model: opus
 supervised: false
-worktree_branch: claude/kanban-m1-1797901938
+worktree_branch: claude/kanban-m2-1797921133
 started: 2026-12-21
 phase: milestones
-next_step: "M1: re-review the fixes of review A and B (sonnet) and wait for the CI of PR #2821; then tick T002, T010, T012, T021, T022 and T024 from its CI"
+next_step: "M2: T035 (migration 0027, monitor columns), after its red tests T029 to T031"
 prs:
   - pr: 2818
     purpose: design
@@ -21,18 +21,19 @@ prs:
     sha: 8edf9803aff316835c360afaa6dc02eda98198df
   - pr: 2821
     purpose: M1
-    state: open
+    state: merged
+    sha: 5c65f83e0
 milestones:
   - id: M1
     tasks: T001-T024
     tier: full
     deliverable: "A board with n/limit per phase, starts into a full phase refused by name, the plan as a comment on the issue"
-    state: running
+    state: done
   - id: M2
     tasks: T025-T041
     tier: full
     deliverable: "Failed checks bring an item back to its parked worker; the third time the user gets one question. Needs PR #2812 merged"
-    state: queued
+    state: running
   - id: M3
     tasks: T042-T055
     tier: full
@@ -458,6 +459,70 @@ tasks:
       - gate: shard-time
         status: excluded
         reason: "measured in the PR's CI"
+  - id: T025
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: excluded
+        reason: "reading only; see D33"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T027
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red 20 of 51 before the engine; micold-core --lib orchestrator:: green after it"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T028
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "red 20 of 51 before the engine; micold-core --lib orchestrator:: green after it"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
+  - id: T034
+    unit: Milestone M2 2814
+    model: opus
+    effort: high
+    executes: unit
+    state: done
+    gates:
+      - gate: rust
+        status: run
+        result: "micold-core --lib orchestrator:: green; clippy clean"
+      - gate: client
+        status: excluded
+        reason: "no client code in this task"
+      - gate: kind-e2e
+        status: excluded
+        reason: "covered by K2 (T026, T041), not by this task"
 decisions:
   - id: D1
     phase: spec
@@ -651,7 +716,31 @@ decisions:
     answer: "One run at a time, beside the watch; each plan is claimed at its own time and sends nothing once the claim is older than 20 s"
     by: agent-resolved
     evidence: "plan_comment.rs; plan.md, Claims; review A F3"
+  - id: D33
+    phase: milestones
+    question: "T025: where are the stuck rule and the ladder of PR #2812 called, and is it merged?"
+    answer: "Not merged; M2 builds on its branch at the orchestrating session's order. The one live path is UnitSupervisor::observe (unit_supervision.rs), called by Shared::observe_unit from the session watch (watch.rs). The parked check goes there: a unit with parked_at gets UnitAction::None, with no ladder step and no stuck event. Its wiring is live, so the pure rule stays as it is"
+    by: agent-resolved
+    evidence: "unit_supervision.rs observe, is_live_unit_of; mod.rs observe_unit"
+  - id: D34
+    phase: milestones
+    question: "How does the engine know a new commit in REVIEW/SHIP, when no column holds the head it was green with?"
+    answer: "return_evidence keeps it per PR as green; an item without it (from M1) does not move for it"
+    by: agent-resolved
+    evidence: "board.rs, PrEvidence, returning; data-model.md"
+  - id: D35
+    phase: milestones
+    question: "When is a repeated report refused as still failed?"
+    answer: "When any latest PR still fails at a head and check run that already returned the item, also when another repository got a commit: in CI that failure could return it no more and would hold it for ever"
+    by: agent-resolved
+    evidence: "board.rs, judge"
 reviews:
+  - review: Re-review M1
+    round: 2
+    scope: M1
+    snapshot: "616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239:a51c06961"
+    head: a51c06961
+    verdict: "MINOR-ONLY: 5 MINOR, folded into M2"
   - review: Spec review
     round: 1
     scope: design
@@ -687,30 +776,36 @@ reviews:
     scope: M1
     snapshot: "39ec0f98e8d893d6b2f71de6e88dabadda45bb26:616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239"
     head: 616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239
-    verdict: "CHANGES: 8 MAJOR, fixed in fe0d39f98 and a51c06961, not re-reviewed yet"
+    verdict: "CHANGES: 8 MAJOR, fixed in fe0d39f98 and a51c06961"
   - review: Review B M1
     round: 1
     scope: M1
     snapshot: "39ec0f98e8d893d6b2f71de6e88dabadda45bb26:616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239"
     head: 616a1ec0a335ae22af3c3b7fb6c65fa99f4b3239
-    verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixed in the documents, not re-reviewed yet"
+    verdict: "CHANGES: 2 MAJOR, 1 MINOR, fixed in the documents"
 declined: []
 handover: |
-  M1, fourth part. The findings of review A (F1 to F8) and B (F1 to F3) are fixed and pushed; PR #2821 is open as a draft.
-  Next: the re-review with /tmp/scratch-2814/m1-rereview-prompt.txt, and the PR's CI.
-  CI at 616a1ec0a was red for two causes, both fixed: coordinator-journey waited for "ready for review", which a child in CI
-  no longer reads (FR-025 as changed), and chart-local compared the production render without knowing [kanban].
-  The second fix is not run here (no helm).
-  Seen once and green when repeated: coordinator_pods::a_restarted_orchestrator_takes_over_starts_and_recoveries_without_a_second_instance
-  (one of two full runs, then 4 of 4 alone) and the client's daemons.test.tsx, reconnect.
-  Not ticked, because their Verify can only run in CI (no helm, no kind, only Chromium in this container):
-  T002 K1 (its red run was not seen), T010 and T021 (Firefox and WebKit; Chromium is green), T012 (chart-check),
-  T022 (kind suite coordinator, the two stack specs), T024 (K1 green, suite time). Tick them from the PR's CI.
-  Checked here: see the PR body.
-  Local failures that are no regression, all from running as root: settings_refuses_save_over_failed_read,
-  settings_write_is_logged, the_leftover_report_is_capped and a_directory_that_cannot_be_emptied_names_what_survived.
+  M2, first part. Done: T025, T027, T028, T034, the pure engine (board.rs, tests in board/returns.rs, Limits::bound).
+  Next, in order: T029, T030, T031, T032 red; T035, T036, T037, T038; T026 (K2); T033, T039, T040; the five MINOR findings of
+  the M1 re-review (/tmp/scratch-2814/m1-rereview-findings.md), each test first; T041 is CI only.
+  What the service (db/board.rs, orchestrator/board.rs) must do with the engine, as World::advance in returns.rs shows:
+  on Change::Moved add that item's Observation.evidence to return_evidence and store Item.bounces; on a return to IMPLEMENT or PLAN
+  set reported_at to null; on a move to PLAN drop the plan and plan_invalid; store the BounceLimit mark that settle sets (it is
+  kept only while it is stored and bounces > 0, so the user's answer sets bounces to 0). plan_invalid has no column in
+  data-model.md: 0027 needs one. Observation.judged: Unread waits, StillFailed is the refusal checks_still_failed or, after an
+  unreadable GitHub, a resume with the failing checks. wants_session(item, judged) is what board_sessions.rs compares.
+  Marked TODO(T035) in db/board.rs: head, checks_key, changes_review, conflict and bounces are read as empty until 0027, so the
+  branch is not shippable before T035: failed checks would return an item once per head and store nothing.
+  The new MoveCause and BlockCause values reach the generated TypeScript, the vectors and the i18n keys in T038 and T039
+  (client_api_vectors.rs is red on purpose until a vector names the five new block causes; api-types --check was not run). The daemon crate was not tested with the engine.
+  WaitCause::Machine of data-model.md is still to add with machine_wait.
+  Parked check: UnitSupervisor::observe (D33), messages.rs settle_exited and gone_sessions, coordinator_calls.rs apply_room.
+  Red commit and green commit are apart. checkpoint.sh finds no transcript in this environment; estimate the context.
+  When #2812 lands merge origin/main in; never rebase or force-push.
   PostgreSQL for tests: as user postgres, /usr/lib/postgresql/16/bin/pg_ctl -D /tmp/scratch-2814/pg/data -o "-p 55432 -k /tmp" start;
   MICOLD_TEST_POSTGRES_URL=postgres://micold:micold-ci@127.0.0.1:55432/micold?sslmode=disable, MICOLD_REQUIRE_POSTGRES=1.
   Playwright here: PLAYWRIGHT_BROWSERS_PATH=/tmp/scratch-2814/browsers (links to the installed Chromium), after pnpm web:export:mock.
+  Known local failures from running as root: settings_refuses_save_over_failed_read, settings_write_is_logged,
+  the_leftover_report_is_capped, a_directory_that_cannot_be_emptied_names_what_survived.
 escalation: None.
 followups: []

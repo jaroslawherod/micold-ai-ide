@@ -61,11 +61,12 @@ unreadable cycle leaves it. A stored result moves an item on only when `facts_at
 `failed_head` and `failing_checks` keep their meaning, so events of #2778 stay as they are.
 
 `return_evidence` holds, per PR and per kind, everything that has caused a return. Entries are added, never replaced by
-another kind, and cleared only on "back to TODO":
+another kind, and cleared only on "back to TODO". `green` is no evidence but the head the item last entered REVIEW/SHIP
+with; another head there is a new commit (REVIEW/SHIP to CI), and an item without it, from M1, stays:
 
 ```json
 { "web#12": { "checks": { "<head>": "<newest check start>" }, "reviews": ["<review id>"],
-              "conflicts": ["<head>"], "refused_merges": ["<decision id>"] } }
+              "conflicts": ["<head>"], "refused_merges": ["<decision id>"], "green": "<head>" } }
 ```
 
 A session that replaces another changes no schema: `units.session_id`, `messages.to_session` of the unit's

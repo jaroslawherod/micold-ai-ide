@@ -409,10 +409,17 @@ impl Board {
         }
     }
 
-    /// Whether `phase` of `project` has room below its limit.
-    fn has_room(&self, project: &str, phase: Phase) -> bool {
-        self.limit(project, phase)
-            .is_none_or(|limit| Occupancy::of(self).count(project, phase) < limit)
+    /// Whether `phase` of `project` has room: below its limit, or for `returning` items below its
+    /// bound (FR-014).
+    fn has_room(&self, project: &str, phase: Phase, returning: bool) -> bool {
+        let built_in = Limits::default();
+        let limits = self.limits.get(project).unwrap_or(&built_in);
+        let most = if returning {
+            limits.bound(phase)
+        } else {
+            limits.of(phase)
+        };
+        most.is_none_or(|most| Occupancy::of(self).count(project, phase) < most)
     }
 }
 
@@ -901,18 +908,11 @@ fn ending(open: &Open, facts: &Facts) -> Option<(Ending, MoveCause)> {
         // An unmerged pull request makes a closed unit a failure, whatever its worker reported.
         Worker::Closed if !latest.is_empty() => Some((Ending::Failed, MoveCause::Closed)),
         Worker::Closed => Some((by_outcome, MoveCause::Closed)),
-        // Until workers are parked (M2), an item whose session ended is over, as before the board.
-        Worker::Failed | Worker::Stopped | Worker::WorkspaceLost => {
-            Some((Ending::Failed, MoveCause::SessionEnded))
+        // A worker that failed or was stopped is a mark, no end; its success before that counts.
+        Worker::Running | Worker::Failed | Worker::Stopped | Worker::WorkspaceLost => {
+            (succeeded && latest.is_empty() && matches!(open.phase, Phase::Plan | Phase::Implement))
+                .then_some((Ending::Done, MoveCause::DoneWithoutPr))
         }
-        Worker::Running
-            if succeeded
-                && latest.is_empty()
-                && matches!(open.phase, Phase::Plan | Phase::Implement) =>
-        {
-            Some((Ending::Done, MoveCause::DoneWithoutPr))
-        }
-        Worker::Running => None,
     }
 }
 
@@ -935,10 +935,117 @@ fn blocks(board: &Board, item: &Item, open: &Open, facts: &Facts) -> BTreeSet<Bl
             !started && facts.project_unselected && !facts.project_removed,
             BlockCause::ProjectUnselected,
         ),
+        // Set by the return that reaches the limit; it holds until the count is reset.
+        (
+            item.bounces > 0 && open.blocks.contains(&BlockCause::BounceLimit),
+            BlockCause::BounceLimit,
+        ),
+        (
+            started && facts.worker == Worker::Failed,
+            BlockCause::WorkerFailed,
+        ),
+        (
+            started && facts.worker == Worker::Stopped,
+            BlockCause::WorkerStopped,
+        ),
+        (
+            started && facts.worker == Worker::WorkspaceLost,
+            BlockCause::WorkspaceLost,
+        ),
+        (
+            started
+                && latest(&facts.prs)
+                    .iter()
+                    .any(|pr| pr.state == PrState::Closed),
+            BlockCause::PrClosed,
+        ),
     ]
     .into_iter()
     .filter_map(|(holds, cause)| holds.then_some(cause))
     .collect()
+}
+
+/// The latest pull requests of `facts` that are open and were read since the report.
+fn fresh(facts: &Facts) -> Vec<&PrFacts> {
+    let since = facts.reported_at.unwrap_or(0);
+    latest(&facts.prs)
+        .into_iter()
+        .filter(|pr| pr.state == PrState::Open && pr.facts_at >= since)
+        .collect()
+}
+
+/// The return of an item in CI or REVIEW/SHIP, with everything it rests on, so that nothing of it
+/// returns the item again (FR-018). A new commit in REVIEW/SHIP goes first: its checks and reviews
+/// are judged in CI.
+fn returning(phase: Phase, facts: &Facts) -> Option<(Phase, MoveCause, Evidence)> {
+    let prs = fresh(facts);
+    if phase == Phase::ReviewShip && prs.iter().any(|pr| facts.evidence.new_head(pr)) {
+        return Some((Phase::Ci, MoveCause::NewHead, Evidence::default()));
+    }
+    let mut found = Evidence::default();
+    let mut first: Option<MoveCause> = None;
+    for pr in prs {
+        let mut new = PrEvidence::default();
+        let mut causes = Vec::new();
+        if pr.ci == Ci::Failing && !facts.evidence.has_checks(pr) {
+            new.checks.insert(pr.head.clone(), pr.checks_key.clone());
+            causes.push(MoveCause::ChecksFailed);
+        }
+        if let Some(review) = &pr.changes_review {
+            if !facts.evidence.has_review(pr, review) {
+                new.reviews.insert(review.clone());
+                causes.push(MoveCause::ChangesRequested);
+            }
+        }
+        if pr.conflict && !facts.evidence.has_conflict(pr) {
+            new.conflicts.insert(pr.head.clone());
+            causes.push(MoveCause::Conflict);
+        }
+        if !causes.is_empty() {
+            found.0.insert(pr.key(), new);
+        }
+        // `MoveCause` lists them in this order: failed checks count as a bounce, so they win.
+        first = first.into_iter().chain(causes).min();
+    }
+    first.map(|cause| (Phase::Implement, cause, found))
+}
+
+/// How the report of an item in IMPLEMENT stands. Only one that returned before is judged; the
+/// first report goes to CI unread.
+fn judge(facts: &Facts) -> Judged {
+    let returned = facts
+        .evidence
+        .0
+        .values()
+        .any(|e| !(e.checks.is_empty() && e.reviews.is_empty() && e.conflicts.is_empty()));
+    let Some(reported_at) = facts.reported_at.filter(|_| returned) else {
+        return Judged::Accepted;
+    };
+    let unread = |pr: &&PrFacts| pr.state == PrState::Open && pr.facts_at < reported_at;
+    if latest(&facts.prs).iter().any(unread) {
+        return Judged::Unread;
+    }
+    let still = |pr: &&PrFacts| pr.ci == Ci::Failing && facts.evidence.has_checks(pr);
+    if fresh(facts).iter().any(still) {
+        return Judged::StillFailed;
+    }
+    Judged::Accepted
+}
+
+/// The heads an item enters REVIEW/SHIP with.
+fn green_heads(facts: &Facts) -> Evidence {
+    Evidence(
+        fresh(facts)
+            .into_iter()
+            .map(|pr| {
+                let green = PrEvidence {
+                    green: Some(pr.head.clone()),
+                    ..PrEvidence::default()
+                };
+                (pr.key(), green)
+            })
+            .collect(),
+    )
 }
 
 /// What `facts` mean for `item` of `board` (FR-006, FR-018, FR-036); none for an ended item. It
@@ -948,14 +1055,28 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
     let built_in = Limits::default();
     let limits = board.limits.get(&item.project).unwrap_or(&built_in);
     let checks = checks(facts, limits);
+    let mut evidence = Evidence::default();
+    let mut judged = Judged::Accepted;
     let want = match open.phase {
         Phase::Plan if facts.plan && !facts.open_question => {
             Some((Phase::Implement, MoveCause::Planned))
         }
+        Phase::Implement if facts.plan_invalid => Some((Phase::Plan, MoveCause::PlanInvalid)),
         Phase::Implement if facts.reported_at.is_some() && !facts.prs.is_empty() => {
-            Some((Phase::Ci, MoveCause::Reported))
+            judged = judge(facts);
+            (judged == Judged::Accepted).then_some((Phase::Ci, MoveCause::Reported))
         }
-        Phase::Ci if checks == Checks::Green => Some((Phase::ReviewShip, MoveCause::Green)),
+        phase @ (Phase::Ci | Phase::ReviewShip) => {
+            if let Some((to, cause, found)) = returning(phase, facts) {
+                evidence = found;
+                Some((to, cause))
+            } else if phase == Phase::Ci && checks == Checks::Green {
+                evidence = green_heads(facts);
+                Some((Phase::ReviewShip, MoveCause::Green))
+            } else {
+                None
+            }
+        }
         _ => None,
     };
     Some(Observation {
@@ -963,8 +1084,8 @@ pub fn observe(board: &Board, item: &Item, facts: &Facts) -> Option<Observation>
         want,
         blocks: blocks(board, item, open, facts),
         checks,
-        evidence: Evidence::default(),
-        judged: Judged::Accepted,
+        evidence,
+        judged,
     })
 }
 
@@ -1006,6 +1127,9 @@ pub enum Change {
 /// when it waits is kept while it waits for the same phase.
 pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Option<Change> {
     let item = board.items.iter_mut().find(|i| i.id == id)?;
+    if seen.checks == Checks::Green && matches!(item.phase(), Some(Phase::Ci | Phase::ReviewShip)) {
+        item.bounces = 0;
+    }
     let open = item.open_mut()?;
     if let Some((ending, cause)) = seen.ending {
         let from = open.phase;
@@ -1018,13 +1142,10 @@ pub fn absorb(board: &mut Board, id: &str, seen: &Observation, now: i64) -> Opti
         });
     }
     open.blocks.clone_from(&seen.blocks);
-    open.want = seen.want.map(|(to, cause)| match open.want {
-        Some(held) if held.to == to => held,
-        _ => Want {
-            to,
-            cause,
-            since: now,
-        },
+    open.want = seen.want.map(|(to, cause)| Want {
+        to,
+        cause,
+        since: open.want.filter(|w| w.to == to).map_or(now, |w| w.since),
     });
     None
 }
@@ -1084,43 +1205,45 @@ fn first(waiting: Vec<Waiting>) -> Option<usize> {
         .map(|w| w.at)
 }
 
-/// Every item of `board` that `since` says waits, grouped by the project and phase it waits for.
-fn waiting(
+/// Every item of `board` that `key` says waits, grouped by what it waits for.
+fn waiting<K: Ord>(
     board: &Board,
-    since: impl Fn(&Item, &Open) -> Option<(Phase, i64)>,
-) -> BTreeMap<(String, Phase), Vec<Waiting>> {
-    let mut groups: BTreeMap<_, Vec<Waiting>> = BTreeMap::new();
+    key: impl Fn(&Item, &Open) -> Option<(K, i64)>,
+) -> BTreeMap<K, Vec<Waiting>> {
+    let mut groups: BTreeMap<K, Vec<Waiting>> = BTreeMap::new();
     for (at, item) in board.items.iter().enumerate() {
-        let Some((phase, since)) = item.open().and_then(|open| since(item, open)) else {
+        let Some((group, since)) = item.open().and_then(|open| key(item, open)) else {
             continue;
         };
-        groups
-            .entry((item.project.clone(), phase))
-            .or_default()
-            .push(Waiting {
-                at,
-                coordinator: item.coordinator.clone(),
-                position: item.position,
-                since,
-            });
+        groups.entry(group).or_default().push(Waiting {
+            at,
+            coordinator: item.coordinator.clone(),
+            position: item.position,
+            since,
+        });
     }
     groups
 }
 
 /// The first waiting item of the first group with room.
-fn admitted(board: &Board, groups: BTreeMap<(String, Phase), Vec<Waiting>>) -> Option<usize> {
+fn admitted(
+    board: &Board,
+    groups: BTreeMap<(String, Phase), Vec<Waiting>>,
+    returning: bool,
+) -> Option<usize> {
     groups
         .into_iter()
-        .filter(|((project, phase), _)| board.has_room(project, *phase))
+        .filter(|((project, phase), _)| board.has_room(project, *phase, returning))
         .find_map(|(_, group)| first(group))
 }
 
 /// Gives one slot back to an item whose dependency became ready, below the limit of its phase.
 fn give_slot(board: &mut Board, changes: &mut Vec<Change>) -> bool {
     let groups = waiting(board, |item, open| {
-        (!open.holds_slot && ready(board, item)).then_some((open.phase, open.since))
+        (!open.holds_slot && ready(board, item))
+            .then(|| ((item.project.clone(), open.phase), open.since))
     });
-    let Some(at) = admitted(board, groups) else {
+    let Some(at) = admitted(board, groups, false) else {
         return false;
     };
     let id = board.items[at].id.clone();
@@ -1134,39 +1257,120 @@ fn give_slot(board: &mut Board, changes: &mut Vec<Change>) -> bool {
     true
 }
 
-/// Makes the first pending move its target admits. A BLOCKED item is passed over, and nothing
-/// enters REVIEW/SHIP before its dependency is ready.
-fn move_one(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
-    let groups = waiting(board, |item, open| {
-        open.want
-            .filter(|_| open.blocks.is_empty() && !paused(board, item))
-            .map(|w| (w.to, w.since))
-    });
-    let Some(at) = admitted(board, groups) else {
-        return false;
-    };
+/// The pending move of `item` when nothing but room holds it. A return passes a BLOCKED mark and a
+/// pause; a forward move does not, so nothing enters REVIEW/SHIP before its dependency is ready.
+fn movable(board: &Board, item: &Item, open: &Open) -> Option<Want> {
+    open.want
+        .filter(|w| w.cause.is_return() || (open.blocks.is_empty() && !paused(board, item)))
+}
+
+/// Applies the pending move of the item at `at`. The failed checks that reach the project's limit
+/// mark it BLOCKED (FR-035).
+fn apply(board: &mut Board, at: usize, now: i64, changes: &mut Vec<Change>) {
+    let built_in = Limits::default();
     let item = &mut board.items[at];
+    let limits = board.limits.get(&item.project).unwrap_or(&built_in);
     let Some((from, want)) = item.open().and_then(|o| Some((o.phase, o.want?))) else {
-        return false;
+        return;
     };
     item.enter(want.to, now);
+    if want.cause == MoveCause::ChecksFailed {
+        item.bounces += 1;
+        if item.bounces >= limits.max_ci_bounces {
+            if let Some(open) = item.open_mut() {
+                open.blocks.insert(BlockCause::BounceLimit);
+            }
+        }
+    }
     changes.push(Change::Moved {
         item: item.id.clone(),
         from,
         to: want.to,
         cause: want.cause,
     });
+}
+
+/// Makes the first pending move its target admits, of the returns or of the others.
+fn move_one(board: &mut Board, returning: bool, now: i64, changes: &mut Vec<Change>) -> bool {
+    let groups = waiting(board, |item, open| {
+        movable(board, item, open)
+            .filter(|w| w.cause.is_return() == returning)
+            .map(|w| ((item.project.clone(), w.to), w.since))
+    });
+    let Some(at) = admitted(board, groups, returning) else {
+        return false;
+    };
+    apply(board, at, now, changes);
     true
 }
 
-/// Applies the pending moves until none is admissible and says what changed, in order. A phase
-/// never gets an item at or over its limit, for any reason (FR-010, FR-019). It ends: each round
-/// gives one slot back or makes one move, and a move clears its want.
+/// Extends `path` over `edges` (from, to) until it is closed.
+fn close_path(edges: &BTreeMap<(Phase, Phase), usize>, path: &mut Vec<Phase>) -> bool {
+    let (Some(&start), Some(&last)) = (path.first(), path.last()) else {
+        return false;
+    };
+    for &(_, to) in edges.keys().filter(|(from, _)| *from == last) {
+        if to == start {
+            return true;
+        }
+        if !path.contains(&to) {
+            path.push(to);
+            if close_path(edges, path) {
+                return true;
+            }
+            path.pop();
+        }
+    }
+    false
+}
+
+/// Moves together the slot holders of one project that wait only for each other (FR-009). Every
+/// phase keeps its count, so its bound does not matter.
+fn exchange(board: &mut Board, now: i64, changes: &mut Vec<Change>) -> bool {
+    let waits = waiting(board, |item, open| {
+        movable(board, item, open)
+            .filter(|_| open.holds_slot)
+            .map(|w| ((item.project.clone(), open.phase, w.to), w.since))
+    });
+    let mut projects: BTreeMap<String, BTreeMap<(Phase, Phase), usize>> = BTreeMap::new();
+    for ((project, from, to), group) in waits {
+        if let Some(at) = first(group) {
+            projects.entry(project).or_default().insert((from, to), at);
+        }
+    }
+    for edges in projects.values() {
+        for start in Phase::ALL {
+            let mut path = vec![start];
+            if close_path(edges, &mut path) {
+                let next = path.iter().cycle().skip(1);
+                let chain: Vec<usize> = path
+                    .iter()
+                    .zip(next)
+                    .filter_map(|(from, to)| edges.get(&(*from, *to)).copied())
+                    .collect();
+                for at in chain {
+                    apply(board, at, now, changes);
+                }
+                return true;
+            }
+        }
+    }
+    false
+}
+
+/// Applies the pending moves until none is admissible and says what changed, in order: returns
+/// first, then slots given back, then forward moves (FR-008), and when no phase has room the
+/// circles (FR-009). A forward move never puts a phase over its limit, a return never over its
+/// bound. It ends: each round gives one slot back or makes moves, and a move clears its want.
 pub fn settle(board: &mut Board, now: i64) -> Vec<Change> {
     let mut changes = Vec::new();
     loop {
         take_slots(board, &mut changes);
-        if !give_slot(board, &mut changes) && !move_one(board, now, &mut changes) {
+        if !move_one(board, true, now, &mut changes)
+            && !give_slot(board, &mut changes)
+            && !move_one(board, false, now, &mut changes)
+            && !exchange(board, now, &mut changes)
+        {
             return changes;
         }
     }
@@ -1178,6 +1382,9 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
     let open = item.open()?;
     if !open.blocks.is_empty() {
         return None;
+    }
+    if let Some(want) = open.want.filter(|w| w.cause.is_return()) {
+        return Some(WaitCause::Phase { phase: want.to });
     }
     if paused(board, item) || (!open.holds_slot && !ready(board, item)) {
         return Some(WaitCause::Dependency);
@@ -1205,9 +1412,22 @@ pub fn wait_cause(board: &Board, item: &Item, checks: Checks) -> Option<WaitCaus
     }
 }
 
-/// Whether `item` needs a live worker session (FR-030).
-pub fn wants_session(_item: &Item, _judged: Judged) -> bool {
-    true
+/// Whether `item` needs a live worker session (FR-030): in PLAN and IMPLEMENT, unless its work
+/// there is done or judged, a user is asked about its failed checks, or its worker is lost.
+/// `judged` is what the last [`observe`] said of its report.
+pub fn wants_session(item: &Item, judged: Judged) -> bool {
+    let lost = [
+        BlockCause::BounceLimit,
+        BlockCause::WorkerFailed,
+        BlockCause::WorkerStopped,
+        BlockCause::WorkspaceLost,
+    ];
+    item.open().is_some_and(|open| {
+        matches!(open.phase, Phase::Plan | Phase::Implement)
+            && open.want.is_none()
+            && judged != Judged::Unread
+            && !lost.iter().any(|cause| open.blocks.contains(cause))
+    })
 }
 
 #[cfg(test)]

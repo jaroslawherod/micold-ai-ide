@@ -96,3 +96,13 @@ that it was written first.
   the test commit
 - no test: that `board_tick` does not wait for the plan run, that `watch_pr` calls the check of F6, and that
   `cancel_as_user` and the removal of a coordinator park their pointers. They need a running orchestrator
+
+## M2
+
+### Cycle M2-1: the engine of the CI loop (T027, T028), then T034
+
+- test: `board/returns.rs`, committed with the types and no behaviour before the engine
+- red: 31 passed, 20 failed, each for the missing behaviour (`cargo test -p micold-core --lib orchestrator::board`)
+- green: the engine commit after it; `orchestrator::` in micold-core green
+- checked: without the exchange of FR-009 the five chain and generated-board tests fail, so they do find a lock-up
+- changed on purpose: the M1 rows "failed checks move nothing" and "a worker's end is the item's" are gone, as plan.md says

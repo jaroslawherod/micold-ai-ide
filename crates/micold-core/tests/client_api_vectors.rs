@@ -405,6 +405,11 @@ mod board_scenarios {
                 BlockCause::Dependency => 1,
                 BlockCause::ProjectUnselected => 2,
                 BlockCause::ProjectRemoved => 3,
+                BlockCause::BounceLimit => 4,
+                BlockCause::WorkerFailed => 5,
+                BlockCause::WorkerStopped => 6,
+                BlockCause::WorkspaceLost => 7,
+                BlockCause::PrClosed => 8,
             }));
             waits.extend(row.waiting.map(|w| match w {
                 WaitCause::Phase { .. } => 0,
@@ -416,7 +421,7 @@ mod board_scenarios {
             }));
         }
         assert_eq!(phases, (0..=8).collect(), "phases");
-        assert_eq!(blocks, (0..=3).collect(), "causes of a block");
+        assert_eq!(blocks, (0..=8).collect(), "causes of a block");
         assert_eq!(waits, (0..=5).collect(), "causes of a wait");
     }
 }

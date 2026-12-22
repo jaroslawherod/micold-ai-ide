@@ -284,11 +284,8 @@ fn the_forward_moves_are_those_of_the_table() {
         (Phase::Implement, one(Ci::Failing), to_ci),
         (Phase::Ci, one(Ci::Passing), to_review),
         (Phase::Ci, one(Ci::Pending), None),
-        (Phase::Ci, one(Ci::Failing), None),
         (Phase::Ci, one(Ci::None), None),
         (Phase::Ci, one(Ci::Unknown), None),
-        // Until M2 nothing goes back.
-        (Phase::ReviewShip, one(Ci::Failing), None),
         (Phase::ReviewShip, one(Ci::Passing), None),
     ] {
         assert_eq!(see(phase, &facts).want, want, "{phase:?} {facts:?}");
