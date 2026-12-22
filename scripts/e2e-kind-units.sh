@@ -53,7 +53,7 @@ un_unit() {
 # A killed claude stays a zombie (still named claude) until the daemon reaps it, and is not running.
 un_claude_pid() {
   cok exec "$(un_pod "$1")" -c daemon -- sh -c \
-    'for p in $(pgrep -o -x claude; pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null || { echo $p; break; }; done' 2>/dev/null
+    'for p in $(pgrep -o -x claude; pgrep -x claude); do grep -q "^State:[[:space:]]*Z" /proc/$p/status 2>/dev/null || { echo $p; break; }; done; true' 2>/dev/null || true
 }
 
 # un_dump <unit> <what>: into the job log, the unit's row, its pod's processes and the daemon's log.
