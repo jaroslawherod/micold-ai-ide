@@ -7,7 +7,8 @@
 # (deploy/kind/local.yaml), builds micold-orchestrator:local, micold-daemon:local and micold-web:local,
 # `kind load`s them and port-forwards the API and the web client to loopback. The host data directory
 # (mounted into the node at /var/micold-local) holds: dumps/ (the database, dumped at `down` and
-# restored at `up` on a new cluster), orchestrator-pvc/, daemon-pvc-<i>/, secrets/ (CA and link
+# restored at `up` on a new cluster), orchestrator-pvc/, daemon-pvc-<i>/, instance-pvc/ (one directory per
+# claim of a coordinator or an added daemon, BUG-2829), secrets/ (CA and link
 # certificates, kept so a recreated cluster trusts the same CA) and the `layout` file (pods-v1).
 # Ctrl+C stops the forwards but keeps the cluster. A rerun with the cluster present skips `kind create`,
 # checks the node mounts this data directory, still builds, loads and upgrades, then restarts the
@@ -206,7 +207,7 @@ DATA="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
 echo pods-v1 >"$DATA/layout" 2>/dev/null || unwritable "cannot write the layout file"
 # One directory per writer; an existing one is only made writable again, never emptied. dumps is
 # sticky and world-writable (the CronJob's database user and the host both write there).
-for sub in dumps orchestrator-pvc $(seq -f 'daemon-pvc-%g' 0 $((DAEMONS - 1))); do
+for sub in dumps orchestrator-pvc instance-pvc $(seq -f 'daemon-pvc-%g' 0 $((DAEMONS - 1))); do
   mode=777; [ "$sub" = dumps ] && mode=1777
   err="$(mkdir -p "$DATA/$sub" 2>&1 && chmod "$mode" "$DATA/$sub" 2>&1)" || unwritable "$err"
 done
@@ -302,6 +303,14 @@ else
     exit 1
   fi
   rm -f "$kind_config"
+fi
+
+# BUG-2829: the claims of listener-made pods (class micold-instances) are provisioned by kind's local-path
+# provisioner under <its directory>/<namespace>: a link to the data directory, so a new cluster finds them.
+instance_link="/var/local-path-provisioner/$NS"
+if ! err="$("$CONTAINER_RT" exec "$CLUSTER-control-plane" sh -c "mkdir -p /var/local-path-provisioner && ln -sfnT $NODE_DATA/instance-pvc $instance_link" 9>&- 2>&1)"; then
+  say "cannot link $instance_link in the node to $DATA/instance-pvc: $err" >&2
+  exit 1
 fi
 
 # The carry-over's phases that need only the new cluster (quiesced, copied, dumped); a daemon whose

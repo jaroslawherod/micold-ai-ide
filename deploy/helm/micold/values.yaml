@@ -63,6 +63,10 @@ provisioner:
     # Seconds a coordinator's daemon may stay unlinked before its pod is lost; past it the pod is
     # replaced and the coordinator's session briefed from the orchestrator's records (#2460).
     relinkSeconds: 180
+    # What a coordinator's daemon unlinked for longer than that is (BUG-2829): `replace`, its pod is
+    # lost as above; `keep`, it is waited for as long as its DaemonInstance exists and its workers
+    # stay running, however long. A pod that never links again then waits for its owner.
+    onUnlinked: replace
 
 # The daemon listener (#2689): rendered with provisioner.enabled and backend crd; `false` with that
 # combination fails the render.

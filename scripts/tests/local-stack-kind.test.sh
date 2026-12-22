@@ -149,6 +149,10 @@ all "the secrets files are 0600" '[ "$(stat -c %a "$data/secrets/ca.key")" = 600
   '[ "$(stat -c %a "$data/secrets/link.key")" = 600 ]' '[ "$(stat -c %a "$data/secrets/link.crt")" = 600 ]'
 c="$l.kind-config"
 grep -qF "hostPath: $data" "$c" && grep -qF "containerPath: /var/micold-local" "$c" && grep -qF "selinuxRelabel: true" "$c" && ! grep -q __MICOLD "$c" && pass "the kind config mounts the data directory at /var/micold-local" || fail "kind config: $(cat "$c" 2>&1)"
+all "the listener's claims go to <data>/instance-pvc through a link in the node, made before the chart (BUG-2829)" \
+  '[ "$(stat -c %a "$data/instance-pvc")" = 777 ]' \
+  'has "$l" "ln -sfnT /var/micold-local/instance-pvc /var/local-path-provisioner/micold"' \
+  '[ "$(grep -n "ln -sfnT" "$l" | head -1 | cut -d: -f1)" -lt "$(grep -n "^helm upgrade" "$l" | head -1 | cut -d: -f1)" ]'
 all "the pod directories exist with mode 0777 when kind is called" 'has "$l.daemon-dirs" "$data/daemon-pvc-0 777"' 'has "$l.daemon-dirs" "$data/daemon-pvc-1 777"'
 # CloudNativePG (FR-019): the manifest applied server-side, awaited, before the release.
 all "CloudNativePG is applied from the pinned manifest and awaited before helm" \
