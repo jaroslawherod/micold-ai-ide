@@ -15,6 +15,7 @@ import { spacing } from "../../theme/tokens.generated";
 import { useRequest } from "../projects/useRequest";
 import { EnvAllowlistEditor } from "./EnvAllowlistEditor";
 import { GitAuthorEditor } from "./GitAuthorEditor";
+import { ProjectKanbanGroup } from "./ProjectKanbanGroup";
 import { ProjectMcpGroup } from "./ProjectMcpGroup";
 import { ProjectPromptGroup } from "./ProjectPromptGroup";
 import { ProjectRepositories } from "./ProjectRepositories";
@@ -70,6 +71,9 @@ export function ProjectCard({ project: p, tokens, onTokens, beginSave, onDeleted
       </SettingsCard>
       <SettingsCard testID={group("prompt")} {...named(t("settings.project.prompt.title"))} description={t("settings.project.prompt.hint")}>
         <ProjectPromptGroup project={p} beginSave={beginSave} />
+      </SettingsCard>
+      <SettingsCard testID={group("kanban")} {...named(t("settings.project.kanban.title"))} description={t("settings.project.kanban.hint")}>
+        <ProjectKanbanGroup project={p} beginSave={beginSave} />
       </SettingsCard>
       <SettingsCard testID={group("mcp")} {...named(t("settings.project.mcp.title"))} description={t("settings.project.mcp.hint")}>
         <ProjectMcpGroup project={p} />

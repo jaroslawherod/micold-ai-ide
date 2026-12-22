@@ -4,6 +4,7 @@
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
+use super::board::Phase;
 use super::message::Outcome;
 use super::unit::UnitState;
 
@@ -45,6 +46,8 @@ pub struct ChildFacts {
     pub escalated_question: bool,
     /// The unit's latest `done`, if any.
     pub latest_done: Option<LatestDone>,
+    /// The phase of the unit's item on the board (#2814); `None` for a unit without an open item.
+    pub phase: Option<Phase>,
 }
 
 /// The child state of `facts`: the first rule that matches wins (data-model.md).
@@ -58,6 +61,12 @@ pub fn child_state(facts: ChildFacts) -> ChildState {
     }
     if facts.unit == UnitState::Stopped {
         return ChildState::Stopped;
+    }
+    if let (Some(phase), true) = (facts.phase, facts.unit != UnitState::Done) {
+        return match phase {
+            Phase::ReviewShip => ChildState::ReadyForReview,
+            Phase::Todo | Phase::Plan | Phase::Implement | Phase::Ci => ChildState::Working,
+        };
     }
     if facts.unit != UnitState::Done
         && facts
@@ -93,11 +102,53 @@ mod tests {
             permission_prompt: false,
             escalated_question: false,
             latest_done: None,
+            phase: None,
         }
     }
 
     fn done(outcome: Outcome, has_pr: bool) -> Option<LatestDone> {
         Some(LatestDone { outcome, has_pr })
+    }
+
+    #[test]
+    fn an_item_on_the_board_shows_its_phase() {
+        use ChildState as C;
+        use UnitState as U;
+        let in_phase = |phase, facts: ChildFacts| ChildFacts {
+            phase: Some(phase),
+            ..facts
+        };
+        let reported = ChildFacts {
+            latest_done: done(Outcome::Succeeded, true),
+            ..facts(U::Running)
+        };
+        for phase in [Phase::Plan, Phase::Implement, Phase::Ci] {
+            assert_eq!(
+                child_state(in_phase(phase, reported)),
+                C::Working,
+                "{phase:?}"
+            );
+        }
+        let review = in_phase(Phase::ReviewShip, facts(U::Running));
+        assert_eq!(child_state(review), C::ReadyForReview);
+        // The rules above the phase still win.
+        let asks = ChildFacts {
+            escalated_question: true,
+            ..review
+        };
+        assert_eq!(child_state(asks), C::WaitingOnUser);
+        assert_eq!(
+            child_state(in_phase(Phase::ReviewShip, facts(U::Failed))),
+            C::Failed
+        );
+        assert_eq!(
+            child_state(in_phase(Phase::ReviewShip, facts(U::Stopped))),
+            C::Stopped
+        );
+        assert_eq!(
+            child_state(in_phase(Phase::ReviewShip, facts(U::Done))),
+            C::Done
+        );
     }
 
     #[test]

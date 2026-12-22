@@ -123,7 +123,9 @@ const REASONS = [
   "unknown_repository",
   "last_repository",
   "harness_repository",
-  // The user's reorder and cancel of a queued task (#2778 M5).
+  // A project's own limits and rules of its board (#2814).
+  "invalid_kanban",
+  // The user's reorder and cancel of a task in TODO (#2778 M5).
   "task_running",
   "task_finished",
 ];

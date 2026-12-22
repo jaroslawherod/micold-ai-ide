@@ -222,6 +222,24 @@ pub const REFUSALS: &[Refusal] = &[
         "pick a task that does not wait for this one",
     ),
     row(
+        "empty_plan",
+        ErrorCategory::InvalidInput,
+        "the plan is blank",
+        "write your plan in plan",
+    ),
+    row(
+        "wrong_phase",
+        ErrorCategory::Conflict,
+        "the task is not in the phase this call is for",
+        "do first what the message says; nothing was stored",
+    ),
+    row(
+        "coordinator_record_plan",
+        ErrorCategory::RefusedByPolicy,
+        "a coordinator has no plan to record",
+        "let the task's worker record its plan",
+    ),
+    row(
         "empty_brief",
         ErrorCategory::InvalidInput,
         "the brief is blank",
@@ -383,6 +401,8 @@ pub struct OpError {
     pub confirmation: Option<ConfirmationFailure>,
     /// A code from [`REFUSALS`] more specific than the category's own row.
     pub code: Option<&'static str>,
+    /// What has no free place on the board (#2814), for a `no_capacity`.
+    pub full: Option<Value>,
 }
 
 impl OpError {
@@ -392,6 +412,7 @@ impl OpError {
             message: message.into(),
             confirmation: None,
             code: None,
+            full: None,
         }
     }
 
@@ -409,6 +430,7 @@ impl OpError {
                 id: Some(id),
             }),
             code: None,
+            full: None,
         }
     }
 
@@ -459,6 +481,7 @@ impl OpError {
                 id: None,
             }),
             code: None,
+            full: None,
         }
     }
 
@@ -499,6 +522,13 @@ impl OpError {
     pub fn with_code(mut self, code: &'static str) -> Self {
         debug_assert!(refusal(code).is_some(), "no refusal row for {code}");
         self.code = Some(code);
+        self
+    }
+
+    /// This failure with what has no free place on the board (#2814): the `full` of a
+    /// `no_capacity`.
+    pub fn with_full(mut self, full: Option<Value>) -> Self {
+        self.full = full;
         self
     }
 
@@ -553,6 +583,9 @@ pub fn tool_failure(error: &OpError) -> Value {
     if let Some(confirmation) = error.confirmation {
         detail["confirmation"] =
             serde_json::to_value(confirmation).expect("a confirmation always serialises");
+    }
+    if let Some(full) = &error.full {
+        detail["full"] = full.clone();
     }
     json!({
         "content": [{"type": "text", "text": error.to_string()}],

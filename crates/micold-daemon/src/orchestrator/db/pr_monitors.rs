@@ -306,7 +306,9 @@ impl SqlPrStore {
     }
 
     /// Save `record` read at `now` over the monitor still at `version`; `bump` adds 1 to the
-    /// version (a stored transition). Whether it was saved.
+    /// version (a stored transition). `read_started`, Unix milliseconds, is when a successful read
+    /// began; an unreadable cycle leaves the last one (#2814). Whether it was saved.
+    #[allow(clippy::too_many_arguments)]
     pub fn save(
         &self,
         id: &str,
@@ -314,13 +316,14 @@ impl SqlPrStore {
         record: &PrRecord,
         bump: bool,
         now: i64,
+        read_started: Option<i64>,
     ) -> Result<bool, StoreError> {
         let failing = failing_json(record);
         let changed = self.db.run(async {
             sqlx::query(
                 "UPDATE pr_monitors SET state = $3, ci = $4, ci_reason = $5, failing_checks = $6, \
                  review = $7, head_sha = $8, url = $9, version = version + $10, read_at = $11, \
-                 failed_head = $13 WHERE tenant_id = $1 AND id = $2 AND version = $12",
+                 failed_head = $13, facts_at = COALESCE($14, facts_at) WHERE tenant_id = $1 AND id = $2 AND version = $12",
             )
             .bind(self.tenant())
             .bind(id.to_owned())
@@ -335,6 +338,7 @@ impl SqlPrStore {
             .bind(now)
             .bind(i64::try_from(version).unwrap_or(i64::MAX))
             .bind(record.failed_head.clone())
+            .bind(read_started)
             .execute(self.db.pool())
             .await
             .map(|r| r.rows_affected())

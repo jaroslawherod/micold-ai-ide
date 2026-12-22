@@ -24,6 +24,7 @@ use tokio::runtime::{Builder, Handle, Runtime};
 
 mod audit;
 mod auth;
+pub mod board;
 pub mod coordinator_runtime;
 pub mod coordinators;
 pub mod daemon_migrations;

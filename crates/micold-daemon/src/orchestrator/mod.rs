@@ -30,6 +30,7 @@ pub mod auth_cli;
 pub mod auth_http;
 pub mod authn;
 pub mod authz;
+pub mod board;
 pub mod ca_files;
 pub mod client;
 pub mod config;
@@ -47,6 +48,7 @@ pub mod enroll_http;
 pub mod facts;
 pub mod feed;
 pub mod github_api;
+pub mod github_writes;
 pub mod handovers;
 pub mod http_min;
 pub mod hub;
@@ -61,7 +63,9 @@ pub mod listener_api;
 pub mod messages;
 pub mod migrate_daemon;
 pub mod ops;
+pub mod outbox;
 pub mod peer;
+pub mod plan_comment;
 pub mod pr_watch;
 pub mod projects;
 pub mod provisioning;
@@ -519,13 +523,17 @@ pub async fn run(
     // read (#2309, FR-015, research D3): a replacement waits here, not ready, for the process it
     // replaces to be gone.
     let data_dir = config.data_dir;
+    let kanban = config.kanban;
     let opened = async move {
         let lock_path = data_dir.join(DATA_LOCK_FILE);
         let lock =
             tokio::task::spawn_blocking(move || crate::data_lock::DataLock::acquire(&lock_path))
                 .await
                 .map_err(io::Error::other)??;
-        open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await
+        let opened = open_store(database, data_dir, Arc::new(SystemClock), Some(lock)).await?;
+        // The board's defaults (#2814, FR-011), before anything reads a limit.
+        opened.tokens.queue.set_kanban(kanban);
+        Ok(opened)
     };
     if let Some(ops) = &ops {
         shutdown.report_to(Arc::clone(&ops.readiness), Arc::clone(&metrics));
@@ -990,6 +998,7 @@ pub(crate) fn configured(
         auth: config.auth,
         provisioning: config.provisioning,
         limits: config.limits,
+        kanban: config.kanban,
     })
 }
 
@@ -1002,6 +1011,7 @@ pub(crate) struct FileSettings {
     auth: Option<micold_core::daemon_config::Auth>,
     provisioning: Option<micold_core::daemon_config::ProvisioningConfig>,
     limits: Option<micold_core::daemon_config::Limits>,
+    kanban: Option<micold_core::orchestrator::kanban::KanbanFile>,
 }
 
 /// The defaults when neither a flag nor a variable gives a value: the configuration file's data
@@ -1165,6 +1175,7 @@ pub fn main(args: &[OsString]) -> io::Result<()> {
     args.auth_file = file.auth;
     args.provisioning_file = file.provisioning;
     args.limits_file = file.limits;
+    args.kanban_file = file.kanban;
     let (database, file_data_dir) = (file.database, file.data_dir);
     let config = config::OrchestratorConfig::resolve(
         args,
@@ -1492,17 +1503,9 @@ async fn serve_all(
         // The queue's boot (#2778 M5): a task left `running` without a unit is linked or requeued;
         // nothing starts.
         let queue_tokens = Arc::clone(tokens);
-        let booted = tokio::task::spawn_blocking(move || {
-            let env = queue::QueueEnv {
-                queue: &queue_tokens.queue,
-                messages: &*queue_tokens.messages,
-                units: &*queue_tokens.units,
-                now: queue_tokens.now(),
-            };
-            queue::boot(&env)
-        })
-        .await
-        .map_err(io::Error::other)?;
+        let booted = tokio::task::spawn_blocking(move || queue::boot(&queue_tokens.queue_env()))
+            .await
+            .map_err(io::Error::other)?;
         if let Err(error) = booted {
             tracing::warn!(error = %error.message, "queue boot failed");
         }

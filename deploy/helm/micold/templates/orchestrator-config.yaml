@@ -3,7 +3,7 @@
 FR-020 (#1732 M5): the orchestrator's daemon.toml (`--config`) for state.mode=postgres: [database]
 url_file names the URL in the database Secret. `kind = "kubernetes"` lets the Secret mount's
 0440 mode pass the owner-only check (V14). #1733 M2: orchestrator.auth.config adds the [auth]
-table (sign-in providers, redirect URIs), its secret files mounted from orchestrator.auth.secret. #1740: signing_key_file, [link_listener]. #1742: [limits].
+table (sign-in providers, redirect URIs), its secret files mounted from orchestrator.auth.secret. #1740: signing_key_file, [link_listener]. #1742: [limits]. #2814: [kanban].
 */}}
 apiVersion: v1
 kind: ConfigMap
@@ -41,6 +41,24 @@ data:
     session_request_burst = {{ int .sessionRequestBurst }}
     upgrades_per_minute = {{ if kindIs "string" .upgradesPerMinute }}{{ .upgradesPerMinute | quote }}{{ else }}{{ int .upgradesPerMinute }}{{ end }}
     link_bytes_per_second = {{ if kindIs "string" .linkBytesPerSecond }}{{ .linkBytesPerSecond | quote }}{{ else }}{{ int .linkBytesPerSecond }}{{ end }}
+    {{- end }}
+    {{- with .Values.orchestrator.kanban }}
+
+    [kanban]
+    global_cap = {{ int .globalCap }}
+
+    [kanban.limits]
+    plan = {{ int .limits.plan }}
+    implement = {{ int .limits.implement }}
+    ci = {{ int .limits.ci }}
+    review_ship = {{ int .limits.reviewShip }}
+
+    [kanban.rules]
+    max_ci_bounces = {{ int .rules.maxCiBounces }}
+    return_overflow = {{ int .rules.returnOverflow }}
+    review_reminder_hours = {{ int .rules.reviewReminderHours }}
+    fast_path_label = {{ .rules.fastPathLabel | quote }}
+    no_checks_green = {{ .rules.noChecksGreen }}
     {{- end }}
     {{- if .Values.link.enabled }}
 

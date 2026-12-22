@@ -115,20 +115,54 @@ you, or a permission prompt), *ready for review* (it reported done with a pull r
 (the coordinator closed it), *failed* and *stopped*. Rows that need you come first, then the most
 recently active; finished rows are greyed and collapsed under **Show finished**. A row opens the
 child's own transcript, with **Back to** the coordinator. With no children yet, the list tells you
-to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the queue are tabs.
+to give the coordinator a goal. On a phone the chat, the children, **Needs you** and the board are tabs.
 
-### Queue
+### Board
 
-**Queue** lists the tasks the coordinator queued, top first: each with its title, its state
-(*queued*, *running*, *done*, *failed*, *cancelled* or *blocked*), why it is blocked (the task it
-waits for did not succeed, or its project left the coordinator's selection) and the task it waits
-for. The coordinator adds the tasks and starts them; nothing starts by itself. The order is a
-priority hint: **Up** and **Down** move a queued or blocked task, and **Cancel task** cancels it.
-Moving a task starts nothing. A task that waits for one you cancel becomes *blocked*, and the
-coordinator is told. A viewer reads the queue but cannot change it. On a phone the queue is a tab.
+**Board** shows the work of each project the coordinator has selected as a kanban board. A task goes
+through the columns from left to right:
 
-When a worker ends and a slot frees, the coordinator gets one *capacity free* message naming the
-tasks it could start; it never has to check by itself.
+| Column | What happens there | Limit at first |
+|---|---|---|
+| **To do** | The task waits until the coordinator starts it. | none |
+| **Plan** | Its worker reads the code and records a plan. | 3 |
+| **Implement** | Its worker changes the code and opens a pull request. | 2 |
+| **CI** | The checks of the pull request run. | 6 |
+| **Review and ship** | The checks are green; the pull request waits for its review and merge. | 10 |
+| **Done** | The pull request merged, or the task ended another way (*failed*, *cancelled*, *rejected*). | none |
+
+`2/3` in a column's header means two of its three places are taken. The limits belong to the project
+and count the tasks of all its coordinators; a task of another coordinator says so. A column with no
+free place is marked **Full**, and **Over the limit** when you lowered the limit under what it holds:
+nothing stops then, but nothing enters until there is room.
+
+The coordinator starts the tasks in **To do**; from there on a task moves by itself, and only when
+the next column has a free place. Until then it is **paused**: it stays where it is, says what it
+waits for, and its worker is told when it may go on. You cannot drag a task to another column.
+
+- A task that comes after another one can start when that one is in **CI**. When its own checks are
+  green first, it is paused without a place until the other one is in **Review and ship**, so it
+  never holds up the task it waits for. Such tasks are the second number in the header, for example
+  *1 paused*.
+- **Blocked** says that someone has to act: the worker waits for an answer, the task it comes after
+  did not succeed, or its project left the coordinator's selection or was removed. The task keeps
+  its place.
+- A task whose GitHub issue has the label `fast-path` skips **Plan** and is marked **Fast path**.
+- **Plan** on a task opens the recorded plan. For a task with an issue, the plan is also one comment
+  on that issue; a new plan edits the comment.
+- **Worker** opens the transcript of the task's worker.
+
+The order in **To do** is a priority hint: **Up** and **Down** move a task, and **Cancel task**
+cancels it. Moving a task starts nothing. A task that comes after one you cancel is blocked, and the
+coordinator is told. A viewer sees the board without these buttons. On a phone the board is a tab
+and shows one column at a time; the buttons above it name each column with its count.
+
+When a place frees, the coordinator gets one *capacity free* message naming the tasks it could
+start; it never has to check by itself. Besides the limits of each project, one limit covers **Plan**
+and **Implement** of all projects together (8 at first): it stops new starts only.
+
+You change a project's limits in Settings › Projects
+([The limits of a project's board](projects.md#the-limits-of-a-projects-board)).
 
 ### Pull requests
 

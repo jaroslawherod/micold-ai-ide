@@ -11,11 +11,16 @@ use crate::cluster::{http_post_within, Cluster};
 /// The container of the first sidecar daemon (`ci/tokens.yaml`).
 pub const DAEMON: &str = "daemon-0";
 
-/// Runs `script` in the daemon's container and returns its standard output.
+/// Runs `script` in the first daemon's container and returns its standard output.
 pub fn in_daemon(cluster: &Cluster, script: &str) -> String {
+    in_container(cluster, DAEMON, script)
+}
+
+/// Runs `script` in the daemon container `container` and returns its standard output.
+pub fn in_container(cluster: &Cluster, container: &str, script: &str) -> String {
     let pod = cluster.orchestrator_pod().expect("the orchestrator pod");
     let out = cluster
-        .exec(&pod, DAEMON, &["sh", "-c", script])
+        .exec(&pod, container, &["sh", "-c", script])
         .expect("kubectl exec into the daemon");
     String::from_utf8_lossy(&out.stdout).into_owned()
 }
@@ -25,12 +30,17 @@ pub fn in_daemon(cluster: &Cluster, script: &str) -> String {
 pub const EACH_SESSION_CLI: &str = "for p in /proc/[0-9]*; do \
     if tr '\\0' '\\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config'; then ";
 
-/// The binding file paths the AI CLIs in the daemon's container were given.
+/// The binding file paths the AI CLIs in the first daemon's container were given.
 pub fn binding_files(cluster: &Cluster) -> Vec<String> {
+    binding_files_in(cluster, DAEMON)
+}
+
+/// The binding file paths the AI CLIs in the daemon container `container` were given.
+pub fn binding_files_in(cluster: &Cluster, container: &str) -> Vec<String> {
     let script = format!(
         "{EACH_SESSION_CLI}tr '\\0' '\\n' <$p/cmdline | grep -x -A1 -e '--mcp-config' | tail -n1; fi; done"
     );
-    let mut files: Vec<String> = in_daemon(cluster, &script)
+    let mut files: Vec<String> = in_container(cluster, container, &script)
         .lines()
         .map(str::trim)
         .filter(|l| l.starts_with('/'))

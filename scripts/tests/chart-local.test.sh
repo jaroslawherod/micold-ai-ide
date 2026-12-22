@@ -135,7 +135,12 @@ if git -C "$ROOT" rev-parse -q --verify "$base^{commit}" >/dev/null && git -C "$
   # The base has no tokenSecret in prod.yaml: pass it, and the same daemons.image as PROD, so only the chart's own rendering is compared.
   # #2449 adds an unset-by-default SEED_START_GATE_MODE to the seed script the config map carries (and so to its
   # checksum): neither changes what a production pod runs, so those lines are left out of the comparison.
-  strip_gate() { grep -v -e 'SEED_START_GATE_' -e 'session.start_gate' -e 'per_unit_mib' -e 'checksum/config:' "$1"; }
+  # #2814 writes the board's limits, `[kanban]`, with the values the orchestrator has built in: its tables are left
+  # out too, up to the next table or the end of the config.
+  strip_gate() {
+    awk '/^ *\[/ { skip = /^ *\[kanban/ } !/^    / && !/^$/ { skip = 0 } !skip' "$1" |
+      grep -v -e 'SEED_START_GATE_' -e 'session.start_gate' -e 'per_unit_mib' -e 'checksum/config:'
+  }
   strip_gate "$tmp/base.yaml" >"$tmp/base.cmp"; strip_gate "$tmp/A.yaml" >"$tmp/A.cmp"
   cmp -s "$tmp/base.cmp" "$tmp/A.cmp" && pass "the production render is identical to $base" || fail "the production render differs from $base: $(diff "$tmp/base.cmp" "$tmp/A.cmp" | head -10)"
 else

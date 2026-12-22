@@ -440,6 +440,91 @@
               ]
             }
           }
+        },
+        "kanban": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "globalCap",
+            "limits",
+            "rules"
+          ],
+          "properties": {
+            "globalCap": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 1000
+            },
+            "limits": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "plan",
+                "implement",
+                "ci",
+                "reviewShip"
+              ],
+              "properties": {
+                "plan": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "implement": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "ci": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                },
+                "reviewShip": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 100
+                }
+              }
+            },
+            "rules": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "maxCiBounces",
+                "returnOverflow",
+                "reviewReminderHours",
+                "fastPathLabel",
+                "noChecksGreen"
+              ],
+              "properties": {
+                "maxCiBounces": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 20
+                },
+                "returnOverflow": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 10
+                },
+                "reviewReminderHours": {
+                  "type": "integer",
+                  "minimum": 1,
+                  "maximum": 720
+                },
+                "fastPathLabel": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 50,
+                  "pattern": "^\\S(.*\\S)?$"
+                },
+                "noChecksGreen": {
+                  "type": "boolean"
+                }
+              }
+            }
+          }
         }
       }
     },

@@ -12,7 +12,8 @@
 // that is `@tools [[<name>, <json>], ...]` (#2778 M6) calls them in order and replies once with every
 // outcome; a step `["@await", "<text>"]` pauses the rest: each later prompt (a message pointer) makes
 // it call `read_inbox`, acknowledge what it read, and go on once that held the text (an answer names
-// its request id), so one brief plays a worker's whole run.
+// its request id), so one brief plays a worker's whole run. Both read their own line only: the
+// orchestrator adds what the task's phase asks of the worker below its brief (#2814).
 "use strict";
 const { readFileSync } = require("node:fs");
 const { join } = require("node:path");
@@ -79,7 +80,7 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
     });
     return;
   }
-  const steps = /^@tools (.*)$/s.exec(textOf(message).trim());
+  const steps = /^@tools ([^\n]*)/.exec(textOf(message).trim());
   if (steps) {
     let list = [];
     try {
@@ -90,7 +91,7 @@ readline.createInterface({ input: process.stdin }).on("line", (raw) => {
   }
   // `@tool <name> <json>` (#2778 T023): call that daemon MCP tool with those arguments and reply
   // `tool <name> => <result text>`, or `tool <name> refused: <text>` when the call is an error.
-  const tool = /^@tool (\S+) (.*)$/s.exec(textOf(message).trim());
+  const tool = /^@tool (\S+) ([^\n]*)/.exec(textOf(message).trim());
   if (tool) {
     let toolArguments = {};
     try {

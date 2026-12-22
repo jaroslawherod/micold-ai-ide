@@ -157,7 +157,9 @@ const REFUSALS: Readonly<Record<string, MessageId>> = {
   unknown_repository: "refusal.repository.unknown",
   last_repository: "refusal.repository.last",
   harness_repository: "refusal.repository.harness",
-  // The user's reorder and cancel of a queued task (#2778 M5, FR-065).
+  // A project's own limits and rules of its board (#2814 FR-012).
+  invalid_kanban: "refusal.invalidKanban",
+  // The user's reorder and cancel of a task in TODO (#2778 M5, FR-065).
   task_running: "refusal.queue.taskRunning",
   task_finished: "refusal.queue.taskFinished",
 };

@@ -10,7 +10,7 @@ no tool takes a phase to move to (FR-007).
 | `start_task` | coordinator | `no_capacity` carries `full: { phase, count, limit }` or `full: { global_cap: true, count, limit }`; the machine's own refusal has no `full` | as built | M1 |
 | `record_plan { plan }` | worker | stores the plan; answers the phase the item is in now | `empty_plan`, `too_large`, `wrong_phase` | M1 |
 | `report_pr`, `report_done` | worker | move the item toward CI, or end it (a succeeded `done` without PRs) | `wrong_phase` in PLAN with a PR; `checks_still_failed` naming the checks, judged on a read of GitHub made for this report (M2) | M1, M2 |
-| `watch_pr` | coordinator | `task?`: the item the PR belongs to | adds `unknown_task`, `wrong_phase` | M1 |
+| `watch_pr` | coordinator | `task?`: the item the PR belongs to | adds `unknown_task`, `wrong_phase`, and `not_in_unit` for a PR of another project or of a repository the item's unit does not hold | M1 |
 | `close_unit` | coordinator | the item ends DONE after a succeeded `done` with no unmerged PR, else failed | as built | M1 |
 | `report_plan_invalid { reason, task? }` | worker (its own item), coordinator (`task` required) | IMPLEMENT to PLAN | `wrong_phase`, `invalid_argument` | M2 |
 | `set_task_after` | coordinator | also on a started item | `task_finished`, as built | M2 |

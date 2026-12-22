@@ -37,12 +37,19 @@ fn events(inbox: &Value, kind: &str) -> Vec<Value> {
         .collect()
 }
 
-fn state(coordinator: &Running<'_>, task: &str) -> String {
+/// `task`'s row in `list_queue`.
+fn row(coordinator: &Running<'_>, task: &str) -> Value {
     let listed = coordinator.tools.call("list_queue", json!({}));
     listed["tasks"]
         .as_array()
         .and_then(|rows| rows.iter().find(|t| t["id"] == json!(task)))
-        .and_then(|t| t["state"].as_str())
+        .cloned()
+        .unwrap_or_else(|| panic!("{task} is not listed: {listed}"))
+}
+
+fn phase(coordinator: &Running<'_>, task: &str) -> String {
+    row(coordinator, task)["phase"]
+        .as_str()
         .unwrap_or_default()
         .to_owned()
 }
@@ -91,7 +98,7 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     coordinator
         .tools
         .call("reorder_task", json!({"task":c,"position":0}));
-    assert_eq!(state(&coordinator, &c), "queued");
+    assert_eq!(phase(&coordinator, &c), "todo");
 
     // FR-062: each refusal of start_task.
     let unknown = coordinator
@@ -157,7 +164,7 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     assert_eq!(free.len(), 1, "{free:?}");
     assert!(free[0].to_string().contains(&zeta), "names zeta: {free:?}");
     assert_no_daemon_names("capacity_free", &free[0]);
-    assert_ne!(state(&coordinator, &a), "running");
+    assert_eq!(phase(&coordinator, &a), "failed");
     std::thread::sleep(Duration::from_secs(5));
     let inbox = coordinator.tools.call("read_inbox", json!({}));
     assert_eq!(
@@ -170,7 +177,7 @@ fn the_coordinator_starts_queued_tasks_and_hears_when_capacity_frees() {
     let d = enqueue(&coordinator, "delta", None);
     let e = enqueue(&coordinator, "epsilon", Some(&d));
     coordinator.tools.call("cancel_task", json!({"task":d}));
-    assert_eq!(state(&coordinator, &e), "blocked");
+    assert_eq!(row(&coordinator, &e)["blocks"], json!(["dependency"]));
     // The inbox also lists `beta`'s event, unacknowledged since `a` failed: wait for epsilon's.
     let blocked = api.until(
         "a task_blocked event naming epsilon",
@@ -213,7 +220,7 @@ fn stamp() -> u64 {
         .as_secs()
 }
 
-/// The coordinator's queue as the client API lists it: `(id, state)` in position order.
+/// The coordinator's queue as the client API lists it: `(id, phase)` in position order.
 fn listed(api: &Api, coordinator: &str) -> Vec<(String, String)> {
     let reply = api
         .connect()
@@ -227,14 +234,14 @@ fn listed(api: &Api, coordinator: &str) -> Vec<(String, String)> {
         .map(|t| {
             (
                 t["id"].as_str().unwrap_or_default().to_owned(),
-                t["state"].as_str().unwrap_or_default().to_owned(),
+                t["phase"].as_str().unwrap_or_default().to_owned(),
             )
         })
         .collect()
 }
 
 /// FR-062, FR-063: with a gate of one worker per daemon, `start_task` starts tasks until the gate
-/// is full; the next is refused `no_capacity` (no daemon named) and stays `queued`.
+/// is full; the next is refused `no_capacity` (no daemon named) and stays in TODO.
 #[test]
 fn start_task_stops_at_the_gate_and_leaves_the_rest_queued() {
     let Some(cluster) = cluster_or_skip("coordinator::queue") else {
@@ -274,7 +281,7 @@ fn start_task_stops_at_the_gate_and_leaves_the_rest_queued() {
     );
     assert_eq!(refusal(&result).0, "no_capacity", "{result}");
     assert_no_daemon_names("start_task", &result);
-    assert_eq!(state(&coordinator, &left), "queued", "left queued");
+    assert_eq!(phase(&coordinator, &left), "todo", "left in TODO");
     end_workers(&coordinator, &started);
     drop(coordinator);
     drop(gate);
@@ -297,9 +304,9 @@ fn an_orchestrator_restart_keeps_the_queue_and_starts_nothing() {
     let b = enqueue(&coordinator, "second", Some(&a));
     let c = enqueue(&coordinator, "third", None);
     let want = vec![
-        (a.clone(), "queued".to_owned()),
-        (b.clone(), "queued".to_owned()),
-        (c.clone(), "queued".to_owned()),
+        (a.clone(), "todo".to_owned()),
+        (b.clone(), "todo".to_owned()),
+        (c.clone(), "todo".to_owned()),
     ];
 
     restart_orchestrator(&api);
@@ -328,7 +335,7 @@ fn an_orchestrator_restart_keeps_the_queue_and_starts_nothing() {
         .map(|t| {
             (
                 t["id"].as_str().unwrap_or_default().to_owned(),
-                t["state"].as_str().unwrap_or_default().to_owned(),
+                t["phase"].as_str().unwrap_or_default().to_owned(),
             )
         })
         .collect();
