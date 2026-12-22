@@ -901,7 +901,7 @@ pub enum RequestBody {
         /// The project's identity (`project`: `id` is the request's).
         project: String,
         /// What changes; an absent field is kept.
-        patch: ProjectPatch,
+        patch: Box<ProjectPatch>,
     },
     /// Delete a registry project placed nowhere, with its mappings and the credentials only it
     /// used; answered `project_registry` (#2277, FR-003). Owner only, as `update_project`.

@@ -23,7 +23,7 @@ use micold_daemon::orchestrator::db::messages::SqlMessageStore;
 use micold_daemon::orchestrator::db::pr_monitors::{Registered, SqlPrStore};
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::db::StoreHandle;
-use micold_daemon::orchestrator::github_writes::{labels, GhRest};
+use micold_daemon::orchestrator::github_writes::{labels, GhRest, NoAnswer};
 use micold_daemon::orchestrator::plan_comment::{marker, post_due, Target};
 use micold_daemon::orchestrator::pr_watch::{apply_read, PrEnv};
 use micold_daemon::orchestrator::queue::{
@@ -534,11 +534,14 @@ fn a_plan_is_checked_and_an_issue_needs_a_known_repository() {
     });
 }
 
+/// What the fake answers a request: a status and a body, or nothing.
+type Answer = Result<(u16, Value), NoAnswer>;
+
 /// GitHub's issue comments: a scripted answer first, then the real behaviour.
 #[derive(Default)]
 struct FakeIssue {
     comments: Mutex<BTreeMap<u64, String>>,
-    script: Mutex<VecDeque<(&'static str, Result<(u16, Value), ()>)>>,
+    script: Mutex<VecDeque<(&'static str, Answer)>>,
     sent: Mutex<Vec<String>>,
 }
 
@@ -546,13 +549,13 @@ struct FakeIssue {
 struct Shared(Arc<FakeIssue>);
 
 impl GhRest for Shared {
-    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), ()> {
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Answer {
         self.0.send(method, path, body)
     }
 }
 
 impl GhRest for FakeIssue {
-    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), ()> {
+    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Answer {
         self.sent.lock().unwrap().push(format!("{method} {path}"));
         let mut comments = self.comments.lock().unwrap();
         let text = || body.unwrap()["body"].as_str().unwrap().to_owned();
@@ -561,7 +564,7 @@ impl GhRest for FakeIssue {
             .front()
             .is_some_and(|(m, _)| *m == method)
             .then(|| script.pop_front().unwrap().1);
-        if let Some(Err(())) = scripted {
+        if let Some(Err(NoAnswer)) = scripted {
             // The request arrived; its answer is lost.
             comments.insert(100, text());
         }
@@ -619,7 +622,11 @@ fn a_plan_is_one_comment_edited_later_and_found_again_after_a_lost_answer() {
                 gh: Box::new(Shared(issue.clone())),
             })
         };
-        issue.script.lock().unwrap().push_back(("POST", Err(())));
+        issue
+            .script
+            .lock()
+            .unwrap()
+            .push_back(("POST", Err(NoAnswer)));
         assert!(post_due(&w.queue, w.now, &to).unwrap());
         let plan = || w.queue.board(&[]).unwrap().plans[&task].clone();
         assert_eq!(plan().post_error.as_deref(), Some("unavailable"));

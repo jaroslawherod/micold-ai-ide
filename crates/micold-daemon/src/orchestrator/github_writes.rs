@@ -12,11 +12,19 @@ pub const TIMEOUT: Duration = Duration::from_secs(30);
 /// The most comments of an issue the marker is looked for in, in pages of 100.
 const MAX_PAGES: u32 = 30;
 
-/// One REST request with the project's token: the status and the JSON body. An error is a request
-/// that got no answer.
+/// GitHub gave no answer to a request: it may have acted on it or not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct NoAnswer;
+
+/// One REST request with the project's token: the status and the JSON body.
 pub trait GhRest {
     /// Sends `method` to `path` (no leading slash), with `body` when there is one.
-    fn send(&self, method: &str, path: &str, body: Option<&Value>) -> Result<(u16, Value), ()>;
+    fn send(
+        &self,
+        method: &str,
+        path: &str,
+        body: Option<&Value>,
+    ) -> Result<(u16, Value), NoAnswer>;
 }
 
 /// Why GitHub did not answer a request, by its status.
@@ -42,7 +50,7 @@ fn answered(
     match gh.send(method, path, body) {
         Ok((200..=299, value)) => Ok(value),
         Ok((status, value)) => Err(reason(status, &value)),
-        Err(()) => Err(CiReason::Unavailable),
+        Err(NoAnswer) => Err(CiReason::Unavailable),
     }
 }
 
@@ -87,7 +95,7 @@ pub fn put_comment(
             // Deleted by hand: look for it, then add it again.
             Ok((404 | 410, _)) => {}
             Ok((status, value)) => return Err(reason(status, &value)),
-            Err(()) => return Err(CiReason::Unavailable),
+            Err(NoAnswer) => return Err(CiReason::Unavailable),
         }
     }
     // A post whose answer was lost is found by its marker and not repeated.

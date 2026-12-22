@@ -394,7 +394,7 @@ impl super::github_writes::GhRest for HttpGh {
         method: &str,
         path: &str,
         body: Option<&serde_json::Value>,
-    ) -> Result<(u16, serde_json::Value), ()> {
+    ) -> Result<(u16, serde_json::Value), super::github_writes::NoAnswer> {
         let agent = ureq::Agent::config_builder()
             .timeout_global(Some(super::github_writes::TIMEOUT))
             .max_redirects(0)
@@ -420,9 +420,12 @@ impl super::github_writes::GhRest for HttpGh {
             .header("Content-Type", "application/json")
             .send(body.map(ToString::to_string).unwrap_or_default()),
         };
-        let mut response = sent.map_err(|_| ())?;
+        let mut response = sent.map_err(|_| super::github_writes::NoAnswer)?;
         let status = response.status().as_u16();
-        let bytes = response.body_mut().read_to_vec().map_err(|_| ())?;
+        let bytes = response
+            .body_mut()
+            .read_to_vec()
+            .map_err(|_| super::github_writes::NoAnswer)?;
         Ok((status, serde_json::from_slice(&bytes).unwrap_or_default()))
     }
 }
