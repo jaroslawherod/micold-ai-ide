@@ -187,7 +187,7 @@ impl<'a> SecondRepository<'a> {
         );
         let id = reply["project_repositories"]
             .as_array()
-            .and_then(|rows| rows.iter().find(|p| p["id"] == json!(IDENTITY)))
+            .and_then(|rows| rows.iter().find(|p| p["identity"] == json!(IDENTITY)))
             .and_then(|p| p["repositories"].as_array())
             .and_then(|rows| rows.iter().find(|r| r["label"] == json!("second")))
             .and_then(|r| r["id"].as_str())
