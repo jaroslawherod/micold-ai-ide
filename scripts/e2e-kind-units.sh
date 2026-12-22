@@ -65,7 +65,7 @@ un_dump() {
   co_psql "select state, attempt from units where id = $(un_sql_quote "$1")" || true
   pod="$(un_pod "$1")" || return 0
   cok exec "$pod" -c daemon -- ps -eo pid,ppid,stat,etime,args || true
-  cok logs "$pod" -c daemon --tail=80 || true
+  cok logs "$pod" -c daemon --tail=400 | grep -vE "client attached|client disconnected" | tail -60 || true
   say "units: orchestrator log lines naming the unit"
   k -n "$ns" logs deployment/micold-orchestrator --tail=-1 2>&1 | grep -E "$1|unit_supervision|escalat" | cut -c1-300 | tail -30 || true
 }
@@ -106,8 +106,10 @@ unit_ladder_steps() {
   say "units: A second respawn seen after ${took}s"
   [ "$took" -ge 25 ] || { un_dump "$unit" "early second resume"; un_fail "A resumed after ${took}s, before the 30 s backoff"; }
   un_kill "$unit"
-  for _ in $(seq 1 30); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
+  # The give-up is applied when the third crash's deferred respawn comes due (~30 s), then the watch sees it.
+  for _ in $(seq 1 120); do [ "$(un_unit "$unit" state)" = failed ] && break; sleep 1; done
   [ "$(un_unit "$unit" state)" = failed ] || { un_dump "$unit" "third failure"; un_fail "A third failure did not fail the unit"; }
+  for _ in $(seq 1 20); do [ -n "$(un_events "$coordinator" escalated)" ] && break; sleep 1; done
   n="$(un_events "$coordinator" escalated | wc -l)"
   [ "$n" = 1 ] || { un_dump "$unit" "escalated count"; un_fail "A $n escalated events, not 1"; }
   un_events "$coordinator" escalated | jq -e '.body | contains("unit.exited")' >/dev/null ||
