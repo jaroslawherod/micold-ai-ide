@@ -15,7 +15,10 @@ worktree_branch: claude/project-thread-v4dqo7
 started: 2026-12-22
 phase: tasks
 next_step: "Tasks review round 2 (sonnet) on the fix diff, then the design PR is ready for the owner. The owner has still to confirm D1 to D5 and D10 to D14; M2 needs D10, D11, D14 and the amended FR-003, FR-017, FR-020, SC-005 first"
-prs: []
+prs:
+  - pr: 2833
+    purpose: design
+    state: open
 milestones:
   - id: M1
     tasks: T001-T029
