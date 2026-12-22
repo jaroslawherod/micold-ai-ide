@@ -340,6 +340,8 @@ else
       for t in base prod policy compose local; do e2e_target[$t]=1; done
     fi
   done
+  # #2830: the listener suite runs in two parts (shards `listener` and `listener2`); a map line names `listener` for both.
+  [ -z "${e2e_target[listener]:-}" ] || e2e_target[listener2]=1
   kube_json="$(for t in $KUBE_SHARDS; do if [ -n "${e2e_target[$t]:-}" ]; then echo "$t"; fi; done | jq -R . | jq -sc .)" || fail "cannot list the kube shards"
   flag() { if [ -n "${e2e_target[$1]:-}" ]; then echo true; else echo false; fi; }
   e2e_plan="$(jq -nc --argjson kube "$kube_json" --argjson prod "$(flag prod)" --argjson policy "$(flag policy)" \

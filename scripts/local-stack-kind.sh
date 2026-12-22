@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # The local stack in a kind cluster (#1732 M5, #2657): `mise run local-stack` runs this
 # (scripts/local-stack.sh). The production chart, installed over
-# ci/prod.yaml and ci/overlays/local.yaml: a CloudNativePG database, the orchestrator Deployment and one
-# daemon pod (micold-daemon-<i>) per daemon, each enrolled with a token minted here
-# (scripts/local-stack-enroll.mjs). Creates or reuses the kind cluster micold-local
+# ci/prod.yaml and ci/overlays/local.yaml: a CloudNativePG database, the orchestrator Deployment and the
+# daemon listener. Daemons are only provisioned pods (#2689): the listener makes one from a DaemonInstance
+# when a daemon or a coordinator is added through the client (#2838: no fixed daemons). Creates or reuses the kind cluster micold-local
 # (deploy/kind/local.yaml), builds micold-orchestrator:local, micold-daemon:local and micold-web:local,
 # `kind load`s them and port-forwards the API and the web client to loopback. The host data directory
 # (mounted into the node at /var/micold-local) holds: dumps/ (the database, dumped at `down` and
-# restored at `up` on a new cluster), orchestrator-pvc/, daemon-pvc-<i>/, instance-pvc/ (one directory per
-# claim of a coordinator or an added daemon, BUG-2829), secrets/ (CA and link
+# restored at `up` on a new cluster), orchestrator-pvc/, instance-pvc/ (one directory per
+# claim of a coordinator or a worker pod, BUG-2829), secrets/ (CA and link
 # certificates, kept so a recreated cluster trusts the same CA) and the `layout` file (pods-v1).
 # Ctrl+C stops the forwards but keeps the cluster. A rerun with the cluster present skips `kind create`,
 # checks the node mounts this data directory, still builds, loads and upgrades, then restarts the
@@ -18,9 +18,7 @@
 #   MICOLD_LOCAL_API_PORT     the API's loopback port (8730)
 #   MICOLD_LOCAL_WEB_PORT     the web client's loopback port (8731)
 #   MICOLD_LOCAL_DATA_DIR     the host data directory (${XDG_DATA_HOME:-$HOME/.local/share}/micold/local-stack)
-#   MICOLD_LOCAL_DEMO=1       seed a demo project with two sessions (tests only; default: none)
-#   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub on the daemon (tests only, #2115)
-#   MICOLD_LOCAL_DAEMONS      how many daemons run, 0 to 8 (daemons.count in ci/overlays/local.yaml, default 0: no static daemon pods, coordinators come from the listener); `up` only, any other value is refused (exit 2)
+#   MICOLD_LOCAL_FAKES=1      a stand-in `claude` and a fake GitHub for the provisioned daemons (tests only, #2115)
 #   MICOLD_LOCAL_EPHEMERAL=1  dump the database and delete the cluster at exit (the data directory stays)
 #   MICOLD_LOCAL_KEEP         ignored: keeping the cluster is the default
 #
@@ -50,13 +48,9 @@ case "$CMD" in
   *) say "unknown subcommand $CMD (down or reset, or none to start the stack)" >&2; exit 2 ;;
 esac
 
-# The daemons the stack runs (#2317 FR-001, FR-002), each a pod micold-daemon-<i> with its own data
-# directory. A string match, so no arithmetic runs on a long value; refused before any change.
-# The default is `daemons.count` in the chart's local values file; the variable overrides it.
-LOCAL_VALUES="$ROOT/deploy/helm/micold/ci/overlays/local.yaml"
-DAEMONS="${MICOLD_LOCAL_DAEMONS:-$(awk '/^daemons:/{d=1;next} /^[^ #]/{d=0} d&&$1=="count:"{print $2;exit}' "$LOCAL_VALUES")}"
-if [ "$CMD" = up ] && ! [[ "$DAEMONS" =~ ^[0-8]$ ]]; then
-  say "MICOLD_LOCAL_DAEMONS=$DAEMONS is not a whole number from 0 to 8" >&2
+# Fixed daemons are gone (#2838): MICOLD_LOCAL_DAEMONS is refused, so a script that still sets it is told why.
+if [ "$CMD" = up ] && [ -n "${MICOLD_LOCAL_DAEMONS:-}" ]; then
+  say "MICOLD_LOCAL_DAEMONS is not supported: daemons are provisioned pods, added through the client (#2838)" >&2
   exit 2
 fi
 
@@ -284,7 +278,7 @@ DATA="$(cd "$DATA_REQ" && pwd -P)" || unwritable "cannot resolve it"
 echo pods-v1 >"$DATA/layout" 2>/dev/null || unwritable "cannot write the layout file"
 # One directory per writer; an existing one is only made writable again, never emptied. dumps is
 # sticky and world-writable (the CronJob's database user and the host both write there).
-for sub in dumps orchestrator-pvc instance-pvc $(seq -f 'daemon-pvc-%g' 0 $((DAEMONS - 1))); do
+for sub in dumps orchestrator-pvc instance-pvc; do
   mode=777; [ "$sub" = dumps ] && mode=1777
   err="$(mkdir -p "$DATA/$sub" 2>&1 && chmod "$mode" "$DATA/$sub" 2>&1)" || unwritable "$err"
 done
@@ -406,8 +400,7 @@ for img in micold-orchestrator micold-web micold-daemon; do
   fi
 done
 
-# MICOLD_LOCAL_DEMO=1: the chart seeds the demo project (tests only, BUG-2093).
-# MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub for scripts/local-stack-session-probe.sh (tests only, #2115).
+# MICOLD_LOCAL_FAKES=1: a stand-in `claude` and a fake GitHub for the provisioned daemons (tests only, #2115).
 KC=(kubectl --context "$CONTEXT")
 FAKES_VALUES=""
 kubectl "${KC[@]:1}" create namespace "$NS" --dry-run=client -o yaml 9>&- | "${KC[@]}" apply -f - 9>&-
@@ -421,8 +414,6 @@ if [ "${MICOLD_LOCAL_FAKES:-}" = 1 ]; then
   "${KC[@]}" -n "$NS" apply -f "$ROOT/deploy/e2e/fake-github.yaml" 9>&-
   "${KC[@]}" -n "$NS" wait pod/fake-github --for=condition=Ready --timeout=120s 9>&-
 fi
-DEMO_SET=""
-[ "${MICOLD_LOCAL_DEMO:-}" != 1 ] || DEMO_SET="daemons.demo=true"
 
 # The CloudNativePG operator and the generated Secrets (from files, through pipes; no value is an argument).
 "${KC[@]}" apply --server-side --force-conflicts -f "$CNPG_MANIFEST" 9>&- >/dev/null
@@ -446,17 +437,17 @@ diagnose() {
   "${KC[@]}" -n "$NS" describe pods | tail -n 80 || true
   "${KC[@]}" -n "$NS" logs --all-containers --prefix --tail 40 -l app.kubernetes.io/instance="$RELEASE" || true
 }
-# install <daemon count>: the production chart with the local overlay (FR-002). MICOLD_LOCAL_START_GATE
+# install [stopped]: the production chart with the local overlay (FR-002). MICOLD_LOCAL_START_GATE
 # (`warn` or `block`, #2449) sets daemons.startGateMode; unset keeps the chart default (the daemon's `warn`, `block` from M5 of #2286).
 # MICOLD_LOCAL_RELINK_SECS (tests only, BUG-2829) sets provisioner.crd.relinkSeconds.
 install() {
   local stopped=()
   # #2657 M4: no orchestrator on the new, empty database before its restore: at start it deletes
   # every GitHub/Jira/upstream token value file (carried in orchestrator-pvc) whose row is missing.
-  [ "${2:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
+  [ "${1:-}" != stopped ] || stopped=(--set orchestrator.replicas=0)
   if ! helm upgrade --install "$RELEASE" "$CHART" --kube-context "$CONTEXT" --namespace "$NS" --create-namespace \
     -f "$CHART/ci/prod.yaml" -f "$CHART/ci/overlays/local.yaml" ${FAKES_VALUES:+-f "$FAKES_VALUES"} \
-    --set "daemons.count=$1" --set "daemons.enroll.caSha256=$CA_SHA" ${DEMO_SET:+--set "$DEMO_SET"} ${MICOLD_LOCAL_START_GATE:+--set "daemons.startGateMode=$MICOLD_LOCAL_START_GATE"} ${MICOLD_LOCAL_RELINK_SECS:+--set "provisioner.crd.relinkSeconds=$MICOLD_LOCAL_RELINK_SECS"} --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
+    --set "daemons.enroll.caSha256=$CA_SHA" ${MICOLD_LOCAL_START_GATE:+--set "daemons.startGateMode=$MICOLD_LOCAL_START_GATE"} ${MICOLD_LOCAL_RELINK_SECS:+--set "provisioner.crd.relinkSeconds=$MICOLD_LOCAL_RELINK_SECS"} --set capabilityChecks=true ${CLAUDE_SET[@]+"${CLAUDE_SET[@]}"} ${stopped[@]+"${stopped[@]}"} --wait --timeout "${MICOLD_LOCAL_HELM_TIMEOUT:-10m}" 9>&-; then
     diagnose
     exit 1
   fi
@@ -485,57 +476,23 @@ restore_dump() {
   "${KC[@]}" -n "$NS" scale "deployment/$RELEASE-orchestrator" --replicas=1 9>&-
   "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
 }
-# enroll: tokens for the daemons not yet enrolled, as the Secret micold-daemon-tokens, through a
-# temporary forward of the API (the real forwards start after the last restart).
-enroll() {
-  local manifest="" ok=0 i
-  [ "$DAEMONS" != 0 ] || return 0
-  "${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
-  forwards=("$!")
-  for i in $(seq 30); do
-    # A forward to a pod that restarted is gone: start it again.
-    if ! kill -0 "${forwards[0]}" 2>/dev/null; then
-      "${KC[@]}" -n "$NS" port-forward "deployment/$RELEASE-orchestrator" "$API_PORT:8730" 9>&- &
-      forwards=("$!")
-      sleep 1
-    fi
-    if manifest="$(node "$ROOT/scripts/local-stack-enroll.mjs" --api "$API_PORT" --count "$DAEMONS" --namespace "$NS" 9>&- 2>"$DATA/.enroll.err")" \
-      && printf '%s' "$manifest" | "${KC[@]}" -n "$NS" apply -f - 9>&- >/dev/null; then ok=1; break; fi
-    sleep 2
-  done
-  kill "${forwards[@]}" 2>/dev/null || true; wait "${forwards[@]}" 2>/dev/null || true; forwards=()
-  if [ "$ok" != 1 ]; then
-    say "could not enroll the daemons: $(tail -n 1 "$DATA/.enroll.err" 2>/dev/null)" >&2
-    rm -f "$DATA/.enroll.err"
-    diagnose
-    exit 1
-  fi
-  rm -f "$DATA/.enroll.err"
-}
-
 if [ "$reuse" = 1 ]; then
   # A `down` that was killed while it copied volumes left both at 0 replicas, which reads as rolled out (BUG-2829).
   start_control
   # The orchestrator is already running (after a node restart it may still be restarting while the
-  # cluster DNS comes back): wait for the database and it, enroll, then one install. Its container may
-  # still be restarting after the rollout reads complete, so enroll retries for up to a minute.
+  # cluster DNS comes back): wait for the database and it, then one install.
   "${KC[@]}" -n "$NS" wait "cluster.postgresql.cnpg.io/$RELEASE-db" --for=condition=Ready --timeout=10m 9>&- || { diagnose; exit 1; }
   "${KC[@]}" -n "$NS" rollout status "deployment/$RELEASE-orchestrator" --timeout 5m 9>&-
-  enroll
-  install "$DAEMONS"
+  install
   # Same tags as before: only a restart makes the pods run the images just loaded.
   "${KC[@]}" -n "$NS" rollout restart deployment
-  "${KC[@]}" -n "$NS" rollout restart statefulset
   "${KC[@]}" -n "$NS" rollout status deployment --timeout 5m
-  "${KC[@]}" -n "$NS" rollout status statefulset --timeout 5m
 else
-  # A new cluster: the database and the orchestrator first (no daemon pod needs a token yet), the
-  # newest dump restored when there is one, then the tokens, then the daemons.
+  # A new cluster: the database and the orchestrator first, the newest dump restored when there is one.
   newest="$(ls -1 "$DATA"/dumps/app-*.dump 2>/dev/null | sort | tail -1 || true)"
-  if [ -n "$newest" ]; then install 0 stopped; else install 0; fi
+  if [ -n "$newest" ]; then install stopped; else install; fi
   [ -z "$newest" ] || restore_dump "$newest"
-  enroll
-  install "$DAEMONS"
+  [ -z "$newest" ] || install
 fi
 
 # #2689 (FR-020): the daemon listener is up before the stack is reported ready.
@@ -568,8 +525,5 @@ if [ -n "$link" ]; then
 else
   say "web client    http://127.0.0.1:$WEB_PORT  (no sign-in link could be made; run mise run local-stack-link when the orchestrator pod is ready; Ctrl+C stops the forwards and keeps the cluster; MICOLD_LOCAL_EPHEMERAL=1 deletes it)"
 fi
-for i in $(seq 0 $((DAEMONS - 1))); do
-  say "sign in      kubectl --context $CONTEXT -n $NS exec -it pod/$RELEASE-daemon-$i -c daemon -- claude auth login   (local-$i, once; kept in $DATA/daemon-pvc-$i)"
-done
 wait -n || true
 say "a port-forward exited; stopping"
