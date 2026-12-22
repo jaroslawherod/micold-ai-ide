@@ -33,6 +33,23 @@ for p in /proc/[0-9]*; do
 done
 "#;
 
+/// What a daemon has to resume its sessions from: what each record says of its run, the recorded
+/// conversations, and the AI CLIs that run. No prompt, no token.
+const RECORDED: &str = r#"
+echo "--- session records ---"
+for f in "$DATA"/sessions/*.json; do
+  echo "$f"
+  grep -oE '"(id|conversation|was_running|resume_attempts|dir|worktree|mode|transport)": *("[^"]*"|[a-z0-9]+)' "$f"
+done
+echo "--- conversations ---"
+ls -l "${CLAUDE_CONFIG_DIR:-$HOME/.claude}"/projects/*/
+echo "--- AI CLIs ---"
+for p in /proc/[0-9]*; do
+  tr '\0' '\n' <$p/cmdline 2>/dev/null | grep -qx -e '--mcp-config' && readlink $p/cwd
+done
+true
+"#;
+
 fn seed(api: &Api, worker: &Worker) {
     let index = worker.container.trim_start_matches("daemon-");
     let script = format!(
@@ -97,12 +114,21 @@ fn a_workers_access_outlives_its_daemons_pod_and_volume() {
     let (_, worktree) = run_in(&cluster, &worker, "pwd -P");
     seed(&first, &worker);
 
+    let index = worker.container.trim_start_matches("daemon-");
+    let recorded = format!("DATA=/var/lib/micold-daemons/daemon-{index}/daemon\n{RECORDED}");
+
     // 1. The pod is deleted: the new one resumes the worker, and its access with it.
     let api = replace_the_pod(&cluster);
     let resumed = api.until_explained(
         "the worker to be resumed in the new pod",
         Duration::from_secs(180),
-        || api.diagnostics(),
+        || {
+            format!(
+                "worktree {worktree}\n{}\n{}",
+                in_container(&cluster, &worker.container, &recorded),
+                api.diagnostics()
+            )
+        },
         || {
             bindings(&cluster)
                 .into_iter()

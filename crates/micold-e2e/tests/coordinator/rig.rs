@@ -27,13 +27,16 @@ pub(crate) struct Made<'a> {
 
 impl Drop for Made<'_> {
     fn drop(&mut self) {
-        let reply = self
-            .api
-            .connect()
-            .ask(json!({"type":"remove_coordinator","coordinator":self.id}));
-        if !std::thread::panicking() {
-            ok(reply.expect("remove_coordinator"), "remove_coordinator");
+        let remove = json!({"type":"remove_coordinator","coordinator":self.id});
+        if std::thread::panicking() {
+            // A second panic here would abort the suite, and hide every other test's result.
+            if let Some(mut ws) = self.api.try_connect() {
+                let _ = ws.ask(remove);
+            }
+            return;
         }
+        let reply = self.api.connect().ask(remove);
+        ok(reply.expect("remove_coordinator"), "remove_coordinator");
     }
 }
 
