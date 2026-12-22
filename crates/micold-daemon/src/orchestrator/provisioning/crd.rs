@@ -483,6 +483,19 @@ impl Provisioner for CrdProvisioner {
         Box::pin(self.start_instance(run))
     }
 
+    fn reinstate<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async move {
+            // The same id gives the same names, so the claim finds the directory it had, and the
+            // listener builds the pod with no token: the daemon enrolled and holds its certificate.
+            let name = instance_name(&daemon.id);
+            match self.instances.create(&name, &self.spec_of(daemon)).await {
+                Ok(()) => Ok(true),
+                Err(InstanceError::AlreadyExists) => Ok(false),
+                Err(e) => Err(format!("{e:?}")),
+            }
+        })
+    }
+
     fn stop<'a>(
         &'a self,
         daemon: &'a ProvisionedRow,

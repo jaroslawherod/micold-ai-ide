@@ -722,6 +722,25 @@ mod service {
         assert_eq!(lost, sessions(&["w1", "w2"]));
     }
 
+    /// BUG-2829: where unlinked daemons are kept, a unit is never ended for its daemon being offline,
+    /// however long; one whose daemon is gone still is.
+    #[test]
+    fn a_kept_daemon_offline_for_good_ends_no_unit() {
+        use micold_core::client_api::messages::DaemonStatus;
+        let w = World::new();
+        let units = w.units.units().unwrap();
+        let silent = Answers::new();
+        let offline = seen(Some(DaemonStatus::Offline));
+        let mut watch = LostWatch::keeping_away(true);
+        for now in [0, 901, 10_000, 1_000_000] {
+            assert!(watch.look(&offline, &units, &silent, now).is_empty());
+        }
+        let gone = seen(None);
+        assert!(watch.look(&gone, &units, &silent, 1_000_001).is_empty());
+        let lost = watch.look(&gone, &units, &silent, 1_000_002);
+        assert_eq!(lost, sessions(&["w1", "w2"]));
+    }
+
     /// #2823: a daemon that never answers holds the watch up for one deadline, however many there
     /// are, and counts as not having answered; the others' answers are kept.
     #[tokio::test(start_paused = true)]

@@ -720,7 +720,10 @@ async fn build_provisioning(
             service.set_coordinator_template(provisioning::CoordinatorTemplate {
                 api: Arc::new(provisioning::crd::KubeTemplates::new(client, namespace)),
                 name: settings.crd_template.clone(),
-                relink_secs: settings.coordinator_relink_secs,
+                relink_secs: match settings.coordinator_on_unlinked {
+                    config::OnUnlinked::Replace => Some(settings.coordinator_relink_secs),
+                    config::OnUnlinked::Keep => None,
+                },
             });
         }
     }
@@ -1509,7 +1512,12 @@ async fn serve_all(
         if let Err(error) = booted {
             tracing::warn!(error = %error.message, "queue boot failed");
         }
-        messages::watch_worker_exits(Arc::downgrade(&shared), Arc::clone(tokens));
+        // BUG-2829: where an unlinked daemon is kept for good, so are its units.
+        let keep_away = pods
+            .as_ref()
+            .and_then(|service| service.coordinator_template())
+            .is_some_and(|template| template.relink_secs.is_none());
+        messages::watch_worker_exits(Arc::downgrade(&shared), Arc::clone(tokens), keep_away);
         // The shared PR poller (#2778 M6): its first cycle reconciles every open monitor once.
         pr_watch::watch(Arc::downgrade(&shared), Arc::clone(tokens));
         // The task book is read back before any link is served (#2309, FR-006); the store blocks

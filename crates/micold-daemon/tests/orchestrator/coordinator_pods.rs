@@ -65,14 +65,15 @@ async fn stack(
     fake: Arc<FakeProvisioner>,
     template: bool,
 ) -> (Api, Arc<ProvisioningService>) {
-    stack_relinking(dir, fake, template.then_some(RELINK_SECS)).await
+    stack_relinking(dir, fake, template.then_some(Some(RELINK_SECS))).await
 }
 
-/// [`stack`] whose template's daemons may stay unlinked `relink_secs`; `None`: no template.
+/// [`stack`] whose template's daemons may stay unlinked `relink_secs` (`Some(None)`: for good);
+/// `None`: no template.
 async fn stack_relinking(
     dir: Arc<tempfile::TempDir>,
     fake: Arc<FakeProvisioner>,
-    relink_secs: Option<u64>,
+    relink_secs: Option<Option<u64>>,
 ) -> (Api, Arc<ProvisioningService>) {
     let made = Arc::new(OnceLock::new());
     let slot = Arc::clone(&made);
@@ -595,6 +596,34 @@ async fn running_with_a_unit(
     runtime_when(ws, &c1, |v| v["state"] == "running").await;
     start_unit(ws, 2, &daemon, true).await;
     (c1, daemon, cloning)
+}
+
+/// BUG-2829: with no relink bound (`onUnlinked: keep`, the local stack) a daemon unlinked for a day
+/// keeps its instance, and its coordinator and its unit stay running.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_kept_pod_unlinked_for_a_day_keeps_its_instance_and_its_running_unit() {
+    crate::structured::fake_stream_cli();
+    let dir = Arc::new(tempfile::tempdir().unwrap());
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    let (api, service) = stack_relinking(Arc::clone(&dir), Arc::clone(&fake), Some(None)).await;
+    let mut ws = api.client().await;
+    let (c1, d1, cloning) = running_with_a_unit(&api, &mut ws, &service).await;
+
+    cloning.linked.drop_link();
+    // Several looks of the pod watch (50 ms) and of the exit watch's directory (10 s).
+    for _ in 0..24 {
+        tokio::time::sleep(Duration::from_millis(500)).await;
+        api.orchestrator.clock.advance(Duration::from_secs(3600));
+    }
+    assert_eq!(ids(&service).await, vec![d1.clone()]);
+    assert_eq!(runtime(&mut ws, 900, &c1).await["state"], "running");
+    let units = read(dir.path(), |db| {
+        SqlUnitStore::new(db, TenantId::default()).units().unwrap()
+    })
+    .await;
+    assert!(units
+        .iter()
+        .any(|u| u.daemon == d1 && u.record.state == UnitState::Running));
 }
 
 /// US3.1, US3.4, FR-010 to FR-012, SC-006: a pod lost past the relink bound is retired: its row

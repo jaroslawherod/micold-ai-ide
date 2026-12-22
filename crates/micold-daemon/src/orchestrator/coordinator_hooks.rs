@@ -135,7 +135,9 @@ impl DedicatedPods {
             return;
         };
         let bounds = Bounds {
-            relink: i64::try_from(template.relink_secs).unwrap_or(i64::MAX),
+            relink: template
+                .relink_secs
+                .map(|secs| i64::try_from(secs).unwrap_or(i64::MAX)),
             ..Bounds::default()
         };
         let ports = Arc::new(Ports {

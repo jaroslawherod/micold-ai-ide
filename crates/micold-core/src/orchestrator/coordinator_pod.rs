@@ -330,8 +330,9 @@ pub struct Bounds {
     pub max_attempts: u32,
     /// Seconds `running` after which a loss begins a new series.
     pub stable: i64,
-    /// Seconds a daemon may stay unlinked before it is lost (FR-008): lost past it.
-    pub relink: i64,
+    /// Seconds a daemon may stay unlinked before it is lost (FR-008): lost past it; `None`: never,
+    /// while its instance exists (BUG-2829).
+    pub relink: Option<i64>,
 }
 
 impl Default for Bounds {
@@ -339,7 +340,7 @@ impl Default for Bounds {
         Self {
             max_attempts: 3,
             stable: 600,
-            relink: 180,
+            relink: Some(180),
         }
     }
 }
@@ -478,7 +479,11 @@ fn running(record: &PodRecord, seen: &Observation, bounds: &Bounds) -> (PodRecor
                 };
                 (unlinked, Vec::new())
             }
-            Some(since) if now.saturating_sub(since) > bounds.relink => {
+            Some(since)
+                if bounds
+                    .relink
+                    .is_some_and(|relink| now.saturating_sub(since) > relink) =>
+            {
                 lost(record, now, bounds, Some(instance))
             }
             Some(_) => (record.clone(), Vec::new()),
@@ -635,7 +640,7 @@ mod tests {
             Bounds {
                 max_attempts: 3,
                 stable: 600,
-                relink: 180
+                relink: Some(180)
             }
         );
     }
@@ -913,6 +918,28 @@ mod tests {
             (lost.instance, lost.session, lost.unlinked_since),
             (None, None, None)
         );
+    }
+
+    /// BUG-2829: with no relink bound an instance that exists is never lost for being unlinked, and
+    /// one that is gone still is.
+    #[test]
+    fn with_no_relink_bound_an_unlinked_daemon_is_never_lost_but_a_gone_one_is() {
+        let keep = Bounds {
+            relink: None,
+            ..Bounds::default()
+        };
+        let (first, _) = step(&running(0), &down(NOW + 10), &keep);
+        assert_eq!(first.unlinked_since, Some(NOW + 10));
+        let year = NOW + 365 * 86_400;
+        let (kept, effects) = step(&first, &down(year), &keep);
+        assert_eq!((kept, effects), (first.clone(), vec![]));
+        let (back, effects) = step(&first, &up(Some(true), None, year), &keep);
+        assert!(effects.is_empty());
+        assert_eq!((back.state, back.unlinked_since), (PodState::Running, None));
+        let gone = seen(TemplateSeen::NotRead, Some(InstanceSeen::Absent), year);
+        let (lost, effects) = step(&first, &gone, &keep);
+        assert_eq!(effects, vec![Effect::Retire("d1".into())]);
+        assert_eq!(lost.state, PodState::Recovering);
     }
 
     #[test]

@@ -2492,7 +2492,8 @@ impl InProcess {
         let Ok(Ok(rows)) = tokio::task::spawn_blocking(move || store.projects.list()).await else {
             return Vec::new();
         };
-        // A daemon that lists a project of its own is left as it is ([`Self::relist_placed`]): its
+        // A daemon that lists a project of its own (a coordinator's state area is none) is left as
+        // it is ([`Self::relist_placed`]): its
         // placements are not adopted by orders, which would list them.
         let placed: Vec<std::path::PathBuf> = rows
             .iter()
@@ -2504,7 +2505,9 @@ impl InProcess {
             return Vec::new();
         };
         let own = |p: &ProjectSnapshot| {
-            !placed.contains(&p.path) && !known.iter().any(|(_, _, k, _)| *k == p.path)
+            p.area.is_none()
+                && !placed.contains(&p.path)
+                && !known.iter().any(|(_, _, k, _)| *k == p.path)
         };
         if catalog.projects.iter().any(own) {
             return Vec::new();
@@ -2578,7 +2581,8 @@ impl InProcess {
     }
 
     /// Give `daemon` the projects at `paths` (the registry's placements on it) when its catalog
-    /// lists none but those `ordered` (adopted by a work order): a stateless daemon after a restart
+    /// lists none but those `ordered` (adopted by a work order) and coordinators' state areas, which
+    /// their sessions list and no placement names (BUG-2829): a stateless daemon after a restart
     /// (#2126 M9, FR-023). A path that is no longer a repository is skipped; the others are still
     /// added. The `ordered` ones are added too, which restores their sessions.
     pub(crate) async fn relist_placed(
@@ -2588,7 +2592,9 @@ impl InProcess {
         ordered: &[String],
     ) -> Result<(), ApiError> {
         let (_, catalog) = self.welcome(daemon).await?;
-        let own = |p: &ProjectSnapshot| !ordered.iter().any(|o| std::path::Path::new(o) == p.path);
+        let own = |p: &ProjectSnapshot| {
+            p.area.is_none() && !ordered.iter().any(|o| std::path::Path::new(o) == p.path)
+        };
         if catalog.projects.iter().any(own) {
             return Ok(());
         }

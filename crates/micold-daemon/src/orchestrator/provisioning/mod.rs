@@ -191,6 +191,12 @@ pub trait Provisioner: Send + Sync {
     fn will_delete(&self, _daemon: &ProvisionedRow) -> Vec<String> {
         Vec::new()
     }
+    /// Make the target of `daemon`, recorded running, again when it is not there (BUG-2829: a new
+    /// cluster); one that is there is left as it is. Whether it was made; `Err` when the target
+    /// could not be asked.
+    fn reinstate<'a>(&'a self, _daemon: &'a ProvisionedRow) -> BoxFuture<'a, Result<bool, String>> {
+        Box::pin(async { Ok(false) })
+    }
     /// What the target holds now.
     fn state<'a>(&'a self, daemon: &'a ProvisionedRow) -> BoxFuture<'a, TargetState>;
     /// Delete what a failed or cancelled attempt created. The names that could not be deleted are

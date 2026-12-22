@@ -53,8 +53,9 @@ pub struct CoordinatorTemplate {
     pub api: Arc<dyn super::crd::TemplateApi>,
     /// The template's name.
     pub name: String,
-    /// Seconds an instance's daemon may stay unlinked before the pod is lost (FR-008).
-    pub relink_secs: u64,
+    /// Seconds an instance's daemon may stay unlinked before the pod is lost (FR-008);
+    /// `None`: it is kept however long (BUG-2829).
+    pub relink_secs: Option<u64>,
 }
 
 fn internal(error: &StoreError) -> ApiError {

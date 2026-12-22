@@ -7,16 +7,21 @@ mod store_support;
 use std::sync::Arc;
 use std::time::Duration;
 
+use micold_core::daemon_instance::names::instance_name;
 use micold_core::orchestrator::provisioning::{
     FailureCause, FailureRecord, KindSettings, KubernetesSettings, ProvisionFailure, ProvisionKind,
     ProvisionState, StateKind, Step, TransitionError,
 };
 use micold_core::orchestrator::TenantId;
+use micold_daemon::listener::lease::MemoryLease;
 use micold_daemon::orchestrator::db::provisioned::{
     AttemptRow, Desired, ProvisionedRow, SqlProvisionedStore,
 };
+use micold_daemon::orchestrator::provisioning::crd::{CrdBounds, CrdProvisioner};
+use micold_daemon::orchestrator::provisioning::fake_instances::FakeInstances;
 use micold_daemon::orchestrator::provisioning::{
-    Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcomeSink, Refusal, Supervisor,
+    Behavior, CreatedResource, FakeMinter, FakeProvisioner, LinkOutcomeSink, Provisioner, Refusal,
+    Supervisor,
 };
 use store_support::SqliteBackend;
 use tokio::sync::Semaphore;
@@ -45,13 +50,22 @@ fn settings() -> KindSettings {
 }
 
 fn rig() -> Rig {
+    let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
+    Rig {
+        fake: fake.clone(),
+        ..rig_with(fake)
+    }
+}
+
+/// A rig whose supervisor drives `provisioner`; its `fake` is not used.
+fn rig_with(provisioner: Arc<dyn Provisioner>) -> Rig {
     let db = SqliteBackend::new();
     let store = Arc::new(SqlProvisionedStore::new(db.handle(), TenantId::default()));
     let fake = FakeProvisioner::new(ProvisionKind::Kubernetes);
     let minter = FakeMinter::new();
     let supervisor = Supervisor::new(
         Arc::clone(&store),
-        vec![fake.clone()],
+        vec![provisioner],
         minter.clone(),
         Arc::new(LinkOutcomeSink::new()),
         Arc::new(|| 1_000),
@@ -331,6 +345,40 @@ fn restore_fails_a_start_under_way_and_leaves_a_running_daemon_alone() {
     );
     assert_eq!(rig.state("r1"), ProvisionState::Running);
     assert!(rig.fake.calls().is_empty(), "no target was touched");
+}
+
+/// BUG-2829: on start the instances of running daemons are made again under their ids, waiting for
+/// an API that does not answer yet; a stopped daemon's is not, and no row changes.
+#[test]
+fn restore_reinstates_the_missing_instances_of_running_daemons_once_the_api_answers() {
+    let instances = Arc::new(FakeInstances::new());
+    let rig = rig_with(Arc::new(CrdProvisioner::new(
+        instances.clone(),
+        Arc::new(MemoryLease::default()),
+        "default",
+        CrdBounds::default(),
+        Arc::new(|| 1_000),
+    )));
+    rig.add("r1", ProvisionState::Running, 1);
+    rig.add("r2", ProvisionState::Running, 1);
+    rig.add("s1", ProvisionState::Stopped, 1);
+    instances.set_down(true);
+    rig.block(rig.supervisor.restore()).unwrap();
+    std::thread::sleep(Duration::from_millis(200));
+    assert_eq!(instances.creates(), 0);
+    instances.set_down(false);
+    let deadline = std::time::Instant::now() + Duration::from_secs(20);
+    while instances.creates() < 2 {
+        assert!(std::time::Instant::now() < deadline, "not reinstated");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    for id in ["r1", "r2"] {
+        let made = instances.instance(&instance_name(id)).unwrap();
+        assert_eq!(made.spec.daemon_id, id);
+        assert_eq!(rig.state(id), ProvisionState::Running);
+        assert_eq!(rig.store.get(id).unwrap().unwrap().attempt, 1);
+    }
+    assert!(instances.instance(&instance_name("s1")).is_none());
 }
 
 #[test]

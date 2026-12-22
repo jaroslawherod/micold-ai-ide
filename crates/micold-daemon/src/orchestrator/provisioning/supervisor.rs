@@ -180,6 +180,12 @@ impl Progress {
     }
 }
 
+/// Between the first tries to make a missing target again, doubled up to [`REINSTATE_AT_MOST`].
+const REINSTATE_EVERY: Duration = Duration::from_secs(1);
+const REINSTATE_AT_MOST: Duration = Duration::from_secs(30);
+/// How long one try may hold the daemon's slot.
+const REINSTATE_DEADLINE: Duration = Duration::from_secs(10);
+
 const TAIL_LINES: usize = 40;
 
 fn first_step(kind: ProvisionKind) -> Step {
@@ -460,8 +466,8 @@ impl Supervisor {
     }
 
     /// At orchestrator start (FR-022): a start that was under way is `Failed {interrupted}` with
-    /// its ledger intact; a stop or remove under way resumes; a `Running` daemon is left alone and
-    /// not touched on its target, it re-links by itself.
+    /// its ledger intact; a stop or remove under way resumes; a `Running` daemon re-links by itself,
+    /// and its target is made again only when it is not there (BUG-2829), in the background.
     pub async fn restore(&self) -> Result<(), StoreError> {
         let inner = &self.0;
         let rows = inner.db(|s| s.list()).await?;
@@ -504,10 +510,58 @@ impl Supervisor {
                 ProvisionState::Removing => {
                     let _ = self.resume(row, Op::Remove).await;
                 }
+                ProvisionState::Running | ProvisionState::VersionMismatch { .. } => {
+                    tokio::spawn(self.clone().reinstate(row.id));
+                }
                 _ => {}
             }
         }
         Ok(())
+    }
+
+    /// Make the target of `id` again when it is missing, asking until the target answers. Each
+    /// try holds the daemon's slot and reads its row again, so one stopped or removed meanwhile
+    /// is not brought back.
+    async fn reinstate(self, id: String) {
+        let mut wait = REINSTATE_EVERY;
+        loop {
+            if self.0.reserve(&id).is_some() {
+                let _slot = SlotGuard(Arc::clone(&self.0), id.clone());
+                match self.reinstate_once(&id).await {
+                    Ok(made) => {
+                        if made {
+                            tracing::info!(id, "provisioning: a missing instance was made again");
+                        }
+                        return;
+                    }
+                    Err(error) => {
+                        tracing::warn!(id, error, "provisioning: an instance was not checked");
+                    }
+                }
+            }
+            tokio::time::sleep(wait).await;
+            wait = (wait * 2).min(REINSTATE_AT_MOST);
+        }
+    }
+
+    async fn reinstate_once(&self, id: &str) -> Result<bool, String> {
+        let row = match self.row(id).await {
+            Ok(row) => row,
+            Err(Refusal::Unknown) => return Ok(false),
+            Err(refusal) => return Err(format!("{refusal:?}")),
+        };
+        if !matches!(
+            row.state,
+            ProvisionState::Running | ProvisionState::VersionMismatch { .. }
+        ) {
+            return Ok(false);
+        }
+        let Ok(provisioner) = self.0.provisioner(row.kind) else {
+            return Ok(false);
+        };
+        tokio::time::timeout(REINSTATE_DEADLINE, provisioner.reinstate(&row))
+            .await
+            .unwrap_or_else(|_| Err("no answer in time".to_owned()))
     }
 
     async fn resume(&self, row: ProvisionedRow, op: Op) -> Result<(), Refusal> {
