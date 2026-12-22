@@ -53,7 +53,13 @@ decisions:
     answer: "The runtime's fixed author, for zero, one or several projects. To be confirmed by the owner"
     by: agent-resolved
     evidence: "spec unit, from review finding F3; crates/micold-daemon/src/state_area.rs AUTHOR"
-reviews: []
+reviews:
+  - review: Spec review
+    round: 1
+    scope: design
+    snapshot: "362b27eff8dd3908d60cc70ae1f18b2f80fe4823:1428a449370103b2805a992fe12ae2365d29ed0e"
+    head: e801a223f4e2d28cc9954bc7469c8bbb5935e35f
+    verdict: "CHANGES: 5 MAJOR, 2 MINOR; all fixed, none declined"
 declined: []
 handover: None.
 escalation: None.
