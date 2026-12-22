@@ -135,18 +135,21 @@ after the whole `tokens` suite ran on the same cluster (#2473, run 49658472644).
 checks from the matrix that every suite and the breakage matrix run, a split suite as a filter and its `--skip`
 complement. The `auth` suite is split by module (#2633): `auth` runs `signin::`, `auth2` runs `--skip signin::`.
 
+The `listener` steps (`scripts/e2e-kind-listener.sh`) are split by step, not by suite (#2830): they took 24 to 25 minutes
+on one cluster, so `listener` runs part `a` (A1 to A7, B1 to B3, B5 to B9) and `listener2` part `b` (A3, A8, B4, A8b, A9, A10),
+each on its own cluster, with `MICOLD_E2E_LISTENER_PART`; both end with the leak check, and an unset part runs every step, as a
+local run does. `e2e-images.test.sh` checks that one shard runs each part.
+
 ## The production and policy jobs
 
 Two more CI jobs run on the same `micold-kube` paths as `kube-e2e` and need no suite shard. Both
 install pinned manifests with `scripts/install-kube-tools.sh` (sha256-checked, #1740).
 
-- `kube-prod-e2e` is a matrix of seven shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a`, `local-b` and `local-c`
-  run parts a, b and c (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L24, B1..B3, below; L10, L15, B1, B2 in part b; L20..L24 in part c: a coordinator's sign-in, conversation, worker session and unit over each restart of the stack, #2829) and `upgrade-a`, `upgrade-b` and
-  `upgrade-c` run parts of `scripts/e2e-kind-upgrade.sh` (rows S5, M1..M9; M3 (b) and (c) are row M3b in `upgrade-b`, M8 is `upgrade-c`; b and c redo M1, M2 as their start): it starts a real sidecar-layout stack with the previous release's script
-  (`deploy/e2e/previous-local-stack/`, pinned; the shard checks out with `fetch-depth: 0` so S5 can diff it against the pin),
-  gives it state, and runs the new `up` on it with the cluster running (stopped after each migration phase with
-  `MICOLD_LOCAL_MIGRATE_STOP_AFTER` and rerun), its node stopped and no cluster; then three seeded verification failures
-  and `remove-old-layout`. It needs passwordless `sudo` (copies and digests of directories the pods own, a small tmpfs). `scripts/e2e-inventory.txt`
+- `kube-prod-e2e` is a matrix of four shards, each capped at 25 minutes (#2657, SC-008; the registry's test pins the cap): `prod` runs `scripts/e2e-kind-prod.sh` (rows P1..P8), `local-a`, `local-b` and `local-c`
+  run parts a, b and c (`MICOLD_E2E_PART`) of `scripts/e2e-kind-local.sh` (the local stack, rows S1..S4, L01..L24, B1..B3, below; L10, L15, B1, B2 in part b; L20..L24 in part c: a coordinator's sign-in,
+  conversation, worker session and unit over each restart of the stack, #2829). The carry-over from an earlier
+  local-stack layout (`upgrade-a/b/c`, rows S5, M1..M9) is gone (#2826), and so is the process-mode local stack. A pull request runs the legs
+  its changed paths select ([CI pipeline](ci-pipeline.md#e2e-by-changed-path)). `scripts/e2e-inventory.txt`
   lists the rows of each shard; every row prints `check: <ID> ok|skip|FAILED` and the shard compares them with the registry;
   `scripts/tests/e2e-inventory.test.sh` keeps the registry, the scripts, the matrix and the spec together. The `prod` shard:
   It creates `deploy/kind/prod.yaml` with NodePorts published, installs Gateway API,

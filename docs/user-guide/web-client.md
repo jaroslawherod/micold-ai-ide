@@ -81,34 +81,6 @@ a message to delete it first.
   `MICOLD_LOCAL_DATA_DIR` names by then) first, and refuses, deleting nothing, when it
   cannot; delete such a cluster in another way and they are lost.
 
-### Carrying an older local stack over
-
-A data directory from before the daemons ran as their own pods (it has `postgres/`, `orchestrator/`
-and `daemon-<i>/` side by side) is carried over in place by the same `mise run local-stack`, with
-no extra command or answer, whether its cluster still runs, its node is stopped, or the cluster is
-gone. The command stops the old stack, copies each daemon's directory and the orchestrator's into
-the new layout, moves the database into the new one through a dump of a copy, and checks that the
-projects, sessions and daemons are the same before it says `migration: verified`. Each step is
-recorded in `migration/state` in the data directory, so an interrupted run resumes where it stopped.
-A session that was running shows as after a daemon restart and can be started again.
-
-- The old directories are never changed or removed by the carry-over. If a check fails, the command
-  exits with the failed check and what to do, deletes the new cluster, and the previous release's
-  script still starts the old stack on the same data.
-- With `MICOLD_LOCAL_DAEMONS` below the old count, the extra `daemon-<i>` directories stay where they
-  are and the summary names them; raise the count and run again to bring them over.
-- It needs free space for one copy of the data, and says how much is missing if there is not enough.
-
-Once you are satisfied, free the old directories:
-
-```sh
-mise run local-stack-remove-old-layout          # lists what it would remove
-mise run local-stack-remove-old-layout -- --yes # removes only the old-layout paths
-```
-
-It refuses, and removes nothing, unless the carry-over was verified; after it the previous release's
-script can no longer start the old stack. `local-stack`, `local-stack-down` and a rerun never run it.
-
 Remove the cluster, or the cluster and its data, with:
 
 ```sh
@@ -169,28 +141,10 @@ stores it as the Secret `micold-signin-claude`, and each coordinator pod hands i
 `CLAUDE_CODE_OAUTH_TOKEN`. Without the file the stack says so at start, and those pods answer
 `Not logged in`.
 
-## Without Kubernetes: local processes
+## Developing the web client
 
-```sh
-MICOLD_LOCAL_MODE=process mise run local-stack
-```
-
-This starts the same three pieces as plain processes on this computer, with no docker or cluster,
-on the same addresses. The orchestrator keeps its state in a private temporary directory that is
-removed when the stack stops. `Ctrl+C` stops the orchestrator, the daemon and the web server
-together. If another copy of the stack is running, the command names the port in use and exits.
-
-### Developing the web client against it
-
-With the process stack running, start the Expo dev server in a second terminal:
-
-```sh
-mise run web
-```
-
-The dev server runs at `http://localhost:8081` and connects to the stack's orchestrator at
-`ws://127.0.0.1:8730/api/ws`. The stack allows that origin (`MICOLD_LOCAL_DEV_PORT`, default 8081),
-so the connection is not refused with `403 origin not allowed`.
+`mise run web` starts the Expo dev server against the mock API, with no cluster and no orchestrator.
+The real stack is the cluster above; the web client's browser tests also run against the mock API.
 
 ## Reading a session
 

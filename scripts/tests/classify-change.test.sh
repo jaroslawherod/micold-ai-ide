@@ -334,7 +334,6 @@ kube_case "local-stack probe"            true  scripts/local-stack-probe.sh
 kube_case "local-stack session probe"    true  scripts/local-stack-session-probe.sh
 kube_case "chart-local test"             true  scripts/tests/chart-local.test.sh
 kube_case "local-stack kind test"        true  scripts/tests/local-stack-kind.test.sh
-kube_case "local-stack test"             true  scripts/tests/local-stack.test.sh
 kube_case "local-stack tools test"       true  scripts/tests/local-stack-tools.test.sh
 kube_case "local-stack docs test"        true  scripts/tests/local-stack-docs.test.sh
 kube_case "client UI source"             false crates/micold-client/src/ui/a.rs

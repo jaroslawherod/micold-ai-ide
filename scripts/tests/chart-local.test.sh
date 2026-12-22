@@ -5,8 +5,7 @@
 # specs/2657-local-stack-prod-chart/contracts/chart-values.md: (a) images and pull policy, (b) test
 # fakes, (c) access, (d) the data binding, (e) the daemon count, and (f) #2689's provisioner and listener (FR-020). Negative controls (a daemon mode,
 # a state mode, a resource, a probe-bearing ops switch, a Service type) must each fail it. Needs `helm`
-# (scripts/install-kube-tools.sh); skips without it. The previous release's sidecar values are checked
-# by chart-local-sidecar.test.sh.
+# (scripts/install-kube-tools.sh); skips without it.
 
 set -uo pipefail
 ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
