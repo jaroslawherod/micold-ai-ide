@@ -304,6 +304,7 @@ const MESSAGE_TOOLS: &[&str] = &[
     "reorder_task",
     "set_task_after",
     "cancel_task",
+    "record_plan",
     "report_pr",
     "watch_pr",
     "list_prs",

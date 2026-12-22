@@ -105,7 +105,10 @@ fn number_arg(args: &Value) -> Result<u64, CoordinatorCallError> {
 }
 
 /// The repository label `named` (or the only one) of a project with `labels`.
-fn repository_of(labels: &[String], named: Option<&str>) -> Result<String, CoordinatorCallError> {
+pub(super) fn repository_of(
+    labels: &[String],
+    named: Option<&str>,
+) -> Result<String, CoordinatorCallError> {
     match named.filter(|n| !n.is_empty()) {
         Some(n) if labels.iter().any(|l| l == n) => Ok(n.to_owned()),
         Some(n) => Err(refusal(
@@ -365,6 +368,24 @@ fn link_check(
     }
 }
 
+/// Refuses a `watch_pr` (`args`) whose pull request cannot be of `unit`'s item (#2814): one of
+/// another project, or of a repository the unit does not hold.
+pub fn check_watched(
+    unit: &StoredUnit,
+    selection: &[String],
+    project_of: &dyn Fn(&str) -> Option<ProjectRepos>,
+    args: &Value,
+) -> Result<(), CoordinatorCallError> {
+    let (project, repository, _) = target(args, selection, project_of)?;
+    if project != unit.record.project {
+        return Err(refusal(
+            "not_in_unit",
+            "the pull request is of another project than the task",
+        ));
+    }
+    link_check(unit, project_of, Some(&repository)).map(|_| ())
+}
+
 /// Register `unit`'s PR (`repository`, `number`) for its coordinator and link the unit; `None`
 /// when another coordinator monitors it.
 fn register(
@@ -437,6 +458,17 @@ pub fn apply_read(
     env: &PrEnv<'_>,
     m: &Monitor,
     read: &PrRead,
+) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
+    apply_read_since(env, m, read, super::board::wall_ms())
+}
+
+/// [`apply_read`] of a read that started at `started`, Unix milliseconds: the board counts it only
+/// for a report made before (#2814 FR-018).
+fn apply_read_since(
+    env: &PrEnv<'_>,
+    m: &Monitor,
+    read: &PrRead,
+    started: i64,
 ) -> Result<(Vec<Pointer>, bool), CoordinatorCallError> {
     let next = apply(&m.record, read);
     let events = pr_transitions(&m.record, read);
@@ -513,7 +545,14 @@ pub fn apply_read(
     }
     let bump = changed || !events.is_empty();
     env.prs
-        .save(&m.id, m.version, &next, bump, env.now)
+        .save(
+            &m.id,
+            m.version,
+            &next,
+            bump,
+            env.now,
+            (!matches!(read, PrRead::Unreadable(_))).then_some(started),
+        )
         .map_err(internal)?;
     if matches!(next.state, PrState::Merged | PrState::Closed) {
         env.prs.end(&m.id, env.now).map_err(internal)?;
@@ -632,13 +671,14 @@ pub fn poll_once(
         let runner = runner_of(token);
         for chunk in list.chunks(PRS_PER_REQUEST) {
             let targets: Vec<PrTarget> = chunk.iter().map(|(_, t)| t.clone()).collect();
+            let started = super::board::wall_ms();
             let reads = read_batch(&*runner, &targets);
             for (i, (m, _)) in chunk.iter().enumerate() {
                 let read = match &reads {
                     Ok(reads) => reads[i].clone(),
                     Err(reason) => PrRead::Unreadable(*reason),
                 };
-                let (p, c) = apply_read(env, m, &read)?;
+                let (p, c) = apply_read_since(env, m, &read, started)?;
                 pointers.extend(p);
                 changed |= c;
             }
@@ -768,6 +808,22 @@ pub fn repository_url_of(
     })
 }
 
+/// The repository and token of the repository `label` of `project`.
+pub(super) fn source_in(
+    tokens: &super::tokens::TokenService,
+    rows: &[super::db::projects::ProjectRow],
+    project: &str,
+    label: &str,
+) -> Source {
+    let url = repository_url_of(project, label, rows);
+    let repo = url.as_deref().and_then(GithubRepo::from_remote_url);
+    let token = match tokens.resolve_for_repository(project, url.as_deref()) {
+        Ok(super::tokens::ChosenToken::Token { value, .. }) => Some(value),
+        _ => None,
+    };
+    Source { repo, token }
+}
+
 /// One cycle of the shared poller over the orchestrator's stores: reads every open monitor, stores
 /// the events, types the pointers. Whether a monitor is still open. **Blocking.**
 fn cycle(
@@ -784,15 +840,7 @@ fn cycle(
         }
     };
     let rows = tokens.projects.list().unwrap_or_default();
-    let source_of = |m: &Monitor| -> Source {
-        let url = repository_url_of(&m.project, &m.repository, &rows);
-        let repo = url.as_deref().and_then(GithubRepo::from_remote_url);
-        let token = match tokens.resolve_for_repository(&m.project, url.as_deref()) {
-            Ok(super::tokens::ChosenToken::Token { value, .. }) => Some(value),
-            _ => None,
-        };
-        Source { repo, token }
-    };
+    let source_of = |m: &Monitor| source_in(tokens, &rows, &m.project, &m.repository);
     let base = super::github_api::base_url();
     let runner_of =
         |token| -> Box<dyn GhRunner> { Box::new(super::github_api::HttpGh::new(&base, token)) };
@@ -811,6 +859,8 @@ fn cycle(
         }
         Err(error) => tracing::warn!(error = %error.message, "PR poller: a cycle failed"),
     }
+    // A read may move an item on, also when it says what was known before its report.
+    super::queue::board_changed(tokens, directory, handle);
     tokens.prs.open().map_or(true, |open| !open.is_empty())
 }
 

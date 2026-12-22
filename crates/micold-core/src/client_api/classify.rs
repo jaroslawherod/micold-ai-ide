@@ -112,6 +112,7 @@ pub const KINDS: &[&str] = &[
     "list_prs",
     "reorder_queue_task",
     "cancel_queue_task",
+    "get_task_plan",
     "answer_question",
     "dismiss_question",
     "update_project",
@@ -186,6 +187,7 @@ pub fn classify(request: &ClientRequest) -> Access {
         | RequestBody::ListQuestions { .. }
         | RequestBody::ListChildren { .. }
         | RequestBody::ListQueue { .. }
+        | RequestBody::GetTaskPlan { .. }
         | RequestBody::ListPrs { .. }
         | RequestBody::GetLabelMapping { .. }
         | RequestBody::GetProjectSetup { .. }
@@ -372,7 +374,7 @@ pub fn sample(kind: &str) -> ClientRequest {
         "list_questions" => "",
         "list_children" | "list_queue" | "list_prs" => r#","coordinator":"c""#,
         "reorder_queue_task" => r#","task":"t","position":0"#,
-        "cancel_queue_task" => r#","task":"t""#,
+        "cancel_queue_task" | "get_task_plan" => r#","task":"t""#,
         "answer_question" => r#","request_id":"q","text":"yes""#,
         "dismiss_question" => r#","request_id":"q""#,
         "create_coordinator" => r#","name":"api","projects":["a"]"#,
@@ -537,6 +539,7 @@ mod tests {
             "list_project_warnings",
             "list_questions",
             "list_children",
+            "get_task_plan",
             "list_queue",
             "list_prs",
             "list_interrupted_tasks",

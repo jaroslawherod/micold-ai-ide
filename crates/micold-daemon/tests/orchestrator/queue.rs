@@ -4,7 +4,8 @@
 
 use std::sync::Arc;
 
-use micold_core::orchestrator::queue::{BlockedCause, Enqueue, TaskState};
+use micold_core::orchestrator::board::{Ending, MoveCause};
+use micold_core::orchestrator::queue::{Enqueue, TaskState};
 use micold_core::orchestrator::TenantId;
 use micold_daemon::orchestrator::db::queue::SqlQueueStore;
 use micold_daemon::orchestrator::db::StoreHandle;
@@ -101,10 +102,18 @@ fn a_task_enqueued_after_finished_ones_goes_after_every_queued_one() {
             ids.push(t.task.id);
         }
         for id in &ids[..2] {
-            assert!(s.claim(id, 11).unwrap());
-            assert!(s
-                .transition(id, TaskState::Running, TaskState::Done, None, 12)
-                .unwrap());
+            let (units, selections) = (Vec::new(), Default::default());
+            let reads = micold_daemon::orchestrator::db::board::Reads {
+                units: &units,
+                selections: &selections,
+                registry: None,
+                removed: None,
+                now: 11,
+            };
+            s.change(reads, |board| {
+                board.end(id, Ending::Done, MoveCause::Closed)
+            })
+            .unwrap();
         }
         let last = s
             .enqueue("c1", new("four", None), &sel(), 13)
@@ -116,62 +125,6 @@ fn a_task_enqueued_after_finished_ones_goes_after_every_queued_one() {
             "{dialect}: {} after {}",
             last.task.position,
             third.task.position
-        );
-    }
-}
-
-#[test]
-fn the_claim_wins_once_and_a_failed_start_puts_it_back() {
-    for (dialect, handle, _keep) in dialect_handles() {
-        let s = store(&handle);
-        let t = s
-            .enqueue("c1", new("one", None), &sel(), 10)
-            .unwrap()
-            .unwrap();
-        let id = t.task.id.as_str();
-        assert!(s.claim(id, 20).unwrap(), "{dialect}");
-        assert!(!s.claim(id, 21).unwrap(), "{dialect}: a second claim loses");
-        let running = s.get(id).unwrap().unwrap();
-        assert_eq!(running.task.state, TaskState::Running);
-        assert_eq!((running.task.version, running.started_at), (2, Some(20)));
-        assert!(s.unclaim(id).unwrap());
-        assert_eq!(s.get(id).unwrap().unwrap().task.state, TaskState::Queued);
-        assert!(s.claim(id, 22).unwrap());
-        assert!(s.link_unit(id, "u1").unwrap());
-        assert!(
-            !s.unclaim(id).unwrap(),
-            "{dialect}: a linked start is not undone"
-        );
-        let linked = s.get(id).unwrap().unwrap();
-        assert_eq!(
-            (linked.unit.as_deref(), linked.task.version),
-            (Some("u1"), 4)
-        );
-    }
-}
-
-#[test]
-fn a_transition_bumps_the_version_only_from_the_state_it_names() {
-    for (dialect, handle, _keep) in dialect_handles() {
-        let s = store(&handle);
-        let t = s
-            .enqueue("c1", new("one", None), &sel(), 10)
-            .unwrap()
-            .unwrap();
-        let id = t.task.id.as_str();
-        let blocked = Some(BlockedCause::Dependency);
-        assert!(s
-            .transition(id, TaskState::Queued, TaskState::Blocked, blocked, 11)
-            .unwrap());
-        assert!(
-            !s.transition(id, TaskState::Queued, TaskState::Cancelled, None, 12)
-                .unwrap(),
-            "{dialect}"
-        );
-        let got = s.get(id).unwrap().unwrap().task;
-        assert_eq!(
-            (got.state, got.cause, got.version),
-            (TaskState::Blocked, blocked, 2)
         );
     }
 }
@@ -217,16 +170,20 @@ mod service {
     use micold_core::orchestrator::{
         CoordinatorId, MemoryUnitStore, NewUnit, TenantId, UnitState, UnitStore,
     };
+    use micold_daemon::orchestrator::board::{advance, Projects};
     use micold_daemon::orchestrator::db::messages::SqlMessageStore;
     use micold_daemon::orchestrator::db::queue::SqlQueueStore;
     use micold_daemon::orchestrator::queue::{
         boot, claim, emit_capacity_free, link_start, serve, settle, task_branch, QueueEnv,
     };
 
+    use micold_daemon::orchestrator::outbox::Outbox;
+
     struct World {
         queue: SqlQueueStore,
         messages: SqlMessageStore,
         units: MemoryUnitStore,
+        outbox: Outbox,
         _dir: tempfile::TempDir,
     }
 
@@ -237,6 +194,7 @@ mod service {
             queue: SqlQueueStore::new(handle.clone(), TenantId::default()),
             messages: SqlMessageStore::new(handle, TenantId::default()),
             units: MemoryUnitStore::default(),
+            outbox: Outbox::default(),
             _dir: dir,
         }
     }
@@ -246,6 +204,7 @@ mod service {
             queue: &w.queue,
             messages: &w.messages,
             units: &w.units,
+            outbox: &w.outbox,
             now: 100,
         }
     }
@@ -257,6 +216,7 @@ mod service {
             "c1",
             &sel,
             &|p| Some(p.to_owned()),
+            &|_| vec!["repo".to_owned()],
             tool,
             &args.to_string(),
         )
@@ -289,7 +249,7 @@ mod service {
 
     fn start(w: &World, task: &str) -> String {
         let sel = vec!["a".to_owned()];
-        claim(&env(w), "c1", &sel, task).unwrap();
+        claim(&env(w), "c1", &sel, task, false).unwrap();
         let unit = w
             .units
             .start_unit(
@@ -361,12 +321,12 @@ mod service {
         let b = enqueue(&w, "b", Some(&a));
         let sel = vec!["a".to_owned()];
         assert_eq!(
-            claim(&env(&w), "c1", &sel, &b).unwrap_err().code,
+            claim(&env(&w), "c1", &sel, &b, false).unwrap_err().code,
             "task_waiting"
         );
         let unit = start(&w, &a);
         assert_eq!(
-            claim(&env(&w), "c1", &sel, &a).unwrap_err().code,
+            claim(&env(&w), "c1", &sel, &a, false).unwrap_err().code,
             "task_running"
         );
         w.units
@@ -466,8 +426,8 @@ mod service {
         let sel = vec!["a".to_owned()];
         let started = enqueue(&w, "one", None);
         let refused = enqueue(&w, "two", None);
-        claim(&env(&w), "c1", &sel, &started).unwrap();
-        claim(&env(&w), "c1", &sel, &refused).unwrap();
+        claim(&env(&w), "c1", &sel, &started, false).unwrap();
+        claim(&env(&w), "c1", &sel, &refused, false).unwrap();
         // The unit is named by the start's answer: no lookup by project and branch.
         assert_eq!(
             link_start(&env(&w), &started, Ok("u-answered".to_owned())).unwrap(),
@@ -494,8 +454,8 @@ mod service {
         let linked = enqueue(&w, "one", None);
         let lost = enqueue(&w, "two", None);
         let sel = vec!["a".to_owned()];
-        claim(&env(&w), "c1", &sel, &linked).unwrap();
-        claim(&env(&w), "c1", &sel, &lost).unwrap();
+        claim(&env(&w), "c1", &sel, &linked, false).unwrap();
+        claim(&env(&w), "c1", &sel, &lost, false).unwrap();
         w.units
             .start_unit(
                 NewUnit::new("a", task_branch(&linked), "d1")
@@ -520,16 +480,14 @@ mod service {
     fn a_project_outside_the_selection_blocks_the_task_until_it_is_selected_again() {
         let w = world();
         let t = enqueue(&w, "one", None);
-        let err = claim(&env(&w), "c1", &["b".to_owned()], &t).unwrap_err();
+        let err = claim(&env(&w), "c1", &["b".to_owned()], &t, false).unwrap_err();
         assert_eq!(err.code, "project_not_assigned");
         assert_eq!(
             w.queue.get(&t).unwrap().unwrap().task.state,
             TaskState::Blocked
         );
-        assert!(
-            micold_daemon::orchestrator::queue::reselect(&env(&w), "c1", &["a".to_owned()])
-                .unwrap()
-        );
+        let selected = Projects::of("c1", &["a".to_owned()]);
+        advance(&env(&w), &selected).unwrap();
         assert_eq!(
             w.queue.get(&t).unwrap().unwrap().task.state,
             TaskState::Queued
@@ -641,7 +599,7 @@ mod ws {
             .ask(json!({"id":5,"type":"reorder_queue_task","task":ids[0],"position":99}))
             .await;
         assert_eq!(moved["type"], "task", "{moved}");
-        assert_eq!(moved["task"]["state"], "queued", "{moved}");
+        assert_eq!(moved["task"]["phase"], "todo", "{moved}");
         let listed = ws
             .ask(json!({"id":6,"type":"list_queue","coordinator":coordinator}))
             .await;
@@ -650,7 +608,7 @@ mod ws {
         let cancelled = ws
             .ask(json!({"id":7,"type":"cancel_queue_task","task":ids[0]}))
             .await;
-        assert_eq!(cancelled["task"]["state"], "cancelled", "{cancelled}");
+        assert_eq!(cancelled["task"]["phase"], "cancelled", "{cancelled}");
         refused(
             &ws.ask(json!({"id":8,"type":"cancel_queue_task","task":ids[0]}))
                 .await,
@@ -671,8 +629,8 @@ mod ws {
             .find(|t| t["title"] == "two")
             .unwrap();
         assert_eq!(
-            (&two["state"], &two["cause"]),
-            (&json!("blocked"), &json!("dependency"))
+            (&two["phase"], &two["blocks"][0]["cause"]),
+            (&json!("todo"), &json!("dependency"))
         );
         // The feed's snapshot carries the queue.
         let snapshot = ws.ask(json!({"id":11,"type":"subscribe"})).await;

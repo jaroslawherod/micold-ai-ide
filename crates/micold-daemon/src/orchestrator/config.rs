@@ -65,6 +65,8 @@ pub struct OrchestratorConfig {
     pub provisioning: ProvisioningSettings,
     /// The rate limits and caps (#1742).
     pub limits: LimitSettings,
+    /// The board's default limits and rules (#2814, FR-011).
+    pub kanban: micold_core::orchestrator::kanban::KanbanDefaults,
 }
 
 /// The `[provisioning]` table with its defaults filled in (#1957).
@@ -599,6 +601,8 @@ pub struct OrchestratorArgs {
     pub provisioning_file: Option<micold_core::daemon_config::ProvisioningConfig>,
     /// The configuration file's `[limits]` table, filled in from the file, not a flag (#1742).
     pub limits_file: Option<micold_core::daemon_config::Limits>,
+    /// The configuration file's `[kanban]` table, filled in from the file, not a flag (#2814).
+    pub kanban_file: Option<micold_core::orchestrator::kanban::KanbanFile>,
 }
 
 impl OrchestratorArgs {
@@ -701,6 +705,14 @@ impl OrchestratorConfig {
         let provisioning = ProvisioningSettings::from_file(args.provisioning_file.as_ref())?
             .with_env(|name| env(name).map(|v| v.to_string_lossy().into_owned()));
         let limits = LimitSettings::from_file(args.limits_file.as_ref())?;
+        let kanban = args.kanban_file.as_ref().map_or_else(
+            || Ok(Default::default()),
+            |table| {
+                table
+                    .resolve()
+                    .map_err(|e| invalid(format!("[kanban] {e}")))
+            },
+        )?;
         if let Some(addr) = api_addr.filter(|addr| !addr.ip().is_loopback()) {
             if auth.providers.is_empty() {
                 return Err(invalid(format!(
@@ -781,6 +793,7 @@ impl OrchestratorConfig {
             auth,
             provisioning,
             limits,
+            kanban,
         })
     }
 

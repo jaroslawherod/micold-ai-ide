@@ -61,7 +61,7 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `state.persistence.size` | `1Gi` | |
 | `state.persistence.storageClass` | `""` | empty uses the cluster default |
 | `database.existingSecret` | `""` | `state.mode=postgres`: a Secret holding the database URL under `url` |
-| `cloudnativepg.enabled` / `instances` / `storage.size` / `storage.storageClass` | `false` / `1` / `1Gi` / `""` | a CloudNativePG `Cluster`; its `<release>-db-app` Secret's `uri` is the database URL; needs `state.mode=postgres` |
+| `cloudnativepg.enabled` / `instances` / `imageName` / `storage.size` / `storage.storageClass` | `false` / `1` / pinned `ghcr.io/cloudnative-pg/postgresql:19.0-…-standard-trixie@sha256:…` / `1Gi` / `""` | a CloudNativePG `Cluster` running `imageName` (the same image the `hostData.dump` CronJob runs `pg_dump` from, so client and server match, #2824); its `<release>-db-app` Secret's `uri` is the database URL; needs `state.mode=postgres` |
 | `serviceMonitor.enabled` / `interval` / `labels` | `false` / `30s` / `{}` | a `ServiceMonitor` of the ops Service's `ops` port, `/metrics`; needs `ops.enabled` |
 | `networkPolicy.enabled` | `false` | the two policies below |
 | `networkPolicy.clusterCIDRs` | `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16` | the `except` of the port 443 egress rule; see the caveat below |
@@ -83,6 +83,11 @@ registry is `orchestrator/registry.json` inside it), `--socket=/run/micold/orche
 | `orchestrator.limits.sessionRequestBurst` | `100` | the burst one connection may spend at once; a positive integer, ignored with `"off"` |
 | `orchestrator.limits.upgradesPerMinute` | `60` | `/api/ws` connection upgrades a minute one source address may make (the forwarded address behind a trusted proxy); a positive integer, or `"off"`. Over it the upgrade completes and is closed 4429 `rate_limited` before any authentication frame. Per replica. Rendered into `[limits]` as `upgrades_per_minute` |
 | `orchestrator.limits.linkBytesPerSecond` | `33554432` (32 MiB) | bytes a second one daemon link carries, each direction on its own; a positive integer, or `"off"`. Traffic over it is slowed, never refused; other links are unaffected. Per replica. Rendered into `[limits]` as `link_bytes_per_second` |
+| `orchestrator.kanban.globalCap` | `8` | the most tasks in PLAN and IMPLEMENT over all projects, for new starts only; 1 to 1000. The `orchestrator.kanban` values are rendered into `[kanban]` of the orchestrator's `daemon.toml` and hold in every project without an own value in its settings |
+| `orchestrator.kanban.limits.plan` / `implement` / `ci` / `reviewShip` | `3` / `2` / `6` / `10` | the most tasks in each phase of one project's board, of all coordinators; 1 to 100 |
+| `orchestrator.kanban.rules.maxCiBounces` / `returnOverflow` / `reviewReminderHours` | `3` / `1` / `24` | failed checks before a user is asked (1 to 20), tasks that may come back over the limit of IMPLEMENT (0 to 10), hours in REVIEW/SHIP before a reminder (1 to 720) |
+| `orchestrator.kanban.rules.fastPathLabel` | `fast-path` | the GitHub issue label of a task that skips PLAN; 1 to 50 characters |
+| `orchestrator.kanban.rules.noChecksGreen` | `false` | whether a pull request without any check counts as green |
 | `link.enabled` / `port` | `false` / `8443` | the daemon-link listener (mTLS, terminated by the orchestrator) |
 | `link.tls.secret` | `""` | a Secret with `tls.crt` and `tls.key`, signed by the orchestrator CA and naming the link host; mounted read-only at `/etc/micold/link-tls` |
 | `link.service.type` / `annotations` / `loadBalancerClass` / `externalTrafficPolicy` | `LoadBalancer` / `{}` / `""` / `""` | the link Service. `ClusterIP` suits a `TLSRoute` |

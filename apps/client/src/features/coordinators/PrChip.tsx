@@ -34,6 +34,9 @@ const REASON_KEY: Record<NonNullable<PrRow["ci_reason"]>, MessageId> = {
   unavailable: "pr.reason.unavailable",
 };
 
+/** The message of why a pull request could not be read. */
+export const ciReasonKey = (reason: NonNullable<PrRow["ci_reason"]>): MessageId => REASON_KEY[reason] ?? "pr.reason.unavailable";
+
 /** The monitor of `<project>/<repository>#<number>` in the snapshot, if any. */
 export function findPr(
   prs: readonly PrRow[] | undefined,
@@ -109,7 +112,7 @@ export function PrsList({ coordinator }: { coordinator: string }) {
             </Text>
           ) : null}
           {p.ci === "unknown" && p.ci_reason ? (
-            <Text variant="bodySmall">{t(REASON_KEY[p.ci_reason])}</Text>
+            <Text variant="bodySmall">{t(ciReasonKey(p.ci_reason))}</Text>
           ) : null}
           {p.review === "changes_requested" ? (
             <Text variant="bodySmall">{t("pr.review.changesRequested")}</Text>

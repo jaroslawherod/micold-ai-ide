@@ -4864,6 +4864,14 @@ impl LinkDirectory for InProcess {
                     .flatten(),
                 None => Some(Vec::new()),
             };
+            // #2814: the boards of the registry's projects; `None` keeps the last.
+            let boards = match LinkDirectory::github_token_store(self) {
+                Some(tokens) => tokio::task::spawn_blocking(move || tokens.board_views().ok())
+                    .await
+                    .ok()
+                    .flatten(),
+                None => Some(Vec::new()),
+            };
             let mut last = self
                 .last
                 .lock()
@@ -4877,6 +4885,7 @@ impl LinkDirectory for InProcess {
             next.children = children.unwrap_or_else(|| last.children.clone());
             next.tasks = tasks.unwrap_or_else(|| last.tasks.clone());
             next.prs = prs.unwrap_or_else(|| last.prs.clone());
+            next.project_boards = boards.unwrap_or_else(|| last.project_boards.clone());
             let prompting = super::messages::prompting_sessions(&answered);
             super::messages::mark_prompting(&mut next.children, |s| prompting.contains(s));
             *last = next;

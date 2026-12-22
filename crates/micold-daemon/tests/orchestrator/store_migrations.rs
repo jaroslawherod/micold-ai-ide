@@ -1010,3 +1010,124 @@ fn the_coordinators_migration_names_the_implicit_row_and_adds_an_empty_selection
         );
     }
 }
+
+/// #2814 (T005, FR-003, SC-010): a version 25 store with a task in every state is placed on the
+/// board: nothing is stopped or dropped, a phase may start over its limit, every item holds a slot,
+/// and `facts_at` is 0, so a stored result moves nothing before GitHub is read again. Both dialects.
+#[test]
+fn the_kanban_migration_places_every_task_on_the_board() {
+    let project = "remote:github.com/acme-org/tool";
+    let monitor = |id: &str, number: u32, state: &str, ended: &str, unit: &str| {
+        format!(
+            "INSERT INTO pr_monitors (tenant_id, id, coordinator_id, project, repository, number, \
+             state, ci, review, ended_at, created_at) VALUES \
+             ('default','{id}','c1','{project}','tool',{number},'{state}','passing','none',{ended},100); \
+             INSERT INTO pr_monitor_units VALUES ('default','{id}','{unit}',1);"
+        )
+    };
+    let task = |id: &str, state: &str, cause: &str, unit: &str, updated: i64| {
+        format!(
+            "INSERT INTO queue_tasks VALUES ('default','{id}','c1','{project}','T','B',0,NULL,\
+             '{state}',{cause},7,{unit},100,{updated},NULL);"
+        )
+    };
+    for dialect in ["sqlite", "postgres"] {
+        let target = match dialect {
+            "sqlite" => Target::sqlite(),
+            _ => match Target::postgres() {
+                Some(target) => target,
+                None => continue,
+            },
+        };
+        target
+            .run_migrations(migration_dir(dialect, 25, &[]).path())
+            .unwrap();
+        let mut seed = [
+            task("queued", "queued", "NULL", "NULL", 201),
+            task("blocked", "blocked", "'project_removed'", "NULL", 202),
+            task("open-pr", "running", "NULL", "'u-open'", 203),
+            task("merged-pr", "running", "NULL", "'u-merged'", 204),
+            task("starting", "running", "NULL", "NULL", 205),
+            task("done", "done", "NULL", "'u-done'", 206),
+            task("failed", "failed", "NULL", "'u-failed'", 207),
+            task("cancelled", "cancelled", "NULL", "NULL", 208),
+            monitor("m1", 1, "open", "NULL", "u-open"),
+            // The same unit's second pull request is merged: one open one is enough for CI.
+            monitor("m2", 2, "merged", "NULL", "u-open"),
+            monitor("m3", 3, "merged", "150", "u-merged"),
+            // An ended task keeps its ending although its pull request is still open.
+            monitor("m4", 4, "open", "NULL", "u-done"),
+        ]
+        .concat();
+        // IMPLEMENT starts over its default limit of 2 (FR-003).
+        for n in 0..3 {
+            seed.push_str(&task(&format!("work-{n}"), "running", "NULL", "'u-w'", 209));
+        }
+        target.execute(&seed);
+        drop(target.open().unwrap());
+
+        for (id, phase, since) in [
+            ("queued", "todo", 201),
+            ("blocked", "todo", 202),
+            ("open-pr", "ci", 203),
+            ("merged-pr", "implement", 204),
+            ("starting", "implement", 205),
+            ("done", "done", 206),
+            ("failed", "failed", 207),
+            ("cancelled", "cancelled", 208),
+            ("work-0", "implement", 209),
+            ("work-1", "implement", 209),
+            ("work-2", "implement", 209),
+        ] {
+            assert_eq!(
+                target.int(&format!(
+                    "SELECT count(*) FROM queue_tasks WHERE id = '{id}' AND phase = '{phase}' \
+                     AND phase_since = {since} AND holds_slot = 1 AND fast_path = 0 \
+                     AND want IS NULL AND version = 7"
+                )),
+                1,
+                "{dialect}: {id} is in {phase} since {since}"
+            );
+        }
+        for (what, sql, want) in [
+            (
+                "only the item in CI has a report, in milliseconds",
+                "SELECT sum(reported_at) FROM queue_tasks WHERE reported_at IS NOT NULL",
+                203_000,
+            ),
+            (
+                "the blocked task keeps its cause",
+                "SELECT count(*) FROM task_blocks WHERE task_id = 'blocked' \
+                 AND cause = 'project_removed' AND since = 202",
+                1,
+            ),
+            (
+                "no other task is blocked",
+                "SELECT count(*) FROM task_blocks",
+                1,
+            ),
+            (
+                "no result counts before GitHub is read again",
+                "SELECT count(*) FROM pr_monitors WHERE facts_at = 0",
+                4,
+            ),
+            (
+                "nothing is recorded as a move",
+                "SELECT count(*) FROM board_moves",
+                0,
+            ),
+            ("no plan yet", "SELECT count(*) FROM task_plans", 0),
+            (
+                "every project uses the defaults",
+                "SELECT count(*) FROM project_registry WHERE kanban IS NOT NULL",
+                0,
+            ),
+        ] {
+            assert_eq!(
+                target.int(&format!("SELECT CAST(({sql}) AS BIGINT)")),
+                want,
+                "{dialect}: {what}"
+            );
+        }
+    }
+}

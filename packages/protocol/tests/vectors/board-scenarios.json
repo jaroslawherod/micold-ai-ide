@@ -1,0 +1,875 @@
+[
+ {
+  "name": "the user reorders waiting tasks",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 1
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 2
+    },
+    {
+     "id": "t4",
+     "coordinator": "$coordinator",
+     "title": "task t4",
+     "project": "$project",
+     "phase": "implement",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 3,
+     "unit": "u4"
+    },
+    {
+     "id": "t5",
+     "coordinator": "$coordinator",
+     "title": "task t5",
+     "project": "$project",
+     "phase": "done",
+     "phase_since": 5,
+     "holds_slot": false,
+     "position": 4,
+     "unit": "u5"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t3",
+     "position": 0
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t3",
+      "coordinator": "$coordinator",
+      "title": "task t3",
+      "project": "$project",
+      "phase": "todo",
+      "phase_since": 5,
+      "holds_slot": true,
+      "position": 0
+     }
+    },
+    "changes": [
+     {
+      "kind": "remove",
+      "entity": {
+       "type": "task",
+       "id": "t1"
+      }
+     },
+     {
+      "kind": "remove",
+      "entity": {
+       "type": "task",
+       "id": "t2"
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t3",
+        "coordinator": "$coordinator",
+        "title": "task t3",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 0
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1
+       }
+      },
+      "after_key": "t3"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 2
+       }
+      },
+      "after_key": "t1"
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t4",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_running",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t5",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "none",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "reorder_queue_task",
+     "task": "t1",
+     "position": 0
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ },
+ {
+  "name": "the user cancels a waiting task and its dependent is blocked",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "phase": "todo",
+     "phase_since": 5,
+     "holds_slot": true,
+     "waiting": {
+      "cause": "dependency"
+     },
+     "after": "t1",
+     "position": 1
+    },
+    {
+     "id": "t3",
+     "coordinator": "$coordinator",
+     "title": "task t3",
+     "project": "$project",
+     "phase": "implement",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 2,
+     "unit": "u3"
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "task",
+     "task": {
+      "id": "t1",
+      "coordinator": "$coordinator",
+      "title": "task t1",
+      "project": "$project",
+      "phase": "cancelled",
+      "phase_since": "$cancelled_at",
+      "holds_slot": false,
+      "position": 0
+     }
+    },
+    "changes": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "cancelled",
+        "phase_since": "$cancelled_at",
+        "holds_slot": false,
+        "position": 0
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "blocks": [
+         {
+          "cause": "dependency"
+         }
+        ],
+        "after": "t1",
+        "position": 1
+       }
+      }
+     }
+    ]
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_finished",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t3"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "task_running",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "none"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "cancel_queue_task",
+     "task": "t2"
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ },
+ {
+  "name": "a plan is read, and one that is not there is refused",
+  "seed": {
+   "tasks": [
+    {
+     "id": "t1",
+     "coordinator": "$coordinator",
+     "title": "task t1",
+     "project": "$project",
+     "phase": "implement",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 0,
+     "plan": {
+      "recorded_at": 7,
+      "posted": false
+     },
+     "unit": "u1"
+    },
+    {
+     "id": "t2",
+     "coordinator": "$coordinator",
+     "title": "task t2",
+     "project": "$project",
+     "phase": "plan",
+     "phase_since": 5,
+     "holds_slot": true,
+     "position": 1,
+     "unit": "u2"
+    }
+   ],
+   "plans": [
+    {
+     "task": "t1",
+     "body": "Read the parser, then change it.",
+     "recorded_at": 7
+    }
+   ]
+  },
+  "steps": [
+   {
+    "role": "viewer",
+    "send": {
+     "type": "get_task_plan",
+     "task": "t1"
+    },
+    "answer": {
+     "type": "task_plan",
+     "task": "t1",
+     "body": "Read the parser, then change it.",
+     "recorded_at": 7
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "get_task_plan",
+     "task": "t2"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   },
+   {
+    "role": "owner",
+    "send": {
+     "type": "get_task_plan",
+     "task": "gone"
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "reason": "not_found",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ },
+ {
+  "name": "a limit out of its range, and one from a viewer, are refused",
+  "seed": {
+   "tasks": []
+  },
+  "steps": [
+   {
+    "role": "owner",
+    "send": {
+     "type": "update_project",
+     "project": "$project",
+     "patch": {
+      "kanban": {
+       "limits": {
+        "plan": 0
+       },
+       "rules": {}
+      }
+     }
+    },
+    "answer": {
+     "type": "error",
+     "code": "refused",
+     "message": "$message",
+     "reason": "invalid_kanban"
+    },
+    "changes": []
+   },
+   {
+    "role": "viewer",
+    "send": {
+     "type": "update_project",
+     "project": "$project",
+     "patch": {
+      "kanban": {
+       "limits": {
+        "plan": 2
+       },
+       "rules": {}
+      }
+     }
+    },
+    "answer": {
+     "type": "error",
+     "code": "forbidden",
+     "message": "$message"
+    },
+    "changes": []
+   }
+  ]
+ },
+ {
+  "name": "the runtime pushes every phase, mark and cause, and changed limits",
+  "seed": {
+   "tasks": []
+  },
+  "steps": [
+   {
+    "push": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p1",
+        "coordinator": "$coordinator",
+        "title": "task p1",
+        "project": "$project",
+        "phase": "plan",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 0,
+        "unit": "u1",
+        "waiting": {
+         "cause": "phase",
+         "phase": "implement"
+        }
+       }
+      }
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p2",
+        "coordinator": "$coordinator",
+        "title": "task p2",
+        "project": "$project",
+        "phase": "plan",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 1,
+        "unit": "u2",
+        "blocks": [
+         {
+          "cause": "question"
+         }
+        ]
+       }
+      },
+      "after_key": "p1"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p3",
+        "coordinator": "$coordinator",
+        "title": "task p3",
+        "project": "$project",
+        "phase": "implement",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 2,
+        "unit": "u3",
+        "fast_path": true,
+        "issue": {
+         "repository": "a",
+         "number": 7
+        }
+       }
+      },
+      "after_key": "p2"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p4",
+        "coordinator": "$coordinator",
+        "title": "task p4",
+        "project": "$project",
+        "phase": "ci",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 3,
+        "unit": "u4",
+        "waiting": {
+         "cause": "checks"
+        }
+       }
+      },
+      "after_key": "p3"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p5",
+        "coordinator": "$coordinator",
+        "title": "task p5",
+        "project": "$project",
+        "phase": "ci",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 4,
+        "unit": "u5",
+        "waiting": {
+         "cause": "no_checks"
+        }
+       }
+      },
+      "after_key": "p4"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p6",
+        "coordinator": "$coordinator",
+        "title": "task p6",
+        "project": "$project",
+        "phase": "ci",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 5,
+        "unit": "u6",
+        "waiting": {
+         "cause": "checks_failed"
+        }
+       }
+      },
+      "after_key": "p5"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p7",
+        "coordinator": "$coordinator",
+        "title": "task p7",
+        "project": "$project",
+        "phase": "ci",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 6,
+        "unit": "u7",
+        "waiting": {
+         "cause": "github_unreadable",
+         "reason": "no_token"
+        }
+       }
+      },
+      "after_key": "p6"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p8",
+        "coordinator": "$coordinator",
+        "title": "task p8",
+        "project": "$project",
+        "phase": "ci",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 7,
+        "unit": "u8",
+        "after": "p4",
+        "waiting": {
+         "cause": "dependency"
+        }
+       }
+      },
+      "after_key": "p7"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "p9",
+        "coordinator": "$coordinator",
+        "title": "task p9",
+        "project": "$project",
+        "phase": "review_ship",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 8,
+        "unit": "u9",
+        "session": "s9"
+       }
+      },
+      "after_key": "p8"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t1",
+        "coordinator": "$coordinator",
+        "title": "task t1",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 9,
+        "blocks": [
+         {
+          "cause": "project_unselected"
+         }
+        ]
+       }
+      },
+      "after_key": "p9"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t2",
+        "coordinator": "$coordinator",
+        "title": "task t2",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 10,
+        "blocks": [
+         {
+          "cause": "project_removed"
+         }
+        ]
+       }
+      },
+      "after_key": "t1"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "t3",
+        "coordinator": "$coordinator",
+        "title": "task t3",
+        "project": "$project",
+        "phase": "todo",
+        "phase_since": 5,
+        "holds_slot": true,
+        "position": 11,
+        "blocks": [
+         {
+          "cause": "dependency"
+         }
+        ]
+       }
+      },
+      "after_key": "t2"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "e1",
+        "coordinator": "$coordinator",
+        "title": "task e1",
+        "project": "$project",
+        "phase": "failed",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 12
+       }
+      },
+      "after_key": "t3"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "e2",
+        "coordinator": "$coordinator",
+        "title": "task e2",
+        "project": "$project",
+        "phase": "rejected",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 13
+       }
+      },
+      "after_key": "e1"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "e3",
+        "coordinator": "$coordinator",
+        "title": "task e3",
+        "project": "$project",
+        "phase": "done",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 14
+       }
+      },
+      "after_key": "e2"
+     },
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "task",
+       "value": {
+        "id": "e4",
+        "coordinator": "$coordinator",
+        "title": "task e4",
+        "project": "$project",
+        "phase": "cancelled",
+        "phase_since": 5,
+        "holds_slot": false,
+        "position": 15
+       }
+      },
+      "after_key": "e3"
+     }
+    ]
+   },
+   {
+    "push": [
+     {
+      "kind": "upsert",
+      "entity": {
+       "type": "project_board",
+       "value": {
+        "project": "$project",
+        "limits": {
+         "plan": 3,
+         "implement": 1,
+         "ci": 6,
+         "review_ship": 10
+        },
+        "rules": {
+         "max_ci_bounces": 3,
+         "return_overflow": 1,
+         "review_reminder_hours": 24,
+         "fast_path_label": "fast-path",
+         "no_checks_green": false
+        },
+        "own": {
+         "limits": {
+          "implement": 1
+         },
+         "rules": {}
+        },
+        "global_cap": 8
+       }
+      }
+     }
+    ]
+   }
+  ]
+ }
+]

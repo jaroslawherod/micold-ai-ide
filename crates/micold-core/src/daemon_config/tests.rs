@@ -2128,3 +2128,33 @@ fn session_start_gate_defaults_to_warn_until_m5_and_takes_its_limits() {
         (Some(300), Some(7.5))
     );
 }
+
+/// #2814, FR-011: `[kanban]` holds the board's defaults; a bad value is named by its key.
+#[test]
+fn a_kanban_value_out_of_range_is_named_by_its_key() {
+    let text = host("[kanban]\nglobal_cap = 4\n[kanban.limits]\nplan = 1\n[kanban.rules]\nno_checks_green = true\n");
+    let defaults = ok(&text).kanban.expect("the table").resolve().unwrap();
+    assert_eq!((defaults.global_cap, defaults.limits.plan), (4, 1));
+    assert!(defaults.limits.no_checks_green);
+    for (table, key) in [
+        ("[kanban]\nglobal_cap = 0\n", "kanban.global_cap"),
+        ("[kanban.limits]\nplan = 0\n", "kanban.limits.plan"),
+        ("[kanban.limits]\nci = 101\n", "kanban.limits.ci"),
+        (
+            "[kanban.rules]\nmax_ci_bounces = 21\n",
+            "kanban.rules.max_ci_bounces",
+        ),
+        (
+            "[kanban.rules]\nfast_path_label = \"\"\n",
+            "kanban.rules.fast_path_label",
+        ),
+    ] {
+        let errors = parse(&host(table), "daemon.toml").unwrap_err();
+        let shown: Vec<String> = errors.iter().map(ToString::to_string).collect();
+        assert!(
+            shown.len() == 1 && shown[0].contains(&format!("`{key}` must be")),
+            "{table}: {shown:?}"
+        );
+    }
+    assert!(parse(&host("[kanban.limits]\ntodo = 3\n"), "daemon.toml").is_err());
+}

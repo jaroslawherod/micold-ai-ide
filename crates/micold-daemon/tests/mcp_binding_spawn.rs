@@ -281,6 +281,7 @@ async fn a_claude_session_is_bound_and_answers_whoami_with_its_own_credential() 
         "reorder_task",
         "set_task_after",
         "cancel_task",
+        "record_plan",
         "report_pr",
         "watch_pr",
         "list_prs",
