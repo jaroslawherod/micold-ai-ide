@@ -872,9 +872,12 @@ impl Facts {
         self.decisions.iter().find(|d| d.open)
     }
 
-    /// The decision that lets the runtime merge.
+    /// The decision that lets the runtime merge. Its own one counts only while the project needs no
+    /// approval: switched on, the owner decides (FR-049).
     fn approval(&self) -> Option<&Decision> {
-        self.decision().filter(|d| d.kind.merges())
+        self.decision().filter(|d| {
+            d.kind == DecisionKind::Approve || d.kind == DecisionKind::Auto && self.approval_off
+        })
     }
 
     /// Whether a decision, void or not, holds the merge of `pr` at the head it was merged at

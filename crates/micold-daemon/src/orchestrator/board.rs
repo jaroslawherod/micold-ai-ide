@@ -5,7 +5,11 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use micold_core::orchestrator::board::{BlockCause, Change, ItemState, Judged, MoveCause, Phase};
+use micold_core::orchestrator::board::{
+    BlockCause, Change, DecidedPr, DecisionKind, Gate, ItemState, Judged, MoveCause, Phase,
+    PrFacts, PrResult,
+};
+use micold_core::orchestrator::pr_monitor::PrState;
 use micold_core::orchestrator::CoordinatorStore;
 use micold_core::protocol::messages::CoordinatorCallError;
 use serde_json::{json, Value};
@@ -27,6 +31,15 @@ pub const RETURNED_EVENT: &str = "returned";
 pub const ITEM_BLOCKED_EVENT: &str = "item_blocked";
 /// The event of a coordinator whose item's pull requests have no check (FR-018).
 pub const NO_CHECKS_EVENT: &str = "no_checks";
+/// The event of a coordinator whose item waits long in REVIEW/SHIP (FR-046).
+pub const REVIEW_WAITING_EVENT: &str = "review_waiting";
+/// The event of a coordinator about whose item was decided (FR-041).
+pub const ITEM_DECIDED_EVENT: &str = "item_decided";
+/// The event of a coordinator whose item was merged past the approval (FR-047).
+pub const UNAPPROVED_EVENT: &str = "merged_without_approval";
+
+/// How long what is over is told again, in seconds: the keys keep a repeat from being stored twice.
+const RETELL_SECS: i64 = 24 * 3600;
 
 /// Unix milliseconds: what orders a report and a read of GitHub (FR-018).
 pub fn wall_ms() -> i64 {
@@ -165,6 +178,15 @@ fn tell(env: &QueueEnv<'_>, done: &Advanced) -> Vec<Pointer> {
     for task in done.no_checks.iter().filter_map(|id| board.task(id)) {
         pointers.extend(told(env, tell_no_checks(env, task)));
     }
+    for task in done.overdue.iter().filter_map(|id| board.task(id)) {
+        pointers.extend(told(env, tell_overdue(env, board, task)));
+    }
+    for task in done.unapproved.iter().filter_map(|id| board.task(id)) {
+        pointers.extend(told(env, tell_unapproved(env, board, task)));
+    }
+    for id in &done.decided {
+        pointers.extend(told(env, tell_decided(env, board, id)));
+    }
     for (seq, change) in &done.moves {
         if let Change::Moved { item, cause, .. } = change {
             if let Some(task) = board.task(item) {
@@ -251,7 +273,15 @@ fn tell_returned(
             })
         })
         .collect();
+    let note = Some(cause)
+        .filter(|c| *c == "changes_requested")
+        .and_then(|_| board.decisions(&task.task.id).last())
+        .filter(|d| d.decision.kind == DecisionKind::Changes)
+        .and_then(|d| d.note.clone());
     let next = match cause {
+        "changes_requested" if note.is_some() => {
+            "do what the note asks, push, then call report_pr again"
+        }
         "plan_invalid" => "read the reason, then call record_plan with a new plan",
         "checks_failed" | "checks_still_failed" => {
             "fix what failed, push, then call report_pr again; a check without a name here is on \
@@ -266,6 +296,7 @@ fn tell_returned(
         "phase": task.phase_text(),
         "prs": prs,
         "reason": task.plan_invalid,
+        "note": note,
         "bounces": task.bounces,
         "max_ci_bounces": board.limits_of(task).max_ci_bounces,
         "next": next,
@@ -423,6 +454,101 @@ fn tell_no_checks(
     )
 }
 
+/// The item waits longer in REVIEW/SHIP than its project allows, once per stay (FR-046).
+fn tell_overdue(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let id = &task.task.id;
+    let at = task.review_reminded_at.unwrap_or(0);
+    let on_github = matches!(board.gate(id), Gate::GithubReview | Gate::GithubRule);
+    let body = json!({
+        "task": id,
+        "title": task.task.title,
+        "project": task.task.project,
+        "seconds": task.review.seconds(env.now),
+        "waits_for": if on_github { "github" } else { "decision" },
+        "next": "the user sees it under Needs you: nothing to do for you",
+    });
+    store_event(
+        &env.message_env(),
+        &task.task.coordinator,
+        &format!("{REVIEW_WAITING_EVENT}:{id}:{at}"),
+        REVIEW_WAITING_EVENT,
+        &format!("waits for a review: {}", task.task.title),
+        &body.to_string(),
+    )
+}
+
+/// A pull request of the item was merged by something else than the runtime (FR-047).
+fn tell_unapproved(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    task: &StoredTask,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let id = &task.task.id;
+    let merged = board.pulls(id);
+    let merged = merged.iter().filter(|p| p.state == PrState::Merged);
+    let body = json!({
+        "task": id,
+        "title": task.task.title,
+        "prs": merged.map(PrFacts::key).collect::<Vec<_>>(),
+        "next": "it was merged on GitHub without the owner's approval in Micold: tell the user",
+    });
+    store_event(
+        &env.message_env(),
+        &task.task.coordinator,
+        &format!("{UNAPPROVED_EVENT}:{id}"),
+        UNAPPROVED_EVENT,
+        &format!("merged without approval: {}", task.task.title),
+        &body.to_string(),
+    )
+}
+
+/// The decision `id` is over: carried out, or void (`item_decided`). The runtime's own is told only
+/// when it merged something.
+fn tell_decided(
+    env: &QueueEnv<'_>,
+    board: &Loaded,
+    id: &str,
+) -> Result<Option<Pointer>, CoordinatorCallError> {
+    let Some(d) = board.all_decisions().iter().find(|d| d.decision.id == id) else {
+        return Ok(None);
+    };
+    let merged = |h: &&DecidedPr| h.result == Some(PrResult::Merged);
+    let any_merged = d.decision.heads.iter().any(|h| merged(&h));
+    let (Some(task), true) = (
+        board.task(&d.task),
+        any_merged || d.decision.kind != DecisionKind::Auto,
+    ) else {
+        return Ok(None);
+    };
+    let outcome = match d.void {
+        Some((_, cause)) => format!("void: {}", cause.as_str()),
+        None if d.decision.kind.merges() => "merged".to_owned(),
+        None => "done".to_owned(),
+    };
+    let key = |h: &DecidedPr| format!("{}#{}", h.repository, h.number);
+    let body = json!({
+        "task": d.task,
+        "title": task.task.title,
+        "decision": d.decision.kind.as_str(),
+        "note": d.note,
+        "outcome": outcome,
+        "merged": d.decision.heads.iter().filter(merged).map(key).collect::<Vec<_>>(),
+        "phase": task.phase_text(),
+    });
+    store_event(
+        &env.message_env(),
+        &task.task.coordinator,
+        &format!("{ITEM_DECIDED_EVENT}:{id}"),
+        ITEM_DECIDED_EVENT,
+        &format!("decided: {}: {}", d.decision.kind.as_str(), task.task.title),
+        &body.to_string(),
+    )
+}
+
 /// Tells the worker that its item is in IMPLEMENT. A unit without a session is not told.
 fn tell_phase_open(
     env: &QueueEnv<'_>,
@@ -461,6 +587,22 @@ pub(super) fn tell_again(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, Coordinator
         }
         if task.no_checks_told.is_some() {
             pointers.extend(told(env, tell_no_checks(env, task)));
+        }
+        if task.is_open() && task.review_reminded_at.is_some() {
+            pointers.extend(told(env, tell_overdue(env, &board, task)));
+        }
+    }
+    // What was over long ago was told long ago.
+    let lately = |at: i64| at >= env.now - RETELL_SECS;
+    for task in &board.tasks {
+        if task.merged_without_approval && lately(task.updated_at) {
+            pointers.extend(told(env, tell_unapproved(env, &board, task)));
+        }
+    }
+    for d in board.all_decisions() {
+        let over = d.void.map(|(at, _)| at).or(d.finished_at);
+        if over.is_some_and(lately) {
+            pointers.extend(told(env, tell_decided(env, &board, &d.decision.id)));
         }
     }
     pointers.extend(tell_entered(env, &board, None));

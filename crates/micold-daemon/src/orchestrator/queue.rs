@@ -501,6 +501,16 @@ pub fn task_branch(task: &str) -> String {
     format!("task-{}", task.split('-').next().unwrap_or(task))
 }
 
+/// The branch of start `attempt` of a task: one sent back to TODO starts on a branch of its own
+/// (#2814 research R8).
+pub fn attempt_branch(task: &str, attempt: u32) -> String {
+    let branch = task_branch(task);
+    match attempt {
+        0 | 1 => branch,
+        _ => format!("{branch}-{attempt}"),
+    }
+}
+
 /// Settle every item (FR-063): one whose unit ended ends, its dependents are BLOCKED when it is not
 /// done, and what waited for its place moves. The pointers to deliver.
 pub fn settle(env: &QueueEnv<'_>) -> Result<Vec<Pointer>, CoordinatorCallError> {
@@ -562,7 +572,7 @@ pub fn boot(env: &QueueEnv<'_>) -> Result<(), CoordinatorCallError> {
         }
         match env
             .units
-            .live_unit(&t.task.project, &task_branch(&t.task.id))
+            .live_unit(&t.task.project, &attempt_branch(&t.task.id, t.attempt))
             .map_err(internal)?
         {
             Some(unit) => env
@@ -767,6 +777,8 @@ pub(super) fn board_tick(
     // GitHub may take minutes to answer, and the watch waits for this tick.
     let posting = std::sync::Arc::clone(tokens);
     handle.spawn_blocking(move || post_plans(&posting));
+    let merging = std::sync::Arc::clone(tokens);
+    handle.spawn_blocking(move || super::merge_gate::run_tokens(&merging));
     let Ok(now) = tokens.queue.capacity() else {
         return seen;
     };

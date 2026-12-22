@@ -264,6 +264,7 @@ impl Loaded {
     /// Observes every item, then settles the board. The changes, those of the caller first.
     fn step(&mut self, reads: Reads<'_>) -> Vec<Change> {
         let mut changes = std::mem::take(&mut self.moves);
+        self.end_auto(reads.now);
         for id in std::mem::take(&mut self.let_go) {
             // Its mark holds while it has bounces (FR-035).
             if let Some(item) = self.item_mut(&id) {
@@ -389,8 +390,8 @@ impl Loaded {
             if old.is_open() && self.facts.get(&id).is_some_and(merged_without_approval) {
                 t.merged_without_approval = true;
             }
-            let in_ci = t.place_in(Phase::Ci);
-            if in_ci && self.checks.get(&id) == Some(&Checks::NoChecks) {
+            let checked = t.place_in(Phase::Ci) || t.place_in(Phase::ReviewShip);
+            if checked && self.checks.get(&id) == Some(&Checks::NoChecks) {
                 let since = *t.no_checks_since.get_or_insert(now);
                 if now - since >= NO_CHECKS_AFTER_SECS {
                     t.no_checks_told.get_or_insert(now);
@@ -449,6 +450,8 @@ pub struct Advanced {
     pub overdue: Vec<String>,
     /// The items a pull request of which was merged past the approval (FR-047).
     pub unapproved: Vec<String>,
+    /// The decisions, by id, that this run ended: carried out, or void.
+    pub decided: Vec<String>,
     /// Whether anything was stored.
     pub changed: bool,
 }
@@ -975,6 +978,17 @@ impl SqlQueueStore {
             }
             self.store_decisions(&mut tx, &decided, &loaded.decisions)
                 .await?;
+            let was_over = |id: &str| {
+                decided
+                    .iter()
+                    .any(|d| d.decision.id == id && !d.decision.open)
+            };
+            done.decided = loaded
+                .decisions
+                .iter()
+                .filter(|d| !d.decision.open && !was_over(&d.decision.id))
+                .map(|d| d.decision.id.clone())
+                .collect();
             for task in loaded.plan_dropped.drain(..) {
                 // The comment stays on the issue: the next plan finds it by its marker.
                 sqlx::query("DELETE FROM task_plans WHERE tenant_id = $1 AND task_id = $2")

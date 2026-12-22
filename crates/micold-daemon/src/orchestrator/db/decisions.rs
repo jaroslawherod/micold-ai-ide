@@ -5,7 +5,8 @@
 use std::collections::BTreeSet;
 
 use micold_core::orchestrator::board::{
-    latest, DecidedPr, Decision, DecisionKind, Ending, ItemState, MoveCause, Phase, Ready,
+    gate, latest, DecidedPr, Decision, DecisionKind, Ending, Gate, ItemState, MoveCause, Phase,
+    PrFacts, PrResult, Ready,
 };
 use micold_core::orchestrator::pr_monitor::PrState;
 use sqlx::any::AnyRow;
@@ -162,11 +163,13 @@ impl Loaded {
         if now_at.is_empty() || now_at != new.heads.iter().cloned().collect() {
             return Err(DecideRefusal::HeadsChanged);
         }
-        // The first approval makes the drafts ready for review (FR-056).
-        let first = new.kind == DecisionKind::Approve
-            && !self
-                .decisions(id)
-                .any(|d| d.decision.kind == DecisionKind::Approve);
+        // The first approval of a pull request makes it ready for review, once (FR-056).
+        let first = |pr: &PrFacts| {
+            new.kind == DecisionKind::Approve
+                && !self.decisions(id).any(|d| {
+                    d.decision.kind == DecisionKind::Approve && d.decision.entry(pr).is_some()
+                })
+        };
         let heads = open
             .iter()
             .map(|pr| DecidedPr {
@@ -177,7 +180,7 @@ impl Loaded {
                 result_at: None,
                 reason: None,
                 refused_facts: None,
-                ready: first.then_some(if pr.draft { Ready::Due } else { Ready::Already }),
+                ready: first(pr).then_some(if pr.draft { Ready::Due } else { Ready::Already }),
             })
             .collect();
         if let Some(at) = held {
@@ -217,6 +220,67 @@ impl Loaded {
         d.derive();
         self.decided(id);
         true
+    }
+
+    /// What the merge of the item `id` waits for.
+    pub fn gate(&self, id: &str) -> Gate {
+        match (self.board.item(id), self.facts.get(id)) {
+            (Some(item), Some(facts)) => gate(&self.board, item, facts),
+            _ => Gate::Closed,
+        }
+    }
+
+    /// The latest pull requests of the item `id`, one of each repository.
+    pub fn pulls(&self, id: &str) -> Vec<PrFacts> {
+        self.facts
+            .get(id)
+            .map(|f| latest(&f.prs).into_iter().cloned().collect())
+            .unwrap_or_default()
+    }
+
+    /// Whether the project of the item `id` merges without an approval (FR-049).
+    pub fn approval_off(&self, id: &str) -> bool {
+        self.facts.get(id).is_some_and(|f| f.approval_off)
+    }
+
+    /// Every decision, void and finished ones too.
+    pub fn all_decisions(&self) -> &[StoredDecision] {
+        &self.decisions
+    }
+
+    /// Notes what became of pull request `at` of the decision `id`, which may be over.
+    pub fn note_result(
+        &mut self,
+        id: &str,
+        at: usize,
+        result: PrResult,
+        reason: Option<String>,
+        now: i64,
+    ) {
+        let Some(d) = self.decisions.iter_mut().find(|d| d.decision.id == id) else {
+            return;
+        };
+        if let Some(entry) = d.decision.heads.get_mut(at) {
+            entry.result = Some(result);
+            entry.result_at = Some(now);
+            entry.reason = reason;
+        }
+    }
+
+    /// Ends the runtime's own decisions of projects that need an approval now (FR-049); one whose
+    /// merge is under way ends with it.
+    pub(super) fn end_auto(&mut self, now: i64) {
+        let over: Vec<String> = self
+            .decisions
+            .iter()
+            .filter(|d| d.decision.open && d.decision.kind == DecisionKind::Auto)
+            .filter(|d| d.merging.is_none() && self.facts.contains_key(&d.task))
+            .filter(|d| !self.approval_off(&d.task))
+            .map(|d| d.task.clone())
+            .collect();
+        for id in over {
+            self.edit_decision(&id, |d| d.finished_at = Some(now));
+        }
     }
 
     /// The rules read the decisions as they are now.

@@ -465,7 +465,7 @@ pub fn apply_read(
 
 /// [`apply_read`] of a read that started at `started`, Unix milliseconds: the board counts it only
 /// for a report made before (#2814 FR-018).
-fn apply_read_since(
+pub(super) fn apply_read_since(
     env: &PrEnv<'_>,
     m: &Monitor,
     read: &PrRead,
