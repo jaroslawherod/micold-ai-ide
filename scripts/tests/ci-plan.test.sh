@@ -141,6 +141,7 @@ plan "a kube path no line names selects every kind job" '.e2e.kube == ["base"] a
 plan "an auth suite change runs the auth shards" '.e2e.kube == ["auth","auth2"] and (.e2e.prod | not) and .e2e.images' crates/micold-e2e/tests/auth/new.rs
 plan "a tokens suite change runs tokens and pod" '.e2e.kube == ["pod","tokens"] or .e2e.kube == ["tokens","pod"]' crates/micold-e2e/tests/tokens/flow.rs
 plan "a coordinator suite change runs only that shard" '.e2e.kube == ["coordinator"]' crates/micold-e2e/tests/coordinator/board.rs
+plan "a listener change runs both parts of the listener suite (#2830)" '(.e2e.kube | sort) == ["listener","listener2","provisioner"]' crates/micold-daemon/src/listener/x.rs
 plan "the listener script runs both listener shards (#2830)" '(.e2e.kube | sort) == ["listener","listener2"]' scripts/e2e-kind-listener.sh
 plan "owned source runs its shards" '.e2e.kube == ["auth","auth2"]' crates/micold-core/src/orchestrator/auth.rs
 plan "daemon source with no owner floors at base" '.e2e.kube == ["base"] and (.e2e.sandbox | not) and (.e2e.prod | not)' crates/micold-daemon/src/idle.rs
