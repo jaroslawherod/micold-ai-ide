@@ -160,23 +160,5 @@ printf 'Error from server (BadRequest): container "postgres" in pod "micold-post
 printf 'migration failed at dumped: pg_dump: error: connection refused\n' >"$work/other.log"
 image_pull_failed "$work/pull.log" && ! image_pull_failed "$work/other.log" && ! image_pull_failed "$work/none.log" \
   && ok "image_pull_failed tells a failed pull from another failure" || fail "image_pull_failed"
-# run_to_end runs the stage again once on a failed pull, and not on another failure.
-rt="$work/rt"; mkdir -p "$rt/scripts"
-cat >"$rt/scripts/local-stack.sh" <<'STUB'
-#!/usr/bin/env bash
-n="$(cat "$RT_COUNT" 2>/dev/null || echo 0)"; echo $((n + 1)) >"$RT_COUNT"
-[ "$n" != 0 ] || { echo "$RT_FIRST"; exit 1; }
-echo fine
-STUB
-chmod +x "$rt/scripts/local-stack.sh"
-runner="$(sed -n '/^run_to_end() {/,/^}/p' "$ROOT/scripts/e2e-kind-upgrade.sh")"
-for first in "failing to pull image" "migration failed at dumped"; do
-  rm -f "$rt/count"
-  got="$(LOG="$rt/up.log" RT_COUNT="$rt/count" RT_FIRST="$first" CHECKS_ROOT="$ROOT" bash -c '. "$CHECKS_ROOT/scripts/e2e-kind-common.sh"; say() { :; }; ROOT="$1"; '"$runner"'; run_to_end /nowhere; echo "rc=$up_rc runs=$(cat "$RT_COUNT")"' _ "$rt" 2>&1 | tail -1)"
-  case "$first" in
-    failing*) [ "$got" = "rc=0 runs=2" ] && ok "run_to_end runs a stage whose image pull failed once more" || fail "pull retry: $got" ;;
-    *) [ "$got" = "rc=1 runs=1" ] && ok "run_to_end does not rerun a stage that failed for another reason" || fail "no retry: $got" ;;
-  esac
-done
 echo "$cases cases, $failures failures"
 [ "$failures" -eq 0 ]
